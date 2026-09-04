@@ -1,5 +1,17 @@
 import { defineConfig } from 'tsdown';
 import inlineFunctions from 'unplugin-inline-functions/rolldown';
+import { inlineCssModules } from './scripts/inline-css-modules.ts';
+
+const entry = [
+  'src/index.ts',
+  'src/react.ts',
+  'src/devtools-react.ts',
+  'src/devtools-vite.ts',
+  'src/devtools-rollup.ts',
+  'src/devtools-rolldown.ts',
+  'src/devtools-webpack.ts',
+  'src/devtools-esbuild.ts',
+];
 
 const entry = [
   'src/index.ts',

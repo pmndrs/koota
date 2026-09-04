@@ -41,6 +41,7 @@
     "isolated",
     "react",
     "svelte",
+    "devtools",
     "docs",
     "README.md",
     "LICENSE"
@@ -99,13 +100,17 @@
     }
   },
   "scripts": {
-    "build": "tsdown && node --no-warnings scripts/build-svelte.ts && node --no-warnings scripts/copy-readme.ts",
+    "build": "tsdown && node --no-warnings scripts/build-devtools.ts && node --no-warnings scripts/build-svelte.ts && node --no-warnings scripts/copy-readme.ts",
     "test": "NODE_OPTIONS=--expose-gc vitest --config vitest-config.ts",
     "generate-tests": "node scripts/generate-tests.ts"
+  },
+  "dependencies": {
+    "unplugin": "^2.3.11"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@koota/core": "workspace:*",
+    "@koota/devtools": "workspace:*",
     "@koota/react": "workspace:*",
     "@koota/svelte": "workspace:*",
     "@koota/vite": "workspace:*",
