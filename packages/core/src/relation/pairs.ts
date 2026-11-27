@@ -36,10 +36,10 @@ import {
   setPairRecord,
   setPairRecordAt,
 } from './records';
+import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
   clearRetainedTargets,
-  ensureRelationPage,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
@@ -337,7 +337,7 @@ export function commitRelationPair(
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
   if (!present) setTraitMembership(ctx, entity, instance);
 
-  const page = ensureRelationPage((instance.relationTargets ??= []), p);
+  const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
   else (page[o] ??= []).push(target);
   instance.version++;
@@ -360,7 +360,8 @@ function commitScopedRelationTarget(
   target: Entity | undefined
 ): void {
   const eid = getEntityId(entity);
-  const page = ((data.relationTargets ??= [])[eid >>> 10] ??= []);
+  const pageId = eid >>> 10;
+  const page = data.relationTargets?.[pageId] ?? createTargetPage(ctx, data, pageId);
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
     if (target === undefined) clearPairRecords(data, eid, true);
