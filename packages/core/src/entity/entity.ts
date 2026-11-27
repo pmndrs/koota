@@ -14,6 +14,7 @@ import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
 import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
+import { evictTableValue } from '../storage/table';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
@@ -244,6 +245,7 @@ function evictEntity(ctx: WorldContext, entity: Entity) {
       const queries = instance.trackingQueries;
       for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
       if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
+      else if (instance.table) evictTableValue(instance, eid);
       else instance.trait[$internal].clear?.(eid, instance.store);
       word &= ~low;
     }

@@ -268,7 +268,7 @@ class SortedKeys {
     };
     this.collect = (entities) => {
       // Compile the schema reader on the first nonempty refresh.
-      if (cursor && entities.length !== 0) {
+      if (cursor && !trait[$internal].table && entities.length !== 0) {
         this.collect = cursor.createReader(store, visit);
         return this.collect(entities);
       }

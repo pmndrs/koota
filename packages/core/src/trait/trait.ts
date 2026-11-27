@@ -50,6 +50,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     getInto,
     remove,
     cursor,
+    table: false,
     registered: false,
     valueModifiers: undefined,
     globalModifier: undefined,

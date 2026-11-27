@@ -96,6 +96,7 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
   const ctx = {
     entityIndex: null! as ReturnType<typeof createEntityIndex>,
     entityMasks: [],
+    tables: undefined,
     pageLimit: 0,
     retain,
     tombstones: { ids: [], head: 0 },
@@ -389,6 +390,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx.traitInstances);
+    ctx.tables = undefined;
     ctx.traits.clear();
     ctx.relations.length = 0;
 

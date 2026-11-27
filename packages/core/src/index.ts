@@ -27,7 +27,13 @@ export {
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
 export { IsExcluded } from './query/terms';
-export type { QueryLayout, StoresFromParameters, PageStoresFromParameters } from './query/types';
+export type {
+  QueryLayout,
+  QueryPage,
+  QueryColumnPage,
+  StoresFromParameters,
+  PageStoresFromParameters,
+} from './query/types';
 export type {
   EventType,
   IsNotModifier,
@@ -70,6 +76,7 @@ export type {
 } from './relation/types';
 export { getStore } from './trait/registry';
 export { trait } from './trait/trait';
+export { table } from './storage/table';
 export { required } from './storage/schema';
 export type {
   ConfigurableTrait,

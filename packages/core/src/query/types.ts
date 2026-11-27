@@ -50,12 +50,9 @@ export type QueryUnsubscriber = () => void;
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
-  /**
-   * Walks the query row by row. The callback gets each selected trait's columns and the row,
-   * which indexes them all. The query must require each selected trait. Writes to a column tell
-   * no one.
-   */
-  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
+  getPages(): readonly QueryPage<T>[];
+  /** Native columns with a separate row offset for each projected data trait. */
+  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -284,6 +281,15 @@ export type RowWalks = {
     length: number,
     ownedPages: number[]
   ) => void;
+};
+
+type StoreOffsets<S extends readonly unknown[]> = { [K in keyof S]: Uint16Array };
+
+export type QueryColumnPage<T extends QueryParameter[] = QueryParameter[]> = Omit<
+  QueryPage<T>,
+  'indices'
+> & {
+  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
 };
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
