@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
+import { createQuery, createWorld, table, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmTraits } from '../../warm-traits';
 
@@ -51,10 +51,13 @@ group('entity walk 10k @query @query-walk', () => {
 
 /** Integrates velocity into position for 10k entities with each access style. */
 group('movement 10k @query @query-walk @movement', () => {
-  const setup = () => {
+  const setup = (packed = false) => {
     const world = createWorld();
-    for (let i = 0; i < 10_000; i++) world.spawn(Position({ x: i }), Velocity({ x: 1, y: 2 }));
-    const query = createQuery(Position, Velocity);
+    const positionTrait = packed ? table(trait({ x: 0, y: 0 })) : Position;
+    const velocityTrait = packed ? table(trait({ x: 0, y: 0 })) : Velocity;
+    for (let i = 0; i < 10_000; i++)
+      world.spawn(positionTrait({ x: i }), velocityTrait({ x: 1, y: 2 }));
+    const query = createQuery(positionTrait, velocityTrait);
     // x advances by 1 and y by 2 per step, so x - y / 2 recovers the spawn index whatever the count.
     const checksum = () => {
       let sum = 0;
@@ -80,65 +83,42 @@ group('movement 10k @query @query-walk @movement', () => {
     return checksum();
   });
 
-  bench('each', function* () {
-    warmWalks();
-    const { world, query, checksum } = setup();
-    yield () => {
-      world.query(query).each(integrate);
-    };
-    return checksum();
-  });
+  function movementWalks(packed: boolean) {
+    const prefix = packed ? 'table / ' : '';
+    bench(prefix + 'each', function* () {
+      warmWalks();
+      const { world, query, checksum } = setup(packed);
+      yield () => {
+        world.query(query).each(integrate);
+      };
+      return checksum();
+    });
 
-  bench('each with a world trait', function* () {
-    warmWalks();
-    const { world, checksum } = setup();
-    world.add(Time);
-    const query = createQuery(Position, Velocity, Global(Time));
-    yield () => {
-      world.query(query).each((position, velocity, time) => {
-        position.x += velocity.x * time.delta;
-        position.y += velocity.y * time.delta;
-      });
-    };
-    return checksum();
-  });
-
-  bench('each with a read world trait', function* () {
-    warmWalks();
-    const { world, checksum } = setup();
-    world.add(Time);
-    const query = createQuery(Position, Velocity, Read(Global(Time)));
-    yield () => {
-      world.query(query).each((position, velocity, time) => {
-        position.x += velocity.x * time.delta;
-        position.y += velocity.y * time.delta;
-      });
-    };
-    return checksum();
-  });
-
-  bench('getPages loop', function* () {
-    const { world, query, checksum } = setup();
-    yield () => {
-      for (const page of world.query(query).getPages()) {
-        const [position, velocity] = page.stores;
-        if (page.start !== undefined) {
-          const end = page.start + page.entities.length;
-          for (let row = page.start; row < end; row++) {
-            position.x[row] += velocity.x[row];
-            position.y[row] += velocity.y[row];
-          }
-        } else {
-          const [pi, vi] = page.indices;
-          for (let i = 0; i < pi.length; i++) {
-            position.x[pi[i]] += velocity.x[vi[i]];
-            position.y[pi[i]] += velocity.y[vi[i]];
+    bench(prefix + 'getPages loop', function* () {
+      const { world, query, checksum } = setup(packed);
+      yield () => {
+        for (const page of world.query(query).getPages()) {
+          const [position, velocity] = page.stores;
+          if (page.start !== undefined) {
+            const end = page.start + page.entities.length;
+            for (let row = page.start; row < end; row++) {
+              position.x[row] += velocity.x[row];
+              position.y[row] += velocity.y[row];
+            }
+          } else {
+            const [pi, vi] = page.indices;
+            for (let i = 0; i < pi.length; i++) {
+              position.x[pi[i]] += velocity.x[vi[i]];
+              position.y[pi[i]] += velocity.y[vi[i]];
+            }
           }
         }
-      }
-    };
-    return checksum();
-  });
+      };
+      return checksum();
+    });
+  }
+  movementWalks(false);
+  movementWalks(true);
 });
 
 /** Sheds a tag from every entity of the walked query, which defers each removal to the next run. */
