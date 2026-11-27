@@ -102,3 +102,43 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
     }
   }
 });
+
+group('packed motion with edits on an unrelated entity @unrelated-motion', () => {
+  for (const storage of ['sparse', 'table']) {
+    for (const walk of [false, true]) {
+      bench(`${storage} edit / ${walk ? 'with motion' : 'edits only'}`, function* () {
+        warmWalks();
+        const world = createWorld();
+        const Position = table(trait({ x: 0, y: 0 }));
+        const Velocity = table(trait({ x: 1, y: 2 }));
+        const Other = table(trait());
+        const Flag = trait();
+        if (storage === 'table') table(Flag);
+        const moving = world.query(Position, Velocity);
+        const movers = Array.from({ length: 8192 }, (_, x) => world.spawn(Position({ x }), Velocity));
+        const other = world.spawn(Other);
+        moving.each(integrate);
+        let passes = 1;
+        yield {
+          bench() {
+            other.add(Flag);
+            other.remove(Flag);
+            if (walk) {
+              moving.each(integrate);
+              passes++;
+            }
+          },
+          snapshot() {
+            assert.equal(other.has(Flag), false);
+            assert.equal(moving.length, movers.length);
+            for (let i = 0; i < movers.length; i++) {
+              assert.equal(movers[i].get(Position), { x: i + passes, y: 2 * passes });
+            }
+            return movers.length;
+          },
+        };
+        world.destroy();
+      });
+    }
+  }
+});

@@ -127,11 +127,25 @@ Median of eight fresh-process block medians in µs per complete frame on the M4 
 
 Subtracting the hybrid edits-only median from the one-pass median estimates 23.39 µs for the first callback pass and 7.62 µs for pages. Subtracting the one-pass median from the four-pass median and dividing by three estimates 8.19 and 6.76 µs per subsequent pass. Those differences are estimates from independently timed workloads. Labs flagged substantial within-process variation for all-table `.each()` (±26% for one pass and ±29% for four).
 
+### Motion with unrelated table edits
+
+One separate entity toggles a tag before every walk of 8,192 packed movers. The movers keep the same query membership and physical rows. Labs compared the chunk-aware range cache with `79c282f3` using identical fixtures, eight interleaved blocks per revision on an Apple M4 Pro, and Node 24.14.0.
+
+| Timed work                 | Previous median | New median |
+| -------------------------- | --------------: | ---------: |
+| Sparse tag edit and motion |         8.15 µs |    8.21 µs |
+| Table tag edit and motion  |        22.85 µs |    8.51 µs |
+| Table tag edit alone       |       130.97 ns |  131.37 ns |
+
+The 10,000-entity steady benchmark now checks both coordinates of each original entity against its spawn index and the number of completed passes. Disabling the movement callback made Labs reject both sparse and table results.
+
+The eight-block comparison flagged the single-pass hybrid page frame at 12.91 to 13.79 µs. An isolated 16-block comparison of the same case measured 13.02 to 12.58 µs, which Labs classified as neutral. Overall, Labs classified one comparison as faster, one as slower and 17 as neutral in the eight-block run.
+
 ## Iteration contract
 
-`.each()` compiles the loop for the data that the callback reads. A sparse tag used as a filter contributes no data column. The sparse walker binds columns for runs of entity IDs on the same page. The table walker binds a packed chunk and increments row offsets as long as successive entries in the view match successive entities in the chunk. The mixed walker resolves table offsets by entity while keeping sparse and table columns bound to their current pages. For ordinary queries with long consecutive runs, the iterator caches the page and row ranges in query order. Structural changes invalidate the ranges. Tracked walks use the same addresses and collect change records before deferred edits apply. Nested walks borrow independent records.
+`.each()` compiles the loop for the data that the callback reads. A sparse tag used as a filter contributes no data column. The sparse walker binds columns for runs of entity IDs on the same page. The table walker binds a packed chunk and increments row offsets as long as successive entries in the view match successive entities in the chunk. The mixed walker resolves table offsets by entity while keeping sparse and table columns bound to their current pages. For ordinary queries with long consecutive runs, the iterator caches the page and row ranges in query order. A query membership change invalidates its ranges. A packed walk can reuse its ranges after other table edits as long as the chunks it reads have kept their rows. Tracked walks use the same addresses and collect change records before deferred edits apply. Nested walks borrow independent records.
 
-`getPages()` returns native columns in storage order. The per-store indices work for every page. A defined `start` gives the first physical row of a consecutive range for consumers that specialize a counted loop. The index arrays can differ when mixing sparse and packed data or accessing retained values. Raw writes bypass change notifications. Finish the page walk before changing membership.
+`getPages()` returns native columns in storage order. The per-store indices work for every page. A defined `start` gives the first physical row of a consecutive range for consumers that specialize a counted loop. The index arrays can differ when mixing sparse and packed data or accessing retained values. A first read inside a deferred scope can gather entity offsets. The next read outside that scope can use native chunks again. Raw writes bypass change notifications. Finish the page walk before changing membership.
 
 ```ts
 for (const {
@@ -167,7 +181,7 @@ pnpm bench --against ../table-storage-shared-indices '@table-objects @query-acce
 pnpm bench --against ../table-storage-shared-indices '@table-motion @table-split @movement' -n native-pages-control
 ```
 
-To compare the 10,000-entity steady motion layouts and the structural motion frames by pass count, run:
+To compare the 10,000-entity steady motion layouts and the structural motion frames by pass count, run these commands.
 
 ```sh
 pnpm bench '@movement' --blocks 8 -n steady-motion-labs
@@ -184,4 +198,13 @@ cp benches/scenarios/table-storage/*.bench.ts ../each-named-base/benches/scenari
 pnpm bench --against ../each-named-base '@each-throughput @table-motion @table-split' -n named-iteration-final
 pnpm bench --against ../each-named-base '@table-selection @table-objects' -n named-iteration-controls
 pnpm bench --against ../each-named-base '@movement @table-motion @table-split' -n motion-named-frame
+```
+
+For the change to packed range invalidation, compare against the preceding implementation with identical benchmark fixtures.
+
+```sh
+git worktree add --detach ../motion-cache-base 79c282f3
+cp benches/api/query/query-walk.bench.ts ../motion-cache-base/benches/api/query/
+cp benches/scenarios/table-storage/each-throughput.bench.ts ../motion-cache-base/benches/scenarios/table-storage/
+pnpm bench --against ../motion-cache-base '@unrelated-motion @movement @motion-passes' --blocks 8 -n scoped-motion-cache
 ```
