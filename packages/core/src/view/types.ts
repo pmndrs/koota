@@ -6,6 +6,7 @@ import type {
   IsNotModifier,
   Modifier,
   Query,
+  QueryInstance,
   QueryParameter,
   ReadModifier,
   ReadTerm,
@@ -121,7 +122,7 @@ export type ViewBinding = {
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
   /** The live view a supplier keeps for this selection, created on first use. */
-  view: { source: EntitySource } | null;
+  view: { source: EntitySource; query: QueryInstance } | null;
   /**
    * The iterators its walks run. A cached binding compiles its own on first use, so its callback
    * site stays monomorphic. Any other shares the set for its projection.
@@ -237,7 +238,12 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
+type DenseWalk<R> = (ctx: WorldContext, entities: Entity[], callback: Callback, spans: number[]) => R;
+
 export type IterationBuffers = {
+  /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */
+  dense: DenseWalk<void> | undefined;
+  denseTracked: DenseWalk<number> | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

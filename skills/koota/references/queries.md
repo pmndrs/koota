@@ -409,23 +409,18 @@ const Velocity = table(trait({ x: 1 }))
 const moving = world.query(Position, Velocity)
 
 for (const {
-  start,
-  entities,
   stores: [p, v],
   indices: [pi, vi],
 } of moving.getPages()) {
-  if (start !== undefined) {
-    const end = start + entities.length
-    for (let row = start; row < end; row++) p.x[row] += v.x[row] * delta
-  } else {
-    for (let i = 0; i < entities.length; i++) p.x[pi[i]] += v.x[vi[i]] * delta
+  for (let i = 0; i < pi.length; i++) {
+    p.x[pi[i]] += v.x[vi[i]] * delta
   }
 }
 ```
 
-`start` gives the first row when all selected columns can be walked consecutively. Zero is a valid start. The indexed loop works for every page, including mixed storage. On a scattered page, `pi === vi` means one offset lookup serves both stores. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
+The same loop works for packed, sparse and mixed data. For a hand-tuned dense loop, a page can also supply `start`. If it is 7, every store uses rows 7, 8, 9 and so on. A consumer can ignore this hint. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
 
-Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
+Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. For ordinary queries whose rows are consecutive in view order, both walkers can cache those ranges. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
 
 ### Use `for...of` to break early
 
