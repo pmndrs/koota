@@ -2,6 +2,10 @@ import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, table, trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
+function applyForce(body: { mass: number }, force: { value: number }) {
+  body.mass += force.value;
+}
+
 group('object and column iteration @table-storage @table-objects', () => {
   for (const layout of ['sparse', 'table', 'split'] as const) {
     bench(`${layout} / each`, function* () {
@@ -16,9 +20,7 @@ group('object and column iteration @table-storage @table-objects', () => {
       let walks = 0;
       yield {
         bench: () => {
-          query.each((body, force) => {
-            body.mass += force.value;
-          });
+          query.each(applyForce);
           walks++;
         },
         snapshot: () => {

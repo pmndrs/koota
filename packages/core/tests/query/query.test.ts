@@ -27,6 +27,35 @@ describe('Query', () => {
     world.reset();
   });
 
+  it('keeps recycled handles and borrowed records aligned through a nested dense walk', () => {
+    const local = createWorld({ retain: 0 });
+    const members = Array.from({ length: 160 }, (_, i) => local.spawn(Position({ x: i })));
+    members[79].destroy();
+    const replacement = local.spawn(Position({ x: 79 }));
+    const view = local.query(Position);
+    const expected = view.toArray();
+    const changed: Entity[] = [];
+    function observe(entity: Entity) {
+      changed.push(entity);
+    }
+    function read(p: { x: number }, entity: Entity, i: number) {
+      expect(entity).toBe(expected[i]);
+      expect(p.x).toBe(entity.get(Position)!.x);
+    }
+    function update(p: { x: number }, entity: Entity, i: number) {
+      read(p, entity, i);
+      if (entity === replacement) view.each(read);
+      p.x++;
+    }
+    view.each(read);
+    local.onChange(Position, observe);
+    view.each(update);
+    expect(changed).toEqual(expected);
+    expect(replacement.get(Position)!.x).toBe(80);
+    expect(members[159].get(Position)!.x).toBe(160);
+    local.destroy();
+  });
+
   it.skipIf(!hasNativeGc()).each(['first', 'last'] as const)(
     'releases a dynamic trait in the %s query position after resetting the world',
     async (position) => {

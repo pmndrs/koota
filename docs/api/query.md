@@ -149,7 +149,7 @@ Treat the array as read-only. Finish the loop before running another query or ch
 
 ## Direct page access
 
-Use `query.getPages()` to read or write native trait arrays directly. A page exposes `stores` and a matching tuple of `indices` arrays in selection order. When `start` is defined, every store uses consecutive rows starting there. For a callback in view order, `.each()` automatically selects a sparse, table or mixed iterator from the projected data. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
+Use `query.getPages()` to read or write native trait arrays directly. A page exposes `stores` and a matching tuple of `indices` arrays in selection order. The index arrays work for every page. The optional dense-loop hint `start` gives the first physical row when every store uses consecutive rows. For a callback in view order, `.each()` automatically selects a sparse, table or mixed iterator from the projected data. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
 
 ## Ordered views
 
