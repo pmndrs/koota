@@ -10,6 +10,7 @@ import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop } from '../storage/cursors';
 import { compileMixedLoop, compileTableLoop, type TableCursor } from '../storage/table-iteration';
+import { compileDenseLoop, denseRuns } from './iteration-ranges';
 import type { CursorKind, CursorSource } from '../storage/types';
 import { notifyTraitChanged } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
@@ -206,6 +207,41 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const guard = (body: string) => `try {${body}
       } catch (error) { endEach(ctx, buffers, source, entities); throw error; }`;
 
+  const plain = step('plain', [], write);
+  const observed = step('write', snapshot, detect);
+  const tracking = `${tracked.join(' ')}
+    var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
+    var changedTraits = buffers.changedTraits, changed = 0;`;
+  const packed = table.length > 0 && table.length === projection.length;
+  const ranged = packed || (paged && table.length === 0);
+  const pageBind = packed
+    ? table.map(({ index, bind }) => `var tp${index} = pg; ${bind}`).join(' ')
+    : rebind.join(' ');
+  const offsets = packed
+    ? table.map(({ index }) => `var to${index} = row;`).join(' ')
+    : 'var off = row;';
+  const rangeSetup = `var spans = length >= 64 ? denseRuns(ctx, entities, length, buffers, ${packed}) : null;`;
+  const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
+    ${setup(kind)}
+    return function dense(ctx, entities, callback, spans) {
+      ${kind === 'write' ? tracking : ''}
+      ${compileDenseLoop(pageBind, offsets, packed, accessors.length > 0, body)}
+      ${kind === 'write' ? 'return changed;' : ''}
+    }
+  }`;
+  const walk = (kind: CursorKind) =>
+    `return (buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))(ctx, entities, callback, spans);`;
+  const each =
+    (ranged ? `${rangeSetup} if (spans) { ${guard(walk('plain'))} }` : '') +
+    setup('plain') +
+    loop(guard(plain));
+  const track =
+    (ranged ? `${rangeSetup} if (spans) { ${walk('write')} }` : '') +
+    setup('write') +
+    tracking +
+    loop(observed) +
+    'return changed;';
+
   return new Function(
     'a',
     'instances',
@@ -213,23 +249,14 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     'atomicChanged',
     'filterTargetSnapshot',
     'endEach',
-    'readGlobal',
-    'commitGlobal',
-    'commitAtomicGlobal',
+    'denseRuns',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
+  ${ranged ? dense('plain', plain) + dense('write', observed) : ''}
   return {
-    each: function each(ctx, source, length, callback, buffers, stores) {${setup('plain')}${loop(guard(step('plain', [], write)))}
-    ${finish && guard(finish)}
-    },
-    track: function track(ctx, source, length, callback, buffers, stores) {${setup('write')}
-    ${tracked.join('\n    ')}
-    var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
-    var changedSlots = buffers.changedSlots, changed = 0;${loop(step('write', snapshot, detect))}
-    ${finish}
-      return changed;
-    },
+    each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
+    track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
   };`
   )(
     accessors,
@@ -242,9 +269,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     atomicChanged,
     filterTargetSnapshot,
     endEach,
-    readGlobal,
-    commitGlobal,
-    commitAtomicGlobal
+    denseRuns
   ) as ViewIterators;
 }
 
@@ -437,6 +462,8 @@ function bumpVersions(instances: TraitInstance[]) {
 function createIterationBuffers(pool: IterationBufferPool): IterationBuffers {
   return {
     binding: undefined,
+    dense: undefined,
+    denseTracked: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],
@@ -476,6 +503,8 @@ export function takeIterationBuffers(
  */
 function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding) {
   const { traits, projection } = binding;
+  buffers.dense = undefined;
+  buffers.denseTracked = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {
