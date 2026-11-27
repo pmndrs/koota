@@ -401,78 +401,31 @@ world
 
 ## Walking a query
 
-A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically. Structural changes such as add, remove and destroy are deferred to the end of the walk.
+Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order. `indices[s][i]` locates `entities[i]` in the corresponding `stores[s]`. Tags and filters contribute no columns.
 
 ```ts
-// Records come in query order, then the entity and its index
-world.query(Position, Velocity).each((position, velocity, entity, index) => {
-  // onChange and Changed see this write
-  position.x += velocity.x
-})
-```
+const Position = table(trait({ x: 0 }))
+const Velocity = table(trait({ x: 1 }))
+const moving = world.query(Position, Velocity)
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
-
-```ts
-// Columns come in query order, then the row that indexes them all
-world.query(Position, Velocity).eachRow((position, velocity, row) => {
-  position.x[row] += velocity.x[row]
-})
-
-// A tuple field is written in place, starting at the row times its length
-world.query(Transform).eachRow((transform, row) => {
-  transform.position[row * 3] += 1
-})
-
-// Any trait can still filter, select picks the columns
-world
-  .query(Position, Velocity)
-  .select(Position)
-  .eachRow((position, row) => {
-    // Only good inside the callback, so don't keep the columns or the row
-    position.x[row] = 0
-  })
-```
-
-Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
-
-## Fast walk callbacks
-
-Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
-
-```ts
-// ❌ An inline callback that reads a const from outside walks several times slower
-// and a sum kept in a variable outside it allocates at every entity
-function updateMovement(world) {
-  const { delta } = world.get(Time)
-  let distance = 0
-  world.query(Position, Velocity).each((position, velocity) => {
-    position.x += velocity.x * delta
-    distance += velocity.x * delta
-  })
-  return distance
-}
-
-// ✅ Sum into an object field or a typed array
-const total = { distance: 0 }
-
-// ✅ Create the callback once
-// Global hands each the frame value as an argument
-// eachRow takes no Global, so it reads such values from an object like total
-const move = (position, velocity, time) => {
-  const step = velocity.x * time.delta
-  position.x += step
-  total.distance += step
-}
-
-function updateMovement(world) {
-  total.distance = 0
-  world.query(Position, R(Velocity, Global(Time))).each(move)
-  return total.distance
+for (const {
+  start,
+  entities,
+  stores: [p, v],
+  indices: [pi, vi],
+} of moving.getPages()) {
+  if (start !== undefined) {
+    const end = start + entities.length
+    for (let row = start; row < end; row++) p.x[row] += v.x[row] * delta
+  } else {
+    for (let i = 0; i < entities.length; i++) p.x[pi[i]] += v.x[vi[i]] * delta
+  }
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read.
+`start` gives the first row when all selected columns can be walked consecutively. Zero is a valid start. The indexed loop works for every page, including mixed storage. On a scattered page, `pi === vi` means one offset lookup serves both stores. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
+
+Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
 
 ### Use `for...of` to break early
 

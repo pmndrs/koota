@@ -181,6 +181,12 @@ for (let i = 0, length = entities.length; i < length; i++) {
 }
 ```
 
+Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
+
+## Direct page access
+
+Use `query.getPages()` to read or write native trait arrays directly. A page exposes `stores` and a matching tuple of `indices` arrays in selection order. When `start` is defined, every store uses consecutive rows starting there. For a callback in view order, `.each()` automatically selects a sparse, table or mixed iterator from the projected data. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
+
 ## Ordered views
 
 Use `sortBy` to order a query by a numeric key from one trait.

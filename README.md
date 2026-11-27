@@ -1085,6 +1085,56 @@ for (let i = 0, length = entities.length; i < length; i++) {
 
 Treat the array as read-only. Finish reading before accessing the view again or changing membership or sort data. Use the view's traversal methods for guarded walks, or `toArray()` for an independent copy.
 
+### Modifying trait stores directly
+
+Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order. `indices[s][i]` locates `entities[i]` in the corresponding `stores[s]`. Tags and filters contribute no columns.
+
+```js
+const Position = table(trait({ x: 0 }))
+const Velocity = table(trait({ x: 1 }))
+const moving = world.query(Position, Velocity)
+
+for (const {
+  start,
+  entities,
+  stores: [p, v],
+  indices: [pi, vi],
+} of moving.getPages()) {
+  if (start !== undefined) {
+    const end = start + entities.length
+    for (let row = start; row < end; row++) p.x[row] += v.x[row] * delta
+  } else {
+    for (let i = 0; i < entities.length; i++) p.x[pi[i]] += v.x[vi[i]] * delta
+  }
+}
+```
+
+`start` gives the first row when all selected columns can be walked consecutively. Zero is a valid start. The indexed loop works for every page, including mixed storage. On a scattered page, `pi === vi` means one offset lookup serves both stores. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
+
+Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
+
+A tuple field's components start at the offset times the tuple's length. Write them in place.
+
+```js
+const Transform = trait({ position: [0, 0, 0] })
+const Velocity = trait({ value: [0, 0, 0] })
+
+for (const {
+  stores: [transform, velocity],
+  indices: [ti, vi],
+} of world.query(Transform, Velocity).getPages()) {
+  for (let i = 0; i < ti.length; i++) {
+    const t = ti[i] * 3,
+      v = vi[i] * 3
+    transform.position[t] += velocity.value[v] * delta
+    transform.position[t + 1] += velocity.value[v + 1] * delta
+    transform.position[t + 2] += velocity.value[v + 2] * delta
+  }
+}
+```
+
+Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

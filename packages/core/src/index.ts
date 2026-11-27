@@ -30,7 +30,6 @@ export { IsExcluded } from './query/terms';
 export type {
   QueryLayout,
   QueryPage,
-  QueryColumnPage,
   StoresFromParameters,
   PageStoresFromParameters,
 } from './query/types';

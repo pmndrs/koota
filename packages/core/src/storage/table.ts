@@ -222,12 +222,8 @@ export function evictTableValue(instance: TraitInstance, eid: number) {
 }
 
 /** Raw entity-indexed views translate offsets only when a caller asks for that layout. */
-export function entityIndexedStore(instance: TraitInstance, page?: number): Store<any> {
+export function entityIndexedStore(instance: TraitInstance): Store<any> {
   const column = instance.table!;
-  if (page !== undefined && !column.slots[page]) {
-    column.slots[page] = new Uint32Array(PAGE_SIZE);
-    if (column.raw) exposePage(instance, column.raw, page);
-  }
   if (column.raw) return column.raw;
   const raw = instance.trait[$internal].createStore();
   for (const id of Object.keys(column.slots)) exposePage(instance, raw, Number(id));

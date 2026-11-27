@@ -48,11 +48,10 @@ export type QueryUnsubscriber = () => void;
  * you own. Sort it for an order.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
-  /** Destroys the entities in the query, respecting defer scopes. */
-  destroyAll(): void;
+  /** Zero-copy array. Do not mutate it. Finish reading before another query run or membership change. */
+  readonly entities: readonly Entity[];
+  /** Native columns and their row offsets, in projection order. */
   getPages(): readonly QueryPage<T>[];
-  /** Native columns with a separate row offset for each projected data trait. */
-  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -271,26 +270,21 @@ export type QueryLayout = {
 
 export type QueryLayoutCache = QueryLayout & { version: number };
 
-export type RowCallback = (...args: any[]) => void;
-/** The walks of eachRow: by page of ids, and through the query's own list of entities. */
-export type RowWalks = {
-  byPage: (callback: RowCallback, layout: QueryLayout) => void;
-  byList: (
-    callback: RowCallback,
-    entities: readonly number[],
-    length: number,
-    ownedPages: number[]
-  ) => void;
+/**
+ * Direct column views whose capacity is internal and may grow in place. Use indices to visit
+ * entities and access only traits they hold or retain. Do not resize or replace columns.
+ */
+export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
+  readonly index: number;
+  readonly stores: PageStoresFromParameters<T>;
+  /** indices[s][i] locates entities[i] in stores[s]. A shared offset array permits one lookup across those stores. */
+  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
+  /** When present, every store can be walked consecutively from this row in entity order. */
+  readonly start: number | undefined;
+  readonly entities: readonly Entity[];
 };
 
 type StoreOffsets<S extends readonly unknown[]> = { [K in keyof S]: Uint16Array };
-
-export type QueryColumnPage<T extends QueryParameter[] = QueryParameter[]> = Omit<
-  QueryPage<T>,
-  'indices'
-> & {
-  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
-};
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
   ? [
@@ -309,9 +303,10 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
               : []),
       ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
     ]
-  : [];
+  : number extends T['length']
+    ? (unknown[][] | Record<string, unknown[][]>)[]
+    : [];
 
-/** The columns eachRow hands out for one trait: a list per field, or the list of records. */
 type StorePage<S> = S extends unknown[][]
   ? S[number]
   : { [P in keyof S]: S[P] extends unknown[] ? S[P][number] : never };

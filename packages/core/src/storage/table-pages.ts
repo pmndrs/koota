@@ -1,11 +1,13 @@
-import { getEntityId, PAGE_SIZE } from '../entity/handle';
+import { PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import { columnPage } from '../query/layout';
+import { gatherPages } from '../query/column-pages';
 import { isModifier } from '../query/query';
 import type { QueryInstance, QueryPage } from '../query/types';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { ViewBinding } from '../view/types';
-import { tableSlot, type Archetype, type TableStorage } from './table';
+import type { Archetype, TableStorage } from './table';
 
 type Plan = {
   storage: TableStorage;
@@ -14,7 +16,9 @@ type Plan = {
   known: number;
   version: number;
   queryVersion: number;
-  pages: QueryPage<any>[] | undefined;
+  pages: QueryPage<any>[];
+  packed: TraitInstance[];
+  chunks: WeakMap<Entity[], QueryPage<any>>;
 };
 
 const plans = new WeakMap<ViewBinding, Plan>();
@@ -42,42 +46,8 @@ function tableMatcher(query: QueryInstance) {
     excluded.every((t) => !table.traits.includes(t));
 }
 
-function pageStores(binding: ViewBinding, id: number): QueryPage<any>['stores'] {
-  return binding.stores.map((store) =>
-    Array.isArray(store)
-      ? store[id]
-      : Object.fromEntries(Object.entries(store).map(([key, values]) => [key, values[id]]))
-  ) as QueryPage<any>['stores'];
-}
-
-/** For a sparse filter or tracking query, group its matched entities by physical page. */
-function gather(query: QueryInstance, binding: ViewBinding) {
-  const groups = new Map<number, { entities: Entity[]; offsets: number[] }>();
-  const { dense, length } = query.exposed;
-  for (let i = 0; i < length; i++) {
-    const entity = dense[i] as Entity;
-    const eid = getEntityId(entity);
-    const slot = tableSlot(binding.instances[0], eid);
-    if (slot < 0) return;
-    for (let j = 1; j < binding.instances.length; j++) {
-      if (tableSlot(binding.instances[j], eid) !== slot) return;
-    }
-    const id = slot >>> 10;
-    let group = groups.get(id);
-    if (!group) groups.set(id, (group = { entities: [], offsets: [] }));
-    group.entities.push(entity);
-    group.offsets.push(slot & 1023);
-  }
-  return Array.from(groups, ([id, group], index) => ({
-    index,
-    stores: pageStores(binding, id),
-    entities: group.entities,
-    indices: Uint16Array.from(group.offsets),
-  }));
-}
-
 function buildPages(query: QueryInstance, binding: ViewBinding, plan: Plan) {
-  if (!plan.matches || query.ctx.deferDepth !== 0) return gather(query, binding);
+  if (!plan.matches || query.ctx.deferDepth !== 0) return gatherPages(query, binding, plan.packed);
   if (plan.known !== plan.storage.tables.size) {
     plan.tables = Array.from(plan.storage.tables.values()).filter(plan.matches);
     plan.known = plan.storage.tables.size;
@@ -86,39 +56,50 @@ function buildPages(query: QueryInstance, binding: ViewBinding, plan: Plan) {
   for (const table of plan.tables) {
     count += table.length;
     if (table.length && !binding.instances.every((instance) => table.traits.includes(instance))) {
-      return gather(query, binding);
+      return gatherPages(query, binding, plan.packed);
     }
   }
   // IsExcluded can narrow the visible membership of an otherwise matching table.
-  if (count !== query.exposed.length) return gather(query, binding);
+  if (count !== query.exposed.length) return gatherPages(query, binding, plan.packed);
   const pages: QueryPage<any>[] = [];
   for (const table of plan.tables) {
     for (let block = 0; block * PAGE_SIZE < table.length; block++) {
       const entities = table.entities[block];
-      pages.push({
-        index: pages.length,
-        stores: pageStores(binding, table.pages[block]),
-        indices: indices.subarray(0, entities.length),
-        entities,
-      });
+      let page = plan.chunks.get(entities);
+      if (page?.index !== pages.length || page.indices[0].length !== entities.length) {
+        const rows = entities.length === PAGE_SIZE ? indices : indices.subarray(0, entities.length);
+        page = {
+          index: pages.length,
+          entities,
+          start: 0,
+          stores:
+            page?.stores ??
+            binding.instances.map((instance) => columnPage(instance, table.pages[block])),
+          indices: binding.instances.map(() => rows),
+        };
+        plan.chunks.set(entities, page);
+      }
+      pages.push(page);
     }
   }
   return pages;
 }
 
 export function getTablePages(query: QueryInstance, binding: ViewBinding) {
-  if (!binding.instances.every((instance) => instance.table)) return;
   const storage = query.ctx.tables!;
   let plan = plans.get(binding);
   if (!plan || plan.storage !== storage) {
+    const packed = binding.instances.filter((instance) => instance.table);
     plan = {
       storage,
-      matches: tableMatcher(query),
+      matches: packed.length === binding.instances.length ? tableMatcher(query) : undefined,
       tables: [],
       known: 0,
       version: -1,
       queryVersion: -1,
-      pages: undefined,
+      pages: [],
+      packed,
+      chunks: new WeakMap(),
     };
     plans.set(binding, plan);
   }

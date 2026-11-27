@@ -6,7 +6,9 @@ import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
-import { compilePageLoop } from '../storage/cursors';
+import { readAoS } from '../storage/accessors';
+import { compileSparseLoop } from '../storage/cursors';
+import { compileMixedLoop, compileTableLoop, type TableCursor } from '../storage/table-iteration';
 import type { CursorKind, CursorSource } from '../storage/types';
 import { emit, hasSubscribers, notifyTraitChanged } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
@@ -47,13 +49,8 @@ export function ensureViewIterators(
 /**
  * Compiles a fresh iterator set. The serial line keeps every source distinct, since V8 hands
  * identical sources one shared function and feedback vector.
- * Unrolls each trait into its own accessor call site. Each site sees one function, so V8 can inline
- * the accessors no matter how many traits the app iterates elsewhere. Storage is only reached
- * through the trait definition. A SoA trait is walked with its cursor, and its cursor compiler
- * writes the source that binds the cursor per page and moves it per entity. An AoS trait is
- * read with get, which returns the stored value. A read trait is handed over the same way and
- * then left alone. Nothing is written back or compared for it, and it has no place among the
- * written traits that tracking and change delivery count by.
+ * Each projected SoA trait contributes its cursor operations. AoS traits bind pages of records,
+ * and custom accessors have their own call sites. The loop is chosen once for the projection.
  */
 function compileViewIterators(traits: Trait[], projection: ViewBinding['projection']): ViewIterators {
   const accessors: unknown[] = [];
@@ -67,11 +64,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const detect: string[] = [];
   const snapshot: string[] = [];
   const args: string[] = [];
-  const globals: string[] = [];
-  const globalBind: string[] = [];
-  const globalFlush: string[] = [];
-  let paged = false;
-  const resolve: string[] = [];
+  const table: TableCursor[] = [];
 
   for (let j = 0; j < traits.length; j++) {
     const traitCtx = traits[j][$internal];
@@ -81,20 +74,17 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
+    if (traitCtx.table) {
+      hoist.push(`var slots${j} = buffers.binding.instances[${j}].table.slots, tp${j} = -1;`);
+    }
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
       const c = `c${j}`;
-      const packed = traitCtx.table;
-      const source = packed
+      const source = traitCtx.table
         ? cursor.compile(c, `s${j}`, `tp${j}`, `to${j}`)
         : cursor.compile(c, `s${j}`);
-      if (packed) {
-        hoist.push(`var slots${j} = buffers.binding.instances[${j}].table.slots, tp${j} = -1;`);
-        rebind.push(`var ids${j} = slots${j}[pg];`);
-        resolve.push(`var addr${j} = (ids${j}?.[off] || 1) - 1, to${j} = addr${j} & 1023;
-          if ((addr${j} >>> 10) !== tp${j}) { tp${j} = addr${j} >>> 10; ${source.bind} }`);
-      } else rebind.push(source.bind);
-      paged = true;
+      if (traitCtx.table) table.push({ index: j, bind: source.bind });
+      else rebind.push(source.bind);
       args.push(c);
       hoist.push(`var ${c} = cursors[${j}].__KIND__; ${source.init}`);
       seek.push(source.seek);
@@ -106,17 +96,25 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 
     // The callback holds the stored value itself and cannot replace it, so there is nothing to
     // write back. A value mutated in place is the same reference, so its snapshot is compared.
-    bind.push(`const g${j} = a[${accessors.length}];`);
-    accessors.push(traitCtx.get);
+    if (traitCtx.table) {
+      table.push({ index: j, bind: `var records${j} = s${j}[tp${j}];` });
+      read.push(`var r${j} = records${j}[to${j}];`);
+    } else if (traitCtx.get === readAoS) {
+      rebind.push(`var records${j} = s${j}[pg];`);
+      read.push(`var r${j} = records${j}[off];`);
+    } else {
+      bind.push(`const g${j} = a[${accessors.length}];`);
+      accessors.push(traitCtx.get);
+      read.push(`var r${j} = g${j}(ctx, eid, s${j});`);
+    }
     args.push(`r${j}`);
-    read.push(`var r${j} = g${j}(ctx, eid, s${j});`);
-    if (w === -1) continue;
     snapshot.push(`if (observed${j}) snapshotAtomic(r${j}, snapshots, ${j});`);
     detect.push(`if (observed${j} && atomicChanged(r${j}, snapshots[${j}])) ${record}`);
   }
 
   // Target values are passed as arguments and never enter trait writeback or tracking.
   // Match sets belong to the binding, so shared iterators read them per walk.
+  const paged = rebind.length > 0 || table.length > 0;
   let traitIndex = 0;
   const projectedArgs = projection.map((part, j) => {
     if (typeof part === 'function' || part.mode === 'read') return args[traitIndex++];
@@ -187,10 +185,14 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
       ${before.join('\n      ')}
       ${call}
       ${after.join('\n      ')}`;
-  const packed = resolve.length !== 0 && resolve.length === projection.length;
+
   const loop = (body: string) => {
-    if (packed) return compileTableLoop(rebind, resolve, body);
-    if (paged) return compilePageLoop(rebind.join(' '), resolve.join(' ') + body);
+    if (table.length > 0) {
+      return table.length === projection.length
+        ? compileTableLoop(table, body)
+        : compileMixedLoop(table, rebind, body);
+    }
+    if (paged) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
       var entity = entities[i], eid = entity & ${ENTITY_ID_MASK};
@@ -243,32 +245,6 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     commitGlobal,
     commitAtomicGlobal
   ) as ViewIterators;
-}
-
-/** Bind the physical columns once for consecutive live rows in view order.
- * Sorted views, filtered sequences and retained values may visit a single row per run. */
-function compileTableLoop(bind: string[], resolve: string[], body: string) {
-  const aligned =
-    resolve
-      .slice(1)
-      .map((_, i) => `addr${i + 1} === addr0`)
-      .join(' && ') || 'true';
-  const advance = resolve.map((_, i) => `to${i} = (to${i} + 1) | 0;`).join(' ');
-  return `
-    var chunks = ctx.tables.chunks;
-    for (var i = 0; i < length;) {
-      var entity = entities[i], eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
-      ${bind.join(' ')}
-      ${resolve.join(' ')}
-      var chunk = chunks[tp0];
-      var sequence = chunk && (${aligned}) ? chunk.entities : null;
-      do {
-        ${body}
-        if ((i = (i + 1) | 0) === length) break;
-        entity = entities[i];
-        ${advance}
-      } while (sequence && sequence[to0] === entity);
-    }`;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */

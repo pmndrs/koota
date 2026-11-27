@@ -270,7 +270,23 @@ world.query(Removed(ServerSync)).each((serverSync) => {
 })
 ```
 
-Queries registered after removal can read retained values until re-addition or eviction. Late readers receive retained destroyed entities in destroy order.
+Queries registered after removal can read retained values until re-addition or eviction. Late readers receive retained destroyed entities in destroy order. For a custom page loop:
+
+```js
+const RemovedPosition = createRemoved()
+for (const {
+  stores: [position],
+  indices: [indices],
+  entities,
+} of world.query(RemovedPosition(Position)).getPages()) {
+  for (let i = 0; i < indices.length; i++) {
+    const offset = indices[i]
+    recordRemoval(entities[i], position.x[offset], position.y[offset])
+  }
+}
+```
+
+Finish page reads before structural mutations that may evict or reuse their rows.
 
 Retained relation pairs still match query filters. Children destroyed with their parent through `autoDestroy` keep that parent for matching. Ordinary relation readers require a live entity. A live entity that drops a pair or whose target dies loses the pair as before.
 
