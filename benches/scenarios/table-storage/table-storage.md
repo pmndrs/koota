@@ -101,18 +101,31 @@ Values are median µs per frame. Labs measured a 44.6% reduction for hybrid `.ea
 
 An untimed replay counted consecutive physical rows in query order. On frame 256, after selection had visited every mover once, the 8,184 matching entities occupied eight consecutive ranges across eight pages with a sparse selection tag. Wrapping the tag in `table()` split the same query order into 6,361 ranges across nine pages. Raw page iteration can still visit those nine pages in physical order.
 
-### Where the motion frame spends its time
+### Steady motion over 10,000 entities
 
-A separate diagnostic recorded timestamps before the frame, after the initial edits, after each of the four passes and after restoring the traits. Each row below is the arithmetic mean in µs over 12,288 measured frames, from six runs with 1,024 warmup frames and 2,048 measured frames apiece. The edits column includes both sets of edits. The intervals summed to the elapsed time on every individual frame. Each run passed the motion fixture's membership and position checks.
+Each Labs iteration adds velocity to position once for all 10,000 entities. Setup spawns the entities before timing and membership stays fixed. The same named callback runs for both storage layouts.
 
-| Layout and loop    | Edits | First pass | Passes 2–4 combined | Whole frame |
-| ------------------ | ----: | ---------: | ------------------: | ----------: |
-| Hybrid `.each()`   |  6.92 |      22.24 |               24.80 |       53.95 |
-| Hybrid tuned pages |  6.13 |       7.03 |               20.35 |       33.51 |
-| Table `.each()`    | 15.51 |      54.37 |              161.72 |      231.60 |
-| Table tuned pages  | 15.31 |       7.11 |               20.53 |       42.94 |
+| Storage | `.each(integrate)` | Counted `getPages()` |
+| ------- | -----------------: | -------------------: |
+| Sparse  |            9.42 µs |              8.23 µs |
+| Table   |            9.92 µs |              8.15 µs |
 
-Rounding can leave a 0.01 µs difference in the totals. The earlier Labs table reports medians from a separate run. In this diagnostic, full-frame controls timed only at entry and exit averaged 51.86 and 33.83 µs for hybrid `.each()` and pages, and 235.25 and 42.07 µs for the all-table layout. In hybrid storage, the first-pass gap was 15.21 µs and later passes differed by 1.49 µs each. Subtracting that recurring difference leaves a first-pass premium of about 13.7 µs, or two thirds of the measured 20.44 µs frame gap.
+Times are the median of eight fresh-process block medians on an Apple M4 Pro with Node 24.14.0. All cases produced the expected checksum of 49,995,000.
+
+### Motion frames with zero, one and four passes
+
+Labs timed complete frames with the same edits and a different number of movement passes. Each layout has one edits-only control. All cases use the same 65,536 starting entities, the same rotating selection and velocity edits, and the same named motion callback. Each snapshot checks membership and motion for the specified number of passes.
+
+Median of eight fresh-process block medians in µs per complete frame on the M4 Pro with Node 24.14.0.
+
+| Layout and loop    | Edits only | Edits + 1 pass | Edits + 4 passes |
+| ------------------ | ---------: | -------------: | ---------------: |
+| Hybrid `.each()`   |       4.90 |          28.29 |            52.85 |
+| Hybrid tuned pages |       4.90 |          12.52 |            32.79 |
+| Table `.each()`    |      13.84 |          70.88 |           252.71 |
+| Table tuned pages  |      13.84 |          22.12 |            43.29 |
+
+Subtracting the hybrid edits-only median from the one-pass median estimates 23.39 µs for the first callback pass and 7.62 µs for pages. Subtracting the one-pass median from the four-pass median and dividing by three estimates 8.19 and 6.76 µs per subsequent pass. Those differences are estimates from independently timed workloads. Labs flagged substantial within-process variation for all-table `.each()` (±26% for one pass and ±29% for four).
 
 ## Iteration contract
 
@@ -152,6 +165,13 @@ git worktree add --detach ../table-storage-shared-indices eb26c3ad
 cp benches/scenarios/table-storage/object-iteration.bench.ts ../table-storage-shared-indices/benches/scenarios/table-storage/
 pnpm bench --against ../table-storage-shared-indices '@table-objects @query-accessor' -n storage-walker-control
 pnpm bench --against ../table-storage-shared-indices '@table-motion @table-split @movement' -n native-pages-control
+```
+
+To compare the 10,000-entity steady motion layouts and the structural motion frames by pass count, run:
+
+```sh
+pnpm bench '@movement' --blocks 8 -n steady-motion-labs
+pnpm bench '@motion-passes' --blocks 8 -n motion-labs-pass-counts
 ```
 
 For the named callback comparison, run from the current experiment branch. Copy the current fixtures to the comparison checkout of `fc6e2d8b`.
