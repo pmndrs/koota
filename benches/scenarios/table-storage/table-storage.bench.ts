@@ -1,6 +1,33 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, table, trait } from 'koota';
+import { $internal, createWorld, getEntityId, table, trait, type QueryPage } from 'koota';
 import { warmWalks } from '../../warm-walks';
+
+type Vector = { x: number; y: number };
+type Columns = { x: number[]; y: number[] };
+
+function integrate(p: Vector, v: Vector) {
+  p.x += v.x;
+  p.y += v.y;
+}
+
+function increment(p: Vector) {
+  p.y++;
+}
+
+/** Compare a single named row callback with the native counted and indexed loops. */
+function walkRows(page: QueryPage, visit: (pi: number, vi: number) => void) {
+  if (page.start !== undefined) {
+    const end = page.start + page.entities.length;
+    for (let row = page.start; row < end; row++) visit(row, row);
+  } else {
+    const [pi, vi] = page.indices;
+    if (pi === vi) {
+      for (let i = 0; i < pi.length; i++) visit(pi[i], pi[i]);
+    } else {
+      for (let i = 0; i < pi.length; i++) visit(pi[i], vi[i]);
+    }
+  }
+}
 
 function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
   warmWalks();
@@ -21,11 +48,33 @@ function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
 }
 
 function movement(mode: Parameters<typeof setup>[0]) {
-  for (const walk of mode === 'split'
-    ? ['each', 'getPages']
-    : ['each', 'getPages', 'indexed pages']) {
+  for (const walk of ['each', 'getPages', 'indexed pages', 'row callback', 'query-order columns']) {
     bench(`${mode} / ${walk}`, function* () {
       const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
+      const instances = world[$internal].traitInstances;
+      const pData = instances[Position.id]!,
+        vData = instances[Velocity.id]!;
+      const pp = pData.store as { x: number[][]; y: number[][] };
+      const vp = vData.store as { x: number[][]; y: number[][] };
+      const pSlots = pData.table?.slots,
+        vSlots = vData.table?.slots;
+      function queryOrderColumns() {
+        const entities = moving.entities;
+        for (let i = 0; i < entities.length; i++) {
+          const eid = getEntityId(entities[i]),
+            pg = eid >>> 10,
+            off = eid & 1023;
+          const p = pSlots ? pSlots[pg][off] - 1 : eid;
+          const v = vSlots ? vSlots[pg][off] - 1 : eid;
+          pp.x[p >>> 10][p & 1023] += vp.x[v >>> 10][v & 1023];
+          pp.y[p >>> 10][p & 1023] += vp.y[v >>> 10][v & 1023];
+        }
+      }
+      let position: Columns, velocity: Columns;
+      function integrateRows(pi: number, vi: number) {
+        position.x[pi] += velocity.x[vi];
+        position.y[pi] += velocity.y[vi];
+      }
       let frames = 0;
       yield {
         bench: () => {
@@ -34,13 +83,18 @@ function movement(mode: Parameters<typeof setup>[0]) {
           for (let i = start; i < start + 8; i++) movers[i].remove(Velocity);
           for (let step = 0; step < 4; step++) {
             if (walk === 'each') {
-              moving.each((p, v) => {
-                p.x += v.x;
-                p.y += v.y;
-              });
+              moving.each(integrate);
+            } else if (walk === 'query-order columns') {
+              queryOrderColumns();
             } else {
               for (const page of moving.getPages()) {
                 const [p, v] = page.stores;
+                if (walk === 'row callback') {
+                  position = p;
+                  velocity = v;
+                  walkRows(page, integrateRows);
+                  continue;
+                }
                 const [pi, vi] = page.indices;
                 if (walk === 'getPages' && page.start !== undefined) {
                   const end = page.start + page.entities.length;
@@ -109,9 +163,7 @@ group('selection churn and point writes @table-storage @table-selection', () => 
               entity.set(Position, { y: 1 });
             }
             if (walk === 'each') {
-              selected.each((p) => {
-                p.y += 1;
-              });
+              selected.each(increment);
             } else {
               for (const page of selected.getPages()) {
                 const [p] = page.stores;

@@ -12,6 +12,7 @@ import {
   required,
   table,
   trait,
+  type Entity,
 } from '../../src';
 
 describe('table storage', () => {
@@ -276,6 +277,43 @@ describe('table storage', () => {
       })
     ).toThrow('stop');
     expect(query.length).toBe(2);
+    world.destroy();
+  });
+
+  it('keeps cached walks in query order after migrations and a spawn inside the callback', () => {
+    const P = table(trait({ x: 0 }));
+    const V = table(trait({ value: 1 }));
+    const Flag = table(trait());
+    const world = createWorld();
+    const query = world.query(P, V);
+    const members = Array.from({ length: 1100 }, (_, i) => world.spawn(P({ x: i }), V));
+    function move(p: { x: number }, v: { value: number }) {
+      p.x += v.value;
+    }
+    query.each(move);
+    members[2].add(Flag);
+    members[4].remove(V);
+    const order = query.toArray();
+    const visits: number[] = [];
+    function visit(p: { x: number }, v: { value: number }, entity: Entity, i: number) {
+      visits.push(entity);
+      expect(entity).toBe(order[i]);
+      if (i === 23) world.spawn(P, V);
+      move(p, v);
+    }
+    query.each(visit);
+    expect(visits).toEqual(order);
+    expect(members.map((entity) => entity.get(P)!.x)).toEqual(
+      members.map((_, i) => i + (i === 4 ? 1 : 2))
+    );
+    expect(query.length).toBe(order.length + 1);
+    function stop(_p: { x: number }, _v: { value: number }, entity: Entity) {
+      entity.remove(V);
+      throw Error('stop');
+    }
+    expect(() => query.each(stop)).toThrow('stop');
+    expect(query.length).toBe(order.length);
+    query.each(move);
     world.destroy();
   });
 

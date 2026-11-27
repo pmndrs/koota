@@ -13,13 +13,12 @@ export function warmWalks() {
   for (let i = 0; i < 8; i++) world.spawn(A, B);
   // V8 starts recording what a call site sees once the function has run about eight times. Five
   // repeats was the fewest that always worked, so this runs three times that.
+  function addValues(a: { value: number }, b: { value: number }) {
+    a.value += b.value;
+  }
   for (let i = 0; i < 16; i++) {
-    world.query(A, B).each((a, b) => {
-      a.value += b.value;
-    });
-    world.query(B, A).each((b, a) => {
-      b.value += a.value;
-    });
+    world.query(A, B).each(addValues);
+    world.query(B, A).each(addValues);
   }
   world.destroy();
 }
