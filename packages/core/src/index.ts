@@ -30,6 +30,7 @@ export { IsExcluded } from './query/terms';
 export type {
   QueryLayout,
   QueryPage,
+  QueryColumnPage,
   StoresFromParameters,
   PageStoresFromParameters,
 } from './query/types';
@@ -75,6 +76,7 @@ export type {
 } from './relation/types';
 export { getStore } from './trait/registry';
 export { trait } from './trait/trait';
+export { table } from './storage/table';
 export { required } from './storage/schema';
 export type {
   ConfigurableTrait,

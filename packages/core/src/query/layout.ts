@@ -1,6 +1,9 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { getTablePages } from '../storage/table-pages';
+import { entityIndexedStore } from '../storage/table';
 import { createColumn } from '../storage/stores';
+import type { TraitInstance } from '../trait/types';
 import type { Store } from '../storage/types';
 import type { EntitySource, ViewBinding } from '../view/types';
 import type {
@@ -110,7 +113,11 @@ export function getQueryPages(
   source: EntitySource,
   binding: ViewBinding
 ): QueryPage<any>[] {
-  const { traits, stores } = binding;
+  const { stores } = binding;
+  if (query.ctx.tables && binding.instances.some((instance) => instance.table)) {
+    const dense = getTablePages(query, binding);
+    if (dense) return dense;
+  }
   const layout = ensureQueryLayout(query, source.dense, source.length);
   if (layout.pageCount === 0) return [];
 
@@ -130,13 +137,10 @@ export function getQueryPages(
     const id = layout.pageIds[p];
     const start = layout.pageStarts[p];
     const end = start + layout.pageCounts[p];
-    const pageStores = stores.map((store, i) => {
-      // Materialize missing pages so later trait additions use the same arrays.
-      if (Array.isArray(store)) return (store[id] ??= []);
-      const schema = traits[i].schema as Record<string, unknown>;
-      const page: Record<string, unknown[]> = {};
-      for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
-      return page;
+    const pageStores = stores.map((physical, i) => {
+      const instance = binding.instances[i];
+      const store = instance.table ? entityIndexedStore(instance, id) : physical;
+      return columnPage(store, instance, id);
     });
     pages.push({
       index: p,
@@ -148,4 +152,13 @@ export function getQueryPages(
 
   cache.push({ stores: stores.slice(), pages });
   return pages;
+}
+
+/** Materialize missing columns so a later add can use the same page. */
+export function columnPage(store: Store<any>, instance: TraitInstance, id: number) {
+  if (Array.isArray(store)) return (store[id] ??= []);
+  const schema = instance.schema as Record<string, unknown>;
+  const page: Record<string, unknown[]> = {};
+  for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
+  return page;
 }

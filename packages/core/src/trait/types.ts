@@ -25,6 +25,7 @@ import type {
   Store,
   StoreType,
 } from '../storage/types';
+import type { TableColumn } from '../storage/table';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
 
@@ -113,6 +114,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
+  table: boolean;
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
@@ -208,6 +210,7 @@ export type IsTag<T extends Trait> = ExtractIsTag<T>;
 export interface TraitInstance<T extends Trait = Trait, S extends Schema = ExtractSchema<T>> {
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
+  table: TableColumn | undefined;
   generationId: number;
   /** The mask table of this generation, held here so a membership read skips ctx.entityMasks. */
   masks: Uint32Array[];

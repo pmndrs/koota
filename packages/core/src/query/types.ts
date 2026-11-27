@@ -53,6 +53,8 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   /** Destroy the live entities in the current result, in view order, respecting defer scopes. */
   destroyAll(): void;
   getPages(): readonly QueryPage<T>[];
+  /** Native columns with a separate row offset for each projected data trait. */
+  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -278,6 +280,15 @@ export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
   readonly stores: PageStoresFromParameters<T>;
   readonly indices: Uint16Array;
   readonly entities: readonly Entity[];
+};
+
+type StoreOffsets<S extends readonly unknown[]> = { [K in keyof S]: Uint16Array };
+
+export type QueryColumnPage<T extends QueryParameter[] = QueryParameter[]> = Omit<
+  QueryPage<T>,
+  'indices'
+> & {
+  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
 };
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]

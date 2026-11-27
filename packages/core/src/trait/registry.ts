@@ -1,5 +1,6 @@
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
+import { entityIndexedStore } from '../storage/table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createSubscriptions } from './hooks';
@@ -29,6 +30,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
   const data: TraitInstance = {
     version: 0,
+    table: undefined,
     generationId,
     masks: ctx.entityMasks[generationId],
     bitflag: 1 << (slot % 31),
@@ -78,7 +80,7 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  return instance.store as ExtractStore<C>;
+  return (instance.table ? entityIndexedStore(instance) : instance.store) as ExtractStore<C>;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {
