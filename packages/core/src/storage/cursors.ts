@@ -11,7 +11,7 @@ import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
  * scattered lists cheap. The index is kept an integer so stepping it needs no overflow check.
  * The source walks `entities` up to `length`, which must be at least one.
  */
-export function compilePageLoop(bind: string, step: string): string {
+export function compileSparseLoop(bind: string, step: string): string {
   return `
     var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
     walk: for (;;) {
@@ -78,7 +78,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
               var length = entities.length;
               if (length === 0) return;
               ${source.init}
-              ${compilePageLoop(source.bind, `${source.seek.plain} visit(record, i);`)}
+              ${compileSparseLoop(source.bind, `${source.seek.plain} visit(record, i);`)}
             };
           };`)() as CursorCompiler['createReader'];
       }

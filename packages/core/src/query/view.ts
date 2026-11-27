@@ -22,7 +22,6 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { getQueryPages } from './layout';
-import { getColumnPages } from './column-pages';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -33,14 +32,7 @@ import {
 import { walkQueryRows } from './row-walk';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import type {
-  Query,
-  QueryInstance,
-  QueryParameter,
-  QueryView,
-  QueryPage,
-  QueryColumnPage,
-} from './types';
+import type { Query, QueryInstance, QueryParameter, QueryView, QueryPage } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -79,12 +71,7 @@ class View implements QueryView<any> {
     return sortByView(this, trait, selector, this.query);
   }
 
-  getPages(): readonly QueryPage<any>[];
-  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<any>[];
-  getPages(options?: {
-    indices: 'per-store';
-  }): readonly QueryPage<any>[] | readonly QueryColumnPage<any>[] {
-    if (options) return getColumnPages(this.query, this.source, this.binding);
+  getPages(): readonly QueryPage<any>[] {
     return getQueryPages(this.query, this.source, this.binding);
   }
 

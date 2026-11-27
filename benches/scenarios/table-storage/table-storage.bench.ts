@@ -22,8 +22,8 @@ function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
 
 function movement(mode: Parameters<typeof setup>[0]) {
   for (const walk of mode === 'split'
-    ? ['each', 'getPages', 'per-store pages']
-    : ['each', 'getPages']) {
+    ? ['each', 'getPages']
+    : ['each', 'getPages', 'indexed pages']) {
     bench(`${mode} / ${walk}`, function* () {
       const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
       let frames = 0;
@@ -38,25 +38,29 @@ function movement(mode: Parameters<typeof setup>[0]) {
                 p.x += v.x;
                 p.y += v.y;
               });
-            } else if (walk === 'per-store pages') {
-              for (const {
-                stores: [p, v],
-                indices: [pi, vi],
-              } of moving.getPages({ indices: 'per-store' })) {
-                for (let i = 0; i < pi.length; i++) {
-                  p.x[pi[i]] += v.x[vi[i]];
-                  p.y[pi[i]] += v.y[vi[i]];
-                }
-              }
             } else {
-              for (const {
-                stores: [p, v],
-                indices,
-              } of moving.getPages()) {
-                for (let i = 0; i < indices.length; i++) {
-                  const row = indices[i];
-                  p.x[row] += v.x[row];
-                  p.y[row] += v.y[row];
+              for (const page of moving.getPages()) {
+                const [p, v] = page.stores;
+                const [pi, vi] = page.indices;
+                if (walk === 'getPages' && page.start !== undefined) {
+                  const end = page.start + page.entities.length;
+                  for (let row = page.start; row < end; row++) {
+                    p.x[row] += v.x[row];
+                    p.y[row] += v.y[row];
+                  }
+                } else if (walk === 'getPages' && pi === vi) {
+                  for (let i = 0; i < pi.length; i++) {
+                    const row = pi[i];
+                    p.x[row] += v.x[row];
+                    p.y[row] += v.y[row];
+                  }
+                } else {
+                  for (let i = 0; i < pi.length; i++) {
+                    const pRow = pi[i],
+                      vRow = vi[i];
+                    p.x[pRow] += v.x[vRow];
+                    p.y[pRow] += v.y[vRow];
+                  }
                 }
               }
             }
@@ -92,32 +96,47 @@ group('motion with table position and sparse velocity @table-storage @table-spli
 
 group('selection churn and point writes @table-storage @table-selection', () => {
   for (const mode of ['sparse', 'table', 'hybrid'] as const) {
-    bench(mode, function* () {
-      const { world, Position, Selected, selected, entities } = setup(mode);
-      let frames = 0;
-      yield {
-        bench: () => {
-          const start = frames++ * 256;
-          for (let i = start; i < start + 256; i++) {
-            const entity = entities[(i * 25173) & 65535];
-            entity.add(Selected);
-            entity.set(Position, { y: 1 });
-          }
-          selected.each((p) => {
-            p.y += 1;
-          });
-          for (let i = start; i < start + 256; i++) entities[(i * 25173) & 65535].remove(Selected);
-        },
-        snapshot: () => {
-          assert.equal(selected.length, 0);
-          for (let i = (frames - 1) * 256; i < frames * 256; i++) {
-            const id = (i * 25173) & 65535;
-            assert.equal(entities[id].get(Position), { x: id, y: 2 });
-          }
-          return 256;
-        },
-      };
-      world.destroy();
-    });
+    for (const walk of ['each', 'getPages']) {
+      bench(`${mode} / ${walk}`, function* () {
+        const { world, Position, Selected, selected, entities } = setup(mode);
+        let frames = 0;
+        yield {
+          bench: () => {
+            const start = frames++ * 256;
+            for (let i = start; i < start + 256; i++) {
+              const entity = entities[(i * 25173) & 65535];
+              entity.add(Selected);
+              entity.set(Position, { y: 1 });
+            }
+            if (walk === 'each') {
+              selected.each((p) => {
+                p.y += 1;
+              });
+            } else {
+              for (const page of selected.getPages()) {
+                const [p] = page.stores;
+                if (page.start !== undefined) {
+                  const end = page.start + page.entities.length;
+                  for (let row = page.start; row < end; row++) p.y[row]++;
+                } else {
+                  const [rows] = page.indices;
+                  for (let i = 0; i < rows.length; i++) p.y[rows[i]]++;
+                }
+              }
+            }
+            for (let i = start; i < start + 256; i++) entities[(i * 25173) & 65535].remove(Selected);
+          },
+          snapshot: () => {
+            assert.equal(selected.length, 0);
+            for (let i = (frames - 1) * 256; i < frames * 256; i++) {
+              const id = (i * 25173) & 65535;
+              assert.equal(entities[id].get(Position), { x: id, y: 2 });
+            }
+            return 256;
+          },
+        };
+        world.destroy();
+      });
+    }
   }
 });
