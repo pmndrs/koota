@@ -123,10 +123,22 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
   bench('eachRow', function* () {
     const { world, query, checksum } = setup();
     yield () => {
-      world.query(query).eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
-        position.y[row] += velocity.y[row];
-      });
+      for (const page of world.query(query).getPages()) {
+        const [position, velocity] = page.stores;
+        if (page.start !== undefined) {
+          const end = page.start + page.entities.length;
+          for (let row = page.start; row < end; row++) {
+            position.x[row] += velocity.x[row];
+            position.y[row] += velocity.y[row];
+          }
+        } else {
+          const [pi, vi] = page.indices;
+          for (let i = 0; i < pi.length; i++) {
+            position.x[pi[i]] += velocity.x[vi[i]];
+            position.y[pi[i]] += velocity.y[vi[i]];
+          }
+        }
+      }
     };
     return checksum();
   });

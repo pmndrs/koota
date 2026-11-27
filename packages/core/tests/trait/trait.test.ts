@@ -327,10 +327,18 @@ describe('Trait', () => {
         i % 2 === 0 ? world.spawn(Position({ value: [i, i, i] })) : world.spawn()
       ).filter((entity) => entity.has(Position));
 
-      world.query(Position).eachRow((position, row) => {
-        expectTypeOf(position).toEqualTypeOf<{ value: number[]; mass: number[] }>();
-        position.value[row * 3 + 1] += position.mass[row];
-      });
+      const pages = world.query(Position).getPages();
+      expectTypeOf(pages[0].stores).toEqualTypeOf<[{ value: number[]; mass: number[] }]>();
+
+      for (const {
+        stores: [position],
+        indices: [indices],
+      } of pages) {
+        for (let i = 0; i < indices.length; i++) {
+          const o = indices[i] * 3;
+          position.value[o + 1] += position.mass[indices[i]];
+        }
+      }
 
       expect(entities.map((entity) => entity.get(Position)!.value[1])).toEqual(
         entities.map((_, i) => i * 2 + 1)
