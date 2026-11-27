@@ -86,6 +86,21 @@ Keeping the motion fields packed and the selection tag sparse cut callback frame
 
 The page-order loop can walk packed motion columns consecutively even when selection churn rearranges the source query. For scattered sparse and split data, the hand-written query-order loop also pays for jumping between pages. On the hybrid frame, routing each row to a named callback took 108.92 µs. The portable indexed loop took 46.01 µs, so the public page API keeps the index arrays as its universal loop.
 
+### Motion benchmark rerun
+
+An interleaved run compared the same named movement callbacks on `fc6e2d8b` and `f1ee668a`. On the existing 10,000-entity sparse movement test, one `.each(integrate)` pass fell from 14.63 to 9.68 µs. The counted page loop took 8.50 µs. The structural fixture measures whole frames, including four movement passes and the selection and velocity edits.
+
+| Structural motion layout | Previous `.each()` | New `.each()` | Indexed pages | Specialized page loop |
+| ------------------------ | -----------------: | ------------: | ------------: | --------------------: |
+| Sparse                   |             247.33 |        250.31 |        106.04 |                102.56 |
+| Table                    |             259.44 |        260.81 |         57.15 |                 45.64 |
+| Hybrid                   |             102.06 |         56.58 |         47.49 |                 35.29 |
+| Split                    |             400.85 |        415.13 |        249.75 |                250.29 |
+
+Values are median µs per frame. Labs measured a 44.6% reduction for hybrid `.each()` and classified the other three structural layouts as neutral. CPU clock drift between paired blocks reached 7.4%, so small differences are inconclusive.
+
+An untimed replay counted consecutive physical rows in query order. On frame 256, after selection had visited every mover once, the 8,184 matching entities occupied eight consecutive ranges across eight pages with a sparse selection tag. Wrapping the tag in `table()` split the same query order into 6,361 ranges across nine pages. Raw page iteration can still visit those nine pages in physical order.
+
 ## Iteration contract
 
 `.each()` compiles the loop for the data that the callback reads. A sparse tag used as a filter contributes no data column. The sparse walker binds columns for runs of entity IDs on the same page. The table walker binds a packed chunk and increments row offsets as long as successive entries in the view match successive entities in the chunk. The mixed walker resolves table offsets by entity while keeping sparse and table columns bound to their current pages. For ordinary queries with long consecutive runs, the iterator caches the page and row ranges in query order. Structural changes invalidate the ranges. Tracked walks use the same addresses and collect change records before deferred edits apply. Nested walks borrow independent records.
@@ -131,7 +146,9 @@ For the named callback comparison, run from the current experiment branch. Copy 
 ```sh
 git worktree add --detach ../each-named-base fc6e2d8b
 cp benches/warm-walks.ts ../each-named-base/benches/
+cp benches/api/query/query-walk.bench.ts ../each-named-base/benches/api/query/
 cp benches/scenarios/table-storage/*.bench.ts ../each-named-base/benches/scenarios/table-storage/
 pnpm bench --against ../each-named-base '@each-throughput @table-motion @table-split' -n named-iteration-final
 pnpm bench --against ../each-named-base '@table-selection @table-objects' -n named-iteration-controls
+pnpm bench --against ../each-named-base '@movement @table-motion @table-split' -n motion-named-frame
 ```

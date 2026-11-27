@@ -9,8 +9,13 @@ const Velocity = trait({ x: 0, y: 0 });
 const Time = trait({ delta: 1 });
 const Dirty = trait();
 
-/** Walks every entity with the view iterator and with each. */
-group(`entity walk ${COUNT} @query @query-walk`, () => {
+function integrate(position: { x: number; y: number }, velocity: { x: number; y: number }) {
+  position.x += velocity.x;
+  position.y += velocity.y;
+}
+
+/** Walks 10k entities with the view iterator and with each. */
+group('entity walk 10k @query @query-walk', () => {
   const setup = () => {
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position({ x: i }), Velocity);
@@ -59,9 +64,10 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     // the number of steps.
     const checksum = () => {
       let sum = 0;
-      world.query(query).each((position) => {
-        sum = (sum + position.x - 2 * position.y) | 0;
-      });
+      function addPosition(position: { x: number; y: number }) {
+        sum = (sum + position.x - position.y / 2) | 0;
+      }
+      world.query(query).each(addPosition);
       world.destroy();
       return sum;
     };
@@ -84,10 +90,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     warmWalks();
     const { world, query, checksum } = setup();
     yield () => {
-      world.query(query).each((position, velocity) => {
-        position.x += velocity.x;
-        position.y += velocity.y;
-      });
+      world.query(query).each(integrate);
     };
     return checksum();
   }).batch(true);
