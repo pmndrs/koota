@@ -16,6 +16,7 @@ type Plan = {
   known: number;
   version: number;
   queryVersion: number;
+  deferred: boolean;
   pages: QueryPage<any>[];
   packed: TraitInstance[];
   chunks: WeakMap<Entity[], QueryPage<any>>;
@@ -97,14 +98,21 @@ export function getTablePages(query: QueryInstance, binding: ViewBinding) {
       known: 0,
       version: -1,
       queryVersion: -1,
+      deferred: false,
       pages: [],
       packed,
       chunks: new WeakMap(),
     };
     plans.set(binding, plan);
   }
-  if (plan.version !== storage.version || plan.queryVersion !== query.version) {
+  if (
+    plan.version !== storage.version ||
+    plan.queryVersion !== query.version ||
+    (plan.deferred && query.ctx.deferDepth === 0)
+  ) {
     plan.pages = buildPages(query, binding, plan);
+    // A gathered snapshot can be reused in the scope. Outside it, try the native chunks again.
+    plan.deferred = plan.matches !== undefined && query.ctx.deferDepth !== 0;
     plan.version = storage.version;
     plan.queryVersion = query.version;
   }
