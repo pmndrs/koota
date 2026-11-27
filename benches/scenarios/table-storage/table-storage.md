@@ -101,6 +101,19 @@ Values are median µs per frame. Labs measured a 44.6% reduction for hybrid `.ea
 
 An untimed replay counted consecutive physical rows in query order. On frame 256, after selection had visited every mover once, the 8,184 matching entities occupied eight consecutive ranges across eight pages with a sparse selection tag. Wrapping the tag in `table()` split the same query order into 6,361 ranges across nine pages. Raw page iteration can still visit those nine pages in physical order.
 
+### Where the motion frame spends its time
+
+A separate diagnostic recorded timestamps before the frame, after the initial edits, after each of the four passes and after restoring the traits. Each row below is the arithmetic mean in µs over 12,288 measured frames, from six runs with 1,024 warmup frames and 2,048 measured frames apiece. The edits column includes both sets of edits. The intervals summed to the elapsed time on every individual frame. Each run passed the motion fixture's membership and position checks.
+
+| Layout and loop    | Edits | First pass | Passes 2–4 combined | Whole frame |
+| ------------------ | ----: | ---------: | ------------------: | ----------: |
+| Hybrid `.each()`   |  6.92 |      22.24 |               24.80 |       53.95 |
+| Hybrid tuned pages |  6.13 |       7.03 |               20.35 |       33.51 |
+| Table `.each()`    | 15.51 |      54.37 |              161.72 |      231.60 |
+| Table tuned pages  | 15.31 |       7.11 |               20.53 |       42.94 |
+
+Rounding can leave a 0.01 µs difference in the totals. The earlier Labs table reports medians from a separate run. In this diagnostic, full-frame controls timed only at entry and exit averaged 51.86 and 33.83 µs for hybrid `.each()` and pages, and 235.25 and 42.07 µs for the all-table layout. In hybrid storage, the first-pass gap was 15.21 µs and later passes differed by 1.49 µs each. Subtracting that recurring difference leaves a first-pass premium of about 13.7 µs, or two thirds of the measured 20.44 µs frame gap.
+
 ## Iteration contract
 
 `.each()` compiles the loop for the data that the callback reads. A sparse tag used as a filter contributes no data column. The sparse walker binds columns for runs of entity IDs on the same page. The table walker binds a packed chunk and increments row offsets as long as successive entries in the view match successive entities in the chunk. The mixed walker resolves table offsets by entity while keeping sparse and table columns bound to their current pages. For ordinary queries with long consecutive runs, the iterator caches the page and row ranges in query order. Structural changes invalidate the ranges. Tracked walks use the same addresses and collect change records before deferred edits apply. Nested walks borrow independent records.
