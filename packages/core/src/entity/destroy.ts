@@ -6,13 +6,16 @@ import { removeMachineTrait } from '../machine/transitions';
 import { dropEntityFromBatches } from '../query/membership';
 import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
-import { AWAITING_BIT, releaseDependents } from '../relation/cascade';
-import { removeDyingPairs } from '../relation/pairs';
-import { noop } from '../storage/accessors';
-import { clearEntitySubscriptions } from '../trait/hooks';
-import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
-import { emitTraitRemoval } from '../trait/remove';
-import type { TraitInstance } from '../trait/types';
+import { IsExcluded } from '../query/terms';
+import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
+import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
+import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
+import { evictTableValue } from '../storage/table';
+import { clearEntitySubscriptions, emit } from '../trait/hooks';
+import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
+import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
+import { applyAddBatch, applyAddOne } from '../trait/ops';
+import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { assertAliveOrWorldDestroyed, freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
@@ -192,16 +195,17 @@ function forgetTrackedEntity(ctx: WorldContext, entity: Entity, pageId: number, 
   for (let g = 0; g < entityMasks.length; g++) {
     const page = entityMasks[g][pageId];
     if (page === EMPTY_MASK_PAGE) continue;
-    if (g < tracked.length) {
-      let word = (page[slot] | page[slot + REMOVED_WORD]) & tracked[g];
-      if (word !== 0) {
-        const traits = ctx.traitsByBit[g];
-        do {
-          const queries = traits[31 - Math.clz32(word & -word)].trackingQueries;
-          for (let i = 0; i < queries.length; i++) dropEntityFromBatches(queries[i], entity);
-          word &= word - 1;
-        } while (word !== 0);
-      }
+    let word = page[slot + REMOVED_WORD] | page[slot + DESTROYED_WORD];
+    const traits = ctx.traitsByBit[g];
+    while (word !== 0) {
+      const low = word & -word;
+      const instance = traits[31 - Math.clz32(low)];
+      const queries = instance.trackingQueries;
+      for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
+      if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
+      else if (instance.table) evictTableValue(instance, eid);
+      else instance.trait[$internal].clear?.(eid, instance.store);
+      word &= ~low;
     }
     page[slot] = 0;
     page[slot + REMOVED_WORD] = 0;

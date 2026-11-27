@@ -1,3 +1,4 @@
+import type { TableStorage } from '../storage/table';
 import type { ActionInstance } from '../actions';
 import type { SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
@@ -32,6 +33,7 @@ import type {
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
+  tables: TableStorage | undefined;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with

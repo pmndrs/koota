@@ -84,17 +84,17 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       }
       return reader(store, visit);
     },
-    compile(cursor, store) {
+    compile(cursor, store, page = 'pg', offset = 'off') {
       const init: string[] = [];
       const bind: string[] = [];
       const seek: string[] = [];
       const plain: string[] = [];
       const write: string[] = [];
       const changed = `${cursor}.${prefix}changed`;
-      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = off;`);
+      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
 
       keys.forEach((key, k) => {
-        const column = `${store}[${JSON.stringify(key)}][pg]`;
+        const column = `${store}[${JSON.stringify(key)}][${page}]`;
         const stride = strides[k];
         if (stride === 0) {
           bind.push(`${cursor}.${prefix}${k} = ${column};`);
@@ -103,7 +103,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
         // Tuple copies keep their identity throughout the walk, including tuple assignments.
         init.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k};`);
         bind.push(`var ${cursor}p${k} = ${column};`);
-        seek.push(`var ${cursor}b${k} = off * ${stride};`);
+        seek.push(`var ${cursor}b${k} = ${offset} * ${stride};`);
         for (let c = 0; c < stride; c++) {
           const stored = `${cursor}p${k}[${cursor}b${k}${c ? ` + ${c}` : ''}]`;
           const copy = `${cursor}t${k}[${c}]`;

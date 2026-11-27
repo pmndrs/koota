@@ -27,6 +27,7 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
       throw new Error(
         'Koota: [MACHINE_REGISTERED] Declare machines before registering their states.'
       );
+    if (context.table) throw new Error('Koota: Table storage for machine states is unsupported.');
     if (context.kind !== 'trait' || isOrderedTrait(member)) {
       throw new Error('Koota: [MACHINE_STATES] States must be ordinary traits.');
     }
