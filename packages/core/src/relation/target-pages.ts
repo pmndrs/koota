@@ -7,16 +7,13 @@ import type { WorldContext } from '../world/types';
 import type { RelationTarget, RelationTargetPages } from './types';
 
 /** Entity methods and world methods read the same page. Isolated worlds own theirs locally. */
-export function createTargetPage(
-  ctx: WorldContext,
-  instance: TraitInstance,
-  pageId: number
-) {
+export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pageId: number) {
   const page: (Entity | Entity[] | undefined)[] = [];
   (instance.relationTargets ??= [])[pageId] = page;
   if (ctx.entityIndex.allocator === sharedAllocator) {
-    const relation = instance.trait[$internal].relation!;
-    (relation[$internal].sharedTargets ??= [])[pageId] = page;
+    const def = instance.trait[$internal].relation![$internal];
+    (def.sharedTargets ??= [])[pageId] = page;
+    def.sharedTargetPageCount++;
   }
   return page;
 }
@@ -25,14 +22,15 @@ export function createTargetPage(
 export function clearSharedTargetPages(ctx: WorldContext) {
   for (const relation of ctx.relations) {
     const def = relation[$internal];
-    const pages = def.sharedTargets;
-    if (!pages) continue;
-    if (def.trait[$internal].sharedMask.users === 1) {
+    const owned = ctx.traitInstances[def.trait.id]?.relationTargets;
+    if (!owned) continue;
+    const pageIds = Object.keys(owned);
+    def.sharedTargetPageCount -= pageIds.length;
+    if (def.sharedTargetPageCount === 0) {
       def.sharedTargets = undefined;
-    } else if (ctx.traitInstances[def.trait.id]?.relationTargets) {
-      for (const pageId of ctx.entityIndex.ownedPages) {
-        if (pages[pageId] !== undefined) pages[pageId] = undefined;
-      }
+    } else {
+      const pages = def.sharedTargets!;
+      for (const pageId of pageIds) pages[Number(pageId)] = undefined;
     }
   }
 }
