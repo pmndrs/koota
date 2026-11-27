@@ -13,7 +13,7 @@ world.query(Position, Velocity).each((p, v) => {
 })
 ```
 
-The design borrows packed columns, cached table matches and transitions between tables from Flecs. Koota's unwrapped traits remain entity-indexed and leave table membership unchanged. Flecs distinguishes this behavior from its ordinary `Sparse` component trait. [Flecs component traits](https://www.flecs.dev/flecs/ComponentTraits.html) · [Flecs queries](https://www.flecs.dev/flecs/Queries.html)
+Flecs exposes table ranges for direct column iteration and specializes its C++ query iterator for components declared with `DontFragment`. Koota borrows the split between table and sparse iteration. Unwrapped Koota traits are entity-indexed and can change without moving the entity to another table. [Flecs queries](https://www.flecs.dev/flecs/Queries.html) · [Flecs component traits](https://www.flecs.dev/flecs/ComponentTraits.html#dontfragment-trait)
 
 ## Workloads
 
@@ -22,60 +22,75 @@ Each layout starts with 65,536 positioned entities. An odd stride assigns veloci
 - **Motion.** Each frame selects 32 movers, removes velocity from eight of them, updates the remaining 8,184 movers four times, then restores velocity and clears selection. All edits and four walks are timed. A snapshot checks membership, total motion and each mover's position against its spawn index.
 - **Selection.** Each frame selects 256 scattered entities, sets a position field on each, walks the selection once, then removes all 256 tags. A snapshot checks that selection is empty and all 256 entities received the expected values.
 
+- **Object iteration.** A steady query walks 8,192 entities, adding a scalar field to a property on a stored object. The checksum verifies every object after the timed walks.
+
 The sparse layout uses ordinary traits throughout. The table layout wraps all three traits. The hybrid layout wraps position and velocity and keeps selection sparse. The split motion case wraps only position, so one loop reads columns from both storage systems.
 
 ## Measurements
 
-Average wall time per frame in microseconds, from eight fresh Labs runs on an Apple M4 Pro, Node 24.14.0, macOS arm64, with publish-build inlining and assertions off.
+Median microseconds per frame on an Apple M4 Pro with Node 24.14.0, macOS arm64, eight Labs blocks and assertions off. Each figure includes the structural edits described above.
 
-| Timed work                       | Sparse | Table | Hybrid |
-| -------------------------------- | -----: | ----: | -----: |
-| Motion via `.each()`             |  255.6 | 239.6 |   99.8 |
-| Motion via `getPages()`          |  196.9 |  56.2 |   45.9 |
-| Selection churn and point writes |   21.0 |  86.5 |   25.7 |
+| Workload                                                                | Sparse | Table | Hybrid | Split |
+| ----------------------------------------------------------------------- | -----: | ----: | -----: | ----: |
+| Motion, `.each()`                                                       |  254.8 | 253.1 |   98.3 | 435.7 |
+| Motion, `getPages()` with a counted or shared-offset loop when possible |  100.9 |  43.9 |   33.7 | 242.7 |
+| Motion, `getPages()` always loading one offset per store                |  102.2 |  53.4 |   44.0 |     — |
+| Selection, `.each()`                                                    |   20.9 |  82.2 |   26.3 |     — |
+| Selection, `getPages()`                                                 |   29.8 |  79.5 |   35.0 |     — |
 
-In this motion workload, putting both numeric traits in a table and leaving selection sparse gave a 2.56× speedup for `.each()` and 4.29× for raw pages over all-sparse. The all-table `.each()` samples varied by about ±28% within a process. That small apparent advantage over sparse needs more evidence. On the short selection workload, sparse was fastest. Putting the selection tag in the table made the frame 4.13× as expensive as all-sparse.
+Keeping both motion traits packed and selection sparse gave the shortest motion frame. Its counted loop took 33.7 µs against 44.0 µs when always reading both index arrays. The all-table motion callback showed about ±29% within-process variation. The small difference between that callback and the all-sparse callback is inconclusive. For 256 one-use selections, sparse `.each()` took 20.9 µs. Building raw pages for that selection raised the frame to 29.8 µs.
 
-| Motion with table position and sparse velocity       | µs/frame |
-| ---------------------------------------------------- | -------: |
-| `.each()`                                            |    426.6 |
-| `getPages()`, shared indices and translated columns  |  9,213.1 |
-| `getPages({ indices: 'per-store' })`, native columns |    466.9 |
+The object-and-column benchmark compares the same callback against the preceding prototype, `eb26c3ad`, in interleaved runs. Timings are median microseconds per 8,192-entity walk.
 
-Separate offsets made the split raw loop about 20× faster than translated columns. The cost of regrouping pages after structural edits still put it close to `.each()` and well above the 45.9 µs hybrid loop. For this workload, keeping the fields updated together in the same table had the largest effect.
+| Data read by `.each()`         | Previous | Specialized iterator | Change |
+| ------------------------------ | -------: | -------------------: | -----: |
+| Sparse object and scalar       |    12.90 |                 9.74 | −24.5% |
+| Table object and scalar        |    39.60 |                21.01 | −46.9% |
+| Table object and sparse scalar |    28.42 |                21.38 | −24.8% |
 
-Interleaved comparisons with canary classified all three existing 10k movement controls and all four tag-transition controls as neutral. These controls use ordinary sparse traits throughout. Labs recorded an overall comparison resolution of about ±1.9% in the layout experiment.
+The existing 10k-entity sparse controls were neutral for two numeric traits. For eight alternating object and column traits, the specialized sparse walker reduced median time by 6.5% to 27.0% across tracked and untracked reads and writes.
 
-## Implementation boundaries
+In the interleaved numeric motion comparison, the new default `getPages()` reduced median frame time by 44.0% for sparse, 16.8% for table and 19.5% for hybrid. For split storage, the previous default translated entity offsets through proxies. Native per-store indexing took 249 µs against its 9.60 ms. All four numeric `.each()` comparisons were neutral. The existing steady 10k movement page loop went from 10.33 to 8.47 µs.
 
-- Koota still maintains query membership per entity for subscriptions, change tracking and view order. For ordinary required and excluded table traits, `getPages()` can cache matching tables and expose their packed columns directly. Sparse filters can still gather matching physical offsets. Removed values use separate retained pages so a moved row can be reused immediately.
-- `.each()` preserves callback indices and view order. When the next entity in the view occupies the next physical row, the walker keeps its columns bound. Selection churn on a table-backed tag can disrupt that order even when a motion query continues to match the same entities.
-- The existing raw-page API supplies one offset for every selected column. When selected data lives in different storage layouts, the prototype uses array proxies to translate the table columns. The experimental `getPages({ indices: 'per-store' })` groups matches by their physical pages and returns one typed offset array per store. Both column arrays are then native JavaScript arrays. `.each()` also resolves each layout directly. `getStore()` also exposes wrapped traits through an entity-indexed proxy.
-- Empty tables and their allocated pages stay available for reuse until world reset or destruction. The timings cover frame work after setup. Retained memory, initial spawn cost and workloads with many transient combinations still need measurement. Multi-trait adds can visit intermediate tables. The wrapper currently accepts ordinary data traits and tags. Machine states and relation data use their existing storage.
+## Iteration contract
 
-For a loop reading a packed position and a sparse velocity, the offset arrays follow the store order.
+`.each()` compiles the loop for the data that the callback reads. A sparse tag used as a filter contributes no data column. The sparse walker binds columns for runs of entity IDs on the same page. The table walker binds a packed chunk and increments row offsets as long as successive entries in the view match successive entities in the chunk. The mixed walker resolves table offsets by entity while keeping sparse and table columns bound to their current pages. This preserves view order, callback indices, change detection and deferred structural edits on each path.
+
+`getPages()` returns native columns in storage order. Check `start` once per page to avoid loading offsets in a dense loop. The per-store indices always work. They can differ when mixing sparse and packed data or accessing retained values. Raw writes bypass change notifications. Finish the page walk before changing membership.
 
 ```ts
 for (const {
+  start,
+  entities,
   stores: [p, v],
   indices: [pi, vi],
-} of moving.getPages({ indices: 'per-store' })) {
-  for (let i = 0; i < pi.length; i++) {
-    p.x[pi[i]] += v.x[vi[i]]
-    p.y[pi[i]] += v.y[vi[i]]
+} of moving.getPages()) {
+  if (start !== undefined) {
+    const end = start + entities.length
+    for (let row = start; row < end; row++) p.x[row] += v.x[row]
+  } else {
+    for (let i = 0; i < entities.length; i++) p.x[pi[i]] += v.x[vi[i]]
   }
 }
 ```
 
+## Implementation boundaries
+
+- Koota keeps query membership per entity for subscriptions, change tracking and view order. For ordinary required and excluded table traits, raw pages cache matching tables and expose packed chunks directly. Sparse filters gather matching physical offsets. Removed values have separate retained pages so the live row can be reused immediately.
+- The table wrapper accepts ordinary data traits and tags. Machine states and relation data use their existing storage. `getStore()` preserves entity indexing through a proxy for wrapped traits.
+- Empty tables and their allocated pages remain available until world reset or destruction. Multi-trait adds can visit intermediate tables. These timings cover frame work after setup. Initial spawn cost, retained memory and workloads with many transient trait combinations were outside the measurements.
+
 ## Reproduce
 
 ```sh
-pnpm bench '@table-storage' -n table-storage-final
+pnpm bench '@table-storage' -n storage-specific-iteration
 ```
 
-The two controls compare the ordinary sparse path against a checkout of the starting commit, `ae08d1cc`. Set the checkout path to suit the local worktree layout.
+For interleaved comparisons, create a checkout of the preceding prototype and give it the same object iteration fixture.
 
 ```sh
-pnpm bench --against ../bench-base '@movement' -n table-storage-final-sparse-control
-pnpm bench --against ../bench-base '@query-transitions' -n table-storage-transition-control
+git worktree add --detach ../table-storage-shared-indices eb26c3ad
+cp benches/scenarios/table-storage/object-iteration.bench.ts ../table-storage-shared-indices/benches/scenarios/table-storage/
+pnpm bench --against ../table-storage-shared-indices '@table-objects @query-accessor' -n storage-walker-control
+pnpm bench --against ../table-storage-shared-indices '@table-motion @table-split @movement' -n native-pages-control
 ```

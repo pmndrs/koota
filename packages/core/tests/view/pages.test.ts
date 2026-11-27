@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createRemoved, createWorld, Not, relation, trait } from '../../src';
+import { createRemoved, createWorld, Not, relation, trait, type QueryParameter } from '../../src';
 
 describe('Query pages', () => {
   let world: ReturnType<typeof createWorld>;
@@ -26,7 +26,7 @@ describe('Query pages', () => {
     const found = new Map();
     for (const {
       stores: [values],
-      indices,
+      indices: [indices],
       entities,
     } of world.query(Removed(Value)).getPages()) {
       for (let i = 0; i < indices.length; i++) {
@@ -56,12 +56,12 @@ describe('Query pages', () => {
     const visited = [];
     for (const {
       stores: [position, velocity],
-      indices,
+      indices: [pRows, vRows],
       entities,
     } of pages) {
-      for (let i = 0; i < indices.length; i++) {
-        const offset = indices[i];
-        position.x[offset] += velocity.x[offset];
+      for (let i = 0; i < pRows.length; i++) {
+        const offset = pRows[i];
+        position.x[offset] += velocity.x[vRows[i]];
         visited.push(entities[i]);
       }
     }
@@ -85,8 +85,14 @@ describe('Query pages', () => {
     const query = world.query(Active, Position, Not(Hidden), ChildOf(parent), Name);
     const { stores, indices } = query.getPages()[0];
     expectTypeOf(stores).toEqualTypeOf<[{ x: number[] }, { value: string[] }]>();
+    expectTypeOf(indices).toEqualTypeOf<[Uint16Array, Uint16Array]>();
+    const additional: QueryParameter[] = [Name];
+    const [dynamic] = world.query(Position, ...additional).getPages();
+    expectTypeOf(dynamic.stores[0]).toEqualTypeOf<{ x: number[] }>();
+    expectTypeOf(dynamic.indices).toEqualTypeOf<[Uint16Array, ...Uint16Array[]]>();
+    expect(indices[1]).toBe(indices[0]);
     expect(stores).toHaveLength(2);
-    expect([stores[0].x[indices[0]], stores[1].value[indices[0]]]).toEqual([1, 'ball']);
+    expect([stores[0].x[indices[0][0]], stores[1].value[indices[1][0]]]).toEqual([1, 'ball']);
     expect(query.select(Name, Position).getPages()[0].stores).toEqual([stores[1], stores[0]]);
   });
 
@@ -95,12 +101,39 @@ describe('Query pages', () => {
     const entity = world.spawn(Ref);
     const {
       stores: [refs],
-      indices,
+      indices: [indices],
     } = world.query(Ref).getPages()[0];
     expectTypeOf(refs).toEqualTypeOf<{ value: number }[]>();
 
     refs[indices[0]] = { value: 4 };
     expect(entity.get(Ref)).toEqual({ value: 4 });
+  });
+
+  it('exposes a counted range only when all offsets follow entity order', () => {
+    const A = trait({ value: 0 });
+    const B = trait({ value: 0 });
+    const Tag = trait();
+    world.spawn();
+    const a = world.spawn(A, B, Tag);
+    const b = world.spawn(A, B, Tag);
+    const c = world.spawn(A, B, Tag);
+    const view = world.query(A, B, Tag);
+    const [range] = view.getPages();
+    expect(range.entities).toEqual([a, b, c]);
+    expect(range.start).toBe(range.indices[0][0]);
+    expect(range.indices[0]).toBe(range.indices[1]);
+    for (let i = 0; i < range.entities.length; i++) {
+      expect(range.indices[1][i]).toBe(range.start! + i);
+    }
+    b.remove(Tag);
+    const [scattered] = view.getPages();
+    expect(scattered.start).toBeUndefined();
+    expect(scattered.entities).toEqual([a, c]);
+    expect(scattered.indices[0]).toBe(scattered.indices[1]);
+    const [tags] = view.select(Tag).getPages();
+    expectTypeOf(tags.indices).toEqualTypeOf<[]>();
+    expect(tags.indices).toEqual([]);
+    expect(tags.entities).toEqual([a, c]);
   });
 
   it('reuses pages for data changes and refreshes membership when queried again', () => {
@@ -110,7 +143,7 @@ describe('Query pages', () => {
 
     first.set(Position, { x: 5 });
     expect(world.query(Position).getPages()).toBe(pages);
-    expect(pages[0].stores[0].x[pages[0].indices[0]]).toBe(5);
+    expect(pages[0].stores[0].x[pages[0].indices[0][0]]).toBe(5);
 
     const second = world.spawn(Position);
     expect(world.query(Position).getPages()[0].entities).toEqual([first, second]);
@@ -126,7 +159,7 @@ describe('Query pages', () => {
     const first = world.spawn(Value({ scalar: 42, vector: [4, 5, 6] }));
     const {
       stores: [columns],
-      indices: [offset],
+      indices: [[offset]],
     } = world.query(Value).getPages()[0];
 
     const entities = Array.from({ length: 1100 }, () => world.spawn(Value));

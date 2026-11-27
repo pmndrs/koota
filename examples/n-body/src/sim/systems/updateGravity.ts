@@ -9,6 +9,7 @@ export const updateGravity = ({ world }: { world: World }) => {
 
   for (const currentPage of pages) {
     const [position, velocity, mass, , acceleration] = currentPage.stores;
+    const [positionRows, velocityRows, massRows, , accelerationRows] = currentPage.indices;
     const currentPosX = position.x;
     const currentPosY = position.y;
     const currentVelX = velocity.x;
@@ -17,25 +18,28 @@ export const updateGravity = ({ world }: { world: World }) => {
     const currentAccX = acceleration.x;
     const currentAccY = acceleration.y;
 
-    for (let currentIndex = 0; currentIndex < currentPage.indices.length; currentIndex++) {
-      const currentOffset = currentPage.indices[currentIndex];
-      const currentX = currentPosX[currentOffset];
-      const currentY = currentPosY[currentOffset];
-      const bodyMass = +currentMass[currentOffset];
+    for (let currentIndex = 0; currentIndex < currentPage.entities.length; currentIndex++) {
+      const positionRow = positionRows[currentIndex];
+      const velocityRow = velocityRows[currentIndex];
+      const accelerationRow = accelerationRows[currentIndex];
+      const currentX = currentPosX[positionRow];
+      const currentY = currentPosY[positionRow];
+      const bodyMass = +currentMass[massRows[currentIndex]];
 
-      currentAccX[currentOffset] = 0;
-      currentAccY[currentOffset] = 0;
+      currentAccX[accelerationRow] = 0;
+      currentAccY[accelerationRow] = 0;
 
       for (const targetPage of pages) {
         const [targetPosition, , targetBodyMass] = targetPage.stores;
+        const [targetPositionRows, , targetMassRows] = targetPage.indices;
         const targetPosX = targetPosition.x;
         const targetPosY = targetPosition.y;
         const targetMass = targetBodyMass.value;
 
-        for (let targetIndex = 0; targetIndex < targetPage.indices.length; targetIndex++) {
-          const targetOffset = targetPage.indices[targetIndex];
+        for (let targetIndex = 0; targetIndex < targetPage.entities.length; targetIndex++) {
+          const targetOffset = targetPositionRows[targetIndex];
 
-          if (currentPage === targetPage && currentOffset === targetOffset) {
+          if (currentPage === targetPage && currentIndex === targetIndex) {
             continue;
           }
 
@@ -46,16 +50,17 @@ export const updateGravity = ({ world }: { world: World }) => {
           if (distanceSquared < CONSTANTS.STICKY) distanceSquared = CONSTANTS.STICKY;
 
           const distance = Math.sqrt(distanceSquared);
-          const forceMagnitude = (bodyMass * +targetMass[targetOffset]) / distanceSquared;
+          const forceMagnitude =
+            (bodyMass * +targetMass[targetMassRows[targetIndex]]) / distanceSquared;
 
-          currentAccX[currentOffset] += (dx / distance) * forceMagnitude;
-          currentAccY[currentOffset] += (dy / distance) * forceMagnitude;
+          currentAccX[accelerationRow] += (dx / distance) * forceMagnitude;
+          currentAccY[accelerationRow] += (dy / distance) * forceMagnitude;
         }
       }
 
       // Apply computed force to entity's velocity, adjusting for its mass
-      currentVelX[currentOffset] += (currentAccX[currentOffset] * delta) / bodyMass;
-      currentVelY[currentOffset] += (currentAccY[currentOffset] * delta) / bodyMass;
+      currentVelX[velocityRow] += (currentAccX[accelerationRow] * delta) / bodyMass;
+      currentVelY[velocityRow] += (currentAccY[accelerationRow] * delta) / bodyMass;
     }
   }
 };

@@ -8,6 +8,7 @@ import {
   IsExcluded,
   Not,
   Or,
+  relation,
   required,
   table,
   trait,
@@ -26,13 +27,17 @@ describe('table storage', () => {
     const visited = new Set<number>();
     for (const {
       entities: matches,
-      indices,
+      indices: [pi, vi],
+      start,
       stores: [p, v],
     } of query.getPages()) {
-      for (let i = 0; i < indices.length; i++) {
+      expect(start).toBe(0);
+      expect(pi).toBe(vi);
+      expect(pi.length).toBe(matches.length);
+      for (let i = 0; i < pi.length; i++) {
         expect(visited.has(matches[i])).toBe(false);
         visited.add(matches[i]);
-        p.x[indices[i]] += v.step[indices[i]];
+        p.x[pi[i]] += v.step[vi[i]];
       }
     }
     expect(visited.size).toBe(2099);
@@ -66,9 +71,9 @@ describe('table storage', () => {
     expect(world.query(Changed(P)).length).toBe(2);
     for (const {
       stores: [p, w],
-      indices,
+      indices: [pi, wi],
     } of world.query(P, Weight).getPages()) {
-      for (const i of indices) w.value[i] = p.x[i] += 2;
+      for (let i = 0; i < pi.length; i++) w.value[wi[i]] = p.x[pi[i]] += 2;
     }
     const raw = getStore(world, P);
     const eid = getEntityId(a);
@@ -88,7 +93,7 @@ describe('table storage', () => {
     const pages = world.query(createRemoved()(P)).getPages();
     expect(
       pages
-        .flatMap((page) => Array.from(page.indices, (i) => page.stores[0].x[i]))
+        .flatMap((page) => Array.from(page.indices[0], (i) => page.stores[0].x[i]))
         .sort((a, b) => a - b)
     ).toEqual([8, 14]);
     a.add(P({ x: 19 }));
@@ -112,14 +117,19 @@ describe('table storage', () => {
     const selected = world.query(P, V, Selected);
     expect(selected.getPages().flatMap((page) => page.entities)).toEqual([a, b]);
     a.remove(P);
+    const removed = world.query(createRemoved()(P), V);
+    removed.each((p, v, entity) => {
+      expect(entity).toBe(a);
+      expect([p.point[1], v.n]).toEqual([3, 7]);
+    });
     for (const {
       entities,
-      indices,
+      indices: [pi, vi],
       stores: [p, v],
-    } of world.query(createRemoved()(P), V).getPages()) {
+    } of removed.getPages()) {
       expect(entities).toEqual([a]);
-      expect(p.point[indices[0] * 2 + 1]).toBe(3);
-      v.n[indices[0]] += 1;
+      expect(p.point[pi[0] * 2 + 1]).toBe(3);
+      v.n[vi[0]] += 1;
     }
     expect(a.get(V)?.n).toBe(8);
     a.destroy();
@@ -141,13 +151,31 @@ describe('table storage', () => {
       stores: [v, p],
       indices: [vi, pi],
       entities: members,
-    } of query.getPages({ indices: 'per-store' })) {
+    } of query.getPages()) {
       for (let i = 0; i < members.length; i++) {
         expect(p.x[pi[i]]).toBe(v.n[vi[i]]);
         p.x[pi[i]]++;
       }
     }
     for (let i = 0; i < entities.length; i++) expect(entities[i].get(P)?.x).toBe(i + 1);
+    world.destroy();
+  });
+
+  it('exposes a counted range for mixed columns whose physical rows coincide', () => {
+    const P = table(trait({ x: 0 }));
+    const V = trait({ n: 2 });
+    const world = createWorld();
+    world.add(P);
+    const members = [world.spawn(P, V), world.spawn(P, V)];
+    const [page] = world.query(P, V).getPages();
+    expect(page.entities).toEqual(members);
+    expect(page.indices[0]).toBe(page.indices[1]);
+    expect(page.start).toBe(page.indices[0][0]);
+    for (let i = 0; i < members.length; i++) {
+      const row = page.start! + i;
+      page.stores[0].x[row] += page.stores[1].n[row];
+    }
+    expect(members.map((member) => member.get(P)?.x)).toEqual([2, 2]);
     world.destroy();
   });
 
@@ -163,6 +191,59 @@ describe('table storage', () => {
     });
     expect(left.get(P)).toEqual({ point: [4, 5] });
     expect(right.get(V)).toEqual({ n: 8 });
+    world.destroy();
+  });
+
+  it('walks packed object and tuple values in view order and reports changes before removals', () => {
+    const Body = table(trait(() => ({ mass: 1 })));
+    const Position = table(trait({ point: [0, 0] as const }));
+    const Moving = trait();
+    const world = createWorld();
+    const entities = [3, 1, 2].map((mass) => world.spawn(Body({ mass }), Position, Moving));
+    const order = [entities[1], entities[2], entities[0]];
+    const observed: number[] = [];
+    world.onChange(Body, (entity) => {
+      expect(entity.has(Moving)).toBe(true);
+      observed.push(entity);
+    });
+    world
+      .query(Body, Position, Moving)
+      .sortBy(Body, (body) => body.mass)
+      .each((body, p, entity, i) => {
+        expect(entity).toBe(order[i]);
+        p.point[1] = body.mass++;
+        entity.remove(Moving);
+      });
+    expect(observed).toEqual(order);
+    expect(entities.map((entity) => entity.get(Position)?.point[1])).toEqual([3, 1, 2]);
+    expect(world.query(Moving).length).toBe(0);
+    world.destroy();
+  });
+
+  it('gathers sparse values and relation targets alongside packed records after table moves', () => {
+    const Body = table(trait(() => ({ mass: 0 })));
+    const Weight = trait({ value: 0 });
+    const Heavy = table(trait());
+    const Parent = relation({ exclusive: true });
+    const world = createWorld();
+    const parent = world.spawn();
+    const entities = Array.from({ length: 1100 }, (_, i) =>
+      world.spawn(Body({ mass: i }), Weight({ value: 2 * i }), Parent(parent))
+    );
+    for (let i = 0; i < entities.length; i += 2) entities[i].add(Heavy);
+    const query = world.query(Weight, Parent('*'), Body);
+    const order = query.toArray();
+    const changed: number[] = [];
+    world.onChange(Body, (entity) => changed.push(entity));
+    query.each((weight, target, body, entity, i) => {
+      expect(target).toBe(parent);
+      expect(entity).toBe(query.at(i));
+      expect(weight.value).toBe(2 * body.mass);
+      body.mass++;
+      if (entity === entities[0]) entity.remove(Weight);
+    });
+    expect(changed).toEqual(order);
+    expect(query.length).toBe(1099);
     world.destroy();
   });
 

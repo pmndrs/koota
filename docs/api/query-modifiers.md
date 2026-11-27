@@ -276,7 +276,7 @@ Queries registered after removal can read retained values until re-addition or e
 const RemovedPosition = createRemoved()
 for (const {
   stores: [position],
-  indices,
+  indices: [indices],
   entities,
 } of world.query(RemovedPosition(Position)).getPages()) {
   for (let i = 0; i < indices.length; i++) {

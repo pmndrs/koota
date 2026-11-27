@@ -1,161 +1,95 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { getTablePages } from '../storage/table-pages';
-import { entityIndexedStore } from '../storage/table';
 import { createColumn } from '../storage/stores';
 import type { TraitInstance } from '../trait/types';
-import type { Store } from '../storage/types';
 import type { EntitySource, ViewBinding } from '../view/types';
-import type {
-  QueryInstance,
-  QueryLayout,
-  QueryLayoutCache,
-  QueryPage,
-  QueryPageBuilder,
-} from './types';
+import type { QueryInstance, QueryLayoutCache, QueryPage } from './types';
 
-const EMPTY_LAYOUT_CACHE: QueryLayoutCache = {
-  version: -1,
-  pageCount: 0,
-  pageIds: new Uint32Array(0),
-  pageStarts: new Uint32Array(0),
-  pageCounts: new Uint16Array(0),
-  offsets: new Uint16Array(0),
-  entities: [],
-};
-
-function ensureQueryLayout(
-  query: QueryInstance,
-  entities: readonly number[],
-  length: number
-): QueryLayout {
-  // Membership changes bump the version and a tracking batch swap clears the cache.
-  const cache = query.layoutCache;
-  if (cache && cache.version === query.version) return cache;
-
-  const next = createQueryLayout(entities, length, query.version);
-  query.layoutCache = next;
-  return next;
+/** Consecutive offsets let the caller use a counted loop over every column. */
+export function consecutiveStart(rows: Uint16Array): number | undefined {
+  const start = rows[0];
+  if (rows[rows.length - 1] !== start + rows.length - 1) return;
+  for (let i = 1; i < rows.length; i++) if (rows[i] !== start + i) return;
+  return start;
 }
 
-function createQueryLayout(
-  entities: readonly number[],
-  length: number,
-  version: number
-): QueryLayoutCache {
-  if (length === 0) return EMPTY_LAYOUT_CACHE;
-
-  const pagesById = new Map<number, QueryPageBuilder>();
-
+function sparseLayout(query: QueryInstance, source: EntitySource): QueryLayoutCache {
+  if (query.layoutCache?.version === query.version) return query.layoutCache;
+  const { dense, length } = source;
+  const cursors = new Uint32Array(query.ctx.pageLimit);
+  const ids: number[] = [];
   for (let i = 0; i < length; i++) {
-    const entity = entities[i] as Entity;
+    const id = getEntityId(dense[i] as Entity) >>> 10;
+    if (cursors[id]++ === 0) ids.push(id);
+  }
+
+  // Count first so every entity can be written straight into its final page segment.
+  ids.sort((a, b) => a - b);
+  const pageIds = Uint32Array.from(ids);
+  const pageStarts = new Uint32Array(ids.length);
+  const pageCounts = new Uint16Array(ids.length);
+  let start = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    pageCounts[i] = cursors[id];
+    cursors[id] = pageStarts[i] = start;
+    start += pageCounts[i];
+  }
+  const offsets = new Uint16Array(length);
+  const entities = new Array<Entity>(length);
+  for (let i = 0; i < length; i++) {
+    const entity = dense[i] as Entity;
     const eid = getEntityId(entity);
-    const pageId = eid >>> 10;
-
-    let page = pagesById.get(pageId);
-    if (!page) {
-      page = {
-        pageId,
-        offsets: [],
-        entities: [],
-      };
-      pagesById.set(pageId, page);
-    }
-
-    page.offsets.push(eid & 1023);
-    page.entities.push(entity);
+    const at = cursors[eid >>> 10]++;
+    offsets[at] = eid & 1023;
+    entities[at] = entity;
   }
-
-  const orderedPages = Array.from(pagesById.values()).sort((a, b) => a.pageId - b.pageId);
-  const pageCount = orderedPages.length;
-  const pageIds = new Uint32Array(pageCount);
-  const pageStarts = new Uint32Array(pageCount);
-  const pageCounts = new Uint16Array(pageCount);
-
-  let flatIndex = 0;
-  for (let i = 0; i < pageCount; i++) {
-    const page = orderedPages[i];
-    pageIds[i] = page.pageId;
-    pageStarts[i] = flatIndex;
-    pageCounts[i] = page.offsets.length;
-    flatIndex += page.offsets.length;
-  }
-
-  const offsets = new Uint16Array(flatIndex);
-  const orderedEntities = new Array<Entity>(flatIndex);
-
-  let offsetIndex = 0;
-  for (let i = 0; i < pageCount; i++) {
-    const page = orderedPages[i];
-    for (let j = 0; j < page.offsets.length; j++) {
-      offsets[offsetIndex] = page.offsets[j];
-      orderedEntities[offsetIndex] = page.entities[j];
-      offsetIndex++;
-    }
-  }
-
-  return {
-    version,
-    pageCount,
+  return (query.layoutCache = {
+    version: query.version,
+    pageCount: ids.length,
     pageIds,
     pageStarts,
     pageCounts,
     offsets,
-    entities: orderedEntities,
-  };
+    entities,
+  });
 }
 
-// Each layout can serve multiple query parameter orders and selections.
-const pageCaches = new WeakMap<QueryLayout, { stores: Store<any>[]; pages: QueryPage<any>[] }[]>();
+const sparsePages = new WeakMap<ViewBinding, { layout: QueryLayoutCache; pages: QueryPage<any>[] }>();
 
 export function getQueryPages(
   query: QueryInstance,
   source: EntitySource,
   binding: ViewBinding
 ): QueryPage<any>[] {
-  const { stores } = binding;
   if (query.ctx.tables && binding.instances.some((instance) => instance.table)) {
-    const dense = getTablePages(query, binding);
-    if (dense) return dense;
+    return getTablePages(query, binding);
   }
-  const layout = ensureQueryLayout(query, source.dense, source.length);
-  if (layout.pageCount === 0) return [];
-
-  let cache = pageCaches.get(layout);
-  if (cache) {
-    for (const entry of cache) {
-      if (entry.stores.length !== stores.length) continue;
-      if (entry.stores.every((store, i) => store === stores[i])) return entry.pages;
-    }
-  } else {
-    cache = [];
-    pageCaches.set(layout, cache);
-  }
-
+  const layout = sparseLayout(query, source);
+  const cached = sparsePages.get(binding);
+  if (cached?.layout === layout) return cached.pages;
   const pages: QueryPage<any>[] = [];
-  for (let p = 0; p < layout.pageCount; p++) {
-    const id = layout.pageIds[p];
-    const start = layout.pageStarts[p];
-    const end = start + layout.pageCounts[p];
-    const pageStores = stores.map((physical, i) => {
-      const instance = binding.instances[i];
-      const store = instance.table ? entityIndexedStore(instance, id) : physical;
-      return columnPage(store, instance, id);
-    });
+  for (let index = 0; index < layout.pageCount; index++) {
+    const id = layout.pageIds[index];
+    const first = layout.pageStarts[index];
+    const end = first + layout.pageCounts[index];
+    const rows = layout.offsets.subarray(first, end);
     pages.push({
-      index: p,
-      stores: pageStores as QueryPage<any>['stores'],
-      indices: layout.offsets.subarray(start, end),
-      entities: layout.entities.slice(start, end),
+      index,
+      start: consecutiveStart(rows),
+      entities: layout.entities.slice(first, end),
+      stores: binding.instances.map((instance) => columnPage(instance, id)),
+      indices: binding.instances.map(() => rows),
     });
   }
-
-  cache.push({ stores: stores.slice(), pages });
+  sparsePages.set(binding, { layout, pages });
   return pages;
 }
 
 /** Materialize missing columns so a later add can use the same page. */
-export function columnPage(store: Store<any>, instance: TraitInstance, id: number) {
+export function columnPage(instance: TraitInstance, id: number) {
+  const store = instance.store;
   if (Array.isArray(store)) return (store[id] ??= []);
   const schema = instance.schema as Record<string, unknown>;
   const page: Record<string, unknown[]> = {};

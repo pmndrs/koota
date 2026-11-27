@@ -75,15 +75,15 @@ function getPages(world: World) {
   const pages = world.query(Position, Acceleration).getPages();
   for (const {
     stores: [position, acceleration],
-    indices,
+    indices: [positions, accelerations],
   } of pages) {
-    for (let i = 0; i < indices.length; i++) {
-      const a = indices[i];
+    for (let i = 0; i < positions.length; i++) {
+      const a = positions[i];
       let x = 0;
       let y = 0;
       for (const {
         stores: [other],
-        indices: otherIndices,
+        indices: [otherIndices],
       } of pages) {
         for (let j = 0; j < otherIndices.length; j++) {
           const b = otherIndices[j];
@@ -95,8 +95,8 @@ function getPages(world: World) {
           y += dy * force;
         }
       }
-      acceleration.x[a] = x;
-      acceleration.y[a] = y;
+      acceleration.x[accelerations[i]] = x;
+      acceleration.y[accelerations[i]] = y;
     }
   }
 }

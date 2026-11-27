@@ -404,24 +404,31 @@ world
 
 ## Direct store access
 
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
+Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order. `indices[s][i]` locates `entities[i]` in the corresponding `stores[s]`. Tags and filters contribute no columns.
 
-```typescript
-const pages = world.query(Position, Velocity).getPages()
+```ts
+const Position = table(trait({ x: 0 }))
+const Velocity = table(trait({ x: 1 }))
+const moving = world.query(Position, Velocity)
 
 for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
+  start,
+  entities,
+  stores: [p, v],
+  indices: [pi, vi],
+} of moving.getPages()) {
+  if (start !== undefined) {
+    const end = start + entities.length
+    for (let row = start; row < end; row++) p.x[row] += v.x[row] * delta
+  } else {
+    for (let i = 0; i < entities.length; i++) p.x[pi[i]] += v.x[vi[i]] * delta
   }
 }
 ```
 
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
+`start` gives the first row when all selected columns can be walked consecutively. Zero is a valid start. The indexed loop works for every page, including mixed storage. On a scattered page, `pi === vi` means one offset lookup serves both stores. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
+
+Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
 
 Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
 

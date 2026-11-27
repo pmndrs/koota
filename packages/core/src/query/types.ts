@@ -50,11 +50,8 @@ export type QueryUnsubscriber = () => void;
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Zero-copy array. Do not mutate it. Finish reading before another query run or membership change. */
   readonly entities: readonly Entity[];
-  /** Destroy the live entities in the current result, in view order, respecting defer scopes. */
-  destroyAll(): void;
+  /** Native columns and their row offsets, in projection order. */
   getPages(): readonly QueryPage<T>[];
-  /** Native columns with a separate row offset for each projected data trait. */
-  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -278,18 +275,14 @@ export type QueryLayoutCache = QueryLayout & { version: number };
 export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
   readonly index: number;
   readonly stores: PageStoresFromParameters<T>;
-  readonly indices: Uint16Array;
+  /** indices[s][i] locates entities[i] in stores[s]. A shared offset array permits one lookup across those stores. */
+  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
+  /** When present, every store can be walked consecutively from this row in entity order. */
+  readonly start: number | undefined;
   readonly entities: readonly Entity[];
 };
 
 type StoreOffsets<S extends readonly unknown[]> = { [K in keyof S]: Uint16Array };
-
-export type QueryColumnPage<T extends QueryParameter[] = QueryParameter[]> = Omit<
-  QueryPage<T>,
-  'indices'
-> & {
-  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
-};
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
   ? [
@@ -304,23 +297,19 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
           : []),
       ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
     ]
-  : [];
+  : number extends T['length']
+    ? (unknown[][] | Record<string, unknown[][]>)[]
+    : [];
 
-export type PageStores<T extends unknown[]> = {
-  [K in keyof T]: T[K] extends unknown[][]
-    ? T[K][number]
-    : { [P in keyof T[K]]: T[K][P] extends unknown[] ? T[K][P][number] : never };
-};
+type StorePage<S> = S extends unknown[][]
+  ? S[number]
+  : { [P in keyof S]: S[P] extends unknown[] ? S[P][number] : never };
+
+export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
 export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
   StoresFromParameters<T>
 >;
-
-export type QueryPageBuilder = {
-  pageId: number;
-  offsets: number[];
-  entities: Entity[];
-};
 
 /** Actions follow the trait's query list in order. An index adds and its bitwise complement removes. */
 export type Transition = { everHeld: number; actions: number[] };

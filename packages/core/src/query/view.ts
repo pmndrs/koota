@@ -22,7 +22,6 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { getQueryPages } from './layout';
-import { getColumnPages } from './column-pages';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -32,14 +31,7 @@ import {
 } from './registry';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import type {
-  Query,
-  QueryInstance,
-  QueryParameter,
-  QueryView,
-  QueryPage,
-  QueryColumnPage,
-} from './types';
+import type { Query, QueryInstance, QueryParameter, QueryView, QueryPage } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -82,12 +74,7 @@ class View implements QueryView<any> {
     return sortByView(this, trait, selector, this.query);
   }
 
-  getPages(): readonly QueryPage<any>[];
-  getPages(options: { indices: 'per-store' }): readonly QueryColumnPage<any>[];
-  getPages(options?: {
-    indices: 'per-store';
-  }): readonly QueryPage<any>[] | readonly QueryColumnPage<any>[] {
-    if (options) return getColumnPages(this.query, this.source, this.binding);
+  getPages(): readonly QueryPage<any>[] {
     return getQueryPages(this.query, this.source, this.binding);
   }
 
@@ -131,8 +118,8 @@ export function bindQueryView(
 
 function runQueryInstance<T extends QueryParameter[]>(
   ctx: WorldContext,
-  query: QueryInstance<T>,
-  params: QueryParameter[]
+  query: QueryInstance,
+  params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
   return bindQueryView(ctx, query, params) as QueryView<T>;
@@ -151,7 +138,7 @@ export function runQuery<T extends QueryParameter[]>(
   query: Query<T>
 ): QueryView<T> {
   const instance = ctx.queryInstances[query.id] ?? ensureQueryInstance(ctx, query);
-  return runQueryInstance(ctx, instance, query.parameters) as QueryView<T>;
+  return runQueryInstance(ctx, instance, query.parameters);
 }
 
 /** Inline and compiled queries share the live view for their membership and projection. */

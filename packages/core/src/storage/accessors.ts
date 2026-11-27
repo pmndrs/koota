@@ -219,9 +219,7 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
   };
 }
 
-function createAoSGetFunction(_schema: Schema): GetAccessor {
-  return (_ctx, index, store) => store[index >>> 10][index & 1023];
-}
+export const readAoS: GetAccessor = (_ctx, index, store) => store[index >>> 10][index & 1023];
 
 export const noop = () => undefined;
 
@@ -239,14 +237,14 @@ const createSetFunction: Record<StoreType, (schema: Schema) => SetAccessor> = {
 
 const createGetFunction: Record<StoreType, (schema: Schema) => GetAccessor> = {
   soa: createSoAGetFunction,
-  aos: createAoSGetFunction,
+  aos: () => readAoS,
   tag: () => noop,
 };
 
 // AoS records are the stored values themselves, so they have nothing to copy into out.
 const createGetIntoFunction: Record<StoreType, (schema: Schema) => GetIntoAccessor> = {
   soa: createSoAGetIntoFunction,
-  aos: createAoSGetFunction,
+  aos: () => readAoS,
   tag: () => noop,
 };
 

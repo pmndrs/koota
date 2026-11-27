@@ -332,7 +332,7 @@ describe('Trait', () => {
 
       for (const {
         stores: [position],
-        indices,
+        indices: [indices],
       } of pages) {
         for (let i = 0; i < indices.length; i++) {
           const o = indices[i] * 3;
