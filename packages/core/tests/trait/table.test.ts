@@ -280,6 +280,60 @@ describe('table storage', () => {
     world.destroy();
   });
 
+  it('returns consecutive native rows after first reading pages in a deferred scope', () => {
+    const P = table(trait({ x: 0 }));
+    const Flag = table(trait());
+    const world = createWorld();
+    const query = world.query(P);
+    const members = Array.from({ length: 6 }, (_, x) => world.spawn(P({ x })));
+    members[1].add(Flag);
+    members[1].remove(Flag);
+
+    world.defer(() => {
+      const pages = query.getPages();
+      expect(pages[0].entities).toEqual(members);
+      expect(query.getPages()).toBe(pages);
+    });
+    const pages = query.getPages();
+    const [page] = pages;
+    expect(page.start).toBe(0);
+    expect(Array.from(page.indices[0])).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(page.entities.map((entity) => entity.get(P)!.x)).toEqual(page.stores[0].x.slice(0, 6));
+    expect(query.getPages()).toBe(pages);
+    world.destroy();
+  });
+
+  it('keeps filtered walks aligned when a swap moves a row between chunks without changing membership', () => {
+    const P = table(trait({ x: 0 }));
+    const Flag = table(trait());
+    const Selected = trait();
+    const world = createWorld();
+    const query = world.query(P, Selected);
+    const members = Array.from({ length: 1152 }, (_, x) => world.spawn(P({ x })));
+    const selected = members.slice(1024);
+    for (const entity of selected) entity.add(Selected);
+
+    function checkRows() {
+      const seen: Entity[] = [];
+      function visit(p: { x: number }, entity: Entity, index: number) {
+        expect(p.x).toBe(1024 + index);
+        seen.push(entity);
+      }
+      query.each(visit);
+      expect(seen).toEqual(selected);
+    }
+    checkRows();
+    // The tail chunk loses a matching row to a chunk outside the cached walk.
+    members[0].add(Flag);
+    checkRows();
+    // The overwritten chunk is in the walk and the tail chunk now holds only unselected rows.
+    for (let i = 0; i < 1024; i++) world.spawn(P);
+    checkRows();
+    selected[26].add(Flag);
+    checkRows();
+    world.destroy();
+  });
+
   it('keeps cached walks in query order after migrations and a spawn inside the callback', () => {
     const P = table(trait({ x: 0 }));
     const V = table(trait({ value: 1 }));
