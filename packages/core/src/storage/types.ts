@@ -147,11 +147,7 @@ export type CursorCompiler = {
     store: Store<any>,
     visit: (record: object, index: number) => void
   ): (entities: readonly Entity[]) => void;
-  compile(cursor: string, store: string): CursorSource;
-  /** A read only copy of one row, which holds the values themselves. */
-  createCopy(): object;
-  /** Statements that fill a copy from the row the page loop locals name. */
-  compileCopy(copy: string, store: string): string;
+  compile(cursor: string, store: string, page?: string, offset?: string): CursorSource;
 };
 
 /** A write cursor detects changes. A plain cursor skips the checks. */

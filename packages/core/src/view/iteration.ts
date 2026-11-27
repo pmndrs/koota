@@ -60,7 +60,6 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const accessors: unknown[] = [];
   const bind: string[] = [];
   const hoist: string[] = [];
-  const plainCursors: string[] = [];
   const tracked: string[] = [];
   const read: string[] = [];
   const rebind: string[] = [];
@@ -73,14 +72,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const globalBind: string[] = [];
   const globalFlush: string[] = [];
   let paged = false;
-  let writes = 0;
-
-  // Whether each walked trait is only read, in trait order.
-  const reads: boolean[] = [];
-  for (const part of projection) {
-    if (typeof part === 'function') reads.push(false);
-    else if (part.mode === 'read') reads.push(true);
-  }
+  const resolve: string[] = [];
 
   for (let j = 0; j < traits.length; j++) {
     const traitCtx = traits[j][$internal];
@@ -93,19 +85,19 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
       const c = `c${j}`;
-      const source = cursor.compile(c, `s${j}`);
+      const packed = traitCtx.table;
+      const source = packed
+        ? cursor.compile(c, `s${j}`, `tp${j}`, `to${j}`)
+        : cursor.compile(c, `s${j}`);
+      if (packed) {
+        hoist.push(`var slots${j} = buffers.binding.instances[${j}].table.slots, tp${j} = -1;`);
+        rebind.push(`var ids${j} = slots${j}[pg];`);
+        resolve.push(`var addr${j} = (ids${j}?.[off] || 1) - 1, to${j} = addr${j} & 1023;
+          if ((addr${j} >>> 10) !== tp${j}) { tp${j} = addr${j} >>> 10; ${source.bind} }`);
+      } else rebind.push(source.bind);
       paged = true;
       args.push(c);
-      const pair = `cursors[${j}]`;
-      rebind.push(source.bind);
-      // A read cursor moves like a plain one in either walk and is never flushed or compared.
-      if (w === -1) {
-        hoist.push(`var ${c} = ${pair}.read; ${source.init}`);
-        seek.push({ plain: source.seek.plain, write: source.seek.plain });
-        continue;
-      }
-      plainCursors.push(`var ${c} = ${pair}.plain; ${source.init}`);
-      tracked.push(`var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init}`);
+      hoist.push(`var ${c} = cursors[${j}].__KIND__; ${source.init}`);
       seek.push(source.seek);
       // Scalar fields are written in place. Only tuple copies are stored after the callback.
       if (source.flush.plain) write.push(source.flush.plain);
@@ -186,11 +178,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const setup = (kind: CursorKind) => `
     var entities = source.dense;
     var cursors = buffers.cursors;
-    ${hoist.join('\n    ')}
-    ${globals.join('\n    ')}
-    ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
-  // A world trait the walk wrote is published once, after the last row.
-  const finish = globalFlush.join('\n    ');
+    ${hoist.join('\n    ').replace(/__KIND__/g, kind)}`;
   // Each trait is passed as its own argument, so the values stay in registers.
   const call = `callback(${[...projectedArgs.filter(Boolean), 'entity', 'i'].join(', ')});`;
   // The step for one entity is the same under every loop.
@@ -200,17 +188,16 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
       ${before.join('\n      ')}
       ${call}
       ${after.join('\n      ')}`;
-  // The loop comes from the storage the walked traits live in. Every stored trait is kept in
-  // sparse pages, so a walk with cursors runs the page loop. Any other binds nothing and steps
-  // through the list.
-  const loop = (body: string) =>
-    paged
-      ? compilePageLoop(rebind.join(' '), body)
-      : `
+  const packed = resolve.length !== 0 && resolve.length === projection.length;
+  const loop = (body: string) => {
+    if (packed) return compileTableLoop(rebind, resolve, body);
+    if (paged) return compilePageLoop(rebind.join(' '), resolve.join(' ') + body);
+    return `
     for (var i = 0; i < length; i++) {
       var entity = entities[i], eid = entity & ${ENTITY_ID_MASK};
       ${body}
     }`;
+  };
   // A guarded step ends the walk when it throws, so the caller needs no try block. Around the
   // whole walk a try keeps V8 from moving checks and loads out of the loop once the walk is
   // inlined. Around one step it costs nothing.
@@ -259,49 +246,30 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   ) as ViewIterators;
 }
 
-/**
- * Returns 0 when the world does not hold the trait and 1 when it does. A trait with columns is
- * walked with the cursor the buffers keep and a tag has nothing to read. Any other trait hands
- * over its stored value, and returns 2 when a change observer needs it compared after the walk.
- * A value only read is never compared.
- */
-function readGlobal(
-  ctx: WorldContext,
-  instance: TraitInstance,
-  buffers: IterationBuffers,
-  slot: number,
-  once: boolean
-): number {
-  const world = ctx.worldEntity;
-  const trait = instance.trait;
-  if (world === null || !hasTraitMembership(ctx, world, trait)) return 0;
-  const { get, cursor, type } = trait[$internal];
-  if (type === 'tag' || cursor !== undefined) return 1;
-  const value = (buffers.globals[slot] = get(getEntityId(world), instance.store));
-  if (once || !isObserved(instance)) return 1;
-  snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
-  return 2;
-}
-
-/** Publishes a world trait a walk wrote through its cursor. */
-function commitGlobal(ctx: WorldContext, instance: TraitInstance) {
-  notifyTraitChanged(ctx, ctx.worldEntity!, instance);
-}
-
-/** Publishes a stored world value a walk mutated in place. */
-function commitAtomicGlobal(
-  ctx: WorldContext,
-  instance: TraitInstance,
-  buffers: IterationBuffers,
-  slot: number
-) {
-  const snapshots = buffers.atomicSnapshots;
-  const changed = atomicChanged(
-    buffers.globals[slot],
-    snapshots[buffers.binding!.traits.length + slot]
-  );
-  clearAtomicSnapshots(snapshots);
-  if (changed) notifyTraitChanged(ctx, ctx.worldEntity!, instance);
+/** Bind the physical columns once for consecutive live rows in view order.
+ * Sorted views, filtered sequences and retained values may visit a single row per run. */
+function compileTableLoop(bind: string[], resolve: string[], body: string) {
+  const aligned =
+    resolve
+      .slice(1)
+      .map((_, i) => `addr${i + 1} === addr0`)
+      .join(' && ') || 'true';
+  const advance = resolve.map((_, i) => `to${i} = (to${i} + 1) | 0;`).join(' ');
+  return `
+    var chunks = ctx.tables.chunks;
+    for (var i = 0; i < length;) {
+      var entity = entities[i], eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
+      ${bind.join(' ')}
+      ${resolve.join(' ')}
+      var chunk = chunks[tp0];
+      var sequence = chunk && (${aligned}) ? chunk.entities : null;
+      do {
+        ${body}
+        if ((i = (i + 1) | 0) === length) break;
+        entity = entities[i];
+        ${advance}
+      } while (sequence && sequence[to0] === entity);
+    }`;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */
