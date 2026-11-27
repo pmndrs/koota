@@ -12,7 +12,9 @@ import type { Store } from './types';
 export type TableStorage = {
   tables: Map<string, Archetype>;
   rows: Uint32Array[];
-  chunks: ({ owner: Archetype; block: number; entities: Entity[] } | undefined)[];
+  chunks: (
+    { owner: Archetype; block: number; entities: Entity[]; lastRemoval: number } | undefined
+  )[];
   retained: number[];
   origin: Archetype;
   version: number;
@@ -114,7 +116,7 @@ function append(storage: TableStorage, table: Archetype, entity: Entity): number
   let page = table.pages[block];
   if (page === undefined) {
     const entities: Entity[] = [];
-    page = storage.chunks.push({ owner: table, block, entities }) - 1;
+    page = storage.chunks.push({ owner: table, block, entities, lastRemoval: 0 }) - 1;
     table.pages.push(page);
     table.entities.push(entities);
     for (const member of table.traits) allocatePage(member, page);
@@ -155,11 +157,15 @@ function copy(instance: TraitInstance, from: number, to: number) {
 }
 
 function removeRow(storage: TableStorage, slot: number) {
-  const { owner: table, block } = storage.chunks[slot >>> 10]!;
+  const chunk = storage.chunks[slot >>> 10]!;
+  const { owner: table, block } = chunk;
   const last = --table.length;
   const lastBlock = last >>> 10;
   const other = table.entities[lastBlock].pop()!;
   const tail = table.pages[lastBlock] * PAGE_SIZE + (last & 1023);
+  // A swap can overwrite a row in one chunk and remove the last row of another.
+  chunk.lastRemoval = storage.version + 1;
+  if (lastBlock !== block) storage.chunks[table.pages[lastBlock]]!.lastRemoval = chunk.lastRemoval;
   if (tail !== slot) {
     table.entities[block][slot & 1023] = other;
     const eid = getEntityId(other);

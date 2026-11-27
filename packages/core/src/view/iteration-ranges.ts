@@ -13,6 +13,14 @@ type RangePlan = {
 
 const ranges = new WeakMap<ViewBinding, RangePlan>();
 
+/** Appends preserve existing rows. Only removals from a chunk in this walk can move them. */
+function rowsUnchanged(storage: TableStorage, spans: number[], revision: number) {
+  for (let i = 0; i < spans.length; i += 3) {
+    if (storage.chunks[spans[i]]!.lastRemoval > revision) return false;
+  }
+  return true;
+}
+
 /** Each triple describes a physical page, its first row and the exclusive end in query order. */
 export function denseRuns(
   ctx: WorldContext,
@@ -34,13 +42,12 @@ export function denseRuns(
   const storage = packed ? ctx.tables : undefined;
   const revision = storage?.version ?? 0;
   const previous = ranges.get(binding);
-  if (
-    previous &&
-    previous.storage === storage &&
-    previous.membership === query.version &&
-    previous.revision === revision
-  ) {
-    return previous.spans;
+  if (previous && previous.storage === storage && previous.membership === query.version) {
+    if (previous.revision === revision) return previous.spans;
+    if (storage && previous.spans && rowsUnchanged(storage, previous.spans, previous.revision)) {
+      previous.revision = revision;
+      return previous.spans;
+    }
   }
   const plan: RangePlan = { storage, revision, membership: query.version, spans: null };
   ranges.set(binding, plan);
