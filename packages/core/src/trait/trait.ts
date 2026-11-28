@@ -1,8 +1,9 @@
 import { $internal } from '../internal';
 import { createRecordFunction, createSchemaAccessors } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
-import { createClearFunction, createStoreFactory } from '../storage/stores';
-import type { Norm, StoreType, TraitSchema } from '../storage/types';
+import { createClearFunction, createStore } from '../storage/stores';
+import { createTableAccessors } from '../storage/table';
+import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -13,24 +14,32 @@ import type {
   TraitInit,
   TraitInput,
   TraitKind,
+  TraitOptions,
 } from './types';
 
 const tagSchema = Object.freeze({});
 let traitId = 0;
 
-function createTrait(schema?: Record<string, never>): TagTrait;
-function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
-function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
-  return createTraitDefinition(schema, 'trait');
+function createTrait(schema?: Record<string, never>, options?: TraitOptions): TagTrait;
+function createTrait<S extends TraitSchema>(schema: S, options?: TraitOptions): Trait<Norm<S>>;
+function createTrait<S extends TraitSchema>(
+  schema: S = tagSchema as S,
+  options?: TraitOptions
+): Trait<Norm<S>> {
+  return createTraitDefinition(schema, 'trait', undefined, options?.storage);
 }
 
 export const trait = createTrait;
 
-/** The kind controls membership. The schema supplies storage accessors unless the caller provides them. */
+/**
+ * The kind controls membership. The schema's type and the storage choose the accessors unless
+ * the caller provides them.
+ */
 export function createTraitDefinition<S extends TraitSchema>(
   schema: S,
   kind: Exclude<TraitKind, 'machine'>,
-  accessors?: TraitAccessors<S>
+  accessors?: TraitAccessors<S>,
+  storage: TraitStorage = 'sparse'
 ): Trait<Norm<S>> {
   const isAoS = typeof schema === 'function';
   const isTag = !isAoS && Object.keys(schema).length === 0;
@@ -38,25 +47,26 @@ export function createTraitDefinition<S extends TraitSchema>(
 
   validateSchema(schema);
 
-  const { add, set, get, getInto, remove, cursor } = accessors ?? createSchemaAccessors(schema, type);
+  const id = traitId++;
+  const table = storage === 'table' ? createTableAccessors(schema, type, id) : undefined;
+  const { add, set, get, getInto, remove, cursor } =
+    accessors ?? table ?? createSchemaAccessors(schema, type);
   const context: TraitContext<S> = {
-    id: traitId++,
+    id,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
-    createStore: createStoreFactory(schema),
-    clear: createClearFunction(schema),
+    createStore: () => createStore(schema),
+    // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
+    clear: table ? undefined : createClearFunction(schema),
     add,
     set,
     get,
     getInto,
     remove,
     cursor,
-    table: false,
+    storage,
+    rowAccessors: table?.rowAccessors,
     registered: false,
-    valueModifiers: undefined,
-    globalModifier: undefined,
-    readModifier: undefined,
-    globalReadModifier: undefined,
-    onRegister: undefined,
+    onRegister: table?.onRegister,
     machine: undefined,
     relation: null,
     kind,
@@ -78,6 +88,13 @@ export function createTraitDefinition<S extends TraitSchema>(
 
   Object.defineProperty(Trait, 'schema', {
     value: schema,
+    writable: false,
+    enumerable: true,
+    configurable: false,
+  });
+
+  Object.defineProperty(Trait, 'storage', {
+    value: storage,
     writable: false,
     enumerable: true,
     configurable: false,

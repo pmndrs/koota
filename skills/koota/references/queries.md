@@ -235,7 +235,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
+**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments and `getPages` stores so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data, and a trait with table storage retains nothing. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
 
 The world defers cleanup of existing data for its newest `retain` destroyed entities, fixed by `createWorld({ retain })` and defaulting to 1024. Each destroy that exceeds the cap evicts the oldest, even if unread. Eviction invalidates the handle, removes pending and exposed query entries, releases stored values and relations, and makes the id reusable. Slow readers can miss evicted entities. Zero cleans up destroyed entities immediately, while live trait removals still work.
 
@@ -401,43 +401,47 @@ world
 
 ## Walking a query
 
-Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order. `indices[s][i]` locates `entities[i]` in the corresponding `stores[s]`. Tags and filters contribute no columns.
+Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order, the `entities` on the page and their `count`. `indices[s][i]` is the row of `entities[i]` in `stores[s]`. Tags and filters contribute no columns.
 
 ```ts
-const Position = table(trait({ x: 0 }))
-const Velocity = table(trait({ x: 1 }))
+const Position = trait({ x: 0 }, { storage: 'table' })
+const Velocity = trait({ x: 1 }, { storage: 'table' })
 const moving = world.query(Position, Velocity)
 
 for (const {
   stores: [p, v],
   indices: [pi, vi],
+  count,
 } of moving.getPages()) {
-  for (let i = 0; i < pi.length; i++) {
+  for (let i = 0; i < count; i++) {
     p.x[pi[i]] += v.x[vi[i]] * delta
   }
 }
 ```
 
-The same loop works for packed, sparse and mixed data. For a hand-tuned dense loop, a page can also supply `start`. If it is 7, every store uses rows 7, 8, 9 and so on. A consumer can ignore this hint. Treat the arrays as borrowed and their indices as read-only. Page order follows storage. Use `.each()` when callback order or automatic change notifications matter.
+This loop works for every storage. When the rows of a page are consecutive, the page also gives `start`. Then `entities[i]` is at row `start + i` in every store and the loop needs no index arrays.
 
-Wrap a trait with `table()` before registering it to store its data in packed rows. Ordinary traits use sparse storage. `.each()` chooses its iterator from the projected data. Table traits advance through consecutive packed rows in view order. Sparse traits bind columns per entity page. For ordinary queries whose rows are consecutive in view order, both walkers can cache those ranges. A projection that reads both gathers table rows while keeping sparse columns bound. Filtering a table trait with a sparse tag still uses the table iterator.
-
-### Use `for...of` to break early
-
-`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
-
-```ts
-let target
-
-// A step costs far more than a step of each does, so walk with each
-// and record the match when it is usually far into the query
-for (const entity of world.query(Position, IsEnemy)) {
-  if (entity.get(Position).x > 100) {
-    target = entity
-    break
+```js
+for (const page of moving.getPages()) {
+  const [p, v] = page.stores
+  if (page.start === undefined) continue // Use the indexed loop above.
+  for (let row = page.start, end = row + page.count; row < end; row++) {
+    p.x[row] += v.x[row] * delta
   }
 }
 ```
+
+Loop to `count`, not to `entities.length`. A page of table rows can borrow the table's own entity list, which grows when an entity is spawned into that table. Treat every array as borrowed, and write only to the columns.
+
+Define a trait with `{ storage: 'table' }` to store its data in packed rows. Entities that hold the same set of table traits share a table and sit in adjacent rows, so adding or removing a table trait moves the entity's row. The default, `'sparse'`, stores a trait by entity id, so its rows never move. Keep tags that toggle often sparse. A trait's storage is fixed when it is defined and can be read as `Position.storage`.
+
+A query whose required and excluded table traits decide its result, such as `world.query(Position, Velocity)`, is walked table by table by both `.each()` and `getPages()`. A few entities outside the query in those tables, such as excluded ones, are stepped over. A query that a sparse trait narrows further is walked entity by entity, and each entity's row is looked up.
+
+Walks promise no order. `.each()` and `getPages()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
+
+A table trait's value is not kept after the trait is removed or its entity is destroyed. A `Removed` query still lists the entity, but it cannot read the old value.
+
+Query each frame and hold pages only until the next structural change. Inside `world.defer` adds, removes and destroys wait until the scope ends, so pages stay valid for the whole scope and an entity spawned meanwhile lands past `count`. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
 
 ## Ordered views
 

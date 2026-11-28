@@ -259,3 +259,12 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
   startedAt: null,
 })
 ```
+
+## Accessing the store directly
+
+`getStore` is deprecated. It returns the store of a trait whose rows are entity ids, bypasses Koota's guard rails, and throws for a trait with table storage. It remains for debugging where direct introspection of the store is needed. To read or write columns, use the [`getPages` API](../advanced/performance.md#modifying-trait-stores-directly) instead.
+
+```js
+// Returns SoA or AoS depending on the trait
+const positions = getStore(world, Position)
+```
