@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { $internal, createWorld, getEntityId, table, trait, type QueryPage } from 'koota';
+import { createWorld, trait, type QueryPage, type TraitStorage } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
 type Vector = { x: number; y: number };
@@ -17,7 +17,7 @@ function increment(p: Vector) {
 /** Compare a single named row callback with the native counted and indexed loops. */
 function walkRows(page: QueryPage, visit: (pi: number, vi: number) => void) {
   if (page.start !== undefined) {
-    const end = page.start + page.entities.length;
+    const end = page.start + page.count;
     for (let row = page.start; row < end; row++) visit(row, row);
   } else {
     const [pi, vi] = page.indices;
@@ -32,12 +32,12 @@ function walkRows(page: QueryPage, visit: (pi: number, vi: number) => void) {
 function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
   warmWalks();
   const world = createWorld();
-  const Position = trait({ x: 0, y: 0 });
-  const Velocity = trait({ x: 1, y: 2 });
-  const Selected = trait();
-  if (mode !== 'sparse') table(Position);
-  if (mode === 'hybrid' || mode === 'table') table(Velocity);
-  if (mode === 'table') table(Selected);
+  const packed = (table: boolean): { storage: TraitStorage } => ({
+    storage: table ? 'table' : 'sparse',
+  });
+  const Position = trait({ x: 0, y: 0 }, packed(mode !== 'sparse'));
+  const Velocity = trait({ x: 1, y: 2 }, packed(mode === 'hybrid' || mode === 'table'));
+  const Selected = trait({}, packed(mode === 'table'));
   const moving = world.query(Position, Velocity);
   const selected = world.query(Position, Selected);
   const entities = Array.from({ length: 65536 }, (_, i) => world.spawn(Position({ x: i })));
@@ -47,18 +47,12 @@ function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
   return { world, Position, Velocity, Selected, moving, selected, entities, movers };
 }
 
-type MotionWalk = 'each' | 'getPages' | 'indexed pages' | 'row callback' | 'query-order columns';
+type MotionWalk = 'each' | 'getPages' | 'indexed pages' | 'row callback';
 
 function movement(
   mode: Parameters<typeof setup>[0],
   passes?: number,
-  walks: readonly MotionWalk[] = [
-    'each',
-    'getPages',
-    'indexed pages',
-    'row callback',
-    'query-order columns',
-  ]
+  walks: readonly MotionWalk[] = ['each', 'getPages', 'indexed pages', 'row callback']
 ) {
   const steps = passes ?? 4;
   for (const walk of walks) {
@@ -67,25 +61,6 @@ function movement(
     else if (passes !== undefined) label = `${walk} / ${passes}x`;
     bench(`${mode} / ${label}`, function* () {
       const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
-      const instances = world[$internal].traitInstances;
-      const pData = instances[Position.id]!,
-        vData = instances[Velocity.id]!;
-      const pp = pData.store as { x: number[][]; y: number[][] };
-      const vp = vData.store as { x: number[][]; y: number[][] };
-      const pSlots = pData.table?.slots,
-        vSlots = vData.table?.slots;
-      function queryOrderColumns() {
-        const entities = moving.entities;
-        for (let i = 0; i < entities.length; i++) {
-          const eid = getEntityId(entities[i]),
-            pg = eid >>> 10,
-            off = eid & 1023;
-          const p = pSlots ? pSlots[pg][off] - 1 : eid;
-          const v = vSlots ? vSlots[pg][off] - 1 : eid;
-          pp.x[p >>> 10][p & 1023] += vp.x[v >>> 10][v & 1023];
-          pp.y[p >>> 10][p & 1023] += vp.y[v >>> 10][v & 1023];
-        }
-      }
       let position: Columns, velocity: Columns;
       function integrateRows(pi: number, vi: number) {
         position.x[pi] += velocity.x[vi];
@@ -100,8 +75,6 @@ function movement(
           for (let step = 0; step < steps; step++) {
             if (walk === 'each') {
               moving.each(integrate);
-            } else if (walk === 'query-order columns') {
-              queryOrderColumns();
             } else {
               for (const page of moving.getPages()) {
                 const [p, v] = page.stores;
@@ -113,7 +86,7 @@ function movement(
                 }
                 const [pi, vi] = page.indices;
                 if (walk === 'getPages' && page.start !== undefined) {
-                  const end = page.start + page.entities.length;
+                  const end = page.start + page.count;
                   for (let row = page.start; row < end; row++) {
                     p.x[row] += v.x[row];
                     p.y[row] += v.y[row];
@@ -192,7 +165,7 @@ group('selection churn and point writes @table-storage @table-selection', () => 
               for (const page of selected.getPages()) {
                 const [p] = page.stores;
                 if (page.start !== undefined) {
-                  const end = page.start + page.entities.length;
+                  const end = page.start + page.count;
                   for (let row = page.start; row < end; row++) p.y[row]++;
                 } else {
                   const [rows] = page.indices;
@@ -214,5 +187,38 @@ group('selection churn and point writes @table-storage @table-selection', () => 
         world.destroy();
       });
     }
+  }
+});
+
+// A spawn places its row once and a destroy removes it once, however many table traits there are.
+group('spawn and destroy 1k with five traits @table-storage @table-lifecycle', () => {
+  for (const storage of ['sparse', 'table'] as const) {
+    bench(`${storage} / spawn + destroy`, function* () {
+      const world = createWorld();
+      const Position = trait({ x: 0, y: 0 }, { storage });
+      const Velocity = trait({ x: 1, y: 2 }, { storage });
+      const Mass = trait({ value: 1 }, { storage });
+      const Solid = trait({}, { storage });
+      const Awake = trait({}, { storage });
+      const moving = world.query(Position, Velocity);
+      // Rows that stay give each destroy a row to move into its place.
+      for (let i = 0; i < 2000; i++) world.spawn(Position, Velocity, Mass, Solid, Awake);
+      const batch = new Array<ReturnType<typeof world.spawn>>(1000);
+      let total = 0;
+      yield {
+        bench: () => {
+          for (let i = 0; i < 1000; i++) {
+            batch[i] = world.spawn(Position({ x: i, y: 0 }), Velocity, Mass, Solid, Awake);
+          }
+          total += moving.length;
+          for (let i = 0; i < 1000; i++) batch[i].destroy();
+        },
+        snapshot: () => {
+          assert.equal(moving.length, 2000);
+          return total;
+        },
+      };
+      world.destroy();
+    });
   }
 });

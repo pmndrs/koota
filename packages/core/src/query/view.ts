@@ -21,7 +21,7 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { getQueryPages } from './layout';
+import { getQueryPages, getQueryRuns } from './layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -75,12 +75,8 @@ class View implements QueryView<any> {
     return getQueryPages(this.query, this.source, this.binding);
   }
 
-  destroyAll() {
-    const source = this.source;
-    const dense = source.dense as Entity[];
-    // Retired slots are outside the query's current membership.
-    if (dense.length !== source.length) dense.length = source.length;
-    destroyEntities(this.ctx, dense);
+  getRuns(): number[] | null {
+    return getQueryRuns(this.query, this.binding);
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */

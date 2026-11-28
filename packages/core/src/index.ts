@@ -73,7 +73,6 @@ export { getStore } from './trait/registry';
 export { access } from './trait/access';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
-export { table } from './storage/table';
 export { required } from './storage/schema';
 export type {
   ConfigurableTrait,
@@ -87,11 +86,20 @@ export type {
   TraitAccess,
   TraitOut,
   TraitInit,
+  TraitOptions,
   TraitRecord,
   TraitTuple,
   TraitValue,
 } from './trait/types';
-export type { AoSFactory, Norm, RequiredField, Schema, Store, StoreType } from './storage/types';
+export type {
+  AoSFactory,
+  Norm,
+  RequiredField,
+  Schema,
+  Store,
+  StoreType,
+  TraitStorage,
+} from './storage/types';
 export type { TraitType } from './trait/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';

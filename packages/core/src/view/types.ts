@@ -6,7 +6,6 @@ import type {
   IsNotModifier,
   Modifier,
   Query,
-  QueryInstance,
   QueryParameter,
   ReadModifier,
   ReadTerm,
@@ -130,7 +129,7 @@ export type ViewBinding = {
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
   /** The live view a supplier keeps for this selection, created on first use. */
-  view: { source: EntitySource; query: QueryInstance } | null;
+  view: LiveView | null;
   /**
    * The iterators its walks run. A cached binding compiles its own on first use, so its callback
    * site stays monomorphic. Any other shares the set for its projection.
@@ -144,6 +143,17 @@ export type ViewBinding = {
   rowsWalkedAt: number;
   /** Why eachRow refuses this selection, empty when it does not, null until it is first asked. */
   rowRefusal: string | null;
+};
+
+/** What a supplier's live view tells a walk of its sequence. */
+export type LiveView = {
+  source: EntitySource;
+  /**
+   * The runs of rows that hold the whole sequence, in the placement the selection reads. Each
+   * run is a storage page, its first row and the count of entities up to its end. Null when the
+   * rows are not consecutive, and then the walk goes entity by entity.
+   */
+  getRuns(): number[] | null;
 };
 
 /**
@@ -233,7 +243,7 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-type DenseWalk<R> = (ctx: WorldContext, entities: Entity[], callback: Callback, spans: number[]) => R;
+type DenseWalk<R> = (ctx: WorldContext, entities: Entity[], callback: Callback, runs: number[]) => R;
 
 export type IterationBuffers = {
   /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */

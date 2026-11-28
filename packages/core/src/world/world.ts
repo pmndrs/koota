@@ -1,7 +1,6 @@
 import { assertsEnabled } from '../build-flags';
-import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
-import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
-import { canBatchDestroy } from '../entity/destroy-batch';
+import { assertOutsideDefer, beginApply, endApply, runDeferred } from '../command/buffer';
+import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
   assertEntityAlive,
   createEntityIndex,
@@ -425,7 +424,7 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
  * with a new world entity, as a world that was just created.
  */
 function clearWorld(ctx: WorldContext, recreate: boolean) {
-  beginDefer(ctx);
+  beginApply(ctx);
   try {
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
@@ -501,7 +500,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
     ctx.destroyed = !recreate;
   } finally {
-    endDefer(ctx);
+    endApply(ctx);
   }
 }
 

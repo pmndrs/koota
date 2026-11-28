@@ -8,12 +8,15 @@ import { sameParams } from '../query/query';
 import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
-import { compileSparseLoop } from '../storage/cursors';
-import { compileMixedLoop, compileTableLoop, type TableCursor } from '../storage/table-iteration';
-import { compileDenseLoop, denseRuns } from './iteration-ranges';
-import type { CursorKind, CursorSource } from '../storage/types';
-import { notifyTraitChanged } from '../trait/hooks';
-import { hasTraitMembership } from '../trait/membership';
+import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
+import { compileEntityRunLoop } from '../storage/runs';
+import {
+  compileTableCursor,
+  compileTableLoop,
+  compileTableRunLoop,
+} from '../storage/table-iteration';
+import type { CursorKind, CursorSource, TableCursor } from '../storage/types';
+import { hasSubscribers, notifyChanged } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
@@ -76,16 +79,16 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
-    if (traitCtx.table) {
-      hoist.push(`var slots${j} = buffers.binding.instances[${j}].table.slots, tp${j} = -1;`);
-    }
+    // Storage writes the source that finds a record. The walk only names its locals.
+    const c = `c${j}`;
+    const packed =
+      traitCtx.storage === 'table'
+        ? compileTableCursor(j, `s${j}`, c, `r${j}`, traits[j])
+        : undefined;
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
-      const c = `c${j}`;
-      const source = traitCtx.table
-        ? cursor.compile(c, `s${j}`, `tp${j}`, `to${j}`)
-        : cursor.compile(c, `s${j}`);
-      if (traitCtx.table) table.push({ index: j, bind: source.bind });
+      const source = packed ? packed.source! : cursor.compile(c, `s${j}`);
+      if (packed) table.push(packed.column);
       else rebind.push(source.bind);
       args.push(c);
       hoist.push(`var ${c} = cursors[${j}].__KIND__; ${source.init}`);
@@ -98,12 +101,13 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 
     // The callback holds the stored value itself and cannot replace it, so there is nothing to
     // write back. A value mutated in place is the same reference, so its snapshot is compared.
-    if (traitCtx.table) {
-      table.push({ index: j, bind: `var records${j} = s${j}[tp${j}];` });
-      read.push(`var r${j} = records${j}[to${j}];`);
+    if (packed) {
+      table.push(packed.column);
+      read.push(packed.read);
     } else if (traitCtx.get === readAoS) {
-      rebind.push(`var records${j} = s${j}[pg];`);
-      read.push(`var r${j} = records${j}[off];`);
+      const record = compileSparseRecord(j, `s${j}`, `r${j}`);
+      rebind.push(record.bind);
+      read.push(record.read);
     } else {
       bind.push(`const g${j} = a[${accessors.length}];`);
       accessors.push(traitCtx.get);
@@ -189,11 +193,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
       ${after.join('\n      ')}`;
 
   const loop = (body: string) => {
-    if (table.length > 0) {
-      return table.length === projection.length
-        ? compileTableLoop(table, body)
-        : compileMixedLoop(table, rebind, body);
-    }
+    if (table.length > 0) return compileTableLoop(table, rebind, body);
     if (paged) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
@@ -212,31 +212,31 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const tracking = `${tracked.join(' ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
     var changedTraits = buffers.changedTraits, changed = 0;`;
-  const packed = table.length > 0 && table.length === projection.length;
-  const ranged = packed || (paged && table.length === 0);
-  const pageBind = packed
-    ? table.map(({ index, bind }) => `var tp${index} = pg; ${bind}`).join(' ')
-    : rebind.join(' ');
-  const offsets = packed
-    ? table.map(({ index }) => `var to${index} = row;`).join(' ')
-    : 'var off = row;';
-  const rangeSetup = `var spans = length >= 64 ? denseRuns(ctx, entities, length, buffers, ${packed}) : null;`;
+  // A walk of rows needs every projected trait in one placement. Its supplier says whether the
+  // sequence lies in runs, and the walk by entity above serves every other case.
+  const allTable = table.length > 0 && table.length === projection.length;
+  const ranged = allTable || (paged && table.length === 0);
+  const runLoop = (body: string) =>
+    allTable
+      ? compileTableRunLoop(table, body)
+      : compileEntityRunLoop(rebind.join(' '), accessors.length > 0, body);
+  const rangeSetup = `var runs = length >= 64 ? resolveRuns(entities, buffers) : null;`;
   const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
     ${setup(kind)}
-    return function dense(ctx, entities, callback, spans) {
+    return function dense(ctx, entities, callback, runs) {
       ${kind === 'write' ? tracking : ''}
-      ${compileDenseLoop(pageBind, offsets, packed, accessors.length > 0, body)}
+      ${runLoop(body)}
       ${kind === 'write' ? 'return changed;' : ''}
     }
   }`;
   const walk = (kind: CursorKind) =>
-    `return (buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))(ctx, entities, callback, spans);`;
+    `return (buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))(ctx, entities, callback, runs);`;
   const each =
-    (ranged ? `${rangeSetup} if (spans) { ${guard(walk('plain'))} }` : '') +
+    (ranged ? `${rangeSetup} if (runs) { ${guard(walk('plain'))} }` : '') +
     setup('plain') +
     loop(guard(plain));
   const track =
-    (ranged ? `${rangeSetup} if (spans) { ${walk('write')} }` : '') +
+    (ranged ? `${rangeSetup} if (runs) { ${walk('write')} }` : '') +
     setup('write') +
     tracking +
     loop(observed) +
@@ -249,7 +249,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     'atomicChanged',
     'filterTargetSnapshot',
     'endEach',
-    'denseRuns',
+    'resolveRuns',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -269,8 +269,14 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     atomicChanged,
     filterTargetSnapshot,
     endEach,
-    denseRuns
+    resolveRuns
   ) as ViewIterators;
+}
+
+/** A walk of a supplier's own live sequence can follow the runs of rows the supplier reports. */
+function resolveRuns(entities: Entity[], buffers: IterationBuffers): number[] | null {
+  const view = buffers.binding!.view;
+  return view !== null && view.source.dense === entities ? view.getRuns() : null;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */

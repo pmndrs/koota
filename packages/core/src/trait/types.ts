@@ -25,8 +25,9 @@ import type {
   Schema,
   Store,
   StoreType,
+  RowAccessors,
+  TraitStorage,
 } from '../storage/types';
-import type { TableColumn } from '../storage/table';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
 
@@ -97,6 +98,11 @@ export type TraitAccessors<S extends Schema = any> = {
   cursor: CursorCompiler | undefined;
 };
 
+export type TraitOptions = {
+  /** Defaults to 'sparse'. */
+  storage?: TraitStorage;
+};
+
 /** Membership lifecycle. Ordered views use ordinary trait membership. */
 export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 
@@ -107,7 +113,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
-  table: boolean;
+  /** Given at creation. It decides the accessor set together with the type. */
+  readonly storage: TraitStorage;
+  /** Copy and clear for a row of a trait stored in tables, compiled from its schema. */
+  readonly rowAccessors: RowAccessors | undefined;
   registered: boolean;
   /** How many worlds hold an instance of the trait. */
   instanceCount: number;
@@ -139,6 +148,13 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
+  /** Where the trait's rows live, fixed when it is defined. */
+  readonly storage: TraitStorage;
+  /**
+   * Create a record of the schema defaults, such as a scratch record for get to fill.
+   * A required value has no default, so it has no record.
+   */
+  readonly record: TSchema extends RequiredField ? never : () => TraitRecordFromSchema<TSchema>;
   readonly [$internal]: TraitContext<TSchema>;
 } & ((...params: TraitInitArgs<TSchema>) => [Trait<TSchema>, TraitInit<TSchema>]);
 
@@ -218,7 +234,6 @@ export type IsTag<T extends Trait> = ExtractIsTag<T>;
 export interface TraitInstance<T extends Trait = Trait, S extends Schema = ExtractSchema<T>> {
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
-  table: TableColumn | undefined;
   generationId: number;
   /** The mask table of this generation, held here so a membership read skips ctx.entityMasks. */
   masks: Uint32Array[];

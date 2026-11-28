@@ -3,14 +3,8 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type {
-  ExtractStore,
-  IsTag,
-  Trait,
-  TraitInput,
-  TraitInstance,
-  TraitRecord,
-} from '../trait/types';
+import type { Table, TableStorage } from '../storage/types';
+import type { ExtractStore, IsTag, Trait, TraitInput, TraitInstance } from '../trait/types';
 import type {
   EntityComparator,
   EntityView,
@@ -242,7 +236,37 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   addSubscriptions: QuerySubscriptions | null;
   removeSubscriptions: QuerySubscriptions | null;
   layoutCache: QueryLayoutCache | null;
+  /** Resolved on first use. Null when no table can decide the query. */
+  tables: QueryTables | null | undefined;
   viewBindings: ViewBinding[];
+};
+
+/** The tables that satisfy a query's required and excluded table traits. */
+export type QueryTables = {
+  required: TraitInstance[];
+  excluded: TraitInstance[];
+  /** The storage the match was collected from and how many tables it had then. */
+  storage: TableStorage | undefined;
+  matched: Table[];
+  known: number;
+};
+
+/**
+ * What was last laid out for one selection of a query, with the query and row versions it was
+ * found at. Runs serve walks and pages serve getPages.
+ */
+export type SelectionLayout = {
+  /** Where the selected traits live: all by entity id, all in tables, or some of each. */
+  storage: 'sparse' | 'table' | 'mixed';
+  membership: number;
+  rows: number;
+  runs: number[] | null;
+  /** Built when asked for and dropped when the runs change. */
+  pages: QueryPage<any>[] | null;
+  /** The column pages of each chunk, by chunk id. They outlive a refresh. */
+  stores: (QueryPage<any>['stores'] | undefined)[];
+  /** The sparse layout the pages were cut from. */
+  source: QueryLayoutCache | null;
 };
 
 export type EventType = 'add' | 'remove' | 'change';
@@ -271,11 +295,14 @@ export type QueryLayoutCache = QueryLayout & { version: number };
  */
 export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
   readonly index: number;
+  /** The number of entities on the page. Loop to this, the entity list may be longer. */
+  readonly count: number;
   readonly stores: PageStoresFromParameters<T>;
-  /** indices[s][i] locates entities[i] in stores[s]. A shared offset array permits one lookup across those stores. */
+  /** indices[s][i] is the row of entities[i] in stores[s], for i below count. */
   readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
-  /** When present, every store can be walked consecutively from this row in entity order. */
+  /** When defined, entities[i] is at row start + i in every store and the indices are not needed. */
   readonly start: number | undefined;
+  /** Borrowed. A page of table rows hands out the table's own list. */
   readonly entities: readonly Entity[];
 };
 

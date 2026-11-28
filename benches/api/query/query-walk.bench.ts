@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, table, trait, type Entity } from 'koota';
+import { createQuery, createWorld, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -54,8 +54,8 @@ group('entity walk 10k @query @query-walk', () => {
 group('movement 10k @query @query-walk @movement', () => {
   const setup = (packed = false) => {
     const world = createWorld();
-    const positionTrait = packed ? table(trait({ x: 0, y: 0 })) : Position;
-    const velocityTrait = packed ? table(trait({ x: 0, y: 0 })) : Velocity;
+    const positionTrait = packed ? trait({ x: 0, y: 0 }, { storage: 'table' }) : Position;
+    const velocityTrait = packed ? trait({ x: 0, y: 0 }, { storage: 'table' }) : Velocity;
     const entities = Array.from({ length: 10_000 }, (_, i) =>
       world.spawn(positionTrait({ x: i }), velocityTrait({ x: 1, y: 2 }))
     );
@@ -109,7 +109,7 @@ group('movement 10k @query @query-walk @movement', () => {
         for (const page of world.query(query).getPages()) {
           const [position, velocity] = page.stores;
           if (page.start !== undefined) {
-            const end = page.start + page.entities.length;
+            const end = page.start + page.count;
             for (let row = page.start; row < end; row++) {
               position.x[row] += velocity.x[row];
               position.y[row] += velocity.y[row];

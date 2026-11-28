@@ -26,6 +26,14 @@ export function compileSparseLoop(bind: string, step: string): string {
     }`;
 }
 
+/** Source that reads a stored record from its page inside the sparse loop. */
+export function compileSparseRecord(index: number, store: string, record: string) {
+  return {
+    bind: `var records${index} = ${store}[pg];`,
+    read: `var ${record} = records${index}[off];`,
+  };
+}
+
 export function createCursorCompiler(schema: Schema): CursorCompiler {
   const keys = Object.keys(schema);
   const strides = keys.map((key) => getStride(schema, key));
