@@ -1,4 +1,5 @@
 import { PAGE_SIZE } from '../entity/handle';
+import type { TraitInstance } from '../trait/types';
 import type { Schema, Store } from './types';
 
 /** The function that makes a store, per list of keys. */
@@ -69,6 +70,35 @@ export function createReleaseFunction(
   ) as (index: number, store: any) => void;
 }
 
+/** Compile the copy of one row to another address. A tag stores nothing, so it has none. */
+export function createCopyFunction(
+  schema: Schema
+): ((store: any, from: number, to: number) => void) | undefined {
+  if (typeof schema === 'function') {
+    return (store, from, to) => {
+      store[to >>> 10][to & 1023] = store[from >>> 10][from & 1023];
+    };
+  }
+  const writes: string[] = [];
+  for (const key in schema) {
+    const field = schema[key];
+    const column = `store[${JSON.stringify(key)}]`;
+    writes.push(`s = ${column}[fp]; d = ${column}[tp];`);
+    if (Array.isArray(field)) {
+      for (let i = 0; i < field.length; i++) {
+        writes.push(`d[t * ${field.length} + ${i}] = s[f * ${field.length} + ${i}];`);
+      }
+    } else writes.push('d[t] = s[f];');
+  }
+  if (writes.length === 0) return;
+  return new Function(
+    'store',
+    'from',
+    'to',
+    `var fp = from >>> 10, f = from & 1023, tp = to >>> 10, t = to & 1023, s, d; ${writes.join(' ')}`
+  ) as (store: any, from: number, to: number) => void;
+}
+
 /** One filled page per default value, shared by creation and growth. */
 const columnTemplates = new Map<unknown, unknown[]>();
 
@@ -108,4 +138,17 @@ export function growColumns(
     const end = capacity * (Array.isArray(field) ? field.length : 1);
     for (let i = page.length; i < end; i++) page.push(template[i]);
   }
+}
+
+/**
+ * The columns of one page of a trait's store, by field for a schema trait and the record list
+ * for any other. Missing columns are created so a later add can use the same page.
+ */
+export function getColumnPage(instance: TraitInstance, id: number) {
+  const store = instance.store;
+  if (Array.isArray(store)) return (store[id] ??= []);
+  const schema = instance.schema as Record<string, unknown>;
+  const page: Record<string, unknown[]> = {};
+  for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
+  return page;
 }

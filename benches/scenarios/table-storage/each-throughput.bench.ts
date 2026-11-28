@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { $internal, createWorld, table, trait, type QueryPage, type Trait } from 'koota';
+import { $internal, createWorld, trait, type QueryPage, type Trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
 function integrate(p: { x: number; y: number }, v: { x: number; y: number }) {
@@ -24,7 +24,8 @@ function denseCursors(position: Trait, velocity: Trait) {
     for (const page of pages) {
       const [ps, vs] = page.stores;
       ${bind}
-      const start = page.indices[0][0], end = start + page.entities.length;
+      // The integer bound keeps the row a small integer through the inlined callback.
+      const start = page.indices[0][0], end = (start + page.count) | 0;
       for (let row = start; row < end; row++) {
         ${p.seek.plain} ${v.seek.plain} integrate(p, v); ${p.flush.plain} ${v.flush.plain}
       }
@@ -34,7 +35,7 @@ function denseCursors(position: Trait, velocity: Trait) {
 }
 
 group('stable callback over 8192 dense rows @each-throughput', () => {
-  for (const layout of ['sparse', 'table']) {
+  for (const layout of ['sparse', 'table'] as const) {
     for (const mode of [
       'each',
       'observe velocity',
@@ -46,12 +47,8 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
       bench(`${layout} / ${mode}`, function* () {
         warmWalks();
         const world = createWorld();
-        const Position = trait({ x: 0, y: 0 });
-        const Velocity = trait({ x: 1, y: 2 });
-        if (layout === 'table') {
-          table(Position);
-          table(Velocity);
-        }
+        const Position = trait({ x: 0, y: 0 }, { storage: layout });
+        const Velocity = trait({ x: 1, y: 2 }, { storage: layout });
         const moving = world.query(Position, Velocity);
         for (let i = 0; i < 8192; i++) world.spawn(Position({ x: i }), Velocity);
         for (const page of moving.getPages()) {
@@ -76,7 +73,7 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
                 const [p, v] = page.stores;
                 const [pi, vi] = page.indices;
                 if (mode === 'counted pages') {
-                  const end = pi[0] + page.entities.length;
+                  const end = pi[0] + page.count;
                   for (let row = pi[0]; row < end; row++) {
                     p.x[row] += v.x[row];
                     p.y[row] += v.y[row];
@@ -104,16 +101,15 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
 });
 
 group('packed motion with edits on an unrelated entity @unrelated-motion', () => {
-  for (const storage of ['sparse', 'table']) {
+  for (const storage of ['sparse', 'table'] as const) {
     for (const walk of [false, true]) {
       bench(`${storage} edit / ${walk ? 'with motion' : 'edits only'}`, function* () {
         warmWalks();
         const world = createWorld();
-        const Position = table(trait({ x: 0, y: 0 }));
-        const Velocity = table(trait({ x: 1, y: 2 }));
-        const Other = table(trait());
-        const Flag = trait();
-        if (storage === 'table') table(Flag);
+        const Position = trait({ x: 0, y: 0 }, { storage: 'table' });
+        const Velocity = trait({ x: 1, y: 2 }, { storage: 'table' });
+        const Other = trait({}, { storage: 'table' });
+        const Flag = trait({}, { storage });
         const moving = world.query(Position, Velocity);
         const movers = Array.from({ length: 8192 }, (_, x) => world.spawn(Position({ x }), Velocity));
         const other = world.spawn(Other);
