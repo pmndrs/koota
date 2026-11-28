@@ -25,11 +25,30 @@ export /* @inline */ function endDefer(ctx: WorldContext) {
 }
 
 /**
+ * The scope of a structural change being applied, which is a command, a spawn or the log
+ * draining. It is a defer scope that also marks the world as mid change, where a hook can run
+ * before every query has caught up with the change. The mark is a high bit of the depth, so it
+ * costs what a plain scope costs.
+ */
+export /* @inline */ function beginApply(ctx: WorldContext) {
+  ctx.deferDepth += 0x10000;
+}
+
+export /* @inline */ function endApply(ctx: WorldContext) {
+  if ((ctx.deferDepth -= 0x10000) === 0 && ctx.unsettled) settleWorld(ctx);
+}
+
+/** A structural change is part way through, so stored rows and query lists may not agree yet. */
+export function isApplying(ctx: WorldContext): boolean {
+  return ctx.deferDepth >= 0x10000;
+}
+
+/**
  * The outermost scope of an entry point, which has already checked that the depth is zero, so it
- * writes the depth constants instead of counting.
+ * writes the depth constants instead of counting. Every entry point applies a structural change.
  */
 export /* @inline */ function beginRootDefer(ctx: WorldContext) {
-  ctx.deferDepth = 1;
+  ctx.deferDepth = 0x10000;
 }
 
 export /* @inline */ function endRootDefer(ctx: WorldContext) {
@@ -99,7 +118,7 @@ export function settleWorld(ctx: WorldContext) {
   let nextCallback = 0;
   let failure: { error: unknown } | undefined;
   const { commands, settledQueue } = ctx;
-  ctx.deferDepth++;
+  ctx.deferDepth += 0x10000;
   try {
     for (;;) {
       let head = 0;
@@ -166,7 +185,7 @@ export function settleWorld(ctx: WorldContext) {
     ctx.settledCount = 0;
     ctx.settledRound = 0;
     ctx.unsettled = false;
-    ctx.deferDepth--;
+    ctx.deferDepth -= 0x10000;
   }
   if (failure) throw failure.error;
 }

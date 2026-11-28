@@ -1,10 +1,10 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { getTablePages } from '../storage/table-pages';
-import { createColumn } from '../storage/stores';
-import type { TraitInstance } from '../trait/types';
+import { findEntityRuns } from '../storage/runs';
+import { getColumnPage } from '../storage/stores';
 import type { EntitySource, ViewBinding } from '../view/types';
-import type { QueryInstance, QueryLayoutCache, QueryPage } from './types';
+import { getTablePages, getTableRuns } from './table-layout';
+import type { QueryInstance, QueryLayoutCache, QueryPage, SelectionLayout } from './types';
 
 /** Consecutive offsets let the caller use a counted loop over every column. */
 export function consecutiveStart(rows: Uint16Array): number | undefined {
@@ -56,43 +56,72 @@ function sparseLayout(query: QueryInstance, source: EntitySource): QueryLayoutCa
   });
 }
 
-const sparsePages = new WeakMap<ViewBinding, { layout: QueryLayoutCache; pages: QueryPage<any>[] }>();
+const layouts = new WeakMap<ViewBinding, SelectionLayout>();
+
+function ensureSelectionLayout(binding: ViewBinding): SelectionLayout {
+  let layout = layouts.get(binding);
+  if (layout === undefined) {
+    const traits = binding.traits;
+    let tables = 0;
+    for (let i = 0; i < traits.length; i++) if (traits[i].storage === 'table') tables++;
+    layout = {
+      storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
+      membership: -1,
+      rows: -1,
+      runs: null,
+      pages: null,
+      stores: [],
+      source: null,
+    };
+    layouts.set(binding, layout);
+  }
+  return layout;
+}
 
 export function getQueryPages(
   query: QueryInstance,
   source: EntitySource,
   binding: ViewBinding
 ): QueryPage<any>[] {
-  if (query.ctx.tables && binding.instances.some((instance) => instance.table)) {
-    return getTablePages(query, binding);
-  }
-  const layout = sparseLayout(query, source);
-  const cached = sparsePages.get(binding);
-  if (cached?.layout === layout) return cached.pages;
+  const layout = ensureSelectionLayout(binding);
+  if (layout.storage !== 'sparse') return getTablePages(query, binding, layout);
+  const sparse = sparseLayout(query, source);
+  if (layout.source === sparse && layout.pages !== null) return layout.pages;
   const pages: QueryPage<any>[] = [];
-  for (let index = 0; index < layout.pageCount; index++) {
-    const id = layout.pageIds[index];
-    const first = layout.pageStarts[index];
-    const end = first + layout.pageCounts[index];
-    const rows = layout.offsets.subarray(first, end);
+  // Every page literal lists its fields in this order, so all pages share one hidden class.
+  for (let index = 0; index < sparse.pageCount; index++) {
+    const id = sparse.pageIds[index];
+    const first = sparse.pageStarts[index];
+    const end = first + sparse.pageCounts[index];
+    const rows = sparse.offsets.subarray(first, end);
     pages.push({
       index,
       start: consecutiveStart(rows),
-      entities: layout.entities.slice(first, end),
-      stores: binding.instances.map((instance) => columnPage(instance, id)),
+      entities: sparse.entities.slice(first, end),
+      stores: binding.instances.map((instance) => getColumnPage(instance, id)),
       indices: binding.instances.map(() => rows),
+      count: end - first,
     });
   }
-  sparsePages.set(binding, { layout, pages });
+  layout.source = sparse;
+  layout.pages = pages;
   return pages;
 }
 
-/** Materialize missing columns so a later add can use the same page. */
-export function columnPage(instance: TraitInstance, id: number) {
-  const store = instance.store;
-  if (Array.isArray(store)) return (store[id] ??= []);
-  const schema = instance.schema as Record<string, unknown>;
-  const page: Record<string, unknown[]> = {};
-  for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
-  return page;
+/**
+ * The runs of rows holding a query's whole sequence, in the storage its selection reads. Table
+ * rows come from the tables that hold the query's entities, in table order. Rows that are entity
+ * ids come from stretches of consecutive ids in the query's list.
+ */
+export function getQueryRuns(query: QueryInstance, binding: ViewBinding): number[] | null {
+  if (query.isTracking || query.rechecks) return null;
+  const layout = ensureSelectionLayout(binding);
+  if (layout.storage === 'table') return getTableRuns(query, binding, layout);
+  if (layout.storage === 'mixed') return null;
+  if (layout.membership !== query.version) {
+    layout.membership = query.version;
+    const { dense, length } = query.exposed;
+    layout.runs = findEntityRuns(dense as Entity[], length);
+  }
+  return layout.runs;
 }

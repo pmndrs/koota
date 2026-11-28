@@ -1,4 +1,4 @@
-import type { TableStorage } from '../storage/table';
+import type { TableStorage } from '../storage/types';
 import type { ActionInstance } from '../actions';
 import type { SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';

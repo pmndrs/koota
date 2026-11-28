@@ -79,6 +79,7 @@ export function registerQuery<T extends QueryParameter[]>(
     addSubscriptions: null,
     removeSubscriptions: null,
     layoutCache: null,
+    tables: undefined,
     viewBindings: [],
   };
 

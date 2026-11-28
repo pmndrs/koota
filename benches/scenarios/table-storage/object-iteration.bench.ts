@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, table, trait } from 'koota';
+import { createWorld, trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
 function applyForce(body: { mass: number }, force: { value: number }) {
@@ -11,10 +11,8 @@ group('object and column iteration @table-storage @table-objects', () => {
     bench(`${layout} / each`, function* () {
       warmWalks();
       const world = createWorld();
-      const Body = trait(() => ({ mass: 0 }));
-      const Force = trait({ value: 1 });
-      if (layout !== 'sparse') table(Body);
-      if (layout === 'table') table(Force);
+      const Body = trait(() => ({ mass: 0 }), { storage: layout === 'sparse' ? 'sparse' : 'table' });
+      const Force = trait({ value: 1 }, { storage: layout === 'table' ? 'table' : 'sparse' });
       const query = world.query(Body, Force);
       for (let i = 0; i < 8192; i++) world.spawn(Body({ mass: i }), Force);
       let walks = 0;

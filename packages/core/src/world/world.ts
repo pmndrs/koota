@@ -1,6 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
-import { canBatchDestroy } from '../entity/destroy-batch';
+import { assertOutsideDefer, beginApply, endApply, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
   createEntityIndex,
@@ -346,7 +345,7 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
 
 /** Drops every entity, trait instance and query. Reset then starts over with a new world entity. */
 function clearWorld(ctx: WorldContext, recreate: boolean) {
-  beginDefer(ctx);
+  beginApply(ctx);
   try {
     if (!canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
@@ -420,7 +419,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       sub();
     }
   } finally {
-    endDefer(ctx);
+    endApply(ctx);
   }
 }
 

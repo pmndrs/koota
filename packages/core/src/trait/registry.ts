@@ -1,6 +1,5 @@
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
-import { entityIndexedStore } from '../storage/table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createSubscriptions } from './hooks';
@@ -30,7 +29,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
   const data: TraitInstance = {
     version: 0,
-    table: undefined,
     generationId,
     masks: ctx.entityMasks[generationId],
     bitflag: 1 << (slot % 31),
@@ -72,15 +70,21 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   return data;
 }
 
-/** Raw writes bypass accessors. Callers must preserve any trait-owned invariants. */
+/**
+ * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
+ * @deprecated Read and write columns through a query's getPages, which works for every storage.
+ */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C> {
+  if (trait.storage === 'table') {
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use getPages.');
+  }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  return (instance.table ? entityIndexedStore(instance) : instance.store) as ExtractStore<C>;
+  return instance.store as ExtractStore<C>;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {
