@@ -5,6 +5,7 @@ import { getColumnPage } from '../storage/stores';
 import { allocateColumns, copySharedRow, growArchetypeColumns } from '../storage/table';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, growMarks, swapMarks } from './marks';
+import { readArchetypeId, readRow } from './row-pages';
 import { EMPTY_ROW_PAGE } from './space';
 import type { Archetype, ArchetypeGraph, RowGroup } from './types';
 
@@ -35,8 +36,7 @@ export function addRowPage(graph: ArchetypeGraph, entity: Entity) {
 
 /** The archetype an entity is in. A dying entity reads as the one its row still waits in. */
 export /* @inline */ function getArchetype(graph: ArchetypeGraph, entity: Entity): Archetype {
-  const eid = getEntityId(entity);
-  return graph.byId[graph.rows[eid >>> 10][(eid & 1023) << 1]];
+  return graph.byId[readArchetypeId(graph.rows, getEntityId(entity))];
 }
 
 /**
@@ -45,12 +45,12 @@ export /* @inline */ function getArchetype(graph: ArchetypeGraph, entity: Entity
  * archetype of no entity, answers for it.
  */
 export /* @inline @pure */ function getMatchWords(graph: ArchetypeGraph, eid: number): number[] {
-  return graph.byId[eid === graph.leavingId ? 0 : graph.rows[eid >>> 10][(eid & 1023) << 1]].words;
+  return graph.byId[eid === graph.leavingId ? 0 : readArchetypeId(graph.rows, eid)].words;
 }
 
 /** The row an entity has in its archetype. */
 export /* @inline @pure */ function getRow(graph: ArchetypeGraph, eid: number): number {
-  return graph.rows[eid >>> 10][((eid & 1023) << 1) + 1];
+  return readRow(graph.rows, eid);
 }
 
 function appendRow(archetype: Archetype, entity: Entity): number {
@@ -207,7 +207,7 @@ export function groupRows(
   for (let i = 0; i < length; i++) {
     const entity = entities[i];
     const eid = getEntityId(entity);
-    const archetype = graph.rows[eid >>> 10][(eid & 1023) << 1];
+    const archetype = readArchetypeId(graph.rows, eid);
     const bucket = (buckets[byPage ? eid >>> 10 : 0] ??= []);
     let group = bucket[archetype];
     if (group === undefined) {

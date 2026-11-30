@@ -1,3 +1,4 @@
+import { compileRowAt, compileRowMembers, compileRowPages } from '../archetype/row-pages';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { $internal } from '../internal';
 import type { MarkedRows } from '../archetype/types';
@@ -75,7 +76,7 @@ export function compileTableRunLoop(
     for (var r = 0; r < runs.length; r += 3) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
       var delta = first - start, limit = end - delta;
-      var members = ctx.archetypes.byId[pg].entities;
+      var members = ${compileRowMembers('pg')};
       ${columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' ')}
       ${rows}
       first = end;
@@ -95,14 +96,14 @@ function locate(columns: TableCursor[]) {
     )
     .join(' ');
   const seek = columns.map(({ index: j }) => `to${j} = row & tm${j};`).join(' ');
-  return `var slot = off << 1, row = ids[slot + 1];
-      if (ids[slot] !== tp) { tp = ids[slot]; ${select} }
+  return `${compileRowAt('ids', 'off')}
+      if (ta !== tp) { tp = ta; ${select} }
       ${seek}`;
 }
 
 function declare(columns: TableCursor[]) {
   const locals = columns.map(({ index: j }) => `tb${j} = 0, to${j} = 0, tm${j} = 0`).join(', ');
-  return `var rows = ctx.archetypes.rows, tp = -1, ${locals};`;
+  return `var rows = ${compileRowPages()}, tp = -1, ${locals};`;
 }
 
 /**
