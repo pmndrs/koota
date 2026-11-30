@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createWorld, trait, type Entity, type OrderedView, type SortKeySelector } from '../../src';
+import { members } from '../utils/members';
 
 describe('Query sortBy', () => {
   const world = createWorld();
@@ -22,7 +23,7 @@ describe('Query sortBy', () => {
     expect(query.sortBy(Position, selector)).toBe(sorted);
     expect(sorted.entities).toBe(entities);
     expect(sorted.select(Rank).entities).toBe(entities);
-    expect(query.toArray()).toEqual([a, b]);
+    expect(members(query.toArray())).toEqual(members([a, b]));
     a.set(Rank, { value: 1 });
     sorted.select(Rank).each((rank) => rank.value++);
     expect(sorted.entities).toBe(entities);

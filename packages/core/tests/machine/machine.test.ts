@@ -11,6 +11,7 @@ import {
   relation,
   required,
 } from '../../src';
+import { members } from '../utils/members';
 
 function download() {
   const Wanted = trait();
@@ -68,7 +69,7 @@ describe('machines', () => {
     // A query promises no order.
     expect(new Set(world.query(Download).toArray())).toEqual(new Set([first, second, third]));
     expect(first.get(Tile)).toEqual({ id: 0 });
-    expect(world.query(Loading).toArray()).toEqual([second, third]);
+    expect(members(world.query(Loading).toArray())).toEqual(members([second, third]));
     expect(world.query(Not(Download)).toArray()).toEqual([tile]);
     expect(entered.mock.calls.map((call) => call.slice(1, 3))).toEqual([
       [undefined, Wanted],
