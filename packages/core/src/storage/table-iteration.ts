@@ -1,5 +1,6 @@
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { $internal } from '../internal';
+import type { MarkedRows } from '../archetype/types';
 import type { Trait } from '../trait/types';
 import { compileRunLoop } from './runs';
 import type { CursorSource, TableCursor } from './types';
@@ -46,7 +47,7 @@ export function compileTableRunLoop(
   byEntity: string[],
   offset: boolean,
   body: string,
-  marks: { bind: string; word: string } | null
+  marks: MarkedRows | null
 ) {
   const seek = columns.map(({ index }) => `var to${index} = row;`);
   if (byEntity.length !== 0) {
