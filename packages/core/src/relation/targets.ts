@@ -1,4 +1,3 @@
-import type { SparseSet } from '@koota/collections';
 import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -308,7 +307,7 @@ export function hasRelationTargetInSet(
   ctx: WorldContext,
   relation: Relation<Trait>,
   entity: Entity,
-  matches: SparseSet
+  matches: { has(entity: number): boolean }
 ): boolean {
   const relationCtx = relation[$internal];
   const traitData = getTraitInstance(ctx.traitInstances, relationCtx.trait);

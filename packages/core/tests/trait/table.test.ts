@@ -19,15 +19,28 @@ function pageEntities(pages: readonly QueryPage<any>[]) {
 }
 
 describe('table storage', () => {
-  it('fixes the storage of a trait when it is defined', () => {
-    expect(trait({ x: 0 }).storage).toBe('sparse');
-    expect(trait({ x: 0 }, { storage: 'table' }).storage).toBe('table');
-    expect(trait({}, { storage: 'table' }).storage).toBe('table');
+  it('stores a trait in tables until setStorage says otherwise', () => {
+    expect(trait({ x: 0 }).storage).toBe('table');
+    expect(trait().storage).toBe('table');
+    const Heat = trait({ value: 0 });
+    expect(Heat.setStorage('sparse')).toBe(Heat);
+    expect(Heat.storage).toBe('sparse');
+    expect(trait().setStorage('table').storage).toBe('table');
+  });
+
+  it('refuses a storage for a trait a world already uses', () => {
+    const Heat = trait({ value: 0 });
+    const world = createWorld();
+    const entity = world.spawn(Heat({ value: 3 }));
+    expect(() => Heat.setStorage('sparse')).toThrow('TRAIT_STORAGE');
+    expect(Heat.storage).toBe('table');
+    expect(entity.get(Heat)!.value).toBe(3);
+    world.destroy();
   });
 
   it('walks packed values after migration, swap removal and deferred edits across pages', () => {
-    const P = trait({ x: 0, v: [1, 2] as const }, { storage: 'table' });
-    const V = trait({ step: 3 }, { storage: 'table' });
+    const P = trait({ x: 0, v: [1, 2] as const }).setStorage('table');
+    const V = trait({ step: 3 }).setStorage('table');
     const Mark = trait();
     const world = createWorld();
     const entities = Array.from({ length: 2100 }, (_, i) => world.spawn(P({ x: i }), V));
@@ -64,7 +77,7 @@ describe('table storage', () => {
   });
 
   it('reads table and sparse columns together and reports changes', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
     const Weight = trait({ value: 1 });
     const world = createWorld();
     const a = world.spawn(P({ x: 5 }), Weight);
@@ -90,8 +103,8 @@ describe('table storage', () => {
   });
 
   it('drops the value of a removed table trait and keeps the rest of the row', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
-    const Ref = trait(() => ({ name: 'first' }), { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
+    const Ref = trait(() => ({ name: 'first' })).setStorage('table');
     const world = createWorld();
     const a = world.spawn(P({ x: 5 }), Ref);
     const Removed = createRemoved();
@@ -107,11 +120,11 @@ describe('table storage', () => {
   });
 
   it('keeps sparse filters and table exclusions aligned with their entities', () => {
-    const P = trait({ point: [0, 0] as const }, { storage: 'table' });
-    const V = trait({ n: 0 }, { storage: 'table' });
-    const Asleep = trait({}, { storage: 'table' });
+    const P = trait({ point: [0, 0] as const }).setStorage('table');
+    const V = trait({ n: 0 }).setStorage('table');
+    const Asleep = trait().setStorage('table');
     const Selected = trait();
-    const world = createWorld({ retain: 0 });
+    const world = createWorld();
     const a = world.spawn(P({ point: [2, 3] }), V({ n: 7 }), Selected);
     const b = world.spawn(P({ point: [5, 6] }), V({ n: 11 }), Asleep);
     const c = world.spawn(P({ point: [8, 9] }), V({ n: 13 }));
@@ -139,10 +152,123 @@ describe('table storage', () => {
     world.destroy();
   });
 
+  it('walks the rows a flag stored by entity id marks as the flag comes and goes', () => {
+    const Position = trait({ x: 0 });
+    const Burning = trait().setStorage('sparse');
+    const world = createWorld();
+    const entities = [1, 2, 3, 4].map((x) => world.spawn(Position({ x })));
+    const walk = () => {
+      const seen: number[] = [];
+      world.query(Position, Burning).each((position) => seen.push(position.x));
+      return seen;
+    };
+    expect(walk()).toEqual([]);
+    entities[1].add(Burning);
+    entities[3].add(Burning);
+    expect(walk()).toEqual([2, 4]);
+    expect(world.query(Position, Burning).length).toBe(2);
+    entities[1].remove(Burning);
+    entities[0].add(Burning);
+    expect(walk()).toEqual([1, 4]);
+    expect(world.query(Position, Not(Burning)).toArray()).toEqual([entities[1], entities[2]]);
+    world.destroy();
+  });
+
+  it('walks data stored by entity id with the table data of the entities that hold it', () => {
+    const Position = trait({ x: 0 });
+    const Label = trait({ text: '' });
+    const Slide = trait({ dx: 0, left: 0 }).setStorage('sparse');
+    const world = createWorld();
+    const entities = [1, 2, 3, 4].map((x) => world.spawn(Position({ x })));
+    // A second archetype, so the walk crosses from one to the next.
+    entities[2].add(Label);
+    entities[0].add(Slide({ dx: 10, left: 2 }));
+    entities[2].add(Slide({ dx: 100, left: 1 }));
+    const step = () =>
+      world.query(Position, Slide).each((position, slide, entity) => {
+        position.x += slide.dx;
+        if (--slide.left === 0) entity.remove(Slide);
+      });
+    step();
+    expect(entities.map((entity) => entity.get(Position)!.x)).toEqual([11, 2, 103, 4]);
+    expect(entities[2].has(Slide)).toBe(false);
+    expect(entities[0].get(Slide)).toEqual({ dx: 10, left: 1 });
+    step();
+    step();
+    expect(entities.map((entity) => entity.get(Position)!.x)).toEqual([21, 2, 103, 4]);
+    expect(world.query(Slide).length).toBe(0);
+    world.destroy();
+  });
+
+  it('finds the holders of a tag stored by entity id, with or without table traits', () => {
+    const Position = trait({ x: 0 });
+    const Selected = trait().setStorage('sparse');
+    const world = createWorld();
+    const bare = world.spawn(Selected);
+    const placed = world.spawn(Position, Selected);
+    world.spawn(Position);
+    expect(world.query(Selected).toArray()).toEqual([bare, placed]);
+    expect(world.queryFirst(Selected)).toBe(bare);
+    bare.destroy();
+    expect([...world.query(Selected)]).toEqual([placed]);
+    placed.remove(Selected);
+    expect(world.query(Selected).length).toBe(0);
+    world.destroy();
+  });
+
+  it('walks the holders of a tag stored by entity id that pass the other terms', () => {
+    const IsAlert = trait().setStorage('sparse');
+    const IsSelected = trait().setStorage('sparse');
+    const Level = trait({ value: 0 }).setStorage('sparse');
+    const world = createWorld();
+    const agents = [1, 2, 3, 4].map((value) => world.spawn(IsAlert, Level({ value })));
+    agents[1].add(IsSelected);
+    agents[3].remove(IsAlert);
+    const walk = () => {
+      const seen: [number, number][] = [];
+      world.query(IsAlert, Level, Not(IsSelected)).each((level, _entity, index) => {
+        seen.push([level.value, index]);
+      });
+      return seen;
+    };
+    expect(walk()).toEqual([
+      [1, 0],
+      [3, 1],
+    ]);
+    agents[1].remove(IsSelected);
+    agents[0].destroy();
+    expect(
+      walk()
+        .map(([value]) => value)
+        .sort((a, b) => a - b)
+    ).toEqual([2, 3]);
+    world.destroy();
+  });
+
+  it('reports the entities that enter and leave a query through a trait stored by entity id', () => {
+    const Position = trait({ x: 0 });
+    const Health = trait({ value: 1 }).setStorage('sparse');
+    const world = createWorld();
+    const entered: Entity[] = [];
+    const left: Entity[] = [];
+    world.onEnter([Position, Health], (entity) => entered.push(entity));
+    world.onExit([Position, Health], (entity) => left.push(entity));
+    const first = world.spawn(Position);
+    const second = world.spawn(Position, Health);
+    expect(entered).toEqual([second]);
+    first.add(Health);
+    expect(entered).toEqual([second, first]);
+    second.remove(Health);
+    first.destroy();
+    expect(left).toEqual([second, first]);
+    expect(world.query(Position, Health).length).toBe(0);
+    world.destroy();
+  });
+
   it('exposes native columns and independent indices for a mixed projection', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
     const V = trait({ n: 0 });
-    const Flag = trait({}, { storage: 'table' });
+    const Flag = trait().setStorage('table');
     const world = createWorld();
     const entities = Array.from({ length: 1150 }, (_, i) => world.spawn(P({ x: i }), V({ n: i })));
     const query = world.query(V, P);
@@ -162,7 +288,7 @@ describe('table storage', () => {
   });
 
   it('exposes a counted range for mixed columns whose physical rows coincide', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
     const V = trait({ n: 2 });
     const world = createWorld();
     world.add(P);
@@ -180,8 +306,8 @@ describe('table storage', () => {
   });
 
   it('walks an Or projection when a row carries only one of the selected records', () => {
-    const P = trait({ point: [0, 0] as const }, { storage: 'table' });
-    const V = trait(() => ({ n: 0 }), { storage: 'table' });
+    const P = trait({ point: [0, 0] as const }).setStorage('table');
+    const V = trait(() => ({ n: 0 })).setStorage('table');
     const world = createWorld();
     const left = world.spawn(P({ point: [3, 5] }));
     const right = world.spawn(V({ n: 7 }));
@@ -195,8 +321,8 @@ describe('table storage', () => {
   });
 
   it('walks packed object and tuple values in view order and reports changes before removals', () => {
-    const Body = trait(() => ({ mass: 1 }), { storage: 'table' });
-    const Position = trait({ point: [0, 0] as const }, { storage: 'table' });
+    const Body = trait(() => ({ mass: 1 })).setStorage('table');
+    const Position = trait({ point: [0, 0] as const }).setStorage('table');
     const Moving = trait();
     const world = createWorld();
     const entities = [3, 1, 2].map((mass) => world.spawn(Body({ mass }), Position, Moving));
@@ -221,9 +347,9 @@ describe('table storage', () => {
   });
 
   it('gathers sparse values and relation targets alongside packed records after table moves', () => {
-    const Body = trait(() => ({ mass: 0 }), { storage: 'table' });
+    const Body = trait(() => ({ mass: 0 })).setStorage('table');
     const Weight = trait({ value: 0 });
-    const Heavy = trait({}, { storage: 'table' });
+    const Heavy = trait().setStorage('table');
     const Parent = relation({ exclusive: true });
     const world = createWorld();
     const parent = world.spawn();
@@ -246,8 +372,8 @@ describe('table storage', () => {
   });
 
   it('keeps the starting members during nested walks, immediate spawns and thrown callbacks', () => {
-    const P = trait({ n: 0 }, { storage: 'table' });
-    const Flag = trait({}, { storage: 'table' });
+    const P = trait({ n: 0 }).setStorage('table');
+    const Flag = trait().setStorage('table');
     const world = createWorld();
     const first = world.spawn(P),
       second = world.spawn(P);
@@ -279,7 +405,7 @@ describe('table storage', () => {
   });
 
   it('keeps a held page valid while a deferred scope spawns and removes', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
     const world = createWorld();
     const query = world.query(P);
     const spawned = Array.from({ length: 6 }, (_, x) => world.spawn(P({ x })));
@@ -303,8 +429,8 @@ describe('table storage', () => {
   });
 
   it('reads each entity its own row in a filtered walk after rows move between chunks', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
-    const Flag = trait({}, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
+    const Flag = trait().setStorage('table');
     const Selected = trait();
     const world = createWorld();
     const query = world.query(P, Selected);
@@ -334,9 +460,9 @@ describe('table storage', () => {
   });
 
   it('visits every member once after migrations and leaves out a spawn made by the callback', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
-    const V = trait({ value: 1 }, { storage: 'table' });
-    const Flag = trait({}, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
+    const V = trait({ value: 1 }).setStorage('table');
+    const Flag = trait().setStorage('table');
     const world = createWorld();
     const query = world.query(P, V);
     const spawned = Array.from({ length: 1100 }, (_, i) => world.spawn(P({ x: i }), V));
@@ -371,39 +497,48 @@ describe('table storage', () => {
     world.destroy();
   });
 
-  it('walks the right entities from hooks while a spawn or destroy is part way', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
-    const V = trait({ n: 0 }, { storage: 'table' });
+  it('shows hooks the whole entity during a spawn and a destroy', () => {
+    const P = trait({ x: 0 }).setStorage('table');
+    const V = trait({ n: 0 }).setStorage('table');
     const world = createWorld();
     const alone = world.query(P, Not(V));
+    const both = world.query(P, V);
     const plain = Array.from({ length: 80 }, (_, x) => world.spawn(P({ x })));
     plain[0].add(IsExcluded);
-    const seen: Entity[][] = [];
-    function visit() {
-      const visits: Entity[] = [];
-      alone.each((_p, entity) => visits.push(entity));
-      seen.push(visits);
+    const seen: { alone: Entity[]; both: Entity[]; value: number | undefined }[] = [];
+    let subject: Entity;
+    function visit(entity: Entity) {
+      subject = entity;
+      const walked = { alone: [] as Entity[], both: [] as Entity[], value: entity.get(V)?.n };
+      alone.each((_p, other) => walked.alone.push(other));
+      both.each((_p, _v, other) => walked.both.push(other));
+      seen.push(walked);
     }
-    // The new entity holds only P when this runs, and its row already sits beside V.
+    // The add hook of the first trait runs once the entity holds both.
     const stopAdd = world.onAdd(P, visit);
-    const spawned = world.spawn(P({ x: 99 }), V);
+    const spawned = world.spawn(P({ x: 99 }), V({ n: 7 }));
     stopAdd();
-    expect(new Set(seen[0])).toEqual(new Set([...plain.slice(1), spawned]));
-    // The dying entity has lost one trait when this runs, and its row has not left yet.
+    expect(subject!).toBe(spawned);
+    expect(seen[0].value).toBe(7);
+    expect(seen[0].both).toEqual([spawned]);
+    expect(new Set(seen[0].alone)).toEqual(new Set(plain.slice(1)));
+    // Both remove hooks run while the dying entity still holds both.
     world.onRemove(V, visit);
     world.onRemove(P, visit);
     spawned.destroy();
-    for (const visits of seen.slice(1)) {
-      expect(visits).not.toContain(plain[0]);
-      expect(visits.length).toBe(alone.length);
-    }
     expect(seen).toHaveLength(3);
-    expect(alone.length).toBe(79);
+    for (const walked of seen.slice(1)) {
+      expect(walked.value).toBe(7);
+      expect(walked.both).toEqual([spawned]);
+      expect(walked.alone).not.toContain(plain[0]);
+      expect(walked.alone).toHaveLength(79);
+    }
+    expect(both.length).toBe(0);
     world.destroy();
   });
 
   it('steps over excluded entities that share a table with the query', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
     const world = createWorld();
     const query = world.query(P);
     const spawned = Array.from({ length: 200 }, (_, x) => world.spawn(P({ x })));
@@ -432,8 +567,8 @@ describe('table storage', () => {
     world.destroy();
   });
 
-  it('walks only the query from a query hook that runs before other queries catch up', () => {
-    const A = trait({ x: 0 }, { storage: 'table' });
+  it('walks only the query from a hook that runs while a change is applied', () => {
+    const A = trait({ x: 0 }).setStorage('table');
     const Tag = trait();
     const world = createWorld();
     world.query(A);
@@ -445,13 +580,14 @@ describe('table storage', () => {
     world.onExit([A], () => tagged.each((_a, entity) => visited.push(entity)));
     members[10].remove(A);
     expect(visited).not.toContain(stranger);
-    expect(visited.length).toBe(100);
+    expect(visited).not.toContain(members[10]);
+    expect(visited.length).toBe(99);
     world.destroy();
   });
 
   it('keeps a write from a hook walk that spawns while an entity is being destroyed', () => {
-    const P = trait({ x: 0 }, { storage: 'table' });
-    const V = trait({ n: 0 }, { storage: 'table' });
+    const P = trait({ x: 0 }).setStorage('table');
+    const V = trait({ n: 0 }).setStorage('table');
     const world = createWorld();
     const all = world.query(P);
     const entities = Array.from({ length: 10 }, (_, x) => world.spawn(P({ x }), V));
@@ -472,19 +608,16 @@ describe('table storage', () => {
   });
 
   it('handles failed initialization, exclusions, world reset, and independent worlds', () => {
-    const P = trait({ x: required<number>() }, { storage: 'table' });
-    const Tag = trait({}, { storage: 'table' });
+    const P = trait({ x: required<number>() }).setStorage('table');
+    const Tag = trait().setStorage('table');
     const a = createWorld(),
       b = createWorld();
     const first = a.spawn(P({ x: 4 }));
-    const broken = trait(
-      {
-        field: () => {
-          throw new Error('failed');
-        },
+    const broken = trait({
+      field: () => {
+        throw new Error('failed');
       },
-      { storage: 'table' }
-    );
+    }).setStorage('table');
     expect(() => first.add(broken)).toThrow('failed');
     expect(first.has(broken)).toBe(false);
     const other = b.spawn(P({ x: 7 }), Tag);
@@ -504,5 +637,48 @@ describe('table storage', () => {
     expect(other.get(P)).toEqual({ x: 7 });
     a.destroy();
     b.destroy();
+  });
+
+  it('finishes a destroy when a query hook throws part way through it', () => {
+    const P = trait({ x: 0 }).setStorage('table');
+    const V = trait({ v: 0 }).setStorage('table');
+    const world = createWorld();
+    const other = world.spawn(P({ x: 1 }), V({ v: 1 }));
+    const entity = world.spawn(P({ x: 7 }), V({ v: 8 }));
+    const unsubscribe = world.onExit([P], () => {
+      throw new Error('boom');
+    });
+    expect(() => entity.destroy()).toThrow('boom');
+    unsubscribe();
+    expect(world.has(entity)).toBe(false);
+    expect(world.query(V).toArray()).toEqual([other]);
+    const values: number[] = [];
+    world.query(V).each((v) => values.push(v.v));
+    expect(values).toEqual([1]);
+    world.destroy();
+  });
+
+  it('lets a query exit hook read and write the table traits a dying entity still holds', () => {
+    const world = createWorld();
+    const P = trait({ x: 0 }).setStorage('table');
+    const V = trait({ v: 0 }).setStorage('table');
+    const others = Array.from({ length: 40 }, (_, x) => world.spawn(P({ x }), V({ v: x })));
+    const dying = world.spawn(P({ x: 100 }), V({ v: 7 }));
+    const read: unknown[] = [];
+    world.onExit([P], (entity) => {
+      read.push(entity.get(V)?.v);
+      entity.set(V, { v: 8 });
+      read.push(entity.get(V)?.v);
+      // The row is still in the table and belongs to no query by now.
+      const walked: Entity[] = [];
+      world.query(V).each((_v, member) => walked.push(member));
+      read.push(walked.includes(entity), walked.length);
+    });
+    dying.destroy();
+    expect(read).toEqual([7, 8, false, 40]);
+    const values: number[] = [];
+    world.query(P, V).each((_p, v) => values.push(v.v));
+    expect(values.sort((a, b) => a - b)).toEqual(others.map((_, x) => x));
+    world.destroy();
   });
 });

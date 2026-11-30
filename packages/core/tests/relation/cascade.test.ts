@@ -55,7 +55,7 @@ describe('world isolation', () => {
     (retain) => {
       const Link = relation({ autoDestroy: 'target' });
       const OtherLink = relation({ autoDestroy: 'target' });
-      const world = createWorld({ retain });
+      const world = createWorld();
       const seen: Entity[] = [];
       world.onEntityDestroy((entity) => seen.push(entity));
 

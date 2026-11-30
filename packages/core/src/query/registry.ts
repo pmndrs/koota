@@ -1,6 +1,6 @@
+import { listeners } from '../trait/hooks';
 import { SparseSet } from '@koota/collections';
-import { warningsEnabled } from '../build-flags';
-import { getEntityId, packEntity, PAGE_SIZE } from '../entity/handle';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { lookupAllIdentifierScopes } from '../identifier/ownership';
@@ -12,30 +12,15 @@ import type { Relation, RelationPair } from '../relation/types';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { batchQueryUpdates, queueQueryRecheck } from './updates';
-import { dropQuerySubscriptions, subscribeTargetQuery } from './hooks';
-import {
-  matchesQuery,
-  matchesQueryWithFilters,
-  matchesMaskWord,
-  matchesQueryMasks,
-} from './matching';
-import { addEntityToQuery, clearQueryResults, removeEntityFromQuery } from './membership';
+import { subscribeTargetQuery } from './hooks';
+import { matchesQuery, matchesQueryWithFilters } from './matching';
+import { leaveArchetypes } from './archetypes';
+import { addEntityToQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
-import {
-  bindTargetFilter,
-  hasQuerySubscriptions,
-  invalidateQueryTransitions,
-  refreshMembershipHandler,
-  refreshWriteHandler,
-} from './reconciliation';
-import { compileQueryTerms, hasPositiveMask } from './terms';
-import {
-  checkQueryTrackingSeed,
-  clearPendingChanges,
-  consumeTrackingBatch,
-  seedPairRemovals,
-} from './tracking';
+import { invalidateQueryTransitions, reconcileTargetFilter } from './reconciliation';
+import { findQuerySource, readQueryEntities, stampMembership } from './sources';
+import { compileQueryTerms } from './terms';
+import { checkQueryTrackingSeed, clearPendingChanges, consumeTrackingBatch } from './tracking';
 import type {
   InlineQueryNode,
   Query,
@@ -66,7 +51,6 @@ export function registerQuery<T extends QueryParameter[]>(
     iterating: 0,
     readers: 0,
     isTracking: false,
-    retains: false,
     filters: null,
     changedMasks: [],
     notIndex: -1,
@@ -79,24 +63,65 @@ export function registerQuery<T extends QueryParameter[]>(
     addSubscriptions: null,
     removeSubscriptions: null,
     layoutCache: null,
-    tables: undefined,
+    listed: true,
+    nodes: null,
+    rowMasks: [],
+    rowFilter: null,
+    rowReaders: null,
+    sparseTerms: [],
+    watched: false,
+    seenAt: -1,
+    exitedAt: -1,
+    flat: null,
+    stamp: -1,
+    counted: 0,
+    countedAt: -1,
+    traitless: false,
     viewBindings: [],
   };
 
   const checksTraitless = compileQueryTerms(ctx, query);
+  query.traitless = checksTraitless;
   query.hash = createQueryHash(parameters);
   // A trait registration hook can build the same query while its terms are being compiled.
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;
   ctx.queriesHashMap.set(query.hash, query);
-  try {
-    const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
-    seedQuery(ctx, query, targetCandidates);
-  } catch (error) {
-    dropQuery(ctx, query);
-    throw error;
+  // A query that only tests which traits an entity holds is read from where they are stored.
+  if (!query.isTracking && query.filters === null && query.identifierFilters === undefined) {
+    query.listSlots = new Array<number>(query.traitInstances.length).fill(-1);
+    query.exposed = query.entities;
+    query.listed = false;
+    query.flat = { dense: [], length: 0 };
+    findQuerySource(ctx, query);
+    return query;
   }
+  const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
+  seedQuery(ctx, query, targetCandidates);
   return query;
+}
+
+/**
+ * Has a query tell its subscribers of the entities that enter and leave it from here on. A
+ * query with a list already does. One without joins the query lists of its traits, so a change
+ * to any of them reaches it, and it works out each event from what the entity held before and
+ * what it holds now.
+ */
+export function watchQuery(ctx: WorldContext, query: QueryInstance) {
+  if (query.listed || query.watched) return;
+  // Events move the version from here on. A reader of an older sequence learns of what changed
+  // since it was gathered.
+  if (stampMembership(query) !== query.stamp) query.version++;
+  query.watched = true;
+  const all = query.traitInstances;
+  for (let i = 0; i < all.length; i++) {
+    if (all.indexOf(all[i]) === i) joinList(all[i].queries, query, i);
+  }
+  // Spawn and destroy tell a query that an entity without traits satisfies.
+  if (query.traitless) {
+    query.notIndex = ctx.notQueries.length;
+    ctx.notQueries.push(query);
+  }
 }
 
 /**
@@ -156,6 +181,7 @@ function registerQueryDependencies(
       if (query.isTracking) refreshWriteHandler(instance);
     } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
+      listeners.revision++;
     }
     refreshMembershipHandler(ctx, instance);
   }
@@ -213,7 +239,7 @@ function registerQueryDependencies(
     if (relationTraitInstance && anchorRelation !== undefined) {
       if (!relationTraitInstance.anchorRelations.includes(anchorRelation)) {
         relationTraitInstance.anchorRelations.push(anchorRelation);
-        refreshMembershipHandler(ctx, relationTraitInstance);
+        listeners.revision++;
       }
     } else if (
       relationTraitInstance &&
@@ -249,14 +275,9 @@ function registerQueryDependencies(
 
     if (pair.resolvedTargetQuery) {
       const targetQuery = ensureQueryInstance(ctx, pair.resolvedTargetQuery);
-      // Static filters share live membership. A tracking query rotates its exposed set on read.
-      const tracked = targetQuery.isTracking ? new SparseSet() : undefined;
-      if (tracked) {
-        consumeTrackingBatch(targetQuery);
-        const { dense, length } = targetQuery.exposed;
-        for (let i = 0; i < length; i++) tracked.add(dense[i]);
-      }
-      pair.targetQueryMatches = tracked ?? targetQuery.entities;
+      if (targetQuery.isTracking) consumeTrackingBatch(targetQuery);
+      const { dense, length } = readQueryEntities(targetQuery);
+      for (let i = 0; i < length; i++) pair.targetQueryMatches.add(dense[i]);
 
       const inputs = query.inputs!;
       inputs.depth = Math.max(inputs.depth, (targetQuery.inputs?.depth ?? 0) + 1);
@@ -347,7 +368,6 @@ function seedQuery(
   query: QueryInstance,
   targetCandidates: readonly Entity[] | undefined
 ) {
-  const masks = query.masks;
   const hasFilters = query.filters !== null;
   const index = ctx.entityIndex;
   let candidates: readonly Entity[];
@@ -365,24 +385,13 @@ function seedQuery(
   }
 
   if (query.trackingGroups.length > 0) {
-    // Seed from current membership and retained removals. Alive entities come first,
-    // then retained entities in destroy order, which only Removed terms can match.
-    if (query.retains && hasFilters) seedPairRemovals(ctx, query);
+    // Seed from current membership.
     const seed = (entity: Entity) => {
       if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) return;
       if (!checkQueryTrackingSeed(ctx, query, entity)) return;
       addEntityToQuery(query, entity);
     };
     for (let i = 0; i < candidateCount; i++) seed(candidates[i]);
-    // A destroyed entity owns no key, so an identifier query has no retained entity to seed.
-    if (query.retains && query.identifierFilters === undefined) {
-      const tombstones = ctx.tombstones;
-      for (let k = 0; k < tombstones.ids.length; k++) {
-        seed(tombstones.ids[(tombstones.head + k) % tombstones.ids.length]);
-      }
-    }
-  } else if (candidates === index.dense && !hasFilters && hasPositiveMask(masks)) {
-    scanMaskPages(ctx, query);
   } else {
     for (let i = 0; i < candidateCount; i++) {
       const entity = candidates[i];
@@ -390,40 +399,6 @@ function seedQuery(
         ? matchesQueryWithFilters(ctx, query, entity)
         : matchesQuery(ctx, query, entity);
       if (match) addEntityToQuery(query, entity);
-    }
-  }
-}
-
-/**
- * Matches a fresh query against the mask pages directly instead of visiting each live entity,
- * which reads the words in order and skips the entity handle until a slot matches.
- */
-function scanMaskPages(ctx: WorldContext, query: QueryInstance) {
-  const index = ctx.entityIndex;
-  const { ownedPages, dense } = index;
-  const { generations } = index.allocator;
-  const masks = query.masks;
-  const entityMasks = ctx.entityMasks;
-  const single = masks.length === 4;
-  const required = masks[1];
-  const forbidden = masks[2];
-  // The first word can reject an Or miss if it holds every alternative.
-  let or = masks[3];
-  for (let i = 7; or !== 0 && i < masks.length; i += 4) {
-    if (masks[i] !== 0) or = 0;
-  }
-
-  for (let p = 0; p < ownedPages.length; p++) {
-    const pageId = ownedPages[p];
-    const end = Math.min(PAGE_SIZE, dense.length - p * PAGE_SIZE);
-    const gens = generations[pageId];
-    const page = entityMasks[masks[0]][pageId];
-    for (let offset = 0; offset < end; offset++) {
-      const word = page[offset << 2];
-      if (!matchesMaskWord(word, required, forbidden, or)) continue;
-      const eid = pageId * PAGE_SIZE + offset;
-      if (!single && !matchesQueryMasks(masks, entityMasks, eid)) continue;
-      addEntityToQuery(query, packEntity(gens[offset], eid));
     }
   }
 }
@@ -440,6 +415,7 @@ function getQueryList(query: QueryInstance, instance: TraitInstance): QueryInsta
 function joinList(list: QueryInstance[], query: QueryInstance, slot: number) {
   query.listSlots[slot] = list.length;
   list.push(query);
+  listeners.revision++;
   invalidateQueryTransitions(list);
 }
 
@@ -458,6 +434,7 @@ function leaveList(
     list[index] = last;
     last.listSlots[relation ? getRelationSlot(last, instance) : getTraitSlot(last, instance)] = index;
   }
+  listeners.revision++;
   invalidateQueryTransitions(list);
 }
 
@@ -500,6 +477,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
     query.cleanup = null;
   }
+  if (!query.listed) leaveArchetypes(ctx, query);
 
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {

@@ -1,5 +1,5 @@
 import type { Entity } from '../entity/types';
-import type { TraitAccessors, TraitInstance } from '../trait/types';
+import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 /**
@@ -158,9 +158,9 @@ export type CursorCompiler = {
 };
 
 /**
- * Source for one table trait in a generated walk. The bind reads the chunk local tb plus the
+ * Source for one table trait in a generated walk. The bind reads the archetype local tb plus the
  * cursor's index and the body reads the row local to plus that index. The probe is an expression
- * for the trait's column in the chunk local tp, undefined when the chunk's table lacks the trait.
+ * for the trait's column in the archetype local tp, undefined when the archetype lacks the trait.
  */
 export type TableCursor = { index: number; bind: string; probe: string };
 
@@ -176,64 +176,39 @@ export type CursorKind = 'write' | 'plain';
 export type CursorSet = Record<CursorKind, object>;
 
 /**
- * Entities that hold the same set of table traits, in adjacent rows. A row's address is its
- * chunk id times the chunk size plus its offset, and it indexes the store of every trait here.
+ * The columns that hold the rows of one archetype: every stored field of its table traits. A
+ * trait's store holds one column per archetype for each field, found by the archetype's id, and a
+ * row indexes it.
  */
-export type Table = {
-  traits: TraitInstance[];
-  /** The row accessors of each trait, kept beside it so moving a row loads nothing else. */
-  accessors: RowAccessors[];
-  /** The table reached by adding or removing one trait. */
-  edges: Map<TraitInstance, Table>;
-  /** Its chunks in row order. */
-  chunks: Chunk[];
-  length: number;
+export type ColumnSet = {
+  /** For each stored field, its columns by archetype id. A row moves by going through the list. */
+  columns: unknown[][][];
+  /** How many elements a row takes in each column. */
+  strides: number[];
+  /** Copies one row to a row of another archetype or of the same one. Compiled for the strides. */
+  copy: (
+    columns: unknown[][][],
+    fromArchetype: number,
+    from: number,
+    toArchetype: number,
+    to: number
+  ) => void;
+  /** The clear functions of the traits whose rows hold references, and the store of each. */
+  clears: ((archetype: number, row: number, store: any) => void)[];
+  clearStores: unknown[];
 };
 
-/** What table storage compiles for a trait's schema: how to copy a row and how to empty one. */
+/** What table storage compiles for a trait's schema: how to fill a row and how to empty one. */
 export type RowAccessors = {
-  /** Undefined for a tag, which stores nothing. */
-  copy: ((store: any, from: number, to: number) => void) | undefined;
   /** Releases the references a vacated row held. Undefined when it holds none. */
-  clear: ((address: number, store: any) => void) | undefined;
+  clear: ((archetype: number, row: number, store: any) => void) | undefined;
+  /** Makes the record to store from the value given on add. It can run user factories. */
+  init: (value: unknown) => unknown;
+  /** Stores a record at a row of an archetype. Undefined for a tag. */
+  write: ((store: any, archetype: number, row: number, record: unknown) => void) | undefined;
 };
 
-/** The accessor set of a table trait, with the setup its world needs before the first row. */
+/** The accessor set of a table trait, with what fills and empties a row. */
 export type TableAccessors = TraitAccessors & {
-  onRegister: (ctx: WorldContext, instance: TraitInstance) => void;
   rowAccessors: RowAccessors;
-};
-
-/** The rows a list of entities has in one chunk, with their entity page when the list is split by it. */
-export type RowGroup = {
-  chunk: number;
-  page: number;
-  entities: Entity[];
-  rows: number[];
-  ids: number[];
-};
-
-/** Up to 1024 rows of one table. Its id indexes the store of every trait in the table. */
-export type Chunk = { id: number; table: Table; entities: Entity[] };
-
-/** The tables of one world and the row each entity occupies in them. */
-export type TableStorage = {
-  tables: Map<string, Table>;
-  /** One plus the address of an entity's row, by entity page. Zero means it has no row. */
-  rows: Uint32Array[];
-  /** Chunk 0 belongs to no table. Its rows stand in for a trait an entity lacks. */
-  chunks: (Chunk | undefined)[];
-  /** The table of no traits, which holds no rows. */
-  origin: Table;
-  /**
-   * The entity id whose row sits in a table wider than the traits it holds, or -1. A spawn
-   * places its row before the traits arrive and a destroy keeps its row until the last one
-   * leaves, so each moves the row once. Only that spawn or destroy finishes the move. Its
-   * table is not exact until then.
-   */
-  moving: number;
-  /** The traits of that table the moving entity does not hold. */
-  unheld: TraitInstance[];
-  /** Advances whenever a row is added, moved or removed. */
-  version: number;
 };

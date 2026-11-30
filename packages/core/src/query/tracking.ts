@@ -1,10 +1,11 @@
-import { isEntityAlive, isEntityReadable } from '../entity/entity-index';
-import { GENERATION_MASK, getEntityId, PAGE_SIZE } from '../entity/handle';
+import { getMatchWords } from '../archetype/rows';
+import { isEntityAlive } from '../entity/entity-index';
+import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { hasRelationToTarget } from '../relation/targets';
-import { PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
+import { createMaskPage, EMPTY_MASK_PAGE, PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
+import { holdsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
@@ -13,6 +14,7 @@ import {
   matchesIdentifiers,
   matchesLiveOrMasks,
   matchesStaticMasks,
+  readHeld,
   matchesQueryFilters,
 } from './matching';
 import {
@@ -95,6 +97,7 @@ export function checkQueryTracking(
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
+  const words = getMatchWords(ctx.archetypes, eid);
 
   const trackingGroupsLen = trackingGroups.length;
 
@@ -131,7 +134,7 @@ export function checkQueryTracking(
       if (groupType === eventType || (groupType === 'change' && eventType === 'add')) {
         if (
           eventType === 'change' &&
-          !(entityMasks[eventGenerationId][pageId][slot] & eventBitflag)
+          !(readHeld(entityMasks, words, eventGenerationId, pageId, slot) & eventBitflag)
         ) {
           return false;
         }
@@ -152,7 +155,7 @@ export function checkQueryTracking(
   }
 
   return (
-    matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains) &&
+    matchesStaticMasks(query.masks, entityMasks, words, pageId, slot) &&
     (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched))
   );
 }
@@ -167,7 +170,8 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
   const entityMasks = ctx.entityMasks;
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains)) {
+  const words = getMatchWords(ctx.archetypes, eid);
+  if (!matchesStaticMasks(query.masks, entityMasks, words, pageId, slot)) {
     return false;
   }
 
@@ -186,9 +190,9 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
       for (let genId = 0; genId < bitmasks.length; genId++) {
         const mask = bitmasks[genId];
         if (!mask) continue;
-        const page = entityMasks[genId][pageId];
-        const held = page[slot];
-        const hits = (removed ? page[slot + REMOVED_WORD] & ~held : held) & mask;
+        const held = readHeld(entityMasks, words, genId, pageId, slot);
+        const lost = entityMasks[genId][pageId][slot + REMOVED_WORD];
+        const hits = (removed ? lost & ~held : held) & mask;
         if (hits !== 0) recordTrackerHit(group.trackers, genId, eid, hits);
       }
     } else if (removed !== isEntityAlive(ctx.entityIndex, entity)) {
@@ -248,44 +252,12 @@ function recordChangeAndMatch(
 }
 
 /**
- * Seeds Removed pair terms from the pairs live entities lost before the query existed. An entry
- * counts while its entity is still readable, has not taken the pair back and passes the static
- * terms, as a trait seed does.
+ * Records a pair event on the pair terms it concerns, then rechecks the query. The opposite event
+ * takes a recorded one back, so a pair added and removed between two runs is reported by neither
+ * Added nor Removed. A pair change is not a trait event, so the recheck records nothing else.
  */
-export function seedPairRemovals(ctx: WorldContext, query: QueryInstance) {
-  const groups = query.trackingGroups;
-  const entries = ctx.pairRemovals.entries;
-  // An id is destroyed at most once per retain destroys, so its generation cannot wrap sooner.
-  const oldest = ctx.entityIndex.releases - (GENERATION_MASK + 1) * ctx.retain;
-
-  for (let g = 0; g < groups.length; g++) {
-    const group = groups[g];
-    const pairs = group.pairs;
-    if (pairs === null || group.type !== 'remove') continue;
-
-    for (let i = 0; i < entries.length; i += 4) {
-      if (entries[i + 3] <= oldest) continue;
-      const entity = entries[i] as Entity;
-      const target = entries[i + 2] as Entity;
-      const eid = getEntityId(entity);
-
-      for (let p = 0; p < pairs.length; p++) {
-        const pair = pairs[p];
-        if (
-          coversPair(pair, entries[i + 1], target) &&
-          isEntityReadable(ctx.entityIndex, entity) &&
-          !hasRelationToTarget(ctx, pair.relation, entity, target) &&
-          matchesStaticBitmasks(query.masks, ctx.entityMasks, eid >>> 10, (eid & 1023) << 2, true)
-        ) {
-          recordTrackerHit(group.trackers, 0, eid, 1 << p);
-        }
-      }
-    }
-  }
-}
-
-/** Record the pair event on each matching term. An opposite event clears its previous hit. */
-export function recordQueryTrackingPair(
+export function checkQueryTrackingPair(
+  ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
   traitId: number,
@@ -374,16 +346,6 @@ function matchesAnyTracker(
   return false;
 }
 
-function matchesStaticBitmasks(
-  masks: number[],
-  entityMasks: Uint32Array[][],
-  pageId: number,
-  slot: number,
-  retained: boolean
-): boolean {
-  return matchesStaticMasks(masks, entityMasks, pageId, slot, retained);
-}
-
 function clearTrackerHit(
   trackers: Uint32Array[][],
   generationId: number,
@@ -441,12 +403,12 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  const page = data.masks[pageId];
-  if ((page[slot + PENDING_WORD] & bitflag) !== 0) return;
-  // An unchecked write can reach here without the trait, on a page that may be the shared sentinel.
-  if ((page[slot] & bitflag) === 0) return;
+  if ((data.masks[pageId][slot + PENDING_WORD] & bitflag) !== 0) return;
+  // An unchecked write can reach here without the trait.
+  if (!holdsTrait(ctx, eid, data)) return;
 
   const entityMasks = ctx.entityMasks;
+  const words = getMatchWords(ctx.archetypes, eid);
   const queries = data.trackingQueries;
   let accepted = false;
   for (let i = 0; i < queries.length; i++) {
@@ -470,7 +432,7 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
     }
 
     // A rejected entity left the batch when it lost the static terms, so only the write is kept.
-    if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains)) {
+    if (!matchesStaticMasks(query.masks, entityMasks, words, pageId, slot)) {
       recordChange(query, generationId, eid, bitflag);
       continue;
     }
@@ -485,6 +447,9 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
   }
 
   if (!accepted) {
+    // A table trait may not have written this page of words yet.
+    let page = data.masks[pageId];
+    if (page === EMPTY_MASK_PAGE) page = createMaskPage(data.masks, pageId);
     page[slot + PENDING_WORD] |= bitflag;
     ctx.defersChanges = true;
   }

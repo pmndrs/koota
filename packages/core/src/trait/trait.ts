@@ -1,5 +1,5 @@
 import { $internal } from '../internal';
-import { createRecordFunction, createSchemaAccessors } from '../storage/accessors';
+import { createRecordFunction, createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
 import { createClearFunction, createStore } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
@@ -14,19 +14,16 @@ import type {
   TraitInit,
   TraitInput,
   TraitKind,
-  TraitOptions,
 } from './types';
 
 const tagSchema = Object.freeze({});
 let traitId = 0;
 
-function createTrait(schema?: Record<string, never>, options?: TraitOptions): TagTrait;
-function createTrait<S extends TraitSchema>(schema: S, options?: TraitOptions): Trait<Norm<S>>;
-function createTrait<S extends TraitSchema>(
-  schema: S = tagSchema as S,
-  options?: TraitOptions
-): Trait<Norm<S>> {
-  return createTraitDefinition(schema, 'trait', undefined, options?.storage);
+function createTrait(schema?: Record<string, never>): TagTrait;
+function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
+function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
+  // A plain trait is stored in tables until setStorage says otherwise.
+  return createTraitDefinition(schema, 'trait', undefined, 'table', false);
 }
 
 export const trait = createTrait;
@@ -39,7 +36,8 @@ export function createTraitDefinition<S extends TraitSchema>(
   schema: S,
   kind: Exclude<TraitKind, 'machine'>,
   accessors?: TraitAccessors<S>,
-  storage: TraitStorage = 'sparse'
+  storage: TraitStorage = 'sparse',
+  pinned = true
 ): Trait<Norm<S>> {
   const isAoS = typeof schema === 'function';
   const isTag = !isAoS && Object.keys(schema).length === 0;
@@ -48,12 +46,13 @@ export function createTraitDefinition<S extends TraitSchema>(
   validateSchema(schema);
 
   const id = traitId++;
-  const table = storage === 'table' ? createTableAccessors(schema, type, id) : undefined;
+  const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
   const { add, set, get, getInto, remove, cursor } =
     accessors ?? table ?? createSchemaAccessors(schema, type);
   const context: TraitContext<S> = {
     id,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
+    sharedStore: undefined,
     createStore: () => createStore(schema),
     // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
     clear: table ? undefined : createClearFunction(schema),
@@ -64,9 +63,12 @@ export function createTraitDefinition<S extends TraitSchema>(
     remove,
     cursor,
     storage,
+    pinned,
     rowAccessors: table?.rowAccessors,
+    // Another kind brings accessors of its own, which say nothing of this.
+    direct: accessors === undefined && storesDirectly(schema, type),
     registered: false,
-    onRegister: table?.onRegister,
+    onRegister: undefined,
     machine: undefined,
     relation: null,
     kind,
@@ -93,10 +95,19 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
+  // Configurable, since the storage can still be set before any world uses the trait. A plain
+  // value keeps the trait's shape fast to read.
   Object.defineProperty(Trait, 'storage', {
     value: storage,
     writable: false,
     enumerable: true,
+    configurable: true,
+  });
+
+  Object.defineProperty(Trait, 'setStorage', {
+    value: setTraitStorage,
+    writable: false,
+    enumerable: false,
     configurable: false,
   });
 
@@ -131,3 +142,55 @@ export const pairTraitAccessors: TraitAccessors = {
   remove: requirePair,
   cursor: undefined,
 };
+
+type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
+
+/**
+ * The setStorage method of every trait. It says where the trait's records live and returns the
+ * trait, so it can follow the definition. It has to be called before a world uses the trait,
+ * since a world builds the trait's columns and archetypes around its storage when it first sees
+ * it. A storage that was set stays as it is. Nothing moves the trait out of it later.
+ */
+function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
+  const context = this[$internal] as WritableContext;
+  if (context.kind !== 'trait') {
+    throw new Error(
+      `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this.id}.`
+    );
+  }
+  if (context.registered) {
+    throw new Error(
+      `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this.id}.`
+    );
+  }
+  if (context.storage !== storage) applyStorage(this, context, storage);
+  context.pinned = true;
+  return this;
+}
+
+/** Swaps the accessors of a trait that no world has registered for those of another storage. */
+function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
+  const schema = trait.schema as TraitSchema;
+  const table = storage === 'table' ? createTableAccessors(schema, context.type) : undefined;
+  const { add, set, get, getInto, remove, cursor } =
+    table ?? createSchemaAccessors(schema, context.type);
+  Object.assign(context, { add, set, get, getInto, remove, cursor });
+  context.storage = storage;
+  Object.defineProperty(trait, 'storage', { value: storage });
+  context.rowAccessors = table?.rowAccessors;
+  // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
+  context.clear = table ? undefined : createClearFunction(schema);
+}
+
+/**
+ * Stores a trait by entity id from here on, when it is still free to move: no world uses it yet
+ * and setStorage has not been called on it. A machine does this to its states, which come and go
+ * on an entity by design.
+ */
+export function storeByEntity(trait: Trait): boolean {
+  const context = trait[$internal] as WritableContext;
+  if (context.storage === 'sparse') return true;
+  if (context.pinned || context.registered) return false;
+  applyStorage(trait, context, 'sparse');
+  return true;
+}

@@ -1,3 +1,4 @@
+import type { RowMarks } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
@@ -103,27 +104,35 @@ export type TraitAccessors<S extends Schema = any> = {
   cursor: CursorCompiler | undefined;
 };
 
-export type TraitOptions = {
-  /** Defaults to 'sparse'. */
-  storage?: TraitStorage;
-};
-
 /** Membership lifecycle. Ordered views use ordinary trait membership. */
 export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 
 export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> & {
   readonly id: number;
   readonly sharedMask: SharedMaskSlot;
+  /**
+   * For a trait stored by entity id, the one store every world that shares entity ids uses.
+   * Undefined until such a world registers the trait, and for a table trait.
+   */
+  readonly sharedStore: Store<S> | undefined;
   readonly createStore: () => Store<S>;
   /** Drop stored references when a destroyed entity is evicted. */
   readonly clear: ((index: number, store: any) => void) | undefined;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
-  /** Given at creation. It decides the accessor set together with the type. */
+  /** It decides the accessor set together with the type. */
   readonly storage: TraitStorage;
+  /** Whether setStorage was called. A trait it was not called on can still leave the tables. */
+  readonly pinned: boolean;
   /** Copy and clear for a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
+  /**
+   * Whether a value that is absent or an object can be stored as it is, by the trait's schema.
+   * Then storing it runs no user code and cannot fail, so a new entity can be given the trait
+   * with nothing prepared first.
+   */
+  readonly direct: boolean;
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
@@ -147,8 +156,15 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /** Where the trait's rows live, fixed when it is defined. */
+  /** Where the trait's records live. A plain trait is stored in tables until setStorage says otherwise. */
   readonly storage: TraitStorage;
+  /**
+   * Sets where the trait's records live and returns the trait. In a table a record sits in the
+   * entity's row, packed with those of the entities that hold the same traits. With sparse
+   * storage it is kept by entity id and adding or removing the trait moves nothing. Call it
+   * before a world uses the trait. It throws after that.
+   */
+  setStorage<T>(this: T, storage: TraitStorage): T;
   /**
    * Create a record of the schema defaults, such as a scratch record for get to fill.
    * A required value has no default, so it has no record.
@@ -222,17 +238,35 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
   generationId: number;
+  /** Its edge in the archetype graph. */
+  edge: number;
+  /** Whether holding the trait decides an entity's archetype in this world. */
+  splits: boolean;
+  /**
+   * For a table trait, whether each archetype holds it, by archetype id. An archetype keeps its
+   * traits for good, so an entry never changes. An entity holds the trait when the archetype of
+   * its row does.
+   */
+  inArchetype: boolean[];
   /** The mask table of this generation, held here so a membership read skips ctx.entityMasks. */
   masks: Uint32Array[];
+  /**
+   * For a trait stored by entity id, advances when an entity gains or loses it. A query that
+   * tests the trait reads it to tell whether its entities may have changed.
+   */
+  membership: number;
+  /**
+   * For a trait stored by entity id that a walk of rows tests, where its holders are marked row
+   * by row. Null for a trait no such walk tests.
+   */
+  marks: RowMarks | null;
   bitflag: number;
   trait: T;
   store: Store<S>;
-  /** Queries with subscriptions or dependents that read this trait or its pairs. */
-  subscribedQueryCount: number;
-  /** Selected when the queries that depend on trait membership change. */
-  reconcileMembership:
-    ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;
-  /** Non-tracking queries that include this trait */
+  /**
+   * The static queries told when an entity gains or loses the trait: those that keep a list and
+   * those a subscriber watches.
+   */
   queries: QueryInstance[];
   /** Tracking queries (Added/Removed/Changed) that include this trait */
   trackingQueries: QueryInstance[];
