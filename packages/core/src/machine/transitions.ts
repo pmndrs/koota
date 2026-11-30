@@ -4,9 +4,10 @@ import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/add-batch';
-import { notifyTraitAdded } from '../trait/hooks';
-import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
+import { notifyWrite, settleWrite } from '../trait/add-batch';
+import { emit, notifyTraitAdded } from '../trait/hooks';
+import { swapTraitMembership } from '../archetype/move';
+import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -160,11 +161,11 @@ function switchMachineState(
   let prepared: unknown;
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
-  emit(before.removeHook, entity);
-  before.trait[$internal].remove(eid, before.store);
-  if (before === after) after.trait[$internal].set(eid, after.store, prepared);
-  clearTraitMembership(ctx, entity, before);
-  setTraitMembership(ctx, entity, after);
+  // Removal hooks see the old state. No membership or query changes have happened yet.
+  emit(before.removeSubscriptions, entity);
+  before.trait[$internal].remove(ctx, eid, before.store);
+  if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
+  swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
   reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
@@ -190,12 +191,13 @@ function changeMachinePresence(
   const eid = getEntityId(entity);
   if (after) {
     after.trait[$internal].add(ctx, eid, after.store, value);
-    setTraitMembership(ctx, entity, after);
-    setTraitMembership(ctx, entity, marker);
+    swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
-    before.trait[$internal].remove(eid, before.store);
-    clearTraitMembership(ctx, entity, before);
-    clearTraitMembership(ctx, entity, marker);
+    // Removal hooks see the old state. No membership or query changes have happened yet.
+    emit(before.removeSubscriptions, entity);
+    emit(marker.removeSubscriptions, entity);
+    before.trait[$internal].remove(ctx, eid, before.store);
+    swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);
   reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);

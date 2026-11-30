@@ -1,5 +1,8 @@
+import { createArchetypeGraph } from '../archetype/graph';
+import { growRowPages } from '../archetype/rows';
+import { createArchetypeSpace, releaseArchetypes, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
-import { assertOutsideDefer, beginApply, endApply, runDeferred } from '../command/buffer';
+import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
   assertEntityAlive,
@@ -44,6 +47,7 @@ import { addTrait, upsertTrait } from '../trait/add';
 import { createAddBatch } from '../trait/add-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
+import { releaseSharedRecords } from '../trait/shared-records';
 import {
   assertSetTrait,
   getTrait,
@@ -95,7 +99,10 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   const ctx = {
     entityIndex: null! as ReturnType<typeof createEntityIndex>,
     entityMasks: [],
-    tables: undefined,
+    archetypes: createArchetypeGraph(
+      allocator === sharedAllocator ? sharedSpace : createArchetypeSpace(),
+      0
+    ),
     pageLimit: 0,
     traitInstances: [],
     traitsByBit: [],
@@ -106,14 +113,17 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     queriesHashMap: new Map(),
     inlineQueries: { next: null, params: null, query: null, parent: null, key: null },
     queryInstances: [],
-    iterationBuffers: undefined,
+    walkBuffers: [],
+    walkDepth: 0,
     actionInstances: [],
     notQueries: [],
-    subscribedQueryCount: 0,
-    queryRoot: undefined,
-    pendingQueries: [],
-    queryEvents: [],
-    queryEventCount: 0,
+    unlistedQueries: [],
+    moveId: 0,
+    destroyId: 0,
+    moveFlips: [],
+    dyingHeld: [],
+    queryBatch: undefined,
+    targetQuerySubscriptions: undefined,
     defersChanges: false,
     trackingRevision: 0,
     targetQueries: [],
@@ -417,6 +427,7 @@ const worldMethods: ThisType<World> = {
 function growPageTables(ctx: WorldContext, pageLimit: number) {
   growMaskTables(ctx, pageLimit);
   growTrackerTables(ctx, pageLimit);
+  growRowPages(ctx.archetypes, pageLimit);
 }
 
 /**
@@ -424,7 +435,7 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
  * with a new world entity, as a world that was just created.
  */
 function clearWorld(ctx: WorldContext, recreate: boolean) {
-  beginApply(ctx);
+  beginDefer(ctx);
   try {
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
@@ -447,6 +458,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     releaseWorldTargetPages(ctx);
     if (ctx.entityIndex.allocator === sharedAllocator) {
       clearMaskPages(ctx.entityMasks, ctx.entityIndex.ownedPages);
+      releaseSharedRecords(ctx.traitInstances, ctx.entityIndex.ownedPages);
+      releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
       releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
       // Reset leases its pages again and grows the new tables to match.
@@ -476,7 +489,13 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx.traitInstances);
-    ctx.tables = undefined;
+    // A world with ids of its own starts over with a space of its own.
+    ctx.archetypes = createArchetypeGraph(
+      ctx.archetypes.space === sharedSpace ? sharedSpace : createArchetypeSpace(),
+      ctx.pageLimit
+    );
+    // A destroyed world keeps no archetype id another world could use.
+    if (!recreate) releaseArchetypes(ctx.archetypes, []);
     ctx.traits.clear();
     ctx.relations.length = 0;
 
@@ -484,9 +503,11 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     dropQueryEvents(ctx);
     ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
-    ctx.iterationBuffers = undefined;
+    ctx.walkBuffers = [];
+    ctx.walkDepth = 0;
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
+    ctx.unlistedQueries.length = 0;
     ctx.targetQueries.length = 0;
     ctx.targetFlags.length = 0;
 
@@ -500,7 +521,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
     ctx.destroyed = !recreate;
   } finally {
-    endApply(ctx);
+    endDefer(ctx);
   }
 }
 

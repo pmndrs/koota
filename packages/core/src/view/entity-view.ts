@@ -51,6 +51,11 @@ export class EntityView {
     return this.source;
   }
 
+  /** A number that changes when the sequence gains or loses an entity. A plain list has none. */
+  getRevision(): number {
+    return 0;
+  }
+
   get length() {
     return this.getSource().length;
   }
@@ -138,8 +143,8 @@ export class EntityView {
     const revision = ctx.trackingRevision;
     if (binding.untracked === revision) {
       // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, source, length, callback, buffers, binding.stores);
-      finishUntrackedWalk(ctx, buffers, source, dense, length, revision);
+      buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores, 0);
+      endEach(ctx, buffers);
     } else {
       walkDetecting(ctx, binding, source, length, callback, buffers);
     }

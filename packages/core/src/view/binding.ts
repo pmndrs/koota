@@ -14,20 +14,20 @@ import type { Projection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
-  scope: null,
-  iterationBuffers: undefined,
+  walkBuffers: [],
+  walkDepth: 0,
   params: [],
   traits: [],
   stores: [],
   written: [],
   projection: [],
   targets: [],
+  layout: null,
   view: null,
   iterators: null,
   untracked: -1,
-  rowWalks: null,
-  rowsWalkedAt: -1,
-  rowRefusal: null,
+  chained: false,
+  filter: null,
 };
 
 /** A scope caches a binding for each distinct projection. A list binds without one. */
@@ -53,20 +53,20 @@ export function ensureViewBinding(
     }
   }
   const binding: ViewBinding = {
-    scope,
-    iterationBuffers: undefined,
+    walkBuffers: [],
+    walkDepth: 0,
     params,
     traits: [],
     stores: [],
     written: [],
     projection: [],
     targets: [],
+    layout: null,
     view: null,
     iterators: null,
     untracked: -1,
-    rowWalks: null,
-    rowsWalkedAt: -1,
-    rowRefusal: null,
+    chained: scope !== null && scope.nodes !== null,
+    filter: scope === null ? null : scope.rowFilter,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);

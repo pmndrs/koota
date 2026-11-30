@@ -6,10 +6,11 @@ import type { WorldContext } from '../world/types';
 import type { Trait } from './types';
 
 /**
- * The layout of ctx.entityMasks. Each entity has the traits it holds, the traits it has lost
- * since it was spawned and the traits with a write pending for their Changed queries. A fourth
- * word is spare so entity slots are shift-indexed as (eid & 1023) << 2. A word covers 31 traits,
- * one mask generation.
+ * The layout of ctx.entityMasks. Four words per entity. The first holds the traits stored by
+ * entity id that the entity holds, since a table trait is recorded by the entity's row. The
+ * others mark removed traits and traits with a write pending for their Changed queries, for
+ * both kinds. Entity slots are shift-indexed as (eid & 1023) << 2. A word covers 31 traits, one
+ * mask generation.
  *
  * Worlds with entity methods share one table per generation and one slot per trait. A page of
  * ids has one owner, so an entity method can read the trait's bit directly. Isolated worlds
@@ -17,7 +18,7 @@ import type { Trait } from './types';
  */
 const MASK_STRIDE = 4;
 export const REMOVED_WORD = 1;
-export const PENDING_WORD = 2;
+export const PENDING_WORD = 3;
 
 /** Shared sentinel for unallocated mask pages. Always reads as 0. Never write to it directly. */
 export const EMPTY_MASK_PAGE: Uint32Array = new Uint32Array(PAGE_SIZE * MASK_STRIDE);

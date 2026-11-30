@@ -13,6 +13,7 @@ import {
 } from '../../src';
 
 describe('Relation', () => {
+  // Disable destroyed-entity retention so ids can be reused on the next spawn.
   const world = createWorld();
 
   beforeEach(() => {

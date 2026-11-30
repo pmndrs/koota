@@ -1,4 +1,4 @@
-import type { TableStorage } from '../storage/types';
+import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
 import type { SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
@@ -34,7 +34,8 @@ import type {
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
-  tables: TableStorage | undefined;
+  /** Which sets of traits exist in this world and which one each entity holds. */
+  archetypes: ArchetypeGraph;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with
@@ -56,18 +57,23 @@ export type WorldContext = {
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
   queryInstances: (QueryInstance | undefined)[];
-  iterationBuffers: IterationBuffers | undefined;
+  walkBuffers: IterationBuffers[];
+  walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
-  /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
-  subscribedQueryCount: number;
-  /** The only entity whose base queries can change, null for several, undefined outside a batch. */
-  queryRoot: Entity | null | undefined;
-  pendingQueries: QueryInputs[];
-  /** Events waiting for delivery, a subscription and its entity in two slots each. */
-  queryEvents: (QuerySubscription | Entity | undefined)[];
-  queryEventCount: number;
+  /** The queries that keep no list. Each is told of every new archetype. */
+  unlistedQueries: QueryInstance[];
+  /** Counts the moves of several traits and the destroys, so a query is told of each once. */
+  moveId: number;
+  destroyId: number;
+  /** The bits a move of several traits flipped, by mask generation. */
+  moveFlips: number[];
+  /** What the entity being destroyed held when its destroy began, by mask generation. */
+  dyingHeld: number[];
+  queryBatch: QueryNotification[] | undefined;
+  targetQuerySubscriptions:
+    WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
   /** Some entity may hold a pending bit, so membership changes clear the pending word. */
   defersChanges: boolean;
   /**

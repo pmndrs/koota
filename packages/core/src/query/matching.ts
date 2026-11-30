@@ -1,10 +1,10 @@
+import { getMatchWords } from '../archetype/rows';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { hasIdentifier } from '../identifier/lookup';
 import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
-import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance, ResolvedRelationFilter, ValueFilter } from './types';
 
@@ -15,12 +15,32 @@ export function matchesQuery(ctx: WorldContext, query: QueryInstance, entity: En
   ) {
     return false;
   }
-  return matchesQueryMasks(query.masks, ctx.entityMasks, getEntityId(entity));
+  const eid = getEntityId(entity);
+  return matchesQueryMasks(query.masks, ctx.entityMasks, getMatchWords(ctx.archetypes, eid), eid);
 }
 
-export function matchesQueryMasks(masks: number[], entityMasks: Uint32Array[][], eid: number) {
+export function matchesQueryMasks(
+  masks: number[],
+  entityMasks: Uint32Array[][],
+  words: number[],
+  eid: number
+) {
   if (masks.length === 0) return false;
-  return matchesStaticMasks(masks, entityMasks, eid >>> 10, (eid & 1023) << 2);
+  return matchesStaticMasks(masks, entityMasks, words, eid >>> 10, (eid & 1023) << 2);
+}
+
+/**
+ * The traits an entity holds in one mask generation. Those stored by entity id are its own bits
+ * and the table traits are the words of its archetype.
+ */
+export /* @inline @pure */ function readHeld(
+  entityMasks: Uint32Array[][],
+  words: number[],
+  generation: number,
+  pageId: number,
+  slot: number
+): number {
+  return entityMasks[generation][pageId][slot] | (generation < words.length ? words[generation] : 0);
 }
 
 /** Whether the query requires this trait on every matching row. */
@@ -47,6 +67,7 @@ export /* @inline @pure */ function matchesMaskWord(
 export /* @inline @pure */ function matchesStaticMasks(
   masks: number[],
   entityMasks: Uint32Array[][],
+  words: number[],
   pageId: number,
   slot: number
 ): boolean {
@@ -55,7 +76,8 @@ export /* @inline @pure */ function matchesStaticMasks(
   for (let i = 0; i < masks.length; i += 4) {
     const required = masks[i + 1];
     const forbidden = masks[i + 2];
-    const entityMask = entityMasks[masks[i]][pageId][slot];
+    const or = masks[i + 3];
+    const entityMask = readHeld(entityMasks, words, masks[i], pageId, slot);
 
     if ((entityMask & forbidden) !== 0) return false;
     if ((entityMask & required) !== required) return false;
@@ -63,6 +85,39 @@ export /* @inline @pure */ function matchesStaticMasks(
     if (or !== 0) {
       hasOr = true;
       if ((entityMask & or) !== 0) orMatched = true;
+    }
+  }
+  return !hasOr || orMatched;
+}
+
+/**
+ * Whether an entity matched before a change, which is what it holds now with the changed bits
+ * flipped back. A move of several traits brings its flips by mask generation. A change of one
+ * trait names its generation and bit.
+ */
+export function matchesBefore(
+  masks: number[],
+  entityMasks: Uint32Array[][],
+  words: number[],
+  eid: number,
+  flips: number[] | null,
+  generation: number,
+  bit: number
+): boolean {
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  let hasOr = false;
+  let orMatched = false;
+  for (let i = 0; i < masks.length; i += 4) {
+    const g = masks[i];
+    const flipped = flips !== null ? flips[g] | 0 : g === generation ? bit : 0;
+    const held = readHeld(entityMasks, words, g, pageId, slot) ^ flipped;
+    if ((held & masks[i + 2]) !== 0) return false;
+    if ((held & masks[i + 1]) !== masks[i + 1]) return false;
+    const or = masks[i + 3];
+    if (or !== 0) {
+      hasOr = true;
+      if ((held & or) !== 0) orMatched = true;
     }
   }
   return !hasOr || orMatched;
@@ -114,38 +169,14 @@ export function matchesQueryFilters(
     }
   }
 
+  if (or) return true;
   const eid = getEntityId(entity);
-  const required = orFilters.requiredValues;
-  if (required !== null && !matchesRequiredValues(required, eid)) return false;
-  if (or || matchesOrMasks(ctx, orFilters.orMasks!, eid)) return true;
-  const values = orFilters.orValues;
-  if (values !== null && matchesOrValues(values, eid)) return true;
-  return orFilters.not.length !== 0 && matchesNegatedBranch(ctx, query, entity);
-}
-
-function matchesRequiredValues(values: ValueFilter[], eid: number) {
-  for (let i = 0; i < values.length; i++) if (!values[i].test(eid)) return false;
-  return true;
-}
-
-function matchesOrValues(values: ValueFilter[], eid: number) {
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-  for (let i = 0; i < values.length; i++) {
-    const { instance, test } = values[i];
-    if ((instance.masks[pageId][slot] & instance.bitflag) !== 0 && test(eid)) return true;
-  }
-  return false;
-}
-
-function matchesNegatedBranch(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  const branches = query.filters!.not;
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
+  const words = getMatchWords(ctx.archetypes, eid);
+  if (matchesOrMasks(ctx, orFilters.orMasks!, words, eid)) return true;
+  const branches = orFilters.not;
   for (let i = 0; i < branches.length; i++) {
     const branch = branches[i];
-    if (hasForbiddenTrait(ctx, branch.masks, pageId, slot)) continue;
+    if (hasForbiddenTrait(ctx, branch.masks, words, eid)) continue;
     let held = false;
     for (let j = 0; j < branch.pairs.length; j++) {
       if (hasFilterPair(ctx, entity, branch.pairs[j])) {
@@ -159,9 +190,10 @@ function matchesNegatedBranch(ctx: WorldContext, query: QueryInstance, entity: E
 }
 
 /** A negated branch fails as soon as one of its traits is present. */
-function hasForbiddenTrait(ctx: WorldContext, masks: number[], pageId: number, slot: number) {
+function hasForbiddenTrait(ctx: WorldContext, masks: number[], words: number[], eid: number) {
   for (let i = 0; i < masks.length; i += 4) {
-    if ((ctx.entityMasks[masks[i]][pageId][slot] & masks[i + 2]) !== 0) return true;
+    const held = readHeld(ctx.entityMasks, words, masks[i], eid >>> 10, (eid & 1023) << 2);
+    if ((held & masks[i + 2]) !== 0) return true;
   }
   return false;
 }
@@ -187,11 +219,9 @@ export function matchesLiveOrMasks(ctx: WorldContext, query: QueryInstance, enti
 }
 
 /** Any held positive bit or absent negative bit satisfies the disjunction. */
-function matchesOrMasks(ctx: WorldContext, orMasks: number[], eid: number) {
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
+function matchesOrMasks(ctx: WorldContext, orMasks: number[], words: number[], eid: number) {
   for (let i = 0; i < orMasks.length; i += 4) {
-    const held = ctx.entityMasks[orMasks[i]][pageId][slot];
+    const held = readHeld(ctx.entityMasks, words, orMasks[i], eid >>> 10, (eid & 1023) << 2);
     const absent = orMasks[i + 2];
     if ((held & orMasks[i + 3]) !== 0 || (held & absent) !== absent) return true;
   }

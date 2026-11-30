@@ -4,9 +4,8 @@ import type { Entity } from '../entity/types';
 import { subscribeHook } from '../hook/hook';
 import { subscribeRemove } from '../trait/hooks';
 import type { WorldContext } from '../world/types';
-import { subscribeQueryInstance } from './hooks';
-import { ensureQueryInstance } from './registry';
-import { IsExcluded } from './terms';
+import { ensureQueryInstance, watchQuery } from './registry';
+import { readQueryVersion } from './sources';
 import type { Query, QueryInstance, QueryView } from './types';
 import { runQuery } from './view';
 
@@ -22,9 +21,10 @@ export function createQueryStore(this: WorldContext, query: Query) {
 
   const getSnapshot = () => {
     const current = this.queriesHashMap.get(query.hash);
-    if (source !== current || version !== current?.version) {
+    const currentVersion = current && readQueryVersion(current);
+    if (source !== current || version !== currentVersion) {
       source = current;
-      version = current?.version;
+      version = currentVersion;
       revision++;
     }
     return revision;
@@ -59,12 +59,12 @@ export function createQueryStore(this: WorldContext, query: Query) {
           detach = undefined;
           if (this.destroyed) return;
           const instance = ensureQueryInstance(this, query);
-          const stopEnter = subscribeQueryInstance(instance, true, refresh);
-          const stopExit = subscribeQueryInstance(instance, false, refresh);
-          // A reset drops these with every other hook. It destroys the world entity last, so the
-          // loss of its marker is the last event, and the store binds again once that has settled.
-          const stopReset = subscribeRemove(this, this.worldEntity!, IsExcluded, rebind);
-          detach = () => {
+          watchQuery(this, instance);
+          const enter = (instance.addSubscriptions ??= new Set());
+          const exit = (instance.removeSubscriptions ??= new Set());
+          enter.add(refresh);
+          exit.add(refresh);
+          return () => {
             stopEnter();
             stopExit();
             stopReset();

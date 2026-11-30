@@ -7,9 +7,8 @@ import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconcilia
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { reconcileWrite } from '../trait/add-batch';
-import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
+import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';

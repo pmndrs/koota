@@ -15,9 +15,17 @@ import {
   reconcileRelationQueries,
   reconcileTrackingQueries,
 } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/add-batch';
-import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
-import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { notifyWrite, settleWrite } from '../trait/add-batch';
+import {
+  emit,
+  emitSubscribers,
+  hasSubscribers,
+  notifyTraitAdded,
+  notifyReplacedTarget,
+  notifyPairChanged,
+} from '../trait/hooks';
+import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
+import { hasTraitMembership, holdTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -412,7 +420,7 @@ export function commitRelationPair(
   const p = eid >>> 10,
     o = eid & 1023;
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) setTraitMembership(ctx, entity, instance);
+  if (!present) holdTraitMembership(entity, eid, instance);
 
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
@@ -559,9 +567,6 @@ function finishPairRemoval(
   target: Entity
 ): void {
   data.version++;
-  if (data.orderedTraits !== undefined) /* @cold */ {
-    syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
-  }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
 }
 
