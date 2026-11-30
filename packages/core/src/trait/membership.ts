@@ -1,5 +1,6 @@
 import { isTraitQuiet } from '../archetype/graph';
 import { markRow, unmarkRow } from '../archetype/marks';
+import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -25,7 +26,7 @@ export /* @inline @pure */ function holdsTrait(
   instance: TraitInstance
 ): boolean {
   return instance.splits
-    ? instance.inArchetype[ctx.archetypes.rows[eid >>> 10][(eid & 1023) << 1]] === true
+    ? instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true
     : (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0;
 }
 
