@@ -20,6 +20,7 @@ import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../tr
 import { destroyEntity } from './entity';
 import { isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
+import { readArchetypeId } from '../archetype/row-pages';
 import { sharedRows } from '../archetype/space';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
@@ -95,7 +96,7 @@ export function installEntityMethods() {
       // true hands the caller a plain condition. A bare list element would have to be converted
       // to one first.
       const held = (trait as TableReads)[$held];
-      if (held !== undefined) return held[sharedRows[eid >>> 10][(eid & 1023) << 1]] === true;
+      if (held !== undefined) return held[readArchetypeId(sharedRows, eid)] === true;
       // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
       return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;

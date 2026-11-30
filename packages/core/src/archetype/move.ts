@@ -159,8 +159,8 @@ export function placeWithTraits(
       if (!isTraitQuiet(instance)) return false;
       continue;
     }
-    // A trait named twice is added once.
-    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) continue;
+    // A trait named twice is rare and goes the long way, where the first config wins.
+    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
     archetype = stepArchetype(graph, archetype, instance);
   }
   if (!isArchetypeQuiet(archetype)) return false;
@@ -169,19 +169,14 @@ export function placeWithTraits(
   const row = placeRow(graph, archetype, entity, eid);
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
-    const trait = (typeof config === 'function' ? config : (config as [Trait, unknown])[0]) as Trait;
-    // The first config of a trait wins, as it does the long way.
-    let repeated = false;
-    for (let j = 0; j < i && !repeated; j++) {
-      const earlier = traits[j];
-      repeated =
-        (typeof earlier === 'function' ? earlier : (earlier as [Trait, unknown])[0]) === trait;
-    }
-    if (repeated) continue;
+    const bare = typeof config === 'function';
+    const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+    const value = bare ? undefined : (config as [Trait, unknown])[1];
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    const value = typeof config === 'function' ? undefined : (config as [Trait, unknown])[1];
     const accessors = trait[$internal];
     if (accessors.rowAccessors === undefined) {
+      // Named twice, the first config has stored its value and the entity holds the trait.
+      if (holdsTrait(ctx, eid, instance)) continue;
       accessors.add(ctx, eid, instance.store, value as never);
       holdTraitMembership(eid, instance);
       continue;
