@@ -37,13 +37,10 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 export type QueryUnsubscriber = () => void;
 
 /**
- * Live view over the entities matching a query. It reflects later changes, allocates nothing per
- * run and promises no order. Walk it with each, count it with length, or call toArray for a list
- * you own. Sort it for an order.
+ * Live view over the entities matching a query. It reflects later changes and holds no list of
+ * its own. Walk it with each, count it with length, or call toArray for a list you own.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
-  /** Zero-copy array. Do not mutate it. Finish reading before another query run or membership change. */
-  readonly entities: readonly Entity[];
   /** Native columns and their row offsets, in projection order. */
   getPages(): readonly QueryPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
@@ -278,12 +275,13 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** The move and the destroy that last reached the query, so each reaches it once. */
   seenAt: number;
   exitedAt: number;
-  /**
-   * The query's entities gathered into one list, for the readers that need a sequence, with the
-   * stamp of what it was gathered from.
-   */
-  flat: { dense: Entity[]; length: number } | null;
+  /** The stamp the version of a query without a list or a hook was last moved at. */
   stamp: number;
+  /**
+   * The query's entities as a kept sequence, for for...of and other readers that want one. It is
+   * a view that owns its list and is made the first time one of them asks.
+   */
+  sequence: OrderedView<any> | null;
   /** The number of entities in the archetypes, and the graph revision it was counted at. */
   counted: number;
   countedAt: number;
@@ -319,6 +317,13 @@ export type SelectionLayout = {
   /** The stamp of the query's entities and the graph revision that gathered pages are of. */
   gathered: number;
   gatheredRows: number;
+  /**
+   * The query's entities as a list, for a selection that cannot be walked as rows, with the
+   * stamp it was gathered at. A new list is gathered when the stamp moves, so a walk that still
+   * reads the old one is left alone.
+   */
+  list: Entity[] | null;
+  listedAt: number;
   /** The columns of each archetype, by archetype id. They outlive a refresh. */
   stores: (QueryPage<any>['stores'] | undefined)[];
   /** The sparse layout the pages were cut from. */

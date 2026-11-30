@@ -67,6 +67,7 @@ export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRec
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   readonly length: number;
   readonly first: Entity | undefined;
+  /** Walks the entities present when the loop starts. */
   [Symbol.iterator](): IterableIterator<Entity>;
   toArray(): Entity[];
   forEach(callback: (entity: Entity, index: number) => void): void;
@@ -87,8 +88,6 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-  /** Destroy the live entities in the current sorted order, respecting defer scopes. */
-  destroyAll(): void;
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;

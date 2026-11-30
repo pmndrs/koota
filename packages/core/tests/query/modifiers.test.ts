@@ -33,7 +33,9 @@ describe('Query modifiers', () => {
     expect(entities.length).toBe(0);
 
     entities = world.query(Not(Foo));
-    expect(members(entities)).toEqual(members([entityA, entityB, entityC]));
+    expect(entities.first!).toBe(entityA);
+    expect(entities.toArray()[1]).toBe(entityB);
+    expect(entities.toArray()[2]).toBe(entityC);
 
     // Add
     entityA.add(Foo);
@@ -152,7 +154,8 @@ describe('Query modifiers', () => {
 
     // And a static query should give both entities.
     entities = world.query(Foo);
-    expect(members(entities)).toEqual(members([entityA, entityB]));
+    expect(entities.first!).toBe(entityA);
+    expect(entities.toArray()[1]).toBe(entityB);
 
     // Should not be added to the query if the trait is removed before it is read.
     entityC.add(Foo);
@@ -212,7 +215,8 @@ describe('Query modifiers', () => {
     const entityB = world.spawn(Foo, Bar);
 
     let entities: any = world.query(Added(Foo));
-    expect(members(entities)).toEqual(members([entityA, entityB]));
+    expect(entities.first!).toBe(entityA);
+    expect(entities.toArray()[1]).toBe(entityB);
 
     entities = world.query(Added(Foo, Bar));
     expect(entities.first!).toBe(entityB);
