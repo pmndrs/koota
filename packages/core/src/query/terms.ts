@@ -102,7 +102,6 @@ function addTrackingModifier(
     const group = ensureTrackingGroup(groups, logic, trackingType, id, false);
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
-      query.traits.push(trait);
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;
@@ -235,7 +234,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         ensureQueryFilters(query).pairs.push(resolveRelationFilter(parameter, 1));
       const baseTrait = (parameter.relation as Relation<Trait>)[$internal].trait;
       required.push(ensureTraitInstance(ctx, baseTrait));
-      query.traits.push(baseTrait);
       continue;
     }
 
@@ -293,7 +291,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     } else {
       const t = parameter as Trait;
       required.push(ensureTraitInstance(ctx, t));
-      query.traits.push(t);
     }
   }
 
@@ -346,29 +343,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     all.push(or[i]);
     addMaskBits(orMasks ?? masks, or[i].generationId, or[i].bitflag, 3);
   }
-  // The common inline query needs one membership word and one predicate on a write.
-  const values = query.filters?.requiredValues;
-  if (
-    values?.length === 1 &&
-    masks.length === 4 &&
-    parameters.every(
-      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
-    )
-  ) {
-    const [generation, required, forbidden] = masks;
-    const pages = ctx.entityMasks[generation];
-    const test = values[0].test;
-    query.filters!.reconcileWrite = (_ctx, entity) => {
-      const eid = getEntityId(entity);
-      if (
-        matchesMaskWord(pages[eid >>> 10][(eid & 1023) << 2], required, forbidden, 0) &&
-        test(eid)
-      ) {
-        addEntityToQuery(query, entity);
-      } else removeEntityFromQuery(query, entity);
-    };
-  }
-  query.rechecks = or.length !== 0 || query.filters !== null || query.identifierFilters !== undefined;
 
   return (
     query.identifierFilters === undefined &&

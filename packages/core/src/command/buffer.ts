@@ -163,8 +163,8 @@ function clearCommands(ctx: WorldContext) {
 }
 
 /**
- * World wide operations cannot run while a defer scope may still hold commands. Unlike the
- * assertions above this is checked in every build, since a reset under a walk corrupts the walk.
+ * World wide operations cannot run while a defer scope may still hold commands. This is checked
+ * in every build, since a reset under a walk corrupts the walk.
  */
 export function assertOutsideDefer(ctx: WorldContext, operation: string) {
   if (ctx.deferDepth !== 0) {

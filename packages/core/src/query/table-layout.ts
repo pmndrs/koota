@@ -11,7 +11,6 @@ import { getColumnPage } from '../storage/stores';
 import type { TraitInstance } from '../trait/types';
 import type { ViewBinding } from '../view/types';
 import { collectLists, consecutiveStart } from './layout';
-import { stampArchetypes } from './archetypes';
 import { stampMembership } from './sources';
 import type { QueryInstance, QueryPage, SelectionLayout } from './types';
 
@@ -19,15 +18,15 @@ import type { QueryInstance, QueryPage, SelectionLayout } from './types';
  * Whether the pages of a selection are runs of rows. The rows of the query have to be all
  * matches, and every trait the selection hands out needs a column in each of its archetypes.
  */
-export function readsRows(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
+export function readsRows(query: QueryInstance, layout: SelectionLayout) {
   return query.nodes !== null && query.rowFilter === null && layout.packed;
 }
 
 /**
  * Lays a query's archetypes out as runs of rows, one run each. The runs are the walk's record of
  * how many rows each archetype had when it started, so a row a callback adds waits for the next
- * walk. A walk that tests its entities skips the rows that fail as it goes, so its runs are the
- * same. A dying entity's row waits in its archetype while nothing lists the entity, and the run
+ * walk. A walk that takes only marked rows passes over the others as it goes, so its runs are
+ * the same. A dying entity's row waits in its archetype while nothing lists the entity, and the run
  * is cut around it.
  *
  * The runs are written again whenever a row anywhere has moved, in one pass over the
@@ -50,7 +49,7 @@ export function layoutQueryTables(query: QueryInstance, layout: SelectionLayout,
     if (rows === 0) continue;
     if (leaving !== undefined && holdsDyingRow(graph, node)) {
       runs.length = n;
-      count = appendArchetypeRunsAround(graph, node, [leaving], runs, count);
+      count = appendArchetypeRunsAround(graph, node, leaving, runs, count);
       n = runs.length;
     } else {
       count += rows;
@@ -89,22 +88,21 @@ export function getTablePages(
   layout: SelectionLayout
 ): QueryPage<any>[] {
   const graph = query.ctx.archetypes;
-  if (readsRows(query, binding, layout)) {
+  // Pages follow the query's own entities, so they outlive a row that moved in another archetype.
+  const stamp = stampMembership(query);
+  if (readsRows(query, layout)) {
     layoutQueryTables(query, layout, binding.walkDepth !== 0);
-    // Pages outlive a row that moved in another archetype, so they follow the query's own.
-    const stamp = stampArchetypes(query.nodes!);
-    if (layout.membership === stamp && layout.pages !== null) return layout.pages;
-    layout.membership = stamp;
+    if (layout.pagesAt === stamp && layout.pages !== null) return layout.pages;
+    layout.pagesAt = stamp;
     const pages: QueryPage<any>[] = [];
     if (layout.runs !== null) appendRunPages(graph, layout.runs, binding.instances, layout, pages);
     return (layout.pages = pages);
   }
-  // Gathered pages follow the query's entities and where their rows are.
-  const stamp = stampMembership(query);
-  if (layout.gathered === stamp && layout.gatheredRows === graph.revision && layout.pages !== null) {
+  // Gathered pages also follow where the rows of those entities are.
+  if (layout.pagesAt === stamp && layout.gatheredRows === graph.revision && layout.pages !== null) {
     return layout.pages;
   }
-  layout.gathered = stamp;
+  layout.pagesAt = stamp;
   layout.gatheredRows = graph.revision;
   const lists: (readonly Entity[])[] = [];
   const lengths: number[] = [];
@@ -137,9 +135,7 @@ function appendRunPages(
       index: pages.length,
       start,
       entities: count === entities.length ? entities : entities.slice(start, start + count),
-      stores: (layout.stores[id] ??= instances.map((instance) =>
-        getArchetypeColumns(graph, instance, id)
-      )),
+      stores: (layout.stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id))),
       indices: instances.map(() => rows),
       count,
     });
@@ -178,7 +174,7 @@ function gatherPages(
         stores.push(getColumnPage(instance, page));
         indices.push(idRows);
       } else {
-        stores.push(getArchetypeColumns(graph, instance, archetype));
+        stores.push(getArchetypeColumns(instance, archetype));
         indices.push(instance.inArchetype[archetype] ? rows : new Uint32Array(members.length));
       }
     }

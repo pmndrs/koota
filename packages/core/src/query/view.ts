@@ -27,7 +27,7 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes } from './archetypes';
-import { ensureSelectionLayout, getQueryPages, getQueryRuns, layoutWalk } from './layout';
+import { ensureSelectionLayout, getQueryPages, layoutWalk } from './layout';
 import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
 import {
@@ -86,10 +86,6 @@ class View implements QueryView<any> {
 
   getPages(): readonly QueryPage<any>[] {
     return getQueryPages(this.query, this.binding);
-  }
-
-  getRuns(entities: readonly Entity[]): number[] | null {
-    return entities === this.source.dense ? getQueryRuns(this.query, this.binding) : null;
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -161,11 +157,6 @@ class RowView extends View {
     this.sequence().forEach(callback);
   }
 
-  /** The gathered sequence lies in no runs of entity ids. Its walk goes by rows. */
-  getRuns(): number[] | null {
-    return null;
-  }
-
   /**
    * A selection of table traits the query requires is walked as runs of rows, which is the
    * common case. Its walk is called from here, so V8 can inline it and the callback into
@@ -175,11 +166,7 @@ class RowView extends View {
     const { ctx, binding, pool, query } = this;
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
-    if (
-      layout.packed &&
-      buffers.iterators!.ranged === 'table' &&
-      binding.untracked === ctx.trackingRevision
-    ) {
+    if (layout.packed && buffers.iterators!.ranged && binding.untracked === ctx.trackingRevision) {
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
         layoutQueryTables(query, layout, binding.walkDepth > 1);
@@ -190,13 +177,11 @@ class RowView extends View {
       // the callback throws and is the only call between here and the loop.
       if (runs !== null) {
         const walk = (buffers.dense ??= buffers.iterators!.bind!(buffers, binding.stores));
-        guardWalk(walk, ctx, buffers.changedEntities, callback, runs, 0, buffers);
+        guardWalk(walk, ctx, callback, runs, 0, buffers);
       }
       endRowWalk(ctx, buffers);
       return this;
     }
-    buffers.guard = query;
-    query.iterating++;
     const count = layoutWalk(query, binding, buffers);
     beginDefer(ctx);
     walkLists(ctx, binding, count, callback, buffers);

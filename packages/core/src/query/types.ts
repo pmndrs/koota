@@ -143,16 +143,13 @@ type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [infer First
       : []
   : [];
 
-/**
- * Unified tracking group that supports both AND and OR logic.
- * Replaces the old separate tracking arrays and OrTrackingGroup.
- */
+/** The traits one tracking modifier watches, which must all match or any of which may. */
 export type TrackingGroup = {
   /** Whether all traits must match (and) or any trait can match (or) */
   logic: 'and' | 'or';
-  /** The event the group tracks */
-  type: 'add' | 'change';
-  /** Tracking modifier ID for snapshot/mask lookups */
+  /** The type of tracking event */
+  type: EventType;
+  /** The id of the tracking modifier, by which a query tells its groups apart. */
   id: number;
   /** Bitmasks indexed by generationId */
   bitmasks: (number | undefined)[];
@@ -174,16 +171,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   parameters: T;
   /** The candidate entity must own the key in every identifier term. */
   identifierFilters: IdentifierPair[] | undefined;
-  /**
-   * An event can reach the query for an entity it already holds, through an or term, a relation
-   * filter or an identifier. A query of plain traits is only reached when one of its bits flips.
-   */
-  rechecks: boolean;
-  /** The multi-trait add that last reconciled the query, so one add matches it once. */
-  reconciled: number;
   hash: QueryHash;
   queryId: number;
-  traits: Trait[];
   /** Every trait instance the query joins, deduplicated when registering its list slots. */
   traitInstances: TraitInstance[];
   /** Four entries per mask generation the query reads: generation id, required, forbidden and or bits. */
@@ -243,9 +232,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    */
   listed: boolean;
   /**
-   * The archetypes whose rows hold every match, for a query without a list whose terms an entity
-   * can only pass by holding a table trait. Walks and pages read their rows. Null for every
-   * other query.
+   * The archetypes that pass the query's terms on table traits, for a query without a list.
+   * Every match is one of their rows. Null for a query that keeps a list.
    */
   nodes: Archetype[] | null;
   /**
@@ -254,16 +242,16 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    */
   rowMasks: number[];
   /**
-   * The marks a row must have and must lack to match, for a query with rows that also tests
-   * traits stored by entity id. A walk of the query's rows visits the rows that pass. Null when
-   * the rows are all matches, and for a query with an alternative stored by entity id.
+   * The marks a row must have, must lack and must have one of to match, for a query with rows
+   * that also tests traits stored by entity id. Every reader takes the rows that pass. Null when
+   * the rows are all matches.
    */
   rowFilter: MarkTest | null;
   /** The count, list and first entity of the rows that pass the test, compiled when first read. */
   rowReaders: MarkReaders | null;
   /**
-   * The traits stored by entity id the query tests. Each entity of a row is tested for them when
-   * the query is laid out, and their membership counts tell when to lay it out again.
+   * The traits stored by entity id the query tests. Their membership counts are part of the
+   * stamp that tells when the query's entities may have changed.
    */
   sparseTerms: TraitInstance[];
   /**
@@ -282,7 +270,10 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * a view that owns its list and is made the first time one of them asks.
    */
   sequence: OrderedView<any> | null;
-  /** The number of entities in the archetypes, and the graph revision it was counted at. */
+  /**
+   * The number of entities last counted, and what it was counted at: the graph revision for rows
+   * that are all matches, the stamp for marked rows.
+   */
   counted: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
@@ -291,8 +282,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 };
 
 /**
- * What was last laid out for one selection of a query, with the membership and row versions it
- * was found at. Runs serve walks and pages serve getPages.
+ * What was last laid out for one selection of a query, with the stamp and row versions it was
+ * found at. Runs serve walks and pages serve getPages.
  */
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
@@ -303,8 +294,6 @@ export type SelectionLayout = {
    * archetype and a trait stored by entity id from the row's entity.
    */
   packed: boolean;
-  /** The stamp of the query's archetypes or entities that the pages or entity runs are of. */
-  membership: number;
   /** The graph revision the runs of rows are of. */
   rows: number;
   /** The runs of rows the selection is walked as, and how many rows that is. */
@@ -312,10 +301,10 @@ export type SelectionLayout = {
   count: number;
   /** The list the runs are written into, kept so that writing them again allocates nothing. */
   runBuffer: number[];
-  /** Built when asked for and dropped when the runs change. */
+  /** Built when asked for and built again when the stamp they were made at has moved. */
   pages: QueryPage<any>[] | null;
-  /** The stamp of the query's entities and the graph revision that gathered pages are of. */
-  gathered: number;
+  pagesAt: number;
+  /** The graph revision that pages gathered entity by entity are of, since those follow rows. */
   gatheredRows: number;
   /**
    * The query's entities as a list, for a selection that cannot be walked as rows, with the

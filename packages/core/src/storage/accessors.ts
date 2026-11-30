@@ -189,10 +189,9 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
 }
 
 /**
- * Source that returns a snapshot of the record the locate source finds at page p and offset o.
- * Tuples are copied into fresh arrays, so the result never aliases storage.
+ * Source that returns a new record of the values at page p and offset o. Tuples are copied into
+ * fresh arrays, so the result never aliases storage.
  */
-/** Source that returns a new record of the values at page p and offset o. */
 function compileSoASnapshot(schema: Schema): string {
   const keys = Object.keys(schema);
   const pages = keys
@@ -346,6 +345,18 @@ export function storesDirectly(schema: Schema, type: StoreType): boolean {
       (field) => typeof field !== 'function' && !Array.isArray(field) && !isRequired(field)
     )
   );
+}
+
+/**
+ * The readers and the writer of a schema record that a locate source finds, for a storage that
+ * has its own way to the record and needs nothing else of an accessor set.
+ */
+export function createLocatedAccessors(schema: Schema, locate: string) {
+  return {
+    get: createSoAGetFunction(schema, locate),
+    getInto: createSoAGetIntoFunction(schema, locate),
+    set: createSoASetFunction(schema, locate),
+  };
 }
 
 /**

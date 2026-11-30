@@ -22,7 +22,7 @@ export class EntityView {
   binding: ViewBinding;
   source: EntitySource;
   /** Null when nothing else can change the sequence while it is read. */
-  guard: WalkGuard | null;
+  guard: WalkGuard;
   /** Where walks of this view check out their buffers. */
   pool: IterationBufferPool;
 
@@ -30,7 +30,7 @@ export class EntityView {
     ctx: WorldContext,
     binding: ViewBinding,
     source: EntitySource,
-    guard: WalkGuard | null,
+    guard: WalkGuard,
     pool: IterationBufferPool
   ) {
     this.ctx = ctx;
@@ -85,7 +85,7 @@ export class EntityView {
     // Trim retired slots so V8 can share the loop bound with the array access.
     if (dense.length !== source.length) dense.length = source.length;
     const guard = this.guard;
-    if (guard) guard.readers++;
+    guard.readers++;
     // A local cursor can be eliminated by V8. Reuse its result to avoid per-entity allocations.
     return {
       index: 0,
@@ -109,18 +109,12 @@ export class EntityView {
     const source = this.getSource();
     const { dense, length } = source;
     const guard = this.guard;
-    if (guard) {
-      guard.readers++;
-      guard.iterating++;
-    }
+    guard.iterating++;
     beginDefer(this.ctx);
     try {
       for (let i = 0; i < length; i++) callback(dense[i] as Entity, i);
     } finally {
-      if (guard) {
-        guard.iterating--;
-        if (source.dense === dense) guard.readers--;
-      }
+      guard.iterating--;
       endDefer(this.ctx);
     }
   }
@@ -144,10 +138,7 @@ export class EntityView {
     const guard = this.guard;
     const buffers = takeIterationBuffers(pool, binding);
     buffers.guard = guard;
-    if (guard) {
-      guard.readers++;
-      guard.iterating++;
-    }
+    guard.iterating++;
     beginDefer(ctx);
     const revision = ctx.trackingRevision;
     if (binding.untracked === revision) {
@@ -196,6 +187,6 @@ function finishViewIterator(iterator: ViewIterator) {
     iterator.result.done = true;
     iterator.index = iterator.length;
     const guard = iterator.guard;
-    if (guard !== null && iterator.source.dense === iterator.dense) guard.readers--;
+    if (iterator.source.dense === iterator.dense) guard.readers--;
   }
 }
