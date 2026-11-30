@@ -1,5 +1,6 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { compileRowLookup, readArchetypeId, readRow } from '../archetype/row-pages';
 import { $internal } from '../internal';
 import {
   createInitializer,
@@ -55,19 +56,29 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
  * when the archetype holds the trait. A tag has none and neither has an entity without a row.
  */
 function readRecord(ctx: WorldContext, eid: number, store: unknown) {
-  const rows = ctx.archetypes.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
-  const column = rows[slot] === 0 ? undefined : (store as unknown[][])[rows[slot]];
-  return column === undefined ? undefined : column[rows[slot + 1]];
+  return readRecordIn(ctx.archetypes.rows, eid, store);
+}
+
+/** The same read against the row pages of a space. */
+function readRecordIn(rows: Uint32Array[], eid: number, store: unknown) {
+  const id = readArchetypeId(rows, eid);
+  const column = id === 0 ? undefined : (store as unknown[][])[id];
+  return column === undefined ? undefined : column[readRow(rows, eid)];
 }
 
 /** Replaces a whole record by entity and reports whether it changed. */
 function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unknown): boolean {
-  const rows = ctx.archetypes.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
-  const column = rows[slot] === 0 ? undefined : (store as unknown[][])[rows[slot]];
-  if (column === undefined || column[rows[slot + 1]] === value) return false;
-  column[rows[slot + 1]] = value;
+  return writeRecordIn(ctx.archetypes.rows, eid, store, value);
+}
+
+/** The same write against the row pages of a space. */
+function writeRecordIn(rows: Uint32Array[], eid: number, store: unknown, value: unknown): boolean {
+  const id = readArchetypeId(rows, eid);
+  const column = id === 0 ? undefined : (store as unknown[][])[id];
+  if (column === undefined) return false;
+  const row = readRow(rows, eid);
+  if (column[row] === value) return false;
+  column[row] = value;
   return true;
 }
 
@@ -188,7 +199,7 @@ export function dropColumns(store: unknown, archetype: number) {
  * its archetype lacks the trait.
  */
 function locateByEntity(schema: Schema, rows = 'rows'): string {
-  return `var w = ${rows}[index >>> 10], s = (index & 1023) << 1, p = w[s], o = w[s + 1]; if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
+  return `${compileRowLookup(rows)} if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
 }
 
 /**
@@ -203,14 +214,7 @@ export function createEntityReader(
   const schema = trait.schema as Schema;
   const type = trait[$internal].type;
   if (type === 'tag') return undefined;
-  if (type === 'aos') {
-    return (eid) => {
-      const where = rows[eid >>> 10];
-      const slot = (eid & 1023) << 1;
-      const column = where[slot] === 0 ? undefined : (store as unknown[][])[where[slot]];
-      return column === undefined ? undefined : column[where[slot + 1]];
-    };
-  }
+  if (type === 'aos') return (eid) => readRecordIn(rows, eid, store);
   return createRowReader(schema, locateByEntity(schema), rows, store);
 }
 
@@ -226,16 +230,7 @@ export function createEntityWriter(
   const schema = trait.schema as Schema;
   const type = trait[$internal].type;
   if (type === 'tag') return undefined;
-  if (type === 'aos') {
-    return (eid, value) => {
-      const where = rows[eid >>> 10];
-      const slot = (eid & 1023) << 1;
-      const column = where[slot] === 0 ? undefined : (store as unknown[][])[where[slot]];
-      if (column === undefined || column[where[slot + 1]] === value) return false;
-      column[where[slot + 1]] = value;
-      return true;
-    };
-  }
+  if (type === 'aos') return (eid, value) => writeRecordIn(rows, eid, store, value);
   return createRowSetter(schema, locateByEntity(schema), rows, store);
 }
 
