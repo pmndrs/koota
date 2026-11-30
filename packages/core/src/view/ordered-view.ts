@@ -162,7 +162,7 @@ class SortedView extends ListView implements OrderedView<any> {
 
 class SortedSource extends OrderedSource {
   base: EntityView;
-  /** Its version moves when the base sequence changes membership. */
+  /** What selections of the sorted view resolve against. */
   scope: ViewScope | null;
   sorter: EntityComparator | SortedKeys;
   traits: Trait[];
@@ -189,7 +189,7 @@ class SortedSource extends OrderedSource {
 
   ensure() {
     if (this.iterating !== 0 || this.refreshing) return this.dense;
-    const revision = this.scope?.version ?? 0;
+    const revision = this.base.getRevision();
     const rebuild = revision !== this.revision;
     let dirty = rebuild || this.dirty || this.instances.length === 0;
     for (let i = 0; i < this.instances.length; i++) {
@@ -212,12 +212,12 @@ class SortedSource extends OrderedSource {
       if (typeof sorter !== 'function') {
         // The sorter recycles the published array as scratch, which an iterator may still read.
         entities = sorter.sort(
-          rebuild ? this.base.source : this,
+          rebuild ? this.base.getSource() : this,
           this.readers !== 0 ? [] : this.dense
         );
       } else {
         if (rebuild) {
-          const source = this.base.source;
+          const source = this.base.getSource();
           entities = source.dense.slice(0, source.length) as Entity[];
         } else {
           entities = this.dense.slice();

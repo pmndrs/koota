@@ -1,3 +1,4 @@
+import { addTraitToEntity, moveEntity, NONE, removeTraitFromEntity } from '../archetype/move';
 import { assertsEnabled } from '../build-flags';
 import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
 import { assertAliveOrWorldDestroyed, assertEntityAlive } from '../entity/entity-index';
@@ -16,7 +17,7 @@ import { addMachineTrait, removeMachineTrait } from '../machine/transitions';
 import { resolveTargetQuery } from '../query/query';
 import { reconcileGainedTraits } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
-import { batchQueryUpdates } from '../query/updates';
+import { holdsEntity } from '../query/sources';
 import {
   addRelationPair,
   getRelationPairRecord,
@@ -35,15 +36,12 @@ import {
 import type { Relation, RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdTraitAdded } from './add-batch';
-import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
+import { notifyChanged, notifyTraitChanged } from './hooks';
 import {
   assertTraitMembership,
   createTraitMembershipError,
-  grantTraitMembership,
   hasTraitMembership,
-  revokeTraitMembership,
-  setTraitMembershipAt,
+  holdsTrait,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
@@ -64,8 +62,9 @@ export /* @inline */ function addTrait(
   } else {
     beginRootDefer(ctx);
     try {
-      if (traits.length > 1) applyAddBatch(ctx, entity, traits);
-      else applyAddTrait(ctx, entity, traits);
+      // The rest array is handed to no call, so an add of one trait never allocates it.
+      if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
+      else applyAddRest(ctx, entity, ...traits);
     } finally {
       endRootDefer(ctx);
     }
@@ -74,7 +73,7 @@ export /* @inline */ function addTrait(
 
 /** Logs the add of one trait, the common case, with no argument array. */
 export function deferAddOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  deferCommand(ctx, applyAddOneTrait, entity, config, undefined);
+  deferCommand(ctx, applyAddOne, entity, config, undefined);
 }
 
 /** Logs the add of several traits. The rest parameter is the array the command keeps. */
@@ -200,52 +199,87 @@ function runHeldCalls(
   }
 }
 
-/** The add of one trait as a command, the common case, which keeps argument arrays out of the log. */
-function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  applyAddTrait(ctx, entity, [config]);
+/**
+ * Adds several traits. The rest parameter is an array of its own, so the caller's rest array is
+ * never handed over.
+ */
+export function applyAddRest(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
+  applyAddSeveral(ctx, entity, traits);
+}
+
+/** Adds traits to a live entity inside the caller's defer scope. */
+export function applyAddTrait(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
+  if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
+  else applyAddSeveral(ctx, entity, traits);
 }
 
 /**
- * Adds one trait to a live entity inside the caller's defer scope. It is in no batch, so its
- * phases run back to back, write, settle, notify.
+ * One trait is one edge of the entity's archetype. It takes the trait itself, so the common add
+ * needs no argument array, and it is the command a deferred add of one trait logs.
  */
-export /* @inline */ function applyAddTrait(
-  ctx: WorldContext,
-  entity: Entity,
-  traits: readonly ConfigurableTrait[]
-) {
+export function applyAddOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  let trait: Trait;
+  let params: Record<string, any> | undefined;
+  if (typeof config === 'function') {
+    trait = config as Trait;
+  } else if (Array.isArray(config)) {
+    trait = config[0];
+    params = config[1];
+  } else {
+    addPair(ctx, entity, config, [config], 0);
+    return;
+  }
+  // One instance load serves the membership check, registration and the add.
   const eid = getEntityId(entity);
+  let instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance !== undefined && holdsTrait(ctx, eid, instance)) return;
+  if (trait[$internal].kind === 'machine') {
+    addMachineTrait(ctx, entity, trait, params, [config]);
+    return;
+  }
+  if (instance === undefined) instance = registerTrait(ctx, trait);
+  addTraitToEntity(ctx, entity, instance, params);
+}
+
+/**
+ * Plain traits that follow one another are added in one move. A pair or a machine state keeps
+ * its own flow, so it ends the move before it and the traits after it start another.
+ */
+function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
+  const eid = getEntityId(entity);
+  // A row moves once, so every value is gathered before anything is stored.
+  let added: TraitInstance[] | undefined;
+  let values: unknown[] | undefined;
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
-    let trait: Trait;
+    let trait: Trait | undefined;
     let params: Record<string, any> | undefined;
-    if (typeof config === 'function') {
-      trait = config as Trait;
-    } else if (Array.isArray(config)) {
+    if (typeof config === 'function') trait = config as Trait;
+    else if (Array.isArray(config)) {
       trait = config[0];
       params = config[1];
-    } else {
-      addPair(ctx, entity, config, traits, i, undefined);
+    }
+    if (trait === undefined || trait[$internal].kind === 'machine') {
+      if (added !== undefined) {
+        moveEntity(ctx, entity, added, values!, NONE);
+        added = values = undefined;
+      }
+      if (trait === undefined) {
+        addPair(ctx, entity, config as RelationPair | IdentifierPair, traits, i);
+      } else if (!hasTraitMembership(ctx, entity, trait)) {
+        addMachineTrait(ctx, entity, trait, params, traits);
+      }
       continue;
     }
-
-    // One instance load serves the membership check, registration and the add.
-    let instance = getTraitInstance(ctx.traitInstances, trait);
-    if (
-      instance !== undefined &&
-      (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0
-    )
+    const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
+    // A trait the entity holds or an earlier config adds is skipped.
+    if (holdsTrait(ctx, eid, instance) || (added !== undefined && added.includes(instance))) {
       continue;
-    if (trait[$internal].kind === 'machine') /* @cold */ {
-      addMachineTrait(ctx, entity, trait, params, traits, undefined);
-    } else {
-      if (instance === undefined) instance = registerTrait(ctx, trait);
-      // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
-      trait[$internal].add(ctx, eid, instance.store, params);
-      grantTraitMembership(ctx, entity, instance);
-      emitTraitAdded(entity, instance, undefined);
     }
+    (added ??= []).push(instance);
+    (values ??= []).push(params);
   }
+  if (added !== undefined) moveEntity(ctx, entity, added, values!, NONE);
 }
 
 /** Pairs are the only configs that are neither a trait nor a tuple. Kept out of line as the rare case. */
@@ -395,8 +429,7 @@ export function removeOneTrait(ctx: WorldContext, entity: Entity, trait: Trait) 
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) return;
   const eid = getEntityId(entity);
-  const mask = instance.masks[eid >>> 10][(eid & 1023) << 2];
-  if ((mask & instance.bitflag) === 0) return;
+  if (!holdsTrait(ctx, eid, instance)) return;
 
   const traitCtx = trait[$internal];
   if (traitCtx.kind !== 'trait') /* @cold */ {
@@ -409,9 +442,7 @@ export function removeOneTrait(ctx: WorldContext, entity: Entity, trait: Trait) 
     }
     return;
   }
-  emit(instance.removeSubscriptions, entity);
-  traitCtx.remove(ctx, eid, instance.store);
-  revokeTraitMembership(ctx, entity, trait);
+  removeTraitFromEntity(ctx, entity, instance);
 }
 
 export /* @inline */ function setTrait(
@@ -456,7 +487,10 @@ export /* @inline */ function getTraitRecord(
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return undefined;
   const index = getEntityId(entity);
-  if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return undefined;
+  // A table trait's accessor finds the row and answers undefined when the entity lacks the trait.
+  if (!data.splits && (data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) {
+    return undefined;
+  }
   const traitCtx = trait[$internal];
   return out === undefined
     ? traitCtx.get(ctx, index, data.store)
@@ -473,10 +507,7 @@ export /* @inline */ function setTraitRecord(
   const data = getTraitInstance(ctx.traitInstances, trait)!;
   const index = getEntityId(entity);
 
-  if (
-    assertsEnabled &&
-    (data === undefined || (data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0)
-  ) {
+  if (assertsEnabled && (data === undefined || !holdsTrait(ctx, index, data))) {
     throw createTraitMembershipError(entity, trait, true);
   }
 
@@ -509,8 +540,8 @@ export function resolveSetTraitCallback(
   const value = callback(trait[$internal].get(ctx, index, data.store));
   if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
-    // Trait removal retains the instance, so membership is read from the mask.
-    if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) {
+    // Trait removal retains the instance, so membership is read again.
+    if (!holdsTrait(ctx, index, data)) {
       throw new Error(
         `Koota: [TRAIT_PRESENT] The trait was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, trait ${trait.id}.`
       );
@@ -582,12 +613,10 @@ export function hasEntityRelationPair(
     const targetQuery = resolveTargetQuery(pair.targetQuery);
     // The entity's own targets are checked against the filter's members, so the cost follows
     // the targets of one entity and not every match of the filter.
-    return hasRelationTargetInSet(
-      ctx,
-      pair.relation,
-      entity,
-      ensureQueryInstance(ctx, targetQuery).entities
-    );
+    const members = ensureQueryInstance(ctx, targetQuery);
+    return hasRelationTargetInSet(ctx, pair.relation, entity, {
+      has: (target) => holdsEntity(ctx, members, target as Entity),
+    });
   }
   return hasRelationPair(ctx, entity, pair);
 }

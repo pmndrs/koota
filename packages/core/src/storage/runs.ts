@@ -1,10 +1,10 @@
 import { ENTITY_ID_MASK, PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import type { Table } from './types';
 
 /**
- * A run is a stretch of consecutive rows on one storage page. Runs are listed as triples of
- * page, first row and the count of entities up to the end of the run.
+ * A run is a stretch of consecutive rows on one storage page. Runs are listed as the page, the
+ * first row and the count of entities up to the end of the run. A run of entity ids adds the
+ * handle of its first entity, so a walk needs nothing but the runs.
  */
 
 /**
@@ -12,6 +12,12 @@ import type { Table } from './types';
  * beat a walk by entity.
  */
 export function findEntityRuns(entities: readonly Entity[], length: number): number[] | null {
+  // Most scattered lists show it in their first entities, before anything is allocated.
+  const probe = Math.min(length, 33);
+  let breaks = 0;
+  for (let i = 1; i < probe; i++) {
+    if (entities[i] !== entities[i - 1] + 1 && ++breaks > 8) return null;
+  }
   const runs: number[] = [];
   for (let i = 0; i < length;) {
     const entity = entities[i];
@@ -21,24 +27,10 @@ export function findEntityRuns(entities: readonly Entity[], length: number): num
     // Consecutive handles let the walk rebuild each one from the first, generation included.
     const limit = Math.min(length, i + PAGE_SIZE - row);
     for (let next = entity + 1; end < limit && entities[end] === next; next++) end++;
-    runs.push(eid >>> 10, row, end);
+    runs.push(eid >>> 10, row, end, entity);
     // A scattered prefix rejects the list before the rest is scanned.
-    if (runs.length > 3 * (8 + (end >>> 5))) return null;
+    if (runs.length > 4 * (8 + (end >>> 5))) return null;
     i = end;
-  }
-  return runs;
-}
-
-/** Every row of the given tables. Each chunk is one run. */
-export function collectTableRuns(tables: Table[]): number[] {
-  const runs: number[] = [];
-  let end = 0;
-  for (let t = 0; t < tables.length; t++) {
-    const { chunks, length } = tables[t];
-    for (let block = 0; block * PAGE_SIZE < length; block++) {
-      end += chunks[block].entities.length;
-      runs.push(chunks[block].id, 0, end);
-    }
   }
   return runs;
 }
@@ -48,38 +40,72 @@ export function collectTableRuns(tables: Table[]): number[] {
  * and the body once per row against the local off. Each handle is rebuilt from the first one of
  * its run.
  */
-export function compileEntityRunLoop(bind: string, needsId: boolean, body: string) {
+export function compileEntityRunLoop(bind: string, needsId: boolean, offset: boolean, body: string) {
   return compileRunLoop(
-    'var base = entities[first] - start;',
+    4,
+    'var base = runs[r + 3] - start;',
     bind,
     '(base + row) | 0',
     needsId,
     'var off = row;',
-    body
+    offset,
+    body,
+    null
   );
 }
 
-/** The loop every run walk shares. Storage fills in how a run binds and how a row is found. */
+/**
+ * The loop every run walk shares. Storage fills in how many numbers a run takes, how a run binds
+ * and how a row is found. The body reads the local i as the entity's index, which counts from
+ * first0 when the walk is given an offset and from zero otherwise.
+ *
+ * A walk may be given marks: a bind that runs once per run and an expression for the rows of
+ * each 32 that are in the walk, one bit per row. The loop then visits the set bits alone, lowest
+ * first, and the index counts the rows visited. A run rarely starts or ends on a word, so the
+ * first and last word are cut to it.
+ */
 export function compileRunLoop(
+  stride: number,
   enter: string,
   bind: string,
   entity: string,
   needsId: boolean,
   seek: string,
-  body: string
+  offset: boolean,
+  body: string,
+  marks: { bind: string; word: string } | null
 ) {
-  return `var first = 0;
-    for (var r = 0; r < runs.length; r += 3) {
+  const row = `var entity = ${entity};
+        ${needsId ? `var eid = entity & ${ENTITY_ID_MASK};` : ''}
+        ${seek}
+        ${body}`;
+  const rows =
+    marks === null
+      ? `${offset ? 'var shift = (delta + first0) | 0;' : ''}
+      for (var row = start; row < limit; row = (row + 1) | 0) {
+        var i = (row + ${offset ? 'shift' : 'delta'}) | 0;
+        ${row}
+      }`
+      : `${marks.bind}
+      var w0 = start >>> 5, w1 = (limit - 1) >>> 5;
+      for (var w = w0; w <= w1; w = (w + 1) | 0) {
+        var word = ${marks.word};
+        if (w === w0) word &= -1 << (start & 31);
+        if (w === w1) word &= -1 >>> (31 - ((limit - 1) & 31));
+        while (word !== 0) {
+          var row = ((w << 5) + 31 - Math.clz32(word & -word)) | 0;
+          word &= word - 1;
+          var i = n; n = (n + 1) | 0;
+          ${row}
+        }
+      }`;
+  return `var first = 0${marks === null ? '' : ', n = first0 | 0'};
+    for (var r = 0; r < runs.length; r += ${stride}) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
       var delta = first - start, limit = end - delta;
       ${enter}
       ${bind}
-      for (var row = start; row < limit; row = (row + 1) | 0) {
-        var i = (row + delta) | 0, entity = ${entity};
-        ${needsId ? `var eid = entity & ${ENTITY_ID_MASK};` : ''}
-        ${seek}
-        ${body}
-      }
+      ${rows}
       first = end;
     }`;
 }

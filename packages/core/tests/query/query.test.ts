@@ -28,29 +28,33 @@ describe('Query', () => {
   });
 
   it('keeps recycled handles and borrowed records aligned through a nested dense walk', () => {
-    const local = createWorld({ retain: 0 });
+    const local = createWorld();
     const members = Array.from({ length: 160 }, (_, i) => local.spawn(Position({ x: i })));
     members[79].destroy();
     const replacement = local.spawn(Position({ x: 79 }));
     const view = local.query(Position);
-    const expected = view.toArray();
+    const expected = new Set(view.toArray());
     const changed: Entity[] = [];
+    const indices: number[] = [];
     function observe(entity: Entity) {
       changed.push(entity);
     }
-    function read(p: { x: number }, entity: Entity, i: number) {
-      expect(entity).toBe(expected[i]);
+    function read(p: { x: number }, entity: Entity) {
+      expect(expected.has(entity)).toBe(true);
       expect(p.x).toBe(entity.get(Position)!.x);
     }
     function update(p: { x: number }, entity: Entity, i: number) {
-      read(p, entity, i);
+      read(p, entity);
+      indices.push(i);
       if (entity === replacement) view.each(read);
       p.x++;
     }
     view.each(read);
     local.onChange(Position, observe);
     view.each(update);
-    expect(changed).toEqual(expected);
+    expect(indices).toEqual(Array.from({ length: 160 }, (_, i) => i));
+    expect(changed.length).toBe(160);
+    expect(new Set(changed)).toEqual(expected);
     expect(replacement.get(Position)!.x).toBe(80);
     expect(members[159].get(Position)!.x).toBe(160);
     local.destroy();
@@ -114,16 +118,13 @@ describe('Query', () => {
     entityC.add(Position);
 
     let entities: any = world.query(Position, Name, IsActive);
-    expect(entities.first!).toBe(entityA);
+    expect(entities.toArray()).toEqual([entityA]);
 
     entities = world.query(Position, Name);
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityB);
+    expect(new Set(entities)).toEqual(new Set([entityA, entityB]));
 
     entities = world.query(Position);
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityB);
-    expect(entities.at(2)).toBe(entityC);
+    expect(new Set(entities)).toEqual(new Set([entityA, entityB, entityC]));
 
     entityA.remove(IsActive);
     entities = world.query(Position, Name, IsActive);
@@ -631,5 +632,87 @@ describe('Query', () => {
 
     expect(first.isAlive()).toBe(false);
     expect([...world.query(Position)]).toEqual([second]);
+  });
+
+  it('walks a selection the same after a sorted view of the query walked it first', () => {
+    const entities = Array.from({ length: 6 }, (_, x) =>
+      x % 2
+        ? world.spawn(Position, Name({ name: `${x}` }))
+        : world.spawn(Position, Name({ name: `${x}` }), IsActive)
+    );
+    world
+      .query(Position)
+      .sort((a, b) => a - b)
+      .select(Name)
+      .each(() => {});
+    const seen = new Map<Entity, string>();
+    const indices: number[] = [];
+    world
+      .query(Position)
+      .select(Name)
+      .each((name, entity, index) => {
+        seen.set(entity, name.name);
+        indices.push(index);
+      });
+    expect(seen).toEqual(new Map(entities.map((entity, x) => [entity, `${x}`])));
+    expect(indices).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('walks each entity with its own record when a few among them are outside the query', () => {
+    const local = createWorld();
+    const members = Array.from({ length: 300 }, (_, x) => local.spawn(Position({ x }), IsActive));
+    const expected = new Map(members.map((entity, x) => [entity, x]));
+    for (const index of [0, 7, 150, 151, 299]) {
+      members[index].remove(Position);
+      expected.delete(members[index]);
+    }
+    for (const index of [40, 200]) {
+      members[index].destroy();
+      expected.delete(members[index]);
+      expected.set(local.spawn(Position({ x: 1000 + index })), 1000 + index);
+    }
+    const seen = new Map<Entity, number>();
+    const indices: number[] = [];
+    local.query(Position).each((position, entity, index) => {
+      seen.set(entity, position.x);
+      indices.push(index);
+    });
+    expect(seen).toEqual(expected);
+    expect(indices).toEqual(Array.from({ length: expected.size }, (_, index) => index));
+    expect(local.query(IsActive).length).toBe(298);
+    local.destroy();
+  });
+
+  it('matches an entity whose add ran a query for the first time from a value factory', () => {
+    const local = createWorld();
+    let count = () => 0;
+    const Made = trait({ value: () => count() });
+    count = () => local.query(Made, Foo).length;
+    const entity = local.spawn(Foo, Bar);
+    entity.add(Made);
+    const other = local.spawn(Foo);
+    other.add(Made, IsActive);
+    expect(new Set(local.query(Made, Foo))).toEqual(new Set([entity, other]));
+    expect(local.query(Foo, Not(Made)).length).toBe(0);
+    entity.remove(Made);
+    expect(local.query(Made).toArray()).toEqual([other]);
+    local.destroy();
+  });
+
+  it('keeps a walk whole when its callback runs another query for the first time', () => {
+    const local = createWorld();
+    const members = Array.from({ length: 50 }, (_, x) =>
+      x % 3 ? local.spawn(Position({ x }), Foo) : local.spawn(Position({ x }))
+    );
+    const seen: Entity[] = [];
+    let tagged = -1;
+    local.query(Position).each((_position, entity) => {
+      if (seen.push(entity) === 20) tagged = local.query(Foo).length;
+    });
+    expect(new Set(seen)).toEqual(new Set(members));
+    expect(seen.length).toBe(50);
+    expect(tagged).toBe(33);
+    expect(local.query(Position, Not(Foo)).length).toBe(17);
+    local.destroy();
   });
 });

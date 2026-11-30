@@ -1,4 +1,5 @@
 import type { SparseSet } from '@koota/collections';
+import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
@@ -11,6 +12,7 @@ import type {
   ReadTerm,
   UnwrapModifierData,
 } from '../query/types';
+import type { SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
 import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
@@ -105,8 +107,9 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 
 /** Resolves selected parameters to the stores and relation targets a view reads, in callback order. */
 export type ViewBinding = {
-  /** Reusable buffers for simultaneous walks of this binding. */
-  iterationBuffers: IterationBuffers | undefined;
+  /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
+  walkBuffers: IterationBuffers[];
+  walkDepth: number;
   params: QueryParameter[];
   traits: Trait[];
   stores: Store<any>[];
@@ -116,6 +119,8 @@ export type ViewBinding = {
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
+  /** What the query last laid out for this selection, made on first use. */
+  layout: SelectionLayout | null;
   /** The live view a supplier keeps for this selection, created on first use. */
   view: LiveView | null;
   /**
@@ -125,6 +130,13 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
+  /**
+   * The scope's own walk goes through several lists in turn. Its iterators take the runs of each
+   * list from the buffers and continue the callback index from one list into the next.
+   */
+  chained: boolean;
+  /** The scope's row filter, which its walk of rows is compiled with. */
+  filter: MarkTest | null;
 };
 
 /** What a supplier's live view tells a walk of its sequence. */
@@ -135,7 +147,7 @@ export type LiveView = {
    * run is a storage page, its first row and the count of entities up to its end. Null when the
    * rows are not consecutive, and then the walk goes entity by entity.
    */
-  getRuns(): number[] | null;
+  getRuns(entities: readonly Entity[]): number[] | null;
 };
 
 /**
@@ -179,15 +191,20 @@ export type TargetFilter = {
 };
 
 /**
- * What a supplier of entities offers beyond the sequence. Selections resolve against it, and a
- * derived order reads its version to tell when the sequence changed. A query is one. A list that
- * an ordered relation keeps has none.
+ * What a supplier of entities offers beyond the sequence. Selections resolve against it. A query
+ * is one. A list that an ordered relation keeps has none.
  */
 export type ViewScope = {
   /** Selections already resolved, so the same one is bound once. */
   viewBindings: ViewBinding[];
   filters: { pairs: readonly TargetFilter[] } | null;
-  version: number;
+  /** The lists the scope's sequence lies in, when it lies in more than its own. */
+  nodes: readonly unknown[] | null;
+  /**
+   * The marks a row must have and must lack to be in the sequence when the sequence is walked as
+   * rows. Null when every row is in.
+   */
+  rowFilter: MarkTest | null;
 };
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
@@ -223,14 +240,34 @@ export type Iterate<R = void> = (
   length: number,
   callback: Callback,
   buffers: IterationBuffers,
-  stores: Store<any>[]
+  stores: Store<any>[],
+  /** The index the callback receives for the first entity. */
+  base: number
 ) => R;
 
 export type ViewIterators = {
   /** Flushes borrowed tuples after each callback. */
   each: Iterate;
-  /** Also records changes to observed traits and returns the number of changes. */
-  track: Iterate<number>;
+  /**
+   * Also records changes to observed traits, after the ones already recorded, and returns the
+   * number of changes.
+   */
+  track: (...args: [...Parameters<Iterate>, changed: number]) => number;
+  /** Walks every list in the buffers in turn, each as its runs when it has them. */
+  lists: (
+    ctx: WorldContext,
+    count: number,
+    callback: Callback,
+    buffers: IterationBuffers,
+    stores: unknown[]
+  ) => void;
+  /**
+   * Makes the walk of runs for a set of buffers, which keep it. Undefined when the sequence
+   * cannot lie in runs.
+   */
+  bind: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
+  /** The storage whose runs the walk can follow, when every projected value lives in one. */
+  ranged: 'table' | 'sparse' | null;
 };
 
 export type IteratorCache = {
@@ -238,7 +275,13 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-type DenseWalk<R> = (ctx: WorldContext, entities: Entity[], callback: Callback, runs: number[]) => R;
+export type DenseWalk<R> = (
+  ctx: WorldContext,
+  entities: readonly Entity[],
+  callback: Callback,
+  runs: number[],
+  base: number
+) => R;
 
 export type IterationBuffers = {
   /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */
@@ -257,13 +300,24 @@ export type IterationBuffers = {
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
   changedEntities: Entity[];
-  /** Projection slots paired with changed entities. A missing trait is skipped at delivery. */
-  changedSlots: number[];
-  next: IterationBuffers | undefined;
+  changedTraits: Trait[];
   /** The pool the buffers were created for and return to. */
   pool: IterationBufferPool;
   /** The sequence guard of the walk in progress. */
   guard: WalkGuard | null;
+  /**
+   * A sequence that lies in several lists, put here by its supplier for one walk. Each list
+   * comes with the count of it to walk and its runs, if it lies in any.
+   */
+  lists: (readonly Entity[])[];
+  lengths: number[];
+  listRuns: (number[] | null)[];
+  /** The runs of the list such a walk is about to start. */
+  runs: number[] | null;
 };
 
-export type IterationBufferPool = { iterationBuffers: IterationBuffers | undefined };
+/**
+ * Buffers for walks that nest. A walk takes the set at the current depth and gives it back by
+ * stepping the depth down, so a walk that does not nest uses the first set every time.
+ */
+export type IterationBufferPool = { walkBuffers: IterationBuffers[]; walkDepth: number };

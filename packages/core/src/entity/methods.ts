@@ -1,17 +1,14 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
-import { isIdentifier } from '../identifier/identifier';
-import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $internal } from '../internal';
+import { $held, $internal, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
-import { isRelationPair } from '../relation/relation';
-import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
-import { subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
+import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
 import {
   addTrait,
-  hasEntityRelationPair,
+  hasTrait,
+  getTraitTarget,
   getTraitTargets,
   getTrait,
   removeTrait,
@@ -21,22 +18,47 @@ import {
 } from '../trait/ops';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './entity';
-import { assertEntityAlive, isEntityAlive } from './entity-index';
+import { isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
+import { sharedRows } from '../archetype/space';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
 
+/**
+ * What a trait carries for the methods below once a world that shares entity ids has registered
+ * it: a reader and a writer of its record by entity id, and for a table trait the list of
+ * archetypes that hold it.
+ */
+type TableReads = {
+  [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
+  [$write]?: (eid: number, value: unknown) => boolean | undefined;
+  [$held]?: boolean[];
+};
+
 let installed = false;
 
-// Keep pair dispatch out of the bytecode for repeated plain trait checks.
-function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
-  if (isRelationPair(pair)) {
-    if (pair.target === undefined)
-      return hasEntityRelationPair(getEntityContext(entity), entity, pair);
-    const def = pair.relation[$internal];
-    return hasTargetInPages(def.sharedTargets, entity, pair.target, def.exclusive);
-  }
-  return hasIdentifier(getEntityContext(entity), entity, pair);
+// The general form of each read and write finds the entity's world and handles every kind of
+// trait. It is kept out of the methods, so a method holds only the short path for a trait's own
+// record and a caller that uses several of them can still inline them all.
+function hasWithWorld(entity: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
+  return hasTrait(getEntityContext(entity), entity, trait);
+}
+
+function getWithWorld(
+  entity: Entity,
+  trait: Trait | RelationPair,
+  out: Record<string, unknown> | undefined
+) {
+  return getTrait(getEntityContext(entity), entity, trait, out);
+}
+
+function setWithWorld(
+  entity: Entity,
+  trait: Trait | RelationPair,
+  value: unknown,
+  triggerChanged: boolean
+) {
+  setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
 }
 
 /**
@@ -64,10 +86,17 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
-      if (typeof trait !== 'function') return hasPair(this, trait);
-      // An identifier reads the same mask slot as its backing trait.
+      if (typeof trait !== 'function' || assertsEnabled) {
+        return hasWithWorld(this, trait);
+      }
       const eid = getEntityId(this);
+      // A table trait is held when the archetype of the entity's row holds it. The space every
+      // world with entity methods shares keeps both, so no world is looked up. Comparing with
+      // true hands the caller a plain condition. A bare list element would have to be converted
+      // to one first.
+      const held = (trait as TableReads)[$held];
+      if (held !== undefined) return held[sharedRows[eid >>> 10][(eid & 1023) << 1]] === true;
+      // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
       return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;
     },
@@ -83,11 +112,29 @@ export function installEntityMethods() {
     },
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
-      return getTrait(getEntityContext(this), this, trait, out);
+      // A trait's record is read by entity id alone, from storage every world with entity
+      // methods shares. Its reader makes a record or fills the one given.
+      const read = (trait as TableReads)[$read];
+      if (read !== undefined && !assertsEnabled) return read(getEntityId(this), out);
+      return getWithWorld(this, trait, out);
     },
 
     set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
-      setTrait(getEntityContext(this), this, trait, value, triggerChanged);
+      // A trait's record is written by entity id alone, to storage every world with entity
+      // methods shares. The world is only found for the trait's revision and for whoever observes
+      // its changes.
+      const write = (trait as TableReads)[$write];
+      if (write !== undefined && !assertsEnabled && typeof value !== 'function') {
+        const eid = getEntityId(this);
+        const ctx = sharedPageOwners[eid >>> 10];
+        const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
+        if (data === undefined) return;
+        write(eid, value);
+        if (triggerChanged) notifyTraitChanged(ctx!, this, data);
+        else data.version++;
+        return;
+      }
+      setWithWorld(this, trait, value, triggerChanged);
     },
 
     onTransition(this: Entity, machine: Machine, callback: TransitionSubscriber) {
@@ -111,9 +158,7 @@ export function installEntityMethods() {
     },
 
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
-      if (isIdentifier(relation)) return getIdentifierTarget(getEntityContext(this), this, relation);
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
-      return firstTargetInPages(relation[$internal].sharedTargets, this);
+      return getTraitTarget(getEntityContext(this), this, relation);
     },
 
     id(this: Entity) {

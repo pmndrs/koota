@@ -1,4 +1,4 @@
-import type { TableStorage } from '../storage/types';
+import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
 import type { SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
@@ -34,7 +34,8 @@ import type {
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
-  tables: TableStorage | undefined;
+  /** Which sets of traits exist in this world and which one each entity holds. */
+  archetypes: ArchetypeGraph;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with
@@ -52,18 +53,23 @@ export type WorldContext = {
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
   queryInstances: (QueryInstance | undefined)[];
-  iterationBuffers: IterationBuffers | undefined;
+  walkBuffers: IterationBuffers[];
+  walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
-  /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
-  subscribedQueryCount: number;
-  /** The only entity whose base queries can change, null for several, undefined outside a batch. */
-  queryRoot: Entity | null | undefined;
-  pendingQueries: QueryInputs[];
-  /** Events waiting for delivery, a subscription and its entity in two slots each. */
-  queryEvents: (QuerySubscription | Entity | undefined)[];
-  queryEventCount: number;
+  /** The queries that keep no list. Each is told of every new archetype. */
+  unlistedQueries: QueryInstance[];
+  /** Counts the moves of several traits and the destroys, so a query is told of each once. */
+  moveId: number;
+  destroyId: number;
+  /** The bits a move of several traits flipped, by mask generation. */
+  moveFlips: number[];
+  /** What the entity being destroyed held when its destroy began, by mask generation. */
+  dyingHeld: number[];
+  queryBatch: QueryNotification[] | undefined;
+  targetQuerySubscriptions:
+    WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
   /** Some entity may hold a pending bit, so membership changes clear the pending word. */
   defersChanges: boolean;
   /**
@@ -85,15 +91,6 @@ export type WorldContext = {
   targetFlags: (Uint8Array | undefined)[];
   /** The entity being destroyed cannot accept new scope children from an immediate spawn. */
   destroying: Entity | undefined;
-  /** Maximum destroyed entities whose data and query history remain readable. */
-  readonly retain: number;
-  /** Retained destroyed entities in destroy order. Overflow evicts the oldest. */
-  tombstones: { ids: Entity[]; head: number };
-  /**
-   * Pairs that live entities lost, newest retain entries, as entity, relation trait id, target and
-   * the release count at the time. A Removed query created later seeds its pair terms from them.
-   */
-  pairRemovals: { entries: number[]; head: number };
   /** The entity that carries the world's own traits. Null once the world is destroyed. */
   worldEntity: Entity | null;
   destroyed: boolean;
@@ -114,21 +111,10 @@ export type WorldContext = {
   traitRegisteredSubscriptions: Set<(trait: Trait) => void>;
 };
 
-export type WorldOptions = {
-  /**
-   * Maximum retained destroyed entities. Defaults to 1024. Overflow evicts the oldest even if
-   * a Removed reader has not consumed it. Zero disables destroyed-entity retention.
-   * Must be a non-negative safe integer.
-   */
-  retain?: number;
-};
-
 /** A trait event subscription. With an entity first it only fires for that entity. */
 type WorldHook = TraitHook & TraitHook<[entity: Entity]>;
 
 export type World = {
-  /** The retention cap set at creation. Read-only and preserved by reset. */
-  readonly retain: number;
   readonly id: number;
   readonly entities: Entity[];
   readonly traits: Set<Trait>;

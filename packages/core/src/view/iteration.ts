@@ -1,4 +1,6 @@
 import type { SparseSet } from '@koota/collections';
+import { compileMarkedRows } from '../archetype/marks';
+import type { MarkTest } from '../archetype/types';
 import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -19,6 +21,7 @@ import { hasSubscribers, notifyChanged } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
+  DenseWalk,
   Callback,
   EntitySource,
   IterationBufferPool,
@@ -56,7 +59,12 @@ export function ensureViewIterators(
  * Each projected SoA trait contributes its cursor operations. AoS traits bind pages of records,
  * and custom accessors have their own call sites. The loop is chosen once for the projection.
  */
-function compileViewIterators(traits: Trait[], projection: ViewBinding['projection']): ViewIterators {
+function compileViewIterators(
+  traits: Trait[],
+  projection: ViewBinding['projection'],
+  chained = false,
+  filter: MarkTest | null = null
+): ViewIterators {
   const accessors: unknown[] = [];
   const bind: string[] = [];
   const hoist: string[] = [];
@@ -182,13 +190,15 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     var cursors = buffers.cursors;
     ${hoist.join('\n    ').replace(/__KIND__/g, kind)}`;
   // Each trait is passed as its own argument, so the values stay in registers.
-  const call = `callback(${[...projectedArgs.filter(Boolean), 'entity', 'i'].join(', ')});`;
+  // A walk over several lists passes the index it has reached. A walk of runs counts from it,
+  // and a walk by entity adds it as an int32, which costs nothing when the callback ignores it.
+  const call = (index: string) => `callback(${[...projectedArgs, 'entity', index].join(', ')});`;
   // The step for one entity is the same under every loop.
-  const step = (kind: CursorKind, before: string[], after: string[]) => `
+  const step = (kind: CursorKind, before: string[], after: string[], index: string) => `
       ${seek.map((source) => source[kind]).join('\n      ')}
       ${read.join('\n      ')}
       ${before.join('\n      ')}
-      ${call}
+      ${call(index)}
       ${after.join('\n      ')}`;
 
   const loop = (body: string) => {
@@ -206,34 +216,69 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const guard = (body: string) => `try {${body}
       } catch (error) { endEach(ctx, buffers, source, entities); throw error; }`;
 
-  const plain = step('plain', [], write);
-  const observed = step('write', snapshot, detect);
+  const listed = chained ? '(i + first0) | 0' : 'i';
+  const plain = step('plain', [], write, listed);
+  const observed = step('write', snapshot, detect, listed);
   const tracking = `${tracked.join(' ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
-    var changedTraits = buffers.changedTraits, changed = 0;`;
-  // A walk of rows needs every projected trait in one placement. Its supplier says whether the
-  // sequence lies in runs, and the walk by entity above serves every other case.
-  const allTable = table.length > 0 && table.length === projection.length;
+    var changedTraits = buffers.changedTraits, changed = changed0;`;
+  // A scope with rows is walked row by row. A table trait is read from its column in the row's
+  // archetype and a trait stored by entity id from the row's entity. Its supplier says whether
+  // the sequence lies in runs, and the walk by entity above serves every other case.
+  const allTable =
+    traits.length === projection.length &&
+    (chained ? accessors.length === 0 : table.length > 0 && table.length === traits.length);
+  // A walk of rows visits only the rows marked as the scope's test of traits held by entity id
+  // asks.
+  const marks = filter === null ? null : compileMarkedRows(filter);
   const ranged = allTable || (paged && table.length === 0);
   const runLoop = (body: string) =>
     allTable
-      ? compileTableRunLoop(table, body)
-      : compileEntityRunLoop(rebind.join(' '), accessors.length > 0, body);
-  const rangeSetup = `var runs = length >= 64 ? resolveRuns(entities, buffers) : null;`;
+      ? compileTableRunLoop(table, rebind, chained, body, marks)
+      : compileEntityRunLoop(rebind.join(' '), accessors.length > 0, chained, body);
+  const rangeSetup = chained
+    ? 'var runs = buffers.runs;'
+    : 'var runs = length >= 64 ? resolveRuns(entities, buffers) : null;';
+  // The plain walk of runs marks its traits as possibly written when it is done, so whoever
+  // started it has only the scope to close.
+  const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
   const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
     ${setup(kind)}
-    return function dense(ctx, entities, callback, runs) {
+    ${kind === 'plain' ? 'var walked = buffers.binding.instances;' : ''}
+    return function dense(ctx, entities, callback, runs, first0, changed0) {
       ${kind === 'write' ? tracking : ''}
       ${runLoop(body)}
-      ${kind === 'write' ? 'return changed;' : ''}
+      ${kind === 'write' ? 'return changed;' : written}
     }
   }`;
+  // The plain walk of runs goes through guardWalk, which ends it when the callback throws.
+  const bound = (kind: CursorKind) =>
+    `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
   const walk = (kind: CursorKind) =>
-    `return (buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))(ctx, entities, callback, runs);`;
+    kind === 'plain'
+      ? `return guardWalk(${bound(kind)}, ctx, entities, callback, runs, first0, buffers);`
+      : `return ${bound(kind)}(ctx, entities, callback, runs, first0, changed0);`;
   const each =
-    (ranged ? `${rangeSetup} if (runs) { ${guard(walk('plain'))} }` : '') +
+    (ranged ? `${rangeSetup} if (runs) { ${walk('plain')} }` : '') +
     setup('plain') +
     loop(guard(plain));
+  // The walk of several lists sets up once and goes through them in one loop, so a short list
+  // costs little more than its entities. A list with runs is walked as its runs.
+  const several = `${setup('plain')}
+    var all = buffers.lists, lens = buffers.lengths, allRuns = buffers.listRuns, first0 = 0;
+    for (var n = 0; n < count; n++) {
+      var entities = all[n], length = lens[n];
+      ${
+        ranged
+          ? `var runs = allRuns[n];
+      if (runs) guardWalk(${bound('plain')}, ctx, entities, callback, runs, first0, buffers);
+      else {`
+          : '{'
+      }
+        ${loop(guard(step('plain', [], write, '(i + first0) | 0')))}
+      }
+      first0 = (first0 + length) | 0;
+    }`;
   const track =
     (ranged ? `${rangeSetup} if (runs) { ${walk('write')} }` : '') +
     setup('write') +
@@ -249,13 +294,17 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     'filterTargetSnapshot',
     'endEach',
     'resolveRuns',
+    'guardWalk',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${ranged ? dense('plain', plain) + dense('write', observed) : ''}
+  ${ranged ? dense('plain', step('plain', [], write, 'i')) + dense('write', step('write', snapshot, detect, 'i')) : ''}
   return {
-    each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
-    track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
+    each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
+    track: function track(ctx, entities, length, callback, buffers, stores, first0, changed0) {${track}},
+    lists: function lists(ctx, count, callback, buffers, stores) {${several}},
+    bind: ${ranged ? 'bind_plain' : 'undefined'},
+    ranged: ${allTable ? "'table'" : ranged ? "'sparse'" : 'null'},
   };`
   )(
     accessors,
@@ -268,14 +317,51 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     atomicChanged,
     filterTargetSnapshot,
     endEach,
-    resolveRuns
+    resolveRuns,
+    guardWalk
   ) as ViewIterators;
+}
+
+/**
+ * Runs a walk of runs and ends it when the callback throws. A loop that V8 inlines under a try
+ * keeps its checks and loads inside the loop, which makes a tight walk more than twice as slow,
+ * so the walk has to stay a call from here. V8 inlines a call only while it has seen a single
+ * target there, and the calls below this function show it two before any walk runs. V8 starts
+ * recording what a call site sees after a function has run about eight times, so they repeat
+ * well past that.
+ */
+export function guardWalk(
+  walk: DenseWalk<void>,
+  ctx: WorldContext,
+  entities: readonly Entity[],
+  callback: Callback,
+  runs: number[],
+  first: number,
+  buffers: IterationBuffers
+) {
+  try {
+    return walk(ctx, entities, callback, runs, first);
+  } catch (error) {
+    endEach(ctx, buffers);
+    throw error;
+  }
+}
+for (let i = 0; i < 32; i++) {
+  guardWalk(
+    (i & 1 ? function first() {} : function second() {}) as DenseWalk<void>,
+    undefined!,
+    undefined!,
+    undefined!,
+    undefined!,
+    0,
+    undefined!
+  );
 }
 
 /** A walk of a supplier's own live sequence can follow the runs of rows the supplier reports. */
 function resolveRuns(entities: Entity[], buffers: IterationBuffers): number[] | null {
   const view = buffers.binding!.view;
-  return view !== null && view.source.dense === entities ? view.getRuns() : null;
+  return view !== null ? view.getRuns(entities) : null;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */
@@ -346,26 +432,16 @@ export function walkDetecting(
   if (!trackTraits(written, buffers.tracked)) {
     binding.untracked = ctx.trackingRevision;
     // The untracked walk ends itself when the callback throws.
-    iterators.each(ctx, source, length, callback, buffers, stores);
-    finishUntrackedWalk(ctx, buffers, source, entities, length, revision);
+    iterators.each(ctx, entities, length, callback, buffers, stores, 0);
+    endEach(ctx, buffers);
     return;
   }
   let reading: readonly number[] | undefined = entities;
   try {
-    const changedCount = iterators.track(ctx, source, length, callback, buffers, stores);
-    if (changedCount || revision !== ctx.trackingRevision) {
-      // The loop has read its last row, so a row that leaves now can edit the array in place. A
-      // query registered during the walk still rechecks the walked rows and keeps the array.
-      const guard = buffers.guard;
-      if (guard && revision === ctx.trackingRevision && source.dense === entities) {
-        guard.readers--;
-        reading = undefined;
-      }
-      batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount, entities, length, revision);
-      for (let i = 0; i < changedCount; i++) {
-        const slot = buffers.changedSlots[i];
-        if (slot >= 0) emit(written[slot].changeSubscriptions, buffers.changedEntities[i]);
-      }
+    const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores, 0, 0);
+    const { changedEntities, changedTraits } = buffers;
+    for (let i = 0; i < changedCount; i++) {
+      notifyChanged(ctx, changedEntities[i], changedTraits[i]);
     }
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
@@ -436,8 +512,59 @@ function recheckNewValueQueries(
 }
 
 /**
- * Return the walk's buffers and let deferred structural changes apply. The array is the one the
- * walk still reads, or undefined when it already stopped reading.
+ * The each walk of a sequence that lies in several lists, which its supplier has put in the
+ * buffers with the runs of each. One compiled loop goes through them all, and the callback index
+ * runs on from one list into the next. Kept small and free of a try block, so a walk of one list
+ * is no slower for going through it.
+ */
+export function walkLists(
+  ctx: WorldContext,
+  binding: ViewBinding,
+  count: number,
+  callback: Callback,
+  buffers: IterationBuffers
+) {
+  if (binding.untracked !== ctx.trackingRevision && trackTraits(binding.instances, buffers.tracked)) {
+    trackLists(ctx, binding, count, callback, buffers);
+    return;
+  }
+  binding.untracked = ctx.trackingRevision;
+  // The untracked walk ends itself when the callback throws.
+  buffers.iterators!.lists(ctx, count, callback, buffers, binding.stores);
+  endEach(ctx, buffers);
+}
+
+/** The same walk with a change observer. Changes are reported once every list is walked. */
+function trackLists(
+  ctx: WorldContext,
+  binding: ViewBinding,
+  count: number,
+  callback: Callback,
+  buffers: IterationBuffers
+) {
+  const stores = binding.stores;
+  const iterators = buffers.iterators!;
+  const { lists, lengths, listRuns } = buffers;
+  try {
+    let first = 0;
+    let changed = 0;
+    for (let n = 0; n < count; n++) {
+      buffers.runs = listRuns[n];
+      changed = iterators.track(ctx, lists[n], lengths[n], callback, buffers, stores, first, changed);
+      first += lengths[n];
+    }
+    const { changedEntities, changedTraits } = buffers;
+    for (let i = 0; i < changed; i++) notifyChanged(ctx, changedEntities[i], changedTraits[i]);
+  } finally {
+    clearAtomicSnapshots(buffers.atomicSnapshots);
+    endEach(ctx, buffers);
+  }
+}
+
+/**
+ * Ends an each walk and returns its buffers to their pool. The untracked walk calls it when a
+ * callback throws, and whoever started that walk calls it when it returns. Changes are reported
+ * before the deferred structural changes apply.
  */
 export function endEach(
   ctx: WorldContext,
@@ -448,11 +575,20 @@ export function endEach(
   const { guard, pool } = buffers;
   if (guard) {
     guard.iterating--;
-    if (source.dense === entities) guard.readers--;
+    buffers.guard = null;
   }
-  bumpVersions(buffers.binding!.written);
-  buffers.next = pool.iterationBuffers;
-  pool.iterationBuffers = buffers;
+  buffers.runs = null;
+  bumpVersions(buffers.binding!.instances);
+  pool.walkDepth--;
+  endDefer(ctx);
+}
+
+/**
+ * Ends a walk of rows that took no guard. The walk has marked its own traits as written, so the
+ * buffers go back to their pool and the scope closes.
+ */
+export function endRowWalk(ctx: WorldContext, buffers: IterationBuffers) {
+  buffers.pool.walkDepth--;
   endDefer(ctx);
 }
 
@@ -464,8 +600,8 @@ function bumpVersions(instances: TraitInstance[]) {
   for (let i = 0; i < instances.length; i++) instances[i].version++;
 }
 
-function createIterationBuffers(pool: IterationBufferPool): IterationBuffers {
-  return {
+function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
+  return (pool.walkBuffers[pool.walkDepth - 1] = {
     binding: undefined,
     dense: undefined,
     denseTracked: undefined,
@@ -476,11 +612,14 @@ function createIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     tracked: [],
     atomicSnapshots: [],
     changedEntities: [],
-    changedSlots: [],
-    next: undefined,
+    changedTraits: [],
     pool,
     guard: null,
-  };
+    lists: [],
+    lengths: [],
+    listRuns: [],
+    runs: null,
+  });
 }
 
 /**
@@ -492,9 +631,9 @@ export function takeIterationBuffers(
   pool: IterationBufferPool,
   binding: ViewBinding
 ): IterationBuffers {
-  let buffers = pool.iterationBuffers;
-  if (buffers === undefined) buffers = createIterationBuffers(pool);
-  else pool.iterationBuffers = buffers.next;
+  let buffers = pool.walkBuffers[pool.walkDepth++];
+  // A walk nested deeper than any before it gets a new set, which is rare and a call.
+  if (buffers === undefined) buffers = addIterationBuffers(pool);
   if (buffers.binding !== binding) prepareIterationBuffers(buffers, binding);
   return buffers;
 }
@@ -534,7 +673,12 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     }
   }
   buffers.binding = binding;
-  buffers.iterators = binding.iterators ??= compileViewIterators(traits, projection);
+  buffers.iterators = binding.iterators ??= compileViewIterators(
+    traits,
+    projection,
+    binding.chained,
+    binding.filter
+  );
 }
 
 /** Only tracked walks take atomic snapshots, so only they drop the user objects held in them. */

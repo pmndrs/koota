@@ -1,3 +1,4 @@
+import { holdsTrait } from './membership';
 import { beginDefer, endDefer } from '../command/buffer';
 import { subscribeHook, subscribeSet } from '../command/settled';
 import { isEntityAlive } from '../entity/entity-index';
@@ -8,6 +9,9 @@ import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
 import { ensureQueryInstance } from '../query/registry';
+import { holdsEntity } from '../query/sources';
+import { notifyChangedTrackingQueries } from '../query/tracking';
+import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
@@ -26,6 +30,12 @@ import type {
   TraitInstance,
 } from './types';
 
+/**
+ * Advances whenever a trait gains or loses a subscriber, a query or a tracker, in any world. An
+ * archetype remembers whether anything listens to its traits and asks again when this has moved.
+ */
+export const listeners = { revision: 0 };
+
 export function createSubscriptions(): Subscriptions {
   return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
 }
@@ -40,9 +50,13 @@ export function subscribeAll(subs: Subscriptions, callback: Subscriber<any>): ()
   if (!subs.all.has(callback)) {
     subs.all.add(callback);
     subs.count++;
+    listeners.revision++;
   }
   return () => {
-    if (subs.all.delete(callback)) subs.count--;
+    if (subs.all.delete(callback)) {
+      subs.count--;
+      listeners.revision++;
+    }
   };
 }
 
@@ -68,6 +82,7 @@ export function subscribeEntity(
     page[offset] = callback;
     subs.entityCount++;
     subs.count++;
+    listeners.revision++;
   } else if (typeof slot === 'function') {
     if (slot !== callback) {
       page[offset] = new Set([slot, callback]);
@@ -85,10 +100,12 @@ export function subscribeEntity(
       page[offset] = undefined;
       subs.entityCount--;
       subs.count--;
+      listeners.revision++;
     } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
       page[offset] = undefined;
       subs.entityCount--;
       subs.count--;
+      listeners.revision++;
     }
   };
 }
@@ -104,6 +121,7 @@ function clearEntity(subs: Subscriptions, entity: Entity) {
   page[eid & 1023] = undefined;
   subs.entityCount--;
   subs.count--;
+  listeners.revision++;
 }
 
 /**
@@ -179,8 +197,7 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
 function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return;
-  const index = getEntityId(entity);
-  if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
+  if (!holdsTrait(ctx, getEntityId(entity), data)) return;
   return data;
 }
 
@@ -440,7 +457,7 @@ function resolveHookCallback(
 
     return (entity: Entity, target?: Entity) => {
       // The filter's member set answers for one target, so the cost does not follow its matches.
-      if (target !== undefined && ensureQueryInstance(ctx, targetQuery).entities.has(target)) {
+      if (target !== undefined && holdsEntity(ctx, ensureQueryInstance(ctx, targetQuery), target)) {
         callback(entity, target);
       }
     };

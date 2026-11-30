@@ -15,7 +15,8 @@ import {
   notifyReplacedTarget,
   notifyPairChanged,
 } from '../trait/hooks';
-import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
+import { hasTraitMembership, holdTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -371,7 +372,7 @@ export function commitRelationPair(
   const p = eid >>> 10,
     o = eid & 1023;
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) setTraitMembership(ctx, entity, instance);
+  if (!present) holdTraitMembership(entity, eid, instance);
 
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
@@ -433,7 +434,6 @@ function commitScopedRelationTarget(
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
     if (target === undefined) clearPairRecords(data, eid, true);
-    if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, previous);
   }
   page[eid & 1023] = target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
@@ -519,36 +519,7 @@ function finishPairRemoval(
   target: Entity
 ): void {
   data.version++;
-  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
-  if (data.orderedTraits !== undefined) /* @cold */ {
-    syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
-  }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
-}
-
-/**
- * Remember a pair a live entity lost. A pair has no bit in the removed mask, so the world keeps
- * its newest removals in a ring under the same cap as destroyed entities.
- */
-export function recordPairRemoval(
-  ctx: WorldContext,
-  entity: Entity,
-  traitId: number,
-  target: Entity
-) {
-  const ring = ctx.pairRemovals;
-  const entries = ring.entries;
-  const releases = ctx.entityIndex.releases;
-  if (entries.length < ctx.retain * 4) {
-    entries.push(entity, traitId, target, releases);
-    return;
-  }
-  const head = ring.head;
-  entries[head] = entity;
-  entries[head + 1] = traitId;
-  entries[head + 2] = target;
-  entries[head + 3] = releases;
-  ring.head = head + 4 === entries.length ? 0 : head + 4;
 }
 
 export function removeAllRelationTargets(

@@ -1,17 +1,21 @@
+import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IdentifierKey } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
-import { REMOVED_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from './updates';
+import { matchesArchetype } from './archetypes';
+import { flushQueryBatch, notifyQuerySubscribers } from './hooks';
 import {
-  matchesQuery,
-  matchesQueryWithFilters,
+  matchesBefore,
   matchesMaskWord,
+  matchesQuery,
   matchesQueryFilters,
+  matchesQueryMasks,
+  matchesQueryWithFilters,
+  readHeld,
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { bindValueReader } from './terms';
@@ -23,123 +27,231 @@ import {
   clearPendingChanges,
   resetQueryTrackingBitmasks,
 } from './tracking';
-import type {
-  EventType,
-  QueryInstance,
-  ResolvedRelationFilter,
-  Transition,
-  TransitionCache,
-  WhereModifier,
-} from './types';
+import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
 
-// A null entry marks a query list that cannot be matched from one word.
-const transitions = new WeakMap<QueryInstance[], TransitionCache | null>();
+/**
+ * A watched query that keeps no list has nothing to say which entities it held. Each change
+ * that reaches it compares what the entity held before with what it holds now, and tells the
+ * subscribers when the answer differs.
+ */
+function reconcileUnlisted(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  flips: number[] | null,
+  generation: number,
+  bit: number
+) {
+  if (ctx.destroying === entity) {
+    releaseDyingMatch(ctx, query, entity, false);
+    return;
+  }
+  const eid = getEntityId(entity);
+  const words = getMatchWords(ctx.archetypes, eid);
+  const masks = query.masks;
+  const entityMasks = ctx.entityMasks;
+  const matches = matchesQueryMasks(masks, entityMasks, words, eid);
+  if (matches !== matchesBefore(masks, entityMasks, words, eid, flips, generation, bit)) {
+    notifyTransition(query, entity, matches);
+  }
+}
 
+/**
+ * A dying entity only leaves, and it leaves each query it was in when its destroy began once.
+ * While it still holds its row it leaves a query when a trait it loses ends the match. Once it
+ * is leaving it is in no query, and each is told at the first of its traits to go.
+ */
+function releaseDyingMatch(ctx: WorldContext, query: QueryInstance, entity: Entity, gone: boolean) {
+  if (query.exitedAt === ctx.destroyId) return;
+  if (
+    matchesArchetype(query.masks, ctx.dyingHeld) &&
+    !gone &&
+    entity !== ctx.archetypes.leaving &&
+    matchesQuery(ctx, query, entity)
+  ) {
+    return;
+  }
+  query.exitedAt = ctx.destroyId;
+  if (matchesArchetype(query.masks, ctx.dyingHeld)) notifyTransition(query, entity, false);
+}
+
+function notifyTransition(query: QueryInstance, entity: Entity, entered: boolean) {
+  query.version++;
+  if (query.addSubscriptions !== null || query.removeSubscriptions !== null) {
+    notifyQuerySubscribers(query, entity, entered);
+  }
+}
+
+/**
+ * Tells the watched queries without a list of a move that changed several traits at once. Each
+ * is reached once, however many of its traits changed, and compares the entity before the whole
+ * move with the entity after it.
+ */
+export function reconcileMovedQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  added: TraitInstance[],
+  removed: TraitInstance[]
+) {
+  let flips: number[] | undefined;
+  let id = 0;
+  for (let n = 0; n < 2; n++) {
+    const instances = n === 0 ? removed : added;
+    for (let i = 0; i < instances.length; i++) {
+      // A subscriber can add a query or drop one, so the list is read as it stands.
+      const queries = instances[i].queries;
+      for (let q = 0; q < queries.length; q++) {
+        const query = queries[q];
+        if (query.listed) continue;
+        if (flips === undefined) {
+          flips = clearFlips(ctx);
+          for (let j = 0; j < removed.length; j++) {
+            flips[removed[j].generationId] |= removed[j].bitflag;
+          }
+          for (let j = 0; j < added.length; j++) flips[added[j].generationId] |= added[j].bitflag;
+          id = ++ctx.moveId;
+        }
+        if (query.seenAt === id) continue;
+        query.seenAt = id;
+        reconcileUnlisted(ctx, query, entity, flips, 0, 0);
+      }
+    }
+  }
+}
+
+/** The world's list of flipped bits by mask generation, emptied for the next change to fill. */
+function clearFlips(ctx: WorldContext): number[] {
+  const flips = ctx.moveFlips;
+  for (let g = 0; g < ctx.entityMasks.length; g++) flips[g] = 0;
+  return flips;
+}
+
+/**
+ * What a change of one trait does to the watched queries of its list, worked out once for each
+ * word the entity can hold. It applies when every query of the list keeps no list and reads the
+ * one mask word the trait is in. Such a query is decided by that word alone, before the change
+ * and after it, so the word names the queries the entity enters and the ones it leaves.
+ */
+type WordTransitions = {
+  /** The bits the queries of the list test. */
+  mask: number;
+  /** By held word, a query's index when the entity enters it and the complement when it leaves. */
+  byWord: Map<number, number[]>;
+};
+
+// A null entry marks a list that one word does not decide.
+const transitions = new WeakMap<QueryInstance[], WordTransitions | null>();
+
+/** A list that gained or lost a query is worked out again. */
 export function invalidateQueryTransitions(queries: QueryInstance[]) {
   transitions.delete(queries);
 }
 
-function createTransitionCache(queries: QueryInstance[]): TransitionCache | null {
-  const generation = queries[0].masks[0];
+function createWordTransitions(queries: QueryInstance[], generation: number): WordTransitions | null {
   let mask = 0;
-  for (const query of queries) {
+  for (let i = 0; i < queries.length; i++) {
+    const query = queries[i];
     const masks = query.masks;
-    if (
-      query.filters !== null ||
-      query.identifierFilters !== undefined ||
-      masks.length !== 4 ||
-      masks[0] !== generation
-    )
-      return null;
+    if (query.listed || masks.length !== 4 || masks[0] !== generation) return null;
     mask |= masks[1] | masks[2] | masks[3];
   }
-  return { generation, mask, byWord: new Map() };
+  return { mask, byWord: new Map() };
 }
 
-function reconcileCachedQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
-  let cache = transitions.get(queries);
-  if (cache === undefined) {
-    cache = createTransitionCache(queries);
-    transitions.set(queries, cache);
-  }
-  return cache === null ? 0 : reconcileByTransition(ctx, entity, queries, cache);
-}
-
-/** A query can only contain an entity that has held its positive terms. */
-function compileTransition(queries: QueryInstance[], held: number, everHeld: number): Transition {
+/** The queries a held word puts the entity in that the word before the change did not, and back. */
+function compileWordTransition(queries: QueryInstance[], held: number, bit: number): number[] {
   const actions: number[] = [];
   for (let i = 0; i < queries.length; i++) {
     const masks = queries[i].masks;
-    const required = masks[1];
-    const forbidden = masks[2];
-    const or = masks[3];
-    if (matchesMaskWord(everHeld, required, 0, or)) {
-      actions.push(matchesMaskWord(held, required, forbidden, or) ? i : ~i);
+    const matches = matchesMaskWord(held, masks[1], masks[2], masks[3]);
+    if (matches !== matchesMaskWord(held ^ bit, masks[1], masks[2], masks[3])) {
+      actions.push(matches ? i : ~i);
     }
   }
-  return { everHeld, actions };
+  return actions;
 }
 
-/** Returns the length of the prefix handled from the trait word, or zero for direct matching. */
-function reconcileByTransition(
+/** Tells the queries of a list of a change through its word. Returns false when it does not apply. */
+function reconcileByWord(
   ctx: WorldContext,
   entity: Entity,
   queries: QueryInstance[],
-  cache: TransitionCache
-) {
-  const eid = getEntityId(entity);
-  const page = ctx.entityMasks[cache.generation][eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  const held = page[slot] & cache.mask;
-  const everHeld = (held | page[slot + REMOVED_WORD]) & cache.mask;
-  const byWord = cache.byWord;
-  if (byWord === null) return reconcileMaskWord(queries, entity, held, everHeld);
-  let transition = byWord.get(held);
-  if (transition === undefined || (everHeld & ~transition.everHeld) !== 0) {
-    if (transition === undefined && byWord.size === 128) {
-      // Stop compiling when the list sees too many distinct combinations.
-      cache.byWord = null;
-      return 0;
-    }
-    // Widen the possible removals across entities that share their current traits.
-    transition = compileTransition(queries, held, everHeld | (transition?.everHeld ?? 0));
-    byWord.set(held, transition);
+  generation: number,
+  bit: number
+): boolean {
+  let cache = transitions.get(queries);
+  if (cache === undefined) {
+    cache = createWordTransitions(queries, generation);
+    transitions.set(queries, cache);
   }
-  const count = queries.length;
-  const actions = transition.actions;
+  if (cache === null) return false;
+  const eid = getEntityId(entity);
+  const words = getMatchWords(ctx.archetypes, eid);
+  const held =
+    readHeld(ctx.entityMasks, words, generation, eid >>> 10, (eid & 1023) << 2) & cache.mask;
+  let actions = cache.byWord.get(held);
+  if (actions === undefined) {
+    // Past this many words the entities hold too many combinations to keep one entry for
+    // each. The word still decides every query, so it is tested against each in turn.
+    if (cache.byWord.size === 128) {
+      for (let i = 0; i < queries.length; i++) {
+        const query = queries[i];
+        const masks = query.masks;
+        const matches = matchesMaskWord(held, masks[1], masks[2], masks[3]);
+        if (matches !== matchesMaskWord(held ^ bit, masks[1], masks[2], masks[3])) {
+          notifyTransition(query, entity, matches);
+        }
+      }
+      return true;
+    }
+    actions = compileWordTransition(queries, held, bit);
+    cache.byWord.set(held, actions);
+  }
   for (let i = 0; i < actions.length; i++) {
     const action = actions[i];
-    if (action >= 0) addEntityToQuery(queries[action], entity);
-    else removeEntityFromQuery(queries[~action], entity);
+    // A subscriber can drop a query, which shortens the list.
+    const query = queries[action >= 0 ? action : ~action];
+    if (query !== undefined) notifyTransition(query, entity, action >= 0);
   }
-  return count;
+  return true;
 }
 
-/** Every query in the prefix reads the same trait word. Subscribers can append other queries. */
-function reconcileMaskWord(queries: QueryInstance[], entity: Entity, held: number, everHeld: number) {
-  const count = queries.length;
-  for (let i = 0; i < count; i++) {
-    const query = queries[i];
-    const masks = query.masks;
-    const required = masks[1];
-    const or = masks[3];
-    if (!matchesMaskWord(everHeld, required, 0, or)) continue;
-    if (matchesMaskWord(held, required, masks[2], or)) addEntityToQuery(query, entity);
-    else removeEntityFromQuery(query, entity);
-  }
-  return count;
-}
-
-function reconcileQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
+/**
+ * Re-evaluates the static queries of a list after an event. One that keeps a list is matched and
+ * its list says whether the entity entered or left. One that keeps none compares before and
+ * after, with the trait that changed named by its generation and bit. A list of several is
+ * first tried through its word.
+ */
+function reconcileQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  queries: QueryInstance[],
+  generation: number,
+  bit: number
+) {
   // A query a subscriber registers during the walk is filled as it is made, so the walk covers only
   // the queries the list held when the event arrived.
   const count = queries.length;
-  const start = count < 4 ? 0 : reconcileCachedQueries(ctx, entity, queries);
-  for (let i = start; i < count; i++) {
+  if (
+    count >= 3 &&
+    bit !== 0 &&
+    ctx.destroying !== entity &&
+    reconcileByWord(ctx, entity, queries, generation, bit)
+  ) {
+    return;
+  }
+  for (let i = 0; i < count; i++) {
     const query = queries[i];
     // A subscriber can also drop a query, which shortens the list.
     if (query === undefined) return;
-    reconcileStaticQuery(ctx, entity, query);
+    if (!query.listed) {
+      reconcileUnlisted(ctx, query, entity, null, generation, bit);
+    } else if (
+      matchesQuery(ctx, query, entity) &&
+      (query.filters === null || matchesQueryFilters(ctx, query, entity))
+    ) {
+      addEntityToQuery(query, entity);
+    } else removeEntityFromQuery(query, entity);
   }
 }
 
@@ -162,6 +274,9 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
     resetQueryTrackingBitmasks(query, getEntityId(entity));
     if (query.filters?.tracking) {
       if (checkQueryTracking(ctx, query, entity, 'change', -1, 0)) addEntityToQuery(query, entity);
+    } else if (!query.listed) {
+      // A new entity was in no query before.
+      if (matchesQuery(ctx, query, entity)) notifyTransition(query, entity, true);
     } else if (!query.isTracking) {
       const matches =
         query.filters !== null
@@ -180,7 +295,7 @@ export function reconcileKeyQueries(
   key: IdentifierKey
 ) {
   const queries = data.identifier!.queries.get(key);
-  if (queries !== undefined) reconcileQueries(ctx, entity, queries);
+  if (queries !== undefined) reconcileQueries(ctx, entity, queries, -1, 0);
 }
 
 /** Replacement changes key-filtered tracking queries while presence stays the same. */
@@ -324,14 +439,48 @@ function reconcileMachineQueries(
     }
     for (const query of instance.trackingQueries) (tracked ??= new Set()).add(query);
   }
-  if (queries)
-    for (const query of queries) {
-      if (dying) removeEntityFromQuery(query, entity);
-      else reconcileStaticQuery(ctx, entity, query);
+  if (queries === undefined && tracked === undefined && !anchored) return;
+  const outerBatch = ctx.queryBatch;
+  ctx.queryBatch = [];
+  try {
+    if (queries) {
+      // Both states and the marker flipped, which is the whole change for a query without a list.
+      const flips = clearFlips(ctx);
+      for (let i = 0; i < 3; i++) {
+        const instance = i === 0 ? before : i === 1 ? after : marker;
+        if (instance !== undefined) flips[instance.generationId] |= instance.bitflag;
+      }
+      for (const query of queries) {
+        if (!query.listed) reconcileUnlisted(ctx, query, entity, flips, 0, 0);
+        else if (
+          !dying &&
+          (query.filters === null
+            ? matchesQuery(ctx, query, entity)
+            : matchesQueryWithFilters(ctx, query, entity))
+        )
+          addEntityToQuery(query, entity);
+        else removeEntityFromQuery(query, entity);
+      }
     }
-  if (tracked)
-    for (const query of tracked) {
-      let matches = false;
+    if (tracked)
+      for (const query of tracked) {
+        let matches = false;
+        for (let i = 0; i < 3; i++) {
+          const instance = i === 0 ? before : i === 1 ? after : marker;
+          if (instance === undefined) continue;
+          matches = checkQueryTracking(
+            ctx,
+            query,
+            entity,
+            i === 0 || after === undefined ? 'remove' : 'add',
+            instance.generationId,
+            instance.bitflag
+          );
+        }
+        if (matches) addEntityToQuery(query, entity);
+        else removeEntityFromQuery(query, entity);
+      }
+    if (anchored)
       for (let i = 0; i < 3; i++) {
         const instance = i === 0 ? before : i === 1 ? after : marker;
         if (instance === undefined) continue;
@@ -362,7 +511,8 @@ export function exitTraitlessQueries(ctx: WorldContext, entity: Entity) {
   const queries = ctx.notQueries;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
-    if (!query.isTracking) removeEntityFromQuery(query, entity);
+    if (!query.listed) releaseDyingMatch(ctx, query, entity, true);
+    else if (!query.isTracking) removeEntityFromQuery(query, entity);
     else if (query.filters?.tracking && !checkQueryTracking(ctx, query, entity, 'change', -1, 0)) {
       removeEntityFromQuery(query, entity);
     }
@@ -524,64 +674,51 @@ function exitDyingQueries(
 
 function exitStaticQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
   for (let i = 0; i < queries.length; i++) {
-    if (!queries[i].isTracking) removeEntityFromQuery(queries[i], entity);
+    const query = queries[i];
+    if (!query.listed) releaseDyingMatch(ctx, query, entity, false);
+    else if (!query.isTracking) removeEntityFromQuery(query, entity);
   }
 }
 
-/** Bind structural query work when its inputs change. Unqueried traits only update their bit. */
-export function refreshMembershipHandler(ctx: WorldContext, instance: TraitInstance) {
-  const { queries, trackingQueries, anchorRelations, subscribedQueryCount } = instance;
-  const count = queries.length + trackingQueries.length;
-  if (subscribedQueryCount && (anchorRelations.length || count > 1)) {
-    // Independent siblings can finish before the only query that can publish or propagate.
+/** Re-evaluate the queries that include a trait after an entity gained or lost it alone. */
+export function reconcileTraitQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
+  if (instance.queries.length !== 0) {
+    reconcileQueries(ctx, entity, instance.queries, instance.generationId, instance.bitflag);
+  }
+  if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
+  if (instance.trackingQueries.length !== 0) {
+    reconcileTrackingQueries(ctx, entity, instance, eventType);
+  }
+}
+
+/**
+ * The same for one trait of a move that changed several. The queries without a list have heard
+ * of the whole move already, so only those that keep one are matched here.
+ */
+export function reconcileListedQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
+  const queries = instance.queries;
+  const count = queries.length;
+  for (let i = 0; i < count; i++) {
+    const query = queries[i];
+    if (query === undefined) break;
+    if (!query.listed) continue;
     if (
-      subscribedQueryCount === 1 &&
-      !anchorRelations.length &&
-      !trackingQueries.length &&
-      queries.every((query) => query.filters === null)
+      matchesQuery(ctx, query, entity) &&
+      (query.filters === null || matchesQueryFilters(ctx, query, entity))
     ) {
-      const subscribed = queries.find(hasQuerySubscriptions);
-      if (subscribed) {
-        const ordered = queries.filter((query) => query !== subscribed);
-        ordered.push(subscribed);
-        instance.reconcileMembership = (_, entity) => reconcileQueries(ctx, entity, ordered);
-        return;
-      }
-    }
-    instance.reconcileMembership = batchTraitQueries;
-  } else if (!anchorRelations.length && count === 1 && queries.length === 1) {
-    instance.reconcileMembership = reconcileSingleQuery;
-  } else {
-    instance.reconcileMembership =
-      count || anchorRelations.length ? reconcileTraitQueryLists : undefined;
+      addEntityToQuery(query, entity);
+    } else removeEntityFromQuery(query, entity);
   }
-}
-
-function reconcileSingleQuery(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  reconcileStaticQuery(ctx, entity, instance.queries[0]);
-}
-
-/** Dependent queries hold a subscription set too. */
-export function hasQuerySubscriptions(query: QueryInstance) {
-  return query.addSubscriptions !== null || query.removeSubscriptions !== null;
-}
-
-function batchTraitQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  eventType: EventType
-) {
-  batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
-}
-
-function reconcileTraitQueryLists(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  eventType: EventType
-) {
-  if (instance.queries.length !== 0) reconcileQueries(ctx, entity, instance.queries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
   if (instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, eventType);

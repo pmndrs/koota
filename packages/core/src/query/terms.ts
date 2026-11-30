@@ -144,7 +144,6 @@ function addTrackingModifier(
     }
   }
 
-  if (trackingType === 'remove') query.retains = true;
   query.isTracking = true;
 }
 

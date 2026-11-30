@@ -8,7 +8,7 @@ const Value = trait({ value: 0 });
 
 describe('query hooks', () => {
   // Disable destroyed-entity retention so ids can be reused on the next spawn.
-  const world = createWorld({ retain: 0 });
+  const world = createWorld();
 
   beforeEach(() => {
     world.reset();
@@ -115,6 +115,54 @@ describe('query hooks', () => {
       first.remove(Position);
       second.remove(Position);
       expect(events).toEqual(['filter enter', 'filter exit']);
+    });
+
+    it('gives every reader of a query the same entities inside enter and exit hooks', () => {
+      const entity = world.spawn(Position, Value);
+      const other = world.spawn(Position, Value);
+      const seen: string[] = [];
+      const report = () => {
+        const query = world.query(Position, Value);
+        const walked: number[] = [];
+        query.each((_position, _value, member) => walked.push(member));
+        const listed = [...query.toArray()].sort((a, b) => a - b);
+        seen.push(
+          JSON.stringify([listed, walked.sort((a, b) => a - b), [...query].length, query.length])
+        );
+      };
+      world.onExit([Position], report);
+      world.onEnter([Position], report);
+      // The walked query has a hook of its own and is settled after the one that reports.
+      world.onEnter([Position, Value], () => {});
+      entity.remove(Position);
+      entity.add(Position);
+      entity.destroy();
+      const both = [entity, other].sort((a, b) => a - b);
+      expect(seen).toEqual([
+        JSON.stringify([[other], [other], 1, 1]),
+        JSON.stringify([both, both, 2, 2]),
+        JSON.stringify([[other], [other], 1, 1]),
+      ]);
+    });
+
+    it('lets go of a dying entity when a query starts to keep its list while the entity dies', () => {
+      const Linked = relation();
+      const target = world.spawn();
+      const dying = world.spawn(Linked(target), Value);
+      const kept = world.spawn(Linked(target), Value);
+      expect(world.query(Linked('*')).length).toBe(2);
+      const entered: number[] = [];
+      let armed = true;
+      world.onRemove(Value, () => {
+        if (!armed) return;
+        armed = false;
+        world.onEnter([Linked('*')], (member) => entered.push(member));
+      });
+      dying.destroy();
+      expect(world.query(Linked('*')).toArray()).toEqual([kept]);
+      const next = world.spawn(Linked(target), Value);
+      expect(new Set(world.query(Linked('*')))).toEqual(new Set([kept, next]));
+      expect(entered).toEqual([next]);
     });
   });
 });

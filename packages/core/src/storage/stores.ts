@@ -26,6 +26,35 @@ export function createClearFunction(
       store[index >>> 10][index & 1023] = undefined;
     };
   }
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function(
+    'index',
+    'store',
+    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
+  ) as (index: number, store: any) => void;
+}
+
+/** The same cleanup for a row named by its page and offset, as a table row is. */
+export function createRowClearFunction(
+  schema: Schema
+): ((p: number, o: number, store: any) => void) | undefined {
+  if (typeof schema === 'function') {
+    return (p, o, store) => {
+      store[p][o] = undefined;
+    };
+  }
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function('p', 'o', 'store', writes.join(' ')) as (
+    p: number,
+    o: number,
+    store: any
+  ) => void;
+}
+
+/** One write of undefined for every element that can hold a reference, at page p and offset o. */
+function compileClearWrites(schema: Record<string, unknown>): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
@@ -40,41 +69,7 @@ export function createClearFunction(
       writes.push(`${column}[o] = undefined;`);
     }
   }
-  if (writes.length === 0) return;
-  return new Function(
-    'index',
-    'store',
-    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
-  ) as (index: number, store: any) => void;
-}
-
-/** Compile the copy of one row to another address. A tag stores nothing, so it has none. */
-export function createCopyFunction(
-  schema: Schema
-): ((store: any, from: number, to: number) => void) | undefined {
-  if (typeof schema === 'function') {
-    return (store, from, to) => {
-      store[to >>> 10][to & 1023] = store[from >>> 10][from & 1023];
-    };
-  }
-  const writes: string[] = [];
-  for (const key in schema) {
-    const field = schema[key];
-    const column = `store[${JSON.stringify(key)}]`;
-    writes.push(`s = ${column}[fp]; d = ${column}[tp];`);
-    if (Array.isArray(field)) {
-      for (let i = 0; i < field.length; i++) {
-        writes.push(`d[t * ${field.length} + ${i}] = s[f * ${field.length} + ${i}];`);
-      }
-    } else writes.push('d[t] = s[f];');
-  }
-  if (writes.length === 0) return;
-  return new Function(
-    'store',
-    'from',
-    'to',
-    `var fp = from >>> 10, f = from & 1023, tp = to >>> 10, t = to & 1023, s, d; ${writes.join(' ')}`
-  ) as (store: any, from: number, to: number) => void;
+  return writes;
 }
 
 /** One filled page per default value, shared by creation and growth. */
@@ -108,8 +103,9 @@ export function createColumn(field: unknown, capacity = PAGE_SIZE): unknown[] {
 }
 
 /**
- * Extend existing columns to at most PAGE_SIZE entity slots, preserving their identity and values.
- * Every field must already have a column at pageId with the same entity capacity.
+ * Extend existing columns to a larger capacity, preserving their identity and values. Every
+ * field must already have a column at pageId with the same entity capacity. A page of rows by
+ * entity id stops at PAGE_SIZE. The column of an archetype has no such limit.
  */
 export function growColumns(
   schema: Record<string, unknown>,
@@ -121,8 +117,9 @@ export function growColumns(
     const field = schema[key];
     const page = store[key][pageId];
     const template = ensureColumnTemplate(field);
+    // The template holds one page of defaults in row order, so a longer column reads it again.
     const end = capacity * (Array.isArray(field) ? field.length : 1);
-    for (let i = page.length; i < end; i++) page.push(template[i]);
+    for (let i = page.length; i < end; i++) page.push(template[i % template.length]);
   }
 }
 

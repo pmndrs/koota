@@ -1,4 +1,4 @@
-import { assertsEnabled } from '../build-flags';
+import { markRow, unmarkRow } from '../archetype/marks';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -7,42 +7,86 @@ import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance } from './types';
 
-/** Set membership and advance revisions without reconciling queries. */
+/**
+ * Whether an entity holds a trait is recorded once. For a table trait the record is the entity's
+ * row, whose archetype holds the trait or does not. For a trait stored by entity id it is a bit
+ * in the entity's mask words. The words beside it mark removals for both kinds.
+ */
+
+/**
+ * Whether an entity holds a trait. A table trait is held when the archetype of the entity's row
+ * holds it. An entity without a row is in the first archetype, which holds none. The row of a
+ * dying entity still answers.
+ */
+export /* @inline @pure */ function holdsTrait(
+  ctx: WorldContext,
+  eid: number,
+  instance: TraitInstance
+): boolean {
+  return instance.splits
+    ? instance.inArchetype[ctx.archetypes.rows[eid >>> 10][(eid & 1023) << 1]] === true
+    : (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0;
+}
+
+/**
+ * Records that an entity gained a trait and advances the trait's revision. A table trait is
+ * recorded by the row the move has already placed.
+ */
 /** @inline */
-export function setTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  const eid = getEntityId(entity);
+export function holdTraitMembership(entity: Entity, eid: number, instance: TraitInstance) {
+  if (!instance.splits) {
+    const generation = instance.masks;
+    let page = generation[eid >>> 10];
+    if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
+    page[(eid & 1023) << 2] |= instance.bitflag;
+    instance.membership++;
+    if (instance.marks !== null) markRow(instance.marks, eid);
+  }
+  instance.version++;
+}
+
+/**
+ * Records that an entity lost a trait and marks the removal. A table trait is recorded by the row
+ * the move has already taken away, and its mark is only made when a tracker will read it.
+ */
+/** @inline */
+export function dropTraitMembership(entity: Entity, eid: number, instance: TraitInstance) {
+  if (!instance.splits) {
+    const page = instance.masks[eid >>> 10];
+    const slot = (eid & 1023) << 2;
+    page[slot] &= ~instance.bitflag;
+    page[slot + REMOVED_WORD] |= instance.bitflag;
+    instance.membership++;
+    if (instance.marks !== null) unmarkRow(instance.marks, eid);
+  } else if (instance.trackingQueries.length !== 0) {
+    markRemoval(eid, instance);
+  }
+  instance.version++;
+}
+
+/** Marks a trait as one the entity used to hold, on a page that may not have been written yet. */
+export function markRemoval(eid: number, instance: TraitInstance) {
   const generation = instance.masks;
   let page = generation[eid >>> 10];
   if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
-  page[(eid & 1023) << 2] |= instance.bitflag;
-  instance.version++;
+  page[((eid & 1023) << 2) + REMOVED_WORD] |= instance.bitflag;
 }
 
 /**
- * The same set for a caller that adds several traits to one entity and already holds its mask
- * page id and slot.
+ * Settles a removal once the trait's queries have let the entity go. The mark a removal leaves
+ * is only kept for a trait with trackers, which read it. For any other trait it is dropped and a
+ * value kept by entity id is released, so nothing about the removal outlives it.
  */
-export function setTraitMembershipAt(instance: TraitInstance, pageId: number, slot: number) {
-  const generation = instance.masks;
-  let page = generation[pageId];
-  if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, pageId);
-  page[slot] |= instance.bitflag;
-  instance.version++;
-}
-
-/** Clear held membership and retain its removal without reconciling queries. */
 /** @inline */
-export function clearTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  const eid = getEntityId(entity);
+export function settleRemoval(eid: number, instance: TraitInstance) {
+  if (instance.trackingQueries.length !== 0) return;
   const page = instance.masks[eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
-  instance.version++;
+  if (page !== EMPTY_MASK_PAGE) page[((eid & 1023) << 2) + REMOVED_WORD] &= ~instance.bitflag;
+  if (!instance.splits) instance.trait[$internal].clear?.(eid, instance.store);
 }
 
 /**
- * The same clear for the destroy walk, which brings a different instance for each trait of the
+ * The same drop for the destroy walk, which brings a different instance for each trait of the
  * entity. There the table is reached through the world, since the read through the instance
  * is slower in that loop.
  */
@@ -53,21 +97,41 @@ export function clearDyingTraitMembership(
   instance: TraitInstance
 ) {
   const eid = getEntityId(entity);
-  const page = ctx.entityMasks[instance.generationId][eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
+  if (!instance.splits) {
+    const page = ctx.entityMasks[instance.generationId][eid >>> 10];
+    const slot = (eid & 1023) << 2;
+    page[slot] &= ~instance.bitflag;
+    page[slot + REMOVED_WORD] |= instance.bitflag;
+    instance.membership++;
+  } else if (instance.trackingQueries.length !== 0) {
+    markRemoval(eid, instance);
+  }
   instance.version++;
+}
+
+/**
+ * Finishes the membership of traits whose removal declined while their entity was destroyed.
+ * The destroy clears their bits itself. They are given as the bits of one mask generation.
+ */
+export function dropDeclinedMembership(
+  ctx: WorldContext,
+  entity: Entity,
+  generation: number,
+  bits: number
+) {
+  const traits = ctx.traitsByBit[generation];
+  while (bits !== 0) {
+    const low = bits & -bits;
+    bits &= ~low;
+    const instance = traits[31 - Math.clz32(low)];
+    instance.membership++;
+  }
 }
 
 /** Throws unless the entity holds the trait. */
 export /* @inline */ function assertTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  const eid = getEntityId(entity);
-  if (
-    instance === undefined ||
-    (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0
-  ) {
+  if (instance === undefined || !holdsTrait(ctx, getEntityId(entity), instance)) {
     throw createTraitMembershipError(entity, trait);
   }
 }
@@ -85,39 +149,5 @@ export /* @inline @pure */ function hasTraitMembership(
 ): boolean {
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (!instance) return false;
-
-  const { masks, bitflag } = instance;
-  const eid = getEntityId(entity);
-  const mask = masks[eid >>> 10][(eid & 1023) << 2];
-
-  return (mask & bitflag) === bitflag;
-}
-
-/** Flip the membership bit and reconcile every query that includes the trait. */
-export function grantTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  setTraitMembership(ctx, entity, instance);
-  instance.reconcileMembership?.(ctx, entity, instance, 'add');
-}
-
-/**
- * Clear the membership bit and reconcile every query that includes the trait. An entity that
- * does not hold the trait is left alone.
- */
-export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait): void {
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
-  const eid = getEntityId(entity);
-  const mask = instance.masks[eid >>> 10][(eid & 1023) << 2];
-  if ((mask & instance.bitflag) === 0) return;
-
-  /* @cold */ if (assertsEnabled && trait[$internal].relation) {
-    const targets = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-    if (typeof targets === 'number' || (targets !== undefined && targets.length > 0)) {
-      throw new Error(
-        `Koota: [RELATION_INDEX] Remove relation targets before removing their trait membership. Entity ${entity}, trait ${trait.id}.`
-      );
-    }
-  }
-  clearTraitMembership(ctx, entity, instance);
-  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
+  return holdsTrait(ctx, getEntityId(entity), instance);
 }

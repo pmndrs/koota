@@ -35,7 +35,7 @@ declare const $entityBrand: unique symbol;
  */
 export type Entity = number & { readonly [$entityBrand]: true } & WithEntityMethods<EntityMethods>;
 
-/** Trait and relation reads require liveness. Read retained values through Removed query iteration. */
+/** Trait and relation reads require liveness. */
 export type EntityMethods = {
   add: (...traits: ConfigurableTrait[]) => void;
   /** Set the value if the entity has the trait or pair, or add it with the value if it does not. */
@@ -83,8 +83,8 @@ export type EntityIndex = {
   /** Counts every entity that left the alive region. Removal history reads it as a clock. */
   releases: number;
   /**
-   * Packed entities in three regions: alive, reusable, retained. Eviction bumps the generation
-   * before moving a retained entry into the reusable region.
+   * Packed entities in two regions: alive, then reusable. A destroyed entity's id gets its next
+   * generation as it joins the end of the reusable region.
    */
   dense: Entity[];
   /**
