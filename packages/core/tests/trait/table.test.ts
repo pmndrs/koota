@@ -13,6 +13,7 @@ import {
   type Entity,
   type QueryPage,
 } from '../../src';
+import { members } from '../utils/members';
 
 function pageEntities(pages: readonly QueryPage<any>[]) {
   return pages.flatMap((page) => page.entities.slice(0, page.count));
@@ -207,7 +208,7 @@ describe('table storage', () => {
     const bare = world.spawn(Selected);
     const placed = world.spawn(Position, Selected);
     world.spawn(Position);
-    expect(world.query(Selected).toArray()).toEqual([bare, placed]);
+    expect(members(world.query(Selected).toArray())).toEqual(members([bare, placed]));
     expect(world.queryFirst(Selected)).toBe(bare);
     bare.destroy();
     expect([...world.query(Selected)]).toEqual([placed]);

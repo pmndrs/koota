@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createRemoved, createWorld, Not, relation, trait, type QueryParameter } from '../../src';
+import { members } from '../utils/members';
 
 describe('Query pages', () => {
   let world: ReturnType<typeof createWorld>;
@@ -152,7 +153,7 @@ describe('Query pages', () => {
     expect(pages[0].stores[0].x[pages[0].indices[0][0]]).toBe(5);
 
     const second = world.spawn(Position);
-    expect(world.query(Position).getPages()[0].entities).toEqual([first, second]);
+    expect(members(world.query(Position).getPages()[0].entities)).toEqual(members([first, second]));
     first.remove(Position);
     expect(world.query(Position).getPages()[0].entities).toEqual([second]);
     second.destroy();

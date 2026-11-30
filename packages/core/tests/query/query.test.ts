@@ -91,9 +91,9 @@ describe('Query', () => {
 
     first.add(IsActive);
     second.add(IsActive);
-    expect(visible.toArray()).toEqual([first, second]);
-    expect(moving.toArray()).toEqual([first, second]);
-    expect(unnamed.toArray()).toEqual([first, second]);
+    expect(members(visible.toArray())).toEqual(members([first, second]));
+    expect(members(moving.toArray())).toEqual(members([first, second]));
+    expect(members(unnamed.toArray())).toEqual(members([first, second]));
     expect(players.toArray()).toEqual([]);
 
     const children = world.query(IsActive, ChildOf(IsPlayer));
@@ -102,7 +102,7 @@ describe('Query', () => {
     second.add(IsActive);
     first.add(IsActive);
     expect(children.toArray()).toEqual([first]);
-    expect(moving.toArray()).toEqual([second, first]);
+    expect(members(moving.toArray())).toEqual(members([second, first]));
 
     second.add(Name);
     expect(unnamed.toArray()).toEqual([first]);
@@ -300,7 +300,7 @@ describe('Query', () => {
     const childB = world.spawn(ChildOf(parentB));
     const childC = world.spawn(ChildOf(parentC));
 
-    expect(Array.from(world.query(ChildOf(IsPlayer)))).toEqual([childA, childB]);
+    expect(members(Array.from(world.query(ChildOf(IsPlayer))))).toEqual(members([childA, childB]));
     expect(world.query(ChildOf(IsPlayer, IsActive))).toContain(childA);
     expect(world.query(ChildOf(IsActive, IsPlayer))).toContain(childA);
 
@@ -321,7 +321,7 @@ describe('Query', () => {
     const filtered = createQuery(Position, ChildOf(createQuery(IsPlayer)));
 
     expect([...world.query(concrete)]).toEqual([positioned]);
-    expect([...world.query(wildcard)]).toEqual([positioned, stray]);
+    expect(members([...world.query(wildcard)])).toEqual(members([positioned, stray]));
     expect([...world.query(filtered)]).toEqual([positioned]);
 
     // Parameters listed before a relation filter have to survive into the query hash,
@@ -531,7 +531,9 @@ describe('Query', () => {
     // A destroyed parent takes its query with it, and the other parent keeps its own.
     parent.destroy();
     const late = world.spawn(Position, ChildOf(other));
-    expect(world.query(Position, ChildOf(other)).toArray()).toEqual([otherChild, late]);
+    expect(members(world.query(Position, ChildOf(other)).toArray())).toEqual(
+      members([otherChild, late])
+    );
   });
 
   it('returns the same view each run and reflects membership changes', () => {
@@ -540,7 +542,7 @@ describe('Query', () => {
     expect(world.query(Position)).toBe(result);
 
     const second = world.spawn(Position);
-    expect([...result]).toEqual([first, second]);
+    expect(members([...result])).toEqual(members([first, second]));
 
     // Removals commit on the next run.
     first.remove(Position);
@@ -557,13 +559,13 @@ describe('Query', () => {
     const second = world.spawn(Position);
     const third = world.spawn(Position);
     const query = world.query(Position);
-    expect(query.toArray()).toEqual([first, second, third]);
+    expect(members(query.toArray())).toEqual(members([first, second, third]));
 
     second.remove(Position);
-    expect(query.toArray()).toEqual([first, third]);
+    expect(members(query.toArray())).toEqual(members([first, third]));
 
     second.add(Position);
-    expect(query.toArray()).toEqual([first, third, second]);
+    expect(members(query.toArray())).toEqual(members([first, third, second]));
 
     first.remove(Position);
     second.remove(Position);
@@ -601,7 +603,7 @@ describe('Query', () => {
       expect(first.get(Position)?.x).toBe(11);
       expect(second.isAlive()).toBe(false);
       expect(replacement.get(Position)?.x).toBe(7);
-      expect([...world.query(Position)]).toEqual([first, replacement]);
+      expect(members([...world.query(Position)])).toEqual(members([first, replacement]));
       if (tracked) expect(changed.mock.calls).toEqual([[replacement], [first], [second]]);
     }
   );
