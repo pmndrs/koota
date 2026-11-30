@@ -72,8 +72,8 @@ export function registerQuery<T extends QueryParameter[]>(
     watched: false,
     seenAt: -1,
     exitedAt: -1,
-    flat: null,
     stamp: -1,
+    sequence: null,
     counted: 0,
     countedAt: -1,
     traitless: false,
@@ -92,7 +92,6 @@ export function registerQuery<T extends QueryParameter[]>(
     query.listSlots = new Array<number>(query.traitInstances.length).fill(-1);
     query.exposed = query.entities;
     query.listed = false;
-    query.flat = { dense: [], length: 0 };
     findQuerySource(ctx, query);
     return query;
   }

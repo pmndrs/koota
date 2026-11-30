@@ -88,7 +88,7 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
           },
           snapshot: () => {
             for (let i = 0; i < moving.length; i++) {
-              assert.equal(moving.at(i)!.get(Position), { x: i + walks, y: walks * 2 });
+              assert.equal(moving.toArray()[i]!.get(Position), { x: i + walks, y: walks * 2 });
             }
             assert.equal(changes, mode === 'observe position' ? walks * moving.length : 0);
             return moving.length;

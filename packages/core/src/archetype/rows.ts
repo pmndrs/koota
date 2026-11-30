@@ -254,8 +254,9 @@ export function appendArchetypeRunsAround(
 }
 
 /**
- * Adds an archetype's entities to a list from index n and returns the new n. A dying entity
- * whose row still waits is left out.
+ * Adds an archetype's entities to a list from index n and returns the new n, leaving out a dying
+ * entity whose row still waits. It is for the rare gather made while an entity is dying. Any
+ * other copies the archetype's list whole.
  */
 export function appendArchetypeEntities(
   graph: ArchetypeGraph,

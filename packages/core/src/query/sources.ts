@@ -1,6 +1,6 @@
 import { compileMarkReaders, ensureMarks } from '../archetype/marks';
 import { appendArchetypeEntities } from '../archetype/rows';
-import type { MarkReaders, MarkTest } from '../archetype/types';
+import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { TraitInstance } from '../trait/types';
@@ -110,35 +110,53 @@ export function stampMembership(query: QueryInstance): number {
 }
 
 /**
- * The query's entities as one sequence, for a reader that needs one. It is gathered from the
- * rows again when the stamp says they may have changed. A reader that still holds the old
- * sequence keeps it.
+ * The query's entities as a list, gathered from its rows. Whoever asks owns the list, and the
+ * query keeps none. A caller may hand over a list of its own to be filled again. The list is made as long as it will be, so the writes never extend it. A
+ * write that may extend an array is several times slower for V8 than one that stays inside it.
  */
-export function flattenQuery(query: QueryInstance): EntitySource {
-  const flat = query.flat!;
-  const stamp = stampMembership(query);
-  if (stamp === query.stamp) return flat;
-  query.stamp = stamp;
-  if (query.readers !== 0 || query.iterating !== 0) {
-    flat.dense = [];
-    query.readers = 0;
-  }
+export function gatherQuery(query: QueryInstance, into?: Entity[]): Entity[] {
   const ctx = query.ctx;
   const graph = ctx.archetypes;
-  const dense = flat.dense as Entity[];
   const nodes = query.nodes!;
-  let length = 0;
-  if (query.rowFilter !== null) length = readMarkedRows(query).append(ctx, nodes, dense);
-  else {
-    for (let i = 0; i < nodes.length; i++) {
-      if (nodes[i].entities.length === 0) continue;
-      length = appendArchetypeEntities(graph, nodes[i], dense, length);
-    }
+  if (query.rowFilter !== null) {
+    const count = countMarkedRows(query);
+    // A list handed over is made the right length and filled again, which keeps it packed.
+    const out = into ?? new Array<Entity>(count);
+    for (let i = out.length; i < count; i++) out.push(0 as Entity);
+    const length = readMarkedRows(query).append(ctx, nodes, out);
+    // A dying entity whose row still waits was counted and left out.
+    if (length !== out.length) out.length = length;
+    return out;
   }
-  flat.length = length;
-  // A watched query changes its version as entities enter and leave it.
-  if (!query.watched) query.version++;
-  return flat;
+  // Rows that are all matches are whole lists already. With no entity dying they are copied as
+  // blocks, which is several times faster than entity by entity and leaves a packed array.
+  if (graph.leaving === undefined) {
+    let first: readonly Entity[] | undefined;
+    let rest: (readonly Entity[])[] | undefined;
+    for (let i = 0; i < nodes.length; i++) {
+      const entities = nodes[i].entities;
+      if (entities.length === 0) continue;
+      if (first === undefined) first = entities;
+      else (rest ??= []).push(entities);
+    }
+    if (first === undefined) return [];
+    return rest === undefined ? first.slice() : first.concat(...rest);
+  }
+  const out = new Array<Entity>(countArchetypeRows(nodes));
+  let length = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].entities.length === 0) continue;
+    length = appendArchetypeEntities(graph, nodes[i], out, length);
+  }
+  if (length !== out.length) out.length = length;
+  return out;
+}
+
+/** How many rows the archetypes have between them. */
+function countArchetypeRows(nodes: Archetype[]): number {
+  let rows = 0;
+  for (let i = 0; i < nodes.length; i++) rows += nodes[i].entities.length;
+  return rows;
 }
 
 /** The readers of a query's marked rows. They are compiled from its test the first time. */
@@ -159,14 +177,25 @@ export function countMarkedRows(query: QueryInstance): number {
   return query.counted;
 }
 
-/** The entities of a query as a sequence, whether it keeps one or gathers it. */
+/** The entities of a query as a sequence: its own list when it keeps one, or a new one. */
 export function readQueryEntities(query: QueryInstance): EntitySource {
-  return query.listed ? query.exposed : flattenQuery(query);
+  if (query.listed) return query.exposed;
+  const dense = gatherQuery(query);
+  return { dense, length: dense.length };
 }
 
-/** The query's version, brought up to date for a query whose version follows its readers. */
+/**
+ * The query's version. A query that keeps no list and has no hook is not told of changes, so its
+ * version moves here, when its stamp says its entities may have changed since the last read.
+ */
 export function readQueryVersion(query: QueryInstance): number {
-  if (!query.listed && !query.watched) flattenQuery(query);
+  if (!query.listed && !query.watched) {
+    const stamp = stampMembership(query);
+    if (stamp !== query.stamp) {
+      query.stamp = stamp;
+      query.version++;
+    }
+  }
   return query.version;
 }
 
