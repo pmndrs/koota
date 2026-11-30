@@ -18,6 +18,7 @@ import { getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isArchetypeQuiet, isTraitQuiet, stepArchetype } from './graph';
+import { ensureRowFill, giveRowValue } from '../storage/table';
 import { getArchetype, getRow, moveRow, placeRow } from './rows';
 import type { Archetype, ArchetypeGraph } from './types';
 
@@ -133,7 +134,8 @@ function moveRecords(
  * nobody listens to any of them. Then no hook runs and no value can fail, so the entity goes
  * straight to its row. A table trait decides which archetype the row is in and a trait stored by
  * entity id is recorded once the row is there. Returns false, having changed nothing, when it
- * does not apply.
+ * does not apply. No defer scope is open while the row is filled, so a value is taken to be plain
+ * data. A getter on one that changes the world would run with the row half written.
  */
 export function placeWithTraits(
   ctx: WorldContext,
@@ -142,13 +144,18 @@ export function placeWithTraits(
 ): boolean {
   const graph = ctx.archetypes;
   let archetype = graph.root;
+  let given = false;
+  let byEntity = false;
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
     let trait: Trait;
     if (typeof config === 'function') trait = config as Trait;
     else if (Array.isArray(config)) {
       const value = config[1];
-      if (value !== undefined && typeof value !== 'object') return false;
+      if (value !== undefined) {
+        if (typeof value !== 'object') return false;
+        given = true;
+      }
       trait = config[0];
     } else return false;
     const context = trait[$internal];
@@ -157,6 +164,7 @@ export function placeWithTraits(
     if (instance === undefined) return false;
     if (!instance.splits) {
       if (!isTraitQuiet(instance)) return false;
+      byEntity = true;
       continue;
     }
     // A trait named twice is rare and goes the long way, where the first config wins.
@@ -167,25 +175,46 @@ export function placeWithTraits(
 
   const eid = getEntityId(entity);
   const row = placeRow(graph, archetype, entity, eid);
+  // Storage writes the row whole, from the values that were given and the defaults of the rest.
+  const fill = ensureRowFill(archetype.columns, archetype.instances, archetype.id);
+  if (given) handGiven(traits);
+  fill(row);
+  const instances = archetype.instances;
+  for (let i = 0; i < instances.length; i++) instances[i].version++;
+  if (byEntity) placeByEntity(ctx, eid, traits);
+  return true;
+}
+
+/** Hands storage each value a spawn was given for a table trait, right before the row is filled. */
+function handGiven(traits: ConfigurableTrait[]) {
+  for (let i = 0; i < traits.length; i++) {
+    const config = traits[i];
+    if (typeof config === 'function') continue;
+    const value = (config as [Trait, unknown])[1];
+    const row = (config as [Trait, unknown])[0][$internal].rowAccessors;
+    if (row !== undefined) giveRowValue(row, value);
+  }
+}
+
+/** Records the traits of a spawn that are stored by entity id, each with its value. */
+function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait[]) {
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
     const bare = typeof config === 'function';
     const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-    const value = bare ? undefined : (config as [Trait, unknown])[1];
+    const context = trait[$internal];
+    if (context.rowAccessors !== undefined) continue;
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    const accessors = trait[$internal];
-    if (accessors.rowAccessors === undefined) {
-      // Named twice, the first config has stored its value and the entity holds the trait.
-      if (holdsTrait(ctx, eid, instance)) continue;
-      accessors.add(ctx, eid, instance.store, value as never);
-      holdTraitMembership(eid, instance);
-      continue;
-    }
-    const write = accessors.rowAccessors.write;
-    if (write !== undefined) write(instance.store, archetype.id, row, value);
-    instance.version++;
+    // Named twice, the first config has stored its value and the entity holds the trait.
+    if (holdsTrait(ctx, eid, instance)) continue;
+    context.add(
+      ctx,
+      eid,
+      instance.store,
+      (bare ? undefined : (config as [Trait, unknown])[1]) as never
+    );
+    holdTraitMembership(eid, instance);
   }
-  return true;
 }
 
 /** Whether every trait of a move is stored in tables, so the archetype answers for all of them. */

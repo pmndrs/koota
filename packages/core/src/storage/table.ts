@@ -12,7 +12,7 @@ import {
 } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
-import type { ColumnSet, Schema, StoreType, TableAccessors } from './types';
+import type { ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
 /**
  * Accessors for a trait stored in tables. A trait's store holds one column per archetype for
@@ -47,6 +47,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
       clear: createRowClearFunction(schema),
       init,
       write: createRowWriter(schema),
+      given: undefined,
     },
   };
 }
@@ -107,7 +108,82 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
       clearStores.push(store);
     }
   }
-  return { columns, strides, copy: ensureRowCopier(strides), clears, clearStores };
+  return {
+    columns,
+    strides,
+    copy: ensureRowCopier(strides),
+    clears,
+    clearStores,
+    fill: undefined,
+  };
+}
+
+/**
+ * The fill of an archetype's column set, which writes a new row whole. It is compiled the first
+ * time an entity is born into the archetype.
+ */
+export /* @inline */ function ensureRowFill(
+  set: ColumnSet,
+  traits: TraitInstance[],
+  archetype: number
+): (row: number) => void {
+  return set.fill ?? compileRowFill(set, traits, archetype);
+}
+
+/**
+ * Hands a trait the value a spawn gave it, for the fill of the row being born to take. A tag
+ * stores nothing and null stands for no value, so neither is kept.
+ */
+export /* @inline */ function giveRowValue(accessors: RowAccessors, value: unknown) {
+  if (value != null && accessors.write !== undefined) accessors.given = value;
+}
+
+/**
+ * Compiles the fill for an archetype whose traits all store plain values. Each field has a
+ * statement of its own that names its column and its default. A column keeps its identity for the
+ * life of its archetype, so the fill holds the columns themselves. A trait that was handed a
+ * value takes each field from it and the default for a field it leaves out. Every value is taken
+ * off its trait before a field of any is read, since reading one can run a getter, which must
+ * find nothing waiting.
+ */
+export function compileRowFill(
+  set: ColumnSet,
+  traits: TraitInstance[],
+  archetype: number
+): (row: number) => void {
+  const columns: unknown[] = [];
+  const defaults: unknown[] = [];
+  const accessors: RowAccessors[] = [];
+  const binds: string[] = [];
+  const takes: string[] = [];
+  const writes: string[] = [];
+  for (const member of traits) {
+    const store = member.store as Record<string, unknown[][]>;
+    const schema = member.schema as Record<string, unknown>;
+    const t = accessors.length;
+    const plain: string[] = [];
+    const taken: string[] = [];
+    for (const key in store) {
+      const k = columns.length;
+      columns.push(store[key][archetype]);
+      defaults.push(schema[key]);
+      binds.push(`var c${k} = c[${k}], d${k} = d[${k}];`);
+      plain.push(`c${k}[row] = d${k};`);
+      taken.push(`c${k}[row] = '${key}' in v${t} ? v${t}.${key} : d${k};`);
+    }
+    // A tag stores nothing.
+    if (plain.length === 0) continue;
+    accessors.push(member.trait[$internal].rowAccessors!);
+    binds.push(`var a${t} = a[${t}];`);
+    takes.push(`var v${t} = a${t}.given; if (v${t} !== undefined) a${t}.given = undefined;`);
+    writes.push(`if (v${t} === undefined) { ${plain.join(' ')} } else { ${taken.join(' ')} }`);
+  }
+  return (set.fill = new Function(
+    'c',
+    'd',
+    'a',
+    `${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
+  )(columns, defaults, accessors));
 }
 
 /** One copier per list of strides, shared by every column set whose columns have those widths. */
