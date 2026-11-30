@@ -187,11 +187,13 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
         ${body}
       }
     }`;
-  const each = (body: string) =>
+  // A dying entity whose row still waits is left out. That is rare, so the usual loop does not
+  // test for it.
+  const each = (body: string, tested: boolean) =>
     words(`while (word !== 0) {
           var entity = entities[(w << 5) + 31 - Math.clz32(word & -word)];
           word &= word - 1;
-          if (entity !== leaving) { ${body} }
+          ${tested ? `if (entity !== leaving) { ${body} }` : body}
         }`);
   // A test of one required trait is counted by the archetype already. Any other is counted from
   // the bits, which are added up in pairs, then fours, then bytes.
@@ -210,12 +212,16 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
       },
       append: function append(ctx, nodes, out) {
         var n = 0, leaving = ctx.archetypes.leaving;
-        ${each('out[n++] = entity;')}
+        if (leaving === undefined) {
+          ${each('out[n] = entity; n = (n + 1) | 0;', false)}
+          return n;
+        }
+        ${each('out[n] = entity; n = (n + 1) | 0;', true)}
         return n;
       },
       first: function first(ctx, nodes) {
         var leaving = ctx.archetypes.leaving;
-        ${each('return entity;')}
+        ${each('return entity;', true)}
         return undefined;
       },
     };`)() as MarkReaders;

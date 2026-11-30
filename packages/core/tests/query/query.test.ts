@@ -556,37 +556,21 @@ describe('Query', () => {
     const second = world.spawn(Position);
     const third = world.spawn(Position);
     const query = world.query(Position);
-    expect(query.entities).toEqual([first, second, third]);
+    expect(query.toArray()).toEqual([first, second, third]);
 
     second.remove(Position);
-    expect(query.entities).toEqual([first, third]);
+    expect(query.toArray()).toEqual([first, third]);
 
     second.add(Position);
-    expect(query.entities).toEqual([first, third, second]);
+    expect(query.toArray()).toEqual([first, third, second]);
 
     first.remove(Position);
     second.remove(Position);
     third.remove(Position);
-    expect(query.entities).toEqual([]);
+    expect(query.toArray()).toEqual([]);
 
     third.add(Position);
-    expect(query.entities).toEqual([third]);
-  });
-
-  it('reads indexed entities with array at semantics and respects the live length', () => {
-    const first = world.spawn(Position);
-    const second = world.spawn(Position);
-    const result = world.query(Position);
-    const expected = [first, second];
-
-    for (const index of [0, 1, -1, 2]) {
-      expect(result.at(index)).toBe(expected.at(index));
-    }
-
-    second.destroy();
-    world.query(Position);
-    expect(result.at(-1)).toBe(first);
-    expect(result.at(1)).toBeUndefined();
+    expect(query.toArray()).toEqual([third]);
   });
 
   it.each([false, true])(

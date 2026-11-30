@@ -23,7 +23,7 @@ group('object and column iteration @table-storage @table-objects', () => {
         },
         snapshot: () => {
           for (let i = 0; i < query.length; i++)
-            assert.equal(query.at(i)!.get(Body)!.mass, i + walks);
+            assert.equal(query.toArray()[i]!.get(Body)!.mass, i + walks);
           return query.length;
         },
       };

@@ -44,6 +44,15 @@ export class EntityView {
     return this.source;
   }
 
+  /**
+   * A list of the view's entities, which the caller owns. A caller that has a list nobody else
+   * reads may hand it over to be filled again.
+   */
+  gather(_into?: Entity[]): Entity[] {
+    const { dense, length } = this.getSource();
+    return dense.slice(0, length) as Entity[];
+  }
+
   /** A number that changes when the sequence gains or loses an entity. A plain list has none. */
   getRevision(): number {
     return 0;
@@ -56,13 +65,6 @@ export class EntityView {
   get first(): Entity | undefined {
     const { dense, length } = this.getSource();
     return length !== 0 ? (dense[0] as Entity) : undefined;
-  }
-
-  at(index: number): Entity | undefined {
-    const { dense, length } = this.getSource();
-    index = Math.trunc(index) || 0;
-    if (index < 0) index += length;
-    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
   }
 
   /**

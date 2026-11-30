@@ -124,6 +124,17 @@ export class ListView extends EntityView {
     return this.source;
   }
 
+  /**
+   * The entity at a place in the order. A negative index counts from the end. Only a view that
+   * owns an order has places, so a query view has no such read.
+   */
+  at(index: number): Entity | undefined {
+    const { dense, length } = this.getSource();
+    index = Math.trunc(index) || 0;
+    if (index < 0) index += length;
+    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
+  }
+
   select(this: SortedView, ...params: QueryParameter[]): SortedView;
   select(...params: QueryParameter[]): ListView;
   select(...params: QueryParameter[]): ListView {
@@ -164,7 +175,8 @@ class SortedSource extends OrderedSource {
   base: EntityView;
   /** What selections of the sorted view resolve against. */
   scope: ViewScope | null;
-  sorter: EntityComparator | SortedKeys;
+  /** What orders the sequence. Null leaves the entities in the order the base gives them. */
+  sorter: EntityComparator | SortedKeys | null;
   traits: Trait[];
   instances: TraitInstance[];
   revisions: number[];
@@ -174,7 +186,7 @@ class SortedSource extends OrderedSource {
 
   constructor(
     base: EntityView,
-    sorter: EntityComparator | SortedKeys,
+    sorter: EntityComparator | SortedKeys | null,
     traits: readonly Trait[],
     scope: ViewScope | null
   ) {
@@ -191,7 +203,9 @@ class SortedSource extends OrderedSource {
     if (this.iterating !== 0 || this.refreshing) return this.dense;
     const revision = this.base.getRevision();
     const rebuild = revision !== this.revision;
-    let dirty = rebuild || this.dirty || this.instances.length === 0;
+    // A comparator with no traits named may read anything, so it sorts again on every access. A
+    // sequence with no order follows the base alone.
+    let dirty = rebuild || this.dirty || (this.sorter !== null && this.instances.length === 0);
     for (let i = 0; i < this.instances.length; i++) {
       if (this.instances[i].version !== this.revisions[i]) dirty = true;
     }
@@ -209,19 +223,16 @@ class SortedSource extends OrderedSource {
       // Keep the previous sequence until sorting succeeds.
       let entities: Entity[];
       const { sorter } = this;
-      if (typeof sorter !== 'function') {
+      // The kept list is filled again in place unless a loop still reads it.
+      if (sorter === null) entities = this.base.gather(this.readers !== 0 ? undefined : this.dense);
+      else if (typeof sorter !== 'function') {
         // The sorter recycles the published array as scratch, which an iterator may still read.
         entities = sorter.sort(
           rebuild ? this.base.getSource() : this,
           this.readers !== 0 ? [] : this.dense
         );
       } else {
-        if (rebuild) {
-          const source = this.base.getSource();
-          entities = source.dense.slice(0, source.length) as Entity[];
-        } else {
-          entities = this.dense.slice();
-        }
+        entities = rebuild ? this.base.gather() : this.dense.slice();
         entities.sort(sorter);
       }
       this.dense = entities;
@@ -351,6 +362,18 @@ export function sortView(
   );
   view.source.views.push(view);
   views.push(view);
+  return view;
+}
+
+/**
+ * A view's entities as a kept sequence, in the order the view gives them. It is an ordered view
+ * with nothing to sort by, so it follows the same rules: it is gathered when first asked for and
+ * again when the view's entities have changed, never under a walk, and a loop that is still
+ * reading the old sequence keeps it.
+ */
+export function sequenceView(base: EntityView, scope: ViewScope | null): OrderedView<any> {
+  const view = new SortedView(base.ctx, new SortedSource(base, null, [], scope), base.binding, scope);
+  view.source.views.push(view);
   return view;
 }
 

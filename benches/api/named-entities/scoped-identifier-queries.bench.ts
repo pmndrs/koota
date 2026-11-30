@@ -61,7 +61,7 @@ group('scoped query reads 1024 @identifier-scope-query @identifier @query', () =
             Position
           )
         );
-        read = (i) => world.query(queries[i]).at(0);
+        read = (i) => world.query(queries[i]).first;
       }
 
       // Register and validate every query before measuring steady reads.

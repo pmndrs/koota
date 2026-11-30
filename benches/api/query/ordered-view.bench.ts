@@ -137,7 +137,7 @@ group('ordered refresh 10k @ordered-refresh @ordered-rebuild', () => {
       const Included = trait();
       for (let i = 0; i < 10_000; i++) world.spawn(Included);
       const query = world.query(Included);
-      const last = query.at(-1)!;
+      const last = query.toArray().at(-1)!;
       if (mode === 'membership after guarded removal') {
         query.forEach((entity) => {
           if (entity === last) entity.remove(Included);
