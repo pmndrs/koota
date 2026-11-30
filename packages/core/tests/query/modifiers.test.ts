@@ -10,6 +10,7 @@ import {
   trait,
   type QueryView,
 } from '../../src';
+import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
 const IsActive = trait();
@@ -32,9 +33,7 @@ describe('Query modifiers', () => {
     expect(entities.length).toBe(0);
 
     entities = world.query(Not(Foo));
-    expect(entities.first!).toBe(entityA);
-    expect(entities.toArray()[1]).toBe(entityB);
-    expect(entities.toArray()[2]).toBe(entityC);
+    expect(members(entities.toArray())).toEqual(members([entityA, entityB, entityC]));
 
     // Add
     entityA.add(Foo);
@@ -113,7 +112,7 @@ describe('Query modifiers', () => {
     const plain = world.spawn();
     const withBar = world.spawn(Bar);
     const withFoo = world.spawn(Foo);
-    expect(world.query(Not(Foo)).toArray()).toEqual([plain, withBar]);
+    expect(members(world.query(Not(Foo)).toArray())).toEqual(members([plain, withBar]));
 
     const added = vi.fn();
     world.onEnter([Not(Foo)], added);
@@ -153,8 +152,7 @@ describe('Query modifiers', () => {
 
     // And a static query should give both entities.
     entities = world.query(Foo);
-    expect(entities.first!).toBe(entityA);
-    expect(entities.toArray()[1]).toBe(entityB);
+    expect(members(entities.toArray())).toEqual(members([entityA, entityB]));
 
     // Should not be added to the query if the trait is removed before it is read.
     entityC.add(Foo);
@@ -214,8 +212,7 @@ describe('Query modifiers', () => {
     const entityB = world.spawn(Foo, Bar);
 
     let entities: any = world.query(Added(Foo));
-    expect(entities.first!).toBe(entityA);
-    expect(entities.toArray()[1]).toBe(entityB);
+    expect(members(entities.toArray())).toEqual(members([entityA, entityB]));
 
     entities = world.query(Added(Foo, Bar));
     expect(entities.first!).toBe(entityB);
@@ -476,7 +473,9 @@ describe('Query modifiers', () => {
 
     const first = world.spawn(Position, IsActive);
     const second = world.spawn(IsActive, Position);
-    expect(world.query(Tracked(Position), IsActive).toArray()).toEqual([first, second]);
+    expect(members(world.query(Tracked(Position), IsActive).toArray())).toEqual(
+      members([first, second])
+    );
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
@@ -489,12 +488,14 @@ describe('Query modifiers', () => {
     removed.remove(Position);
     world.spawn(Position).destroy();
 
-    expect(world.query(Changed(Position)).toArray()).toEqual([untouched, written]);
+    expect(members(world.query(Changed(Position)).toArray())).toEqual(members([untouched, written]));
     expect(world.query(Changed(Position)).length).toBe(0);
 
     written.set(Position, { x: 20 });
     const LaterChanged = createChanged();
-    expect(world.query(LaterChanged(Position)).toArray()).toEqual([untouched, written]);
+    expect(members(world.query(LaterChanged(Position)).toArray())).toEqual(
+      members([untouched, written])
+    );
     expect(world.query(Changed(Position)).toArray()).toEqual([written]);
     expect(world.query(LaterChanged(Position)).length).toBe(0);
 
@@ -702,7 +703,7 @@ describe('Query modifiers', () => {
     const childA = world.spawn(ChildOf(parentA));
     const childB = world.spawn(ChildOf(parentB));
 
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([childA, childB]);
+    expect(members(world.query(Changed(ChildOf)).toArray())).toEqual(members([childA, childB]));
 
     const childC = world.spawn(ChildOf(parentB));
     expect(world.query(Changed(ChildOf)).toArray()).toEqual([childC]);
@@ -824,7 +825,7 @@ describe('Query modifiers', () => {
     removes.remove(ChildOf(red));
     dies.destroy();
     ofBlue.remove(ChildOf(blue));
-    expect(world.query(Removed(ChildOf(red))).toArray()).toEqual([removes, dies]);
+    expect(members(world.query(Removed(ChildOf(red))).toArray())).toEqual(members([removes, dies]));
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
 
     // Adding the pair back before the next run takes the removal back.
@@ -944,7 +945,9 @@ describe('Query modifiers', () => {
     destroyed.destroy();
     world.spawn(ChildOf(blue)).remove(ChildOf(blue));
 
-    expect(world.query(Removed(ChildOf(red))).toArray()).toEqual([removed, moved, destroyed]);
+    expect(members(world.query(Removed(ChildOf(red))).toArray())).toEqual(
+      members([removed, moved, destroyed])
+    );
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
   });
 

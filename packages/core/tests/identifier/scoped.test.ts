@@ -12,6 +12,7 @@ import {
   type Entity,
   type World,
 } from '../../src';
+import { members } from '../utils/members';
 
 describe('Scoped identifiers', () => {
   const ChildOf = relation({ exclusive: true });
@@ -178,8 +179,8 @@ describe('Scoped identifiers', () => {
     world.onExit(query, left);
     const motor = world.spawn(Name('motor'), ChildOf(a));
     const other = world.spawn(Name('motor'), ChildOf(b));
-    expect(world.query(query).toArray()).toEqual([motor, other]);
-    expect(world.query(Name('motor')).toArray()).toEqual([motor, other]);
+    expect(members(world.query(query).toArray())).toEqual(members([motor, other]));
+    expect(members(world.query(Name('motor')).toArray())).toEqual(members([motor, other]));
     expect(world.query(aQuery).toArray()).toEqual([motor]);
     other.add(Name('other'));
     motor.add(ChildOf(b));

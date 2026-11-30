@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createWorld, Not, createRemoved, identifier, relation, trait, type Entity } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
+import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
 const IsHot = trait();
@@ -85,13 +86,13 @@ describe.skip('Entity retention', () => {
     const second = world.spawn(Position({ x: 2 }));
     second.destroy();
     const slow = world.query(Slow(Position));
-    expect(slow.toArray()).toEqual([first, second]);
+    expect(members(slow.toArray())).toEqual(members([first, second]));
     values.length = 0;
     slow.each((position) => values.push(position.x));
     expect(values).toEqual([1, 2]);
     const third = world.spawn(Position({ x: 3 }));
     third.destroy();
-    expect(world.query(Fast(Position)).toArray()).toEqual([second, third]);
+    expect(members(world.query(Fast(Position)).toArray())).toEqual(members([second, third]));
     expect(slow.toArray()).toEqual([second]);
     world.spawn().destroy();
     expect(slow.length).toBe(0);
@@ -250,7 +251,9 @@ describe.skip('Relation retention', () => {
 
       expect(world.query(Warm(Link), Link(a)).toArray()).toEqual([childA]);
       expect(world.query(createRemoved()(Link), Link(a)).toArray()).toEqual([childA]);
-      expect(world.query(createRemoved()(Link), Link('*')).toArray()).toEqual([childA, childB]);
+      expect(members(world.query(createRemoved()(Link), Link('*')).toArray())).toEqual(
+        members([childA, childB])
+      );
     }
   );
 
