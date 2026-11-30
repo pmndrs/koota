@@ -1,25 +1,23 @@
 /**
  * Cold and steady: few mutations and few structural changes. It is read by entity, now and then.
  *
- * At the app size there are 512 units. They carry stats that never change and a few carry a shield. A frame
+ * There are 512 units. They carry stats that never change and a few carry a shield. A frame
  * resolves 128 hits by looking up the attacker and the target, writes the health of 2 units and
- * gives or takes a shield from 1.
+ * gives or takes a shield from 1. No trait declares its storage.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait } from 'koota';
-import { COUNT } from '../../size';
-import { warmTraits } from '../../warm-traits';
 
 const Stats = trait({ attack: 0, defense: 0 });
 const Health = trait({ value: 100 });
 const Shield = trait({ block: 2 });
 
-// Every count below is a share of the bench size.
+// The size the common app has. Every count below is a share of it.
+const COUNT = 512;
 const MASK = COUNT - 1;
 
-group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => {
+group('unit lookup 512 @unit-lookup @cold @steady', () => {
   bench('frame', function* () {
-    warmTraits();
     const world = createWorld();
     const units = Array.from({ length: COUNT }, (_, i) =>
       world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health)

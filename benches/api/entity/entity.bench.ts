@@ -135,7 +135,13 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.destroy();
   });
 
-  bench('add 3 traits with trait and query subscribers', function* () {
+/**
+ * Spawn is measured twice. A world that starts empty has to make room as it fills, which it pays
+ * once for every row. A world that has reached its size spawns into rows that are already there,
+ * which is what a running app pays.
+ */
+group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
+  bench('spawn with no traits', function* () {
     warmTraits();
     const Active = trait();
     const world = createWorld();
@@ -166,7 +172,63 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
   });
 });
 
-group(`entity accessors ${COUNT} @entity @accessor`, () => {
+group('spawn 10k into rows that are already there @entity @lifecycle @spawn', () => {
+  bench('spawn with no traits', function* () {
+    const world = createWorld();
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn();
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    // One round first, so every row the bench spawns into is already there.
+    fill();
+    const count = world.entities.length;
+    empty();
+
+    yield { bench: fill, snapshot: () => world.entities.length - count, after: empty };
+
+    world.destroy();
+  });
+
+  bench('spawn with 1 trait', function* () {
+    const world = createWorld();
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn(Position);
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    fill();
+    empty();
+
+    yield { bench: fill, snapshot: () => world.query(Position).length, after: empty };
+
+    world.destroy();
+  });
+
+  bench('spawn with 8 traits', function* () {
+    const world = createWorld();
+    const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn(...traits);
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    fill();
+    empty();
+
+    yield { bench: fill, snapshot: () => world.query(...traits).length, after: empty };
+
+    world.destroy();
+  });
+});
+
+group('entity.has dispatch 10k @entity @has', () => {
   bench('entity.has', function* () {
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
