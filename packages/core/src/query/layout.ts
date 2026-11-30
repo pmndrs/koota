@@ -5,7 +5,7 @@ import { getColumnPage } from '../storage/stores';
 import type { IterationBuffers, ViewBinding } from '../view/types';
 import { appendArchetypeLists } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
-import { flattenQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
+import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
 import { getTablePages, layoutQueryTables, readsRows } from './table-layout';
 import type { QueryInstance, QueryLayoutCache, QueryPage, SelectionLayout } from './types';
 
@@ -121,6 +121,8 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     count: 0,
     runBuffer: [],
     pages: null,
+    list: null,
+    listedAt: -1,
     stores: [],
     source: null,
   };
@@ -198,10 +200,15 @@ export function layoutWalk(
     return 1;
   }
   if (query.rowFilter !== null) {
-    const flat = flattenQuery(query);
-    if (flat.length === 0) return 0;
-    lists[0] = flat.dense as Entity[];
-    lengths[0] = flat.length;
+    const stamp = stampMembership(query);
+    if (layout.list === null || layout.listedAt !== stamp) {
+      layout.list = gatherQuery(query);
+      layout.listedAt = stamp;
+    }
+    const list = layout.list;
+    if (list.length === 0) return 0;
+    lists[0] = list;
+    lengths[0] = list.length;
     listRuns[0] = null;
     return 1;
   }

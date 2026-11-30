@@ -557,13 +557,13 @@ describe('Query', () => {
     const second = world.spawn(Position);
     const third = world.spawn(Position);
     const query = world.query(Position);
-    expect(members(query)).toEqual(members([first, second, third]));
+    expect(query.toArray()).toEqual([first, second, third]);
 
     second.remove(Position);
-    expect(members(query)).toEqual(members([first, third]));
+    expect(query.toArray()).toEqual([first, third]);
 
     second.add(Position);
-    expect(members(query)).toEqual(members([first, second, third]));
+    expect(query.toArray()).toEqual([first, third, second]);
 
     first.remove(Position);
     second.remove(Position);

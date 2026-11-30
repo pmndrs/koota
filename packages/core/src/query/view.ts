@@ -14,12 +14,13 @@ import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
-import { sortByView, sortView } from '../view/ordered-view';
+import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
   Callback,
   EntityComparator,
   EntitySource,
   IterationBufferPool,
+  OrderedView,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
@@ -37,7 +38,7 @@ import {
 } from './registry';
 import {
   countMarkedRows,
-  flattenQuery,
+  gatherQuery,
   readMarkedRows,
   readQueryEntities,
   readQueryVersion,
@@ -75,14 +76,6 @@ class View implements QueryView<any> {
     return this.query.version;
   }
 
-  get entities(): readonly Entity[] {
-    const source = this.source;
-    const dense = source.dense as Entity[];
-    // Retired slots are outside the query's current membership.
-    if (dense.length !== source.length) dense.length = source.length;
-    return dense;
-  }
-
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
     return sortView(this, compare, deps, this.query);
   }
@@ -111,8 +104,9 @@ class View implements QueryView<any> {
 Object.setPrototypeOf(View.prototype, EntityView.prototype);
 
 /**
- * The view of a query that keeps no list. Its matches are rows of its archetypes, and a reader
- * that needs a sequence gets them gathered into one, which is gathered again when they change.
+ * The view of a query that keeps no list. Its matches are rows of its archetypes. A reader that
+ * needs a sequence, such as for...of or toArray, reads the query's sequence view, which is an
+ * ordered view with nothing to sort by.
  */
 class RowView extends View {
   get length() {
@@ -121,22 +115,50 @@ class RowView extends View {
     // Rows are counted without being read, by their number or by their marks.
     if (test === null) return countArchetypes(query);
     if (this.ctx.archetypes.leaving === undefined) return countMarkedRows(query);
-    return flattenQuery(query).length;
+    return gatherQuery(query).length;
   }
 
+  /** A new list each time. The query keeps none, so a reader that wants a sequence owns it. */
   getSource(): EntitySource {
-    return flattenQuery(this.query);
+    const dense = gatherQuery(this.query);
+    return { dense, length: dense.length };
   }
 
   getRevision(): number {
     return readQueryVersion(this.query);
   }
 
-  get entities(): readonly Entity[] {
-    const source = this.getSource();
-    const dense = source.dense as Entity[];
-    if (dense.length !== source.length) dense.length = source.length;
-    return dense;
+  get first(): Entity | undefined {
+    return runQueryFirst(this.query);
+  }
+
+  gather(into?: Entity[]): Entity[] {
+    return gatherQuery(this.query, into);
+  }
+
+  /**
+   * The query's entities as a kept sequence. Readers that want a sequence go through it, so a
+   * loop with no change since the last one gathers nothing.
+   */
+  sequence(): OrderedView<any> {
+    return (this.query.sequence ??= sequenceView(this, this.query));
+  }
+
+  [Symbol.iterator](): IterableIterator<Entity> {
+    return this.sequence()[Symbol.iterator]();
+  }
+
+  /**
+   * A list the caller owns. It asks for no kept sequence. When a loop has already made one, the
+   * list is copied from it, which is cheaper than gathering the rows again.
+   */
+  toArray(): Entity[] {
+    const sequence = this.query.sequence;
+    return sequence !== null ? sequence.toArray() : gatherQuery(this.query);
+  }
+
+  forEach(callback: (entity: Entity, index: number) => void) {
+    this.sequence().forEach(callback);
   }
 
   /** The gathered sequence lies in no runs of entity ids. Its walk goes by rows. */

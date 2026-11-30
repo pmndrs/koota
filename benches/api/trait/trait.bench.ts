@@ -23,9 +23,85 @@ group(`object traits ${COUNT} @trait @accessor`, () => {
       return sum;
     };
 
-    assert.equal(sum, (COUNT * (COUNT - 1)) / 2);
-    world.destroy();
-    return sum;
+    bench('entity.set changed', function* () {
+      const world = createWorld();
+      const entities = Array.from({ length: 10_000 }, () => world.spawn(Position));
+      let frame = 0;
+
+      yield {
+        bench: () => {
+          frame ^= 1;
+          for (const entity of entities) entity.set(Position, { x: frame, y: frame, z: frame });
+        },
+        snapshot: () => {
+          assert.equal(entities[9999].get(Position), { x: frame, y: frame, z: frame });
+          return entities.length;
+        },
+      };
+      world.destroy();
+    });
+
+    bench('spawn defaults', function* () {
+      warmTraits();
+      const world = createWorld();
+
+      yield {
+        bench: () => {
+          for (let i = 0; i < 10_000; i++) world.spawn(Position);
+        },
+        snapshot: () => world.query(Position).length,
+        after: () => world.reset(),
+      };
+      world.destroy();
+    });
+
+    bench('query.each read', function* () {
+      warmWalks();
+      const world = createWorld();
+      for (let x = 0; x < 10_000; x++) world.spawn(Position({ x, y: 0, z: 0 }), Total);
+      const query = world.query(Position, Total);
+      let frames = 0;
+
+      yield {
+        bench: () => {
+          frames++;
+          query.each((position, total) => {
+            total.value += position.x;
+          });
+        },
+        snapshot: () => {
+          assert.equal(query.toArray()[9999]!.get(Total), { value: 0.5 + 9999 * frames });
+          return query.length;
+        },
+      };
+      world.destroy();
+    });
+
+    for (const tracked of [false, true]) {
+      bench(`query.each ${tracked ? 'tracked' : 'untracked'}`, function* () {
+        warmWalks();
+        const world = createWorld();
+        for (let i = 0; i < 10_000; i++) world.spawn(Position);
+        const query = world.query(Position);
+        let notifications = 0;
+        if (tracked) world.onChange(Position, () => notifications++);
+
+        yield {
+          bench: () => {
+            query.each((position) => {
+              position.x++;
+            });
+          },
+          snapshot: () => {
+            const x = query.first!.get(Position)!.x;
+            assert.equal(query.toArray()[9999]!.get(Position), { x, y: 0, z: 0 });
+            if (tracked) assert.equal(notifications, x * query.length);
+            return query.length;
+          },
+        };
+        world.destroy();
+      });
+    }
   });
 
   bench('entity.set', function* () {

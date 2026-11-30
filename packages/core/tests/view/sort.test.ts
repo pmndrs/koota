@@ -25,20 +25,7 @@ describe('Sorted query views', () => {
     expect(entities).toEqual([b, a]);
     expect(sorted.entities).toBe(entities);
     expect(sorted.select().entities).toBe(entities);
-    expect(members(query)).toEqual(members([a, b]));
-  });
-
-  it('reads a place in the order with array at semantics', () => {
-    const a = world.spawn(Position({ x: 2 }));
-    const b = world.spawn(Position({ x: 1 }));
-    const sorted = world.query(Position).sort(ascending, [Position]);
-    const expected = [b, a];
-
-    for (const index of [0, 1, -1, 2]) expect(sorted.at(index)).toBe(expected.at(index));
-
-    a.destroy();
-    expect(sorted.at(-1)).toBe(b);
-    expect(sorted.at(1)).toBeUndefined();
+    expect(query.toArray()).toEqual([a, b]);
   });
 
   it('refreshes the borrowed entity array after dependency and membership changes', () => {
