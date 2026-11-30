@@ -149,7 +149,6 @@ export type LiveView = {
    * run is a storage page, its first row and the count of entities up to its end. Null when the
    * rows are not consecutive, and then the walk goes entity by entity.
    */
-  getRuns(entities: readonly Entity[]): number[] | null;
 };
 
 /**
@@ -232,7 +231,7 @@ export interface ViewIterator extends IterableIterator<Entity> {
   readonly length: number;
   readonly dense: readonly number[];
   readonly source: EntitySource;
-  readonly guard: { readers: number } | null;
+  readonly guard: { readers: number };
   readonly result: { value: Entity; done: boolean };
 }
 
@@ -255,21 +254,26 @@ export type ViewIterators = {
    * number of changes.
    */
   track: (...args: [...Parameters<Iterate>, changed: number]) => number;
-  /** Walks every list in the buffers in turn, each as its runs when it has them. */
-  lists: (
-    ctx: WorldContext,
-    count: number,
-    callback: Callback,
-    buffers: IterationBuffers,
-    stores: unknown[]
-  ) => void;
   /**
-   * Makes the walk of runs for a set of buffers, which keep it. Undefined when the sequence
-   * cannot lie in runs.
+   * Walks every list in the buffers in turn, each as its runs of rows when it has them. Only a
+   * scope with rows puts lists there, so any other set has none.
+   */
+  lists:
+    | ((
+        ctx: WorldContext,
+        count: number,
+        callback: Callback,
+        buffers: IterationBuffers,
+        stores: unknown[]
+      ) => void)
+    | undefined;
+  /**
+   * Makes the walk of runs of rows for a set of buffers, which keep it. Undefined when the
+   * selection cannot be walked row by row.
    */
   bind: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
-  /** The storage whose runs the walk can follow, when every projected value lives in one. */
-  ranged: 'table' | 'sparse' | null;
+  /** Whether the selection can be walked row by row, as runs of rows. */
+  ranged: boolean;
 };
 
 export type IteratorCache = {
@@ -277,13 +281,7 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-export type DenseWalk<R> = (
-  ctx: WorldContext,
-  entities: readonly Entity[],
-  callback: Callback,
-  runs: number[],
-  base: number
-) => R;
+export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[], base: number) => R;
 
 export type IterationBuffers = {
   /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */

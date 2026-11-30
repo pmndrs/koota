@@ -10,7 +10,6 @@ import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/upd
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
-import { compileEntityRunLoop } from '../storage/runs';
 import {
   compileTableCursor,
   compileTableLoop,
@@ -223,55 +222,37 @@ function compileViewIterators(
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
     var changedTraits = buffers.changedTraits, changed = changed0;`;
   // A scope with rows is walked row by row. A table trait is read from its column in the row's
-  // archetype and a trait stored by entity id from the row's entity. Its supplier says whether
-  // the sequence lies in runs, and the walk by entity above serves every other case.
-  const allTable =
-    traits.length === projection.length &&
-    (chained ? accessors.length === 0 : table.length > 0 && table.length === traits.length);
-  // A walk of rows visits only the rows marked as the scope's test of traits held by entity id
-  // asks.
+  // archetype and a trait stored by entity id from the row's entity. Marks limit the walk to the
+  // rows the scope's test of traits held by entity id asks for. Any other sequence is walked by
+  // entity, with the loop above.
+  const rowed = chained && accessors.length === 0 && traits.length === projection.length;
   const marks = filter === null ? null : compileMarkedRows(filter);
-  const ranged = allTable || (paged && table.length === 0);
-  const runLoop = (body: string) =>
-    allTable
-      ? compileTableRunLoop(table, rebind, chained, body, marks)
-      : compileEntityRunLoop(rebind.join(' '), accessors.length > 0, chained, body);
-  const rangeSetup = chained
-    ? 'var runs = buffers.runs;'
-    : 'var runs = length >= 64 ? resolveRuns(entities, buffers) : null;';
-  // The plain walk of runs marks its traits as possibly written when it is done, so whoever
+  // The plain walk of rows marks its traits as possibly written when it is done, so whoever
   // started it has only the scope to close.
   const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
   const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
     ${setup(kind)}
     ${kind === 'plain' ? 'var walked = buffers.binding.instances;' : ''}
-    return function dense(ctx, entities, callback, runs, first0, changed0) {
+    return function dense(ctx, callback, runs, first0, changed0) {
       ${kind === 'write' ? tracking : ''}
-      ${runLoop(body)}
+      ${compileTableRunLoop(table, rebind, body, marks)}
       ${kind === 'write' ? 'return changed;' : written}
     }
   }`;
-  // The plain walk of runs goes through guardWalk, which ends it when the callback throws.
   const bound = (kind: CursorKind) =>
     `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
-  const walk = (kind: CursorKind) =>
-    kind === 'plain'
-      ? `return guardWalk(${bound(kind)}, ctx, entities, callback, runs, first0, buffers);`
-      : `return ${bound(kind)}(ctx, entities, callback, runs, first0, changed0);`;
-  const each =
-    (ranged ? `${rangeSetup} if (runs) { ${walk('plain')} }` : '') +
-    setup('plain') +
-    loop(guard(plain));
-  // The walk of several lists sets up once and goes through them in one loop, so a short list
-  // costs little more than its entities. A list with runs is walked as its runs.
+  const each = setup('plain') + loop(guard(plain));
+  // The walk of a scope with rows goes through the lists its supplier put in the buffers, in one
+  // loop. A list that comes with runs is walked as rows, through guardWalk, which ends the walk
+  // when the callback throws. Any other is walked by entity.
   const several = `${setup('plain')}
     var all = buffers.lists, lens = buffers.lengths, allRuns = buffers.listRuns, first0 = 0;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
       ${
-        ranged
+        rowed
           ? `var runs = allRuns[n];
-      if (runs) guardWalk(${bound('plain')}, ctx, entities, callback, runs, first0, buffers);
+      if (runs) guardWalk(${bound('plain')}, ctx, callback, runs, first0, buffers);
       else {`
           : '{'
       }
@@ -280,7 +261,10 @@ function compileViewIterators(
       first0 = (first0 + length) | 0;
     }`;
   const track =
-    (ranged ? `${rangeSetup} if (runs) { ${walk('write')} }` : '') +
+    (rowed
+      ? `var runs = buffers.runs;
+    if (runs) return ${bound('write')}(ctx, callback, runs, first0, changed0);`
+      : '') +
     setup('write') +
     tracking +
     loop(observed) +
@@ -293,18 +277,17 @@ function compileViewIterators(
     'atomicChanged',
     'filterTargetSnapshot',
     'endEach',
-    'resolveRuns',
     'guardWalk',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${ranged ? dense('plain', step('plain', [], write, 'i')) + dense('write', step('write', snapshot, detect, 'i')) : ''}
+  ${rowed ? dense('plain', step('plain', [], write, 'i')) + dense('write', step('write', snapshot, detect, 'i')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores, first0, changed0) {${track}},
-    lists: function lists(ctx, count, callback, buffers, stores) {${several}},
-    bind: ${ranged ? 'bind_plain' : 'undefined'},
-    ranged: ${allTable ? "'table'" : ranged ? "'sparse'" : 'null'},
+    lists: ${chained ? `function lists(ctx, count, callback, buffers, stores) {${several}}` : 'undefined'},
+    bind: ${rowed ? 'bind_plain' : 'undefined'},
+    ranged: ${rowed},
   };`
   )(
     accessors,
@@ -317,7 +300,6 @@ function compileViewIterators(
     atomicChanged,
     filterTargetSnapshot,
     endEach,
-    resolveRuns,
     guardWalk
   ) as ViewIterators;
 }
@@ -333,14 +315,13 @@ function compileViewIterators(
 export function guardWalk(
   walk: DenseWalk<void>,
   ctx: WorldContext,
-  entities: readonly Entity[],
   callback: Callback,
   runs: number[],
   first: number,
   buffers: IterationBuffers
 ) {
   try {
-    return walk(ctx, entities, callback, runs, first);
+    return walk(ctx, callback, runs, first);
   } catch (error) {
     endEach(ctx, buffers);
     throw error;
@@ -352,16 +333,9 @@ for (let i = 0; i < 32; i++) {
     undefined!,
     undefined!,
     undefined!,
-    undefined!,
     0,
     undefined!
   );
-}
-
-/** A walk of a supplier's own live sequence can follow the runs of rows the supplier reports. */
-function resolveRuns(entities: Entity[], buffers: IterationBuffers): number[] | null {
-  const view = buffers.binding!.view;
-  return view !== null ? view.getRuns(entities) : null;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */
@@ -530,7 +504,7 @@ export function walkLists(
   }
   binding.untracked = ctx.trackingRevision;
   // The untracked walk ends itself when the callback throws.
-  buffers.iterators!.lists(ctx, count, callback, buffers, binding.stores);
+  buffers.iterators!.lists!(ctx, count, callback, buffers, binding.stores);
   endEach(ctx, buffers);
 }
 

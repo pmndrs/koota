@@ -78,7 +78,6 @@ export function linkArchetypes(
   instance: TraitInstance
 ): Archetype {
   const { generationId, bitflag, edge } = instance;
-  if (!instance.splits) return (from.edges[edge] = from);
   const words = from.words.slice();
   while (words.length <= generationId) words.push(0);
   words[generationId] ^= bitflag;

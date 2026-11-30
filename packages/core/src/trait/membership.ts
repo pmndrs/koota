@@ -1,3 +1,4 @@
+import { isTraitQuiet } from '../archetype/graph';
 import { markRow, unmarkRow } from '../archetype/marks';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -33,7 +34,7 @@ export /* @inline @pure */ function holdsTrait(
  * recorded by the row the move has already placed.
  */
 /** @inline */
-export function holdTraitMembership(entity: Entity, eid: number, instance: TraitInstance) {
+export function holdTraitMembership(eid: number, instance: TraitInstance) {
   if (!instance.splits) {
     const generation = instance.masks;
     let page = generation[eid >>> 10];
@@ -50,7 +51,7 @@ export function holdTraitMembership(entity: Entity, eid: number, instance: Trait
  * the move has already taken away, and its mark is only made when a tracker will read it.
  */
 /** @inline */
-export function dropTraitMembership(entity: Entity, eid: number, instance: TraitInstance) {
+export function dropTraitMembership(eid: number, instance: TraitInstance) {
   if (!instance.splits) {
     const page = instance.masks[eid >>> 10];
     const slot = (eid & 1023) << 2;
@@ -113,18 +114,58 @@ export function clearDyingTraitMembership(
  * Finishes the membership of traits whose removal declined while their entity was destroyed.
  * The destroy clears their bits itself. They are given as the bits of one mask generation.
  */
-export function dropDeclinedMembership(
-  ctx: WorldContext,
-  entity: Entity,
-  generation: number,
-  bits: number
-) {
+export function dropDeclinedMembership(ctx: WorldContext, generation: number, bits: number) {
   const traits = ctx.traitsByBit[generation];
   while (bits !== 0) {
     const low = bits & -bits;
     bits &= ~low;
     const instance = traits[31 - Math.clz32(low)];
     instance.membership++;
+  }
+}
+
+/**
+ * Whether every trait an entity holds by entity id is a plain one nobody listens to, with no
+ * removal left to settle.
+ */
+export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const page = entityMasks[g][pageId];
+    if (page === EMPTY_MASK_PAGE) continue;
+    if (page[slot + REMOVED_WORD] !== 0) return false;
+    let bits = page[slot];
+    const traits = ctx.traitsByBit[g];
+    while (bits !== 0) {
+      const low = bits & -bits;
+      bits &= ~low;
+      const instance = traits[31 - Math.clz32(low)];
+      if (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Lets go of the traits a quietly destroyed entity holds by entity id: the record of holding
+ * them and any value they keep. The row that goes with the entity takes its marks.
+ */
+export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: number, slot: number) {
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const page = entityMasks[g][pageId];
+    let bits = page[slot];
+    if (bits === 0) continue;
+    page[slot] = 0;
+    const traits = ctx.traitsByBit[g];
+    while (bits !== 0) {
+      const low = bits & -bits;
+      bits &= ~low;
+      const instance = traits[31 - Math.clz32(low)];
+      instance.membership++;
+      instance.version++;
+      instance.trait[$internal].clear?.(eid, instance.store);
+    }
   }
 }
 
