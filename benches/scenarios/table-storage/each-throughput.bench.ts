@@ -47,8 +47,8 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
       bench(`${layout} / ${mode}`, function* () {
         warmWalks();
         const world = createWorld();
-        const Position = trait({ x: 0, y: 0 }, { storage: layout });
-        const Velocity = trait({ x: 1, y: 2 }, { storage: layout });
+        const Position = trait({ x: 0, y: 0 }).setStorage(layout);
+        const Velocity = trait({ x: 1, y: 2 }).setStorage(layout);
         const moving = world.query(Position, Velocity);
         for (let i = 0; i < 8192; i++) world.spawn(Position({ x: i }), Velocity);
         for (const page of moving.getPages()) {
@@ -106,10 +106,10 @@ group('packed motion with edits on an unrelated entity @unrelated-motion', () =>
       bench(`${storage} edit / ${walk ? 'with motion' : 'edits only'}`, function* () {
         warmWalks();
         const world = createWorld();
-        const Position = trait({ x: 0, y: 0 }, { storage: 'table' });
-        const Velocity = trait({ x: 1, y: 2 }, { storage: 'table' });
-        const Other = trait({}, { storage: 'table' });
-        const Flag = trait({}, { storage });
+        const Position = trait({ x: 0, y: 0 }).setStorage('table');
+        const Velocity = trait({ x: 1, y: 2 }).setStorage('table');
+        const Other = trait().setStorage('table');
+        const Flag = trait().setStorage(storage);
         const moving = world.query(Position, Velocity);
         const movers = Array.from({ length: 8192 }, (_, x) => world.spawn(Position({ x }), Velocity));
         const other = world.spawn(Other);

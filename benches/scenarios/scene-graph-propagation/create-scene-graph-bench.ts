@@ -31,6 +31,8 @@ function buildGraph(world: World, traits: Traits) {
   const { ChildOf, OrderedChildren, IsGroup, IsObject, Value, TotalValue } = traits;
   const { targetEntityCount, bottomLeafFraction, groupChildrenCycle, objectChildrenCycle } = CONFIG;
   const allEntities: Entity[] = [];
+  // Groups in spawn order. A query promises no order and the graph must not depend on one.
+  const groups: Entity[] = [];
 
   const spawnGroup = () => {
     const value = Value({ value: (allEntities.length * 37) % 65 });
@@ -38,6 +40,7 @@ function buildGraph(world: World, traits: Traits) {
       ? world.spawn(IsGroup, OrderedChildren, value)
       : world.spawn(IsGroup, value);
     allEntities.push(group);
+    groups.push(group);
     return group;
   };
 
@@ -99,15 +102,15 @@ function buildGraph(world: World, traits: Traits) {
         : world.spawn(IsGroup, Value({ value: 0 }));
 
   if (pending.length > 1) {
+    groups.push(root);
     for (const child of pending) {
       child.add(ChildOf(root));
     }
   }
 
   if (allEntities.length < targetEntityCount) {
-    const groups = world.query(IsGroup);
     for (let i = 0; allEntities.length < targetEntityCount; i++) {
-      spawnLeaf().add(ChildOf(groups.at(i % groups.length)!));
+      spawnLeaf().add(ChildOf(groups[i % groups.length]));
     }
   }
 

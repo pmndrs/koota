@@ -53,8 +53,8 @@ group('entity walk 10k @query @query-walk', () => {
 group('movement 10k @query @query-walk @movement', () => {
   const setup = (packed = false) => {
     const world = createWorld();
-    const positionTrait = packed ? trait({ x: 0, y: 0 }, { storage: 'table' }) : Position;
-    const velocityTrait = packed ? trait({ x: 0, y: 0 }, { storage: 'table' }) : Velocity;
+    const positionTrait = packed ? trait({ x: 0, y: 0 }).setStorage('table') : Position;
+    const velocityTrait = packed ? trait({ x: 0, y: 0 }).setStorage('table') : Velocity;
     const entities = Array.from({ length: 10_000 }, (_, i) =>
       world.spawn(positionTrait({ x: i }), velocityTrait({ x: 1, y: 2 }))
     );
