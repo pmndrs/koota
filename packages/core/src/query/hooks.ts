@@ -5,15 +5,8 @@ import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
 import { refreshMembershipHandler } from './reconciliation';
 import { isQuery } from './query';
-import { ensureInlineQuery, ensureQueryInstance } from './registry';
-import type {
-  Query,
-  QueryInstance,
-  QueryParameter,
-  QuerySubscriber,
-  QuerySubscription,
-  QuerySubscriptions,
-} from './types';
+import { ensureInlineQuery, ensureQueryInstance, watchQuery } from './registry';
+import type { Query, QueryInstance, QueryParameter, QuerySubscriber } from './types';
 
 /** Count a subscribed query on the world and once on every input that can change its membership. */
 function countSubscribedQuery(query: QueryInstance, delta: 1 | -1) {
@@ -94,7 +87,9 @@ function subscribeQuery(
   added: boolean
 ): () => void {
   const query = resolveQueryArgs(ctx, args);
-  return subscribeHook(ctx, callback, (listener) => subscribeQueryInstance(query, added, listener));
+  watchQuery(ctx, query);
+  const key = added ? 'addSubscriptions' : 'removeSubscriptions';
+  return subscribeSet(ctx, (query[key] ??= new Set()), callback);
 }
 
 /** Backs onEnter. Reports entities that start matching from now on. */

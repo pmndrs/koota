@@ -7,7 +7,7 @@ import type { CursorSource, TableCursor } from './types';
 /**
  * Source for one table trait in a walk. A schema trait is read through its cursor and any other
  * through the record its row stores. The walk names its locals for the store, the cursor and
- * the record, and the chunk and row locals belong to the loops below.
+ * the record, and the archetype and row locals belong to the loops below.
  */
 export function compileTableCursor(
   index: number,
@@ -33,36 +33,61 @@ export function compileTableCursor(
   };
 }
 
-/** Each run is a chunk, so every cursor binds it once and the row is the offset in it. */
-export function compileTableRunLoop(columns: TableCursor[], body: string) {
-  return compileRunLoop(
-    'var members = ctx.tables.chunks[pg].entities;',
-    columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' '),
-    'members[row]',
-    false,
-    columns.map(({ index }) => `var to${index} = row;`).join(' '),
-    body
-  );
+/**
+ * Each run is in one archetype, so every cursor binds its column once and seeks by row. Marks
+ * limit the walk to the rows whose bits they give.
+ *
+ * A walk may also read traits stored by entity id, whose binds are written against the locals pg
+ * and off. The run's own pg has been read by the time its rows start, so each row puts its
+ * entity's page there and binds again when the page is another one.
+ */
+export function compileTableRunLoop(
+  columns: TableCursor[],
+  byEntity: string[],
+  offset: boolean,
+  body: string,
+  marks: { bind: string; word: string } | null
+) {
+  const seek = columns.map(({ index }) => `var to${index} = row;`);
+  if (byEntity.length !== 0) {
+    seek.push(`var off = eid & 1023; pg = eid >>> 10;
+        if (pg !== previous) { previous = pg; ${byEntity.join(' ')} }`);
+  }
+  return `${byEntity.length !== 0 ? 'var previous = -1;' : ''}
+    ${compileRunLoop(
+      3,
+      'var members = ctx.archetypes.byId[pg].entities;',
+      columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' '),
+      'members[row]',
+      byEntity.length !== 0,
+      seek.join(' '),
+      offset,
+      body,
+      marks
+    )}`;
 }
 
 /**
- * Source that finds an entity's row and binds every table cursor when the row enters another
- * chunk. A cursor whose trait the chunk lacks binds chunk 0, which has a spare row at every
- * offset, so the row needs no adjusting.
+ * Source that finds an entity's row and binds every table cursor when the row is in another
+ * archetype. A cursor whose trait the archetype lacks binds the first archetype's column, which
+ * has one row to stand in, and its mask turns every row into that one.
  */
-function locate(columns: TableCursor[], rows: string) {
-  const seek = columns.map(({ index: j }) => `to${j} = row;`).join(' ');
+function locate(columns: TableCursor[]) {
   const select = columns
-    .map(({ index: j, bind, probe }) => `tb${j} = ${probe} !== undefined ? tp : 0; ${bind}`)
+    .map(
+      ({ index: j, bind, probe }) =>
+        `if (${probe} !== undefined) { tb${j} = tp; tm${j} = -1; } else { tb${j} = 0; tm${j} = 0; } ${bind}`
+    )
     .join(' ');
-  return `var addr = ((${rows}) || 1) - 1, row = addr & 1023;
-      ${seek}
-      if ((addr >>> 10) !== tp) { tp = addr >>> 10; ${select} }`;
+  const seek = columns.map(({ index: j }) => `to${j} = row & tm${j};`).join(' ');
+  return `var slot = off << 1, row = ids[slot + 1];
+      if (ids[slot] !== tp) { tp = ids[slot]; ${select} }
+      ${seek}`;
 }
 
 function declare(columns: TableCursor[]) {
-  const locals = columns.map(({ index: j }) => `tb${j} = 0, to${j} = 0`).join(', ');
-  return `var rows = ctx.tables.rows, tp = -1, ${locals};`;
+  const locals = columns.map(({ index: j }) => `tb${j} = 0, to${j} = 0, tm${j} = 0`).join(', ');
+  return `var rows = ctx.archetypes.rows, tp = -1, ${locals};`;
 }
 
 /**
@@ -80,7 +105,7 @@ export function compileTableLoop(columns: TableCursor[], sparse: string[], body:
         ${sparse.join(' ')}
         var ids = rows[pg];
       }
-      ${locate(columns, 'ids?.[off]')}
+      ${locate(columns)}
       ${body}
     }`;
 }

@@ -78,7 +78,14 @@ export type EntityMethods = {
 export type EntityIndex = {
   /** The number of currently alive entities. */
   aliveCount: number;
-  /** Alive entities, then the next handle of each freed id. The last one freed is reused first. */
+  /** Reusable entries immediately after the alive region. Retained entries follow them. */
+  freeCount: number;
+  /** Counts every entity that left the alive region. Removal history reads it as a clock. */
+  releases: number;
+  /**
+   * Packed entities in two regions: alive, then reusable. A destroyed entity's id gets its next
+   * generation as it joins the end of the reusable region.
+   */
   dense: Entity[];
   /**
    * Where each entity is in dense, by entity id. It is the allocator's list, held here so a

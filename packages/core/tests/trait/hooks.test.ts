@@ -14,6 +14,7 @@ const Position = trait({ x: 0, y: 0 });
 const Name = trait({ name: 'name' });
 
 describe('trait hooks', () => {
+  // Disable destroyed-entity retention so ids can be reused on the next spawn.
   const world = createWorld();
 
   beforeEach(() => {

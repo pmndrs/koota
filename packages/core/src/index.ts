@@ -86,7 +86,6 @@ export type {
   TraitAccess,
   TraitOut,
   TraitInit,
-  TraitOptions,
   TraitRecord,
   TraitTuple,
   TraitValue,

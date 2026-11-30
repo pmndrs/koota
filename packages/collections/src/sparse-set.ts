@@ -29,6 +29,25 @@ export class SparseSet {
     this.dense[this.length++] = val;
   }
 
+  /** Adds a run of values at once. A value the set already holds falls back to add. */
+  append(values: readonly number[], count: number): void {
+    const { dense, sparse } = this;
+    let length = this.length;
+    let i = 0;
+    if (!this.links) {
+      for (; i < count; i++) {
+        const val = values[i];
+        const key = val & 0xffffff;
+        const head = sparse[key];
+        if (head < length && (dense[head] & 0xffffff) === key) break;
+        sparse[key] = length;
+        dense[length++] = val;
+      }
+      this.length = length;
+    }
+    for (; i < count; i++) this.add(values[i]);
+  }
+
   remove(val: number): void {
     const index = this.getIndex(val);
     if (index === -1) return;

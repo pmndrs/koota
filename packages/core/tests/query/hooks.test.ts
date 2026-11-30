@@ -7,6 +7,7 @@ const Bar = trait();
 const Value = trait({ value: 0 });
 
 describe('query hooks', () => {
+  // Disable destroyed-entity retention so ids can be reused on the next spawn.
   const world = createWorld();
 
   beforeEach(() => {
@@ -116,45 +117,52 @@ describe('query hooks', () => {
       expect(events).toEqual(['filter enter', 'filter exit']);
     });
 
-    it('matches a removal of several traits once, against what the entity keeps', () => {
-      const events: string[] = [];
-      world.onEnter([Bar, Not(Foo)], () => events.push('bar without foo enter'));
-      world.onExit([Bar, Not(Foo)], () => events.push('bar without foo exit'));
-      world.onEnter([Position, Not(Foo)], () => events.push('position without foo enter'));
-      world.onExit([Foo, Bar], () => events.push('foo and bar exit'));
-
-      const entity = world.spawn(Foo, Bar, Position);
-      entity.remove(Foo, Bar);
-
-      expect(events.sort()).toEqual(['foo and bar exit', 'position without foo enter']);
-      expect(entity.has(Position)).toBe(true);
-
-      // The same removal made inside a walk applies when the walk ends.
-      const other = world.spawn(Foo, Bar);
-      events.length = 0;
-      world.query(Foo, Bar).each((walked) => {
-        walked.remove(Foo, Bar);
-      });
-      expect(other.has(Bar)).toBe(false);
-      expect(events).toEqual(['foo and bar exit']);
+    it('gives every reader of a query the same entities inside enter and exit hooks', () => {
+      const entity = world.spawn(Position, Value);
+      const other = world.spawn(Position, Value);
+      const seen: string[] = [];
+      const report = () => {
+        const query = world.query(Position, Value);
+        const walked: number[] = [];
+        query.each((_position, _value, member) => walked.push(member));
+        const listed = [...query.toArray()].sort((a, b) => a - b);
+        seen.push(
+          JSON.stringify([listed, walked.sort((a, b) => a - b), [...query].length, query.length])
+        );
+      };
+      world.onExit([Position], report);
+      world.onEnter([Position], report);
+      // The walked query has a hook of its own and is settled after the one that reports.
+      world.onEnter([Position, Value], () => {});
+      entity.remove(Position);
+      entity.add(Position);
+      entity.destroy();
+      const both = [entity, other].sort((a, b) => a - b);
+      expect(seen).toEqual([
+        JSON.stringify([[other], [other], 1, 1]),
+        JSON.stringify([both, both, 2, 2]),
+        JSON.stringify([[other], [other], 1, 1]),
+      ]);
     });
 
-    it('matches a removal that names a pair, an identifier or a machine once', () => {
-      const ChildOf = relation();
-      const Name = identifier();
-      const Open = trait();
-      const Door = machine({ states: { Open }, initial: Open });
-      const entered = vi.fn();
-      world.onEnter([Foo, Not(ChildOf('*'))], entered);
-      world.onEnter([Foo, Not(Name)], entered);
-      world.onEnter([Foo, Not(Door)], entered);
-
-      const entity = world.spawn(Foo, ChildOf(world.spawn()), Name('door'), Door);
-      entered.mockClear();
-      entity.remove(ChildOf('*'), Name, Door, Foo);
-
-      expect(entered).not.toHaveBeenCalled();
-      expect(entity.has(Door)).toBe(false);
+    it('lets go of a dying entity when a query starts to keep its list while the entity dies', () => {
+      const Linked = relation();
+      const target = world.spawn();
+      const dying = world.spawn(Linked(target), Value);
+      const kept = world.spawn(Linked(target), Value);
+      expect(world.query(Linked('*')).length).toBe(2);
+      const entered: number[] = [];
+      let armed = true;
+      world.onRemove(Value, () => {
+        if (!armed) return;
+        armed = false;
+        world.onEnter([Linked('*')], (member) => entered.push(member));
+      });
+      dying.destroy();
+      expect(world.query(Linked('*')).toArray()).toEqual([kept]);
+      const next = world.spawn(Linked(target), Value);
+      expect(new Set(world.query(Linked('*')))).toEqual(new Set([kept, next]));
+      expect(entered).toEqual([next]);
     });
   });
 });

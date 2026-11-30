@@ -16,8 +16,17 @@ import {
   reconcileDyingTraitQueries,
   reconcileRelationMove,
 } from '../query/reconciliation';
-import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
-import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
+import { notifyWrite, settleWrite } from '../trait/add-batch';
+import {
+  emit,
+  emitSubscribers,
+  hasSubscribers,
+  notifyTraitAdded,
+  notifyReplacedTarget,
+  notifyPairChanged,
+} from '../trait/hooks';
+import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
+import { hasTraitMembership, holdTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -515,7 +524,7 @@ export function commitRelationPair(
   const p = eid >>> 10,
     o = eid & 1023;
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) setTraitMembership(ctx, entity, instance);
+  if (!present) holdTraitMembership(entity, eid, instance);
 
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
@@ -614,6 +623,41 @@ function removeTargetAt(
   }
   const type = data.trait[$internal].type;
   if (type !== 'tag') removePairRecordAt(data.store, type, eid, idx, lastIdx);
+}
+
+/** Tells the queries that watch the relation that a live entity lost a pair. */
+/* @inline */
+function finishPairRemoval(
+  ctx: WorldContext,
+  data: TraitInstance,
+  entity: Entity,
+  target: Entity
+): void {
+  data.version++;
+  reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
+}
+
+export function removeAllRelationTargets(
+  ctx: WorldContext,
+  relation: Relation<Trait>,
+  entity: Entity
+): void {
+  const relationCtx = relation[$internal];
+  const data = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  const eid = getEntityId(entity);
+  const entry = data?.relationTargets?.[eid >>> 10]?.[eid & 1023];
+  if (entry === undefined) return;
+  if (relationCtx.exclusive) {
+    removeRelationTarget(ctx, relation, entity, entry as Entity);
+    return;
+  }
+  const targets = entry as Entity[];
+  // The last target leaves each time, so nothing moves and the list needs no copy.
+  for (let idx = targets.length - 1; idx >= 0; idx--) {
+    const target = targets[idx];
+    removeTargetAt(data!, entity, eid, targets, idx);
+    finishPairRemoval(ctx, data!, entity, target);
+  }
 }
 
 /**

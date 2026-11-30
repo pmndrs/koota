@@ -1,9 +1,11 @@
+import { ensureTraitTable } from '../archetype/space';
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createHook } from '../hook/hook';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
+import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
@@ -15,7 +17,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
   let slot: number;
   let generationId: number;
-  if (ctx.entityIndex.allocator === sharedAllocator) {
+  const shared = ctx.entityIndex.allocator === sharedAllocator;
+  if (shared) {
     slot = claimMaskSlot(traitCtx.sharedMask);
     // Each world walks only the shared tables its own traits use.
     const table = traitCtx.sharedMask.table;
@@ -30,15 +33,28 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     ctx.entityMasks[generationId] ??= createPageTable(ctx.pageLimit, EMPTY_MASK_PAGE);
   }
 
+  // A table trait keeps its membership list and its store in the world's space.
+  const table = trait.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
   const data: TraitInstance = {
     version: 0,
     generationId,
+    edge: generationId * 31 + (slot % 31),
+    // An archetype has one table, so a table trait splits from the start.
+    splits: table !== undefined,
+    inArchetype: table === undefined ? [] : table.inArchetype,
     masks: ctx.entityMasks[generationId],
+    membership: 0,
+    marks: null,
     bitflag: 1 << (slot % 31),
     trait,
-    store: traitCtx.createStore(),
-    subscribedQueryCount: 0,
-    reconcileMembership: undefined,
+    // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
+    // kinds keep more than records, per world.
+    store:
+      table !== undefined
+        ? (table.store as never)
+        : shared && traitCtx.kind === 'trait'
+          ? (ensureSharedStore(trait) as never)
+          : traitCtx.createStore(),
     queries: [],
     trackingQueries: [],
     valueQueries: null,

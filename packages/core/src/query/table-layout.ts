@@ -1,223 +1,195 @@
-import type { SparseSet } from '@koota/collections';
-import { isApplying } from '../command/buffer';
 import { PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { collectTableRuns } from '../storage/runs';
+import {
+  appendArchetypeRunsAround,
+  getArchetypeColumns,
+  groupRows,
+  holdsDyingRow,
+} from '../archetype/rows';
+import type { ArchetypeGraph } from '../archetype/types';
 import { getColumnPage } from '../storage/stores';
-import { getChunkColumns, getChunkEntities, groupRows } from '../storage/table';
-import type { TableStorage } from '../storage/types';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { ViewBinding } from '../view/types';
-import { consecutiveStart } from './layout';
-import { isModifier } from './query';
-import type { QueryInstance, QueryPage, QueryTables, SelectionLayout } from './types';
+import { collectLists, consecutiveStart } from './layout';
+import { stampArchetypes } from './archetypes';
+import { stampMembership } from './sources';
+import type { QueryInstance, QueryPage, SelectionLayout } from './types';
 
 /**
- * A required table trait and an excluded one each decide a table as a whole. Every other term
- * can only narrow the match further.
+ * Whether the pages of a selection are runs of rows. The rows of the query have to be all
+ * matches, and every trait the selection hands out needs a column in each of its archetypes.
  */
-function resolveQueryTables(query: QueryInstance): QueryTables | null {
-  if (query.isTracking) return null;
-  const instances = query.ctx.traitInstances;
-  const required: TraitInstance[] = [];
-  const excluded: TraitInstance[] = [];
-  for (const term of query.parameters) {
-    if (typeof term === 'function') {
-      if ((term as Trait).storage === 'table') required.push(instances[(term as Trait).id]!);
-    } else if (isModifier(term) && term.type === 'not' && term.pairs === null) {
-      for (const trait of term.traits) {
-        if (trait.storage === 'table') excluded.push(instances[trait.id]!);
-      }
-    }
-  }
-  if (required.length === 0) return null;
-  return { required, excluded, storage: undefined, matched: [], known: 0 };
+export function readsRows(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
+  return query.nodes !== null && query.rowFilter === null && layout.packed;
 }
 
 /**
- * The runs of table rows that hold the query's entities, each in a table with every selected
- * trait. Once a structural change has been applied in full, the matching tables contain the
- * query's entities. When their rows count the same they are those entities, and each chunk is one
- * run. A few rows outside the query, such as excluded entities, are stepped over. Null when
- * another term narrows the match further, a row is still in transit or the query has no required
- * table trait, and then the walk goes by entity.
+ * Lays a query's archetypes out as runs of rows, one run each. The runs are the walk's record of
+ * how many rows each archetype had when it started, so a row a callback adds waits for the next
+ * walk. A walk that tests its entities skips the rows that fail as it goes, so its runs are the
+ * same. A dying entity's row waits in its archetype while nothing lists the entity, and the run
+ * is cut around it.
+ *
+ * The runs are written again whenever a row anywhere has moved, in one pass over the
+ * archetypes that allocates nothing. Only a walk nested in another of the same selection gets a
+ * list of its own, since the outer walk still reads the one it started with.
  */
-function findQueryRuns(query: QueryInstance, selected: TraitInstance[]): number[] | null {
-  const storage = query.ctx.tables;
-  // A row that is still moving sits in a table wider than its entity's traits.
-  if (storage === undefined || storage.moving !== -1) return null;
-  if (query.tables === undefined) query.tables = resolveQueryTables(query);
-  const tables = query.tables;
-  if (tables === null) return null;
-  if (tables.storage !== storage || tables.known !== storage.tables.size) {
-    const { required, excluded } = tables;
-    tables.matched = Array.from(storage.tables.values()).filter(
-      ({ traits }) =>
-        required.every((instance) => traits.includes(instance)) &&
-        !excluded.some((instance) => traits.includes(instance))
-    );
-    tables.storage = storage;
-    tables.known = storage.tables.size;
-  }
-  const matched = tables.matched;
-  let rows = 0;
-  for (let t = 0; t < matched.length; t++) {
-    const { traits, length } = matched[t];
-    if (length === 0) continue;
-    rows += length;
-    for (let i = 0; i < selected.length; i++) if (!traits.includes(selected[i])) return null;
-  }
-  const chunks = collectTableRuns(matched);
-  const members = query.exposed.length;
-  if (rows === members) return chunks;
-  // Past one row in sixteen the runs get too short to beat a walk by entity.
-  if (rows - members > rows >>> 4) return null;
-  return collectMemberRuns(storage, chunks, query.exposed, members);
-}
-
-/** Split each chunk into the stretches of rows whose entities the query holds. */
-function collectMemberRuns(
-  storage: TableStorage,
-  chunks: number[],
-  members: SparseSet,
-  expected: number
-): number[] | null {
-  const runs: number[] = [];
-  let end = 0;
-  for (let r = 0, first = 0; r < chunks.length; r += 3) {
-    const chunk = chunks[r];
-    const count = chunks[r + 2] - first;
-    first = chunks[r + 2];
-    const entities = getChunkEntities(storage, chunk);
-    let start = -1;
-    for (let row = 0; row < count; row++) {
-      if (members.has(entities[row])) {
-        if (start === -1) start = row;
-        end++;
-      } else if (start !== -1) {
-        runs.push(chunk, start, end);
-        start = -1;
-      }
+export function layoutQueryTables(query: QueryInstance, layout: SelectionLayout, nested: boolean) {
+  const graph = query.ctx.archetypes;
+  // Most walks find the world as the last one left it, which one number says.
+  if (layout.rows === graph.revision) return;
+  layout.rows = graph.revision;
+  const nodes = query.nodes!;
+  const runs = nested ? [] : layout.runBuffer;
+  const leaving = graph.leaving;
+  let count = 0;
+  let n = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const rows = node.entities.length;
+    if (rows === 0) continue;
+    if (leaving !== undefined && holdsDyingRow(graph, node)) {
+      runs.length = n;
+      count = appendArchetypeRunsAround(graph, node, [leaving], runs, count);
+      n = runs.length;
+    } else {
+      count += rows;
+      runs[n] = node.id;
+      runs[n + 1] = 0;
+      runs[n + 2] = count;
+      n += 3;
     }
-    if (start !== -1) runs.push(chunk, start, end);
   }
-  return end === expected ? runs : null;
+  if (runs.length !== n) runs.length = n;
+  layout.runBuffer = runs;
+  layout.runs = count === 0 ? null : runs;
+  layout.count = count;
 }
 
-const identity = Uint16Array.from({ length: PAGE_SIZE }, (_, i) => i);
+/** The row numbers in order. Pages of consecutive rows hand out stretches of it. */
+let consecutive = new Uint32Array(0);
 
-/** Brings the runs of a selection that reads table traits up to date and drops stale pages. */
-function refreshTableLayout(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
-  const rows = query.ctx.tables!.version;
-  if (layout.membership === query.version && layout.rows === rows) return;
-  layout.membership = query.version;
-  layout.rows = rows;
-  layout.runs =
-    layout.storage === 'table' && !query.isTracking && !query.rechecks
-      ? findQueryRuns(query, binding.instances)
-      : null;
-  layout.pages = null;
+/** A stretch of consecutive row numbers. The shared list is made longer when a run needs it. */
+function consecutiveRows(start: number, count: number): Uint32Array {
+  const end = start + count;
+  if (end > consecutive.length) {
+    consecutive = new Uint32Array(Math.max(PAGE_SIZE, end * 2));
+    for (let i = 0; i < consecutive.length; i++) consecutive[i] = i;
+  }
+  return consecutive.subarray(start, end);
 }
 
-/** A hook can walk before every query has caught up with a change. Nothing is laid out then. */
-export function getTableRuns(
-  query: QueryInstance,
-  binding: ViewBinding,
-  layout: SelectionLayout
-): number[] | null {
-  if (isApplying(query.ctx)) return null;
-  refreshTableLayout(query, binding, layout);
-  return layout.runs;
-}
-
-/** Pages for a selection that reads at least one table trait. */
+/**
+ * Pages for a selection that is read as rows, or that reads a table trait. Read as rows it gets a
+ * page per run. Any other is gathered from the query's whole sequence.
+ */
 export function getTablePages(
   query: QueryInstance,
   binding: ViewBinding,
   layout: SelectionLayout
 ): QueryPage<any>[] {
-  const storage = query.ctx.tables!;
-  if (isApplying(query.ctx)) return gatherPages(query, binding, storage);
-  refreshTableLayout(query, binding, layout);
-  return (layout.pages ??=
-    layout.runs !== null
-      ? createRunPages(storage, layout.runs, binding.instances, layout)
-      : gatherPages(query, binding, storage));
+  const graph = query.ctx.archetypes;
+  if (readsRows(query, binding, layout)) {
+    layoutQueryTables(query, layout, binding.walkDepth !== 0);
+    // Pages outlive a row that moved in another archetype, so they follow the query's own.
+    const stamp = stampArchetypes(query.nodes!);
+    if (layout.membership === stamp && layout.pages !== null) return layout.pages;
+    layout.membership = stamp;
+    const pages: QueryPage<any>[] = [];
+    if (layout.runs !== null) appendRunPages(graph, layout.runs, binding.instances, layout, pages);
+    return (layout.pages = pages);
+  }
+  // Gathered pages follow the query's entities and where their rows are.
+  const stamp = stampMembership(query);
+  if (layout.gathered === stamp && layout.gatheredRows === graph.revision && layout.pages !== null) {
+    return layout.pages;
+  }
+  layout.gathered = stamp;
+  layout.gatheredRows = graph.revision;
+  const lists: (readonly Entity[])[] = [];
+  const lengths: number[] = [];
+  collectLists(query, lists, lengths);
+  const pages: QueryPage<any>[] = [];
+  for (let i = 0; i < lists.length; i++) gatherPages(graph, binding, lists[i], lengths[i], pages);
+  return (layout.pages = pages);
 }
 
 /**
- * One page per run. A run that covers its chunk borrows the chunk's own entity list and counts
- * the rows it had when the page was made, so rows appended later stay outside it. Any other run
- * copies its stretch of the list.
+ * One page per run. A run that covers its archetype borrows the archetype's own entity list and
+ * counts the rows it had when the page was made, so rows appended later stay outside it. Any
+ * other run copies its stretch of the list.
  */
-function createRunPages(
-  storage: TableStorage,
+function appendRunPages(
+  graph: ArchetypeGraph,
   runs: number[],
   instances: TraitInstance[],
-  layout: SelectionLayout
+  layout: SelectionLayout,
+  pages: QueryPage<any>[]
 ) {
-  const pages: QueryPage<any>[] = [];
   for (let r = 0, first = 0; r < runs.length; r += 3) {
-    const chunk = runs[r];
+    const id = runs[r];
     const start = runs[r + 1];
     const count = runs[r + 2] - first;
     first = runs[r + 2];
-    const entities = getChunkEntities(storage, chunk);
-    const rows = identity.subarray(start, start + count);
+    const entities = graph.byId[id].entities;
+    const rows = consecutiveRows(start, count);
     pages.push({
       index: pages.length,
       start,
       entities: count === entities.length ? entities : entities.slice(start, start + count),
-      stores: (layout.stores[chunk] ??= instances.map((instance) => getColumnPage(instance, chunk))),
+      stores: (layout.stores[id] ??= instances.map((instance) =>
+        getArchetypeColumns(graph, instance, id)
+      )),
       indices: instances.map(() => rows),
       count,
     });
   }
-  return pages;
 }
 
-function sameRows(first: Uint16Array, rows: number[]) {
+function sameRows(first: Uint32Array, rows: number[]) {
   for (let i = 0; i < first.length; i++) if (first[i] !== rows[i]) return false;
   return true;
 }
 
 /**
- * Pages built entity by entity, for a query that another term narrows and for a selection that
- * also reads traits stored by entity id. Storage groups the entities by the chunk of their row,
- * and by their entity page as well when the selection reads both storages.
+ * Pages built entity by entity. The entities are grouped by the archetype of their row, and by
+ * their entity page as well when the selection also reads traits stored by entity id. A trait
+ * the archetype lacks reads the row that stands in for it.
  */
 function gatherPages(
-  query: QueryInstance,
+  graph: ArchetypeGraph,
   binding: ViewBinding,
-  storage: TableStorage
-): QueryPage<any>[] {
+  entities: readonly Entity[],
+  length: number,
+  pages: QueryPage<any>[]
+) {
   const { instances, traits } = binding;
   const mixed = traits.some((trait) => trait.storage !== 'table');
-  const { dense, length } = query.exposed;
-  const groups = groupRows(storage, dense as Entity[], length, mixed);
-  return groups.map(({ chunk, page, entities, rows: tableRows, ids }, index) => {
-    const rows = Uint16Array.from(tableRows);
+  const groups = groupRows(graph, entities, length, mixed);
+  for (let g = 0; g < groups.length; g++) {
+    const { archetype, page, entities: members, rows: tableRows, ids } = groups[g];
+    const rows = Uint32Array.from(tableRows);
     const idRows = mixed && !sameRows(rows, ids) ? Uint16Array.from(ids) : rows;
     const stores: ReturnType<typeof getColumnPage>[] = [];
-    const indices: Uint16Array[] = [];
+    const indices: (Uint16Array | Uint32Array)[] = [];
     for (let j = 0; j < instances.length; j++) {
       const instance = instances[j];
       if (traits[j].storage !== 'table') {
         stores.push(getColumnPage(instance, page));
         indices.push(idRows);
       } else {
-        stores.push(getChunkColumns(storage, instance, chunk));
-        indices.push(rows);
+        stores.push(getArchetypeColumns(graph, instance, archetype));
+        indices.push(instance.inArchetype[archetype] ? rows : new Uint32Array(members.length));
       }
     }
     const first = indices[0];
-    return {
-      index,
+    pages.push({
+      index: pages.length,
       start: indices.every((other) => other === first) ? consecutiveStart(first) : undefined,
-      entities,
+      entities: members,
       stores,
       indices,
-      count: entities.length,
-    };
-  });
+      count: members.length,
+    });
+  }
 }

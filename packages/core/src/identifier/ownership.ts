@@ -11,8 +11,8 @@ import {
   reconcileIdentifierRemoval,
 } from '../query/reconciliation';
 import { getExclusiveTarget } from '../relation/targets';
-import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { clearTraitMembership, setTraitMembership } from '../trait/membership';
+import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
+import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';

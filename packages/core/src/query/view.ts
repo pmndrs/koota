@@ -6,13 +6,17 @@ import { getRootIdentifierOwners } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
+import { findArchetypeEntity } from '../archetype/rows';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { Trait } from '../trait/types';
+import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
+import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { sortByView, sortView } from '../view/ordered-view';
 import type {
+  Callback,
   EntityComparator,
   EntitySource,
   IterationBufferPool,
@@ -21,7 +25,9 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { getQueryPages, getQueryRuns } from './layout';
+import { countArchetypes } from './archetypes';
+import { ensureSelectionLayout, getQueryPages, getQueryRuns, layoutWalk } from './layout';
+import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -29,7 +35,13 @@ import {
   findInlineQuery,
   rememberInlineQuery,
 } from './registry';
-import { walkQueryRows } from './row-walk';
+import {
+  countMarkedRows,
+  flattenQuery,
+  readMarkedRows,
+  readQueryEntities,
+  readQueryVersion,
+} from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import type { Query, QueryInstance, QueryParameter, QueryView, QueryPage } from './types';
@@ -59,8 +71,16 @@ class View implements QueryView<any> {
     return this.source.length;
   }
 
-  has(entity: Entity) {
-    return this.query.exposed.has(entity);
+  getRevision(): number {
+    return this.query.version;
+  }
+
+  get entities(): readonly Entity[] {
+    const source = this.source;
+    const dense = source.dense as Entity[];
+    // Retired slots are outside the query's current membership.
+    if (dense.length !== source.length) dense.length = source.length;
+    return dense;
   }
 
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
@@ -72,11 +92,11 @@ class View implements QueryView<any> {
   }
 
   getPages(): readonly QueryPage<any>[] {
-    return getQueryPages(this.query, this.source, this.binding);
+    return getQueryPages(this.query, this.binding);
   }
 
-  getRuns(): number[] | null {
-    return getQueryRuns(this.query, this.binding);
+  getRuns(entities: readonly Entity[]): number[] | null {
+    return entities === this.source.dense ? getQueryRuns(this.query, this.binding) : null;
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -90,11 +110,83 @@ class View implements QueryView<any> {
 // Share traversal methods without a second constructor on the query allocation path.
 Object.setPrototypeOf(View.prototype, EntityView.prototype);
 
+/**
+ * The view of a query that keeps no list. Its matches are rows of its archetypes, and a reader
+ * that needs a sequence gets them gathered into one, which is gathered again when they change.
+ */
+class RowView extends View {
+  get length() {
+    const query = this.query;
+    const test = query.rowFilter;
+    // Rows are counted without being read, by their number or by their marks.
+    if (test === null) return countArchetypes(query);
+    if (this.ctx.archetypes.leaving === undefined) return countMarkedRows(query);
+    return flattenQuery(query).length;
+  }
+
+  getSource(): EntitySource {
+    return flattenQuery(this.query);
+  }
+
+  getRevision(): number {
+    return readQueryVersion(this.query);
+  }
+
+  get entities(): readonly Entity[] {
+    const source = this.getSource();
+    const dense = source.dense as Entity[];
+    if (dense.length !== source.length) dense.length = source.length;
+    return dense;
+  }
+
+  /** The gathered sequence lies in no runs of entity ids. Its walk goes by rows. */
+  getRuns(): number[] | null {
+    return null;
+  }
+
+  /**
+   * A selection of table traits the query requires is walked as runs of rows, which is the
+   * common case. Its walk is called from here, so V8 can inline it and the callback into
+   * whoever called each. Any other selection is walked list by list.
+   */
+  each(callback: Callback) {
+    const { ctx, binding, pool, query } = this;
+    const buffers = takeIterationBuffers(pool, binding);
+    const layout = ensureSelectionLayout(query, binding);
+    if (
+      layout.packed &&
+      buffers.iterators!.ranged === 'table' &&
+      binding.untracked === ctx.trackingRevision
+    ) {
+      // Most walks find the world as the last one left it, which one number says.
+      if (layout.rows !== ctx.archetypes.revision) {
+        layoutQueryTables(query, layout, binding.walkDepth > 1);
+      }
+      beginDefer(ctx);
+      const runs = layout.runs;
+      // The rows come from the runs, so the walk is handed no list. The guard ends the walk when
+      // the callback throws and is the only call between here and the loop.
+      if (runs !== null) {
+        const walk = (buffers.dense ??= buffers.iterators!.bind!(buffers, binding.stores));
+        guardWalk(walk, ctx, buffers.changedEntities, callback, runs, 0, buffers);
+      }
+      endRowWalk(ctx, buffers);
+      return this;
+    }
+    buffers.guard = query;
+    query.iterating++;
+    const count = layoutWalk(query, binding, buffers);
+    beginDefer(ctx);
+    walkLists(ctx, binding, count, callback, buffers);
+    return this;
+  }
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
   let view = binding.view as View | null;
   if (view === null) {
-    view = new View(ctx, query, binding);
+    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
     binding.view = view;
   }
   return view;
@@ -125,7 +217,19 @@ function runQueryInstance<T extends QueryParameter[]>(
 function runQueryFirst(query: QueryInstance): Entity | undefined {
   // Reading one entity still consumes the entire tracking batch.
   if (query.isTracking) consumeTrackingBatch(query);
-  const { dense, length } = query.exposed;
+  const nodes = query.nodes;
+  // Rows give up their first entity without being gathered, by their order or by their marks.
+  if (nodes !== null) {
+    if (query.rowFilter !== null) return readMarkedRows(query).first(query.ctx, nodes);
+    const graph = query.ctx.archetypes;
+    for (let i = 0; i < nodes.length; i++) {
+      if (nodes[i].entities.length === 0) continue;
+      const first = findArchetypeEntity(graph, nodes[i]);
+      if (first !== undefined) return first;
+    }
+    return undefined;
+  }
+  const { dense, length } = readQueryEntities(query);
   return length !== 0 ? (dense[0] as Entity) : undefined;
 }
 

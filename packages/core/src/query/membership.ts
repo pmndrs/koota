@@ -32,9 +32,8 @@ export function dropEntityFromBatches(query: QueryInstance, entity: Entity) {
 }
 
 export function addEntityToQuery(query: QueryInstance, entity: Entity) {
-  if (query.rechecks || query.ctx.queryRoot !== undefined) {
-    if (!enterQuery(query, entity)) return;
-  } else query.entities.add(entity);
+  // A move that adds several traits can reach the same query once for each of them.
+  if (!enterQuery(query, entity)) return;
   query.version++;
 
   if (query.addSubscriptions !== null) {
