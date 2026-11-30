@@ -32,12 +32,10 @@ function walkRows(page: QueryPage, visit: (pi: number, vi: number) => void) {
 function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
   warmWalks();
   const world = createWorld();
-  const packed = (table: boolean): { storage: TraitStorage } => ({
-    storage: table ? 'table' : 'sparse',
-  });
-  const Position = trait({ x: 0, y: 0 }, packed(mode !== 'sparse'));
-  const Velocity = trait({ x: 1, y: 2 }, packed(mode === 'hybrid' || mode === 'table'));
-  const Selected = trait({}, packed(mode === 'table'));
+  const packed = (table: boolean): TraitStorage => (table ? 'table' : 'sparse');
+  const Position = trait({ x: 0, y: 0 }).setStorage(packed(mode !== 'sparse'));
+  const Velocity = trait({ x: 1, y: 2 }).setStorage(packed(mode === 'hybrid' || mode === 'table'));
+  const Selected = trait().setStorage(packed(mode === 'table'));
   const moving = world.query(Position, Velocity);
   const selected = world.query(Position, Selected);
   const entities = Array.from({ length: 65536 }, (_, i) => world.spawn(Position({ x: i })));
@@ -195,11 +193,11 @@ group('spawn and destroy 1k with five traits @table-storage @table-lifecycle', (
   for (const storage of ['sparse', 'table'] as const) {
     bench(`${storage} / spawn + destroy`, function* () {
       const world = createWorld();
-      const Position = trait({ x: 0, y: 0 }, { storage });
-      const Velocity = trait({ x: 1, y: 2 }, { storage });
-      const Mass = trait({ value: 1 }, { storage });
-      const Solid = trait({}, { storage });
-      const Awake = trait({}, { storage });
+      const Position = trait({ x: 0, y: 0 }).setStorage(storage);
+      const Velocity = trait({ x: 1, y: 2 }).setStorage(storage);
+      const Mass = trait({ value: 1 }).setStorage(storage);
+      const Solid = trait().setStorage(storage);
+      const Awake = trait().setStorage(storage);
       const moving = world.query(Position, Velocity);
       // Rows that stay give each destroy a row to move into its place.
       for (let i = 0; i < 2000; i++) world.spawn(Position, Velocity, Mass, Solid, Awake);

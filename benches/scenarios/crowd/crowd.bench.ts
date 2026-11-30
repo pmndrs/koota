@@ -3,39 +3,43 @@
  *
  * Every agent holds six data traits for life and is moved every frame. Each agent also holds one
  * of three states and may be selected, grounded, visible and under any of four status effects,
- * all as tags that change during play. At the app size there are 512 agents. A frame changes 16
- * states, 8 selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order
- * unlike the spawn order. It then moves every agent, copies the visible ones to a render buffer,
- * tires the fleeing ones and makes the alert ones more aware, each result written to a trait of
- * the agent. A walk marks the traits it only reads.
+ * all as tags that change during play. There are 512 agents. A frame changes 16 states, 8
+ * selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order unlike the
+ * spawn order. It then moves every agent, copies the visible ones to a render buffer, tires the
+ * fleeing ones and makes the alert ones more aware, each result written to a trait of the agent.
  *
  * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
  * holding one or two agents, with neighbours rarely in the same one. Five of the tags pick no
- * walk. They are only asked about by entity.
+ * walk. They are only asked about by entity. This is the shape that favours storing a tag by
+ * entity id: it changes often, on entities that carry data, and nothing walks by it.
  *
- * The benches split the frame into its flag changes and its walks.
+ * The first group declares no storage, as an app would write it. Every flag change then moves a
+ * row of six values and every walk goes through hundreds of archetypes. The second group stores
+ * the tags by entity id. The agents then share one archetype, a flag change moves nothing and a
+ * walk picked by a flag tests each agent as it goes. The rows split the frame into its flag
+ * changes and its walks.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Not, R, trait, type Entity } from 'koota';
-import { COUNT } from '../../size';
-import { warmTraits } from '../../warm-traits';
+import { createWorld, Not, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
-// Every count below is a share of the bench size.
+// The size the common app has. Every count below is a share of it.
+const COUNT = 512;
 const MASK = COUNT - 1;
 
 type Vector = { x: number; y: number };
 
-function createCrowd() {
-  const IsIdle = trait();
-  const IsAlert = trait();
-  const IsFleeing = trait();
-  const IsSelected = trait();
-  const IsGrounded = trait();
-  const IsVisible = trait();
+function createCrowd(tagsByEntity: boolean) {
+  const tag = () => (tagsByEntity ? trait().setStorage('sparse') : trait());
+  const IsIdle = tag();
+  const IsAlert = tag();
+  const IsFleeing = tag();
+  const IsSelected = tag();
+  const IsGrounded = tag();
+  const IsVisible = tag();
   const states = [IsIdle, IsAlert, IsFleeing];
   // Status effects come and go on their own and no walk is picked by one.
-  const effects = [trait(), trait(), trait(), trait()];
+  const effects = [tag(), tag(), tag(), tag()];
 
   const Position = trait({ x: 0, y: 0 });
   const Velocity = trait({ x: 0, y: 0 });
@@ -150,24 +154,24 @@ function createCrowd() {
   };
 
   let moves = 0;
-  function move(position: Vector, velocity: Readonly<Vector>) {
+  function move(position: Vector, velocity: Vector) {
     position.x += velocity.x;
     position.y += velocity.y;
   }
   const moveAll = () => {
-    world.query(Position, R(Velocity)).each(move);
+    world.query(Position, Velocity).each(move);
     moves++;
   };
 
   // The visible agents go to a buffer, as they would on their way to a renderer.
   const drawn = new Float64Array(COUNT * 2);
   let drawnCount = 0;
-  function draw(position: Readonly<Vector>) {
+  function draw(position: Vector) {
     drawn[drawnCount++] = position.x;
     drawn[drawnCount++] = position.y;
   }
   // The other two walks write what they work out to a trait of the agent, as a system does.
-  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
+  function tire(velocity: Vector, fatigue: { value: number }) {
     fatigue.value += velocity.x + velocity.y;
   }
   function notice(awareness: { level: number }) {
@@ -175,8 +179,8 @@ function createCrowd() {
   }
   const walkFlagged = () => {
     drawnCount = 0;
-    world.query(R(Position), IsVisible).each(draw);
-    world.query(R(Velocity), Fatigue, IsFleeing).each(tire);
+    world.query(Position, IsVisible).each(draw);
+    world.query(Velocity, Fatigue, IsFleeing).each(tire);
     world.query(Awareness, IsAlert, Not(IsSelected)).each(notice);
     expected[0] += fleeing;
     expected[1] += watchful;
@@ -229,22 +233,26 @@ function createCrowd() {
   return { world, frame, changeFlags, moveAll, walkFlagged, check };
 }
 
-group(`crowd ${COUNT} @crowd @fragmented`, () => {
-  for (const [name, part] of [
-    ['frame', 'frame'],
-    ['flag changes', 'changeFlags'],
-    ['walk all', 'moveAll'],
-    ['walk flagged', 'walkFlagged'],
-  ] as const) {
-    bench(name, function* () {
-      warmWalks();
-      warmTraits();
-      const crowd = createCrowd();
-      // Enough frames for every agent to have changed each of its flags at least once.
-      for (let i = 0; i < 96; i++) crowd.frame();
+for (const [title, tagsByEntity] of [
+  ['crowd 512 @crowd @fragmented', false],
+  ['crowd 512, tags by entity id @crowd @declared', true],
+] as const) {
+  group(title, () => {
+    for (const [name, part] of [
+      ['frame', 'frame'],
+      ['flag changes', 'changeFlags'],
+      ['walk all', 'moveAll'],
+      ['walk flagged', 'walkFlagged'],
+    ] as const) {
+      bench(name, function* () {
+        warmWalks();
+        const crowd = createCrowd(tagsByEntity);
+        // Enough frames for every agent to have changed each of its flags at least once.
+        for (let i = 0; i < 96; i++) crowd.frame();
 
-      yield { bench: crowd[part], snapshot: crowd.check };
-      crowd.world.destroy();
-    });
-  }
-});
+        yield { bench: crowd[part], snapshot: crowd.check };
+        crowd.world.destroy();
+      });
+    }
+  });
+}
