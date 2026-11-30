@@ -36,20 +36,19 @@ export function addRowPage(graph: ArchetypeGraph, entity: Entity) {
 /** The archetype an entity is in. A dying entity reads as the one its row still waits in. */
 export /* @inline */ function getArchetype(graph: ArchetypeGraph, entity: Entity): Archetype {
   const eid = getEntityId(entity);
-  const id = graph.rows[eid >>> 10][(eid & 1023) << 1];
-  return id === 0 ? graph.root : graph.byId[id];
+  return graph.byId[graph.rows[eid >>> 10][(eid & 1023) << 1]];
 }
 
 /**
  * The table traits an entity holds, as the words of its archetype, for matching it against a
- * query. A dying entity is in no query, so it holds none here while its row waits. Id 0 answers
- * for it, as it does for an entity without a row.
+ * query. A dying entity is in no query, so it holds none here while its row waits. Id 0, the
+ * archetype of no entity, answers for it.
  */
 export /* @inline @pure */ function getMatchWords(graph: ArchetypeGraph, eid: number): number[] {
   return graph.byId[eid === graph.leavingId ? 0 : graph.rows[eid >>> 10][(eid & 1023) << 1]].words;
 }
 
-/** The row an entity has in its archetype, which is zero when it holds no table trait. */
+/** The row an entity has in its archetype. */
 export /* @inline @pure */ function getRow(graph: ArchetypeGraph, eid: number): number {
   return graph.rows[eid >>> 10][((eid & 1023) << 1) + 1];
 }
@@ -154,7 +153,7 @@ export function moveRow(
 
 /**
  * A dying entity is in no query from here on, while it keeps its row for now. Its archetype is
- * told, since nothing lists the entity. An entity without a row leaves the same way.
+ * told, since nothing lists the entity.
  */
 export function holdDyingRow(graph: ArchetypeGraph, entity: Entity) {
   const archetype = getArchetype(graph, entity);
@@ -189,14 +188,13 @@ export function holdsDyingRow(graph: ArchetypeGraph, archetype: Archetype): bool
  * A table trait's columns for the rows of an archetype. An archetype that lacks the trait reads
  * the column at id 0, whose single row stands in.
  */
-export function getArchetypeColumns(graph: ArchetypeGraph, instance: TraitInstance, id: number) {
+export function getArchetypeColumns(instance: TraitInstance, id: number) {
   return getColumnPage(instance, instance.inArchetype[id] ? id : 0);
 }
 
 /**
  * Group entities by the archetype that holds their row, in the order each archetype is first
- * met, and by their entity page as well when asked. An entity without a row is grouped under id
- * 0, at row zero.
+ * met, and by their entity page as well when asked.
  */
 export function groupRows(
   graph: ArchetypeGraph,
@@ -224,31 +222,26 @@ export function groupRows(
 }
 
 /**
- * Adds the runs of an archetype cut around the rows of the entities given, which all have their
- * rows in it. A run is the archetype's id, the first row and the count of entities up to its
- * end. Returns the new entity count. No row that stays in is read.
+ * Adds the runs of an archetype cut around the row of the dying entity, which waits in it. A run
+ * is the archetype's id, the first row and the count of entities up to its end. Returns the new
+ * entity count. No row that stays in is read.
  */
 export function appendArchetypeRunsAround(
   graph: ArchetypeGraph,
   archetype: Archetype,
-  outside: Entity[],
+  leaving: Entity,
   runs: number[],
   end: number
 ): number {
-  const cuts = outside.map((entity) => getRow(graph, getEntityId(entity)));
-  cuts.sort((a, b) => a - b);
+  const cut = getRow(graph, getEntityId(leaving));
   const { id, entities } = archetype;
-  let start = 0;
-  for (let i = 0; i < cuts.length; i++) {
-    if (cuts[i] > start) {
-      end += cuts[i] - start;
-      runs.push(id, start, end);
-    }
-    start = cuts[i] + 1;
+  if (cut > 0) {
+    end += cut;
+    runs.push(id, 0, end);
   }
-  if (start < entities.length) {
-    end += entities.length - start;
-    runs.push(id, start, end);
+  if (cut + 1 < entities.length) {
+    end += entities.length - cut - 1;
+    runs.push(id, cut + 1, end);
   }
   return end;
 }

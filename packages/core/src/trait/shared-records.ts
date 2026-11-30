@@ -10,10 +10,6 @@ import type { Trait, TraitInstanceArray } from './types';
  * way it does for a table trait, and needs no world to find the store.
  */
 
-/** Source that finds a record by entity id and answers nothing for an entity that lacks the trait. */
-const locateHeld =
-  'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return;';
-
 /**
  * The store a trait stored by entity id has for every world that shares entity ids, made the
  * first time one of them registers the trait. The reader and the writer of its records are put
@@ -32,6 +28,9 @@ export function ensureSharedStore(trait: Trait): unknown {
   };
   if (context.type === 'soa') {
     const schema = trait.schema as Schema;
+    // Finds a record by entity id and answers nothing for an entity that lacks the trait.
+    const locateHeld =
+      'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return;';
     direct[$read] = createRowReader(schema, locateHeld, mask, store);
     direct[$write] = createRowSetter(schema, locateHeld, mask, store);
   } else if (context.type === 'aos') {

@@ -16,8 +16,8 @@ export type Archetype = {
    */
   words: number[];
   /**
-   * The archetype one trait away, by the trait's edge. A trait stored by entity id leads back
-   * here. An edge is made the first time it is taken.
+   * The archetype one table trait away, by the trait's edge. An edge is made the first time it
+   * is taken.
    */
   edges: (Archetype | undefined)[];
   /** The table traits its entities hold, as this world's instances. */
@@ -75,13 +75,6 @@ export type TraitTable = {
   inArchetype: boolean[];
   /** The trait's store, with one column per archetype for each field. */
   store: unknown;
-  /**
-   * Reads the trait's record by entity id, into the record given when there is one. Undefined
-   * when the entity lacks the trait.
-   */
-  read: ((eid: number, out?: Record<string, unknown>) => unknown) | undefined;
-  /** Writes the keys of a value by entity id. It writes nothing when the entity lacks the trait. */
-  write: ((eid: number, value: unknown) => boolean | undefined) | undefined;
 };
 
 /**
@@ -92,8 +85,8 @@ export type TraitTable = {
  */
 export type ArchetypeSpace = {
   /**
-   * Every archetype by id. Id 0 is no archetype and means an entity has no row. An id is given
-   * back when its world is destroyed.
+   * Every archetype by id. Id 0 is the archetype of no entity, and an entity not yet placed reads
+   * as it. An id is given back when its world is destroyed.
    */
   byId: (Archetype | undefined)[];
   free: number[];
@@ -103,9 +96,8 @@ export type ArchetypeSpace = {
    * the space has leased has a page here, the shared empty one until a row is written.
    */
   rows: Uint32Array[];
-  /** The table of each table trait used in the space, by trait id and as a list. */
+  /** The table of each table trait used in the space, by trait id. */
   tables: Map<number, TraitTable>;
-  list: TraitTable[];
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
@@ -114,7 +106,7 @@ export type ArchetypeGraph = {
   /** The space's archetypes by id and its rows, held here so a read skips the space. */
   byId: Archetype[];
   rows: Uint32Array[];
-  /** The archetype of the entities that hold no table trait. It has no rows and its id is 0. */
+  /** The archetype of the entities that hold no table trait. */
   root: Archetype;
   /** The world's own archetypes, the root first. */
   nodes: Archetype[];

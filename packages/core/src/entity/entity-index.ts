@@ -9,6 +9,7 @@ export const createEntityIndex = (
   growTables: (owner: WorldContext, pageLimit: number) => void
 ): EntityIndex => ({
   aliveCount: 0,
+  freeCount: 0,
   dense: [],
   sparse: allocator.sparse,
   ownedPages: [],
@@ -61,7 +62,6 @@ export const releaseEntity = (index: EntityIndex, entity: Entity): void => {
   const entityId = getEntityId(entity);
   const denseIdx = index.sparse[entityId];
   if (denseIdx === undefined || denseIdx >= index.aliveCount) return;
-  index.releases++;
   const lastIdx = index.aliveCount - 1;
   const lastEntity = index.dense[lastIdx];
   index.sparse[getEntityId(lastEntity)] = denseIdx;

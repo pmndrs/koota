@@ -6,7 +6,7 @@ import {
   createRowReader,
   createRowSetter,
   createRowWriter,
-  createSchemaAccessors,
+  createLocatedAccessors,
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
@@ -29,14 +29,10 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     direct && (value === undefined || typeof value === 'object') ? value : initialize(value);
   // A schema trait finds its row inside the compiled accessor, so a read is one call. The index
   // it is given is the entity id, which the entity's page of rows turns into an archetype and a
-  // row. Id 0 means the entity has no row, and the column there only stands in.
+  // row.
   const located =
     type === 'soa'
-      ? createSchemaAccessors(
-          schema,
-          type,
-          `var w = ctx.archetypes.rows[index >>> 10], s = (index & 1023) << 1, p = w[s], o = w[s + 1]; if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`
-        )
+      ? createLocatedAccessors(schema, locateByEntity(schema, 'ctx.archetypes.rows'))
       : undefined;
   return {
     // A table record is written by the move that places the row.
@@ -187,11 +183,12 @@ export function dropColumns(store: unknown, archetype: number) {
 }
 
 /**
- * Source that finds an entity's archetype and row in the rows of a space. A reader or writer
- * built around it returns early when the entity has no row or its archetype lacks the trait.
+ * Source that finds an entity's archetype and row in the rows of a space, which the expression
+ * given names. A reader or writer built around it returns early when the entity is not placed or
+ * its archetype lacks the trait.
  */
-function locateByEntity(schema: Schema): string {
-  return `var w = rows[index >>> 10], s = (index & 1023) << 1, p = w[s], o = w[s + 1]; if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
+function locateByEntity(schema: Schema, rows = 'rows'): string {
+  return `var w = ${rows}[index >>> 10], s = (index & 1023) << 1, p = w[s], o = w[s + 1]; if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
 }
 
 /**

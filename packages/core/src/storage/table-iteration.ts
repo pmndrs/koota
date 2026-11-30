@@ -2,7 +2,6 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import { $internal } from '../internal';
 import type { MarkedRows } from '../archetype/types';
 import type { Trait } from '../trait/types';
-import { compileRunLoop } from './runs';
 import type { CursorSource, TableCursor } from './types';
 
 /**
@@ -35,8 +34,13 @@ export function compileTableCursor(
 }
 
 /**
- * Each run is in one archetype, so every cursor binds its column once and seeks by row. Marks
- * limit the walk to the rows whose bits they give.
+ * Source for the walk of runs of rows. A run is a stretch of rows in one archetype, listed as the
+ * archetype's id, the first row and the count of entities up to the end of the run. Every cursor
+ * binds its column once per run and seeks by row. The body reads the local i as the entity's
+ * index, which counts on from first0.
+ *
+ * Marks limit the walk to the rows of the run that are in it. They bring a bind that runs once
+ * per run and the loops over those rows, and the index then counts the rows visited.
  *
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its
@@ -45,27 +49,37 @@ export function compileTableCursor(
 export function compileTableRunLoop(
   columns: TableCursor[],
   byEntity: string[],
-  offset: boolean,
   body: string,
   marks: MarkedRows | null
 ) {
-  const seek = columns.map(({ index }) => `var to${index} = row;`);
-  if (byEntity.length !== 0) {
-    seek.push(`var off = eid & 1023; pg = eid >>> 10;
-        if (pg !== previous) { previous = pg; ${byEntity.join(' ')} }`);
-  }
-  return `${byEntity.length !== 0 ? 'var previous = -1;' : ''}
-    ${compileRunLoop(
-      3,
-      'var members = ctx.archetypes.byId[pg].entities;',
-      columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' '),
-      'members[row]',
-      byEntity.length !== 0,
-      seek.join(' '),
-      offset,
-      body,
-      marks
-    )}`;
+  const row = `var entity = members[row];
+        ${columns.map(({ index }) => `var to${index} = row;`).join(' ')}
+        ${
+          byEntity.length === 0
+            ? ''
+            : `var eid = entity & ${ENTITY_ID_MASK}, off = eid & 1023; pg = eid >>> 10;
+        if (pg !== previous) { previous = pg; ${byEntity.join(' ')} }`
+        }
+        ${body}`;
+  const rows =
+    marks === null
+      ? `var shift = (delta + first0) | 0;
+      for (var row = start; row < limit; row = (row + 1) | 0) {
+        var i = (row + shift) | 0;
+        ${row}
+      }`
+      : `${marks.bind}
+      ${marks.rows(`var i = n; n = (n + 1) | 0;
+          ${row}`)}`;
+  return `var first = 0${marks === null ? '' : ', n = first0 | 0'}${byEntity.length === 0 ? '' : ', previous = -1'};
+    for (var r = 0; r < runs.length; r += 3) {
+      var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
+      var delta = first - start, limit = end - delta;
+      var members = ctx.archetypes.byId[pg].entities;
+      ${columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' ')}
+      ${rows}
+      first = end;
+    }`;
 }
 
 /**

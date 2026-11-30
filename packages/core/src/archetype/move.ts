@@ -8,7 +8,12 @@ import {
   reconcileTraitQueries,
 } from '../query/reconciliation';
 import { emit, notifyTraitAdded } from '../trait/hooks';
-import { dropTraitMembership, holdTraitMembership, settleRemoval } from '../trait/membership';
+import {
+  dropTraitMembership,
+  holdsTrait,
+  holdTraitMembership,
+  settleRemoval,
+} from '../trait/membership';
 import { getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -66,8 +71,8 @@ function settleMove(
   added: TraitInstance[],
   removed: TraitInstance[]
 ) {
-  for (let i = 0; i < removed.length; i++) dropTraitMembership(entity, eid, removed[i]);
-  for (let i = 0; i < added.length; i++) holdTraitMembership(entity, eid, added[i]);
+  for (let i = 0; i < removed.length; i++) dropTraitMembership(eid, removed[i]);
+  for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
 
   // A query without a list hears of the whole move once. The others hear of it trait by trait.
   reconcileMovedQueries(ctx, entity, added, removed);
@@ -178,7 +183,7 @@ export function placeWithTraits(
     const accessors = trait[$internal];
     if (accessors.rowAccessors === undefined) {
       accessors.add(ctx, eid, instance.store, value as never);
-      holdTraitMembership(entity, eid, instance);
+      holdTraitMembership(eid, instance);
       continue;
     }
     const write = accessors.rowAccessors.write;
@@ -224,7 +229,7 @@ export function addTraitToEntity(
   // A table trait is one edge of the archetype, which the row crosses.
   if (accessors.rowAccessors !== undefined) addRecord(ctx, entity, eid, instance, value);
   else accessors.add(ctx, eid, instance.store, value);
-  holdTraitMembership(entity, eid, instance);
+  holdTraitMembership(eid, instance);
 
   reconcileTraitQueries(ctx, entity, instance, 'add');
 
@@ -264,7 +269,7 @@ export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instanc
     const after = stepArchetype(graph, getArchetype(graph, entity), instance);
     moveRow(graph, entity, eid, after, after, false);
   } else accessors.remove(ctx, eid, instance.store);
-  dropTraitMembership(entity, eid, instance);
+  dropTraitMembership(eid, instance);
 
   reconcileTraitQueries(ctx, entity, instance, 'remove');
   settleRemoval(eid, instance);
@@ -272,7 +277,7 @@ export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instanc
 
 /** Steps 3 and 4 for a trait the entity gains. These kinds are stored by entity id, so no row moves. */
 export function grantTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  holdTraitMembership(entity, getEntityId(entity), instance);
+  holdTraitMembership(getEntityId(entity), instance);
   reconcileTraitQueries(ctx, entity, instance, 'add');
 }
 
@@ -281,8 +286,7 @@ export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: 
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) return;
   const eid = getEntityId(entity);
-  const mask = instance.masks[eid >>> 10][(eid & 1023) << 2];
-  if ((mask & instance.bitflag) === 0) return;
+  if (!holdsTrait(ctx, eid, instance)) return;
 
   /* @cold */ if (assertsEnabled && trait[$internal].relation) {
     const targets = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
@@ -292,7 +296,7 @@ export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: 
       );
     }
   }
-  dropTraitMembership(entity, eid, instance);
+  dropTraitMembership(eid, instance);
   reconcileTraitQueries(ctx, entity, instance, 'remove');
 }
 
@@ -309,8 +313,8 @@ export function swapTraitMembership(
   lost: TraitInstance | undefined
 ) {
   const eid = getEntityId(entity);
-  if (before !== undefined) dropTraitMembership(entity, eid, before);
-  if (after !== undefined) holdTraitMembership(entity, eid, after);
-  if (gained !== undefined) holdTraitMembership(entity, eid, gained);
-  if (lost !== undefined) dropTraitMembership(entity, eid, lost);
+  if (before !== undefined) dropTraitMembership(eid, before);
+  if (after !== undefined) holdTraitMembership(eid, after);
+  if (gained !== undefined) holdTraitMembership(eid, gained);
+  if (lost !== undefined) dropTraitMembership(eid, lost);
 }

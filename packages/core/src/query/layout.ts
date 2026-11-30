@@ -1,6 +1,5 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { findEntityRuns } from '../storage/runs';
 import { getColumnPage } from '../storage/stores';
 import type { IterationBuffers, ViewBinding } from '../view/types';
 import { appendArchetypeLists } from '../archetype/rows';
@@ -113,9 +112,8 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
     packed,
-    membership: -1,
     rows: -1,
-    gathered: -1,
+    pagesAt: -1,
     gatheredRows: -1,
     runs: null,
     count: 0,
@@ -135,7 +133,7 @@ export function ensureSelectionLayout(query: QueryInstance, binding: ViewBinding
 
 export function getQueryPages(query: QueryInstance, binding: ViewBinding): QueryPage<any>[] {
   const layout = ensureSelectionLayout(query, binding);
-  if (layout.storage !== 'sparse' || readsRows(query, binding, layout)) {
+  if (layout.storage !== 'sparse' || readsRows(query, layout)) {
     return getTablePages(query, binding, layout);
   }
   const sparse = sparseLayout(query);
@@ -162,27 +160,10 @@ export function getQueryPages(query: QueryInstance, binding: ViewBinding): Query
 }
 
 /**
- * The runs of consecutive entity ids in a query's own list, for a selection whose rows are entity
- * ids. Table rows of a list are found entity by entity.
- */
-export function getQueryRuns(query: QueryInstance, binding: ViewBinding): number[] | null {
-  if (query.isTracking || query.rechecks) return null;
-  const layout = ensureSelectionLayout(query, binding);
-  if (layout.storage !== 'sparse' || query.nodes !== null) return null;
-  const stamp = stampMembership(query);
-  if (layout.membership !== stamp) {
-    layout.membership = stamp;
-    const { dense, length } = readQueryEntities(query);
-    layout.runs = findEntityRuns(dense as Entity[], length);
-  }
-  return layout.runs;
-}
-
-/**
  * Puts what a walk of a query with rows goes through in the buffers and returns how many entries
  * there are. A selection that is read row by row gets the runs of rows as one entry, which holds
- * its own entities. Any other gets the entity list of each archetype, or the one gathered
- * sequence when the query tests its entities one by one.
+ * its own entities. Any other gets the entity list of each archetype, or one gathered list when
+ * the query takes only the marked rows.
  */
 export function layoutWalk(
   query: QueryInstance,
@@ -191,7 +172,7 @@ export function layoutWalk(
 ): number {
   const { lists, lengths, listRuns } = buffers;
   const layout = ensureSelectionLayout(query, binding);
-  if (layout.packed && buffers.iterators!.ranged === 'table') {
+  if (layout.packed && buffers.iterators!.ranged) {
     layoutQueryTables(query, layout, binding.walkDepth > 1);
     if (layout.runs === null) return 0;
     lists[0] = buffers.changedEntities;

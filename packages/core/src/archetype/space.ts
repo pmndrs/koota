@@ -37,7 +37,7 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
 
 /** A space with no archetypes yet. Id 0 holds one with no traits, which answers for no row. */
 export function createArchetypeSpace(): ArchetypeSpace {
-  return { byId: [createArchetype(0, [], [])], free: [], rows: [], tables: new Map(), list: [] };
+  return { byId: [createArchetype(0, [], [])], free: [], rows: [], tables: new Map() };
 }
 
 /** The space of every world whose entities carry methods. */
@@ -58,22 +58,19 @@ export function ensureTraitTable(space: ArchetypeSpace, trait: Trait): TraitTabl
     const store = createTableStore(trait, ids);
     const inArchetype: boolean[] = [];
     for (let id = 0; id < ids; id++) inArchetype.push(false);
-    table = {
-      inArchetype,
-      store,
-      read: createEntityReader(trait, space.rows, store),
-      write: createEntityWriter(trait, space.rows, store),
-    };
+    table = { inArchetype, store };
     space.tables.set(trait.id, table);
-    space.list.push(table);
+    // Only the shared space is reached by entity id alone, so only it compiles the two.
     if (space === sharedSpace) {
       const direct = trait as {
-        [$read]?: TraitTable['read'];
-        [$write]?: TraitTable['write'];
+        [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
+        [$write]?: (eid: number, value: unknown) => boolean | undefined;
         [$held]?: boolean[];
       };
-      if (table.read !== undefined) direct[$read] = table.read;
-      if (table.write !== undefined) direct[$write] = table.write;
+      const read = createEntityReader(trait, space.rows, store);
+      const write = createEntityWriter(trait, space.rows, store);
+      if (read !== undefined) direct[$read] = read;
+      if (write !== undefined) direct[$write] = write;
       direct[$held] = inArchetype;
     }
   }
@@ -87,10 +84,9 @@ export function ensureTraitTable(space: ArchetypeSpace, trait: Trait): TraitTabl
  */
 export function claimArchetypeId(space: ArchetypeSpace): number {
   if (space.free.length !== 0) return space.free.pop()!;
-  const list = space.list;
-  for (let i = 0; i < list.length; i++) {
-    list[i].inArchetype.push(false);
-    padTableStore(list[i].store);
+  for (const table of space.tables.values()) {
+    table.inArchetype.push(false);
+    padTableStore(table.store);
   }
   return space.byId.push(undefined) - 1;
 }

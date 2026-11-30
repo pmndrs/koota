@@ -1,12 +1,12 @@
 import { compileMarkReaders, ensureMarks } from '../archetype/marks';
 import { appendArchetypeEntities } from '../archetype/rows';
-import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
+import type { MarkReaders, MarkTest } from '../archetype/types';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { TraitInstance } from '../trait/types';
 import type { EntitySource } from '../view/types';
 import type { WorldContext } from '../world/types';
-import { joinArchetypes, stampArchetypes } from './archetypes';
+import { countArchetypeRows, joinArchetypes, stampArchetypes } from './archetypes';
 import { matchesQuery } from './matching';
 import type { QueryInstance } from './types';
 
@@ -150,13 +150,6 @@ export function gatherQuery(query: QueryInstance, into?: Entity[]): Entity[] {
   }
   if (length !== out.length) out.length = length;
   return out;
-}
-
-/** How many rows the archetypes have between them. */
-function countArchetypeRows(nodes: Archetype[]): number {
-  let rows = 0;
-  for (let i = 0; i < nodes.length; i++) rows += nodes[i].entities.length;
-  return rows;
 }
 
 /** The readers of a query's marked rows. They are compiled from its test the first time. */

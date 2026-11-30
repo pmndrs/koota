@@ -30,7 +30,7 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
   const graph = ctx.archetypes;
   for (let i = 0; i < graph.nodes.length; i++) offerArchetype(query, graph.nodes[i]);
   // One listener serves every such query of the world.
-  if (ctx.unlistedQueries.length === 0 && graph.created.length === 0) {
+  if (graph.created.length === 0) {
     graph.created.push((archetype) => {
       const queries = ctx.unlistedQueries;
       for (let i = 0; i < queries.length; i++) offerArchetype(queries[i], archetype);
@@ -39,13 +39,11 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
   ctx.unlistedQueries.push(query);
 }
 
-export function leaveArchetypes(ctx: WorldContext, query: QueryInstance) {
-  const queries = ctx.unlistedQueries;
-  const index = queries.indexOf(query);
-  if (index !== -1) {
-    queries[index] = queries[queries.length - 1];
-    queries.pop();
-  }
+/** How many rows the archetypes have between them. */
+export function countArchetypeRows(nodes: Archetype[]): number {
+  let rows = 0;
+  for (let i = 0; i < nodes.length; i++) rows += nodes[i].entities.length;
+  return rows;
 }
 
 /** The number of entities in the query's archetypes, counted again only after a list changed. */
@@ -54,8 +52,7 @@ export function countArchetypes(query: QueryInstance): number {
   const revision = graph.revision;
   if (query.countedAt !== revision) {
     const nodes = query.nodes!;
-    let count = 0;
-    for (let i = 0; i < nodes.length; i++) count += nodes[i].entities.length;
+    let count = countArchetypeRows(nodes);
     // The row of a dying entity still waits in its archetype and is not counted.
     if (graph.leaving !== undefined && nodes.includes(getArchetype(graph, graph.leaving))) count--;
     query.counted = count;

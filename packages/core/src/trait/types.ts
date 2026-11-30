@@ -88,9 +88,9 @@ export type TraitAccessors<S extends Schema = any> = {
    */
   add(this: void, ctx: WorldContext, index: number, store: Store<S>, value?: TraitValue<S>): void;
   /** Runs only for members. Commit the value and return whether this call changed it. */
-  set(this: void, index: number, store: Store<S>, value: TraitValue<S>): boolean;
-  /** Runs only for members. Read without side effects. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
-  get(this: void, index: number, store: Store<S>): TraitRecord<S>;
+  set(this: void, ctx: WorldContext, index: number, store: Store<S>, value: TraitValue<S>): boolean;
+  /** Read without side effects. A table trait answers undefined for an entity that lacks it, any other runs only for members. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
+  get(this: void, ctx: WorldContext, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
   getInto(this: void, index: number, store: Store<S>, out: TraitRecord<S>): TraitRecord<S>;
   /** Release the references the value holds and any auxiliary state before membership is removed. Cleanup must not throw. */
@@ -111,6 +111,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    */
   readonly sharedStore: Store<S> | undefined;
   readonly createStore: () => Store<S>;
+  /** Drops the references stored by entity id for a trait an entity no longer holds. */
+  readonly clear: ((index: number, store: any) => void) | undefined;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
@@ -118,7 +120,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly storage: TraitStorage;
   /** Whether setStorage was called. A trait it was not called on can still leave the tables. */
   readonly pinned: boolean;
-  /** Copy and clear for a row of a trait stored in tables, compiled from its schema. */
+  /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
   /**
    * Whether a value that is absent or an object can be stored as it is, by the trait's schema.
@@ -253,7 +255,7 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
-  /** Whether holding the trait decides an entity's archetype in this world. */
+  /** Whether holding the trait decides an entity's archetype, which a table trait does. */
   splits: boolean;
   /**
    * For a table trait, whether each archetype holds it, by archetype id. An archetype keeps its
