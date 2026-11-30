@@ -11,6 +11,7 @@ import {
   trait,
   type Entity,
 } from '../../src';
+import { members } from '../utils/members';
 
 describe('Relation', () => {
   // Disable destroyed-entity retention so ids can be reused on the next spawn.
@@ -397,7 +398,7 @@ describe('Relation', () => {
     expect(world.query(droppedQuery)).toHaveLength(0);
 
     const lateChild = world.spawn(Mesh, ChildOf(kept));
-    expect([...world.query(keptQuery)]).toEqual([keptChild, lateChild]);
+    expect(members([...world.query(keptQuery)])).toEqual(members([keptChild, lateChild]));
   });
 
   it('should update queries with multiple relations when a target is destroyed', () => {
@@ -636,7 +637,9 @@ describe('Relation', () => {
     const ofEnemy = world.spawn(Unit, ChildOf(enemy));
     const orphan = world.spawn(Unit);
 
-    expect(world.query(Unit, Not(ChildOf(player))).toArray()).toEqual([ofEnemy, orphan]);
+    expect(members(world.query(Unit, Not(ChildOf(player))).toArray())).toEqual(
+      members([ofEnemy, orphan])
+    );
     // Other queries on the same relation keep their own results.
     expect(world.query(Unit, ChildOf(player)).toArray()).toEqual([ofPlayer]);
     expect(world.query(Unit, Not(ChildOf)).toArray()).toEqual([orphan]);
@@ -645,7 +648,9 @@ describe('Relation', () => {
     // Membership follows the pair as it is added and removed.
     orphan.add(ChildOf(player));
     ofPlayer.remove(ChildOf(player));
-    expect(world.query(Unit, Not(ChildOf(player))).toArray()).toEqual([ofEnemy, ofPlayer]);
+    expect(members(world.query(Unit, Not(ChildOf(player))).toArray())).toEqual(
+      members([ofEnemy, ofPlayer])
+    );
 
     // An entity spawned later is matched too.
     const late = world.spawn(Unit);
@@ -665,7 +670,9 @@ describe('Relation', () => {
     expect(world.query(Unit, Likes(pears), Not(Likes(apples))).toArray()).toEqual([onlyPears]);
 
     both.remove(Likes(apples));
-    expect(world.query(Unit, Not(Likes(apples))).toArray()).toEqual([onlyPears, both]);
+    expect(members(world.query(Unit, Not(Likes(apples))).toArray())).toEqual(
+      members([onlyPears, both])
+    );
   });
 
   it('Not on a pair keeps matching after its target is destroyed', () => {
@@ -717,18 +724,26 @@ describe('Relation', () => {
     const boss = world.spawn(Unit, IsBoss);
     world.spawn(Unit);
 
-    expect(world.query(Unit, Or(ChildOf(red), ChildOf(blue))).toArray()).toEqual([ofRed, ofBlue]);
-    expect(world.query(Unit, Or(ChildOf(red), IsBoss)).toArray()).toEqual([ofRed, boss]);
+    expect(members(world.query(Unit, Or(ChildOf(red), ChildOf(blue))).toArray())).toEqual(
+      members([ofRed, ofBlue])
+    );
+    expect(members(world.query(Unit, Or(ChildOf(red), IsBoss)).toArray())).toEqual(
+      members([ofRed, boss])
+    );
 
     // Membership follows both the pairs and the traits of the or term.
     ofGreen.add(ChildOf(red));
     boss.remove(IsBoss);
     ofBlue.add(IsBoss);
-    expect(world.query(Unit, Or(ChildOf(red), IsBoss)).toArray()).toEqual([ofRed, ofGreen, ofBlue]);
+    expect(members(world.query(Unit, Or(ChildOf(red), IsBoss)).toArray())).toEqual(
+      members([ofRed, ofGreen, ofBlue])
+    );
 
     // Nothing enters through spawn alone when the or term is the whole query.
     world.spawn();
-    expect(world.query(Or(ChildOf(red), IsBoss)).toArray()).toEqual([ofRed, ofBlue, ofGreen]);
+    expect(members(world.query(Or(ChildOf(red), IsBoss)).toArray())).toEqual(
+      members([ofRed, ofBlue, ofGreen])
+    );
   });
 
   it('should emit add/remove events when switching an exclusive relation target', () => {

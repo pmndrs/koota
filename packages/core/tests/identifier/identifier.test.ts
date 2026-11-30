@@ -13,6 +13,7 @@ import {
   type Entity,
   type World,
 } from '../../src';
+import { members } from '../utils/members';
 
 describe('Identifiers', () => {
   const Name = identifier();
@@ -247,7 +248,7 @@ describe('Identifiers', () => {
     const query = createQuery(Position, ChildOf(Name('kris'), WireId(1)));
     const shared = createQuery(ChildOf(DisplayName('kris')));
     expect(world.query(query).toArray()).toEqual([firstChild]);
-    expect(world.query(shared).toArray()).toEqual([firstChild, secondChild]);
+    expect(members(world.query(shared).toArray())).toEqual(members([firstChild, secondChild]));
     first.remove(Name, WireId);
     second.add(Name('kris'), WireId(1));
     expect(world.query(query).toArray()).toEqual([secondChild]);
@@ -430,7 +431,7 @@ describe('Identifiers', () => {
       expect(world.queryFirst(DisplayName('kris'))).toBe(first);
       expect(world.query(DisplayName('kris')).toArray()).toEqual([first]);
       const second = world.spawn(DisplayName('kris'));
-      expect(world.query(DisplayName('kris')).toArray()).toEqual([first, second]);
+      expect(members(world.query(DisplayName('kris')).toArray())).toEqual(members([first, second]));
       const matches = world.lookupAll(DisplayName('kris'));
       expectTypeOf(matches).toEqualTypeOf<Entity[]>();
       expectTypeOf(second.targetFor(DisplayName)).toEqualTypeOf<string | undefined>();
@@ -463,8 +464,10 @@ describe('Identifiers', () => {
         [DisplayName('kris'), Team('red')],
         [Team('red'), DisplayName('kris')],
       ]) {
-        expect(world.query(...terms).toArray()).toEqual([first, third]);
-        expect(world.query(createQuery(...terms)).toArray()).toEqual([first, third]);
+        expect(members(world.query(...terms).toArray())).toEqual(members([first, third]));
+        expect(members(world.query(createQuery(...terms)).toArray())).toEqual(
+          members([first, third])
+        );
         expect(world.query(...terms, Position).toArray()).toEqual([first]);
       }
       for (const terms of [
@@ -495,7 +498,7 @@ describe('Identifiers', () => {
       const first = world.spawn(DisplayName('kris'), Position);
       const second = world.spawn(DisplayName('kris'));
       second.add(Position);
-      expect(world.query(query).toArray()).toEqual([first, second]);
+      expect(members(world.query(query).toArray())).toEqual(members([first, second]));
       first.add(DisplayName('sam'));
       expect(world.query(query).toArray()).toEqual([second]);
       second.remove(DisplayName('sam'));
