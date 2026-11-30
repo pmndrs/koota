@@ -28,6 +28,7 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
     entities: [],
     capacity: 0,
     marks: [],
+    markHeads: [],
     markCounts: [],
     markCount: 0,
     version: 0,

@@ -1,4 +1,5 @@
 import { ENTITY_ID_MASK, PAGE_SIZE } from '../entity/handle';
+import type { MarkedRows } from '../archetype/types';
 import type { Entity } from '../entity/types';
 
 /**
@@ -59,10 +60,8 @@ export function compileEntityRunLoop(bind: string, needsId: boolean, offset: boo
  * and how a row is found. The body reads the local i as the entity's index, which counts from
  * first0 when the walk is given an offset and from zero otherwise.
  *
- * A walk may be given marks: a bind that runs once per run and an expression for the rows of
- * each 32 that are in the walk, one bit per row. The loop then visits the set bits alone, lowest
- * first, and the index counts the rows visited. A run rarely starts or ends on a word, so the
- * first and last word are cut to it.
+ * A walk may be given marks: a bind that runs once per run and loops that visit only the rows of
+ * the run that are in the walk. The index then counts the rows visited.
  */
 export function compileRunLoop(
   stride: number,
@@ -73,7 +72,7 @@ export function compileRunLoop(
   seek: string,
   offset: boolean,
   body: string,
-  marks: { bind: string; word: string } | null
+  marks: MarkedRows | null
 ) {
   const row = `var entity = ${entity};
         ${needsId ? `var eid = entity & ${ENTITY_ID_MASK};` : ''}
@@ -87,18 +86,8 @@ export function compileRunLoop(
         ${row}
       }`
       : `${marks.bind}
-      var w0 = start >>> 5, w1 = (limit - 1) >>> 5;
-      for (var w = w0; w <= w1; w = (w + 1) | 0) {
-        var word = ${marks.word};
-        if (w === w0) word &= -1 << (start & 31);
-        if (w === w1) word &= -1 >>> (31 - ((limit - 1) & 31));
-        while (word !== 0) {
-          var row = ((w << 5) + 31 - Math.clz32(word & -word)) | 0;
-          word &= word - 1;
-          var i = n; n = (n + 1) | 0;
-          ${row}
-        }
-      }`;
+      ${marks.rows(`var i = n; n = (n + 1) | 0;
+          ${row}`)}`;
   return `var first = 0${marks === null ? '' : ', n = first0 | 0'};
     for (var r = 0; r < runs.length; r += ${stride}) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];

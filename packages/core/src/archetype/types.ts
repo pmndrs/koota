@@ -43,6 +43,11 @@ export type Archetype = {
    * while the entity of its row holds the trait.
    */
   marks: Uint32Array[];
+  /**
+   * The second level of each of those columns: one bit per word of the column, set while the
+   * word has a mark. A walk reads it first and skips the stretches where nothing is marked.
+   */
+  markHeads: Uint32Array[];
   /** How many bits each of those columns has set, so the rows a trait marks are counted already. */
   markCounts: number[];
   /** How many bits are set in all. A row move has marks to carry only when there are some. */
@@ -137,6 +142,18 @@ export type RowMarks = {
   slot: number;
   rows: Uint32Array[];
   byId: Archetype[];
+};
+
+/**
+ * Source for visiting the rows of an archetype that pass a test of marks. The bind runs once per
+ * archetype. The loops take a body and go through the rows between the locals start and limit:
+ * words runs the body for each word that has a passing row, held in the local word, and rows
+ * runs it for each passing row, held in the local row.
+ */
+export type MarkedRows = {
+  bind: string;
+  words: (body: string) => string;
+  rows: (body: string) => string;
 };
 
 /**
