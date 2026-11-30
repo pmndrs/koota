@@ -173,8 +173,6 @@ class SortedView extends ListView implements OrderedView<any> {
 
 class SortedSource extends OrderedSource {
   base: EntityView;
-  /** What selections of the sorted view resolve against. */
-  scope: ViewScope | null;
   /** What orders the sequence. Null leaves the entities in the order the base gives them. */
   sorter: EntityComparator | SortedKeys | null;
   traits: Trait[];
@@ -187,12 +185,10 @@ class SortedSource extends OrderedSource {
   constructor(
     base: EntityView,
     sorter: EntityComparator | SortedKeys | null,
-    traits: readonly Trait[],
-    scope: ViewScope | null
+    traits: readonly Trait[]
   ) {
     super();
     this.base = base;
-    this.scope = scope;
     this.sorter = sorter;
     this.traits = traits.slice();
     this.instances = this.traits.map((trait) => ensureTraitInstance(base.ctx, trait));
@@ -328,7 +324,7 @@ export function createKeyedView<C extends Trait>(
   if (!cache) keyedViews.set(base, (cache = new WeakMap()));
   let views = cache.get(trait);
   if (!views) cache.set(trait, (views = new WeakMap()));
-  const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait], scope);
+  const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait]);
   const view = new SortedView(base.ctx, source, base.binding, scope);
   source.views.push(view);
   views.set(selector, view);
@@ -354,12 +350,7 @@ export function sortView(
     )
       return view;
   }
-  const view = new SortedView(
-    base.ctx,
-    new SortedSource(base, compare, traits, scope),
-    base.binding,
-    scope
-  );
+  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits), base.binding, scope);
   view.source.views.push(view);
   views.push(view);
   return view;
@@ -372,7 +363,7 @@ export function sortView(
  * reading the old sequence keeps it.
  */
 export function sequenceView(base: EntityView, scope: ViewScope | null): OrderedView<any> {
-  const view = new SortedView(base.ctx, new SortedSource(base, null, [], scope), base.binding, scope);
+  const view = new SortedView(base.ctx, new SortedSource(base, null, []), base.binding, scope);
   view.source.views.push(view);
   return view;
 }

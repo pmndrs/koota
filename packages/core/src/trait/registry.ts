@@ -36,7 +36,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     version: 0,
     generationId,
     edge: generationId * 31 + (slot % 31),
-    // An archetype has one table, so a table trait splits from the start.
     splits: table !== undefined,
     inArchetype: table === undefined ? [] : table.inArchetype,
     masks: ctx.entityMasks[generationId],

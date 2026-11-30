@@ -14,7 +14,6 @@ import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { subscribeTargetQuery } from './hooks';
 import { matchesQuery, matchesQueryWithFilters } from './matching';
-import { leaveArchetypes } from './archetypes';
 import { addEntityToQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
 import { invalidateQueryTransitions, reconcileTargetFilter } from './reconciliation';
@@ -38,11 +37,8 @@ export function registerQuery<T extends QueryParameter[]>(
     ctx,
     parameters,
     identifierFilters: undefined,
-    rechecks: false,
-    settled: 0,
     hash: '',
     queryId: -1,
-    traits: [],
     traitInstances: [],
     masks: [],
     trackingGroups: [],
@@ -95,7 +91,7 @@ export function registerQuery<T extends QueryParameter[]>(
     findQuerySource(ctx, query);
     return query;
   }
-  const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
+  const targetCandidates = registerQueryDependencies(ctx, query);
   seedQuery(ctx, query, targetCandidates);
   return query;
 }
@@ -145,11 +141,7 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
 }
 
 /** Subscribe to the inputs that can change this result and find the narrowest source of candidates. */
-function registerQueryDependencies(
-  ctx: WorldContext,
-  query: QueryInstance,
-  checksTraitless: boolean
-) {
+function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   const relationFilters = query.filters?.pairs ?? [];
   // A pending bit speaks for the Changed queries that existed when it was set, not for this one.
@@ -215,7 +207,7 @@ function registerQueryDependencies(
 
   // Spawn resets tracking queries and adds entities that satisfy a query without traits.
   // Fresh entities own no keys, so identifier queries reset their trackers on eviction instead.
-  if (checksTraitless) {
+  if (query.traitless) {
     query.notIndex = ctx.notQueries.length;
     ctx.notQueries.push(query);
   }
@@ -402,10 +394,6 @@ function seedQuery(
   }
 }
 
-/**
- * A query records its position in every trait list it joins, so leaving is a swap with the last
- * entry instead of a scan. Trait slots come first, then one slot per relation filter.
- */
 /** The list on a trait instance a query belongs to, by the events it wants. */
 function getQueryList(query: QueryInstance, instance: TraitInstance): QueryInstance[] {
   return query.isTracking ? instance.trackingQueries : instance.queries;
@@ -476,7 +464,6 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
     query.cleanup = null;
   }
-  if (!query.listed) leaveArchetypes(ctx, query);
 
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {
@@ -570,7 +557,6 @@ export function ensureInlineQuery(ctx: WorldContext, params: QueryParameter[]): 
   let query = ctx.queriesHashMap.get(hash);
   if (!query) {
     query = registerQuery(ctx, params);
-    ctx.queriesHashMap.set(hash, query);
   }
   return query;
 }
@@ -583,7 +569,6 @@ export function ensureQueryInstance(ctx: WorldContext, query: Query): QueryInsta
   instance = ctx.queriesHashMap.get(query.hash);
   if (!instance) {
     instance = registerQuery(ctx, query.parameters);
-    ctx.queriesHashMap.set(query.hash, instance);
     if (query.id >= ctx.queryInstances.length) {
       ctx.queryInstances.length = query.id + 1;
     }

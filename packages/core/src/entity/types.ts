@@ -78,10 +78,8 @@ export type EntityMethods = {
 export type EntityIndex = {
   /** The number of currently alive entities. */
   aliveCount: number;
-  /** Reusable entries immediately after the alive region. Retained entries follow them. */
+  /** Reusable entries immediately after the alive region. */
   freeCount: number;
-  /** Counts every entity that left the alive region. Removal history reads it as a clock. */
-  releases: number;
   /**
    * Packed entities in two regions: alive, then reusable. A destroyed entity's id gets its next
    * generation as it joins the end of the reusable region.
