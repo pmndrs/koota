@@ -1,10 +1,10 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createChanged, createQuery, createWorld, Not, Or, trait } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { warmTraits } from '../../warm-traits';
 
 group('or query maintenance 10k @query-or', () => {
   bench('trait or not', function* () {
-    warmArchetypes();
+    warmTraits();
     const world = createWorld();
     const U = trait();
     const V = trait();

@@ -1,7 +1,7 @@
 import { bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
-import { warmArchetypes } from '../../warm-archetypes';
+import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0, y: 0 });
 const Velocity = trait({ x: 0, y: 0 });
@@ -109,7 +109,7 @@ group('shed tag in each @query @query-walk @removal', () => {
   ] as const) {
     bench(`${count} per walk x${walks}`, function* () {
       warmWalks();
-      warmArchetypes();
+      warmTraits();
       const world = createWorld();
       const entities = Array.from({ length: count }, () => world.spawn(Position, Dirty));
       const query = createQuery(Position, Dirty);

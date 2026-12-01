@@ -1,7 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, ordered, relation, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
-import { warmArchetypes } from '../../warm-archetypes';
+import { warmTraits } from '../../warm-traits';
 
 group('ordered view cache hit @ordered-view-cache', () => {
   bench('tracked sort', function* () {
@@ -132,7 +132,7 @@ group('ordered trait access 10k @ordered-view', () => {
 group('ordered refresh 10k @ordered-refresh @ordered-rebuild', () => {
   for (const mode of ['membership each walk', 'membership after guarded removal'] as const) {
     bench(mode, function* () {
-      warmArchetypes();
+      warmTraits();
       const world = createWorld();
       const Included = trait();
       for (let i = 0; i < 10_000; i++) world.spawn(Included);

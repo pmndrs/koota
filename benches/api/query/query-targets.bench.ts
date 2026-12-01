@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { bench, group } from '@pmndrs/labs';
 import { createWorld, relation, trait } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0 });
 const ChildOf = relation();
@@ -35,7 +35,7 @@ group('inline concrete targets @query @query-targets', () => {
 
   for (const destroyed of ['outer', 'inner'] as const) {
     bench(`create query and destroy ${destroyed} target`, function* () {
-      warmArchetypes();
+      warmTraits();
       const world = createWorld({ retain: 0 });
       const surviving = world.spawn();
       const result = yield () => {
