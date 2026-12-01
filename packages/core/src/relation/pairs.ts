@@ -8,7 +8,11 @@ import {
   validateScopeMove,
 } from '../identifier/scope';
 import { $internal } from '../internal';
-import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
+import {
+  reconcileRelationQueries,
+  reconcileTrackingQueries,
+  reconcileTraitQueries,
+} from '../query/reconciliation';
 import {
   emit,
   emitSubscribers,
@@ -17,12 +21,12 @@ import {
   notifyPairChanged,
 } from '../trait/hooks';
 import {
-  ensureTraitMembership,
   grantTraitMembership,
   hasTraitMembership,
   revokeTraitMembership,
+  setTraitMembership,
 } from '../trait/membership';
-import { getTraitInstance, registerTrait } from '../trait/registry';
+import { ensureTraitInstance, getTraitInstance, registerTrait } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget } from './cascade';
@@ -51,18 +55,13 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
   const relation = pair.relation;
   const target = pair.target;
 
-  if (assertsEnabled) {
-    assertRelationTarget(ctx, target);
-  }
-  // A deferred add can apply after its target died, and a destroy hook can spawn onto the entity
-  // being destroyed after its relations were detached. Like a command on a dead entity, the pair
-  // is dropped.
-  if (
-    typeof target !== 'number' ||
-    !isEntityAlive(ctx.entityIndex, target) ||
-    (ctx.destroying !== undefined && isDyingTarget(ctx, target))
-  )
+  // A deferred add can reach a target that has since died.
+  if (!isLiveRelationTarget(ctx, target)) {
+    if (assertsEnabled) throw createRelationTargetError(ctx, target);
     return;
+  }
+  // A destroy hook can spawn onto the target after its relations were detached.
+  if (ctx.destroying !== undefined && isDyingTarget(ctx, target)) return;
 
   const params = pair.params;
   const relationCtx = relation[$internal];
@@ -84,26 +83,23 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
     return;
   }
 
-  // Moving to another target is a whole removal, so it runs out of line.
+  const instance = known ?? ensureTraitInstance(ctx, relationTrait);
   if (relationCtx.exclusive && held !== undefined) /* @cold */ {
-    emit(known!.removeSubscriptions, entity, held);
-    removeRelationTarget(ctx, relation, entity, held);
+    emit(instance.removeSubscriptions, entity, held);
+    try {
+      removeRelationTarget(ctx, relation, entity, held);
+      initPairRecord(ctx, entity, relation, instance, 0, params);
+    } catch (error) {
+      // The exit hook or record factory can throw after the old edge is gone.
+      if (getExclusiveTarget(ctx, relation, entity) === undefined)
+        revokeTraitMembership(ctx, entity, relationTrait);
+      throw error;
+    }
+  } else if (relationTrait[$internal].type !== 'tag') {
+    initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
   }
 
-  const added = ensureTraitMembership(ctx, entity, relationTrait);
-
-  const targetIndex = addRelationTarget(ctx, relation, entity, target);
-
-  // An entity that already had the relation had its instance before this call.
-  const instance = added ?? known!;
-  // Most relations carry no data, so the check stays here and the work is a call.
-  if (relationTrait[$internal].type !== 'tag') {
-    initPairRecord(ctx, entity, relation, instance, targetIndex, params);
-  }
-  if (added === undefined && instance.trackingQueries.length !== 0) {
-    reconcileTrackingQueries(ctx, entity, instance, 'add');
-  }
-  notifyTraitAdded(entity, instance, target);
+  commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive);
 }
 
 /** A scope edge and all of its identifier mappings change as one observable operation. */
@@ -310,10 +306,15 @@ export /* @inline */ function assertRelationTarget(
   ctx: WorldContext,
   target: unknown
 ): asserts target is Entity {
-  // Liveness in this index also establishes world membership.
-  if (typeof target !== 'number' || !isEntityAlive(ctx.entityIndex, target as Entity)) {
-    throw createRelationTargetError(ctx, target);
-  }
+  if (!isLiveRelationTarget(ctx, target)) throw createRelationTargetError(ctx, target);
+}
+
+/** Liveness in this index also establishes world membership. */
+export /* @inline @pure */ function isLiveRelationTarget(
+  ctx: WorldContext,
+  target: unknown
+): target is Entity {
+  return typeof target === 'number' && isEntityAlive(ctx.entityIndex, target as Entity);
 }
 
 export const createRelationTargetError = (ctx: WorldContext, target: unknown): Error => {
@@ -330,46 +331,32 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
   return createEntityNotAliveError(target as Entity);
 };
 
-/** The caller has checked that the pair is absent. Returns the index of the new target. */
-export function addRelationTarget(
+/** Publish a prepared pair after membership and both directions of the edge are readable. */
+export function commitRelationPair(
   ctx: WorldContext,
-  relation: Relation<Trait>,
+  instance: TraitInstance,
   entity: Entity,
-  target: Entity
-): number {
-  const relationCtx = relation[$internal];
-  const baseTrait = relationCtx.trait;
-
-  const traitData = getTraitInstance(ctx.traitInstances, baseTrait)!;
-  if (assertsEnabled) assertRelationMembership(ctx, entity, traitData);
-
-  if (!traitData.relationTargets) {
-    traitData.relationTargets = [];
-  }
-
+  target: Entity,
+  exclusive: boolean
+) {
   const eid = getEntityId(entity);
   const p = eid >>> 10,
     o = eid & 1023;
-  const page = ensureRelationPage(traitData.relationTargets, p);
+  const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
+  if (!present) setTraitMembership(ctx, entity, instance);
 
-  let targetIndex: number;
+  const page = ensureRelationPage((instance.relationTargets ??= []), p);
+  if (exclusive) page[o] = target;
+  else (page[o] ??= []).push(target);
+  instance.version++;
+  addToRelationSources(ctx, instance, entity, target);
 
-  if (relationCtx.exclusive) {
-    page[o] = target;
-    targetIndex = 0;
-  } else {
-    if (!page[o]) page[o] = [];
-    const entityTargets = page[o] as number[];
-
-    targetIndex = entityTargets.length;
-    entityTargets.push(target);
+  if (!present) reconcileTraitQueries(ctx, entity, instance, 'add');
+  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
+  if (present && instance.trackingQueries.length !== 0) {
+    reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
-
-  traitData.version++;
-  reconcileRelationQueries(ctx, traitData, entity, target, 'add', false);
-  addToRelationSources(ctx, traitData, entity, target);
-
-  return targetIndex;
+  notifyTraitAdded(entity, instance, target);
 }
 
 /** Update both indexes of a scope edge before publishing the move. */
@@ -470,21 +457,6 @@ function finishPairRemoval(
   data.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
-}
-
-/** Forward edges require base trait membership until their final removal. */
-/* @inline */
-function assertRelationMembership(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance | undefined
-) {
-  const eid = getEntityId(entity);
-  if (data === undefined || (data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag) === 0) {
-    throw new Error(
-      `Koota: [RELATION_INDEX] Relation targets require their base trait membership. Entity ${entity}, trait ${data?.trait.id}.`
-    );
-  }
 }
 
 /**
