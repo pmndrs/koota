@@ -87,7 +87,7 @@ function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): voi
   subscribeAll(relationInstance.removeSubscriptions, ((child, parent) => {
     const eid = getEntityId(parent);
     const denseIdx = entityIndex.sparse[eid];
-    if (denseIdx !== undefined && getEntityId(entityIndex.dense[denseIdx]) === eid) {
+    if (denseIdx < entityIndex.dense.length && getEntityId(entityIndex.dense[denseIdx]) === eid) {
       getList(parent)?.removeFromRelation(child);
     }
   }) as RelationSub);
