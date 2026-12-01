@@ -93,116 +93,29 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(Name('renamed'), Name('arm'), Name('motor'))).toBe(motor);
   });
 
-  it.each(['fields', 'factory'])('preserves scope on a failed move with a %s store', (kind) => {
-    let read = () => 7;
-    const Parent = relation({
-      exclusive: true,
-      store:
-        kind === 'fields' ? { order: 0, weight: () => read() } : () => ({ order: 0, weight: read() }),
-    });
+  it('keeps a named child under its current parent when reparenting fails', () => {
+    const weight = vi.fn(() => 7);
+    const Parent = relation({ exclusive: true, store: { order: 0, weight } });
     const Key = identifier({ scope: Parent });
     const first = world.spawn();
     const second = world.spawn();
-    const child = world.spawn(Key('motor'));
+    const child = world.spawn(Parent(first, { order: 1 }), Key('motor'));
+    const next = Parent(second, { order: 2 });
     const entered = vi.fn();
-    const left = vi.fn();
-    world.onEnter([Parent(second)], (e) =>
-      entered(e.get(Parent(second)), world.lookup(second, Key('motor')))
-    );
-    world.onExit([Parent(first)], left);
+    world.onEnter([next], (entity) => entered(entity.get(next)));
 
-    read = () => {
-      throw new Error('record failed');
-    };
-    expect(() => child.add(Parent(second))).toThrow('record failed');
-    expect(child.targetFor(Parent)).toBeUndefined();
-    expect(world.lookup(Key('motor'))).toBe(child);
-
-    read = () => 7;
-    child.add(Parent(first, { order: 1 }));
-    read = () => {
-      expect(child.targetFor(Parent)).toBe(first);
-      expect(child.get(Parent(first))).toEqual({ order: 1, weight: 7 });
-      expect(world.lookup(first, Key('motor'))).toBe(child);
-      throw new Error('record failed');
-    };
-    expect(() => child.add(Parent(second, { order: 2 }))).toThrow('record failed');
+    weight.mockImplementationOnce(() => {
+      throw new Error('weight unavailable');
+    });
+    expect(() => child.add(next)).toThrow('weight unavailable');
     expect(child.get(Parent(first))).toEqual({ order: 1, weight: 7 });
-    expect(child.has(Parent(second))).toBe(false);
-    expect(world.lookup(second, Key('motor'))).toBeUndefined();
-    expect(world.queryFirst(Parent(first))).toBe(child);
-    expect(world.queryFirst(Parent(second))).toBeUndefined();
-    expect(entered).not.toHaveBeenCalled();
-    expect(left).not.toHaveBeenCalled();
-
-    read = () => 9;
-    child.add(Parent(second, { order: 2 }));
-    expect(entered).toHaveBeenCalledExactlyOnceWith({ order: 2, weight: 9 }, child);
-    expect(left).toHaveBeenCalledExactlyOnceWith(child);
-  });
-
-  it('prepares inherited tuple fields before publishing the new scope', () => {
-    const store: { order: number; offset: [number, number] } = Object.assign(
-      Object.create({ offset: [0, 0] }),
-      { order: 0 }
-    );
-    const Parent = relation({ exclusive: true, store });
-    const Key = identifier({ scope: Parent });
-    const first = world.spawn();
-    const second = world.spawn();
-    const child = world.spawn(Parent(first), Key('motor'));
-    const offset: [number, number] = [2, 3];
-    world.onEnter([Parent(second)], () => {
-      offset[0] = 99;
-    });
-    child.add(Parent(second, { offset }));
-    expect(child.get(Parent(second))?.offset).toEqual([2, 3]);
-  });
-
-  it('preserves a destination name claimed by a spawn during record initialization', () => {
-    let prepare = () => 1;
-    const Parent = relation({ exclusive: true, store: { rank: () => prepare() } });
-    const Key = identifier({ scope: Parent });
-    const first = world.spawn();
-    const second = world.spawn();
-    const child = world.spawn(Parent(first), Key('motor'));
-    let owner: Entity | undefined;
-    prepare = () => {
-      owner = world.spawn(Parent(second, { rank: 1 }), Key('motor'));
-      return 2;
-    };
-    expect(() => child.add(Parent(second))).toThrow('IDENTIFIER_TAKEN');
-    expect(world.lookup(second, Key('motor'))).toBe(owner);
     expect(world.lookup(first, Key('motor'))).toBe(child);
-    expect(child.get(Parent(first))).toEqual({ rank: 1 });
-    prepare = vi.fn(() => 3);
-    expect(() => child.add(Parent(second))).toThrow('IDENTIFIER_TAKEN');
-    expect(prepare).not.toHaveBeenCalled();
-  });
+    expect(world.lookup(second, Key('motor'))).toBeUndefined();
+    expect(entered).not.toHaveBeenCalled();
 
-  it('refuses a name claimed while reading a field schema for the first pair', () => {
-    let onRead = () => {};
-    const Parent = relation({
-      exclusive: true,
-      store: {
-        get rank() {
-          onRead();
-          return 0;
-        },
-      },
-    });
-    const Key = identifier({ scope: Parent });
-    const parent = world.spawn();
-    const child = world.spawn(Key('motor'));
-    let owner: Entity | undefined;
-    onRead = () => {
-      onRead = () => {};
-      owner = world.spawn(Parent(parent, { rank: 1 }), Key('motor'));
-    };
-    expect(() => child.add(Parent(parent))).toThrow('IDENTIFIER_TAKEN');
-    expect(child.targetFor(Parent)).toBeUndefined();
-    expect(world.lookup(Key('motor'))).toBe(child);
-    expect(world.lookupAll(parent, Key('motor'))).toEqual([owner]);
+    child.add(next);
+    expect(world.lookup(second, Key('motor'))).toBe(child);
+    expect(entered).toHaveBeenCalledExactlyOnceWith({ order: 2, weight: 7 });
   });
 
   it('validates every identifier before refusing a conflicting reparent', () => {

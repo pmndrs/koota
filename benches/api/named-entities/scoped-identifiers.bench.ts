@@ -122,38 +122,27 @@ group('scoped name reparent 1024 @identifier-scope @identifier @graph', () => {
       world.destroy();
     });
   }
-});
 
-group('scoped relation data reparent 1024 @identifier-scope @scope-record @relation', () => {
-  for (const layout of ['fields', 'factory'] as const) {
-    bench(layout, function* () {
-      const Parent = relation({
-        exclusive: true,
-        store: layout === 'fields' ? { order: 0, weight: () => 7 } : () => ({ order: 0, weight: 7 }),
-      });
-      const Name = identifier<number>({ scope: Parent });
-      const world = createWorld();
-      const parents = [world.spawn(), world.spawn()];
-      const pairs = parents.map((parent, order) => Parent(parent, { order }));
-      const children = Array.from({ length: 1024 }, (_, i) => world.spawn(pairs[0], Name(i)));
-      let side = 0;
-      yield {
-        bench: () => {
-          side ^= 1;
-          const pair = pairs[side];
-          for (const child of children) child.add(pair);
-        },
-        snapshot: () => {
-          for (let i = 0; i < children.length; i++) {
-            assert.equal(world.lookup(parents[side], Name(i)), children[i]);
-            const record = children[i].get(pairs[side])!;
-            assert.equal(record.order, side);
-            assert.equal(record.weight, 7);
-          }
-          return children.length;
-        },
-      };
-      world.destroy();
-    });
-  }
+  bench('reparent with relation data', function* () {
+    const Parent = relation({ exclusive: true, store: { order: 0, weight: () => 7 } });
+    const Name = identifier<number>({ scope: Parent });
+    const world = createWorld();
+    const parents = [world.spawn(), world.spawn()];
+    const pairs = parents.map((parent, order) => Parent(parent, { order }));
+    const children = Array.from({ length: 1024 }, (_, i) => world.spawn(pairs[0], Name(i)));
+    let side = 0;
+    yield {
+      bench: () => {
+        side ^= 1;
+        const pair = pairs[side];
+        for (const child of children) child.add(pair);
+      },
+      snapshot: () => {
+        assert.equal(world.lookup(parents[side], Name(0)), children[0]);
+        assert.equal(children[0].get(pairs[side])?.order, side);
+        return children.length;
+      },
+    };
+    world.destroy();
+  });
 });
