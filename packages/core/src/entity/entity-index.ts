@@ -12,7 +12,7 @@ export const createEntityIndex = (
   freeCount: 0,
   releases: 0,
   dense: [],
-  sparse: [],
+  sparse: allocator.sparse,
   ownedPages: [],
   pageCursors: [],
   currentPageIdx: -1,
@@ -124,6 +124,7 @@ export const isEntityReadable = /* @inline @pure */ (index: EntityIndex, entity:
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
   const entityId = getEntityId(entity);
   const denseIdx = index.sparse[entityId];
+  // An id past the allocator's pages reads as undefined.
   if (denseIdx === undefined || denseIdx >= index.aliveCount) return false;
   // Generation check is implicit: packed entity includes gen, so strict equality
   // catches stale handles with outdated generations.

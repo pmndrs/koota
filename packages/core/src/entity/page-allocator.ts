@@ -4,12 +4,13 @@ import type { Entity, PageAllocator } from './types';
 
 /** A world passes a table of its own. Worlds that share an allocator share the table. */
 export function createPageAllocator(pageOwners: (WorldContext | null)[]): PageAllocator {
-  return { generations: [], freePages: [], pageCursor: 0, pageOwners };
+  return { generations: [], sparse: [], freePages: [], pageCursor: 0, pageOwners };
 }
 
 /** The allocator of a destroyed world. It hands out no page, so nothing can be spawned there. */
 export const closedAllocator: PageAllocator = {
   generations: [],
+  sparse: [],
   freePages: [],
   pageCursor: MAX_PAGES,
   pageOwners: [],
@@ -31,8 +32,15 @@ export function leasePage(allocator: PageAllocator, owner: WorldContext): number
   }
 
   allocator.pageOwners[pageId] = owner;
+  // No id of the page is handed out yet, so each gets a position past the end of any dense list,
+  // which every liveness test rejects. That also drops the positions an earlier owner left.
+  const sparse = allocator.sparse;
   if (!allocator.generations[pageId]) {
     allocator.generations[pageId] = new Uint8Array(PAGE_SIZE);
+    // Pages are created in order, so pushing keeps the list packed.
+    for (let i = 0; i < PAGE_SIZE; i++) sparse.push(0x3fffffff);
+  } else {
+    sparse.fill(0x3fffffff, pageId * PAGE_SIZE, (pageId + 1) * PAGE_SIZE);
   }
   return pageId;
 }

@@ -87,7 +87,11 @@ export type EntityIndex = {
    * before moving a retained entry into the reusable region.
    */
   dense: Entity[];
-  /** Sparse: entityId -> index in dense (or undefined). */
+  /**
+   * Where each entity is in dense, by entity id. It is the allocator's list, held here so a
+   * lookup skips the allocator. Worlds that share an allocator share it, and each writes only the
+   * ids of the pages it leased.
+   */
   sparse: number[];
   /** Dense list of leased page IDs. */
   ownedPages: number[];
@@ -106,6 +110,14 @@ export type EntityIndex = {
 export type PageAllocator = {
   /** Per-page generation values (pageId -> Uint8Array(PAGE_SIZE)). */
   generations: (Uint8Array | undefined)[];
+  /**
+   * By entity id, where the id is in the dense list of the world that leased its page. One list
+   * serves every world of the allocator, because ids are theirs in common. A list per world would
+   * start at that world's first id, and V8 stores an array that starts far from zero as a hash
+   * table. This one covers every page the allocator has created and grows a page at a time, so
+   * it has no gaps. An id its world has not handed out holds a value past the end of any list.
+   */
+  sparse: number[];
   /** Stack of released page IDs available for leasing. */
   freePages: number[];
   /** Next fresh page ID to allocate. */
