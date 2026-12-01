@@ -1,6 +1,8 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { validateScopeMove } from '../identifier/scope';
 import { $internal } from '../internal';
+import { createInitializerReads } from '../storage/accessors';
 import { isRequired } from '../storage/schema';
 import type { Schema } from '../storage/types';
 import { getTraitInstance } from '../trait/registry';
@@ -136,15 +138,86 @@ export function assertPairRecordParams(
   }
 }
 
-/** Overlay supplied fields on the object returned by the pair's factory. */
+/** Required objects retain their identity. A factory owns the object it returns. */
 /* @inline */
-export function createPairObject(
-  traitData: TraitInstance,
-  params: Record<string, unknown> | undefined
-) {
+function createPairObject(traitData: TraitInstance, params: Record<string, unknown> | undefined) {
+  if (traitData.trait[$internal].required) return params!;
   const record = (traitData.schema as () => Record<string, unknown>)();
   if (params !== undefined) Object.assign(record, params);
   return record;
+}
+
+const scopedFieldWriters = new WeakMap<Trait, typeof writeScopedObject>();
+
+/** Reject an occupied scope before running user code, then check again before writing its record. */
+export function prepareScopedPair(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity | undefined,
+  instance: TraitInstance,
+  params: Record<string, unknown> | undefined
+): boolean {
+  if (!validateScopeMove(ctx, relation, entity, target)) return false;
+  const type = instance.trait[$internal].type;
+  if (target === undefined || type === 'tag') return true;
+  const version = instance.version;
+  if (type === 'aos')
+    return writeScopedObject(ctx, relation, entity, target, instance, params, version);
+  let write = scopedFieldWriters.get(instance.trait);
+  if (write === undefined) {
+    write = createScopedFieldWriter(instance);
+    scopedFieldWriters.set(instance.trait, write);
+  }
+  return write(ctx, relation, entity, target, instance, params, version);
+}
+
+function writeScopedObject(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity,
+  instance: TraitInstance,
+  params: Record<string, unknown> | undefined,
+  version: number
+) {
+  const record = createPairObject(instance, params);
+  if (!canWriteScopedRecord(ctx, relation, entity, target, instance, version)) return false;
+  const eid = getEntityId(entity);
+  ensureRelationPage(instance.store as any[], eid >>> 10)[eid & 1023] = record;
+  return true;
+}
+
+/** Only a spawn can claim a key during a deferred move. Attaching its scope edge bumps the version. */
+function canWriteScopedRecord(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity,
+  instance: TraitInstance,
+  version: number
+) {
+  return instance.version === version || validateScopeMove(ctx, relation, entity, target);
+}
+
+/** Locals keep nested initializers independent without allocating a staging record per move. */
+function createScopedFieldWriter(instance: TraitInstance): typeof writeScopedObject {
+  const keys = Object.keys(instance.store);
+  const writes = keys.map((key, i) => `(store[${JSON.stringify(key)}][p] ??= [])[o] = v${i};`);
+  return new Function(
+    'schema',
+    'canWrite',
+    'getEntityId',
+    `
+    return function (ctx, relation, entity, target, instance, value, version) {
+      ${createInitializerReads(instance.schema, keys)}
+      if (!canWrite(ctx, relation, entity, target, instance, version)) return false;
+      const eid = getEntityId(entity), p = eid >>> 10, o = eid & 1023, store = instance.store;
+      ${writes.join('\n')}
+      return true;
+    }
+  `
+  )(instance.schema, canWriteScopedRecord, getEntityId);
 }
 
 /**
@@ -163,8 +236,7 @@ export function initPairRecord(
   const type = traitCtx.type;
   if (type === 'tag') return;
   if (type === 'aos') {
-    const record = traitCtx.required ? params : createPairObject(traitData, params);
-    setPairRecordAt(ctx, entity, relation, targetIndex, record!);
+    setPairRecordAt(ctx, entity, relation, targetIndex, createPairObject(traitData, params));
     return;
   }
 

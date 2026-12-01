@@ -99,6 +99,10 @@ before changing any mapping. A collision refuses the entire move with `[IDENTIFI
 assertions disabled, invalid moves are skipped. Removing the parent relation moves names into the
 root scope and follows the same collision rules.
 
+If the scope relation stores data, its initializer can read the current parent and record. If it
+throws, the entity keeps its previous parent, record and name ownership, and the move emits no
+query or relation events.
+
 Destroying a parent follows the relation's own `autoDestroy` policy. With `autoDestroy: 'orphan'`
 the descendants are destroyed with it and their keys are released. Without it, the children move
 to the root scope. A destroy cannot be refused, so an orphan whose exclusive key is already taken

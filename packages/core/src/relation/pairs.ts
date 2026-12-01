@@ -2,11 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import {
-  moveScopedIdentifiers,
-  prepareScopeMove,
-  releaseConflictingRootKeys,
-} from '../identifier/scope';
+import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
   reconcileRelationQueries,
@@ -35,6 +31,7 @@ import {
   clearPairRecords,
   getPairRecord,
   initPairRecord,
+  prepareScopedPair,
   removePairRecordAt,
   setPairRecord,
   setPairRecordAt,
@@ -115,7 +112,7 @@ export function setScopedRelationPair(
   const instance = ensureTraitInstance(ctx, trait);
   const previous = getExclusiveTarget(ctx, relation, entity);
   if (previous === target) return true;
-  if (!prepareScopeMove(ctx, relation, entity, target, instance, params)) return false;
+  if (!prepareScopedPair(ctx, relation, entity, target, instance, params)) return false;
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);

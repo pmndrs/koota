@@ -175,6 +175,34 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(second, Key('motor'))).toBe(owner);
     expect(world.lookup(first, Key('motor'))).toBe(child);
     expect(child.get(Parent(first))).toEqual({ rank: 1 });
+    prepare = vi.fn(() => 3);
+    expect(() => child.add(Parent(second))).toThrow('IDENTIFIER_TAKEN');
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name claimed while reading a field schema for the first pair', () => {
+    let onRead = () => {};
+    const Parent = relation({
+      exclusive: true,
+      store: {
+        get rank() {
+          onRead();
+          return 0;
+        },
+      },
+    });
+    const Key = identifier({ scope: Parent });
+    const parent = world.spawn();
+    const child = world.spawn(Key('motor'));
+    let owner: Entity | undefined;
+    onRead = () => {
+      onRead = () => {};
+      owner = world.spawn(Parent(parent, { rank: 1 }), Key('motor'));
+    };
+    expect(() => child.add(Parent(parent))).toThrow('IDENTIFIER_TAKEN');
+    expect(child.targetFor(Parent)).toBeUndefined();
+    expect(world.lookup(Key('motor'))).toBe(child);
+    expect(world.lookupAll(parent, Key('motor'))).toEqual([owner]);
   });
 
   it('validates every identifier before refusing a conflicting reparent', () => {
