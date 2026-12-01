@@ -8,7 +8,11 @@ import {
   validateScopeMove,
 } from '../identifier/scope';
 import { $internal } from '../internal';
-import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
+import {
+  reconcileRelationQueries,
+  reconcileTrackingQueries,
+  reconcileTraitQueries,
+} from '../query/reconciliation';
 import {
   emit,
   emitSubscribers,
@@ -17,12 +21,12 @@ import {
   notifyPairChanged,
 } from '../trait/hooks';
 import {
-  ensureTraitMembership,
   grantTraitMembership,
   hasTraitMembership,
   revokeTraitMembership,
+  setTraitMembership,
 } from '../trait/membership';
-import { getTraitInstance, registerTrait } from '../trait/registry';
+import { ensureTraitInstance, getTraitInstance, registerTrait } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget } from './cascade';
@@ -90,17 +94,32 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
     removeRelationTarget(ctx, relation, entity, held);
   }
 
-  const added = ensureTraitMembership(ctx, entity, relationTrait);
-
-  const targetIndex = addRelationTarget(ctx, relation, entity, target);
-
-  // An entity that already had the relation had its instance before this call.
-  const instance = added ?? known!;
-  // Most relations carry no data, so the check stays here and the work is a call.
+  const instance = known ?? ensureTraitInstance(ctx, relationTrait);
   if (relationTrait[$internal].type !== 'tag') {
-    initPairRecord(ctx, entity, relation, instance, targetIndex, params);
+    try {
+      initPairRecord(
+        ctx,
+        entity,
+        relation,
+        instance,
+        relationCtx.exclusive ? 0 : (held?.length ?? 0),
+        params
+      );
+    } catch (error) {
+      // A failed replacement already removed its old target.
+      if (relationCtx.exclusive && held !== undefined)
+        revokeTraitMembership(ctx, entity, relationTrait);
+      throw error;
+    }
   }
-  if (added === undefined && instance.trackingQueries.length !== 0) {
+
+  // Both directions of the pair and its record must be readable from the first query callback.
+  const present = hasTraitMembership(ctx, entity, relationTrait);
+  if (!present) setTraitMembership(ctx, entity, instance);
+  addRelationTarget(ctx, instance, entity, target, relationCtx.exclusive);
+  if (!present) reconcileTraitQueries(ctx, entity, instance, 'add');
+  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
+  if (present && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
   notifyTraitAdded(entity, instance, target);
@@ -330,17 +349,14 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
   return createEntityNotAliveError(target as Entity);
 };
 
-/** The caller has checked that the pair is absent. Returns the index of the new target. */
+/** Add an absent pair to both indexes before reconciling queries. */
 export function addRelationTarget(
   ctx: WorldContext,
-  relation: Relation<Trait>,
+  traitData: TraitInstance,
   entity: Entity,
-  target: Entity
-): number {
-  const relationCtx = relation[$internal];
-  const baseTrait = relationCtx.trait;
-
-  const traitData = getTraitInstance(ctx.traitInstances, baseTrait)!;
+  target: Entity,
+  exclusive: boolean
+) {
   if (assertsEnabled) assertRelationMembership(ctx, entity, traitData);
 
   if (!traitData.relationTargets) {
@@ -352,24 +368,11 @@ export function addRelationTarget(
     o = eid & 1023;
   const page = ensureRelationPage(traitData.relationTargets, p);
 
-  let targetIndex: number;
-
-  if (relationCtx.exclusive) {
-    page[o] = target;
-    targetIndex = 0;
-  } else {
-    if (!page[o]) page[o] = [];
-    const entityTargets = page[o] as number[];
-
-    targetIndex = entityTargets.length;
-    entityTargets.push(target);
-  }
+  if (exclusive) page[o] = target;
+  else (page[o] ??= []).push(target);
 
   traitData.version++;
-  reconcileRelationQueries(ctx, traitData, entity, target, 'add', false);
   addToRelationSources(ctx, traitData, entity, target);
-
-  return targetIndex;
 }
 
 /** Update both indexes of a scope edge before publishing the move. */

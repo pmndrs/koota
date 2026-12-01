@@ -222,6 +222,30 @@ describe('Relation', () => {
     expect(inventory.targetsFor(Contains)).toEqual([gold]);
   });
 
+  it('can retry an exclusive replacement when its record factory throws', () => {
+    const Link = relation({
+      exclusive: true,
+      store: {
+        weight: (): number => {
+          throw new Error('missing weight');
+        },
+      },
+    });
+    const first = world.spawn();
+    const second = world.spawn();
+    const source = world.spawn(Link(first, { weight: 1 }));
+    const entered = vi.fn();
+    world.onEnter([Link(second)], (entity) => entered(entity.get(Link(second))));
+
+    expect(() => source.add(Link(second))).toThrow('missing weight');
+    expect(entered).not.toHaveBeenCalled();
+    expect(world.queryFirst(Link('*'))).toBeUndefined();
+    expect(source.targetFor(Link)).toBeUndefined();
+
+    source.add(Link(second, { weight: 2 }));
+    expect(entered).toHaveBeenCalledExactlyOnceWith({ weight: 2 });
+  });
+
   it('has no record for relations without a store', () => {
     const ChildOf = relation();
     const parent = world.spawn();
@@ -760,6 +784,37 @@ describe('Relation', () => {
     inventory.remove(Contains(gold));
 
     expect(removeCb).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('onEnter can read the new relation pair, exclusive: %s', (exclusive) => {
+    const Link = relation({ exclusive, store: { weight: 0 } });
+    const Visible = trait();
+    const first = world.spawn();
+    const second = world.spawn();
+    const source = world.spawn(Visible);
+    const wildcard = vi.fn();
+    const concrete = vi.fn();
+    world.onEnter([Link('*')], (entity) => {
+      wildcard(
+        entity.targetFor(Link),
+        entity.get(Link(first)),
+        world.queryFirst(Visible, Link(first))
+      );
+    });
+    for (const target of [first, second]) {
+      world.onEnter([Link(target)], (entity) => {
+        concrete(target, entity.get(Link(target)));
+      });
+    }
+
+    source.add(Link(first, { weight: 7 }));
+    source.add(Link(second, { weight: 11 }));
+
+    expect(wildcard.mock.calls).toEqual([[first, { weight: 7 }, source]]);
+    expect(concrete.mock.calls).toEqual([
+      [first, { weight: 7 }],
+      [second, { weight: 11 }],
+    ]);
   });
 
   it.each([false, true])(

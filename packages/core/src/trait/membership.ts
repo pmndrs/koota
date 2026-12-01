@@ -5,7 +5,7 @@ import { $internal } from '../internal';
 import { reconcileTraitQueries } from '../query/reconciliation';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
-import { getTraitInstance, hasTraitInstance, registerTrait } from './registry';
+import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance } from './types';
 
 /** Set membership and advance revisions without reconciling queries. */
@@ -80,25 +80,6 @@ export /* @inline @pure */ function hasTraitMembership(
   const mask = masks[eid >>> 10][(eid & 1023) << 2];
 
   return (mask & bitflag) === bitflag;
-}
-
-/**
- * Grants membership of a trait the entity does not hold yet, registering the trait first.
- * Returns the instance when it granted and undefined when the entity already held the trait.
- */
-/* @inline */
-export function ensureTraitMembership(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait
-): TraitInstance | undefined {
-  if (hasTraitMembership(ctx, entity, trait)) return undefined;
-
-  if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
-
-  const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  grantTraitMembership(ctx, entity, instance);
-  return instance;
 }
 
 /** Flip the membership bit and reconcile every query that includes the trait. */
