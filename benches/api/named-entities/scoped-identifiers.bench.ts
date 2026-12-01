@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { bench, group } from '@pmndrs/labs';
 import { createWorld, identifier, relation, type Entity } from 'koota';
+import { warmTraits } from '../../warm-traits';
 
 /** Identical entities and keys for every lookup, with an independent nested-map reference. */
 function createHierarchy() {
@@ -79,6 +80,7 @@ group('scoped name lookup 4096 @identifier-scope @identifier @graph', () => {
 group('scoped name reparent 1024 @identifier-scope @identifier @graph', () => {
   for (const indexed of [true, false]) {
     bench(indexed ? 'koota scoped identifier' : 'handwritten index plus relation', function* () {
+      warmTraits();
       const ChildOf = relation({ exclusive: true, autoDestroy: 'orphan' });
       const Name = identifier(indexed ? { scope: ChildOf } : undefined);
       const world = createWorld();
@@ -124,6 +126,7 @@ group('scoped name reparent 1024 @identifier-scope @identifier @graph', () => {
   }
 
   bench('reparent with relation data', function* () {
+    warmTraits();
     const Parent = relation({ exclusive: true, store: { order: 0, weight: () => 7 } });
     const Name = identifier<number>({ scope: Parent });
     const world = createWorld();

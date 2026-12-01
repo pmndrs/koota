@@ -1,5 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity } from 'koota';
+import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
@@ -7,6 +8,7 @@ const Velocity = trait({ x: 0, y: 0, z: 0 });
 group('entity mutations 10k @entity @mutation', () => {
   for (const queryCount of [0, 1]) {
     bench(`entity.add + remove, ${queryCount} queries`, function* () {
+      warmTraits();
       const Tag = trait();
       const world = createWorld();
       const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -34,6 +36,7 @@ group('entity mutations 10k @entity @mutation', () => {
   }
 
   bench('entity.add + remove 4 traits, 1 query', function* () {
+    warmTraits();
     const traits = Array.from({ length: 4 }, () => trait({ value: 0 }));
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -58,6 +61,7 @@ group('entity mutations 10k @entity @mutation', () => {
 
 group('spawn throughput 10k @entity @lifecycle @spawn', () => {
   bench('spawn with no traits', function* () {
+    warmTraits();
     const world = createWorld();
 
     yield {
@@ -74,6 +78,7 @@ group('spawn throughput 10k @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 1 trait', function* () {
+    warmTraits();
     const world = createWorld();
 
     yield {
@@ -90,6 +95,7 @@ group('spawn throughput 10k @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 8 traits', function* () {
+    warmTraits();
     const world = createWorld();
     const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
 
@@ -152,6 +158,7 @@ group('entity.has dispatch 10k @entity @has', () => {
 
 group('entity.destroy 10k @entity @lifecycle', () => {
   bench('destroy entities', function* () {
+    warmTraits();
     const world = createWorld();
     const entities: Entity[] = [];
     const spawn = () => {
@@ -173,6 +180,7 @@ group('entity.destroy 10k @entity @lifecycle', () => {
   });
 
   bench('destroy entities with 3 traits', function* () {
+    warmTraits();
     const world = createWorld();
     const Tag = trait();
     const entities: Entity[] = [];

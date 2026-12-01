@@ -1,5 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait } from 'koota';
+import { warmTraits } from '../../warm-traits';
 
 group('small trait-diverse worlds @storage @storage-scene', () => {
   const traits = Array.from({ length: 30 }, () =>
@@ -9,6 +10,7 @@ group('small trait-diverse worlds @storage @storage-scene', () => {
   const Pose = trait({ p: [0, 0, 0], q: [0, 0, 0, 1], scale: 1 });
 
   bench('create 10 worlds with 43 entities and 30 rare traits each', function* () {
+    warmTraits();
     let worlds: ReturnType<typeof createWorld>[];
     yield {
       bench: () => {
@@ -40,6 +42,7 @@ group('storage allocation @storage @storage-allocation', () => {
   const Wide = trait({ a: [0, 0, 0], b: [0, 0, 0], c: [0, 0, 0], x: 0, y: 0, z: 0, w: 0 });
 
   bench('spawn 10000 wide', function* () {
+    warmTraits();
     const world = createWorld({ retain: 0 });
     yield {
       bench: () => {
