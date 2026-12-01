@@ -1,6 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 for (const layout of ['soa', 'aos'] as const) {
   group(`${layout} traits 10k @trait @accessor`, () => {
@@ -48,6 +49,7 @@ for (const layout of ['soa', 'aos'] as const) {
     });
 
     bench('spawn defaults', function* () {
+      warmArchetypes();
       const world = createWorld();
 
       yield {

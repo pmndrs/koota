@@ -1,6 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Entity, type SortKeySelector } from 'koota';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 group('sortBy each @sort-by @sort-by-each', () => {
   for (const count of [100, 400]) {
@@ -50,6 +51,7 @@ group('sortBy @sort-by', () => {
   ] as const) {
     bench(`${count} ${workload}`, function* () {
       warmWalks();
+      warmArchetypes();
       const world = createWorld();
       const Value = trait({ key: 0, x: 0, y: 0, z: 0 });
       let serial = 0;
@@ -93,6 +95,7 @@ group('sortBy @sort-by', () => {
   }
 
   bench('480 churn entity comparator', function* () {
+    warmArchetypes();
     const world = createWorld();
     const Value = trait({ key: 0, x: 0, y: 0, z: 0 });
     let serial = 0;

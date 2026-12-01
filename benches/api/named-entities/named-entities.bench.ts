@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, identifier, trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Name = identifier();
 const Position = trait({ x: 0, y: 0, z: 0 });
@@ -101,6 +102,7 @@ group('named entities 1k @name @identifier @entity', () => {
         ? 'reassign 1k scene identifiers with a cached query per key'
         : 'reassign 1k scene identifiers',
       function* () {
+        warmArchetypes();
         const world = createWorld();
         const entities = Array.from({ length: 1_000 }, (_, i) => world.spawn(Name(`object-${i}`)));
         const queries = cached ? entities.map((_, i) => createQuery(Name(`object-${i}`))) : [];
@@ -150,6 +152,7 @@ group('named entities 1k @name @identifier @entity', () => {
   });
 
   bench('reassign 1k shared names with a cached query per key', function* () {
+    warmArchetypes();
     const DisplayName = identifier({ exclusive: false });
     const world = createWorld();
     const entities = Array.from({ length: 1_000 }, (_, i) =>
@@ -208,6 +211,7 @@ group('named entities 1k @name @identifier @entity', () => {
           ? 'assign and remove 1k shared names'
           : 'assign and remove 1k owners of the same name',
       function* () {
+        warmArchetypes();
         const DisplayName = identifier({ exclusive: false });
         const world = createWorld();
         const entities = Array.from({ length: 1_000 }, () => world.spawn());
