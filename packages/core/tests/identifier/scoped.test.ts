@@ -93,6 +93,31 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(Name('renamed'), Name('arm'), Name('motor'))).toBe(motor);
   });
 
+  it('keeps a named child under its current parent when reparenting fails', () => {
+    const weight = vi.fn(() => 7);
+    const Parent = relation({ exclusive: true, store: { order: 0, weight } });
+    const Key = identifier({ scope: Parent });
+    const first = world.spawn();
+    const second = world.spawn();
+    const child = world.spawn(Parent(first, { order: 1 }), Key('motor'));
+    const next = Parent(second, { order: 2 });
+    const entered = vi.fn();
+    world.onEnter([next], (entity) => entered(entity.get(next)));
+
+    weight.mockImplementationOnce(() => {
+      throw new Error('weight unavailable');
+    });
+    expect(() => child.add(next)).toThrow('weight unavailable');
+    expect(child.get(Parent(first))).toEqual({ order: 1, weight: 7 });
+    expect(world.lookup(first, Key('motor'))).toBe(child);
+    expect(world.lookup(second, Key('motor'))).toBeUndefined();
+    expect(entered).not.toHaveBeenCalled();
+
+    child.add(next);
+    expect(world.lookup(second, Key('motor'))).toBe(child);
+    expect(entered).toHaveBeenCalledExactlyOnceWith({ order: 2, weight: 7 });
+  });
+
   it('validates every identifier before refusing a conflicting reparent', () => {
     const Port = identifier<number>({ scope: ChildOf });
     const a = world.spawn(Name('a'));

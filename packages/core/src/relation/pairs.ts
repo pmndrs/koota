@@ -2,11 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import {
-  moveScopedIdentifiers,
-  releaseConflictingRootKeys,
-  validateScopeMove,
-} from '../identifier/scope';
+import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
   reconcileRelationQueries,
@@ -26,7 +22,7 @@ import {
   revokeTraitMembership,
   setTraitMembership,
 } from '../trait/membership';
-import { ensureTraitInstance, getTraitInstance, registerTrait } from '../trait/registry';
+import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget } from './cascade';
@@ -35,6 +31,7 @@ import {
   clearPairRecords,
   getPairRecord,
   initPairRecord,
+  prepareScopedPair,
   removePairRecordAt,
   setPairRecord,
   setPairRecordAt,
@@ -112,19 +109,14 @@ export function setScopedRelationPair(
 ): boolean {
   if (ctx.destroying === entity || !isEntityAlive(ctx.entityIndex, entity)) return false;
   const trait = relation[$internal].trait;
-  let instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) instance = registerTrait(ctx, trait);
+  const instance = ensureTraitInstance(ctx, trait);
   const previous = getExclusiveTarget(ctx, relation, entity);
   if (previous === target) return true;
-  if (!validateScopeMove(ctx, relation, entity, target)) return false;
-
+  if (!prepareScopedPair(ctx, relation, entity, target, instance, params)) return false;
   const present = hasTraitMembership(ctx, entity, trait);
-  commitScopedRelationTarget(ctx, relation, entity, target);
+  commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
-  if (target !== undefined) {
-    initPairRecord(ctx, entity, relation, instance, 0, params);
-    if (!present) grantTraitMembership(ctx, entity, instance);
-  }
+  if (target !== undefined && !present) grantTraitMembership(ctx, entity, instance);
   if (previous !== undefined) {
     reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
   }
@@ -362,24 +354,21 @@ export function commitRelationPair(
 /** Update both indexes of a scope edge before publishing the move. */
 function commitScopedRelationTarget(
   ctx: WorldContext,
-  relation: Relation,
+  data: TraitInstance,
   entity: Entity,
+  previous: Entity | undefined,
   target: Entity | undefined
-): Entity | undefined {
-  const trait = relation[$internal].trait;
-  const data = ctx.traitInstances[trait.id]!;
+): void {
   const eid = getEntityId(entity);
   const page = ((data.relationTargets ??= [])[eid >>> 10] ??= []);
-  const previous = page[eid & 1023] as Entity | undefined;
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
-    clearPairRecords(data, eid, true);
-    if (ctx.retain !== 0) recordPairRemoval(ctx, entity, trait.id, previous);
+    if (target === undefined) clearPairRecords(data, eid, true);
+    if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, previous);
   }
   page[eid & 1023] = target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
   data.version++;
-  return previous;
 }
 
 /** Returns how many targets remain on the entity, or -1 when the pair was not present. */
