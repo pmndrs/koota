@@ -6,10 +6,10 @@ import { reconcileMachine } from '../query/reconciliation';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
-import { registerTrait } from '../trait/registry';
-import type { ConfigurableTrait, Trait } from '../trait/types';
+import { ensureTraitInstance, registerTrait } from '../trait/registry';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { MachineContext } from './types';
+import type { MachineContext, MachineInstance } from './types';
 
 /** The immediate transition. Inside a defer scope the log holds it until the scope ends. */
 export function applyEnter(
@@ -106,51 +106,97 @@ function changeMachine(
     }
     return;
   }
-  // Every caller holds a defer scope, so transitions and destroys made by the callbacks below
-  // wait until this one completes.
   let marker = ctx.traitInstances[machine.trait.id];
-  const subscriptionVersion = marker?.machine?.subscriptionVersion ?? 0;
+  const version = marker === undefined ? 0 : marker.machine!.subscriptionVersion;
   if (marker === undefined) marker = registerTrait(ctx, machine.trait);
-  const data = marker.machine!;
-  if (to !== undefined && ctx.traitInstances[to.id] === undefined) registerTrait(ctx, to);
+  const after = to === undefined ? undefined : ensureTraitInstance(ctx, to);
   const before = from === undefined ? undefined : ctx.traitInstances[from.id]!;
-  const after = to === undefined ? undefined : ctx.traitInstances[to.id]!;
+  const data = marker.machine!;
+  const subscribed = version !== 0 && (data.subscribers.size !== 0 || data.byEntity.has(entity));
+  const previous =
+    subscribed && before
+      ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
+      : undefined;
+  if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data);
+  else changeMachinePresence(ctx, entity, before, after, value, marker, dying);
+  if (subscribed) notifyTransition(data, version, entity, from, to, previous);
+}
+
+/** Switch between registered states. The machine itself stays present. */
+function switchMachineState(
+  ctx: WorldContext,
+  entity: Entity,
+  machine: MachineContext,
+  before: TraitInstance,
+  after: TraitInstance,
+  value: unknown,
+  data: MachineInstance
+) {
   const eid = getEntityId(entity);
-  const subscribed = data.subscribers.size !== 0 || data.byEntity.has(entity);
-  const previous = subscribed && before ? from![$internal].get(ctx, eid, before.store) : undefined;
   let prepared: unknown;
-  if (after) {
-    if (from === to) prepared = machine.initializers.get(to!)!(value);
-    else to![$internal].add(ctx, eid, after.store, value);
-  }
-  // Removal hooks see the old state. No membership or query changes have happened yet.
-  if (before) emit(before.removeSubscriptions, entity);
-  if (to === undefined) emit(marker.removeSubscriptions, entity);
-  if (before) from![$internal].remove(ctx, eid, before.store);
-  if (from === to && after) to![$internal].set(ctx, eid, after.store, prepared);
-  if (dying) {
-    for (const generation of ctx.entityMasks) {
-      const page = generation[eid >>> 10];
-      if (page !== EMPTY_MASK_PAGE)
-        page[((eid & 1023) << 2) + DESTROYED_WORD] |= page[(eid & 1023) << 2];
-    }
-  }
-  if (before) clearTraitMembership(ctx, entity, before);
-  if (after) setTraitMembership(ctx, entity, after);
-  if (from === undefined) setTraitMembership(ctx, entity, marker);
-  if (to === undefined) clearTraitMembership(ctx, entity, marker);
+  if (before === after) prepared = machine.initializers.get(after.trait)!(value);
+  else after.trait[$internal].add(ctx, eid, after.store, value);
+  emit(before.removeSubscriptions, entity);
+  before.trait[$internal].remove(ctx, eid, before.store);
+  if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
+  clearTraitMembership(ctx, entity, before);
+  setTraitMembership(ctx, entity, after);
+  advanceMachineRevision(data, eid);
+  reconcileMachine(ctx, entity, before, after, undefined, false);
+  notifyTraitAdded(entity, after);
+}
+
+function advanceMachineRevision(data: MachineInstance, eid: number) {
   const revisions = (data.revisions[eid >>> 10] ??= []);
   revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
-  reconcileMachine(
-    ctx,
-    entity,
-    before,
-    after,
-    from === undefined || to === undefined ? marker : undefined,
-    dying
-  );
-  if (after) notifyTraitAdded(entity, after);
-  if (from === undefined) notifyTraitAdded(entity, marker);
+}
+
+/** Entering the first state and leaving the last also change marker membership. */
+function changeMachinePresence(
+  ctx: WorldContext,
+  entity: Entity,
+  before: TraitInstance | undefined,
+  after: TraitInstance | undefined,
+  value: unknown,
+  marker: TraitInstance,
+  dying: boolean
+) {
+  const data = marker.machine!;
+  const eid = getEntityId(entity);
+  if (after) {
+    after.trait[$internal].add(ctx, eid, after.store, value);
+    setTraitMembership(ctx, entity, after);
+    setTraitMembership(ctx, entity, marker);
+  } else if (before) {
+    emit(before.removeSubscriptions, entity);
+    emit(marker.removeSubscriptions, entity);
+    before.trait[$internal].remove(ctx, eid, before.store);
+    if (dying) {
+      for (const generation of ctx.entityMasks) {
+        const page = generation[eid >>> 10];
+        if (page !== EMPTY_MASK_PAGE)
+          page[((eid & 1023) << 2) + DESTROYED_WORD] |= page[(eid & 1023) << 2];
+      }
+    }
+    clearTraitMembership(ctx, entity, before);
+    clearTraitMembership(ctx, entity, marker);
+  }
+  advanceMachineRevision(data, eid);
+  reconcileMachine(ctx, entity, before, after, marker, dying);
+  if (after) {
+    notifyTraitAdded(entity, after);
+    notifyTraitAdded(entity, marker);
+  }
+}
+
+function notifyTransition(
+  data: MachineInstance,
+  subscriptionVersion: number,
+  entity: Entity,
+  from: Trait | undefined,
+  to: Trait | undefined,
+  previous: unknown
+) {
   // Registration numbers exclude late listeners without copying the subscriber lists.
   for (const callback of data.subscribers.keys()) {
     if (data.subscribers.get(callback)! <= subscriptionVersion) callback(entity, from, to, previous);
