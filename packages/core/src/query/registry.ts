@@ -504,13 +504,15 @@ export function findInlineQuery(ctx: WorldContext, params: QueryParameter[]): In
   let node = ctx.inlineQueries;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
-    let next = node.next?.get(param);
+    const children = node.next;
+    if (children === null) return null;
+    let next = children.get(param);
     if (next === undefined) {
-      // Fresh pair objects share a path by definition and target.
-      if (isIdentifierPair(param)) {
-        next = node.next?.get(param.identifier)?.next?.get(param.target);
-      } else if (isRelationPair(param) && typeof param.target === 'number') {
-        next = node.next?.get(param.relation as Relation<Trait>)?.next?.get(param.target);
+      // Fresh pairs share a path by definition and target. Other terms use their identity.
+      if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
+        next = children.get(param.relation as Relation<Trait>)?.next?.get(param.target);
+      } else if ('identifier' in param && isIdentifierPair(param)) {
+        next = children.get(param.identifier)?.next?.get(param.target);
       } else return null;
       if (next === undefined) return null;
     }
