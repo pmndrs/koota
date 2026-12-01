@@ -222,29 +222,38 @@ describe('Relation', () => {
     expect(inventory.targetsFor(Contains)).toEqual([gold]);
   });
 
-  it('can retry an exclusive replacement when its record factory throws', () => {
-    const Link = relation({
-      exclusive: true,
-      store: {
-        weight: (): number => {
-          throw new Error('missing weight');
+  it.each(['record factory', 'onExit'])(
+    'can retry an exclusive replacement when %s throws',
+    (failure) => {
+      const Link = relation({
+        exclusive: true,
+        store: {
+          weight: (): number => {
+            if (failure === 'record factory') throw new Error('replacement failed');
+            return 0;
+          },
         },
-      },
-    });
-    const first = world.spawn();
-    const second = world.spawn();
-    const source = world.spawn(Link(first, { weight: 1 }));
-    const entered = vi.fn();
-    world.onEnter([Link(second)], (entity) => entered(entity.get(Link(second))));
+      });
+      const first = world.spawn();
+      const second = world.spawn();
+      const source = world.spawn(Link(first, { weight: 1 }));
+      const entered = vi.fn();
+      world.onEnter([Link(second)], (entity) => entered(entity.get(Link(second))));
+      if (failure === 'onExit') {
+        world.onExit([Link(first)], () => {
+          throw new Error('replacement failed');
+        });
+      }
 
-    expect(() => source.add(Link(second))).toThrow('missing weight');
-    expect(entered).not.toHaveBeenCalled();
-    expect(world.queryFirst(Link('*'))).toBeUndefined();
-    expect(source.targetFor(Link)).toBeUndefined();
+      expect(() => source.add(Link(second))).toThrow('replacement failed');
+      expect(entered).not.toHaveBeenCalled();
+      expect(world.queryFirst(Link('*'))).toBeUndefined();
+      expect(source.targetFor(Link)).toBeUndefined();
 
-    source.add(Link(second, { weight: 2 }));
-    expect(entered).toHaveBeenCalledExactlyOnceWith({ weight: 2 });
-  });
+      source.add(Link(second, { weight: 2 }));
+      expect(entered).toHaveBeenCalledExactlyOnceWith({ weight: 2 });
+    }
+  );
 
   it('has no record for relations without a store', () => {
     const ChildOf = relation();
