@@ -3,8 +3,12 @@ import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import { createPairObject } from '../relation/records';
+import { ensureRelationPage } from '../relation/targets';
 import type { Relation } from '../relation/types';
+import { createInitializerReads } from '../storage/accessors';
 import { hasTraitMembership } from '../trait/membership';
+import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
   addSharedIdentifierOwner,
@@ -16,8 +20,80 @@ import {
 } from './ownership';
 import type { IdentifierPair } from './types';
 
-/** Check every identifier before moving any of them or changing the relation. */
-export function validateScopeMove(
+const fieldWriters = new WeakMap<Trait, typeof writeScopeObject>();
+
+/** Finish record initialization before the edge or its names move. */
+export function prepareScopeMove(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity | undefined,
+  instance: TraitInstance,
+  params: Record<string, unknown> | undefined
+) {
+  if (!validateScopeMove(ctx, relation, entity, target)) return false;
+  const type = instance.trait[$internal].type;
+  if (target === undefined || type === 'tag') return true;
+  if (type === 'aos') return writeScopeObject(ctx, relation, entity, target, instance, params);
+  let write = fieldWriters.get(instance.trait);
+  if (write === undefined) {
+    write = createScopeFieldWriter(instance);
+    fieldWriters.set(instance.trait, write);
+  }
+  return write(ctx, relation, entity, target, instance, params);
+}
+
+/** Only a spawn can claim a name synchronously inside the move's defer scope. */
+function canCommitScope(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity,
+  aliveBefore: number
+) {
+  return (
+    ctx.entityIndex.aliveCount === aliveBefore || validateScopeMove(ctx, relation, entity, target)
+  );
+}
+
+function writeScopeObject(
+  ctx: WorldContext,
+  relation: Relation,
+  entity: Entity,
+  target: Entity,
+  instance: TraitInstance,
+  params: Record<string, unknown> | undefined
+) {
+  const aliveBefore = ctx.entityIndex.aliveCount;
+  const record = instance.trait[$internal].required ? params : createPairObject(instance, params);
+  if (!canCommitScope(ctx, relation, entity, target, aliveBefore)) return false;
+  const eid = getEntityId(entity);
+  ensureRelationPage(instance.store as any[], eid >>> 10)[eid & 1023] = record;
+  return true;
+}
+
+/** Locals keep nested spawns independent and avoid a staging object on every move. */
+function createScopeFieldWriter(instance: TraitInstance): typeof writeScopeObject {
+  const keys = Object.keys(instance.store);
+  const writes = keys.map((key, i) => `(store[${JSON.stringify(key)}][p] ??= [])[o] = v${i};`);
+  return new Function(
+    'schema',
+    'canCommit',
+    'getEntityId',
+    `
+    return function (ctx, relation, entity, target, instance, value) {
+      const aliveBefore = ctx.entityIndex.aliveCount;
+      ${createInitializerReads(instance.schema, keys)}
+      if (!canCommit(ctx, relation, entity, target, aliveBefore)) return false;
+      const eid = getEntityId(entity), p = eid >>> 10, o = eid & 1023, store = instance.store;
+      ${writes.join('\n')}
+      return true;
+    }
+  `
+  )(instance.schema, canCommitScope, getEntityId);
+}
+
+function validateScopeMove(
   ctx: WorldContext,
   relation: Relation,
   entity: Entity,

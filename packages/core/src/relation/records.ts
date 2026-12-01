@@ -136,6 +136,17 @@ export function assertPairRecordParams(
   }
 }
 
+/** Overlay supplied fields on the object returned by the pair's factory. */
+/* @inline */
+export function createPairObject(
+  traitData: TraitInstance,
+  params: Record<string, unknown> | undefined
+) {
+  const record = (traitData.schema as () => Record<string, unknown>)();
+  if (params !== undefined) Object.assign(record, params);
+  return record;
+}
+
 /**
  * Fills a new pair's record from the schema defaults and the given params. SoA fields are
  * resolved one at a time so no defaults object is built. Tag relations store nothing.
@@ -152,13 +163,7 @@ export function initPairRecord(
   const type = traitCtx.type;
   if (type === 'tag') return;
   if (type === 'aos') {
-    // An AoS record is fresh per pair, so the params are laid over the factory result.
-    // A required store has no factory result, so the params are the record.
-    let record = params;
-    if (!traitCtx.required) {
-      record = (traitData.schema as () => Record<string, unknown>)();
-      if (params !== undefined) Object.assign(record, params);
-    }
+    const record = traitCtx.required ? params : createPairObject(traitData, params);
     setPairRecordAt(ctx, entity, relation, targetIndex, record!);
     return;
   }

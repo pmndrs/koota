@@ -98,21 +98,28 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   const keys = Object.keys(schema);
   if (keys.length === 0) return () => undefined;
 
-  const reads = keys.map((key, k) => {
-    const name = JSON.stringify(key);
-    const fallback = `schema[${name}]${typeof schema[key] === 'function' ? '()' : ''}`;
-    let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
-    const stride = getStride(schema, key);
-    if (stride !== 0) {
-      read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `v${k}[${c}]`).join(', ')}];`;
-    }
-    return read;
-  });
   const fields = keys.map((key, k) => `${JSON.stringify(key)}: v${k}`);
   return new Function(
     'schema',
-    `return function (value) { ${reads.join(' ')} return { ${fields.join(', ')} }; };`
+    `return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
   )(schema);
+}
+
+/** Read defaults, overrides and tuple elements into locals before writing any field. */
+export function createInitializerReads(schema: Schema, keys: string[]) {
+  return keys
+    .map((key, k) => {
+      const name = JSON.stringify(key);
+      const field = (schema as Record<string, unknown>)[key];
+      const fallback = `schema[${name}]${typeof field === 'function' ? '()' : ''}`;
+      let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
+      const stride = getStride(schema, key);
+      if (stride !== 0) {
+        read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `v${k}[${c}]`).join(', ')}];`;
+      }
+      return read;
+    })
+    .join('\n');
 }
 
 /** Returns a snapshot. Tuples are copied into fresh arrays, so the result never aliases storage. */
