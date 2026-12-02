@@ -6,8 +6,13 @@ import { beginDefer, beginRootDefer, deferCommand, endDefer, endRootDefer } from
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
-import { dropEntityFromBatches } from '../query/membership';
-import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
+import { evictEntityFromQuery } from '../query/membership';
+import { clearLostStamp } from '../trait/membership';
+import {
+  enterTraitlessQueries,
+  exitTraitlessQueries,
+  reconcileDyingTraitQueries,
+} from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
@@ -376,6 +381,7 @@ function evictEntity(ctx: WorldContext, entity: Entity) {
       const instance = traits[31 - Math.clz32(low)];
       const queries = instance.trackingQueries;
       for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
+      if (instance.stamps !== null) clearLostStamp(instance.stamps, eid);
       if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
       else instance.trait[$internal].clear?.(eid, instance.store);
       word &= ~low;

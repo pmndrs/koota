@@ -1,4 +1,4 @@
-import { holdsTrait } from './membership';
+import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { beginDefer, endDefer } from '../command/buffer';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -21,7 +21,7 @@ import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
-import { notifyChangedTrackingQueries } from '../query/tracking';
+import { refreshTrackingQuery } from '../query/tracking';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
@@ -212,6 +212,50 @@ function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   return data;
 }
 
+/** Whether anyone hears of a write to the trait when it happens. */
+/* @inline @pure */ function hearsWrites(data: TraitInstance): boolean {
+  return hasSubscribers(data.changeSubscriptions) || data.changeWatchers.length !== 0;
+}
+
+/**
+ * Tells of the writes a walk made, given as entities and the trait each of them wrote. A walk
+ * writes the same few traits over and over, so a trait's instance is found again only when the
+ * trait differs from the one before. A write nobody hears of at once is only stamped.
+ */
+export function notifyWalkChanges(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: Trait[],
+  count: number
+) {
+  const now = ctx.reads;
+  let trait: Trait | undefined;
+  let data: TraitInstance | undefined;
+  let stamps: Float64Array[] | null = null;
+  let block = -1;
+  for (let i = 0; i < count; i++) {
+    if (traits[i] !== trait) {
+      trait = traits[i];
+      data = getTraitInstance(ctx.traitInstances, trait);
+      stamps =
+        data !== undefined && data.stamps !== null && !hearsWrites(data) ? data.stamps.changed : null;
+      block = -1;
+    }
+    if (data === undefined) continue;
+    const entity = entities[i];
+    if (stamps !== null) {
+      data.version++;
+      const eid = getEntityId(entity);
+      setStamp(stamps, eid, now);
+      // A walk goes through entities in runs of one block, which is touched once for the run.
+      if (eid >> 4 !== block) {
+        block = eid >> 4;
+        touchStampBlock(stamps, eid, now);
+      }
+    } else if (holdsTrait(ctx, getEntityId(entity), data)) notifyTraitChanged(ctx, entity, data);
+  }
+}
+
 /** Notify after a validated write. A removed trait has no change to publish. */
 export function notifyChanged(ctx: WorldContext, entity: Entity, trait: Trait) {
   const data = findTraitMembership(ctx, entity, trait);
@@ -225,14 +269,16 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.reconcileWrite !== undefined || data.changeHook.count) {
-    notifyChangeSubscribers(ctx, entity, data);
+  if (data.stamps !== null || hasSubscribers(data.changeSubscriptions)) {
+    notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
 
 /**
- * Query reconciliation can call user hooks too. Hold one scope across tracking queries and
- * trait subscribers so every notification sees the write before structural follow-up work.
+ * Stamps a write and tells whoever hears of it when it happens: the trait's change subscribers
+ * and the Changed queries that have listeners. With none of them the stamp is the whole record,
+ * and a run of a Changed query reads it later. The rest hold one scope, so every notification
+ * sees the write before any structural work that follows from it.
  */
 export function notifyChangeSubscribers(
   ctx: WorldContext,
@@ -240,13 +286,14 @@ export function notifyChangeSubscribers(
   data: TraitInstance,
   target?: Entity
 ) {
+  if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+  if (target === undefined && !hearsWrites(data)) return;
   beginDefer(ctx);
   try {
-    const reconcile = data.reconcileWrite;
-    if (reconcile === undefined) emitSubscribers(data.changeHook, entity, target);
-    else {
-      reconcile(ctx, entity, data, target);
-      emit(data.changeHook, entity, target);
+    const watchers = data.changeWatchers;
+    for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity);
+    if (target !== undefined && data.trackingQueries.length !== 0) {
+      reconcileRelationQueries(ctx, data, entity, target, 'change', true);
     }
   } finally {
     endDefer(ctx);

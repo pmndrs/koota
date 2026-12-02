@@ -1,5 +1,4 @@
-import { getEntityId } from '../entity/handle';
-import { createPageTable } from '../entity/page-table';
+import { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
@@ -8,11 +7,9 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { matchesMaskWord } from './matching';
-import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
-import { isModifier, resolveTargetQuery } from './query';
-import { EMPTY_TRACKER_PAGE } from './tracking';
+import { getTrackingType, isTrackingModifier } from './modifiers';
+import { ensureTraitStamps } from '../trait/membership';
+import { createQuery, isModifier, isQuery } from './query';
 import type {
   Modifier,
   QueryInstance,
@@ -29,14 +26,21 @@ function resolveRelationFilter(
 ): ResolvedRelationFilter {
   const targetQuery = pair.targetQuery;
   if (!targetQuery) {
-    return { ...pair, term, resolvedTargetQuery: undefined, targetQueryMatches: undefined };
+    return {
+      ...pair,
+      term,
+      resolvedTargetQuery: undefined,
+      targetQueryMatches: undefined,
+      stamps: null,
+    };
   }
 
   return {
     ...pair,
     term,
-    resolvedTargetQuery: resolveTargetQuery(targetQuery),
-    targetQueryMatches: undefined,
+    resolvedTargetQuery: isQuery(targetQuery) ? targetQuery : createQuery(...targetQuery),
+    targetQueryMatches: new SparseSet(),
+    stamps: null,
   };
 }
 
@@ -77,8 +81,6 @@ function ensureTrackingGroup(
     type,
     id,
     bitmasks: [],
-    trackers: [],
-    single: false,
     pairs: tracksPairs ? [] : null,
   };
   groups.push(group);
@@ -102,23 +104,14 @@ function addTrackingModifier(
     const group = ensureTrackingGroup(groups, logic, trackingType, id, false);
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
+      ensureTraitStamps(ctx, instance);
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;
       group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
-      group.trackers[genId] ??= createPageTable(ctx.pageLimit, EMPTY_TRACKER_PAGE);
 
-      if (trackingType === 'change') {
-        query.changedMasks[genId] = (query.changedMasks[genId] || 0) | instance.bitflag;
-        ctx.trackingRevision++;
-      }
+      if (trackingType === 'change') ctx.trackingRevision++;
     }
-
-    let tracked = 0;
-    for (const mask of group.bitmasks) {
-      for (let bits = mask ?? 0; bits !== 0; bits &= bits - 1) tracked++;
-    }
-    group.single = tracked === 1;
   }
 
   if (pairs !== null) {
@@ -136,8 +129,6 @@ function addTrackingModifier(
       query.traitInstances.push(
         getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!
       );
-      group.bitmasks[0] = (group.bitmasks[0] || 0) | (1 << tracked.length);
-      group.trackers[0] ??= createPageTable(ctx.pageLimit, EMPTY_TRACKER_PAGE);
       tracked.push(filter);
     }
   }

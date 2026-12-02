@@ -29,7 +29,6 @@ import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
-import { growTrackerTables } from '../query/tracking';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
 import { query, queryFirst } from '../query/view';
@@ -124,8 +123,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     dyingHeld: [],
     queryBatch: undefined,
     targetQuerySubscriptions: undefined,
-    defersChanges: false,
     trackingRevision: 0,
+    reads: 1,
     targetQueries: [],
     commands: [],
     commandCount: 0,
@@ -428,7 +427,6 @@ const worldMethods: ThisType<World> = {
 /** Each domain that keeps tables by page extends its own to the world's new page limit. */
 function growPageTables(ctx: WorldContext, pageLimit: number) {
   growMaskTables(ctx, pageLimit);
-  growTrackerTables(ctx, pageLimit);
   growRowPages(ctx.archetypes, pageLimit);
 }
 
@@ -479,8 +477,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       ctx,
       growPageTables
     );
-
-    ctx.defersChanges = false;
 
     for (const query of ctx.queriesHashMap.values()) {
       dropQuerySubscriptions(query);

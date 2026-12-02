@@ -4,6 +4,7 @@ import type { Entity } from '../entity/types';
 import type { IdentifierKey } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
+import { stampEvent } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
@@ -18,15 +19,7 @@ import {
   readHeld,
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import { bindValueReader } from './terms';
-import {
-  notifyChangedTrackingQueries,
-  checkQueryTracking,
-  recordQueryTrackingFilter,
-  recordQueryTrackingPair,
-  clearPendingChanges,
-  resetQueryTrackingBitmasks,
-} from './tracking';
+import { matchesTrackingQuery, refreshTrackingQuery, stampTrackedPairs } from './tracking';
 import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
 
 /**
@@ -271,9 +264,8 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
   const notQueries = ctx.notQueries;
   for (let i = 0; i < notQueries.length; i++) {
     const query = notQueries[i];
-    resetQueryTrackingBitmasks(query, getEntityId(entity));
     if (query.filters?.tracking) {
-      if (checkQueryTracking(ctx, query, entity, 'change', -1, 0)) addEntityToQuery(query, entity);
+      if (query.watched && matchesTrackingQuery(ctx, query, entity)) addEntityToQuery(query, entity);
     } else if (!query.listed) {
       // A new entity was in no query before.
       if (matchesQuery(ctx, query, entity)) notifyTransition(query, entity, true);
@@ -301,37 +293,12 @@ export function reconcileKeyQueries(
 /** Replacement changes key-filtered tracking queries while presence stays the same. */
 export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
   for (const query of data.trackingQueries) {
-    if (query.identifierFilters === undefined) continue;
-    // Replacement is not a tracked event, so the recheck reads history and records nothing.
-    if (query.inputs) queueQueryRecheck(ctx, query.inputs, entity);
-    else recheckQuery(query, entity, false);
-  }
-}
-
-function reconcileChangedTracking(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  target?: Entity
-) {
-  notifyChangedTrackingQueries(ctx, entity, data);
-  if (target !== undefined) reconcileRelationQueries(ctx, data, entity, target, 'change', true);
-}
-
-/** Select the write handler when queries join or leave the trait, outside the write path. */
-export function refreshWriteHandler(data: TraitInstance) {
-  const queries = data.valueQueries;
-  if (queries === null) {
-    if (data.trackingQueries.length === 0) {
-      data.reconcileWrite = undefined;
-    } else if (data.trackingQueries.length === 1 && !data.trait[$internal].relation) {
-      data.reconcileWrite = reconcileChangedTracking;
-    } else {
-      data.reconcileWrite = (ctx, entity, instance, target) => {
-        if (instance.subscribedQueryCount)
-          batchQueryUpdates(ctx, entity, reconcileChangedTracking, instance, target);
-        else reconcileChangedTracking(ctx, entity, instance, target);
-      };
+    if (query.identifierFilters === undefined || !query.watched) continue;
+    const matches = matchesTrackingQuery(ctx, query, entity);
+    if (!matches) removeEntityFromQuery(query, entity);
+    // Replacement is not a tracked event, so an entity already in the batch is not added again.
+    else if (!query.entities.has(entity)) {
+      addEntityToQuery(query, entity);
     }
   } else if (data.trackingQueries.length === 0 && queries.length === 1) {
     data.reconcileWrite = queries[0].filters!.reconcileWrite ?? updateValueQueries;
@@ -400,28 +367,8 @@ export function reconcileMachine(
   marker: TraitInstance | undefined,
   dying: boolean
 ) {
-  if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
-  // Self-entry can replace the state value while preserving its trait bit.
-  if (before === after && before?.trackingQueries.length === 0 && before.valueQueries === null)
-    return;
-  if (
-    before !== after &&
-    !before?.reconcileMembership &&
-    !after?.reconcileMembership &&
-    !marker?.reconcileMembership
-  )
-    return;
-  batchQueryUpdates(ctx, entity, reconcileMachineQueries, before, after, marker, dying);
-}
-
-function reconcileMachineQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  before: TraitInstance | undefined,
-  after: TraitInstance | undefined,
-  marker: TraitInstance | undefined,
-  dying: boolean
-) {
+  // Self-entry preserves static membership. Only tracking queries need reconciliation.
+  if (before === after && before?.trackingQueries.length === 0) return;
   let queries: Set<QueryInstance> | undefined;
   let tracked: Set<QueryInstance> | undefined;
   let anchored = false;
@@ -433,6 +380,15 @@ function reconcileMachineQueries(
   for (let i = 0; i < 3; i++) {
     const instance = i === 0 ? before : i === 1 ? after : marker;
     if (instance === undefined) continue;
+    // The state left is lost and the state entered is gained, as the tracker bits record it.
+    if (instance.stamps !== null) {
+      stampEvent(
+        ctx,
+        instance.stamps,
+        getEntityId(entity),
+        i === 0 || after === undefined ? 'remove' : 'add'
+      );
+    }
     if (before !== after) {
       for (const query of instance.queries) (queries ??= new Set()).add(query);
       anchored ||= instance.anchorRelations.length !== 0;
@@ -462,24 +418,7 @@ function reconcileMachineQueries(
         else removeEntityFromQuery(query, entity);
       }
     }
-    if (tracked)
-      for (const query of tracked) {
-        let matches = false;
-        for (let i = 0; i < 3; i++) {
-          const instance = i === 0 ? before : i === 1 ? after : marker;
-          if (instance === undefined) continue;
-          matches = checkQueryTracking(
-            ctx,
-            query,
-            entity,
-            i === 0 || after === undefined ? 'remove' : 'add',
-            instance.generationId,
-            instance.bitflag
-          );
-        }
-        if (matches) addEntityToQuery(query, entity);
-        else removeEntityFromQuery(query, entity);
-      }
+    if (tracked) for (const query of tracked) refreshTrackingQuery(ctx, query, entity);
     if (anchored)
       for (let i = 0; i < 3; i++) {
         const instance = i === 0 ? before : i === 1 ? after : marker;
@@ -513,9 +452,7 @@ export function exitTraitlessQueries(ctx: WorldContext, entity: Entity) {
     const query = queries[i];
     if (!query.listed) releaseDyingMatch(ctx, query, entity, true);
     else if (!query.isTracking) removeEntityFromQuery(query, entity);
-    else if (query.filters?.tracking && !checkQueryTracking(ctx, query, entity, 'change', -1, 0)) {
-      removeEntityFromQuery(query, entity);
-    }
+    else if (query.filters?.tracking) refreshTrackingQuery(ctx, query, entity);
   }
 }
 
@@ -594,9 +531,12 @@ export function reconcilePairQueries(
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
     if (query.isTracking) {
-      recordQueryTrackingPair(query, entity, instance.trait.id, target, eventType);
-    } else if (trackingOnly) continue;
-    queueQueryRecheck(ctx, query.inputs!, entity, query.isTracking);
+      stampTrackedPairs(ctx, query, getEntityId(entity), instance.trait.id, target, eventType);
+      refreshTrackingQuery(ctx, query, entity);
+    } else if (!trackingOnly) {
+      if (matchesQueryWithFilters(ctx, query, entity)) addEntityToQuery(query, entity);
+      else removeEntityFromQuery(query, entity);
+    }
   }
   if (!trackingOnly && instance.relationQueryIdentifiers !== undefined) {
     reconcileIdentifiedRelationQueries(ctx, instance, entity);
@@ -731,19 +671,32 @@ export function reconcileTrackingQueries(
   instance: TraitInstance,
   eventType: EventType
 ) {
-  // The entity may now pass a static term that deferred its writes.
-  if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
-  const { trackingQueries, generationId, bitflag } = instance;
+  if (instance.stamps !== null) stampEvent(ctx, instance.stamps, getEntityId(entity), eventType);
+  const trackingQueries = instance.trackingQueries;
   for (let i = 0; i < trackingQueries.length; i++) {
-    const query = trackingQueries[i];
-    const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
-    if (query.inputs && ctx.queryRoot !== undefined) {
-      queueQueryRecheck(ctx, query.inputs, entity, tracksTrait(query, generationId, bitflag));
-    } else if (!match) removeEntityFromQuery(query, entity);
-    // An event on a static term lets the entity in but does not repeat an entry it already has.
-    else if (!query.entities.has(entity) || tracksTrait(query, generationId, bitflag)) {
-      addEntityToQuery(query, entity);
-    }
+    refreshTrackingQuery(ctx, trackingQueries[i], entity);
+  }
+}
+
+/** A target entering or leaving its filter can change the membership of each source. */
+export function reconcileTargetFilter(
+  ctx: WorldContext,
+  query: QueryInstance,
+  pair: ResolvedRelationFilter,
+  target: Entity,
+  eventType: 'add' | 'remove'
+) {
+  const sources = getRelationSources(ctx, pair.relation, target);
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
+    // A source holds the filtered pair while its target matches, so for a tracked pair the
+    // target entering or leaving is the pair's add or remove event. For any other term it
+    // only changes whether the source passes.
+    if (query.isTracking) {
+      if (pair.term === 4) stampEvent(ctx, pair.stamps!, getEntityId(source), eventType);
+      refreshTrackingQuery(ctx, query, source);
+    } else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
+    else removeEntityFromQuery(query, source);
   }
 }
 
