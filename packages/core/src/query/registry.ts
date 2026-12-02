@@ -19,7 +19,7 @@ import { createQueryHash, isStableParameter } from './query';
 import { invalidateQueryTransitions, reconcileTargetFilter } from './reconciliation';
 import { findQuerySource, readQueryEntities, stampMembership } from './sources';
 import { compileQueryTerms } from './terms';
-import { checkQueryTrackingSeed, clearPendingChanges, consumeTrackingBatch } from './tracking';
+import { consumeTrackingBatch, createTrackingReader, matchesTrackingQuery } from './tracking';
 import type {
   InlineQueryNode,
   Query,
@@ -48,7 +48,7 @@ export function registerQuery<T extends QueryParameter[]>(
     readers: 0,
     isTracking: false,
     filters: null,
-    changedMasks: [],
+    reader: null,
     notIndex: -1,
     inlineNodes: null,
     anchored: false,
@@ -66,6 +66,7 @@ export function registerQuery<T extends QueryParameter[]>(
     rowReaders: null,
     sparseTerms: [],
     watched: false,
+    dropped: false,
     seenAt: -1,
     exitedAt: -1,
     stamp: -1,
@@ -104,7 +105,31 @@ export function registerQuery<T extends QueryParameter[]>(
  * what it holds now.
  */
 export function watchQuery(ctx: WorldContext, query: QueryInstance) {
-  if (query.listed || query.watched) return;
+  if (query.watched) return;
+  if (query.isTracking) {
+    // A tracking query starts to keep what it would report now, so an exit can be told too.
+    query.watched = true;
+    const { dense, aliveCount } = ctx.entityIndex;
+    for (let i = 0; i < aliveCount; i++) {
+      if (matchesTrackingQuery(ctx, query, dense[i])) query.entities.add(dense[i]);
+    }
+    // A write to a trait it reads the changes of reaches it when it happens.
+    const cleanup = (query.cleanup ??= []);
+    const groups = query.trackingGroups;
+    for (let i = 0; i < groups.length; i++) {
+      const { bitmasks, type } = groups[i];
+      if (type !== 'change') continue;
+      for (let g = 0; g < bitmasks.length; g++) {
+        for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
+          const watchers = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].changeWatchers;
+          watchers.push(query);
+          cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
+        }
+      }
+    }
+    return;
+  }
+  if (query.listed) return;
   // Events move the version from here on. A reader of an older sequence learns of what changed
   // since it was gathered.
   if (stampMembership(query) !== query.stamp) query.version++;
@@ -145,13 +170,6 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
 function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   const relationFilters = query.filters?.pairs ?? [];
-  // A pending bit speaks for the Changed queries that existed when it was set, not for this one.
-  // Dead ids are cleared too, since a trait that lost its last reader leaves its bits behind.
-  if (ctx.defersChanges && query.changedMasks.length !== 0) {
-    const dense = ctx.entityIndex.dense;
-    for (let i = 0; i < dense.length; i++) clearPendingChanges(ctx, getEntityId(dense[i]));
-    ctx.defersChanges = false;
-  }
 
   query.listSlots = new Array<number>(all.length + relationFilters.length).fill(-1);
   const keyFilters = query.isTracking ? undefined : query.identifierFilters;
@@ -377,13 +395,7 @@ function seedQuery(
   }
 
   if (query.trackingGroups.length > 0) {
-    // Seed from current membership.
-    const seed = (entity: Entity) => {
-      if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) return;
-      if (!checkQueryTrackingSeed(ctx, query, entity)) return;
-      addEntityToQuery(query, entity);
-    };
-    for (let i = 0; i < candidateCount; i++) seed(candidates[i]);
+    createTrackingReader(ctx, query, candidates, candidateCount);
   } else {
     for (let i = 0; i < candidateCount; i++) {
       const entity = candidates[i];
@@ -470,8 +482,9 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
-    refreshMembershipHandler(ctx, instance);
-    if (query.isTracking) refreshWriteHandler(instance);
+    // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
+    // with the next reader.
+    if (instance.trackingQueries.length === 0) instance.stamps = null;
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {
@@ -507,6 +520,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   }
 
   if (ctx.queriesHashMap.get(query.hash) === query) ctx.queriesHashMap.delete(query.hash);
+  query.dropped = true;
 
   if (query.queryId >= 0 && ctx.queryInstances[query.queryId] === query) {
     ctx.queryInstances[query.queryId] = undefined;

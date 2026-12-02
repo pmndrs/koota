@@ -261,6 +261,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    */
   removes: number;
   reviewAt: number;
+  /** The stamps of a trait some tracking query names, or null while none does. */
+  stamps: Stamps | null;
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
@@ -298,11 +300,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   queries: QueryInstance[];
   /** Tracking queries (Added/Removed/Changed) that include this trait */
   trackingQueries: QueryInstance[];
-  /** Queries that recheck membership on a write to this trait. */
-  valueQueries: QueryInstance[] | null;
-  /** Bound when queries register so ordinary writes can skip query reconciliation in one check. */
-  reconcileWrite:
-    ((ctx: WorldContext, entity: Entity, data: TraitInstance, target?: Entity) => void) | undefined;
+  /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
+  changeWatchers: QueryInstance[];
   /** Queries that filter by this relation (only for relation traits) */
   relationQueries: QueryInstance[];
   /** Required identifier keys narrow the static queries that read this relation. */
@@ -412,30 +411,12 @@ export type TraitHook<P extends unknown[] = []> = {
 
 export type TraitInstanceArray = (TraitInstance | undefined)[];
 
-/** Work held for later. It takes the world and the entity ahead of its own inputs. */
-export type HeldCall = (
-  ctx: WorldContext,
-  entity: Entity,
-  a: any,
-  b: any,
-  c: any,
-  d: any,
-  e: any
-) => void;
-
 /**
- * What a multi-trait add owes once every trait is in place. The adds of a world share these as
- * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
- * the add that is still publishing.
+ * For each entity, by entity page, the world's read count when it last gained a trait or a pair,
+ * when that was last gained or written, and when the entity last lost it. Zero means never.
  */
-export type AddBatch = {
-  /** The plain traits gained that a query reads. They settle together. */
-  gained: TraitInstance[];
-  gainedCount: number;
-  /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
-  updates: unknown[];
-  updateCount: number;
-  /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
-  hooks: unknown[];
-  hookCount: number;
+export type Stamps = {
+  added: Float64Array[];
+  changed: Float64Array[];
+  lost: Float64Array[];
 };

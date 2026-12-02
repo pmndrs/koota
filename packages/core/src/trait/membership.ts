@@ -4,10 +4,11 @@ import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
-import type { Trait, TraitInstance } from './types';
+import type { Stamps, Trait, TraitInstance } from './types';
 
 /**
  * Whether an entity holds a trait is recorded once. For a table trait the record is the entity's
@@ -205,4 +206,93 @@ export /* @inline @pure */ function hasTraitMembership(
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (!instance) return false;
   return holdsTrait(ctx, getEntityId(entity), instance);
+}
+
+/**
+ * Stamps are the record change detection reads. For each entity they hold the world's read count
+ * when the entity last gained something, when that was last gained or written, and when the
+ * entity last lost it. A trait keeps stamps while a tracking query names it, and so does each
+ * pair such a query tracks. Nothing is recorded for a trait nobody tracks.
+ */
+
+export function createStamps(): Stamps {
+  return { added: [], changed: [], lost: [] };
+}
+
+/**
+ * Writes one stamp. After its 1024 stamps a page holds the newest stamp of each block of
+ * sixteen entities, and after those the newest of each group of eight blocks. A reader passes
+ * over the groups and blocks nothing has happened in.
+ */
+export /* @inline */ function writeStamp(pages: Float64Array[], eid: number, value: number) {
+  const page = (pages[eid >>> 10] ??= new Float64Array(1096));
+  page[eid & 1023] = value;
+  page[1024 + ((eid & 1023) >> 4)] = value;
+  page[1088 + ((eid & 1023) >> 7)] = value;
+}
+
+/**
+ * Writes one stamp and leaves its block as it is. For a table nobody reads by block, and for a
+ * caller that touches the block itself once for several entities.
+ */
+export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value: number) {
+  (pages[eid >>> 10] ??= new Float64Array(1096))[eid & 1023] = value;
+}
+
+/**
+ * Marks the block of an entity as new without a stamp. A reader then looks at the entity again,
+ * which it must after the entity comes to pass the reader's other terms.
+ */
+export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number, value: number) {
+  const page = pages[eid >>> 10];
+  if (page === undefined) return;
+  page[1024 + ((eid & 1023) >> 4)] = value;
+  page[1088 + ((eid & 1023) >> 7)] = value;
+}
+
+/** Zero for an entity nothing was recorded for. */
+export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number): number {
+  const page = pages[eid >>> 10];
+  return page === undefined ? 0 : page[eid & 1023];
+}
+
+/** Records one event for an entity. A gain also counts as a write. */
+export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type: EventType) {
+  const now = ctx.reads;
+  if (type === 'remove') setStamp(stamps.lost, eid, now);
+  else {
+    if (type === 'add') writeStamp(stamps.added, eid, now);
+    writeStamp(stamps.changed, eid, now);
+  }
+}
+
+/** Forgets what a destroyed entity lost, so the next entity with its id has lost nothing. */
+export function clearLostStamp(stamps: Stamps, eid: number) {
+  const page = stamps.lost[eid >>> 10];
+  if (page !== undefined) page[eid & 1023] = 0;
+}
+
+/**
+ * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
+ * having gained it now, and those that lost it and have not regained it as having lost it now,
+ * which is what a new reader is offered. The stamps end when the last tracking query on the
+ * trait goes away.
+ */
+export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
+  if (instance.stamps !== null) return;
+  const stamps = (instance.stamps = createStamps());
+  const now = ctx.reads;
+  const { dense, aliveCount } = ctx.entityIndex;
+  for (let i = 0; i < aliveCount; i++) {
+    const eid = getEntityId(dense[i]);
+    if (holdsTrait(ctx, eid, instance)) {
+      writeStamp(stamps.added, eid, now);
+      writeStamp(stamps.changed, eid, now);
+    } else if (
+      (instance.masks[eid >>> 10][((eid & 1023) << 2) + REMOVED_WORD] & instance.bitflag) !==
+      0
+    ) {
+      setStamp(stamps.lost, eid, now);
+    }
+  }
 }

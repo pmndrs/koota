@@ -70,13 +70,16 @@ export type WorldContext = {
   queryBatch: QueryNotification[] | undefined;
   targetQuerySubscriptions:
     WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
-  /** Some entity may hold a pending bit, so membership changes clear the pending word. */
-  defersChanges: boolean;
   /**
    * Moves when a change subscriber or a Changed query is added. A binding found untracked at the
    * current value walks without change detection until it moves again.
    */
   trackingRevision: number;
+  /**
+   * How many times a tracking query has run or been created. A stamped trait records this count
+   * at each event, so a reader can tell what happened since it last looked.
+   */
+  reads: number;
   /** Queries indexed by target entity page and offset. */
   targetQueries: (QueryInstance[] | undefined)[][];
   /** Flat entries of command, entity or entity snapshot, and two arguments. */

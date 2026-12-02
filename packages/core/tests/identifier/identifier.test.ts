@@ -123,8 +123,10 @@ describe('Identifiers', () => {
         order === 'first' ? [Name('late'), Changed(Position)] : [Changed(Position), Name('late')];
       expect(world.query(...terms)).toHaveLength(0);
 
+      // A change made before the entity had the key is reported once it has it.
       const player = world.spawn(Position);
       player.add(Name('late'));
+      expect(world.query(...terms).toArray()).toEqual([player]);
       expect(world.query(...terms)).toHaveLength(0);
 
       player.set(Position, { x: 1 });
