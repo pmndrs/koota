@@ -1,8 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
-import { warmTraits } from '../../warm-traits';
-import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0 });
 const Velocity = trait({ x: 0, y: 0 });
@@ -136,11 +135,7 @@ group(`observed walk ${COUNT} @query @query-walk @observed`, () => {
   for (const mode of ['read', 'update', 'read with Read'] as const) {
     bench(`each ${mode}`, function* () {
       warmWalks();
-      const A = trait({ value: 0 });
-      const B = trait({ value: 0 });
-      // The walk sums into this trait, as a system would. Every value is a fraction so the
-      // columns hold floats.
-      const Total = trait({ value: 0.5 });
+      warmArchetypes();
       const world = createWorld();
       const entities = Array.from({ length: COUNT }, (_, i) =>
         world.spawn(A({ value: i + 0.5 }), B({ value: i + 0.5 }), Total)
