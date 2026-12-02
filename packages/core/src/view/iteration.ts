@@ -20,6 +20,8 @@ import type { CursorKind, CursorSource, TableCursor } from '../storage/types';
 import { hasSubscribers, notifyChanged } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { storageEpoch } from '../trait/trait';
+import { refreshViewBinding } from './binding';
 import type {
   DenseWalk,
   Callback,
@@ -42,7 +44,9 @@ export function ensureViewIterators(
 ): ViewIterators {
   let cache = iteratorCache;
   for (let i = 0; i < projection.length; i++) {
-    const key = projection[i];
+    // A trait is keyed by its storage, so a set compiled for storage it has left is never found.
+    const part = projection[i];
+    const key = typeof part === 'function' ? part[$internal].storageKey : part;
     let next = cache.keys.get(key);
     if (next === undefined) {
       next = { keys: new WeakMap(), iterators: undefined };
@@ -578,6 +582,7 @@ function bumpVersions(instances: TraitInstance[]) {
 function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
   return (pool.walkBuffers[pool.walkDepth - 1] = {
     binding: undefined,
+    built: -1,
     dense: undefined,
     denseTracked: undefined,
     cursors: [],
@@ -606,10 +611,13 @@ export function takeIterationBuffers(
   pool: IterationBufferPool,
   binding: ViewBinding
 ): IterationBuffers {
+  if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   let buffers = pool.walkBuffers[pool.walkDepth++];
   // A walk nested deeper than any before it gets a new set, which is rare and a call.
   if (buffers === undefined) buffers = addIterationBuffers(pool);
-  if (buffers.binding !== binding) prepareIterationBuffers(buffers, binding);
+  if (buffers.binding !== binding || buffers.built !== binding.built) {
+    prepareIterationBuffers(buffers, binding);
+  }
   return buffers;
 }
 
@@ -622,6 +630,14 @@ export function takeIterationBuffers(
  */
 function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding) {
   const { traits, projection } = binding;
+  // Buffers prepared for an earlier build of a binding hold cursors and walks for where its
+  // traits were stored then. A binding that was not built again keeps the walk it bound, since
+  // V8 only treats what a walk closes over as constant while the walk is bound once.
+  if (buffers.built !== binding.built) {
+    buffers.built = binding.built;
+    buffers.binding = undefined;
+    buffers.iterators = undefined;
+  }
   buffers.dense = undefined;
   buffers.denseTracked = undefined;
   const cursors = buffers.cursors;

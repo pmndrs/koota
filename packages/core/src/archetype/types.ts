@@ -120,6 +120,14 @@ export type ArchetypeGraph = {
   leaving: Entity | undefined;
   /** The id of that entity, or -1. Matching reads it for every entity, so it is a number. */
   leavingId: number;
+  /**
+   * The ids of archetypes that were emptied and dropped while the world lives. An id is not used
+   * again until the world gives its ids back, so what a reader keeps by archetype id never comes
+   * to mean another archetype.
+   */
+  retired: number[];
+  /** Called once archetypes have been merged away, so whoever lists archetypes finds them again. */
+  merged: (() => void)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /**

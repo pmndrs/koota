@@ -11,9 +11,7 @@ import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './t
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
-  traitCtx.instanceCount++;
-  // An access that took its one world as given compares worlds from here on.
-  if (traitCtx.accessCache?.settled) traitCtx.accessCache.settled = false;
+  traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
 
   let slot: number;
   let generationId: number;
@@ -34,9 +32,12 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   }
 
   // A table trait keeps its membership list and its store in the world's space.
-  const table = trait.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
+  const table =
+    traitCtx.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
   const data: TraitInstance = {
     version: 0,
+    removes: 0,
+    reviewAt: 64,
     generationId,
     edge: generationId * 31 + (slot % 31),
     splits: table !== undefined,
@@ -96,7 +97,8 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C> {
-  if (trait.storage === 'table') {
+  // Asked of the definition, since the world may not have met the trait yet.
+  if (trait[$internal].storage === 'table') {
     throw new Error('Koota: getStore cannot index a table trait by entity. Use getPages.');
   }
   const ctx =

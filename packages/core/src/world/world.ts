@@ -130,6 +130,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     commands: [],
     commandCount: 0,
     unsettled: false,
+    afterSettle: null,
+    ref: null,
     destroyQueue: [],
     targetFlags: [],
     destroying: undefined,
@@ -496,6 +498,11 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     );
     // A destroyed world keeps no archetype id another world could use.
     if (!recreate) releaseArchetypes(ctx.archetypes, []);
+    for (const trait of ctx.traits) {
+      const worlds = trait[$internal].worlds;
+      const at = worlds.indexOf(ctx.ref!);
+      if (at !== -1) worlds.splice(at, 1);
+    }
     ctx.traits.clear();
     ctx.relations.length = 0;
 

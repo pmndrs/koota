@@ -275,6 +275,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * that are all matches, the stamp for marked rows.
    */
   counted: number;
+  /** How many walks of rows the query has served, for the review of a trait's storage. */
+  walks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;

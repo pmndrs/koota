@@ -89,6 +89,10 @@ export type WorldContext = {
   commandCount: number;
   /** Set when a command or a settled callback is queued, so a scope end reads one field. */
   unsettled: boolean;
+  /** Runs once after the world has next settled, with no scope open. Null when nothing waits. */
+  afterSettle: (() => void) | null;
+  /** A weak reference to this context, made once, for the lists that must not keep the world. */
+  ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */

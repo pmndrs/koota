@@ -9,6 +9,7 @@ import type { QueryInstance, QueryParameter, RowCallback } from '../query/types'
 import { ensureTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { storageEpoch } from '../trait/trait';
 import { ensureViewBinding, matchesViewBinding } from './binding';
 import { EntityView } from './entity-view';
 import type {
@@ -259,8 +260,7 @@ class SortedKeys {
 
   constructor(ctx: WorldContext, trait: Trait, selector: SortKeySelector) {
     this.ctx = ctx;
-    const { store } = ensureTraitInstance(ctx, trait);
-    const { cursor, get } = trait[$internal];
+    const instance = ensureTraitInstance(ctx, trait);
     const visit = (value: Parameters<SortKeySelector>[0], index: number) => {
       const key = selector(value);
       if (assertsEnabled && (typeof key !== 'number' || Number.isNaN(key))) {
@@ -268,11 +268,19 @@ class SortedKeys {
       }
       this.values[index] = key;
     };
+    // The reader is compiled on the first nonempty refresh and again when the trait's storage
+    // has changed.
+    let reader: ((entities: readonly Entity[]) => void) | undefined;
+    let readerEpoch = -1;
     this.collect = (entities) => {
-      // Compile the schema reader on the first nonempty refresh.
-      if (cursor && trait.storage !== 'table' && entities.length !== 0) {
-        this.collect = cursor.createReader(store, visit);
-        return this.collect(entities);
+      const { cursor, get } = trait[$internal];
+      const store = instance.store;
+      if (cursor && !instance.splits && entities.length !== 0) {
+        if (readerEpoch !== storageEpoch) {
+          reader = cursor.createReader(store, visit);
+          readerEpoch = storageEpoch;
+        }
+        return reader!(entities);
       }
       for (let i = 0; i < entities.length; i++) {
         visit(get(getEntityId(entities[i]), store), i);

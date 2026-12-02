@@ -16,7 +16,189 @@ Koota's API changed often before 1.0, so code written from memory is often out o
 ```ts
 import { createActions, createWorld, relation, trait, Global, Not, R, type World } from 'koota'
 
-// A trait is data: a schema of primitives, a factory for an object, or a tag
+### Data-oriented
+
+Behavior is separated from data. Data is defined as traits, entities compose traits, and systems mutate data on traits via queries. See [Basic usage](#basic-usage) for a complete example.
+
+### Composable systems
+
+Design systems as small, single-purpose units rather than monolithic functions that do everything in sequence. Each system should handle one concern so that behaviors can be toggled on/off independently.
+
+```typescript
+// Good: Composable systems - each can be enabled/disabled independently
+function applyVelocity(world: World) {}
+function applyGravity(world: World) {}
+function applyFriction(world: World) {}
+function syncToDOM(world: World) {}
+
+// Bad: Monolithic system - can't disable gravity without disabling everything
+function updatePhysicsAndRender(world: World) {
+  // velocity, gravity, friction, DOM sync all in one function
+}
+```
+
+This enables feature flags, debugging (disable one system to isolate issues), and flexible runtime configurations.
+
+### Decouple view from logic
+
+Separate core state and logic (the "core") from the view ("app"):
+
+- Run logic independent of rendering
+- Swap views while keeping state (2D ↔ 3D)
+- Run logic in a worker or on a server
+
+### Prefer traits + actions over classes
+
+Prefer not to use classes to encapsulate data and behavior. Use traits for data and actions for behavior. Only use classes when required by external libraries (e.g., THREE.js objects) or the user prefers it.
+
+## Directory structure
+
+If the user has a preferred structure, follow it. Otherwise, use this guidance: the directory structure should mirror how the app's data model is organized. Separate core state/logic from the view layer:
+
+- **Core** - Pure TypeScript. Traits, systems, actions, world. No view imports.
+- **View** - Reads from world, mutates via actions. Organized by domain/feature.
+
+```
+src/
+├── core/              # Pure TypeScript, no view imports
+│   ├── traits/
+│   ├── systems/
+│   ├── actions/
+│   └── world.ts
+└── features/          # View layer, organized by domain
+```
+
+Files are organized by role, not by feature slice. Traits and systems are composable and don't map cleanly to features.
+
+For detailed patterns and monorepo structures, see [references/architecture.md](references/architecture.md).
+
+## Trait types
+
+| Type               | Syntax                     | Use when                        | Examples                               |
+| ------------------ | -------------------------- | ------------------------------- | -------------------------------------- |
+| **SoA (Schema)**   | `trait({ x: 0 })`          | Simple primitive data           | `Position`, `Velocity`, `Health`       |
+| **SoA tuple**      | `trait({ p: [0, 0, 0] })`  | Vectors, quats, matrices        | `Transform` with `vec3.create()`       |
+| **AoS (Callback)** | `trait(() => new Thing())` | Complex objects/instances       | `Keyboard` (Set), `Velocity` (Vector3) |
+| **Required**       | `trait(required<T>())`     | Values given on add, no default | `Ref` (DOM, Object3D)                  |
+| **Tag**            | `trait()`                  | No data, just a flag            | `IsPlayer`, `IsEnemy`, `IsDead`        |
+
+`required<T>()` marks a whole trait value or a single schema field (`trait({ object: required<Mesh>(), visible: true })`) that has no default. The trait must then be added with its value, `entity.add(Ref(div))`. Adding it bare is a type error and fails an assertion in development builds. Never use `trait(() => null! as T)`.
+
+## Trait storage
+
+Plain traits start in `'table'` storage. Entities with the same table traits share packed rows, so walks are fast and adding or removing the trait moves the row. `'sparse'` storage keeps records by entity id, so adding or removing moves nothing.
+
+```ts
+const IsHovered = trait().setStorage('sparse') // declare on the definition
+```
+
+- Declare `'sparse'` for flags that toggle often. Leave other traits undeclared.
+- `setStorage` throws once any world has used the trait. A declared storage is final.
+- The world may move an undeclared trait to sparse at runtime when its entities gain and lose it often. Declare `'table'` to prevent that.
+- Machine states are always sparse and refuse `setStorage`.
+
+## Trait naming conventions
+
+| Type          | Pattern         | Examples                         |
+| ------------- | --------------- | -------------------------------- |
+| **Tags**      | Start with `Is` | `IsPlayer`, `IsEnemy`, `IsDead`  |
+| **Relations** | Prepositional   | `ChildOf`, `HeldBy`, `Contains`  |
+| **Trait**     | Noun            | `Position`, `Velocity`, `Health` |
+
+## State machines
+
+Use `machine` to group ordinary traits into mutually exclusive states and declare their transitions. Declare machines before any member is registered in a world, including through queries or subscriptions. Defining a machine alongside its states helps preserve that order. The initial state needs defaults. A member belongs to only one machine.
+
+```typescript
+import { machine, trait } from 'koota'
+
+const Pending = trait()
+const Loading = trait({ progress: 0 })
+const Loaded = trait()
+const AssetMachine = machine({
+  states: { Pending, Loading, Loaded },
+  initial: Pending,
+  transitions: {
+    Pending: [Loading],
+    Loading: [Pending, Loaded],
+    Loaded: [Pending],
+  },
+})
+```
+
+Spawn with the machine to enter its initial state. Use `enter` to transition between states and `current` to read the current state.
+
+```typescript
+const entity = world.spawn(AssetMachine) // Starts in Pending
+AssetMachine.enter(entity, Loading({ progress: 0 })) // Checks the transition
+AssetMachine.current(entity) === Loading // true
+world.query(Loading) // All assets currently loading
+AssetMachine.enter(entity, Loaded) // Transitions to Loaded
+entity.add(Pending) // Transitions to Pending
+entity.remove(AssetMachine) // Clears this entity's asset loading state
+AssetMachine.current(entity) // undefined
+```
+
+- `world.spawn(Machine)` enters the initial state. An explicit member overrides a bare machine in the same call.
+- `Machine.enter(entity, Loading({ progress }))` checks the transition table. To enable re-entry with a transition table, include the state in its own list, such as `Loading: [Loading, Loaded]`. Re-entry replaces its data with supplied values and defaults.
+- `entity.add(member)` checks the transition table, with duplicate adds remaining no-ops. `upsert` writes the current state or checks the table before swapping when absent.
+- Illegal transitions throw `[MACHINE_ILLEGAL_TRANSITION]` with assertions enabled and otherwise leave the machine unchanged without firing callbacks.
+- `Machine.current(entity)` returns the current member without allocating. `entity.has(Machine)` and `world.query(Machine)` match any state.
+- Removing the current state trait throws. Remove the machine itself to leave it. Removing an absent state is a no-op.
+- `world.onTransition(Machine, (entity, from, to, previous) => {})` reports each transition, and `world.onTransition(entity, Machine, callback)` only this entity's. `previous` contains the old value. `get` only reads current data.
+- Transition listeners must be registered when the transition starts. Unsubscribing before delivery cancels it. Listeners added during callbacks start with later transitions.
+- `Added` and `Removed` coalesce changes. `Changed` includes state additions. These queries are not transition event logs.
+- Transitions inside `each` apply when the outermost scope ends. Borrowed state values remain valid for the callback and writes land before the transition.
+- Transitions and destroys requested by machine callbacks are deferred until the current operation completes, including requests for the same entity.
+
+Keep guards, clocks and effects in systems or actions. See [machine lifecycle and errors](../../docs/api/machines.md).
+
+## Relations
+
+Relations build graphs between entities such as hierarchies, inventories, targeting.
+
+```typescript
+import { relation, trait } from 'koota'
+
+const ChildOf = relation({ autoDestroy: 'orphan' }) // Hierarchy
+const Contains = relation({ store: { amount: 0 } }) // With data
+const Targeting = relation({ exclusive: true }) // One target only
+
+// Build graph
+const parent = world.spawn()
+const child = world.spawn(ChildOf(parent))
+const gold = world.spawn()
+const silver = world.spawn()
+const inventory = world.spawn(Contains(gold), Contains(silver))
+
+// Query children of parent
+const children = world.query(ChildOf(parent))
+
+// Query all entities with any ChildOf relation
+const allChildren = world.query(ChildOf('*'))
+
+// Query relation targets
+const targets = inventory.targetsFor(Contains)
+
+// Filter by traits on the target entity
+const IsRare = trait()
+silver.add(IsRare)
+// Target filters can use any legal query, not just a single trait
+const rareInventories = world.query(Contains(IsRare))
+
+// Get targets from entity
+const items = inventory.targetsFor(Contains) // Entity[]
+const target = child.targetFor(ChildOf) // Entity | undefined
+```
+
+For detailed patterns, traversal, ordered relations, and anti-patterns, see [references/relations.md](references/relations.md).
+
+## Basic usage
+
+```typescript
+import { trait, createWorld } from 'koota'
+
+// 1. Define traits
 const Position = trait({ x: 0, y: 0 })
 const Velocity = trait({ x: 0, y: 0 })
 const Mesh = trait(() => new THREE.Mesh())

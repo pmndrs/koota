@@ -1156,8 +1156,8 @@ Treat the array as read-only. Finish reading before accessing the view again or 
 Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order, the `entities` on the page and their `count`. `indices[s][i]` is the row of `entities[i]` in `stores[s]`. Tags and filters contribute no columns.
 
 ```js
-const Position = trait({ x: 0 }, { storage: 'table' })
-const Velocity = trait({ x: 1 }, { storage: 'table' })
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
 const moving = world.query(Position, Velocity)
 
 for (const {
@@ -1185,7 +1185,7 @@ for (const page of moving.getPages()) {
 
 Loop to `count`, not to `entities.length`. A page of table rows can borrow the table's own entity list, which grows when an entity is spawned into that table. Treat every array as borrowed, and write only to the columns.
 
-Define a trait with `{ storage: 'table' }` to store its data in packed rows. Entities that hold the same set of table traits share a table and sit in adjacent rows, so adding or removing a table trait moves the entity's row. The default, `'sparse'`, stores a trait by entity id, so its rows never move. Keep tags that toggle often sparse. A trait's storage is fixed when it is defined and can be read as `Position.storage`.
+A table trait's rows are positions in its table and a sparse trait's rows are entity ids. See [Storage](#storage) for how a trait's storage is chosen.
 
 A query whose required and excluded table traits decide its result, such as `world.query(Position, Velocity)`, is walked table by table by both `.each()` and `getPages()`. A few entities outside the query in those tables, such as excluded ones, are stepped over. A query that a sparse trait narrows further is walked entity by entity, and each entity's row is looked up.
 
@@ -1718,6 +1718,24 @@ const store = [
 // Similarly, this will create a new instance of Mesh in each index
 const Mesh = trait(() => new THREE.Mesh())
 ```
+
+#### Storage
+
+A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+
+`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+
+```js
+const IsHovered = trait().setStorage('sparse')
+
+IsHovered.storage // 'sparse'
+```
+
+Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
+
+A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
+
+Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
 
 #### Trait record
 

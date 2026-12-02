@@ -71,6 +71,7 @@ export function registerQuery<T extends QueryParameter[]>(
     stamp: -1,
     sequence: null,
     counted: 0,
+    walks: 0,
     countedAt: -1,
     traitless: false,
     viewBindings: [],

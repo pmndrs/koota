@@ -164,6 +164,7 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
+    query.walks++;
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
     if (layout.packed && buffers.iterators!.ranged && binding.untracked === ctx.trackingRevision) {

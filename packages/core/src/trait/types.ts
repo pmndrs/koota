@@ -22,11 +22,12 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  MovedAccess,
   RequiredField,
+  RowAccessors,
   Schema,
   Store,
   StoreType,
-  RowAccessors,
   TraitStorage,
 } from '../storage/types';
 import type { WorldContext } from '../world/types';
@@ -118,8 +119,25 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly required: RequiresInit<S>;
   /** It decides the accessor set together with the type. */
   readonly storage: TraitStorage;
-  /** Whether setStorage was called. A trait it was not called on can still leave the tables. */
+  /** Whether setStorage declared the storage, which is then final. Otherwise the world decides. */
   readonly pinned: boolean;
+  /**
+   * The whole add and the whole remove of the trait for an entity, written for the storage the
+   * trait is in. An entity method calls them with nothing decided before, so the code that runs
+   * for a trait stored by entity id is never the code that ran for a table trait. Undefined for a
+   * trait that brings accessors of its own.
+   */
+  readonly attach: ((entity: Entity, config: ConfigurableTrait) => void) | undefined;
+  readonly detach: ((entity: Entity, trait: Trait) => void) | undefined;
+  /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
+  readonly storageKey: object;
+  /** Where the trait's first reader and writer by entity id go once it has left the tables. */
+  readonly moved: MovedAccess | undefined;
+  /**
+   * The worlds that have registered the trait, which a change of storage has to reach. Held
+   * weakly, since a world with ids of its own is collected once it is dropped.
+   */
+  readonly worlds: WeakRef<WorldContext>[];
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
   /**
@@ -159,7 +177,7 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /** Where the trait's records live. A plain trait is stored in tables until setStorage says otherwise. */
+  /** Where the trait's records live. A plain trait starts in the tables unless declared otherwise. */
   readonly storage: TraitStorage;
   /**
    * Sets where the trait's records live and returns the trait. In a table a record sits in the
@@ -252,10 +270,20 @@ export type IsTag<T extends Trait> = ExtractIsTag<T>;
 export interface TraitInstance<T extends Trait = Trait, S extends Schema = ExtractSchema<T>> {
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
+  /**
+   * How often a living entity has lost the trait while it was stored in tables, and the count at
+   * which its storage is next reviewed. A steady trait is never removed, so it is never reviewed.
+   */
+  removes: number;
+  reviewAt: number;
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
-  /** Whether holding the trait decides an entity's archetype, which a table trait does. */
+  /**
+   * Whether the trait is stored in tables, where holding it decides an entity's archetype. This
+   * is where code that has a world asks. It follows the definition's storage, which is what code
+   * that compiles for a trait before any world asks.
+   */
   splits: boolean;
   /**
    * For a table trait, whether each archetype holds it, by archetype id. An archetype keeps its
