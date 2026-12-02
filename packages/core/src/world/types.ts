@@ -1,6 +1,6 @@
 import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
-import type { SettledCallback } from '../command/types';
+import type { RestWork, SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity, KeepPlan } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -79,6 +79,11 @@ export type WorldContext = {
   remnantTraits: TraitInstance[];
   /** Removed readers whose batch holds remnant values that are still being read. */
   remnantReads: QueryInstance[];
+  /**
+   * Lets go of what the readers of these remnants are done with. A read only knows which readers
+   * are done. The world hands it this, which moves the rows and frees the ids.
+   */
+  releaseRemnants: (ctx: WorldContext, remnants: TraitInstance[]) => void;
   queryBatch: QueryNotification[] | undefined;
   targetQuerySubscriptions:
     WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
@@ -100,8 +105,8 @@ export type WorldContext = {
   commandCount: number;
   /** Set when a command or a settled callback is queued, so a scope end reads one field. */
   unsettled: boolean;
-  /** Runs once after the world has next settled, with no scope open. Null when nothing waits. */
-  afterSettle: (() => void) | null;
+  /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
+  atRest: RestWork[];
   /** A weak reference to this context, made once, for the lists that must not keep the world. */
   ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */

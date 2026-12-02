@@ -28,6 +28,7 @@ import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
+import { releaseRemnants } from '../entity/kept';
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
@@ -125,6 +126,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     stamped: [],
     remnantTraits: [],
     remnantReads: [],
+    releaseRemnants,
     queryBatch: undefined,
     targetQuerySubscriptions: undefined,
     trackingRevision: 0,
@@ -133,7 +135,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     commands: [],
     commandCount: 0,
     unsettled: false,
-    afterSettle: null,
+    atRest: [],
     ref: null,
     destroyQueue: [],
     targetFlags: [],
@@ -444,6 +446,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     // Nothing is kept for Removed readers, which go with the rest.
     ctx.remnantTraits.length = 0;
     ctx.remnantReads.length = 0;
+    ctx.atRest.length = 0;
     ctx.keeping.remnants.length = 0;
     getAliveEntities(ctx.entityIndex).forEach((entity) => {
       if (isEntityAlive(ctx.entityIndex, entity)) {
