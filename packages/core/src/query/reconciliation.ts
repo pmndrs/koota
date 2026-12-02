@@ -218,6 +218,13 @@ export function reconcileMachine(
 ) {
   if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
   if (before === after && before?.trackingQueries.length === 0) return;
+  if (
+    before !== after &&
+    !before?.reconcileMembership &&
+    !after?.reconcileMembership &&
+    !marker?.reconcileMembership
+  )
+    return;
   batchQueryUpdates(ctx, entity, applyMachineQueries, before, after, marker, dying);
 }
 

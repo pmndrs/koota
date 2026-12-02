@@ -202,18 +202,15 @@ export function cleanupRelationTarget(
   detachPair(ctx, entity, relation, target);
 }
 
-function detachPair(ctx: WorldContext, entity: Entity, relation: Relation<Trait>, target?: Entity) {
-  if (ctx.querySubscriberCount)
-    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
-  else removeRelationMembership(ctx, entity, relation, target);
-}
-
-function removeRelationMembership(
+function detachPair(
   ctx: WorldContext,
   entity: Entity,
   relation: Relation<Trait>,
-  target: Entity | undefined
-) {
+  target?: Entity
+): void {
+  if (ctx.querySubscriberCount && ctx.queryRoot === undefined) {
+    return batchQueryUpdates(ctx, entity, detachPair, relation, target);
+  }
   if (target === undefined) removeAllRelationTargets(ctx, relation, entity);
   else if (removeRelationTarget(ctx, relation, entity, target) !== 0) return;
   revokeTraitMembership(ctx, entity, relation[$internal].trait);
@@ -342,7 +339,7 @@ export function commitRelationPair(
     instance.reconcileMembership ||
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
-  ) {
+  ) /* @cold */ {
     if (ctx.querySubscriberCount) {
       batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, undefined, target, present);
     } else reconcileRelationMove(ctx, entity, instance, undefined, target, present);

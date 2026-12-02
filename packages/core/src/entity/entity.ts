@@ -201,10 +201,8 @@ function finishDyingTraitRemoval(
 
   // Most traits have no query to leave, so the check stays here and the work is a call.
   if (
-    instance.queries.length !== 0 ||
-    instance.trackingQueries.length !== 0 ||
-    instance.anchorRelations.length !== 0 ||
-    targets !== undefined
+    instance.reconcileMembership !== undefined ||
+    (targets !== undefined && instance.relationQueries.length !== 0)
   ) {
     reconcileDyingTraitQueries(ctx, entity, instance, targets);
   }
