@@ -36,14 +36,19 @@ export /* @inline @pure */ function holdsTrait(
  */
 /** @inline */
 export function holdTraitMembership(eid: number, instance: TraitInstance) {
-  if (!instance.splits) {
-    const generation = instance.masks;
-    let page = generation[eid >>> 10];
-    if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
-    page[(eid & 1023) << 2] |= instance.bitflag;
-    instance.membership++;
-    if (instance.marks !== null) markRow(instance.marks, eid);
-  }
+  if (instance.splits) instance.version++;
+  else holdEntityMembership(eid, instance);
+}
+
+/** The same for a trait stored by entity id, whose record of being held is the entity's mask. */
+/** @inline */
+export function holdEntityMembership(eid: number, instance: TraitInstance) {
+  const generation = instance.masks;
+  let page = generation[eid >>> 10];
+  if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
+  page[(eid & 1023) << 2] |= instance.bitflag;
+  instance.membership++;
+  if (instance.marks !== null) markRow(instance.marks, eid);
   instance.version++;
 }
 
@@ -53,16 +58,24 @@ export function holdTraitMembership(eid: number, instance: TraitInstance) {
  */
 /** @inline */
 export function dropTraitMembership(eid: number, instance: TraitInstance) {
-  if (!instance.splits) {
-    const page = instance.masks[eid >>> 10];
-    const slot = (eid & 1023) << 2;
-    page[slot] &= ~instance.bitflag;
-    page[slot + REMOVED_WORD] |= instance.bitflag;
-    instance.membership++;
-    if (instance.marks !== null) unmarkRow(instance.marks, eid);
-  } else if (instance.trackingQueries.length !== 0) {
-    markRemoval(eid, instance);
-  }
+  if (instance.splits) dropTableMembership(eid, instance);
+  else dropEntityMembership(eid, instance);
+}
+
+/** @inline */
+export function dropTableMembership(eid: number, instance: TraitInstance) {
+  if (instance.trackingQueries.length !== 0) markRemoval(eid, instance);
+  instance.version++;
+}
+
+/** @inline */
+export function dropEntityMembership(eid: number, instance: TraitInstance) {
+  const page = instance.masks[eid >>> 10];
+  const slot = (eid & 1023) << 2;
+  page[slot] &= ~instance.bitflag;
+  page[slot + REMOVED_WORD] |= instance.bitflag;
+  instance.membership++;
+  if (instance.marks !== null) unmarkRow(instance.marks, eid);
   instance.version++;
 }
 

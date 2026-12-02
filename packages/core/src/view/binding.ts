@@ -7,6 +7,7 @@ import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
+import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { ensureViewIterators } from './iteration';
@@ -25,10 +26,43 @@ const entityBinding: ViewBinding = {
   layout: null,
   view: null,
   iterators: null,
+  epoch: 0,
+  built: 0,
+  ctx: null,
+  scope: null,
   untracked: -1,
   chained: false,
   filter: null,
 };
+
+/**
+ * Brings a binding up to the current storage of its traits and of the terms it is walked by. A
+ * binding none of whose traits moved, walked by the same test of marks, keeps what it compiled.
+ */
+export function refreshViewBinding(binding: ViewBinding) {
+  binding.epoch = storageEpoch;
+  const { ctx, scope, instances, stores } = binding;
+  if (ctx === null) return;
+  let moved = false;
+  for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) moved = true;
+  const chained = scope !== null && scope.nodes !== null;
+  const filter = scope === null ? null : scope.rowFilter;
+  if (!moved && chained === binding.chained && filter === binding.filter) return;
+  binding.built = storageEpoch;
+  binding.layout = null;
+  if (moved) {
+    binding.traits.length = 0;
+    instances.length = 0;
+    stores.length = 0;
+    binding.projection.length = 0;
+    binding.targets.length = 0;
+    fillViewBinding(ctx, scope, binding.params, binding);
+  }
+  binding.untracked = -1;
+  binding.chained = chained;
+  binding.filter = filter;
+  binding.iterators = scope === null ? ensureViewIterators(binding.traits, binding.projection) : null;
+}
 
 /** A scope caches a binding for each distinct projection. A list binds without one. */
 export function ensureViewBinding(
@@ -64,6 +98,10 @@ export function ensureViewBinding(
     layout: null,
     view: null,
     iterators: null,
+    epoch: storageEpoch,
+    built: storageEpoch,
+    ctx,
+    scope,
     untracked: -1,
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,

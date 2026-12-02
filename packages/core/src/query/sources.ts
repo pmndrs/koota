@@ -47,8 +47,27 @@ export function findQuerySource(ctx: WorldContext, query: QueryInstance) {
   query.rowMasks = rowMasks;
   query.sparseTerms = sparse;
   query.nodes = [];
-  query.rowFilter = markTerms(ctx, masks, table, sparse, rowsDecide);
+  // The count is kept against the graph's revision or the query's stamp, by whether the rows are
+  // tested. A source found again may be of the other kind, so the count is made again.
+  query.countedAt = -1;
+  // The same test keeps its identity, so a walk compiled around it stands.
+  const filter = markTerms(ctx, masks, table, sparse, rowsDecide);
+  if (!sameMarkTest(query.rowFilter, filter)) {
+    query.rowFilter = filter;
+    query.rowReaders = null;
+  }
   joinArchetypes(ctx, query);
+  // A trait that leaves the tables takes archetypes with it and is tested by marks from then on.
+  // The graph says when that has happened, and each of these queries finds its source again. One
+  // listener serves the world.
+  const merged = ctx.archetypes.merged;
+  if (merged.length === 0) {
+    merged.push(() => {
+      const queries = ctx.unlistedQueries.slice();
+      ctx.unlistedQueries.length = 0;
+      for (let i = 0; i < queries.length; i++) findQuerySource(ctx, queries[i]);
+    });
+  }
 }
 
 /**
@@ -86,6 +105,16 @@ function markTerms(
   }
   const terms = test.required.length + test.forbidden.length + test.either.length;
   return terms === 0 ? null : test;
+}
+
+function sameMarkTest(a: MarkTest | null, b: MarkTest | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    String(a.required) === String(b.required) &&
+    String(a.forbidden) === String(b.forbidden) &&
+    String(a.either) === String(b.either) &&
+    String(a.eitherTables) === String(b.eitherTables)
+  );
 }
 
 /** Whether a query's masks require a trait. */

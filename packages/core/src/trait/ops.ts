@@ -1,4 +1,13 @@
-import { addTraitToEntity, moveEntity, NONE, removeTraitFromEntity } from '../archetype/move';
+import {
+  addEntityTrait,
+  addTableTrait,
+  addTraitToEntity,
+  moveEntity,
+  NONE,
+  removeEntityTrait,
+  removeTableTrait,
+  removeTraitFromEntity,
+} from '../archetype/move';
 import { assertsEnabled } from '../build-flags';
 import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
 import { assertAliveOrWorldDestroyed, assertEntityAlive } from '../entity/entity-index';
@@ -36,7 +45,9 @@ import {
 import type { Relation, RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { notifyChanged, notifyTraitChanged } from './hooks';
+import { getEntityContext, sharedPageOwners } from '../entity/page-allocator';
+import { emit, notifyChanged, notifyTraitChanged } from './hooks';
+import { storageHook } from './storage-hook';
 import {
   assertTraitMembership,
   createTraitMembershipError,
@@ -293,6 +304,150 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
   }
   if (added !== undefined) moveEntity(ctx, entity, added, values!, NONE);
 }
+
+/**
+ * The whole add of one plain trait to an entity, written once for each storage. An entity method
+ * calls the one its trait carries with nothing decided before. The steps a trait stored by
+ * entity id takes are then compiled from what such traits have done and never from what table
+ * traits did, whatever else the program has run and whichever storage the trait was in before.
+ */
+export function attachEntityTrait(entity: Entity, config: ConfigurableTrait) {
+  const ctx = getEntityContext(entity);
+  if (ctx.deferDepth !== 0) {
+    deferCommand(ctx, applyAttachEntityTrait, entity, config, undefined);
+    return;
+  }
+  const bare = typeof config === 'function';
+  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
+  const eid = getEntityId(entity);
+  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
+  beginRootDefer(ctx);
+  try {
+    addEntityTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+export function attachTableTrait(entity: Entity, config: ConfigurableTrait) {
+  const ctx = getEntityContext(entity);
+  if (ctx.deferDepth !== 0) {
+    deferCommand(ctx, applyAttachTableTrait, entity, config, undefined);
+    return;
+  }
+  const bare = typeof config === 'function';
+  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
+  if (holdsTrait(ctx, getEntityId(entity), instance)) return;
+  beginRootDefer(ctx);
+  try {
+    addTableTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+/** The whole remove of one plain trait, for each storage, as above. */
+export function detachEntityTrait(entity: Entity, trait: Trait) {
+  const eid = getEntityId(entity);
+  const ctx = sharedPageOwners[eid >>> 10];
+  // A released page has no owner. Its world was destroyed, so nothing is left to remove.
+  if (ctx === null) return;
+  if (ctx.deferDepth !== 0) {
+    deferCommand(ctx, applyDetachEntityTrait, entity, trait, undefined);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) return;
+  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) return;
+  beginRootDefer(ctx);
+  try {
+    emit(instance.removeSubscriptions, entity);
+    removeEntityTrait(ctx, entity, instance);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+export function detachTableTrait(entity: Entity, trait: Trait) {
+  const eid = getEntityId(entity);
+  const ctx = sharedPageOwners[eid >>> 10];
+  if (ctx === null) return;
+  if (ctx.deferDepth !== 0) {
+    deferCommand(ctx, applyDetachTableTrait, entity, trait, undefined);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined || !holdsTrait(ctx, eid, instance)) return;
+  beginRootDefer(ctx);
+  try {
+    emit(instance.removeSubscriptions, entity);
+    removeTableTrait(ctx, entity, instance);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+/**
+ * The same add and remove as commands, which is what an entity method logs inside a defer scope.
+ * Each storage has its own here too, so a deferred change to a trait stored by entity id is
+ * compiled from what such traits have done. A command applies after it was logged. If its trait
+ * has left the storage by then, or stopped being a plain trait, the shared add or remove
+ * applies it.
+ */
+function applyAttachEntityTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  const bare = typeof config === 'function';
+  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+  if (trait[$internal].attach !== attachEntityTrait) {
+    applyAddOne(ctx, entity, config);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
+  const eid = getEntityId(entity);
+  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
+  addEntityTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+}
+
+function applyAttachTableTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  const bare = typeof config === 'function';
+  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+  if (trait[$internal].attach !== attachTableTrait) {
+    applyAddOne(ctx, entity, config);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
+  if (holdsTrait(ctx, getEntityId(entity), instance)) return;
+  addTableTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+}
+
+function applyDetachEntityTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) return;
+  if (trait[$internal].detach !== detachEntityTrait) {
+    removeOneTrait(ctx, entity, trait);
+    return;
+  }
+  const eid = getEntityId(entity);
+  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) return;
+  emit(instance.removeSubscriptions, entity);
+  removeEntityTrait(ctx, entity, instance);
+}
+
+function applyDetachTableTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) return;
+  if (trait[$internal].detach !== detachTableTrait) {
+    removeOneTrait(ctx, entity, trait);
+    return;
+  }
+  if (!holdsTrait(ctx, getEntityId(entity), instance)) return;
+  emit(instance.removeSubscriptions, entity);
+  removeTableTrait(ctx, entity, instance);
+}
+
+storageHook.table = { attach: attachTableTrait, detach: detachTableTrait };
+storageHook.entity = { attach: attachEntityTrait, detach: detachEntityTrait };
 
 /** Pairs are the only configs that are neither a trait nor a tuple. Kept out of line as the rare case. */
 export function addPair(
