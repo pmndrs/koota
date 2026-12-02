@@ -45,7 +45,7 @@ import type { EventType, QueryInstance, QueryParameter, TrackingReader } from '.
  * reported, it is the count the reader was created at, so what happened since is held for the
  * entity until it is reported. Entities that pass the reader's static terms when it is created
  * are the exception. They are tested against a count below every stamp once, which offers the
- * reader what they held before it existed.
+ * reader what they held before it existed. What an entity lost before then is not offered.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
  * runs, the entities it would report now, so they hear of a change when it happens. A query
@@ -194,22 +194,26 @@ function matchesTerms(
   }
   if (query.traitInstances.length === 0) return false;
   const groups = query.trackingGroups;
+  // What an entity lost before the reader existed is never offered to it.
+  const born = query.reader!.born;
+  const lostSince = since < born ? born : since;
   let hasOr = false;
   let anyOr = false;
   for (let i = 0; i < groups.length; i++) {
     const { bitmasks, logic, pairs, type } = groups[i];
+    const count = type === 'remove' ? lostSince : since;
     let all = true;
     let any = false;
     for (let p = 0; pairs !== null && p < pairs.length; p++) {
       const holds = hasFilterPair(ctx, entity, pairs[p]);
-      if (matchesTerm(pairs[p].stamps, holds, eid, type, since)) any = true;
+      if (matchesTerm(pairs[p].stamps, holds, eid, type, count)) any = true;
       else all = false;
     }
     for (let g = 0; pairs === null && g < bitmasks.length; g++) {
       for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
         const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
         const holds = holdsTrait(ctx, eid, instance);
-        if (matchesTerm(instance.stamps, holds, eid, type, since)) any = true;
+        if (matchesTerm(instance.stamps, holds, eid, type, count)) any = true;
         else all = false;
       }
     }

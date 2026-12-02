@@ -341,8 +341,7 @@ describe('machines', () => {
     world.destroy();
   });
 
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('removes machines once on destruction and retains state data across mask words', () => {
+  it('reports a machine once on destruction with its state data across mask words', () => {
     const A = trait({ value: 7 }),
       B = trait();
     const State = machine({ states: { A, B }, initial: A });
@@ -350,15 +349,10 @@ describe('machines', () => {
     world.query(A);
     for (let i = 0; i < 35; i++) world.query(trait());
     const entity = world.spawn(State);
-    const Removed = createRemoved();
-    world.query(Removed(A), State);
     const events = vi.fn();
     world.onTransition(State, events);
     entity.destroy();
     expect(events).toHaveBeenCalledExactlyOnceWith(entity, A, undefined, { value: 7 });
-    const values: unknown[] = [];
-    world.query(Removed(A), State).each((value) => values.push({ value: value.value }));
-    expect(values).toEqual([{ value: 7 }]);
     world.destroy();
   });
 

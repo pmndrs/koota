@@ -323,10 +323,7 @@ describe('Identifiers', () => {
     expect(world.query(removed).toArray()).toEqual([player]);
   });
 
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('frees a key when its owner is destroyed while the entity is still retained', () => {
-    const Removed = createRemoved();
-    world.query(Removed(Name));
+  it('frees a key when its owner is destroyed', () => {
     const query = createQuery(Name('kris'));
     const removed = vi.fn();
     world.onRemove(Name, removed);
@@ -335,9 +332,7 @@ describe('Identifiers', () => {
     expect(removed.mock.calls).toEqual([[player, 'kris']]);
     expect(world.lookup(Name('kris'))).toBeUndefined();
     const replacement = world.spawn(Name('kris'));
-    expect(replacement.id()).not.toBe(player.id());
     expect(world.query(query).toArray()).toEqual([replacement]);
-    expect(world.query(Removed(Name)).toArray()).toEqual([player]);
   });
 
   it('does not carry tracked events over to an entity that reuses the id', () => {

@@ -3,8 +3,7 @@ import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
-  GlobalModifier,
-  IsNotModifier,
+  IsAbsenceModifier,
   Modifier,
   Query,
   QueryParameter,
@@ -35,22 +34,15 @@ export type InstancesFromParameters<
             ? [ReturnType<ExtractSchema<First>>]
             : [TraitRecord<First>]
           : []
-        : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? ReadonlyInstances<InstancesFromParameters<R, false>>
-          : First extends GlobalModifier<infer G>
-            ? InstancesFromParameters<[G], false>
-            : First extends Modifier
-              ? IsNotModifier<First> extends true
-                ? []
-                : InstancesFromParameters<UnwrapModifierData<First>, false>
-              : Targets extends true
-                ? First extends RelationPair
-                  ? RelationInstances<
-                      First['relation'][typeof $internal]['exclusive'],
-                      First['target']
-                    >
-                  : []
-                : []),
+        : First extends Modifier
+          ? IsAbsenceModifier<First> extends true
+            ? []
+            : InstancesFromParameters<UnwrapModifierData<First>, false>
+          : Targets extends true
+            ? First extends RelationPair
+              ? RelationInstances<First['relation'][typeof $internal]['exclusive'], First['target']>
+              : []
+            : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
     ]
   : [];
