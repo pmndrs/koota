@@ -3,7 +3,7 @@ import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
-  IsAbsenceModifier,
+  IsNotModifier,
   Modifier,
   Query,
   QueryParameter,
@@ -35,7 +35,7 @@ export type InstancesFromParameters<
             : [TraitRecord<First>]
           : []
         : First extends Modifier
-          ? IsAbsenceModifier<First> extends true
+          ? IsNotModifier<First> extends true
             ? []
             : InstancesFromParameters<UnwrapModifierData<First>, false>
           : Targets extends true

@@ -4,7 +4,15 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
-import type { ExtractStore, IsTag, Stamps, Trait, TraitInput, TraitInstance } from '../trait/types';
+import type {
+  ExtractStore,
+  IsTag,
+  Stamps,
+  Trait,
+  TraitInput,
+  TraitInstance,
+  RemnantLog,
+} from '../trait/types';
 import type {
   EntityComparator,
   EntityView,
@@ -58,14 +66,6 @@ export type UnwrapModifierData<T> = T extends Modifier<infer C> ? C : never;
 export type IsNotModifier<T> =
   T extends Modifier<Trait[], infer TType> ? (TType extends 'not' ? true : false) : false;
 
-/** A Not or a Removed term names what an entity lacks, so it hands a walk no value. */
-export type IsAbsenceModifier<T> =
-  T extends Modifier<Trait[], infer TType>
-    ? TType extends 'not' | `removed-${number}`
-      ? true
-      : false
-    : false;
-
 export type QueryHash = string;
 
 export type Query<T extends QueryParameter[] = QueryParameter[]> = {
@@ -103,6 +103,16 @@ export type TrackingReader = {
   born: number;
   /** The count of its last run. Zero before the first. */
   last: number;
+  /**
+   * The count of the last run whose batch the reader is done with: walked to the end, or replaced
+   * by a later run. A remnant the reader reported is let go once it is done with it.
+   */
+  done: number;
+  /**
+   * For a batch with remnant values that is still being read, the row revision it was read at. The
+   * reader is done with it once rows change. -1 once its walk has ended.
+   */
+  readAt: number;
   seen: Float64Array[];
   /**
    * The plain query of the terms every reported entity passes, whose entities a run tests. Null
@@ -111,6 +121,11 @@ export type TrackingReader = {
   candidates: QueryInstance | null;
   /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
   only: Float64Array[] | null;
+  /**
+   * For a reader that requires a remnant, the remnant's log, which lists every entity that holds it
+   * and has not let it go. A run tests those entities alone.
+   */
+  log: RemnantLog | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
@@ -188,6 +203,11 @@ export type TrackingGroup = {
    * has no trait bits.
    */
   pairs: ResolvedRelationFilter[] | null;
+  /**
+   * Whether the group stands for a Removed term through the remnants of its traits. It tracks the
+   * remnants being gained and offers no history from before its reader existed.
+   */
+  remnant: boolean;
 };
 
 export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
@@ -233,6 +253,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   } | null;
   /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
   reader: TrackingReader | null;
+  /** The remnants the query's Removed terms read, whose entries its runs let go. Null for none. */
+  remnants: TraitInstance[] | null;
   /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
   notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
@@ -392,7 +414,7 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
           ? []
           : [ExtractStore<First>]
         : First extends Modifier
-          ? IsAbsenceModifier<First> extends true
+          ? IsNotModifier<First> extends true
             ? []
             : StoresFromParameters<UnwrapModifierData<First>>
           : []),

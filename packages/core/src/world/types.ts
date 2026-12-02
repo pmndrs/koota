@@ -2,7 +2,7 @@ import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
 import type { SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
-import type { Entity } from '../entity/types';
+import type { Entity, KeepPlan } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
@@ -67,6 +67,14 @@ export type WorldContext = {
   moveFlips: number[];
   /** What the entity being destroyed held when its destroy began, by mask generation. */
   dyingHeld: number[];
+  /** What a destroy keeps of its entity for Removed readers. Each destroy fills it again. */
+  keeping: KeepPlan;
+  /** The traits that keep stamps, which a destroyed entity's id is cleared from. */
+  stamped: TraitInstance[];
+  /** The traits that have a remnant in this world, which a destroy reads the lost values of. */
+  remnantTraits: TraitInstance[];
+  /** Removed readers whose batch holds remnant values that are still being read. */
+  remnantReads: QueryInstance[];
   queryBatch: QueryNotification[] | undefined;
   targetQuerySubscriptions:
     WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;

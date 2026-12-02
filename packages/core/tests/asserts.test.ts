@@ -8,7 +8,6 @@ describe('Assertions', () => {
   const Link = relation({ store: { weight: 0 }, exclusive: true });
 
   beforeEach(() => {
-    // Disable destroyed-entity retention so ids can be reused on the next spawn.
     world = createWorld();
   });
   afterEach(() => {

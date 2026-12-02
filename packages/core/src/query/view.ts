@@ -1,4 +1,4 @@
-import { destroyEntities } from '../entity/destroy-batch';
+import { finishRemnantRead } from './tracking';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -190,11 +190,28 @@ class RowView extends View {
   }
 }
 
+/**
+ * The view of a query with Removed terms, whose walk reads the values entities lost. Once the walk
+ * ends, what every reader has read is let go.
+ */
+class RemovedView extends View {
+  each(callback: Callback) {
+    super.each(callback);
+    finishRemnantRead(this.ctx, this.query);
+    return this;
+  }
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
   let view = binding.view as View | null;
   if (view === null) {
-    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
+    view =
+      query.remnants !== null
+        ? new RemovedView(ctx, query, binding)
+        : query.listed
+          ? new View(ctx, query, binding)
+          : new RowView(ctx, query, binding);
     binding.view = view;
   }
   return view;

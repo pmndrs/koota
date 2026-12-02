@@ -16,6 +16,7 @@ export const createEntityIndex = (
   allocator,
   owner,
   growTables,
+  keptReads: [],
 });
 
 /** Place a fresh entity at the alive boundary, moving any retained entry there to the end. */
@@ -87,6 +88,64 @@ export const releaseEntity = (index: EntityIndex, entity: Entity): void => {
   index.aliveCount--;
   index.freeCount++;
 };
+
+/**
+ * Takes a living entity out without making its id reusable, so a row kept for it cannot be taken
+ * by a new entity. The handle goes stale at once, as with a release. It waits on the number of
+ * reads given.
+ */
+export function keepEntity(index: EntityIndex, entity: Entity, reads: number): void {
+  const entityId = getEntityId(entity);
+  const denseIdx = index.sparse[entityId];
+  if (denseIdx === undefined || denseIdx >= index.aliveCount) return;
+  const lastIdx = index.aliveCount - 1;
+  const lastEntity = index.dense[lastIdx];
+  index.sparse[getEntityId(lastEntity)] = denseIdx;
+  index.dense[denseIdx] = lastEntity;
+  // The reusable region keeps its length by moving down one, and the kept id goes past its end.
+  const endIdx = lastIdx + index.freeCount;
+  if (endIdx !== lastIdx) {
+    const displaced = index.dense[endIdx];
+    index.dense[lastIdx] = displaced;
+    index.sparse[getEntityId(displaced)] = lastIdx;
+  }
+  const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
+  index.allocator.generations[entityId >>> 10]![entityId & 1023] = nextGen;
+  index.dense[endIdx] = packEntity(nextGen, entityId);
+  index.sparse[entityId] = endIdx;
+  index.aliveCount--;
+  (index.keptReads[entityId >>> 10] ??= new Uint8Array(1024))[entityId & 1023] = reads;
+}
+
+/** Whether a handle is that of a kept entity. A handle from before its id was kept is not. */
+export /* @inline @pure */ function isKept(index: EntityIndex, entity: Entity): boolean {
+  const entityId = getEntityId(entity);
+  const denseIdx = index.sparse[entityId];
+  if (denseIdx === undefined || denseIdx < index.aliveCount + index.freeCount) return false;
+  // A kept id holds the generation after the handle it was kept with.
+  return index.dense[denseIdx] === packEntity(getEntityGeneration(entity) + 1, entityId);
+}
+
+/** One read a kept entity waited on is done. Returns whether it waits on none now. */
+export function readKept(index: EntityIndex, entity: Entity): boolean {
+  const entityId = getEntityId(entity);
+  return --index.keptReads[entityId >>> 10]![entityId & 1023] === 0;
+}
+
+/** Makes the id of a kept entity reusable. */
+export function freeKeptEntity(index: EntityIndex, entity: Entity): void {
+  const entityId = getEntityId(entity);
+  const denseIdx = index.sparse[entityId];
+  const first = index.aliveCount + index.freeCount;
+  if (denseIdx === undefined || denseIdx < first) return;
+  const kept = index.dense[denseIdx];
+  const other = index.dense[first];
+  index.dense[denseIdx] = other;
+  index.sparse[getEntityId(other)] = denseIdx;
+  index.dense[first] = kept;
+  index.sparse[entityId] = first;
+  index.freeCount++;
+}
 
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
   const entityId = getEntityId(entity);

@@ -49,8 +49,6 @@ A query whose required and excluded table traits decide its result, such as `wor
 
 Walks promise no order. `.each()` and `getPages()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
 
-A table trait's value is not kept after the trait is removed or its entity is destroyed. A `Removed` query still lists the entity, but it cannot read the old value.
-
 A tuple field's components start at the offset times the tuple's length. Write them in place, or read and write with a math library's buffer helpers such as `vec3.fromBuffer` and `vec3.toBuffer`.
 
 ```js

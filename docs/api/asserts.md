@@ -2,7 +2,7 @@
 
 Koota makes common ECS assumptions executable when assertions are enabled:
 
-- **Entity lifetime:** `add`, `remove`, `set`, `changed`, `destroy`, `get`, `has`, `name`, `targetFor`, and `targetsFor` require a live entity, including inside `Removed` callbacks. Retained data is accessed through the query's `each` arguments or `getPages` stores. Stale handles cannot access a recycled entity.
+- **Entity lifetime:** `add`, `remove`, `set`, `changed`, `destroy`, `get`, `has`, `name`, `targetFor`, and `targetsFor` require a live entity. Stale handles cannot access a recycled entity.
 - **Trait membership:** `set` and `changed` require the trait to be present. A setter callback must leave its entity and trait valid before automatic writeback.
 - **Relation validity:** adding or setting a pair requires a concrete, live target in the same world. Setting requires the pair to exist. Wildcards and query filters remain valid for queries, membership checks, and removal.
 - **Identifier uniqueness:** assigning a key requires that no other entity holds it for the same identifier type and world.
@@ -14,7 +14,7 @@ Errors include a stable code such as `[ENTITY_ALIVE]`, `[TRAIT_PRESENT]`, or `[R
 
 Assertions check preconditions and writeback boundaries. They do not roll back callback side effects or mutations made through shared object references. Deferral of structural changes inside walks and hooks is part of normal behavior and stays on in every build.
 
-Missing-trait `get` returns `undefined`, duplicate adds and absent-trait removals remain valid, and `isAlive()` and `world.has(entity)` remain safe lifetime probes. `Removed` query selections intentionally expose historical data and do not require current trait membership. Entity subscriptions on dead handles retain their existing no-op behavior.
+Missing-trait `get` returns `undefined`, duplicate adds and absent-trait removals remain valid, and `isAlive()` and `world.has(entity)` remain safe lifetime probes. Entity subscriptions on dead handles retain their existing no-op behavior.
 
 Broad `Or` queries can match entities without every data trait. Use `select` to choose data shared by all results, or iterate entities and use `entity.get` for optional traits.
 

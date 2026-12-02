@@ -1,5 +1,8 @@
 import type { SparseSet } from '@koota/collections';
-import { getMatchWords } from '../archetype/rows';
+import { dropRemnant } from '../archetype/move';
+import { getMatchWords, releaseRows } from '../archetype/rows';
+import { isEntityAlive, isKept } from '../entity/entity-index';
+import { releaseKeptEntity } from '../entity/kept';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -11,7 +14,8 @@ import {
   setStamp,
   touchStampBlock,
 } from '../trait/membership';
-import type { Stamps, TraitInstance } from '../trait/types';
+import { stopRemnant } from '../trait/remnant';
+import type { Stamps, TraitInstance, RemnantLog } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
 import {
@@ -69,14 +73,20 @@ export function createTrackingReader(
   query.reader = {
     born,
     last: 0,
+    done: 0,
+    readAt: 0,
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     only: findOnlyTerm(ctx, query, plain),
+    log: findRemnantLog(ctx, query),
   };
   const groups = query.trackingGroups;
+  // Added and Changed offer what entities held before the reader existed. Removed offers nothing.
+  let offers = false;
   for (let i = 0; i < groups.length; i++) {
     const pairs = groups[i].pairs;
     for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
+    if (groups[i].type !== 'remove' && !groups[i].remnant) offers = true;
   }
   for (let c = 0; c < count; c++) {
     const entity = candidates[c];
@@ -87,7 +97,7 @@ export function createTrackingReader(
       continue;
     }
     // Any stamp is at least one, so this offers the entity's whole history at the first run.
-    setStamp(seen, eid, 0.5);
+    if (offers) setStamp(seen, eid, 0.5);
     for (let i = 0; i < groups.length; i++) {
       const { pairs, type } = groups[i];
       if (pairs === null || type === 'remove') continue;
@@ -114,6 +124,8 @@ function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
       continue;
     }
     const type = getTrackingType(param);
+    // A Removed term says nothing a plain query can test. A reader of remnants finds its entities
+    // in the remnant's log instead.
     if (type === 'remove') continue;
     if (type !== null) {
       plain.push(...param.traits);
@@ -162,6 +174,56 @@ function findOnlyTerm(
   return type === 'add' ? instance.stamps!.added : instance.stamps!.changed;
 }
 
+/** The log of a remnant the reader requires, or null when every remnant it reads is optional. */
+function findRemnantLog(ctx: WorldContext, query: QueryInstance): RemnantLog | null {
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    const { bitmasks, logic, remnant } = groups[i];
+    if (!remnant || logic !== 'and') continue;
+    for (let g = 0; g < bitmasks.length; g++) {
+      const bits = bitmasks[g] ?? 0;
+      if (bits !== 0) return ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].remnantLog;
+    }
+  }
+  return null;
+}
+
+/**
+ * Adds to a set the entities of a remnant's log the reader would report now. An entry whose
+ * entity has since been destroyed and released has a stale handle and is passed over. A reader
+ * with nothing to test beyond the remnant and its plain traits reads the remnant's stamp, its bit
+ * and the static masks. Any other runs the whole test.
+ */
+function testRemnantLog(ctx: WorldContext, query: QueryInstance, log: RemnantLog, into: SparseSet) {
+  const { born, seen } = query.reader!;
+  const { entities } = log;
+  const index = ctx.entityIndex;
+  const remnants = query.remnants!;
+  const remnant =
+    remnants.length === 1 &&
+    query.trackingGroups.length === 1 &&
+    query.filters === null &&
+    query.identifierFilters === undefined
+      ? remnants[0]
+      : null;
+  for (let i = 0; i < entities.length; i++) {
+    const entity = entities[i];
+    if (!isEntityAlive(index, entity) && !isKept(index, entity)) continue;
+    const eid = getEntityId(entity);
+    const reported = readStamp(seen, eid);
+    const since = reported > born ? reported : born;
+    if (remnant === null) {
+      if (matchesTerms(ctx, query, entity, eid, since)) into.add(entity);
+      continue;
+    }
+    if (readStamp(remnant.stamps!.added, eid) <= since || !holdsTrait(ctx, eid, remnant)) continue;
+    const words = getMatchWords(ctx.archetypes, eid);
+    if (matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2)) {
+      into.add(entity);
+    }
+  }
+}
+
 /** Whether one tracking term holds, given whether the entity holds what the term names. */
 function matchesTerm(
   stamps: Stamps | null,
@@ -200,8 +262,8 @@ function matchesTerms(
   let hasOr = false;
   let anyOr = false;
   for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, logic, pairs, type } = groups[i];
-    const count = type === 'remove' ? lostSince : since;
+    const { bitmasks, logic, pairs, type, remnant } = groups[i];
+    const count = type === 'remove' || remnant ? lostSince : since;
     let all = true;
     let any = false;
     for (let p = 0; pairs !== null && p < pairs.length; p++) {
@@ -352,8 +414,15 @@ function scanStamps(
  */
 function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
   const reader = query.reader!;
+  // A new run replaces the batch of the last, which the reader is then done with. What every
+  // reader is done with is let go before this run reads more.
+  if (query.remnants !== null) {
+    reader.done = reader.last;
+    releaseRemnants(ctx, query.remnants);
+  }
   let candidates = reader.candidates;
-  if (candidates === null) {
+  if (reader.log !== null) testRemnantLog(ctx, query, reader.log, into);
+  else if (candidates === null) {
     testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
   } else {
     // A query that names a target is dropped when the target dies, and made again on demand.
@@ -389,6 +458,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   for (let i = 0; i < into.length; i++) setStamp(seen, getEntityId(batch[i] as Entity), now);
   reader.last = now;
   ctx.reads = now + 1;
+  if (query.remnants !== null) startRemnantRead(ctx, query);
 }
 
 /**
@@ -472,4 +542,164 @@ export function hasChangedQuery(instance: TraitInstance) {
     }
   }
   return false;
+}
+
+/**
+ * A run hands out a batch whose values are read after it, by a walk or through pages. The values
+ * stay readable for as long as they are promised: to the end of the walk that reads them, or for
+ * pages and lists until rows next change, as every page is. The reader is done with the batch
+ * at that point and what every reader is done with is let go then. A scope end tells the world
+ * to check, so the read is noted and the world told it has something to settle.
+ */
+export function startRemnantRead(ctx: WorldContext, query: QueryInstance) {
+  query.reader!.readAt = ctx.archetypes.revision;
+  if (!ctx.remnantReads.includes(query)) ctx.remnantReads.push(query);
+  ctx.unsettled = true;
+}
+
+/** The walk of a Removed reader's batch has ended. Inside a scope it is let go when that ends. */
+export function finishRemnantRead(ctx: WorldContext, query: QueryInstance) {
+  query.reader!.readAt = -1;
+  if (ctx.deferDepth === 0) settleRemnantReads(ctx);
+  else ctx.unsettled = true;
+}
+
+/**
+ * Runs when no scope is open. A reader whose walk has ended, or whose rows have changed since it
+ * read, is done with its batch, and the remnants it read are let go. The others wait for the next
+ * scope to end.
+ */
+export function settleRemnantReads(ctx: WorldContext) {
+  const reads = ctx.remnantReads;
+  const revision = ctx.archetypes.revision;
+  let done: TraitInstance[] | undefined;
+  let kept = 0;
+  for (let i = 0; i < reads.length; i++) {
+    const query = reads[i];
+    const reader = query.reader!;
+    if (reader.readAt !== -1 && reader.readAt === revision) {
+      reads[kept++] = query;
+      continue;
+    }
+    reader.done = reader.last;
+    const remnants = query.remnants!;
+    for (let s = 0; s < remnants.length; s++) {
+      if (!(done ??= []).includes(remnants[s])) done.push(remnants[s]);
+    }
+  }
+  reads.length = kept;
+  if (kept !== 0) ctx.unsettled = true;
+  if (done !== undefined) releaseRemnants(ctx, done);
+}
+
+/**
+ * Stops a remnant whose last reader has gone, once the world is at rest. With no reader to wait
+ * on, every entry is let go first.
+ */
+export function retireRemnantWhenSettled(ctx: WorldContext, remnant: TraitInstance) {
+  const before = ctx.afterSettle;
+  ctx.afterSettle = () => {
+    before?.();
+    // A reader made since keeps it going.
+    if (remnant.remnantLog === null || remnant.trackingQueries.length !== 0) return;
+    releaseRemnants(ctx, [remnant]);
+    stopRemnant(ctx, remnant);
+  };
+  ctx.unsettled = true;
+}
+
+/**
+ * Lets go of the remnants the Removed readers are done with. A living entity keeps a remnant until
+ * every reader has reported it since it was gained and is done with that batch, since a reader
+ * holds a removal until the entity matches the rest of its query. A destroyed entity can no
+ * longer change, so its remnant goes once every reader is done with a batch read since. A reader
+ * made after the removal never needs it. Nothing moves inside a defer scope.
+ */
+export function releaseRemnants(ctx: WorldContext, remnants: TraitInstance[]) {
+  if (ctx.deferDepth !== 0) return;
+  // Kept entities that wait on nothing more give up their rows together once every log is read.
+  const released: number[] = [];
+  for (let s = 0; s < remnants.length; s++) {
+    const remnant = remnants[s];
+    const { entities, stamps } = remnant.remnantLog!;
+    if (entities.length === 0) continue;
+    const readers = remnant.trackingQueries;
+    const ran = findLastRun(readers);
+    // Entries come in the order they were gained. One gained after some reader last ran is one
+    // that reader has not seen, and neither has it seen any after it.
+    if (stamps[0] > ran) continue;
+    let kept = 0;
+    let i = 0;
+    for (; i < entities.length && stamps[i] <= ran; i++) {
+      const entity = entities[i];
+      const stamp = stamps[i];
+      if (!releaseRemnant(ctx, remnant, readers, ran, entity, stamp, released)) {
+        entities[kept] = entity;
+        stamps[kept++] = stamp;
+      }
+    }
+    if (kept === i) continue;
+    for (; i < entities.length; i++) {
+      entities[kept] = entities[i];
+      stamps[kept++] = stamps[i];
+    }
+    entities.length = kept;
+    stamps.length = kept;
+  }
+  if (released.length !== 0) releaseRows(ctx.archetypes, released);
+}
+
+/**
+ * The earliest count every reader is done with a batch at, counting a reader from when it was
+ * made. Infinite with no reader.
+ */
+function findLastRun(readers: QueryInstance[]): number {
+  let ran = Infinity;
+  for (let i = 0; i < readers.length; i++) {
+    const { born, done } = readers[i].reader!;
+    const read = done > born ? done : born;
+    if (read < ran) ran = read;
+  }
+  return ran;
+}
+
+/**
+ * Whether every reader has reported the entity since the count and is done with that batch, or
+ * was made after it.
+ */
+function isReported(readers: QueryInstance[], eid: number, stamp: number): boolean {
+  for (let i = 0; i < readers.length; i++) {
+    const { born, seen, done } = readers[i].reader!;
+    if (born >= stamp) continue;
+    const reported = readStamp(seen, eid);
+    if (reported < stamp || reported > done) return false;
+  }
+  return true;
+}
+
+/**
+ * Lets go of one entry when its readers are done with it and says whether it went. An entry
+ * whose entity has let go of the remnant since, or gained it again, is done already.
+ */
+function releaseRemnant(
+  ctx: WorldContext,
+  remnant: TraitInstance,
+  readers: QueryInstance[],
+  ran: number,
+  entity: Entity,
+  stamp: number,
+  released: number[]
+): boolean {
+  const eid = getEntityId(entity);
+  if (!holdsTrait(ctx, eid, remnant) || readStamp(remnant.stamps!.added, eid) !== stamp) return true;
+  if (isEntityAlive(ctx.entityIndex, entity)) {
+    if (!isReported(readers, eid, stamp)) return false;
+    dropRemnant(ctx, entity, remnant);
+    return true;
+  }
+  // A stale handle on an id that is not kept has nothing left here.
+  if (!isKept(ctx.entityIndex, entity)) return true;
+  if (ran < stamp) return false;
+  if (releaseKeptEntity(ctx, entity)) released.push(eid);
+  return true;
 }
