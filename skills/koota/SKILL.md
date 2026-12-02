@@ -224,13 +224,11 @@ world.query(Position, Velocity).each((pos, vel) => {
 `createWorld(options?: WorldOptions)` sets policy once. Add singleton traits on the next line:
 
 ```typescript
-const world = createWorld({ retain: 1024 })
+const world = createWorld()
 world.add(Time, Config)
 ```
 
-`retain` is an optional non-negative safe integer, defaulting to 1024. `world.retain` is read-only and preserved by reset. The world keeps its newest `retain` destroyed entities. Overflow evicts the oldest even if a `Removed` reader has not consumed it. Zero disables destroyed-entity retention. Readers consume independent batches within the cap, and late readers can see retained history.
-
-Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` apply at once and their query events wait for the scope to end. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
+Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` are immediate. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
 
 `world.destroy()` is final and idempotent. A destroyed world reads as empty, `spawn`, `reset` and adding a world trait throw, and `world.destroy(entity)` and `world.remove(entity, Trait)` do nothing, as do `entity.destroy()` and `entity.remove(Trait)`, so cleanup that runs after the world is gone is safe. Use `world.reset()` to empty a world and keep it.
 

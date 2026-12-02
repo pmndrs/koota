@@ -32,10 +32,10 @@ import {
   setPairRecord,
   setPairRecordAt,
 } from './records';
-import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
-  clearRetainedTargets,
+  clearDyingTargets,
+  ensureRelationPage,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
@@ -374,7 +374,7 @@ export function commitRelationPair(
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
   if (!present) holdTraitMembership(eid, instance);
 
-  const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
+  const page = ensureRelationPage((instance.relationTargets ??= []), p);
   if (exclusive) page[o] = target;
   else (page[o] ??= []).push(target);
   instance.version++;
@@ -429,8 +429,7 @@ function commitScopedRelationTarget(
   target: Entity | undefined
 ): void {
   const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const page = data.relationTargets?.[pageId] ?? createTargetPage(ctx, data, pageId);
+  const page = ((data.relationTargets ??= [])[eid >>> 10] ??= []);
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
     if (target === undefined) clearPairRecords(data, eid, true);
@@ -545,10 +544,10 @@ export function removeAllRelationTargets(
   }
 }
 
-/** Eviction releases the targets and records a destroyed source kept for removal queries. */
-export function clearRetainedPairs(instance: TraitInstance, eid: number) {
+/** Eviction releases the targets and records a destroyed source kept while it was dying. */
+export function clearDyingPairs(instance: TraitInstance, eid: number) {
   const exclusive = instance.trait[$internal].relation![$internal].exclusive;
-  if (clearRetainedTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {

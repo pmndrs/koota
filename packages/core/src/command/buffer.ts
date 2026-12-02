@@ -1,5 +1,4 @@
-import { tryDestroyBatch } from '../entity/destroy-batch';
-import { applyDestroyEntity } from '../entity/entity';
+import { settleRemnantReads } from '../query/tracking';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -169,6 +168,7 @@ export function settleWorld(ctx: WorldContext) {
     ctx.deferDepth--;
   }
   // Work that needs the world at rest runs here, once every scope has ended.
+  if (ctx.remnantReads.length !== 0 && ctx.deferDepth === 0) settleRemnantReads(ctx);
   const after = ctx.afterSettle;
   if (after !== null && ctx.deferDepth === 0) {
     ctx.afterSettle = null;

@@ -165,6 +165,13 @@ export type CursorCompiler = {
  */
 export type TableCursor = { index: number; bind: string; probe: string };
 
+/**
+ * Copies the value one trait holds in a row into another trait's column of another row: from the
+ * archetype and row an entity leaves to the archetype and row it takes. Compiled for the two
+ * traits' stores, which share a schema.
+ */
+export type ColumnCarry = (from: number, old: number, to: number, row: number) => void;
+
 /** A write cursor detects changes. A plain cursor skips the checks. */
 export type CursorKind = 'write' | 'plain';
 

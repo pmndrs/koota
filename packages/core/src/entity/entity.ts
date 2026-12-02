@@ -7,7 +7,6 @@ import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
 import { evictEntityFromQuery } from '../query/membership';
-import { clearLostStamp } from '../trait/membership';
 import {
   enterTraitlessQueries,
   exitTraitlessQueries,
@@ -16,10 +15,10 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
+import { clearDyingPairs } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
-import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
+import { EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
   clearDyingTraitMembership,
   dropDeclinedMembership,
@@ -28,6 +27,7 @@ import {
   holdsQuietMembership,
 } from '../trait/membership';
 import { applyAddTrait } from '../trait/ops';
+import { isRemnant } from '../trait/remnant';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
@@ -37,6 +37,7 @@ import {
   releaseEntity,
 } from './entity-index';
 import { getEntityId } from './handle';
+import { keepQuietEntity, keepRow, planKeep, readHeldWords, regrantKept } from './kept';
 import type { Entity } from './types';
 
 export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): Entity {
@@ -44,8 +45,10 @@ export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): En
   const graph = ctx.archetypes;
   placeEntity(graph, entity);
   // Most entities are born with nobody listening, which takes one step. One with no traits goes
-  // to the first archetype and one with traits straight to its own.
+  // to the first archetype and one with traits straight to its own. A world with something to
+  // settle, such as a read whose values the next change lets go, takes the full path that does.
   if (
+    !ctx.unsettled &&
     ctx.notQueries.length === 0 &&
     ctx.entitySpawnSubscriptions.size === 0 &&
     placeWithTraits(ctx, entity, traits)
@@ -129,6 +132,10 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   const archetype = getArchetype(ctx.archetypes, entity);
   const slot = offset << 2;
   if (!isArchetypeQuiet(archetype) || !holdsQuietMembership(ctx, pageId, slot)) return false;
+  // An entity a Removed reader needs is kept rather than let go.
+  if (ctx.remnantTraits.length !== 0) /* @cold */ {
+    if (keepQuietEntity(ctx, entity, eid, archetype)) return true;
+  }
   const instances = archetype.instances;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   dropQuietMembership(ctx, eid, pageId, slot);
@@ -201,6 +208,9 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
           } else emit(instance.removeSubscriptions, entity);
         }
       }
+      // What Removed readers need of the entity is read now, while it still holds everything.
+      const plan = ctx.remnantTraits.length === 0 ? undefined : planKeep(ctx, eid);
+      if (plan !== undefined) plan.words = readHeldWords(ctx, eid);
       // The archetype stops listing the entity, and each plain trait then leaves and its queries
       // let go. The row stays until they have, so their hooks can still read it, and walks step
       // around it.
@@ -219,8 +229,10 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
           finishDyingTraitRemoval(ctx, entity, instance);
         }
       }
-      releaseRow(ctx.archetypes, eid);
-      releaseEntity(ctx.entityIndex, entity);
+      if (plan === undefined) {
+        releaseRow(ctx.archetypes, eid);
+        releaseEntity(ctx.entityIndex, entity);
+      } else keepRow(ctx, entity, eid, plan);
 
       const targetQueries = ctx.targetQueries[pageId]?.[offset];
       if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, false);
@@ -236,8 +248,9 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
         dropDeclinedMembership(ctx, i, page[slot]);
         page[slot] = 0;
       }
-      evictEntity(ctx, entity);
+      evictEntity(ctx, entity, plan !== undefined);
       leaving = undefined;
+      if (plan !== undefined) regrantKept(ctx, entity, plan);
     }
   } finally {
     ctx.destroying = undefined;
@@ -327,28 +340,39 @@ function finishDyingTraitRemoval(ctx: WorldContext, entity: Entity, instance: Tr
   }
 }
 
-/** Releases the stored values and query entries of a destroyed entity. */
-function evictEntity(ctx: WorldContext, entity: Entity) {
+/**
+ * Releases the stored values and query entries of a destroyed entity, so the next entity with
+ * its id starts with none. What it held when it died is let go first: the values kept by entity
+ * id, the pairs its queries could still read, and its place in the tracking queries of those
+ * traits. A trait it lost earlier has left a stamp, which goes with its place in that trait's
+ * tracking queries.
+ */
+function evictEntity(ctx: WorldContext, entity: Entity, kept = false) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    if (page === EMPTY_MASK_PAGE) continue;
-    let word = page[slot + REMOVED_WORD];
+  // The held words past the world's mask generations are left over from before a reset.
+  const held = ctx.dyingHeld;
+  for (let g = 0; g < ctx.entityMasks.length; g++) {
     const traits = ctx.traitsByBit[g];
-    while (word !== 0) {
-      const low = word & -word;
-      const instance = traits[31 - Math.clz32(low)];
+    for (let word = held[g]; word !== 0; word &= word - 1) {
+      const instance = traits[31 - Math.clz32(word & -word)];
+      // A remnant's readers keep the entity until they have read it.
+      if (isRemnant(instance)) continue;
       const queries = instance.trackingQueries;
       for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
-      if (instance.stamps !== null) clearLostStamp(instance.stamps, eid);
-      if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
-      else instance.trait[$internal].clear?.(eid, instance.store);
-      word &= ~low;
+      if (instance.relationTargets !== undefined) clearDyingPairs(instance, eid);
+      else if (!instance.splits && !kept) instance.trait[$internal].clear?.(eid, instance.store);
     }
-    page[slot + REMOVED_WORD] = 0;
+  }
+  const stamped = ctx.stamped;
+  for (let s = 0; s < stamped.length; s++) {
+    const instance = stamped[s];
+    if (isRemnant(instance)) continue;
+    const lost = instance.stamps!.lost[pageId];
+    if (lost === undefined || lost[eid & 1023] === 0) continue;
+    lost[eid & 1023] = 0;
+    const queries = instance.trackingQueries;
+    for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
   }
   const targetQueries = ctx.targetQueries[pageId]?.[eid & 1023];
   if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, true);
