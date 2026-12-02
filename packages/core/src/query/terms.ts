@@ -10,7 +10,7 @@ import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { ensureTraitStamps } from '../trait/membership';
-import { createQuery, isModifier, isQuery } from './query';
+import { isModifier, resolveTargetQuery } from './query';
 import type {
   Modifier,
   QueryInstance,
@@ -51,7 +51,7 @@ function resolveRelationFilter(
   return {
     ...pair,
     term,
-    resolvedTargetQuery: isQuery(targetQuery) ? targetQuery : createQuery(...targetQuery),
+    resolvedTargetQuery: resolveTargetQuery(targetQuery),
     targetQueryMatches: new SparseSet(),
     stamps: null,
   };

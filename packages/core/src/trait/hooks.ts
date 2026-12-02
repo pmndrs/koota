@@ -17,12 +17,12 @@ import {
 import type { Hook, Subscriber } from '../hook/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { subscribeEnter, subscribeExit } from '../query/hooks';
+import { subscribeTargetQuery } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
+import { reconcileRelationQueries } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
 import { refreshTrackingQuery } from '../query/tracking';
-import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
