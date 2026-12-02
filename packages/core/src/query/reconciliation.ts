@@ -471,19 +471,30 @@ function affectsMultipleQueries(instance: TraitInstance) {
 
 /** Bind structural query work when its inputs change. Unqueried traits only update their bit. */
 export function refreshMembershipHandler(ctx: WorldContext, instance: TraitInstance) {
-  const { queries, trackingQueries, anchorRelations } = instance;
+  const { queries, trackingQueries, anchorRelations, observedQueryCount } = instance;
   const count = queries.length + trackingQueries.length;
-  if (
-    anchorRelations.length ||
-    (count > 1 &&
-      ctx.querySubscriberCount &&
-      (queries.some(hasQueryListeners) || trackingQueries.some(hasQueryListeners)))
-  ) {
+  if (observedQueryCount && (anchorRelations.length || count > 1)) {
+    // Independent siblings can finish before the only query that can publish or propagate.
+    if (
+      observedQueryCount === 1 &&
+      !anchorRelations.length &&
+      !trackingQueries.length &&
+      queries.every((query) => query.filters === null)
+    ) {
+      const observed = queries.find(hasQueryListeners);
+      if (observed) {
+        const ordered = queries.filter((query) => query !== observed);
+        ordered.push(observed);
+        instance.reconcileMembership = (_, entity) => reconcileQueries(ctx, entity, ordered);
+        return;
+      }
+    }
     instance.reconcileMembership = settleTraitQueries;
-  } else if (count === 1 && queries.length === 1) {
+  } else if (!anchorRelations.length && count === 1 && queries.length === 1) {
     instance.reconcileMembership = reconcileSingleQuery;
   } else {
-    instance.reconcileMembership = count ? reconcileTraitQueryLists : undefined;
+    instance.reconcileMembership =
+      count || anchorRelations.length ? reconcileTraitQueryLists : undefined;
   }
 }
 
@@ -501,9 +512,7 @@ function settleTraitQueries(
   instance: TraitInstance,
   eventType: EventType
 ) {
-  if (ctx.querySubscriberCount && ctx.queryRoot === undefined)
-    batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
-  else reconcileTraitQueryLists(ctx, entity, instance, eventType);
+  batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
 }
 
 function reconcileTraitQueryLists(

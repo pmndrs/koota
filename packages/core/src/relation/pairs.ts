@@ -109,7 +109,7 @@ export function setScopedRelationPair(
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
   if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
-  batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
+  reconcileRelationMove(ctx, entity, instance, previous, target, present);
   if (previous !== undefined) emit(instance.removeSubscriptions, entity, previous);
   // Subscribers run inside the defer scope of the move, so the edge holds through all of them.
   if (target !== undefined) notifyTraitAdded(entity, instance, target);
@@ -128,8 +128,9 @@ export function releaseRelationTargets(
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance) emitPairRemovals(instance, entity);
-  detachPair(ctx, entity, relation);
+  if (!instance) return;
+  emitPairRemovals(instance, entity);
+  detachPair(ctx, entity, instance, relation);
 }
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
@@ -159,20 +160,21 @@ export /* @inline */ function removeRelationPair(
 
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
 
+  if (!instance) return;
   if (target === '*') {
-    if (instance) emitPairRemovals(instance, entity);
-    detachPair(ctx, entity, relation);
+    emitPairRemovals(instance, entity);
+    detachPair(ctx, entity, instance, relation);
     return;
   }
 
   if (typeof target === 'number') {
-    if (instance && hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
+    if (hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
       if (hasRelationToTarget(ctx, relation, entity, target)) {
         emitSubscribers(instance.removeSubscriptions, entity, target);
       }
     }
 
-    detachPair(ctx, entity, relation, target);
+    detachPair(ctx, entity, instance, relation, target);
   }
 }
 
@@ -197,19 +199,21 @@ export function cleanupRelationTarget(
   const relationTrait = relation[$internal].trait;
 
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
-  if (instance) emit(instance.removeSubscriptions, entity, target);
+  if (!instance) return;
+  emit(instance.removeSubscriptions, entity, target);
 
-  detachPair(ctx, entity, relation, target);
+  detachPair(ctx, entity, instance, relation, target);
 }
 
 export /* @inline */ function detachPair(
   ctx: WorldContext,
   entity: Entity,
+  instance: TraitInstance,
   relation: Relation<Trait>,
   target?: Entity
 ): void {
-  if (ctx.querySubscriberCount && ctx.queryRoot === undefined) /* @cold */ {
-    return batchQueryUpdates(ctx, entity, detachPair, relation, target);
+  if (instance.observedQueryCount && ctx.queryRoot === undefined) /* @cold */ {
+    return batchQueryUpdates(ctx, entity, detachPair, instance, relation, target);
   }
   if (target === undefined) removeAllRelationTargets(ctx, relation, entity);
   else if (removeRelationTarget(ctx, relation, entity, target) !== 0) return;
@@ -340,9 +344,7 @@ export function commitRelationPair(
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    if (ctx.querySubscriberCount) {
-      batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, undefined, target, present);
-    } else reconcileRelationMove(ctx, entity, instance, undefined, target, present);
+    reconcileRelationMove(ctx, entity, instance, undefined, target, present);
   }
   notifyTraitAdded(entity, instance, target);
 }
@@ -354,14 +356,20 @@ function reconcileRelationMove(
   previous: Entity | undefined,
   target: Entity | undefined,
   present: boolean
-) {
+): void {
+  if (instance.observedQueryCount && ctx.queryRoot === undefined) {
+    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
+  }
   if (previous !== undefined)
     reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
   if (target === undefined) {
     revokeTraitMembership(ctx, entity, instance.trait);
     return;
   }
-  if (!present) instance.reconcileMembership?.(ctx, entity, instance, 'add');
+  // The pair check below also updates anchored queries.
+  if (!present && (instance.queries.length || instance.trackingQueries.length)) {
+    instance.reconcileMembership?.(ctx, entity, instance, 'add');
+  }
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (present && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');

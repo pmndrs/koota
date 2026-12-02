@@ -194,6 +194,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   bitflag: number;
   trait: T;
   store: Store<S>;
+  /** Queries with listeners or dependents that read this trait or its pairs. */
+  observedQueryCount: number;
   /** Selected when the queries that depend on trait membership change. */
   reconcileMembership:
     ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;

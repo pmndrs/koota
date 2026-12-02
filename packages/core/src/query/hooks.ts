@@ -1,6 +1,8 @@
 import { subscribeHook } from '../command/settled';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
+import { $internal } from '../internal';
+import { getTraitInstance } from '../trait/registry';
 import { refreshMembershipHandler } from './reconciliation';
 import { isQuery } from './query';
 import { ensureInlineQuery, ensureQueryInstance } from './registry';
@@ -13,15 +15,30 @@ import type {
   QuerySubscriptions,
 } from './types';
 
+/** Count an observed query once on every input that can change its membership. */
+function changeObservedQueries(query: QueryInstance, delta: 1 | -1) {
+  const ctx = query.ctx;
+  ctx.querySubscriberCount += delta;
+  const inputs = new Set(query.traitInstances);
+  if (query.filters) {
+    for (const pair of query.filters.pairs) {
+      inputs.add(getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait)!);
+    }
+  }
+  for (const instance of inputs) {
+    instance.observedQueryCount += delta;
+    refreshMembershipHandler(ctx, instance);
+  }
+}
+
 function getQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubscriptions {
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key]) return query[key];
-  query.ctx.querySubscriberCount++;
   const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QueryListener>(), {
     dependents: undefined,
     delivery: undefined,
   }));
-  for (const instance of query.traitInstances) refreshMembershipHandler(query.ctx, instance);
+  if (!(added ? query.removeSubscriptions : query.addSubscriptions)) changeObservedQueries(query, 1);
   return subs;
 }
 
@@ -47,15 +64,14 @@ function releaseSubscriptions(query: QueryInstance, added: boolean, subs: QueryS
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key] === subs) {
     query[key] = null;
-    query.ctx.querySubscriberCount--;
-    for (const instance of query.traitInstances) refreshMembershipHandler(query.ctx, instance);
+    if (!query.addSubscriptions && !query.removeSubscriptions) changeObservedQueries(query, -1);
   }
 }
 
 export function dropQuerySubscriptions(query: QueryInstance) {
-  if (query.addSubscriptions) query.ctx.querySubscriberCount--;
-  if (query.removeSubscriptions) query.ctx.querySubscriberCount--;
+  if (!query.addSubscriptions && !query.removeSubscriptions) return;
   query.addSubscriptions = query.removeSubscriptions = null;
+  changeObservedQueries(query, -1);
 }
 
 /** Resolve the world’s instance for a query or an inline parameter list. */

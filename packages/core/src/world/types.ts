@@ -53,7 +53,7 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
-  /** Number of query enter and exit lists with public listeners or dependent queries. */
+  /** Number of queries with public listeners or dependent queries. */
   querySubscriberCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside settlement. */
   queryRoot: Entity | null | undefined;

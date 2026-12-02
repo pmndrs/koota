@@ -52,10 +52,53 @@ describe('query settlement', () => {
     entity.add(Active);
     stop();
     entity.remove(Active);
-    entity.add(Active);
+    const Link = relation();
+    world.spawn(Link(entity));
+    world.onEnter([Link(Active)], read);
+    world.defer(() => entity.add(Active));
     world.onExit([Active], read);
     entity.remove(Active);
-    expect(seen).toEqual([[entity], []]);
+    expect(seen).toEqual([[entity], [entity], []]);
+  });
+
+  it('settles pair-only dependencies before a downstream exit hook runs', () => {
+    const Parent = relation();
+    const Follows = relation();
+    const Pinned = trait();
+    const target = world.spawn();
+    const parent = world.spawn(Parent(target));
+    const child = world.spawn(Follows(parent));
+    const parents = world.query(Parent('*'));
+    const followed = createQuery(Follows(createQuery(Or(Pinned, Parent(target)))));
+    const seen: Entity[][] = [];
+    world.onExit(followed, (entity) => {
+      expect(entity).toBe(child);
+      seen.push(parents.toArray());
+    });
+
+    world.defer(() => parent.remove(Parent(target)));
+    expect(seen).toEqual([[]]);
+  });
+
+  it('settles both parents before reporting a scoped move', () => {
+    const Parent = relation({ exclusive: true });
+    const Name = identifier({ scope: Parent });
+    const old = world.spawn();
+    const next = world.spawn();
+    const child = world.spawn(Parent(old), Name('child'));
+    const either = createQuery(Or(Parent(old), Parent(next)));
+    const entered = vi.fn();
+    const exited = vi.fn();
+    world.onEnter(either, entered);
+    world.onExit(either, exited);
+    const atNext = world.query(Parent(next));
+    const seen: Entity[][] = [];
+    world.onExit([Parent(old)], () => seen.push(atNext.toArray()));
+
+    child.add(Parent(next));
+    expect(seen).toEqual([[child]]);
+    expect(entered).not.toHaveBeenCalled();
+    expect(exited).not.toHaveBeenCalled();
   });
 
   it('delivers a nested write after both listeners finish the earlier event', () => {
