@@ -164,12 +164,11 @@ export function detachRelationTargets(instance: TraitInstance, entity: Entity): 
   instance.version++;
 }
 
-/** Clear the forward targets and their index slots of a destroyed source. */
-export function clearSourceTargets(
-  instance: TraitInstance,
-  eid: number,
-  exclusive: boolean
-): boolean {
+/**
+ * Clear the forward targets and their index slots of a destroyed source. They are kept while it
+ * dies, so its queries can still test its pairs as they let it go.
+ */
+export function clearDyingTargets(instance: TraitInstance, eid: number, exclusive: boolean): boolean {
   const p = eid >>> 10;
   const o = eid & 1023;
   const page = instance.relationTargets![p];
@@ -342,6 +341,7 @@ export function hasRelationTargetInSet(
 
 /**
  * Check if an entity has a concrete relation pair (specific target or wildcard).
+ * Target slots cover live pairs and the pairs of a source that is dying.
  * Does not handle targetQuery. The query layer and the trait ops resolve that.
  */
 export /* @inline @pure */ function hasRelationPair(

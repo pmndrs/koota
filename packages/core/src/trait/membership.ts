@@ -6,14 +6,14 @@ import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
-import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
+import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { getTraitInstance } from './registry';
 import type { Stamps, Trait, TraitInstance } from './types';
 
 /**
  * Whether an entity holds a trait is recorded once. For a table trait the record is the entity's
  * row, whose archetype holds the trait or does not. For a trait stored by entity id it is a bit
- * in the entity's mask words. The words beside it mark removals for both kinds.
+ * in the entity's mask words.
  */
 
 /**
@@ -54,18 +54,17 @@ export function holdEntityMembership(eid: number, instance: TraitInstance) {
 }
 
 /**
- * Records that an entity lost a trait and marks the removal. A table trait is recorded by the row
- * the move has already taken away, and its mark is only made when a tracker will read it.
+ * Records that an entity lost a trait. A table trait is recorded by the row the move has already
+ * taken away.
  */
 /** @inline */
 export function dropTraitMembership(eid: number, instance: TraitInstance) {
-  if (instance.splits) dropTableMembership(eid, instance);
+  if (instance.splits) dropTableMembership(instance);
   else dropEntityMembership(eid, instance);
 }
 
 /** @inline */
-export function dropTableMembership(eid: number, instance: TraitInstance) {
-  if (instance.trackingQueries.length !== 0) markRemoval(eid, instance);
+export function dropTableMembership(instance: TraitInstance) {
   instance.version++;
 }
 
@@ -74,30 +73,17 @@ export function dropEntityMembership(eid: number, instance: TraitInstance) {
   const page = instance.masks[eid >>> 10];
   const slot = (eid & 1023) << 2;
   page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
   instance.membership++;
   if (instance.marks !== null) unmarkRow(instance.marks, eid);
   instance.version++;
 }
 
-/** Marks a trait as one the entity used to hold, on a page that may not have been written yet. */
-export function markRemoval(eid: number, instance: TraitInstance) {
-  const generation = instance.masks;
-  let page = generation[eid >>> 10];
-  if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
-  page[((eid & 1023) << 2) + REMOVED_WORD] |= instance.bitflag;
-}
-
 /**
- * Settles a removal once the trait's queries have let the entity go. The mark a removal leaves
- * is only kept for a trait with trackers, which read it. For any other trait it is dropped and a
- * value kept by entity id is released, so nothing about the removal outlives it.
+ * Settles a removal once the trait's queries have let the entity go. A value kept by entity id
+ * is released, so nothing about the removal outlives it.
  */
 /** @inline */
 export function settleRemoval(eid: number, instance: TraitInstance) {
-  if (instance.trackingQueries.length !== 0) return;
-  const page = instance.masks[eid >>> 10];
-  if (page !== EMPTY_MASK_PAGE) page[((eid & 1023) << 2) + REMOVED_WORD] &= ~instance.bitflag;
   if (!instance.splits) instance.trait[$internal].clear?.(eid, instance.store);
 }
 
@@ -117,10 +103,7 @@ export function clearDyingTraitMembership(
     const page = ctx.entityMasks[instance.generationId][eid >>> 10];
     const slot = (eid & 1023) << 2;
     page[slot] &= ~instance.bitflag;
-    page[slot + REMOVED_WORD] |= instance.bitflag;
     instance.membership++;
-  } else if (instance.trackingQueries.length !== 0) {
-    markRemoval(eid, instance);
   }
   instance.version++;
 }
@@ -139,16 +122,12 @@ export function dropDeclinedMembership(ctx: WorldContext, generation: number, bi
   }
 }
 
-/**
- * Whether every trait an entity holds by entity id is a plain one nobody listens to, with no
- * removal left to settle.
- */
+/** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
 export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
   const entityMasks = ctx.entityMasks;
   for (let g = 0; g < entityMasks.length; g++) {
     const page = entityMasks[g][pageId];
     if (page === EMPTY_MASK_PAGE) continue;
-    if (page[slot + REMOVED_WORD] !== 0) return false;
     let bits = page[slot];
     const traits = ctx.traitsByBit[g];
     while (bits !== 0) {
@@ -266,12 +245,6 @@ export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type:
   }
 }
 
-/** Forgets what a destroyed entity lost, so the next entity with its id has lost nothing. */
-export function clearLostStamp(stamps: Stamps, eid: number) {
-  const page = stamps.lost[eid >>> 10];
-  if (page !== undefined) page[eid & 1023] = 0;
-}
-
 /**
  * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
  * having gained it now, which is what a new reader is offered. Nothing is known of what was
@@ -280,6 +253,7 @@ export function clearLostStamp(stamps: Stamps, eid: number) {
 export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
   if (instance.stamps !== null) return;
   const stamps = (instance.stamps = createStamps());
+  ctx.stamped.push(instance);
   const now = ctx.reads;
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {

@@ -278,7 +278,7 @@ const newChildren = world.query(Added(ChildOf))
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written. A query that names an entity ends when that entity is destroyed, so use `Removed(ChildOf)` to find the entities a destroyed target leaves without a pair.
 
 ```js
 const parent = world.spawn()

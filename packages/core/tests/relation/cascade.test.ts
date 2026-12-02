@@ -50,16 +50,14 @@ describe('world isolation', () => {
     }
   );
 
-  it.each([0, 1024])(
-    'destroys cyclic and duplicate cascade entries once with retain %s',
-    (retain) => {
-      const Link = relation({ autoDestroy: 'target' });
-      const OtherLink = relation({ autoDestroy: 'target' });
-      const world = createWorld();
-      const seen: Entity[] = [];
+  it('destroys cyclic and duplicate cascade entries once', () => {
+    const Link = relation({ autoDestroy: 'target' });
+    const OtherLink = relation({ autoDestroy: 'target' });
+    const world = createWorld();
+    const seen: Entity[] = [];
+    world.onEntityDestroy((entity) => seen.push(entity));
 
     for (let run = 0; run < 2; run++) {
-      world.onEntityDestroy((entity) => seen.push(entity));
       const parent = world.spawn();
       const child = world.spawn(Link(parent));
       parent.add(Link(child), OtherLink(child));

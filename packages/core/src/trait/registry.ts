@@ -59,6 +59,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     queries: [],
     trackingQueries: [],
     changeWatchers: [],
+    remnant: null,
+    remnantLog: null,
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],

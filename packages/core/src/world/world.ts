@@ -120,6 +120,10 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyId: 0,
     moveFlips: [],
     dyingHeld: [],
+    keeping: { count: 0, remnants: [], values: [], held: 0, words: undefined },
+    stamped: [],
+    remnantTraits: [],
+    remnantReads: [],
     queryBatch: undefined,
     targetQuerySubscriptions: undefined,
     trackingRevision: 0,
@@ -436,11 +440,12 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
-    if (!canBatchDestroy(ctx)) {
-      let checkSettled = ctx.settledCallbacks !== undefined;
-      const worldEntity = ctx.worldEntity!;
-      for (const entity of getAliveEntities(ctx.entityIndex)) {
-        if (entity === worldEntity) continue;
+    // Nothing is kept for Removed readers, which go with the rest.
+    ctx.remnantTraits.length = 0;
+    ctx.remnantReads.length = 0;
+    ctx.keeping.remnants.length = 0;
+    getAliveEntities(ctx.entityIndex).forEach((entity) => {
+      if (isEntityAlive(ctx.entityIndex, entity)) {
         applyDestroyEntity(ctx, entity);
         if (checkSettled && ctx.settledCount !== 0) {
           checkSettled = false;
@@ -486,6 +491,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx.traitInstances);
+    ctx.stamped.length = 0;
     // A world with ids of its own starts over with a space of its own.
     ctx.archetypes = createArchetypeGraph(
       ctx.archetypes.space === sharedSpace ? sharedSpace : createArchetypeSpace(),

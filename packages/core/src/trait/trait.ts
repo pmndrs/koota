@@ -79,6 +79,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     relation: null,
     kind,
     identifier: undefined,
+    remnant: undefined,
+    remnantOf: undefined,
     type,
     required: (isRequired(schema) || Object.values(schema).some(isRequired)) as RequiresInit<S>,
   };

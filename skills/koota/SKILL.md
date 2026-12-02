@@ -204,8 +204,78 @@ const Velocity = trait({ x: 0, y: 0 })
 const Mesh = trait(() => new THREE.Mesh())
 const Time = trait({ delta: 0 })
 const IsPlayer = trait()
-const IsFrozen = trait()
-const ChildOf = relation({ autoDestroy: 'orphan' })
+
+// 2. Create world and spawn entities
+const world = createWorld()
+const player = world.spawn(Position({ x: 100, y: 50 }), Velocity, IsPlayer)
+
+// 3. Query and update
+world.query(Position, Velocity).each((pos, vel) => {
+  pos.x += vel.x
+  pos.y += vel.y
+})
+```
+
+## Worlds
+
+`createWorld(options?: WorldOptions)` sets policy once. Add singleton traits on the next line:
+
+```typescript
+const world = createWorld()
+world.add(Time, Config)
+```
+
+Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` are immediate. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
+
+`world.destroy()` is final and idempotent. A destroyed world reads as empty, `spawn`, `reset` and adding a world trait throw, and `world.destroy(entity)` and `world.remove(entity, Trait)` do nothing, as do `entity.destroy()` and `entity.remove(Trait)`, so cleanup that runs after the world is gone is safe. Use `world.reset()` to empty a world and keep it.
+
+Pass `whenSettled(() => readState())` from `koota` to a world or entity subscription to read state after pending structural changes finish. Reuse the same wrapper on several subscriptions to coalesce their notifications per world. Its callback receives no arguments and runs synchronously. Unsubscribing withdraws that subscription's queued notification.
+
+Commands appended by hooks form the next drain wave. Settled callbacks wait until all commands finish. A hook chain takes one wave per link. If the drain exceeds 100000 command waves or 100 rounds of settled callbacks, the world clears pending work and throws. Already-applied changes remain committed. Ordinary command errors allow remaining work to finish before the first error is rethrown.
+
+Ordered view edits apply in call order inside a scope, with `remove` reporting membership at call time even when its queued removal follows a pending addition.
+
+## Entities
+
+Entities are unique identifiers that compose traits. Spawned from a world.
+
+```typescript
+// Spawn
+const entity = world.spawn(Position, Velocity)
+
+// Read/write traits
+entity.get(Position) // Read trait data
+entity.get(Position, out) // Read into a record you own, such as Position.record(), without allocating
+entity.set(Position, { x: 10 }) // Write
+entity.upsert(Position, { x: 10 }) // Write if present, add with the value if absent
+entity.add(IsPlayer) // Add trait
+entity.remove(Velocity) // Remove trait
+entity.has(Position) // Check if has trait
+
+// Destroy
+entity.destroy()
+```
+
+**Entity IDs**
+
+An entity is internally a 32-bit number packed with generation (8 bits) and entity ID (24 bits). Safe to store directly for persistence or networking.
+
+```typescript
+entity.id() // Just the entity ID (reused after destroy)
+entity // Full packed number (unique forever)
+```
+
+**World-first calls**
+
+Entity methods have a world form that takes the entity first: `world.get(entity, Position)`, `world.set(entity, Position, value)`, `world.add(entity, Trait)`, `world.remove(entity, Trait)`, `world.has(entity, Trait)`, `world.upsert(entity, Trait, value)`, `world.changed(entity, Trait)`, `world.targetFor(entity, Relation)`, `world.targetsFor(entity, Relation)` and `world.destroy(entity)`. `world.has(entity)` with the entity alone checks that it is alive. Hooks take the entity first to listen to one entity, as in `world.onChange(entity, Position, callback)`. Both forms do the same work. Default to entity methods and use the world form where the world is already at hand.
+
+**Isolated worlds**
+
+Entity methods live on `Number.prototype` and worlds share a table that holds each world until `world.destroy()`. Only when the code cannot touch globals, such as a library inside a host app, or a world must be garbage collected by dropping it, create worlds from `koota/isolated`:
+
+```typescript
+import { trait } from 'koota'
+import { createWorld } from 'koota/isolated'
 
 const world = createWorld()
 world.add(Time) // A world trait, one value for the whole world
