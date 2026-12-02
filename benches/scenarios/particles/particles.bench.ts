@@ -11,6 +11,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Entity, type World } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
 type Vector = { x: number; y: number };
@@ -51,6 +52,7 @@ function createParticles(world: World, born: number, heatByEntity: boolean) {
 function benchParticles(born: number, heatByEntity: boolean) {
   bench('frame', function* () {
     warmWalks();
+    warmArchetypes();
     const world = createWorld();
     const { frame, Position, Velocity, Heat } = createParticles(world, born, heatByEntity);
     // Sixteen frames fill every age, and from then on each frame leaves the same population.

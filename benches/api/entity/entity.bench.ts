@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
@@ -8,7 +8,7 @@ const Velocity = trait({ x: 0, y: 0, z: 0 });
 group('entity mutations 10k @entity @mutation', () => {
   for (const queryCount of [0, 1]) {
     bench(`entity.add + remove, ${queryCount} queries`, function* () {
-      warmTraits();
+      warmArchetypes();
       const Tag = trait();
       const world = createWorld();
       const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -65,7 +65,7 @@ group('entity mutations 10k @entity @mutation', () => {
   });
 
   bench('entity.add + remove 4 traits, 1 query', function* () {
-    warmTraits();
+    warmArchetypes();
     const traits = Array.from({ length: 4 }, () => trait({ value: 0 }));
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -95,7 +95,7 @@ group('entity mutations 10k @entity @mutation', () => {
  */
 group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
   bench('spawn with no traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
 
     yield {
@@ -112,7 +112,7 @@ group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 1 trait', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
 
     yield {
@@ -129,7 +129,7 @@ group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 8 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
 
@@ -147,6 +147,7 @@ group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
 
 group('spawn 10k into rows that are already there @entity @lifecycle @spawn', () => {
   bench('spawn with no traits', function* () {
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = Array.from({ length: 10_000 });
     const fill = () => {
@@ -166,6 +167,7 @@ group('spawn 10k into rows that are already there @entity @lifecycle @spawn', ()
   });
 
   bench('spawn with 1 trait', function* () {
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = Array.from({ length: 10_000 });
     const fill = () => {
@@ -183,6 +185,7 @@ group('spawn 10k into rows that are already there @entity @lifecycle @spawn', ()
   });
 
   bench('spawn with 8 traits', function* () {
+    warmArchetypes();
     const world = createWorld();
     const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
     const entities: Entity[] = Array.from({ length: 10_000 });
@@ -248,7 +251,7 @@ group('entity.has dispatch 10k @entity @has', () => {
 
 group('entity.destroy 10k @entity @lifecycle', () => {
   bench('destroy entities', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = [];
     const spawn = () => {
@@ -270,7 +273,7 @@ group('entity.destroy 10k @entity @lifecycle', () => {
   });
 
   bench('destroy entities with 3 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const Tag = trait();
     const entities: Entity[] = [];

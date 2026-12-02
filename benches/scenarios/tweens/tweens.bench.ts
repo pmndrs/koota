@@ -19,6 +19,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Entity } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
 // The size the common app has. Every count below is a share of it.
@@ -188,6 +189,7 @@ for (const [title, tweensByEntity] of [
     ] as const) {
       bench(name, function* () {
         warmWalks();
+        warmArchetypes();
         const scene = createTweens(tweensByEntity);
         // Enough frames for every element to have run each kind of tween at least once.
         for (let i = 0; i < 96; i++) scene.frame();

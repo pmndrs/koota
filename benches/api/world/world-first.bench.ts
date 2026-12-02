@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity, type World } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
@@ -111,7 +111,7 @@ group('world-first accessors 10k @world-first @accessor', () => {
 
 group('world-first mutations 10k @world-first @mutation', () => {
   bench('world.add + remove, 1 query', function* () {
-    warmTraits();
+    warmArchetypes();
     const Tag = trait();
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -135,7 +135,7 @@ group('world-first mutations 10k @world-first @mutation', () => {
   });
 
   bench('entity.add + remove, 1 query', function* () {
-    warmTraits();
+    warmArchetypes();
     const Tag = trait();
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -159,7 +159,7 @@ group('world-first mutations 10k @world-first @mutation', () => {
   });
 
   bench('world.spawn + destroy, 3 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = [];
 
@@ -176,7 +176,7 @@ group('world-first mutations 10k @world-first @mutation', () => {
   });
 
   bench('entity spawn + destroy, 3 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = [];
 

@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { whenSettled, createWorld, trait, type Entity } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0 });
 
@@ -47,7 +47,7 @@ group('structural subscriptions per entity @subscription @settled', () => {
   const count = 1000;
   for (const mode of ['direct', 'settled'] as const) {
     bench(`${mode} onAdd + onRemove, ${count} subscribers, ${count} toggled`, function* () {
-      warmTraits();
+      warmArchetypes();
       const Tag = trait();
       const world = createWorld();
       const entities: Entity[] = [];
