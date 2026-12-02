@@ -45,19 +45,15 @@ group('Removed remove + read 10k @removed', () => {
 });
 
 group('Removed destroy + read + recycle 10k @removed', () => {
-  for (const [retain, readers] of [
-    [0, 1],
-    [1024, 1],
-    [1024, 16],
-  ]) {
-    bench(`retain ${retain}, ${readers} readers`, function* () {
+  for (const readers of [1, 16]) {
+    bench(`${readers} readers`, function* () {
       warmWalks();
       warmArchetypes();
       const Position = trait({ x: 1 });
       // The walks sum into this trait, as a system would. It starts at a fraction so its column
       // holds floats from the first write.
       const Total = trait({ value: 0.5 });
-      const world = createWorld({ retain });
+      const world = createWorld();
       const queries = Array.from({ length: readers }, () =>
         createQuery(createRemoved()(Position), Total)
       );
@@ -79,7 +75,7 @@ group('Removed destroy + read + recycle 10k @removed', () => {
           return seen;
         },
         snapshot: () => {
-          assert.equal(seen, retain * readers);
+          assert.equal(seen, entities.length * readers);
           assert.equal(world.query(Position).length, entities.length);
           return seen;
         },
