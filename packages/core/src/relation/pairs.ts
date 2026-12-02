@@ -224,7 +224,7 @@ export function cleanupRelationTarget(
   detachPair(ctx, entity, instance, relation, target);
 }
 
-export /* @inline */ function detachPair(
+export function detachPair(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
