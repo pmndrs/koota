@@ -2,7 +2,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { QueryInstance } from '../query/types';
+import type { EventType, QueryInstance } from '../query/types';
 import type { ConfigurablePair, Relation, RelationPair, RelationSources } from '../relation/types';
 import type {
   AoSFactory,
@@ -194,6 +194,9 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   bitflag: number;
   trait: T;
   store: Store<S>;
+  /** Selected when the queries that depend on trait membership change. */
+  reconcileMembership:
+    ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;
   /** Non-tracking queries that include this trait */
   queries: QueryInstance[];
   /** Tracking queries (Added/Removed/Changed) that include this trait */

@@ -2,7 +2,7 @@ import { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { recheckQuery } from './reconciliation';
-import type { QueryInputs, QueryInstance, QuerySubscriptions } from './types';
+import type { QueryInputs, QueryInstance, QueryListener, QuerySubscriptions } from './types';
 
 /**
  * Record the inputs of one mutation, match subjects from targets to sources, then deliver events.
@@ -78,33 +78,35 @@ function propagate(ctx: WorldContext, entity: Entity, subs: QuerySubscriptions) 
   if (subs.size) queueQueryEvent(ctx, subs, entity);
 }
 
+/** Share one snapshot across events until the registrations change. Removed listeners cancel in place. */
+function snapshotListeners(subs: QuerySubscriptions): QueryListener {
+  const listeners = Array.from(subs.values());
+  return {
+    callback(entity) {
+      for (let i = 0; i < listeners.length; i++) listeners[i].callback?.(entity);
+    },
+  };
+}
+
 function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
+  const listener = (subs.delivery ??= snapshotListeners(subs));
   const events = ctx.queryEvents;
-  if (subs.single) {
-    if (ctx.queryRoot === undefined && !events.publishing) {
-      events.publishing = true;
-      try {
-        subs.single.callback!(entity);
-      } catch (error) {
-        discardEvents(ctx, 0);
-        throw error;
-      } finally {
-        events.publishing = false;
-      }
-      if (events.count) publishQueryEvents(ctx);
-      return;
+  if (ctx.queryRoot === undefined && !events.publishing) {
+    events.publishing = true;
+    try {
+      listener.callback!(entity);
+    } catch (error) {
+      discardEvents(ctx, 0);
+      throw error;
+    } finally {
+      events.publishing = false;
     }
-    const i = events.count++;
-    events.listeners[i] = subs.single;
-    events.entities[i] = entity;
-  } else {
-    for (const listener of subs.values()) {
-      const i = events.count++;
-      events.listeners[i] = listener;
-      events.entities[i] = entity;
-    }
+    if (events.count) publishQueryEvents(ctx);
+    return;
   }
-  if (ctx.queryRoot === undefined && !events.publishing) publishQueryEvents(ctx);
+  const i = events.count++;
+  events.listeners[i] = listener;
+  events.entities[i] = entity;
 }
 
 function discardEvents(ctx: WorldContext, start: number) {

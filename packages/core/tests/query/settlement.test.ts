@@ -40,6 +40,24 @@ describe('query settlement', () => {
     expect(event).toHaveBeenCalledExactlyOnceWith(child);
   });
 
+  it('settles sibling views when a listener subscribes after both queries exist', () => {
+    const Active = trait();
+    const Local = trait();
+    const entity = world.spawn(Local);
+    world.query(Active);
+    const localActive = world.query(Active, Local);
+    const seen: Entity[][] = [];
+    const read = () => seen.push(localActive.toArray());
+    const stop = world.onEnter([Active], read);
+    entity.add(Active);
+    stop();
+    entity.remove(Active);
+    entity.add(Active);
+    world.onExit([Active], read);
+    entity.remove(Active);
+    expect(seen).toEqual([[entity], []]);
+  });
+
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);

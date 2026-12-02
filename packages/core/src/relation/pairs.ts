@@ -5,11 +5,7 @@ import type { Entity } from '../entity/types';
 import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
-import {
-  reconcileRelationQueries,
-  reconcileTrackingQueries,
-  reconcileTraitQueries,
-} from '../query/reconciliation';
+import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
 import {
   emit,
   emitSubscribers,
@@ -342,9 +338,15 @@ export function commitRelationPair(
   instance.version++;
   addToRelationSources(ctx, instance, entity, target);
 
-  if (ctx.querySubscriberCount) {
-    batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, undefined, target, present);
-  } else reconcileRelationMove(ctx, entity, instance, undefined, target, present);
+  if (
+    instance.reconcileMembership ||
+    instance.relationQueries.length ||
+    instance.relationQueryIdentifiers
+  ) {
+    if (ctx.querySubscriberCount) {
+      batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, undefined, target, present);
+    } else reconcileRelationMove(ctx, entity, instance, undefined, target, present);
+  }
   notifyTraitAdded(entity, instance, target);
 }
 
@@ -362,7 +364,7 @@ function reconcileRelationMove(
     revokeTraitMembership(ctx, entity, instance.trait);
     return;
   }
-  if (!present) reconcileTraitQueries(ctx, entity, instance, 'add');
+  if (!present) instance.reconcileMembership?.(ctx, entity, instance, 'add');
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (present && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');

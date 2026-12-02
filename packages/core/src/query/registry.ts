@@ -21,7 +21,11 @@ import {
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
-import { invalidateQueryTransitions, bindTargetFilter } from './reconciliation';
+import {
+  invalidateQueryTransitions,
+  refreshMembershipHandler,
+  bindTargetFilter,
+} from './reconciliation';
 import { compileQueryTerms, hasPositiveMask } from './terms';
 import {
   checkQueryTrackingSeed,
@@ -138,6 +142,7 @@ function registerQueryDependencies(
     else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
     }
+    refreshMembershipHandler(ctx, instance);
   }
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
 
@@ -169,6 +174,7 @@ function registerQueryDependencies(
     if (relationTraitInstance && anchorRelation !== undefined) {
       if (!relationTraitInstance.anchorRelations.includes(anchorRelation)) {
         relationTraitInstance.anchorRelations.push(anchorRelation);
+        refreshMembershipHandler(ctx, relationTraitInstance);
       }
     } else if (
       relationTraitInstance &&
@@ -463,6 +469,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
+    refreshMembershipHandler(ctx, instance);
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {

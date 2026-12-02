@@ -29,7 +29,7 @@ export type QueryInputs = {
 export type QueryListener = { callback: QuerySubscriber | undefined };
 
 export type QuerySubscriptions = Map<QuerySubscriber, QueryListener> & {
-  single: QueryListener | undefined;
+  delivery: QueryListener | undefined;
   dependents: QuerySubscriber[] | undefined;
 };
 export type QueryUnsubscriber = () => void;

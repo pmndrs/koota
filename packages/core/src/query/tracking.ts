@@ -20,7 +20,7 @@ import {
   exposeQuerySet,
   removeEntityFromQuery,
 } from './membership';
-import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
+import type { EventType, QueryInputs, QueryInstance, ResolvedRelationFilter } from './types';
 
 /**
  * Exposes the batch accumulated since the previous run and starts collecting the next one in the
@@ -408,6 +408,19 @@ export /* @inline */ function markTraitChanged(
   if (data.trackingQueries.length !== 0) notifyChangedTrackingQueries(ctx, entity, data);
 }
 
+function queueTrackedChange(
+  ctx: WorldContext,
+  inputs: QueryInputs,
+  entity: Entity,
+  data: TraitInstance
+) {
+  const query = inputs.query;
+  const tracked =
+    query.identifierFilters === undefined || matchesIdentifiers(ctx, entity, query.identifierFilters);
+  if (tracked) recordChange(query, data.generationId, getEntityId(entity), data.bitflag);
+  queueQueryRecheck(ctx, inputs, entity, tracked);
+}
+
 /**
  * Re-evaluate the Changed queries of a written trait. A query whose static terms reject the
  * entity only records the write. When every query rejects it, running them again changes nothing
@@ -432,11 +445,7 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
 
     if (query.inputs && ctx.queryRoot !== undefined) {
       accepted = true;
-      const tracked =
-        query.identifierFilters === undefined ||
-        matchesIdentifiers(ctx, entity, query.identifierFilters);
-      if (tracked) recordChange(query, generationId, eid, bitflag);
-      queueQueryRecheck(ctx, query.inputs, entity, tracked);
+      queueTrackedChange(ctx, query.inputs, entity, data);
       continue;
     }
     // Identifier filters and mixed or terms need current membership and tracked events.

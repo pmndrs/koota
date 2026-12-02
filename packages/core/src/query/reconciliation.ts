@@ -460,16 +460,43 @@ function affectsMultipleQueries(instance: TraitInstance) {
   );
 }
 
-/** Re-evaluate the queries that include a trait after its membership bit changed. */
-export function reconcileTraitQueries(
+/** Bind structural query work when its inputs change. Unqueried traits only update their bit. */
+export function refreshMembershipHandler(ctx: WorldContext, instance: TraitInstance) {
+  const { queries, trackingQueries, anchorRelations } = instance;
+  const count = queries.length + trackingQueries.length;
+  if (
+    anchorRelations.length ||
+    (count > 1 &&
+      ctx.querySubscriberCount &&
+      (queries.some(hasQueryListeners) || trackingQueries.some(hasQueryListeners)))
+  ) {
+    instance.reconcileMembership = settleTraitQueries;
+  } else {
+    instance.reconcileMembership = count ? reconcileTraitQueryLists : undefined;
+  }
+}
+
+function hasQueryListeners(query: QueryInstance) {
+  return query.addSubscriptions !== null || query.removeSubscriptions !== null;
+}
+
+function settleTraitQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
   eventType: EventType
-): void {
-  if (ctx.querySubscriberCount && ctx.queryRoot === undefined && affectsMultipleQueries(instance)) {
-    return batchQueryUpdates(ctx, entity, reconcileTraitQueries, instance, eventType);
-  }
+) {
+  if (ctx.querySubscriberCount && ctx.queryRoot === undefined)
+    batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
+  else reconcileTraitQueryLists(ctx, entity, instance, eventType);
+}
+
+function reconcileTraitQueryLists(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
   if (instance.queries.length !== 0) reconcileQueries(ctx, entity, instance.queries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
   if (instance.trackingQueries.length !== 0) {

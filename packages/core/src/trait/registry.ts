@@ -34,6 +34,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     bitflag: 1 << (slot % 31),
     trait,
     store: traitCtx.createStore(),
+    reconcileMembership: undefined,
     queries: [],
     trackingQueries: [],
     relationQueries: [],

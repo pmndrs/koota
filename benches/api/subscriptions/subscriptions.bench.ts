@@ -75,3 +75,33 @@ group('structural subscriptions per entity @subscription @settled', () => {
     });
   }
 });
+
+group('query enter and exit listeners @query-events', () => {
+  for (const count of [1, 2, 8, 32]) {
+    bench(`${count} listeners per event`, function* () {
+      const Tag = trait();
+      const world = createWorld();
+      const entity = world.spawn();
+      let events = 0;
+      for (let i = 0; i < count; i++) {
+        const observe = () => events++;
+        world.onEnter([Tag], observe);
+        world.onExit([Tag], observe);
+      }
+
+      let toggles = 0;
+      yield {
+        bench: () => {
+          entity.add(Tag);
+          entity.remove(Tag);
+          toggles++;
+        },
+        snapshot: () => {
+          assert.equal(events, toggles * 2 * count);
+          return events / toggles;
+        },
+      };
+      world.destroy();
+    });
+  }
+});

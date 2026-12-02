@@ -1,6 +1,7 @@
 import { subscribeHook } from '../command/settled';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
+import { refreshMembershipHandler } from './reconciliation';
 import { isQuery } from './query';
 import { ensureInlineQuery, ensureQueryInstance } from './registry';
 import type {
@@ -16,10 +17,12 @@ function getQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubsc
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key]) return query[key];
   query.ctx.querySubscriberCount++;
-  return (query[key] = Object.assign(new Map<QuerySubscriber, QueryListener>(), {
+  const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QueryListener>(), {
     dependents: undefined,
-    single: undefined,
+    delivery: undefined,
   }));
+  for (const instance of query.traitInstances) refreshMembershipHandler(query.ctx, instance);
+  return subs;
 }
 
 export function listenToQuery(query: QueryInstance, added: boolean, callback: QuerySubscriber) {
@@ -28,13 +31,13 @@ export function listenToQuery(query: QueryInstance, added: boolean, callback: Qu
   if (!listener) {
     listener = { callback };
     subs.set(callback, listener);
-    subs.single = subs.size === 1 ? listener : undefined;
+    subs.delivery = subs.size === 1 ? listener : undefined;
   }
   return () => {
     if (subs.get(callback) !== listener) return;
     listener.callback = undefined;
     subs.delete(callback);
-    subs.single = subs.size === 1 ? subs.values().next().value : undefined;
+    subs.delivery = subs.size === 1 ? subs.values().next().value : undefined;
     releaseSubscriptions(query, added, subs);
   };
 }
@@ -45,6 +48,7 @@ function releaseSubscriptions(query: QueryInstance, added: boolean, subs: QueryS
   if (query[key] === subs) {
     query[key] = null;
     query.ctx.querySubscriberCount--;
+    for (const instance of query.traitInstances) refreshMembershipHandler(query.ctx, instance);
   }
 }
 

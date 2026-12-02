@@ -2,7 +2,6 @@ import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { reconcileTraitQueries } from '../query/reconciliation';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
@@ -85,7 +84,7 @@ export /* @inline @pure */ function hasTraitMembership(
 /** Flip the membership bit and reconcile every query that includes the trait. */
 export function grantTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   setTraitMembership(ctx, entity, instance);
-  reconcileTraitQueries(ctx, entity, instance, 'add');
+  instance.reconcileMembership?.(ctx, entity, instance, 'add');
 }
 
 /**
@@ -108,5 +107,5 @@ export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: 
     }
   }
   clearTraitMembership(ctx, entity, instance);
-  reconcileTraitQueries(ctx, entity, instance, 'remove');
+  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
 }
