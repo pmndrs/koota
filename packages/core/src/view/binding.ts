@@ -3,7 +3,7 @@ import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { getRemnantTrait, leavesRemnant } from '../trait/remnant';
 import { getTrackingType } from '../query/modifiers';
-import { createQuery, isModifier, isQuery, sameParams } from '../query/query';
+import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
