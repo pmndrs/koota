@@ -36,7 +36,7 @@ group('inline concrete targets @query @query-targets', () => {
   for (const destroyed of ['outer', 'inner'] as const) {
     bench(`create query and destroy ${destroyed} target`, function* () {
       warmArchetypes();
-      const world = createWorld({ retain: 0 });
+      const world = createWorld();
       const surviving = world.spawn();
       const result = yield () => {
         const target = world.spawn();

@@ -15,7 +15,7 @@ export function updateBallCollision(world: World) {
     const aVelY = velocityA.y;
     const aRadius = ballA.radius;
 
-    for (let ai = 0; ai < pageA.entities.length; ai++) {
+    for (let ai = 0; ai < pageA.count; ai++) {
       const positionRowA = positionRowsA[ai];
       const velocityRowA = velocityRowsA[ai];
       const entityA = pageA.entities[ai];
@@ -37,7 +37,7 @@ export function updateBallCollision(world: World) {
         const bVelY = velocityB.y;
         const bRadius = ballB.radius;
 
-        for (let bi = bStart; bi < pageB.entities.length; bi++) {
+        for (let bi = bStart; bi < pageB.count; bi++) {
           const positionRowB = positionRowsB[bi];
           const velocityRowB = velocityRowsB[bi];
           const entityB = pageB.entities[bi];

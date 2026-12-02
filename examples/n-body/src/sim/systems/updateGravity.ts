@@ -18,7 +18,7 @@ export const updateGravity = ({ world }: { world: World }) => {
     const currentAccX = acceleration.x;
     const currentAccY = acceleration.y;
 
-    for (let currentIndex = 0; currentIndex < currentPage.entities.length; currentIndex++) {
+    for (let currentIndex = 0; currentIndex < currentPage.count; currentIndex++) {
       const positionRow = positionRows[currentIndex];
       const velocityRow = velocityRows[currentIndex];
       const accelerationRow = accelerationRows[currentIndex];
@@ -36,7 +36,7 @@ export const updateGravity = ({ world }: { world: World }) => {
         const targetPosY = targetPosition.y;
         const targetMass = targetBodyMass.value;
 
-        for (let targetIndex = 0; targetIndex < targetPage.entities.length; targetIndex++) {
+        for (let targetIndex = 0; targetIndex < targetPage.count; targetIndex++) {
           const targetOffset = targetPositionRows[targetIndex];
 
           if (currentPage === targetPage && currentIndex === targetIndex) {

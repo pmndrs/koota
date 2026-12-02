@@ -22,6 +22,7 @@ export const syncThreeObjects = ({ world }: { world: World }) => {
     stores: [position, circle, color],
     indices: [positionRows, circleRows, colorRows],
     entities: pageEntities,
+    count,
   } of entities.getPages()) {
     const posX = position.x;
     const posY = position.y;
@@ -31,7 +32,7 @@ export const syncThreeObjects = ({ world }: { world: World }) => {
     const colorG = color.g;
     const colorB = color.b;
 
-    for (let i = 0; i < pageEntities.length; i++) {
+    for (let i = 0; i < count; i++) {
       const eid = pageEntities[i].id();
       const positionRow = positionRows[i];
       const colorRow = colorRows[i];
@@ -54,10 +55,9 @@ export const syncThreeObjects = ({ world }: { world: World }) => {
     }
   }
 
-  for (let i = 0; i < removedEntities.length; i++) {
-    const eid = removedEntities.at(i)!.id();
-    sizes[eid] = 0;
-  }
+  removedEntities.forEach((entity) => {
+    sizes[entity.id()] = 0;
+  });
 
   particles.geometry.attributes.position.needsUpdate = true;
   particles.geometry.attributes.color.needsUpdate = true;
