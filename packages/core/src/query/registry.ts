@@ -1,4 +1,4 @@
-import { retireRemnantWhenSettled } from './tracking';
+import { runAtRest } from '../command/buffer';
 import { listeners } from '../trait/hooks';
 import { SparseSet } from '@koota/collections';
 import { getEntityId } from '../entity/handle';
@@ -488,8 +488,9 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     // with the next reader. A remnant nobody reads is retired once the world is at rest, since
     // it may hold rows a destroy has kept.
     if (instance.trackingQueries.length === 0 && instance.stamps !== null) {
-      if (instance.remnantLog !== null) retireRemnantWhenSettled(ctx, instance);
-      else {
+      if (instance.remnantLog !== null) {
+        runAtRest(ctx, () => ctx.releaseRemnants(ctx, [instance]));
+      } else {
         instance.stamps = null;
         ctx.stamped.splice(ctx.stamped.indexOf(instance), 1);
       }

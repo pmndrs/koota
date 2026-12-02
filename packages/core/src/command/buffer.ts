@@ -1,9 +1,8 @@
-import { settleRemnantReads } from '../query/tracking';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { takeSettledCallback } from './settled';
-import type { Command } from './types';
+import type { Command, RestWork } from './types';
 
 /**
  * A defer scope holds the world's defer depth. Every structural operation opens one around its
@@ -167,14 +166,27 @@ export function settleWorld(ctx: WorldContext) {
     ctx.unsettled = false;
     ctx.deferDepth--;
   }
-  // Work that needs the world at rest runs here, once every scope has ended.
-  if (ctx.remnantReads.length !== 0 && ctx.deferDepth === 0) settleRemnantReads(ctx);
-  const after = ctx.afterSettle;
-  if (after !== null && ctx.deferDepth === 0) {
-    ctx.afterSettle = null;
-    after();
-  }
+  if (ctx.atRest.length !== 0 && ctx.deferDepth === 0) runRestWork(ctx);
   if (failure) throw failure.error;
+}
+
+/**
+ * Asks for work to run once the world is next at rest. A domain hands over work that moves rows
+ * or changes a storage, which no open walk or scope may see. Asking twice for the same work runs
+ * it once.
+ */
+export function runAtRest(ctx: WorldContext, work: RestWork) {
+  if (!ctx.atRest.includes(work)) ctx.atRest.push(work);
+  ctx.unsettled = true;
+}
+
+/** The list is taken first, so work that asks for more work starts the next list. */
+function runRestWork(ctx: WorldContext) {
+  const work = ctx.atRest;
+  ctx.atRest = [];
+  for (let i = 0; i < work.length; i++) {
+    if (work[i](ctx) === true) runAtRest(ctx, work[i]);
+  }
 }
 
 /** Clearing in place drops the references and keeps the store a length write would release. */
