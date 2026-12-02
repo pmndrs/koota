@@ -1,15 +1,18 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
+import { isIdentifier } from '../identifier/identifier';
+import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $held, $internal, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
+import { isRelationPair } from '../relation/relation';
+import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import type { EntityAccess } from '../storage/types';
 import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
 import {
   addTrait,
-  hasTrait,
-  getTraitTarget,
+  hasEntityRelationPair,
   getTraitTargets,
   removeTrait,
   resolveSetTraitCallback,
@@ -23,7 +26,7 @@ import type {
   TraitInstance,
 } from '../trait/types';
 import { destroyEntity } from './entity';
-import { isEntityAlive } from './entity-index';
+import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
 import { readArchetypeId } from '../archetype/row-pages';
 import { sharedRows } from '../archetype/space';
@@ -34,9 +37,16 @@ let installed = false;
 
 // The general form of each read and write finds the entity's world and handles every kind of
 // trait. It is kept out of the methods, so a method holds only the short path for a trait's own
-// record and a caller that uses several of them can still inline them all.
-function hasWithWorld(entity: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-  return hasTrait(getEntityContext(entity), entity, trait);
+// record and a caller that uses several of them can still inline them all. A pair with a target
+// needs no world. It is read from the target pages that worlds with entity methods share.
+function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
+  if (isRelationPair(pair)) {
+    if (pair.target === undefined)
+      return hasEntityRelationPair(getEntityContext(entity), entity, pair);
+    const def = pair.relation[$internal];
+    return hasTargetInPages(def.sharedTargets, entity, pair.target, def.exclusive);
+  }
+  return hasIdentifier(getEntityContext(entity), entity, pair);
 }
 
 function getWithWorld(
@@ -124,9 +134,8 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      if (typeof trait !== 'function' || assertsEnabled) {
-        return hasWithWorld(this, trait);
-      }
+      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      if (typeof trait !== 'function') return hasPair(this, trait);
       const eid = getEntityId(this);
       // A table trait is held when the archetype of the entity's row holds it. The space every
       // world with entity methods shares keeps both, so no world is looked up. Comparing with
@@ -196,7 +205,9 @@ export function installEntityMethods() {
     },
 
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
-      return getTraitTarget(getEntityContext(this), this, relation);
+      if (isIdentifier(relation)) return getIdentifierTarget(getEntityContext(this), this, relation);
+      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      return firstTargetInPages(relation[$internal].sharedTargets, this);
     },
 
     id(this: Entity) {
