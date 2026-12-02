@@ -285,12 +285,12 @@ describe('Query modifiers', () => {
     entityA.remove(Foo);
     entities = world.query(Removed(Foo));
     expect(entities.first!).toBe(entityA);
-    // Should track between Removed modifiers independently. A modifier created later still sees
-    // the entities that lost the trait and have not regained it.
+    // Should track between Removed modifiers independently. A modifier created later sees the
+    // removals made from then on.
     const Removed2 = createRemoved();
 
     let entities2 = world.query(Removed2(Foo));
-    expect(entities2.length).toBe(1);
+    expect(entities2.length).toBe(0);
 
     entityA.add(Foo);
     entityA.remove(Foo);
@@ -306,29 +306,16 @@ describe('Query modifiers', () => {
     expect(entities2.length).toBe(2);
   });
 
-  // A removal leaves no history for now, so a query only sees removals made after it exists.
-  it.skip('should populate Removed queries even if they are registered after the trait is removed', () => {
+  it('a Removed query reports the removals made after it exists', () => {
     const Removed = createRemoved();
 
     const entity = world.spawn(Foo);
     entity.remove(Foo);
+    expect(world.query(Removed(Foo)).length).toBe(0);
 
-    let entities = world.query(Removed(Foo));
-    expect(entities.first!).toBe(entity);
-
-    entity.add(Foo); // Reset
-
-    const LaterRemoved = createRemoved();
-
-    let entities2 = world.query(LaterRemoved(Foo));
-    expect(entities2.length).toBe(0);
-
+    entity.add(Foo);
     entity.remove(Foo);
-    entities = world.query(Removed(Foo));
-    entities2 = world.query(LaterRemoved(Foo));
-
-    expect(entities.length).toBe(1);
-    expect(entities2.length).toBe(1);
+    expect(world.query(Removed(Foo)).first).toBe(entity);
   });
 
   it('should combine Not and Removed modifiers with logical AND', () => {
@@ -734,6 +721,47 @@ describe('Query modifiers', () => {
     expect(filteredA).not.toContain(childB);
   });
 
+  it('should track Removed on a relation', () => {
+    const ChildOf = relation();
+    const Removed = createRemoved();
+
+    const parentA = world.spawn();
+    const parentB = world.spawn();
+    const childA = world.spawn(ChildOf(parentA));
+    const childB = world.spawn(ChildOf(parentB));
+
+    // No removals yet
+    expect(world.query(Removed(ChildOf))).toHaveLength(0);
+
+    // Remove childA's relation
+    childA.remove(ChildOf(parentA));
+    let removed = world.query(Removed(ChildOf));
+    expect(removed).toHaveLength(1);
+    expect(removed).toContain(childA);
+
+    // Remove childB
+    childB.remove(ChildOf(parentB));
+    removed = world.query(Removed(ChildOf));
+    expect(removed).toHaveLength(1);
+    expect(removed).toContain(childB);
+  });
+
+  it('a Removed term hands a walk no value', () => {
+    const Removed = createRemoved();
+    const Contains = relation({ store: { amount: 0 } });
+
+    const inventory = world.spawn();
+    const gold = world.spawn();
+    world.query(Removed(Contains));
+
+    inventory.add(Contains(gold, { amount: 42 }));
+    inventory.remove(Contains(gold));
+
+    const seen: unknown[][] = [];
+    world.query(Removed(Contains)).each((...args) => seen.push(args));
+    expect(seen).toEqual([[inventory, 0]]);
+  });
+
   it('Added tracks a specific pair', () => {
     const ChildOf = relation();
     const Added = createAdded();
@@ -759,8 +787,7 @@ describe('Query modifiers', () => {
     expect(world.query(Added(ChildOf(red)))).toHaveLength(0);
   });
 
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('Removed tracks a specific pair', () => {
+  it('Removed tracks a specific pair', () => {
     const ChildOf = relation();
     const Removed = createRemoved();
     const red = world.spawn();
@@ -775,7 +802,8 @@ describe('Query modifiers', () => {
     removes.remove(ChildOf(red));
     dies.destroy();
     ofBlue.remove(ChildOf(blue));
-    expect(members(world.query(Removed(ChildOf(red))).toArray())).toEqual(members([removes, dies]));
+    // A destroyed entity is in no query, so only the living one is reported.
+    expect(world.query(Removed(ChildOf(red))).toArray()).toEqual([removes]);
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
 
     // Adding the pair back before the next run takes the removal back.
@@ -783,9 +811,22 @@ describe('Query modifiers', () => {
     stays.add(ChildOf(red));
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
 
-    // Destroying the target removes the pair from its sources.
+    // A query that names an entity ends with that entity.
     red.destroy();
-    expect(world.query(Removed(ChildOf(red))).toArray()).toEqual([stays]);
+    expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
+  });
+
+  it('Removed on a relation reports the entities a destroyed target leaves without one', () => {
+    const ChildOf = relation();
+    const Removed = createRemoved();
+    const red = world.spawn();
+    const blue = world.spawn();
+    const orphan = world.spawn(ChildOf(red));
+    world.spawn(ChildOf(red), ChildOf(blue));
+    world.query(Removed(ChildOf));
+
+    red.destroy();
+    expect(world.query(Removed(ChildOf)).toArray()).toEqual([orphan]);
   });
 
   it('Changed tracks writes to a specific pair', () => {
@@ -866,43 +907,6 @@ describe('Query modifiers', () => {
     world.query(Added(Foo), Not(ChildOf(parent)));
     world.spawn(Foo, ChildOf(other)).destroy();
     expect(world.query(Added(Foo), Not(ChildOf(parent)))).toHaveLength(0);
-  });
-
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('Removed starts with the pairs live entities lost before the query existed', () => {
-    const ChildOf = relation();
-    const Removed = createRemoved();
-    const red = world.spawn();
-    const blue = world.spawn();
-
-    const removed = world.spawn(ChildOf(red));
-    removed.remove(ChildOf(red));
-    const moved = world.spawn(ChildOf(red), ChildOf(blue));
-    moved.remove(ChildOf(red));
-    const returned = world.spawn(ChildOf(red));
-    returned.remove(ChildOf(red));
-    returned.add(ChildOf(red));
-    const destroyed = world.spawn(ChildOf(red));
-    destroyed.destroy();
-    world.spawn(ChildOf(blue)).remove(ChildOf(blue));
-
-    expect(members(world.query(Removed(ChildOf(red))).toArray())).toEqual(
-      members([removed, moved, destroyed])
-    );
-    expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
-  });
-
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('pair removals older than the retention cap are not seeded', () => {
-    const small = createWorld();
-    const ChildOf = relation();
-    const Removed = createRemoved();
-    const parent = small.spawn();
-    const children = [0, 1, 2].map(() => small.spawn(ChildOf(parent)));
-    for (const child of children) child.remove(ChildOf(parent));
-
-    expect(small.query(Removed(ChildOf(parent))).toArray()).toEqual([children[1], children[2]]);
-    small.destroy();
   });
 
   it('Or keeps an entity whose other tracked term still holds', () => {

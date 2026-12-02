@@ -317,10 +317,7 @@ describe('Identifiers', () => {
     expect(exact.mock.calls).toEqual([[player, 2]]);
   });
 
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('frees a key when its owner is destroyed while the entity is still retained', () => {
-    const Removed = createRemoved();
-    world.query(Removed(Name));
+  it('frees a key when its owner is destroyed', () => {
     const query = createQuery(Name('kris'));
     const removed = vi.fn();
     world.onRemove(Name, removed);

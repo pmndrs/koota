@@ -58,6 +58,14 @@ export type UnwrapModifierData<T> = T extends Modifier<infer C> ? C : never;
 export type IsNotModifier<T> =
   T extends Modifier<Trait[], infer TType> ? (TType extends 'not' ? true : false) : false;
 
+/** A Not or a Removed term names what an entity lacks, so it hands a walk no value. */
+export type IsAbsenceModifier<T> =
+  T extends Modifier<Trait[], infer TType>
+    ? TType extends 'not' | `removed-${number}`
+      ? true
+      : false
+    : false;
+
 export type QueryHash = string;
 
 export type Query<T extends QueryParameter[] = QueryParameter[]> = {
@@ -384,10 +392,9 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
       ...(First extends Trait
         ? IsTag<First> extends true
           ? []
-          : [First]
-        : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? RowTraitsFromParameters<R>
-          : First extends GlobalModifier
+          : [ExtractStore<First>]
+        : First extends Modifier
+          ? IsAbsenceModifier<First> extends true
             ? []
             : First extends Modifier
               ? IsNotModifier<First> extends true

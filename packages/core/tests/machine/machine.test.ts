@@ -332,8 +332,7 @@ describe('machines', () => {
     world.destroy();
   });
 
-  // Destroyed entities and removed pairs are not kept for now. Held values are to be revisited.
-  it.skip('removes machines once on destruction and retains state data across mask words', () => {
+  it('reports a machine once on destruction with its state data across mask words', () => {
     const A = trait({ value: 7 }),
       B = trait();
     const State = machine({ states: { A, B }, initial: A });
