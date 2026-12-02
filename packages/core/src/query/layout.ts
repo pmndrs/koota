@@ -1,3 +1,5 @@
+import { storageEpoch } from '../trait/trait';
+import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { getColumnPage } from '../storage/stores';
@@ -105,7 +107,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   // Every row the query takes holds each trait it requires, wherever the trait is stored.
   let packed = query.nodes !== null;
   for (let i = 0; i < traits.length; i++) {
-    if (traits[i].storage === 'table') tables++;
+    if (instances[i].splits) tables++;
     if (!requiresTrait(query.masks, instances[i])) packed = false;
   }
   const layout: SelectionLayout = {
@@ -127,6 +129,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
 }
 
 export function ensureSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
+  if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   return binding.layout ?? createSelectionLayout(query, binding);
 }
 

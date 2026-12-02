@@ -34,6 +34,7 @@ describe('table storage', () => {
     const world = createWorld();
     const entity = world.spawn(Heat({ value: 3 }));
     expect(() => Heat.setStorage('sparse')).toThrow('TRAIT_STORAGE');
+    expect(() => Heat.setStorage('table')).toThrow('TRAIT_STORAGE');
     expect(Heat.storage).toBe('table');
     expect(entity.get(Heat)!.value).toBe(3);
     world.destroy();

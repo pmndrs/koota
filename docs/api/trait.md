@@ -179,6 +179,24 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
+## Storage
+
+A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+
+`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+
+```js
+const IsHovered = trait().setStorage('sparse')
+
+IsHovered.storage // 'sparse'
+```
+
+Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
+
+A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
+
+Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
+
 ## Trait record
 
 The state of a given entity-trait pair is called a trait record and is like the row of a table in a database. When the trait store is SoA the record returned is a snapshot of the state. For AoS, it is the stored value, which can be an object reference or a primitive. A tag has no data, so it has no record and `get` returns `undefined`. Check for it with `has`.

@@ -407,8 +407,8 @@ world
 Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order, the `entities` on the page and their `count`. `indices[s][i]` is the row of `entities[i]` in `stores[s]`. Tags and filters contribute no columns.
 
 ```ts
-const Position = trait({ x: 0 }, { storage: 'table' })
-const Velocity = trait({ x: 1 }, { storage: 'table' })
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
 const moving = world.query(Position, Velocity)
 
 for (const {
@@ -436,7 +436,7 @@ for (const page of moving.getPages()) {
 
 Loop to `count`, not to `entities.length`. A page of table rows can borrow the table's own entity list, which grows when an entity is spawned into that table. Treat every array as borrowed, and write only to the columns.
 
-Define a trait with `{ storage: 'table' }` to store its data in packed rows. Entities that hold the same set of table traits share a table and sit in adjacent rows, so adding or removing a table trait moves the entity's row. The default, `'sparse'`, stores a trait by entity id, so its rows never move. Keep tags that toggle often sparse. A trait's storage is fixed when it is defined and can be read as `Position.storage`.
+A table trait's rows are positions in its table and a sparse trait's rows are entity ids. See [Trait storage](../SKILL.md#trait-storage) for how a trait's storage is chosen.
 
 A query whose required and excluded table traits decide its result, such as `world.query(Position, Velocity)`, is walked table by table by both `.each()` and `getPages()`. A few entities outside the query in those tables, such as excluded ones, are stepped over. A query that a sparse trait narrows further is walked entity by entity, and each entity's row is looked up.
 

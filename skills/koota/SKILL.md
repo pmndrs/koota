@@ -89,6 +89,19 @@ For detailed patterns and monorepo structures, see [references/architecture.md](
 
 `required<T>()` marks a whole trait value or a single schema field (`trait({ object: required<Mesh>(), visible: true })`) that has no default. The trait must then be added with its value, `entity.add(Ref(div))`. Adding it bare is a type error and fails an assertion in development builds. Never use `trait(() => null! as T)`.
 
+## Trait storage
+
+Plain traits start in `'table'` storage. Entities with the same table traits share packed rows, so walks are fast and adding or removing the trait moves the row. `'sparse'` storage keeps records by entity id, so adding or removing moves nothing.
+
+```ts
+const IsHovered = trait().setStorage('sparse') // declare on the definition
+```
+
+- Declare `'sparse'` for flags that toggle often. Leave other traits undeclared.
+- `setStorage` throws once any world has used the trait. A declared storage is final.
+- The world may move an undeclared trait to sparse at runtime when its entities gain and lose it often. Declare `'table'` to prevent that.
+- Machine states are always sparse and refuse `setStorage`.
+
 ## Trait naming conventions
 
 | Type          | Pattern         | Examples                         |

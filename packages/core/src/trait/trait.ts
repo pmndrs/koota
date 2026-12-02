@@ -15,6 +15,7 @@ import type {
   TraitInput,
   TraitKind,
 } from './types';
+import { storageHook } from './storage-hook';
 
 const tagSchema = Object.freeze({});
 let traitId = 0;
@@ -22,7 +23,7 @@ let traitId = 0;
 function createTrait(schema?: Record<string, never>): TagTrait;
 function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
 function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
-  // A plain trait is stored in tables until setStorage says otherwise.
+  // A plain trait starts in the tables unless setStorage declares otherwise.
   return createTraitDefinition(schema, 'trait', undefined, 'table', false);
 }
 
@@ -64,6 +65,11 @@ export function createTraitDefinition<S extends TraitSchema>(
     cursor,
     storage,
     pinned,
+    attach: undefined,
+    detach: undefined,
+    storageKey: {},
+    moved: undefined,
+    worlds: [],
     rowAccessors: table?.rowAccessors,
     // Another kind brings accessors of its own, which say nothing of this.
     direct: accessors === undefined && storesDirectly(schema, type),
@@ -111,6 +117,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
+  if (kind === 'trait' && accessors === undefined) applyEntityOps(context as WritableContext);
+
   // Most traits never build a record, so the builder compiles on first use.
   let create: (() => unknown) | undefined;
   Object.defineProperty(Trait, 'record', {
@@ -143,17 +151,18 @@ export const pairTraitAccessors: TraitAccessors = {
   cursor: undefined,
 };
 
-type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
+export type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
 
 /**
- * The setStorage method of every trait. It says where the trait's records live and returns the
- * trait, so it can follow the definition. It has to be called before a world uses the trait,
- * since a world builds the trait's columns and archetypes around its storage when it first sees
- * it. A storage that was set stays as it is. Nothing moves the trait out of it later.
+ * The setStorage method of every trait. It declares where the trait's records live and returns
+ * the trait, so it can follow the definition. A storage is either declared before any world uses
+ * the trait or left to the world, which may move a table trait to storage by entity id when it is
+ * at rest. A declared storage is final, so nothing outside the world changes a storage in use.
  */
 function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   const context = this[$internal] as WritableContext;
-  if (context.kind !== 'trait') {
+  // A machine stores its states by entity id itself.
+  if (context.kind !== 'trait' || context.machine !== undefined) {
     throw new Error(
       `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this.id}.`
     );
@@ -168,18 +177,45 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   return this;
 }
 
-/** Swaps the accessors of a trait that no world has registered for those of another storage. */
-function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
+/**
+ * Advances when a trait changes its storage. Whatever is compiled or bound against where a trait
+ * is stored notes the epoch it was made in and is made again when it is used in a later one.
+ */
+export let storageEpoch = 0;
+
+/** Swaps the accessors of a trait for those of another storage. */
+export function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
   const schema = trait.schema as TraitSchema;
   const table = storage === 'table' ? createTableAccessors(schema, context.type) : undefined;
   const { add, set, get, getInto, remove, cursor } =
     table ?? createSchemaAccessors(schema, context.type);
   Object.assign(context, { add, set, get, getInto, remove, cursor });
   context.storage = storage;
+  context.storageKey = {};
+  storageEpoch++;
+  if (context.attach !== undefined) applyEntityOps(context);
   Object.defineProperty(trait, 'storage', { value: storage });
   context.rowAccessors = table?.rowAccessors;
   // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
   context.clear = table ? undefined : createClearFunction(schema);
+}
+
+/**
+ * Takes the add and the remove of a plain trait away from a trait that has become something
+ * more, such as a machine state, whose adds and removes have rules of their own.
+ */
+export function clearEntityOps(trait: Trait) {
+  const context = trait[$internal] as WritableContext;
+  context.attach = undefined;
+  context.detach = undefined;
+}
+
+/** Gives a plain trait the add and the remove written for its storage. */
+function applyEntityOps(context: WritableContext) {
+  const ops = context.storage === 'table' ? storageHook.table : storageHook.entity;
+  if (ops === null) return;
+  context.attach = ops.attach;
+  context.detach = ops.detach;
 }
 
 /**
