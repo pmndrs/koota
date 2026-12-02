@@ -1,3 +1,4 @@
+import { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { recheckQuery } from './reconciliation';
@@ -22,7 +23,7 @@ export function batchQueryUpdates<Root extends Entity | null, Args extends unkno
     while (pending.length) {
       // Dependents have greater depth, so this query stays last until it finishes.
       const inputs = pending[pending.length - 1];
-      const { dense, length } = inputs.subjects;
+      const { dense, length } = inputs.subjects!;
       for (let i = 0; i < length; i++) {
         const entity = dense[i] as Entity;
         recheckQuery(inputs.query, entity, inputs.tracked?.has(entity) === true);
@@ -40,7 +41,7 @@ export function batchQueryUpdates<Root extends Entity | null, Args extends unkno
 }
 
 function clearInputs(inputs: QueryInputs) {
-  inputs.subjects.clear();
+  inputs.subjects!.clear();
   inputs.tracked?.clear();
 }
 
@@ -52,15 +53,16 @@ export function queueQueryRecheck(
   tracked = false
 ) {
   if (ctx.queryRoot === undefined) return recheckQuery(inputs.query, entity, tracked);
-  if (!inputs.subjects.length) {
+  const subjects = (inputs.subjects ??= new SparseSet());
+  if (!subjects.length) {
     const pending = ctx.pendingQueries;
     let i = pending.length;
     while (i > 0 && pending[i - 1].depth < inputs.depth) i--;
     if (i === pending.length) pending.push(inputs);
     else pending.splice(i, 0, inputs);
   }
-  inputs.subjects.add(entity);
-  if (tracked) inputs.tracked!.add(entity);
+  subjects.add(entity);
+  if (tracked) (inputs.tracked ??= new SparseSet()).add(entity);
 }
 
 export function notifyQuerySubscribers(query: QueryInstance, entity: Entity, added: boolean) {

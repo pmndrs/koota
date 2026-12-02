@@ -158,8 +158,8 @@ function registerQueryDependencies(
     query.inputs = {
       depth: 0,
       query,
-      subjects: new SparseSet(),
-      tracked: query.isTracking ? new SparseSet() : undefined,
+      subjects: undefined,
+      tracked: undefined,
     };
   }
   for (let k = 0; k < relationFilters.length; k++) {

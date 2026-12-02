@@ -17,7 +17,7 @@ world.query(Position, Velocity).each((position, velocity) => {
 })
 ```
 
-When `each` finishes, it reconciles the changes from all rows and projected traits together. The first change callback can read the results of the whole walk.
+When `each` finishes, it reconciles the changes from all rows and projected traits together. The first change callback can read the results of the whole walk. An explicit `entity.set` inside the callback settles when it runs.
 
 A thrown error aborts `each`. Earlier writes remain committed, and pending change notifications are not guaranteed.
 

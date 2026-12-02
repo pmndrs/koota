@@ -133,7 +133,7 @@ export function releaseRelationTargets(
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance) emitPairRemovals(instance, entity);
-  batchQueryUpdates(ctx, entity, removeRelationMembership, relation, undefined);
+  detachPair(ctx, entity, relation);
 }
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
@@ -165,7 +165,7 @@ export /* @inline */ function removeRelationPair(
 
   if (target === '*') {
     if (instance) emitPairRemovals(instance, entity);
-    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, undefined);
+    detachPair(ctx, entity, relation);
     return;
   }
 
@@ -176,7 +176,7 @@ export /* @inline */ function removeRelationPair(
       }
     }
 
-    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
+    detachPair(ctx, entity, relation, target);
   }
 }
 
@@ -203,7 +203,13 @@ export function cleanupRelationTarget(
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
   if (instance) emit(instance.removeSubscriptions, entity, target);
 
-  batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
+  detachPair(ctx, entity, relation, target);
+}
+
+function detachPair(ctx: WorldContext, entity: Entity, relation: Relation<Trait>, target?: Entity) {
+  if (ctx.querySubscriberCount)
+    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
+  else removeRelationMembership(ctx, entity, relation, target);
 }
 
 function removeRelationMembership(

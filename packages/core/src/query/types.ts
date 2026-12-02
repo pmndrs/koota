@@ -21,7 +21,7 @@ export type QuerySubscriber = (entity: Entity) => void;
 export type QueryInputs = {
   depth: number;
   query: QueryInstance;
-  subjects: SparseSet;
+  subjects: SparseSet | undefined;
   tracked: SparseSet | undefined;
 };
 
