@@ -72,6 +72,7 @@ function compileViewIterators(
   const accessors: unknown[] = [];
   const bind: string[] = [];
   const hoist: string[] = [];
+  const plainCursors: string[] = [];
   const tracked: string[] = [];
   const read: string[] = [];
   const rebind: string[] = [];
@@ -102,7 +103,9 @@ function compileViewIterators(
       if (packed) table.push(packed.column);
       else rebind.push(source.bind);
       args.push(c);
-      hoist.push(`var ${c} = cursors[${j}].__KIND__; ${source.init}`);
+      const pair = `cursors[${j}]`;
+      plainCursors.push(`var ${c} = ${pair}.plain; ${source.init}`);
+      tracked.push(`var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init}`);
       seek.push(source.seek);
       // Scalar fields are written in place. Only tuple copies are stored after the callback.
       if (source.flush.plain) write.push(source.flush.plain);
@@ -192,7 +195,8 @@ function compileViewIterators(
   const setup = (kind: CursorKind) => `
     var entities = source.dense;
     var cursors = buffers.cursors;
-    ${hoist.join('\n    ').replace(/__KIND__/g, kind)}`;
+    ${hoist.join('\n    ')}
+    ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
   // A walk over several lists passes the index it has reached. A walk of runs counts from it,
   // and a walk by entity adds it as an int32, which costs nothing when the callback ignores it.
