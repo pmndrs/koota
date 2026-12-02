@@ -74,21 +74,40 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
 
   const instance = known ?? ensureTraitInstance(ctx, relationTrait);
   if (relationCtx.exclusive && held !== undefined) /* @cold */ {
-    emit(instance.removeSubscriptions, entity, held);
-    try {
-      removeRelationTarget(ctx, relation, entity, held);
-      initPairRecord(ctx, entity, relation, instance, 0, params);
-    } catch (error) {
-      // The exit hook or record factory can throw after the old edge is gone.
-      if (getExclusiveTarget(ctx, relation, entity) === undefined)
-        revokeTraitMembership(ctx, entity, relationTrait);
-      throw error;
+    replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params);
+  } else {
+    if (relationTrait[$internal].type !== 'tag') {
+      initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
     }
-  } else if (relationTrait[$internal].type !== 'tag') {
-    initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
+    commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined);
   }
+}
 
-  commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive);
+/** An exclusive relation trades its target as one move, so queries settle on both edges together. */
+export function replaceExclusiveTarget(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  instance: TraitInstance,
+  previous: Entity,
+  target: Entity,
+  params: Record<string, unknown> | undefined
+) {
+  emit(instance.removeSubscriptions, entity, previous);
+  const eid = getEntityId(entity);
+  removeFromRelationSources(instance, entity, previous, 0);
+  instance.relationTargets![eid >>> 10][eid & 1023] = undefined;
+  clearPairRecords(instance, eid, true);
+  instance.version++;
+  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
+  try {
+    initPairRecord(ctx, entity, relation, instance, 0, params);
+  } catch (error) {
+    // The record factory can throw after the old edge is gone.
+    reconcileRelationMove(ctx, entity, instance, previous, undefined, true);
+    throw error;
+  }
+  commitRelationPair(ctx, instance, entity, target, true, previous);
 }
 
 /** A scope edge and all of its identifier mappings change as one observable operation. */
@@ -319,13 +338,17 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
   return createEntityNotAliveError(target as Entity);
 };
 
-/** Publish a prepared pair after membership and both directions of the edge are readable. */
+/**
+ * Publish a prepared pair after membership and both directions of the edge are readable. A
+ * replaced exclusive target is named so its queries reconcile with the new edge.
+ */
 export function commitRelationPair(
   ctx: WorldContext,
   instance: TraitInstance,
   entity: Entity,
   target: Entity,
-  exclusive: boolean
+  exclusive: boolean,
+  previous: Entity | undefined
 ) {
   const eid = getEntityId(entity);
   const p = eid >>> 10,
@@ -344,7 +367,7 @@ export function commitRelationPair(
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    reconcileRelationMove(ctx, entity, instance, undefined, target, present);
+    reconcileRelationMove(ctx, entity, instance, previous, target, present);
   }
   notifyTraitAdded(entity, instance, target);
 }

@@ -101,6 +101,24 @@ describe('query settlement', () => {
     expect(exited).not.toHaveBeenCalled();
   });
 
+  it('settles both parents before reporting an exclusive move', () => {
+    const Parent = relation({ exclusive: true });
+    const Active = trait();
+    const old = world.spawn(Active);
+    const next = world.spawn(Active);
+    const child = world.spawn(Parent(old));
+    const moved = vi.fn();
+    world.onEnter([Parent(Active)], moved);
+    world.onExit([Parent(Active)], moved);
+    const atNext = world.query(Parent(next));
+    const seen: Entity[][] = [];
+    world.onExit([Parent(old)], () => seen.push(atNext.toArray()));
+
+    child.add(Parent(next));
+    expect(seen).toEqual([[child]]);
+    expect(moved).not.toHaveBeenCalled();
+  });
+
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);

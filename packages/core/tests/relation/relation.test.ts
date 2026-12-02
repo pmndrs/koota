@@ -246,38 +246,44 @@ describe('Relation', () => {
     expect(inventory.targetsFor(Contains)).toEqual([gold]);
   });
 
-  it.each(['record factory', 'onExit'])(
-    'can retry an exclusive replacement when %s throws',
-    (failure) => {
-      const Link = relation({
-        exclusive: true,
-        store: {
-          weight: (): number => {
-            if (failure === 'record factory') throw new Error('replacement failed');
-            return 0;
-          },
-        },
-      });
-      const first = world.spawn();
-      const second = world.spawn();
-      const source = world.spawn(Link(first, { weight: 1 }));
-      const entered = vi.fn();
-      world.onEnter([Link(second)], (entity) => entered(entity.get(Link(second))));
-      if (failure === 'onExit') {
-        world.onExit([Link(first)], () => {
+  it('can retry an exclusive replacement when the record factory throws', () => {
+    const Link = relation({
+      exclusive: true,
+      store: {
+        weight: (): number => {
           throw new Error('replacement failed');
-        });
-      }
+        },
+      },
+    });
+    const first = world.spawn();
+    const second = world.spawn();
+    const source = world.spawn(Link(first, { weight: 1 }));
+    const entered = vi.fn();
+    world.onEnter([Link(second)], (entity) => entered(entity.get(Link(second))));
 
-      expect(() => source.add(Link(second))).toThrow('replacement failed');
-      expect(entered).not.toHaveBeenCalled();
-      expect(world.queryFirst(Link('*'))).toBeUndefined();
-      expect(source.targetFor(Link)).toBeUndefined();
+    expect(() => source.add(Link(second))).toThrow('replacement failed');
+    expect(entered).not.toHaveBeenCalled();
+    expect(world.queryFirst(Link('*'))).toBeUndefined();
+    expect(source.targetFor(Link)).toBeUndefined();
 
-      source.add(Link(second, { weight: 2 }));
-      expect(entered).toHaveBeenCalledExactlyOnceWith({ weight: 2 });
-    }
-  );
+    source.add(Link(second, { weight: 2 }));
+    expect(entered).toHaveBeenCalledExactlyOnceWith({ weight: 2 });
+  });
+
+  it('keeps an exclusive replacement when onExit throws', () => {
+    const Link = relation({ exclusive: true, store: { weight: 0 } });
+    const first = world.spawn();
+    const second = world.spawn();
+    const source = world.spawn(Link(first, { weight: 1 }));
+    world.onExit([Link(first)], () => {
+      throw new Error('exit failed');
+    });
+
+    expect(() => source.add(Link(second, { weight: 2 }))).toThrow('exit failed');
+    expect(source.targetFor(Link)).toBe(second);
+    expect(source.get(Link(second))).toEqual({ weight: 2 });
+    expect(world.queryFirst(Link('*'))).toBe(source);
+  });
 
   it('has no record for relations without a store', () => {
     const ChildOf = relation();
