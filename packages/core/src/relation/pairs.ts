@@ -2,6 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
@@ -16,12 +17,7 @@ import {
   notifyTraitAdded,
   notifyPairChanged,
 } from '../trait/hooks';
-import {
-  grantTraitMembership,
-  hasTraitMembership,
-  revokeTraitMembership,
-  setTraitMembership,
-} from '../trait/membership';
+import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -116,18 +112,8 @@ export function setScopedRelationPair(
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
-  if (target !== undefined && !present) grantTraitMembership(ctx, entity, instance);
-  if (previous !== undefined) {
-    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
-  }
-  if (target !== undefined) {
-    reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
-    if (present && instance.trackingQueries.length !== 0) {
-      reconcileTrackingQueries(ctx, entity, instance, 'add');
-    }
-  } else {
-    revokeTraitMembership(ctx, entity, trait);
-  }
+  if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
+  batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
   if (previous !== undefined) emit(instance.removeSubscriptions, entity, previous);
   // Subscribers run inside the defer scope of the move, so the edge holds through all of them.
   if (target !== undefined) notifyTraitAdded(entity, instance, target);
@@ -147,8 +133,7 @@ export function releaseRelationTargets(
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance) emitPairRemovals(instance, entity);
-  removeAllRelationTargets(ctx, relation, entity);
-  revokeTraitMembership(ctx, entity, trait);
+  batchQueryUpdates(ctx, entity, removeRelationMembership, relation, undefined);
 }
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
@@ -180,8 +165,7 @@ export /* @inline */ function removeRelationPair(
 
   if (target === '*') {
     if (instance) emitPairRemovals(instance, entity);
-    removeAllRelationTargets(ctx, relation, entity);
-    revokeTraitMembership(ctx, entity, relationTrait);
+    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, undefined);
     return;
   }
 
@@ -192,8 +176,7 @@ export /* @inline */ function removeRelationPair(
       }
     }
 
-    const remaining = removeRelationTarget(ctx, relation, entity, target);
-    if (remaining === 0) revokeTraitMembership(ctx, entity, relationTrait);
+    batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
   }
 }
 
@@ -220,8 +203,18 @@ export function cleanupRelationTarget(
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
   if (instance) emit(instance.removeSubscriptions, entity, target);
 
-  const remaining = removeRelationTarget(ctx, relation, entity, target);
-  if (remaining === 0) revokeTraitMembership(ctx, entity, relationTrait);
+  batchQueryUpdates(ctx, entity, removeRelationMembership, relation, target);
+}
+
+function removeRelationMembership(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: Entity | undefined
+) {
+  if (target === undefined) removeAllRelationTargets(ctx, relation, entity);
+  else if (removeRelationTarget(ctx, relation, entity, target) !== 0) return;
+  revokeTraitMembership(ctx, entity, relation[$internal].trait);
 }
 
 export /* @inline */ function getRelationPairRecord(
@@ -343,12 +336,31 @@ export function commitRelationPair(
   instance.version++;
   addToRelationSources(ctx, instance, entity, target);
 
+  if (ctx.querySubscriberCount) {
+    batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, undefined, target, present);
+  } else reconcileRelationMove(ctx, entity, instance, undefined, target, present);
+  notifyTraitAdded(entity, instance, target);
+}
+
+function reconcileRelationMove(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  present: boolean
+) {
+  if (previous !== undefined)
+    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  if (target === undefined) {
+    revokeTraitMembership(ctx, entity, instance.trait);
+    return;
+  }
   if (!present) reconcileTraitQueries(ctx, entity, instance, 'add');
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (present && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
-  notifyTraitAdded(entity, instance, target);
 }
 
 /** Update both indexes of a scope edge before publishing the move. */

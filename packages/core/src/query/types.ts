@@ -17,7 +17,21 @@ export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
   Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
 export type QuerySubscriber = (entity: Entity) => void;
-export type QueryNotification = { query: QueryInstance; entity: Entity; added: boolean };
+/** A relation filter runs after every query it reads has finished updating. */
+export type QueryInputs = {
+  depth: number;
+  query: QueryInstance;
+  subjects: SparseSet;
+  tracked: SparseSet | undefined;
+};
+
+/** A queued delivery keeps this registration so unsubscribing can cancel it. */
+export type QueryListener = { callback: QuerySubscriber | undefined };
+
+export type QuerySubscriptions = Map<QuerySubscriber, QueryListener> & {
+  single: QueryListener | undefined;
+  dependents: QuerySubscriber[] | undefined;
+};
 export type QueryUnsubscriber = () => void;
 
 /**
@@ -184,8 +198,10 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Position in each trait list the query joined, trait lists first, then one per relation filter. */
   listSlots: number[];
   cleanup: QueryUnsubscriber[] | null;
-  addSubscriptions: Set<QuerySubscriber> | null;
-  removeSubscriptions: Set<QuerySubscriber> | null;
+  /** Pending changes to relation-filter inputs, ordered from targets to sources. */
+  inputs: QueryInputs | null;
+  addSubscriptions: QuerySubscriptions | null;
+  removeSubscriptions: QuerySubscriptions | null;
   layoutCache: QueryLayoutCache | null;
   viewBindings: ViewBinding[];
 };

@@ -18,13 +18,13 @@ import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
-import { subscribeEnter, subscribeExit } from '../query/hooks';
+import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { createQueryStore } from '../query/store';
+import { clearSharedTargetPages } from '../relation/target-pages';
 import { IsExcluded } from '../query/terms';
 import { growTrackerTables } from '../query/tracking';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { query, queryFirst } from '../query/view';
-import { clearSharedTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import {
   subscribeAdd,
@@ -107,8 +107,10 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     iterationBuffers: undefined,
     actionInstances: [],
     notQueries: [],
-    queryBatch: undefined,
-    targetQuerySubscriptions: undefined,
+    querySubscriberCount: 0,
+    queryRoot: undefined,
+    pendingQueries: [],
+    queryEvents: { count: 0, listeners: [], entities: [], publishing: false },
     defersChanges: false,
     trackingRevision: 0,
     targetQueries: [],
@@ -368,6 +370,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.defersChanges = false;
 
     for (const query of ctx.queriesHashMap.values()) {
+      dropQuerySubscriptions(query);
       query.inlineNodes = null;
       if (query.cleanup === null) continue;
       for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
@@ -378,7 +381,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.relations.length = 0;
 
     ctx.queriesHashMap.clear();
-    ctx.targetQuerySubscriptions = undefined;
     ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
     ctx.tombstones.head = 0;

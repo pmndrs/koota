@@ -10,9 +10,9 @@ import type {
   InlineQueryNode,
   Query,
   QueryInstance,
-  QueryNotification,
+  QueryInputs,
+  QueryListener,
   QueryParameter,
-  QuerySubscriber,
   QueryUnsubscriber,
   QueryView,
 } from '../query/types';
@@ -53,9 +53,17 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
-  queryBatch: QueryNotification[] | undefined;
-  targetQuerySubscriptions:
-    WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
+  /** Number of query enter and exit lists with public listeners or dependent queries. */
+  querySubscriberCount: number;
+  /** The only entity whose base queries can change, null for several, undefined outside settlement. */
+  queryRoot: Entity | null | undefined;
+  pendingQueries: QueryInputs[];
+  queryEvents: {
+    count: number;
+    listeners: (QueryListener | undefined)[];
+    entities: Entity[];
+    publishing: boolean;
+  };
   /** Some entity may hold a pending bit, so membership changes clear the pending word. */
   defersChanges: boolean;
   /**

@@ -4,10 +4,12 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
+import { reconcileChangedTracking } from '../query/reconciliation';
+import { batchQueryUpdates } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
 import type { CursorKind, CursorSource } from '../storage/types';
-import { hasSubscribers, notifyChanged } from '../trait/hooks';
+import { emit, findTraitMembership, hasSubscribers } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
@@ -250,13 +252,28 @@ export function walkDetecting(
   }
   try {
     const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores);
-    const { changedEntities, changedTraits } = buffers;
-    for (let i = 0; i < changedCount; i++) {
-      notifyChanged(ctx, changedEntities[i], changedTraits[i]);
+    if (changedCount) {
+      batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount);
+      for (let i = 0; i < changedCount; i++) {
+        const entity = buffers.changedEntities[i];
+        const data = findTraitMembership(ctx, entity, buffers.changedTraits[i]);
+        if (data) emit(data.changeSubscriptions, entity);
+      }
     }
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers);
+  }
+}
+
+function reconcileWalk(ctx: WorldContext, _root: null, buffers: IterationBuffers, changed: number) {
+  for (let i = 0; i < changed; i++) {
+    const entity = buffers.changedEntities[i];
+    const data = findTraitMembership(ctx, entity, buffers.changedTraits[i]);
+    if (data) {
+      data.version++;
+      if (data.trackingQueries.length) reconcileChangedTracking(ctx, entity, data);
+    }
   }
 }
 

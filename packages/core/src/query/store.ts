@@ -2,6 +2,7 @@ import { subscribeHook, whenSettled } from '../command/settled';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
+import { listenToQuery } from './hooks';
 import { ensureQueryInstance } from './registry';
 import type { Query, QueryInstance, QueryView } from './types';
 import { runQuery } from './view';
@@ -53,13 +54,11 @@ export function createQueryStore(this: WorldContext, query: Query) {
         const bind = () => {
           if (this.destroyed) return;
           const instance = ensureQueryInstance(this, query);
-          const enter = (instance.addSubscriptions ??= new Set());
-          const exit = (instance.removeSubscriptions ??= new Set());
-          enter.add(refresh);
-          exit.add(refresh);
+          const stopEnter = listenToQuery(instance, true, refresh);
+          const stopExit = listenToQuery(instance, false, refresh);
           return () => {
-            enter.delete(refresh);
-            exit.delete(refresh);
+            stopEnter();
+            stopExit();
           };
         };
         refresh();

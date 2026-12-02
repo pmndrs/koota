@@ -7,6 +7,7 @@ import { hasRelationToTarget } from '../relation/targets';
 import { PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
@@ -273,19 +274,14 @@ export function seedPairRemovals(ctx: WorldContext, query: QueryInstance) {
   }
 }
 
-/**
- * Records a pair event on the pair terms it concerns, then rechecks the query. The opposite event
- * takes a recorded one back, so a pair added and removed between two runs is reported by neither
- * Added nor Removed. A pair change is not a trait event, so the recheck records nothing else.
- */
-export function checkQueryTrackingPair(
-  ctx: WorldContext,
+/** Record the pair event on each matching term. An opposite event clears its previous hit. */
+export function recordQueryTrackingPair(
   query: QueryInstance,
   entity: Entity,
   traitId: number,
   target: Entity,
   eventType: EventType
-): boolean {
+) {
   const groups = query.trackingGroups;
   const eid = getEntityId(entity);
 
@@ -305,22 +301,18 @@ export function checkQueryTrackingPair(
       }
     }
   }
-
-  return checkQueryTracking(ctx, query, entity, 'change', 0, 0);
 }
 
 /**
  * A target entering or leaving the filter of a tracked pair adds or removes that pair for each of
- * its sources. The event is recorded on that term alone, since another term of the same relation
- * has its own filter, and then the query is rechecked.
+ * its sources. Record the event on that term alone since each term has its own filter.
  */
-export function checkQueryTrackingFilter(
-  ctx: WorldContext,
+export function recordQueryTrackingFilter(
   query: QueryInstance,
   entity: Entity,
   filter: ResolvedRelationFilter,
   eventType: 'add' | 'remove'
-): boolean {
+) {
   const groups = query.trackingGroups;
   const eid = getEntityId(entity);
 
@@ -335,8 +327,6 @@ export function checkQueryTrackingFilter(
       clearTrackerHit(group.trackers, 0, eid, 1 << p);
     }
   }
-
-  return checkQueryTracking(ctx, query, entity, 'change', 0, 0);
 }
 
 /** The tracked pair is this relation with this target, or with a target its target query matches. */
@@ -440,6 +430,15 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
     const query = queries[i];
     if ((query.changedMasks[generationId] & bitflag) === 0) continue;
 
+    if (query.inputs && ctx.queryRoot !== undefined) {
+      accepted = true;
+      const tracked =
+        query.identifierFilters === undefined ||
+        matchesIdentifiers(ctx, entity, query.identifierFilters);
+      if (tracked) recordChange(query, generationId, eid, bitflag);
+      queueQueryRecheck(ctx, query.inputs, entity, tracked);
+      continue;
+    }
     // Identifier filters and mixed or terms need current membership and tracked events.
     if (query.identifierFilters !== undefined || query.filters?.tracking) {
       accepted = true;

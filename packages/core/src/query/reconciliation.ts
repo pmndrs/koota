@@ -6,7 +6,7 @@ import { getRelationSources } from '../relation/targets';
 import { REMOVED_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { flushQueryBatch } from './hooks';
+import { batchQueryUpdates, queueQueryRecheck } from './updates';
 import {
   matchesQuery,
   matchesQueryWithFilters,
@@ -15,9 +15,10 @@ import {
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import {
+  notifyChangedTrackingQueries,
   checkQueryTracking,
-  checkQueryTrackingFilter,
-  checkQueryTrackingPair,
+  recordQueryTrackingFilter,
+  recordQueryTrackingPair,
   clearPendingChanges,
   resetQueryTrackingBitmasks,
 } from './tracking';
@@ -136,6 +137,10 @@ function reconcileQueries(ctx: WorldContext, entity: Entity, queries: QueryInsta
     const query = queries[i];
     // A subscriber can also drop a query, which shortens the list.
     if (query === undefined) return;
+    if (query.inputs && ctx.queryRoot !== undefined) {
+      queueQueryRecheck(ctx, query.inputs, entity);
+      continue;
+    }
     if (
       matchesQuery(ctx, query, entity) &&
       (query.filters === null || matchesQueryFilters(ctx, query, entity))
@@ -178,6 +183,10 @@ export function reconcileKeyQueries(
 export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
   for (const query of data.trackingQueries) {
     if (query.identifierFilters === undefined) continue;
+    if (query.inputs) {
+      queueQueryRecheck(ctx, query.inputs, entity);
+      continue;
+    }
     // A zero event mask checks existing history without recording another event.
     const matches = checkQueryTracking(ctx, query, entity, 'change', -1, 0);
     if (!matches) removeEntityFromQuery(query, entity);
@@ -186,6 +195,16 @@ export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: 
       addEntityToQuery(query, entity);
     }
   }
+}
+
+export function reconcileChangedTracking(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target?: Entity
+) {
+  notifyChangedTrackingQueries(ctx, entity, data);
+  if (target !== undefined) reconcileRelationQueries(ctx, data, entity, target, 'change', true);
 }
 
 /** Record both events before matching a tracking query against the final membership. */
@@ -198,8 +217,18 @@ export function reconcileMachine(
   dying: boolean
 ) {
   if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
-  // Self-entry preserves static membership. Only tracking queries need reconciliation.
   if (before === after && before?.trackingQueries.length === 0) return;
+  batchQueryUpdates(ctx, entity, applyMachineQueries, before, after, marker, dying);
+}
+
+function applyMachineQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  before: TraitInstance | undefined,
+  after: TraitInstance | undefined,
+  marker: TraitInstance | undefined,
+  dying: boolean
+) {
   let queries: Set<QueryInstance> | undefined;
   let tracked: Set<QueryInstance> | undefined;
   let anchored = false;
@@ -212,49 +241,47 @@ export function reconcileMachine(
     }
     for (const query of instance.trackingQueries) (tracked ??= new Set()).add(query);
   }
-  if (queries === undefined && tracked === undefined && !anchored) return;
-  const outerBatch = ctx.queryBatch;
-  ctx.queryBatch = [];
-  try {
-    if (queries)
-      for (const query of queries) {
-        if (
-          !dying &&
-          (query.filters === null
-            ? matchesQuery(ctx, query, entity)
-            : matchesQueryWithFilters(ctx, query, entity))
-        )
-          addEntityToQuery(query, entity);
-        else removeEntityFromQuery(query, entity);
+  if (queries)
+    for (const query of queries) {
+      if (!dying && query.inputs) {
+        queueQueryRecheck(ctx, query.inputs, entity);
+        continue;
       }
-    if (tracked)
-      for (const query of tracked) {
-        let matches = false;
-        for (let i = 0; i < 3; i++) {
-          const instance = i === 0 ? before : i === 1 ? after : marker;
-          if (instance === undefined) continue;
-          matches = checkQueryTracking(
-            ctx,
-            query,
-            entity,
-            i === 0 || after === undefined ? 'remove' : 'add',
-            instance.generationId,
-            instance.bitflag
-          );
-        }
-        if (matches) addEntityToQuery(query, entity);
-        else removeEntityFromQuery(query, entity);
-      }
-    if (anchored)
+      if (
+        !dying &&
+        (query.filters === null
+          ? matchesQuery(ctx, query, entity)
+          : matchesQueryWithFilters(ctx, query, entity))
+      )
+        addEntityToQuery(query, entity);
+      else removeEntityFromQuery(query, entity);
+    }
+  if (tracked)
+    for (const query of tracked) {
+      let matches = false;
       for (let i = 0; i < 3; i++) {
         const instance = i === 0 ? before : i === 1 ? after : marker;
-        if (instance !== undefined && instance.anchorRelations.length !== 0)
-          reconcileAnchoredQueries(ctx, entity, instance, dying);
+        if (instance === undefined) continue;
+        matches = checkQueryTracking(
+          ctx,
+          query,
+          entity,
+          i === 0 || after === undefined ? 'remove' : 'add',
+          instance.generationId,
+          instance.bitflag
+        );
       }
-    flushQueryBatch(ctx);
-  } finally {
-    ctx.queryBatch = outerBatch;
-  }
+      if (query.inputs) {
+        queueQueryRecheck(ctx, query.inputs, entity, true);
+      } else if (matches) addEntityToQuery(query, entity);
+      else removeEntityFromQuery(query, entity);
+    }
+  if (anchored)
+    for (let i = 0; i < 3; i++) {
+      const instance = i === 0 ? before : i === 1 ? after : marker;
+      if (instance !== undefined && instance.anchorRelations.length !== 0)
+        reconcileAnchoredQueries(ctx, entity, instance, dying);
+    }
 }
 
 /** Trait removal does not reach the static queries a destroyed entity satisfied without a trait. */
@@ -299,8 +326,8 @@ function reconcileTargetQueries(ctx: WorldContext, entity: Entity, target: Entit
   for (let i = queries.length - 1; i >= 0; i--) {
     const query = queries[i];
     if (!query.anchored) continue;
-    if (!dying && matchesQueryWithFilters(ctx, query, entity)) addEntityToQuery(query, entity);
-    else removeEntityFromQuery(query, entity);
+    if (dying) removeEntityFromQuery(query, entity);
+    else queueQueryRecheck(ctx, query.inputs!, entity);
   }
 }
 
@@ -343,19 +370,10 @@ export function reconcilePairQueries(
   const queries = instance.relationQueries;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
-    let match: boolean;
     if (query.isTracking) {
-      match = checkQueryTrackingPair(ctx, query, entity, instance.trait.id, target, eventType);
-    } else if (trackingOnly) {
-      continue;
-    } else {
-      match = matchesQueryWithFilters(ctx, query, entity);
-    }
-    if (match) {
-      addEntityToQuery(query, entity);
-    } else {
-      removeEntityFromQuery(query, entity);
-    }
+      recordQueryTrackingPair(query, entity, instance.trait.id, target, eventType);
+    } else if (trackingOnly) continue;
+    queueQueryRecheck(ctx, query.inputs!, entity, query.isTracking);
   }
   if (!trackingOnly && instance.relationQueryIdentifiers !== undefined) {
     reconcileIdentifiedRelationQueries(ctx, instance, entity);
@@ -387,9 +405,7 @@ function reconcileIdentifiedRelationQueries(
           break;
         }
       }
-      if (!required) continue;
-      if (matchesQueryWithFilters(ctx, query, entity)) addEntityToQuery(query, entity);
-      else removeEntityFromQuery(query, entity);
+      if (required) queueQueryRecheck(ctx, query.inputs!, entity);
     }
   }
 }
@@ -399,6 +415,21 @@ function reconcileIdentifiedRelationQueries(
  * one. Tracking queries get the removal, and every pair the entity kept counts as removed.
  */
 export function reconcileDyingTraitQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  targets: readonly Entity[] | undefined
+) {
+  if (
+    ctx.querySubscriberCount &&
+    (affectsMultipleQueries(instance) ||
+      (targets !== undefined && instance.relationQueries.length !== 0))
+  ) {
+    batchQueryUpdates(ctx, entity, exitDyingQueries, instance, targets);
+  } else exitDyingQueries(ctx, entity, instance, targets);
+}
+
+function exitDyingQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
@@ -421,8 +452,27 @@ function exitStaticQueries(ctx: WorldContext, entity: Entity, queries: QueryInst
   }
 }
 
+/** Each anchored relation can reach several queries through its targets. */
+export function affectsMultipleQueries(instance: TraitInstance) {
+  return (
+    instance.queries.length + instance.trackingQueries.length > 1 ||
+    instance.anchorRelations.length !== 0
+  );
+}
+
 /** Re-evaluate the queries that include a trait after its membership bit changed. */
-export function reconcileTraitQueries(
+export /* @inline */ function reconcileTraitQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
+  if (ctx.querySubscriberCount && affectsMultipleQueries(instance)) /* @cold */ {
+    batchQueryUpdates(ctx, entity, updateTraitQueries, instance, eventType);
+  } else updateTraitQueries(ctx, entity, instance, eventType);
+}
+
+export function updateTraitQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
@@ -447,34 +497,44 @@ export function reconcileTrackingQueries(
   for (let i = 0; i < trackingQueries.length; i++) {
     const query = trackingQueries[i];
     const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
-    if (match) addEntityToQuery(query, entity);
+    if (query.inputs && ctx.queryRoot !== undefined) {
+      queueQueryRecheck(ctx, query.inputs, entity, true);
+    } else if (match) addEntityToQuery(query, entity);
     else removeEntityFromQuery(query, entity);
   }
 }
 
-/** A target entering or leaving its filter can change the membership of each source. */
-export function reconcileTargetFilter(
+/** Rechecking membership only repeats an entry when a tracking term received a new event. */
+export function recheckQuery(query: QueryInstance, entity: Entity, tracked = false) {
+  const ctx = query.ctx;
+  const match = query.isTracking
+    ? checkQueryTracking(ctx, query, entity, 'change', 0, 0)
+    : matchesQueryWithFilters(ctx, query, entity);
+  if (!match) removeEntityFromQuery(query, entity);
+  else if (!query.isTracking || tracked || !query.entities.has(entity))
+    addEntityToQuery(query, entity);
+}
+
+/** Record the changed pair for its sources before their query checks membership. */
+export function bindTargetFilter(
   ctx: WorldContext,
   query: QueryInstance,
   pair: ResolvedRelationFilter,
-  target: Entity,
   eventType: 'add' | 'remove'
 ) {
-  const sources = getRelationSources(ctx, pair.relation, target);
-  for (let i = 0; i < sources.length; i++) {
-    const source = sources[i];
-    // A source holds the filtered pair while its target matches, so for a tracked pair the
-    // target entering or leaving is the pair's add or remove event. For any other term it
-    // only changes whether the source passes.
-    const match = !query.isTracking
-      ? matchesQueryWithFilters(ctx, query, source)
-      : pair.term === 4
-        ? checkQueryTrackingFilter(ctx, query, source, pair, eventType)
-        : checkQueryTracking(ctx, query, source, 'change', 0, 0);
-    if (match) {
-      addEntityToQuery(query, source);
-    } else {
-      removeEntityFromQuery(query, source);
+  const inputs = query.inputs!;
+  const tracked = pair.term === 4;
+  const apply = (_ctx: WorldContext, _root: null, sources: readonly Entity[]) => {
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      if (tracked) recordQueryTrackingFilter(query, source, pair, eventType);
+      queueQueryRecheck(ctx, inputs, source, tracked);
     }
-  }
+  };
+  return (target: Entity) => {
+    const sources = getRelationSources(ctx, pair.relation, target);
+    if (sources.length > 1 && (query.addSubscriptions || query.removeSubscriptions)) {
+      batchQueryUpdates(ctx, null, apply, sources);
+    } else apply(ctx, null, sources);
+  };
 }
