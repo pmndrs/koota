@@ -137,17 +137,19 @@ function reconcileQueries(ctx: WorldContext, entity: Entity, queries: QueryInsta
     const query = queries[i];
     // A subscriber can also drop a query, which shortens the list.
     if (query === undefined) return;
-    if (query.inputs && ctx.queryRoot !== undefined) {
-      queueQueryRecheck(ctx, query.inputs, entity);
-      continue;
-    }
-    if (
-      matchesQuery(ctx, query, entity) &&
-      (query.filters === null || matchesQueryFilters(ctx, query, entity))
-    ) {
-      addEntityToQuery(query, entity);
-    } else removeEntityFromQuery(query, entity);
+    reconcileStaticQuery(ctx, entity, query);
   }
+}
+
+function reconcileStaticQuery(ctx: WorldContext, entity: Entity, query: QueryInstance) {
+  if (query.inputs && ctx.queryRoot !== undefined) {
+    queueQueryRecheck(ctx, query.inputs, entity);
+  } else if (
+    matchesQuery(ctx, query, entity) &&
+    (query.filters === null || matchesQueryFilters(ctx, query, entity))
+  ) {
+    addEntityToQuery(query, entity);
+  } else removeEntityFromQuery(query, entity);
 }
 
 export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
@@ -478,9 +480,15 @@ export function refreshMembershipHandler(ctx: WorldContext, instance: TraitInsta
       (queries.some(hasQueryListeners) || trackingQueries.some(hasQueryListeners)))
   ) {
     instance.reconcileMembership = settleTraitQueries;
+  } else if (count === 1 && queries.length === 1) {
+    instance.reconcileMembership = reconcileSingleQuery;
   } else {
     instance.reconcileMembership = count ? reconcileTraitQueryLists : undefined;
   }
+}
+
+function reconcileSingleQuery(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  reconcileStaticQuery(ctx, entity, instance.queries[0]);
 }
 
 function hasQueryListeners(query: QueryInstance) {
