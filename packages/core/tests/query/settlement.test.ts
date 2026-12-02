@@ -72,6 +72,21 @@ describe('query settlement', () => {
     expect(late).toHaveBeenCalledExactlyOnceWith(entity);
   });
 
+  it('reports a pair write once when the same query tracks the relation and the pair', () => {
+    const Link = relation({ store: { weight: 0 } });
+    const target = world.spawn();
+    const entity = world.spawn(Link(target));
+    const changed = createChanged();
+    const query = createQuery(changed(Link), changed(Link(target)));
+    world.query(query);
+    const entered = vi.fn();
+    world.onEnter(query, entered);
+
+    entity.set(Link(target), { weight: 1 });
+    entity.set(Link(target), { weight: 2 });
+    expect(entered.mock.calls).toEqual([[entity], [entity]]);
+  });
+
   it('settles the pair and its wildcard before reporting the last edge leaving', () => {
     const Link = relation();
     const target = world.spawn();
