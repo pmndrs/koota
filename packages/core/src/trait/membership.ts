@@ -274,9 +274,8 @@ export function clearLostStamp(stamps: Stamps, eid: number) {
 
 /**
  * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
- * having gained it now, and those that lost it and have not regained it as having lost it now,
- * which is what a new reader is offered. The stamps end when the last tracking query on the
- * trait goes away.
+ * having gained it now, which is what a new reader is offered. Nothing is known of what was
+ * lost before. The stamps end when the last tracking query on the trait goes away.
  */
 export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
   if (instance.stamps !== null) return;
@@ -288,11 +287,6 @@ export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
     if (holdsTrait(ctx, eid, instance)) {
       writeStamp(stamps.added, eid, now);
       writeStamp(stamps.changed, eid, now);
-    } else if (
-      (instance.masks[eid >>> 10][((eid & 1023) << 2) + REMOVED_WORD] & instance.bitflag) !==
-      0
-    ) {
-      setStamp(stamps.lost, eid, now);
     }
   }
 }

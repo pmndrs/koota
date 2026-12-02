@@ -1,8 +1,8 @@
 import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
+import { isAbsenceModifier } from '../query/modifiers';
+import { createQuery, isModifier, isQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -135,24 +135,7 @@ export function matchesViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
-      if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
-        const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
-          if (row && trait[$internal].type === 'tag') continue;
-          const entry = projection[argument++];
-          if (entry === undefined || typeof entry === 'function') return false;
-          if (entry.mode !== (row ? 'read' : read ? 'globalRead' : 'global')) return false;
-          if (entry.instance !== getTraitInstance(ctx.traitInstances, trait)) return false;
-          if (row) index++;
-        }
-        continue;
-      }
+      if (isAbsenceModifier(param)) continue;
       for (let j = 0; j < param.traits.length; j++) {
         const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
@@ -194,28 +177,7 @@ function fillViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
-      if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
-        const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
-          if (row && trait[$internal].type === 'tag') continue;
-          const instance = ensureTraitInstance(ctx, trait);
-          // A read trait is walked with the row but is none of the traits a walk may write. A
-          // world trait is required of the world and is none of the walked traits.
-          if (row) {
-            traits.push(trait);
-            stores.push(instance.store);
-          }
-          projection.push(internProjection(instance, row ? 'read' : read ? 'globalRead' : 'global'));
-          targets.push(undefined);
-        }
-        continue;
-      }
+      if (isAbsenceModifier(param)) continue;
       for (let j = 0; j < param.traits.length; j++) {
         const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
