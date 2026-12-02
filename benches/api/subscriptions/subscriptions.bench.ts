@@ -1,7 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, whenSettled, type Entity } from 'koota';
-import { COUNT } from '../../size';
-import { warmTraits } from '../../warm-traits';
+import { whenSettled, createWorld, trait, type Entity } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0 });
 
@@ -29,8 +28,8 @@ group(`subscriptions per entity ${COUNT} @subscription`, () => {
 
   // The direct row is the control. The settled row adds the queue and the settlement.
   for (const mode of ['direct', 'settled'] as const) {
-    bench(`${mode} onAdd + onRemove, every entity toggled`, function* () {
-      warmTraits();
+    bench(`${mode} onAdd + onRemove, ${count} subscribers, ${count} toggled`, function* () {
+      warmArchetypes();
       const Tag = trait();
       const world = createWorld();
       const entities: Entity[] = [];

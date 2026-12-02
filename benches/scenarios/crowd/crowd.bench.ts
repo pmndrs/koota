@@ -21,6 +21,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, trait, type Entity } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
 // The size the common app has. Every count below is a share of it.
@@ -246,6 +247,7 @@ for (const [title, tagsByEntity] of [
     ] as const) {
       bench(name, function* () {
         warmWalks();
+        warmArchetypes();
         const crowd = createCrowd(tagsByEntity);
         // Enough frames for every agent to have changed each of its flags at least once.
         for (let i = 0; i < 96; i++) crowd.frame();

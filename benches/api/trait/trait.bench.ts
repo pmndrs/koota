@@ -3,6 +3,7 @@ import { createWorld, R, trait } from 'koota';
 import { vec3 } from 'math';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 /**
  * The entity and walk benches use traits of plain fields. These cover the other two ways a trait
@@ -42,7 +43,7 @@ group(`object traits ${COUNT} @trait @accessor`, () => {
     });
 
     bench('spawn defaults', function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
 
       yield {
