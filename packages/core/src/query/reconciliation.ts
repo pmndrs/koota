@@ -453,7 +453,7 @@ function exitStaticQueries(ctx: WorldContext, entity: Entity, queries: QueryInst
 }
 
 /** Each anchored relation can reach several queries through its targets. */
-export function affectsMultipleQueries(instance: TraitInstance) {
+function affectsMultipleQueries(instance: TraitInstance) {
   return (
     instance.queries.length + instance.trackingQueries.length > 1 ||
     instance.anchorRelations.length !== 0
@@ -461,23 +461,15 @@ export function affectsMultipleQueries(instance: TraitInstance) {
 }
 
 /** Re-evaluate the queries that include a trait after its membership bit changed. */
-export /* @inline */ function reconcileTraitQueries(
+export function reconcileTraitQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
   eventType: EventType
-) {
-  if (ctx.querySubscriberCount && affectsMultipleQueries(instance)) /* @cold */ {
-    batchQueryUpdates(ctx, entity, updateTraitQueries, instance, eventType);
-  } else updateTraitQueries(ctx, entity, instance, eventType);
-}
-
-export function updateTraitQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  eventType: EventType
-) {
+): void {
+  if (ctx.querySubscriberCount && ctx.queryRoot === undefined && affectsMultipleQueries(instance)) {
+    return batchQueryUpdates(ctx, entity, reconcileTraitQueries, instance, eventType);
+  }
   if (instance.queries.length !== 0) reconcileQueries(ctx, entity, instance.queries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
   if (instance.trackingQueries.length !== 0) {

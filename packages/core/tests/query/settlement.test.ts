@@ -55,6 +55,24 @@ describe('query settlement', () => {
     expect(events).toEqual(['first', 'second', 'first', 'second']);
   });
 
+  it('starts the next delivery cleanly after a listener throws during a nested write', () => {
+    const Value = trait({ n: 0 });
+    const entity = world.spawn(Value);
+    const changed = createQuery(createChanged()(Value));
+    const received = vi.fn();
+    const stop = world.onEnter(changed, () => {
+      stop();
+      entity.set(Value, { n: 2 });
+      throw new Error('stop delivery');
+    });
+    world.onEnter(changed, received);
+
+    expect(() => entity.set(Value, { n: 1 })).toThrow('stop delivery');
+    expect(entity.get(Value)?.n).toBe(2);
+    entity.set(Value, { n: 3 });
+    expect(received).toHaveBeenCalledExactlyOnceWith(entity);
+  });
+
   it('only delivers pending events to listeners still subscribed to that event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);
