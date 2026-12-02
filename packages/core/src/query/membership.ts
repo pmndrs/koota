@@ -11,6 +11,14 @@ export function detachWalkedSet(query: QueryInstance) {
   query.readers = 0;
 }
 
+/** A retired query has no current result. Open iterators keep their starting sequence. */
+export function clearQueryResults(query: QueryInstance) {
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.exposed.clear();
+  if (query.isTracking) query.entities.clear();
+  query.version++;
+}
+
 /** Expired history leaves both batches without emitting a second removal event. */
 export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
   // Tracking queries reset on spawn. Identifier queries are outside that list.

@@ -219,7 +219,7 @@ function createAoSGetFunction(_schema: Schema): GetAccessor {
   return (_ctx, index, store) => store[index >>> 10][index & 1023];
 }
 
-const noop = () => undefined;
+export const noop = () => undefined;
 
 const createAddFunction: Record<StoreType, (schema: Schema) => AddAccessor> = {
   soa: createSoAAddFunction,

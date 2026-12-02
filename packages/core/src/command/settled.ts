@@ -2,6 +2,16 @@ import type { WorldContext } from '../world/types';
 import type { SettledCallback } from './types';
 
 const $whenSettled = Symbol.for('koota.whenSettled');
+const settledListeners = new WeakMap<object, { settled: SettledCallback; version: number }>();
+
+/** A pending subscription already contributed its notification for this delivery. */
+export function needsNotification(listeners: Iterable<object>): boolean {
+  for (const listener of listeners) {
+    const entry = settledListeners.get(listener);
+    if (entry === undefined || entry.version !== entry.settled.version) return true;
+  }
+  return false;
+}
 
 /**
  * Wrap a hook callback to read the world once its pending structural changes have applied.
@@ -32,22 +42,24 @@ export function subscribeHook<Args extends unknown[]>(
     callbacks.set(callback, settled);
   }
   // Each subscription can contribute and withdraw one notification per delivery.
-  let pendingVersion = -1;
-  const unsubscribe = subscribe(() => {
+  const entry = { settled, version: -1 };
+  const notify = () => {
     if (ctx.deferDepth === 0) return update();
-    if (pendingVersion === settled.version) return;
-    pendingVersion = settled.version;
+    if (entry.version === settled.version) return;
+    entry.version = settled.version;
     if (settled.pending++ === 0 && settled.round !== ctx.settledRound) {
       settled.round = ctx.settledRound;
       ctx.settledQueue[ctx.settledCount++] = settled;
       ctx.unsettled = true;
     }
-  });
+  };
+  settledListeners.set(notify, entry);
+  const unsubscribe = subscribe(notify);
   return () => {
     unsubscribe();
-    if (pendingVersion === settled.version) {
+    if (entry.version === settled.version) {
       settled.pending--;
-      pendingVersion = -1;
+      entry.version = -1;
     }
   };
 }

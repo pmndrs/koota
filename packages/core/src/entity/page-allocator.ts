@@ -45,10 +45,13 @@ export function leasePage(allocator: PageAllocator, owner: WorldContext): number
   return pageId;
 }
 
-/** Invalidate every handle before the page can be leased again. */
+/** Advance four byte generations per word. Masking their high bits prevents carries between ids. */
 export function releasePage(allocator: PageAllocator, pageId: number): void {
-  const generations = allocator.generations[pageId]!;
-  for (let offset = 0; offset < PAGE_SIZE; offset++) generations[offset]++;
+  const words = new Uint32Array(allocator.generations[pageId]!.buffer);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    words[i] = ((word & 0x7f7f7f7f) + 0x01010101) ^ (word & 0x80808080);
+  }
   allocator.pageOwners[pageId] = null;
   allocator.freePages.push(pageId);
 }

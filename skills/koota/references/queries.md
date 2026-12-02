@@ -23,6 +23,8 @@ Queries fetch entities that share specific traits (archetypes).
 
 A query result is a cached live view over the query's entities. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities.
 
+Use `world.query(IsDead).destroyAll()` to destroy the current matches in one batch. It respects defer scopes and runs the usual removal hooks and relation cascades.
+
 Structural changes made inside `each`, `forEach` or `map` are deferred until the walk ends, so every entity is visited with its traits intact. A `for...of` loop defers nothing and its changes apply at once. Wrap it in `world.defer` to defer them. A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`.
 
 ```typescript

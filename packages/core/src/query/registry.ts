@@ -19,7 +19,7 @@ import {
   matchesMaskWord,
   matchesQueryMasks,
 } from './matching';
-import { addEntityToQuery, removeEntityFromQuery } from './membership';
+import { addEntityToQuery, clearQueryResults, removeEntityFromQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
 import {
   bindTargetFilter,
@@ -81,6 +81,9 @@ export function registerQuery<T extends QueryParameter[]>(
 
   const checksTraitless = compileQueryTerms(ctx, query);
   query.hash = createQueryHash(parameters);
+  // A trait registration hook can build the same query while its terms are being compiled.
+  const registered = ctx.queriesHashMap.get(query.hash);
+  if (registered !== undefined) return registered;
   ctx.queriesHashMap.set(query.hash, query);
   const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
   seedQuery(ctx, query, targetCandidates);
@@ -440,6 +443,7 @@ function getRelationSlot(query: QueryInstance, instance: TraitInstance): number 
 
 /** Remove a cached query and its subscriptions when its relation target is destroyed. */
 export function dropQuery(ctx: WorldContext, query: QueryInstance) {
+  clearQueryResults(query);
   if (query.inlineNodes !== null) {
     for (let node of query.inlineNodes) {
       node.query = null;

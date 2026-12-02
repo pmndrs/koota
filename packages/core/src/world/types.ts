@@ -70,7 +70,7 @@ export type WorldContext = {
   trackingRevision: number;
   /** Queries indexed by target entity page and offset. */
   targetQueries: (QueryInstance[] | undefined)[][];
-  /** Deferred structural changes as flat entries of command, entity and two arguments. */
+  /** Flat entries of command, entity or entity snapshot, and two arguments. */
   commands: unknown[];
   /** Entries in use. The array keeps its store between flushes and is cleared in bulk. */
   commandCount: number;
