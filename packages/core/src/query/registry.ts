@@ -1,3 +1,4 @@
+import { retireRemnantWhenSettled } from './tracking';
 import { listeners } from '../trait/hooks';
 import { SparseSet } from '@koota/collections';
 import { getEntityId } from '../entity/handle';
@@ -49,6 +50,7 @@ export function registerQuery<T extends QueryParameter[]>(
     isTracking: false,
     filters: null,
     reader: null,
+    remnants: null,
     notIndex: -1,
     inlineNodes: null,
     anchored: false,
@@ -488,8 +490,15 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
     // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
-    // with the next reader.
-    if (instance.trackingQueries.length === 0) instance.stamps = null;
+    // with the next reader. A remnant nobody reads is retired once the world is at rest, since
+    // it may hold rows a destroy has kept.
+    if (instance.trackingQueries.length === 0 && instance.stamps !== null) {
+      if (instance.remnantLog !== null) retireRemnantWhenSettled(ctx, instance);
+      else {
+        instance.stamps = null;
+        ctx.stamped.splice(ctx.stamped.indexOf(instance), 1);
+      }
+    }
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {

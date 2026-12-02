@@ -7,7 +7,6 @@ const Bar = trait();
 const Value = trait({ value: 0 });
 
 describe('query hooks', () => {
-  // Disable destroyed-entity retention so ids can be reused on the next spawn.
   const world = createWorld();
 
   beforeEach(() => {

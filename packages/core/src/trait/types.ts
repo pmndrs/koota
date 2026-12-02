@@ -29,6 +29,7 @@ import type {
   Store,
   StoreType,
   TraitStorage,
+  ColumnCarry,
 } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
@@ -170,6 +171,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   kind: TraitKind;
   /** The trait tracks identifier presence. Keys live in the world-local identifier index. */
   identifier: Identifier | undefined;
+  /** The trait that holds what an entity lost of this one. Made the first time it is needed. */
+  remnant: Trait | undefined;
+  /** For a remnant, the trait whose lost values it holds. */
+  remnantOf: Trait | undefined;
 };
 
 export type Trait<TSchema extends Schema = any> = {
@@ -317,6 +322,13 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   trackingQueries: QueryInstance[];
   /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
   changeWatchers: QueryInstance[];
+  /**
+   * While a Removed reader names the trait, the remnant an entity that loses it gains in its place,
+   * which holds the value it lost. Null otherwise.
+   */
+  remnant: TraitInstance | null;
+  /** For a remnant, the entities that gained it and have not let it go, oldest first. */
+  remnantLog: RemnantLog | null;
   /** Queries that filter by this relation (only for relation traits) */
   relationQueries: QueryInstance[];
   /** Required identifier keys narrow the static queries that read this relation. */
@@ -406,6 +418,27 @@ export type SubscribeTrait<P extends unknown[] = []> = {
 };
 
 export type TraitInstanceArray = (TraitInstance | undefined)[];
+
+/**
+ * The entities that gained a remnant and still hold it, in order, each with the read count it
+ * gained it at. An entry is let go once the Removed readers of the remnant are done with it.
+ */
+export type RemnantLog = {
+  /** The trait whose lost values the remnant holds. */
+  source: TraitInstance;
+  entities: Entity[];
+  stamps: number[];
+  /** A record of the trait's fields that its lost value is read into, for a schema trait. */
+  scratch: Record<string, unknown> | undefined;
+  /**
+   * For a table trait, the copy of its value from the row an entity leaves into the remnant's
+   * column of the row it takes, compiled for the store it was made for. Remade if the trait's
+   * store changes.
+   */
+  carries: ColumnCarry[];
+  carried: unknown;
+  carriedTo: unknown;
+};
 
 /**
  * For each entity, by entity page, the world's read count when it last gained a trait or a pair,

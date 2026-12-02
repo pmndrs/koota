@@ -111,14 +111,6 @@ export function isTrackingModifier(modifier: Modifier): boolean {
   return type.includes('added') || type.includes('changed');
 }
 
-/**
- * Whether a modifier names what an entity lacks. A Not term and a Removed term both do, so
- * neither hands a walk a value.
- */
-export function isAbsenceModifier(modifier: Modifier): boolean {
-  return modifier.type === 'not' || modifier.type.startsWith('removed');
-}
-
 /** Get the tracking type from a modifier */
 export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   const { type } = modifier;

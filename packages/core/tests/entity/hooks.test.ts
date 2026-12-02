@@ -4,7 +4,6 @@ import { createWorld, relation, trait, type Entity } from '../../src';
 const Position = trait({ x: 0, y: 0 });
 
 describe('entity hooks', () => {
-  // Disable destroyed-entity retention so ids can be reused on the next spawn.
   const world = createWorld();
 
   beforeEach(() => {
