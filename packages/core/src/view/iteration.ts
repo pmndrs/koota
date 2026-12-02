@@ -54,6 +54,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const accessors: unknown[] = [];
   const bind: string[] = [];
   const hoist: string[] = [];
+  const plainCursors: string[] = [];
   const tracked: string[] = [];
   const read: string[] = [];
   const rebind: string[] = [];
@@ -77,7 +78,9 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
       const source = cursor.compile(c, `s${j}`);
       paged = true;
       args.push(c);
-      hoist.push(`var ${c} = cursors[${j}].__KIND__; ${source.init}`);
+      const pair = `cursors[${j}]`;
+      plainCursors.push(`var ${c} = ${pair}.plain; ${source.init}`);
+      tracked.push(`var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init}`);
       rebind.push(source.bind);
       seek.push(source.seek);
       // Scalar fields are written in place. Only tuple copies are stored after the callback.
@@ -114,7 +117,8 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   // A defer scope keeps every row's entity, traits and pairs alive until the walk ends.
   const setup = (kind: CursorKind) => `
     var cursors = buffers.cursors;
-    ${hoist.join('\n    ').replace(/__KIND__/g, kind)}`;
+    ${hoist.join('\n    ')}
+    ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
   const call = `callback(${[...projectedArgs, 'entity', 'i'].join(', ')});`;
   // The step for one entity is the same under every loop.
