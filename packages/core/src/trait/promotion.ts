@@ -1,4 +1,5 @@
 import { leaveTables } from '../archetype/merge';
+import { runAtRest } from '../command/buffer';
 import { sharedSpace } from '../archetype/space';
 import { $internal } from '../internal';
 import { revokeTableAccess } from '../storage/entity-access';
@@ -19,12 +20,9 @@ export function requestReview(ctx: WorldContext, instance: TraitInstance) {
   instance.reviewAt *= 2;
   const context = instance.trait[$internal];
   if (context.pinned || context.kind !== 'trait' || context.storage !== 'table') return;
-  const before = ctx.afterSettle;
-  ctx.afterSettle = () => {
-    before?.();
+  runAtRest(ctx, () => {
     if (earnsEntityStorage(ctx, instance)) promoteTrait(instance.trait);
-  };
-  ctx.unsettled = true;
+  });
 }
 
 /**

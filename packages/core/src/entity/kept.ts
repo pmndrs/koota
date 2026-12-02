@@ -1,18 +1,31 @@
 import { stepArchetype } from '../archetype/graph';
-import { writeRemnant } from '../archetype/move';
+import { dropRemnant, writeRemnant } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
-import { getArchetype, moveRow, moveRowCarrying } from '../archetype/rows';
+import { getArchetype, moveRow, moveRowCarrying, releaseRows } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { $internal } from '../internal';
 import { evictEntityFromQuery } from '../query/membership';
 import { Destroyed } from '../query/terms';
+import { findLastRun, isReported } from '../query/tracking';
+import type { QueryInstance } from '../query/types';
 import type { ColumnCarry } from '../storage/types';
-import { holdEntityMembership, holdsTrait, holdTraitMembership } from '../trait/membership';
+import {
+  holdEntityMembership,
+  holdsTrait,
+  holdTraitMembership,
+  readStamp,
+} from '../trait/membership';
 import { getTraitInstance } from '../trait/registry';
-import { ensureRemnantCarry, isRemnant, readLostValue, recordRemnant } from '../trait/remnant';
+import {
+  ensureRemnantCarry,
+  isRemnant,
+  readLostValue,
+  recordRemnant,
+  stopRemnant,
+} from '../trait/remnant';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { freeKeptEntity, keepEntity, readKept } from './entity-index';
+import { freeKeptEntity, isEntityAlive, isKept, keepEntity, readKept } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity, KeepPlan } from './types';
 
@@ -22,6 +35,10 @@ import type { Entity, KeepPlan } from './types';
  * kept so no new entity takes the row. It leaves every query as any destroyed entity does, then
  * holds again what it held by entity id, so a reader tests it as it was when it died. Once every
  * remnant it holds has been read, its row and id are released.
+ *
+ * Letting go is one pass for the living and the dead. A read says which readers are done, and
+ * what every reader of a remnant is done with goes: a living entity drops the remnant and a kept
+ * one gives up its row and id.
  */
 
 /**
@@ -143,11 +160,83 @@ export function keepQuietEntity(
 }
 
 /**
+ * Lets go of what the readers of these remnants are done with. A living entity keeps a remnant
+ * until every reader has reported it since it was gained and is done with that batch, since a
+ * reader holds a removal until the entity matches the rest of its query. A destroyed entity can
+ * no longer change, so its remnant goes once every reader is done with a batch read since. A
+ * reader made after the removal never needs it. A remnant left with no reader lets go of
+ * everything and stops. Nothing moves inside a defer scope.
+ */
+export function releaseRemnants(ctx: WorldContext, remnants: TraitInstance[]) {
+  if (ctx.deferDepth !== 0) return;
+  // Kept entities that wait on nothing more give up their rows together once every log is read.
+  const released: number[] = [];
+  for (let s = 0; s < remnants.length; s++) {
+    const remnant = remnants[s];
+    const log = remnant.remnantLog;
+    // A remnant that was stopped since has nothing left.
+    if (log === null) continue;
+    const { entities, stamps } = log;
+    const readers = remnant.trackingQueries;
+    const ran = findLastRun(readers);
+    // Entries come in the order they were gained. One gained after some reader last ran is one
+    // that reader has not seen, and neither has it seen any after it.
+    let kept = 0;
+    let i = 0;
+    for (; i < entities.length && stamps[i] <= ran; i++) {
+      const entity = entities[i];
+      const stamp = stamps[i];
+      if (!releaseRemnant(ctx, remnant, readers, ran, entity, stamp, released)) {
+        entities[kept] = entity;
+        stamps[kept++] = stamp;
+      }
+    }
+    if (kept !== i) {
+      for (; i < entities.length; i++) {
+        entities[kept] = entities[i];
+        stamps[kept++] = stamps[i];
+      }
+      entities.length = kept;
+      stamps.length = kept;
+    }
+    if (readers.length === 0) stopRemnant(ctx, remnant);
+  }
+  if (released.length !== 0) releaseRows(ctx.archetypes, released);
+}
+
+/**
+ * Lets go of one entry when its readers are done with it and says whether it went. An entry
+ * whose entity has let go of the remnant since, or gained it again, is done already.
+ */
+function releaseRemnant(
+  ctx: WorldContext,
+  remnant: TraitInstance,
+  readers: QueryInstance[],
+  ran: number,
+  entity: Entity,
+  stamp: number,
+  released: number[]
+): boolean {
+  const eid = getEntityId(entity);
+  if (!holdsTrait(ctx, eid, remnant) || readStamp(remnant.stamps!.added, eid) !== stamp) return true;
+  if (isEntityAlive(ctx.entityIndex, entity)) {
+    if (!isReported(readers, eid, stamp)) return false;
+    dropRemnant(ctx, entity, remnant);
+    return true;
+  }
+  // A stale handle on an id that is not kept has nothing left here.
+  if (!isKept(ctx.entityIndex, entity)) return true;
+  if (ran < stamp) return false;
+  if (releaseKeptEntity(ctx, entity)) released.push(eid);
+  return true;
+}
+
+/**
  * A kept entity's remnant has been read. Once it waits on no more, it lets go of what it held by
  * entity id and of its place with readers that keep a set, its id is freed, and true says its
  * row is to be released.
  */
-export function releaseKeptEntity(ctx: WorldContext, entity: Entity): boolean {
+function releaseKeptEntity(ctx: WorldContext, entity: Entity): boolean {
   if (!readKept(ctx.entityIndex, entity)) return false;
   const eid = getEntityId(entity);
   const graph = ctx.archetypes;
