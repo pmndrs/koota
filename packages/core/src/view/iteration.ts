@@ -16,7 +16,7 @@ import {
   compileTableRunLoop,
 } from '../storage/table-iteration';
 import type { CursorKind, CursorSource, TableCursor } from '../storage/types';
-import { hasSubscribers, notifyChanged } from '../trait/hooks';
+import { hasSubscribers, notifyWalkChanges } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
@@ -417,10 +417,7 @@ export function walkDetecting(
   let reading: readonly number[] | undefined = entities;
   try {
     const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores, 0, 0);
-    const { changedEntities, changedTraits } = buffers;
-    for (let i = 0; i < changedCount; i++) {
-      notifyChanged(ctx, changedEntities[i], changedTraits[i]);
-    }
+    notifyWalkChanges(ctx, buffers.changedEntities, buffers.changedTraits, changedCount);
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers, source, reading);
@@ -531,8 +528,7 @@ function trackLists(
       changed = iterators.track(ctx, lists[n], lengths[n], callback, buffers, stores, first, changed);
       first += lengths[n];
     }
-    const { changedEntities, changedTraits } = buffers;
-    for (let i = 0; i < changed; i++) notifyChanged(ctx, changedEntities[i], changedTraits[i]);
+    notifyWalkChanges(ctx, buffers.changedEntities, buffers.changedTraits, changed);
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers);

@@ -4,7 +4,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
-import type { ExtractStore, IsTag, Trait, TraitInput, TraitInstance } from '../trait/types';
+import type { ExtractStore, IsTag, Stamps, Trait, TraitInput, TraitInstance } from '../trait/types';
 import type {
   EntityComparator,
   EntityView,
@@ -80,8 +80,30 @@ export type ResolvedRelationFilter = RelationPair & {
   term: 1 | 2 | 3 | 4 | 5;
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
   targetQueryMatches: SparseSet | undefined;
+  /**
+   * The stamps of a pair a tracking modifier names. A target entering or leaving the pair's
+   * target query counts as the pair being gained or lost. Null for any other pair.
+   */
+  stamps: Stamps | null;
 };
 
+/**
+ * A tracking query as a reader of stamps. It was created at the read count born, and seen holds,
+ * by entity page, the count at which it last reported each entity.
+ */
+export type TrackingReader = {
+  born: number;
+  /** The count of its last run. Zero before the first. */
+  last: number;
+  seen: Float64Array[];
+  /**
+   * The plain query of the terms every reported entity passes, whose entities a run tests. Null
+   * when the tracking terms give none, and a run then tests every entity.
+   */
+  candidates: QueryInstance | null;
+  /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
+  only: Float64Array[] | null;
+};
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
   type: TType;
@@ -151,16 +173,11 @@ export type TrackingGroup = {
   type: EventType;
   /** The id of the tracking modifier, by which a query tells its groups apart. */
   id: number;
-  /** Bitmasks indexed by generationId */
+  /** The traits the group tracks, as bits by mask generation. */
   bitmasks: (number | undefined)[];
-  /** Per-entity tracker state indexed by [generationId][pageId][offset] */
-  trackers: Uint32Array[][];
-  /** The group tracks one trait, so a hit on it satisfies the group. */
-  single: boolean;
   /**
-   * A group tracks trait bits or relation pairs, never both. A pair group lists its pairs here
-   * and gives each one bit by position, kept under generation 0 of bitmasks and trackers. Code
-   * that reads bitmasks as trait bits skips pair groups.
+   * A group tracks traits or relation pairs, never both. A pair group lists its pairs here and
+   * has no trait bits.
    */
   pairs: ResolvedRelationFilter[] | null;
 };
@@ -206,8 +223,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
     /** Null without tracked alternatives, 'and' with outer trackers, 'or' with alternatives only. */
     tracking: 'or' | 'and' | null;
   } | null;
-  /** Changed terms indexed by mask generation, for direct write dispatch. */
-  changedMasks: number[];
+  /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
+  reader: TrackingReader | null;
   /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
   notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
@@ -260,6 +277,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * with those events. Unwatched, it advances when a reader finds the entities changed.
    */
   watched: boolean;
+  /** Set when the world drops the query, so whoever still holds it can tell. */
+  dropped: boolean;
   /** The move and the destroy that last reached the query, so each reaches it once. */
   seenAt: number;
   exitedAt: number;
