@@ -336,10 +336,12 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     addMaskBits(orMasks ?? masks, or[i].generationId, or[i].bitflag, 3);
   }
 
-  return (
-    query.identifierFilters === undefined &&
-    (query.isTracking || ((orMasks == null || hasNegatedOr) && !hasPositiveMask(masks)))
-  );
+  // Spawn and destroy tell a query that an entity without traits can satisfy. Of the tracking
+  // queries only one with tracked alternatives in an Or can be satisfied that way. Any other
+  // tracking term needs the entity to hold, or have lost, what it names, which its stamps say.
+  if (query.identifierFilters !== undefined) return false;
+  if (query.isTracking) return query.filters?.tracking != null;
+  return (orMasks == null || hasNegatedOr) && !hasPositiveMask(masks);
 }
 
 /** A required or or bit means a matching slot holds a live entity, since destroy clears every bit. */
