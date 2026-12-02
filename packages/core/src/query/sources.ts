@@ -87,15 +87,14 @@ function markTerms(
     const instance = sparse[i];
     for (let m = 0; m < masks.length; m += 4) {
       if (masks[m] !== instance.generationId) continue;
-      const list =
-        (masks[m + 1] & instance.bitflag) !== 0
-          ? test.required
-          : (masks[m + 2] & instance.bitflag) !== 0
-            ? test.forbidden
-            : (masks[m + 3] & instance.bitflag) !== 0
-              ? test.either
-              : undefined;
-      if (list !== undefined) list.push(ensureMarks(ctx.archetypes, instance));
+      // A trait can be named by more than one kind of term. One that is both required and
+      // forbidden is tested for both, so the query matches nothing.
+      const bit = instance.bitflag;
+      if (((masks[m + 1] | masks[m + 2] | masks[m + 3]) & bit) === 0) continue;
+      const marks = ensureMarks(ctx.archetypes, instance);
+      if ((masks[m + 1] & bit) !== 0) test.required.push(marks);
+      if ((masks[m + 2] & bit) !== 0) test.forbidden.push(marks);
+      if ((masks[m + 3] & bit) !== 0) test.either.push(marks);
     }
   }
   // A table trait among the alternatives passes every row of an archetype that holds it.

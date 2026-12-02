@@ -5,14 +5,12 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
-import {
-  reconcileDyingIdentifier,
-  reconcileIdentifierAssignment,
-  reconcileIdentifierRemoval,
-} from '../query/reconciliation';
+import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
+import { refreshTrackingQuery } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
 import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
 import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
+import { writeStamp } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -107,7 +105,42 @@ export function addSharedIdentifierOwner(
   }
 }
 
-/** Release the mapping in both directions and return the key the entity held. */
+function reconcileIdentifierAssignment(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  pair: IdentifierPair,
+  previous: IdentifierKey | undefined
+) {
+  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
+  }
+  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
+  if (data.identifier!.queries.size !== 0) {
+    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
+    reconcileKeyQueries(ctx, entity, data, pair.target);
+  }
+  if (previous !== undefined) {
+    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
+    emit(data.removeSubscriptions, entity, previous);
+  }
+  // Subscribers run inside the defer scope of the add, so the assignment holds through all of them.
+  if (hasSubscribers(data.addSubscriptions)) {
+    emitSubscribers(data.addSubscriptions, entity, pair.target);
+  }
+  // Membership already recorded a first assignment for Changed queries. A replacement is a write.
+  if (previous !== undefined) {
+    data.version++;
+    if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+    const watchers = data.changeWatchers;
+    for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity);
+  }
+  if (hasSubscribers(data.changeSubscriptions)) {
+    emitSubscribers(data.changeSubscriptions, entity, pair.target);
+  }
+}
+
+/** Release the mapping before membership and callbacks observe its removal. */
 function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
   const eid = getEntityId(entity);
   const index = data.identifier!;
