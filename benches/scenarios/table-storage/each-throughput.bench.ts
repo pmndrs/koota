@@ -1,6 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { $internal, createWorld, trait, type QueryPage, type Trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 function integrate(p: { x: number; y: number }, v: { x: number; y: number }) {
   p.x += v.x;
@@ -105,6 +106,7 @@ group('packed motion with edits on an unrelated entity @unrelated-motion', () =>
     for (const walk of [false, true]) {
       bench(`${storage} edit / ${walk ? 'with motion' : 'edits only'}`, function* () {
         warmWalks();
+        warmArchetypes();
         const world = createWorld();
         const Position = trait({ x: 0, y: 0 }).setStorage('table');
         const Velocity = trait({ x: 1, y: 2 }).setStorage('table');

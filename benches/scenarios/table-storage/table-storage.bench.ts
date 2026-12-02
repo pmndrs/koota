@@ -1,6 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type QueryPage, type TraitStorage } from 'koota';
 import { warmWalks } from '../../warm-walks';
+import { warmArchetypes } from '../../warm-archetypes';
 
 type Vector = { x: number; y: number };
 type Columns = { x: number[]; y: number[] };
@@ -58,6 +59,7 @@ function movement(
     if (passes === 0) label = 'edits only';
     else if (passes !== undefined) label = `${walk} / ${passes}x`;
     bench(`${mode} / ${label}`, function* () {
+      warmArchetypes();
       const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
       let position: Columns, velocity: Columns;
       function integrateRows(pi: number, vi: number) {
@@ -147,6 +149,7 @@ group('selection churn and point writes @table-storage @table-selection', () => 
   for (const mode of ['sparse', 'table', 'hybrid'] as const) {
     for (const walk of ['each', 'getPages']) {
       bench(`${mode} / ${walk}`, function* () {
+        warmArchetypes();
         const { world, Position, Selected, selected, entities } = setup(mode);
         let frames = 0;
         yield {
@@ -192,6 +195,7 @@ group('selection churn and point writes @table-storage @table-selection', () => 
 group('spawn and destroy 1k with five traits @table-storage @table-lifecycle', () => {
   for (const storage of ['sparse', 'table'] as const) {
     bench(`${storage} / spawn + destroy`, function* () {
+      warmArchetypes();
       const world = createWorld();
       const Position = trait({ x: 0, y: 0 }).setStorage(storage);
       const Velocity = trait({ x: 1, y: 2 }).setStorage(storage);

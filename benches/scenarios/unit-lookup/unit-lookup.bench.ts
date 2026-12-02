@@ -7,6 +7,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Stats = trait({ attack: 0, defense: 0 });
 const Health = trait({ value: 100 });
@@ -18,6 +19,7 @@ const MASK = COUNT - 1;
 
 group('unit lookup 512 @unit-lookup @cold @steady', () => {
   bench('frame', function* () {
+    warmArchetypes();
     const world = createWorld();
     const units = Array.from({ length: COUNT }, (_, i) =>
       world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health)

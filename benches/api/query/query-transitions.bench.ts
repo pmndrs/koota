@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 group('add a tag to 10k entities @query-transitions', () => {
   for (const [queryCount, shapes] of [
@@ -10,7 +10,7 @@ group('add a tag to 10k entities @query-transitions', () => {
     [9, 512],
   ]) {
     bench(`affected queries = ${queryCount}, trait combinations = ${shapes}`, function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
       const Active = trait();
       const flags = Array.from({ length: 9 }, () => trait());
@@ -55,6 +55,7 @@ group('add a tag to 10k entities, queries watched @query-transitions @query-watc
     [9, 512],
   ]) {
     bench(`watched queries = ${queryCount}, trait combinations = ${shapes}`, function* () {
+      warmArchetypes();
       const world = createWorld();
       const Active = trait();
       const flags = Array.from({ length: 9 }, () => trait());

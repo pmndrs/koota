@@ -10,6 +10,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait, type Entity } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
 // The size the common app has. Every count below is a share of it.
@@ -20,6 +21,7 @@ const MASK = COUNT - 1;
 function benchAgents(tagsByEntity: boolean) {
   bench('frame', function* () {
     warmWalks();
+    warmArchetypes();
     const tag = () => (tagsByEntity ? trait().setStorage('sparse') : trait());
     const IsIdle = tag();
     const IsAlert = tag();

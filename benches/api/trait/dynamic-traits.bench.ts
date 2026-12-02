@@ -11,6 +11,7 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, Or, trait, type Entity } from 'koota';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const COUNT = 10_000;
 
@@ -33,6 +34,7 @@ function benchDynamicTraits(declared: boolean) {
 
   for (const queries of [0, 1, 9]) {
     bench(`tag add + remove, ${queries} queries not read`, function* () {
+      warmArchetypes();
       const Tag = stored(trait());
       const { world, entities } = populate();
       for (let i = 0; i < queries; i++)
@@ -50,6 +52,7 @@ function benchDynamicTraits(declared: boolean) {
   }
 
   bench('tag add + remove, 4 queries with hooks', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     let entered = 0;
@@ -73,6 +76,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('record add + remove', function* () {
+    warmArchetypes();
     const Burn = stored(trait({ damage: 1, left: 8 }));
     const { world, entities } = populate();
 
@@ -87,6 +91,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('spawn with a tag, then destroy', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world } = populate();
     const born: Entity[] = Array.from({ length: COUNT });
@@ -148,6 +153,7 @@ function benchDynamicTraits(declared: boolean) {
   };
 
   bench('walk picked by a tag', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     scatter(entities, (entity) => entity.add(Tag));
@@ -168,6 +174,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('walk that reads a record with table data', function* () {
+    warmArchetypes();
     const Burn = stored(trait({ damage: 1, left: 8 }));
     const { world, entities } = populate();
     scatter(entities, (entity) => entity.add(Burn));
@@ -188,6 +195,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('walk that leaves a tag out', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     scatter(entities, (entity) => entity.add(Tag));
@@ -208,6 +216,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('walk picked by either of two tags', function* () {
+    warmArchetypes();
     const First = stored(trait());
     const Second = stored(trait());
     const { world, entities } = populate();
@@ -230,6 +239,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('count and first after a change', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     scatter(entities, (entity) => entity.add(Tag));
@@ -249,6 +259,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('for of after a change', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     scatter(entities, (entity) => entity.add(Tag));
@@ -267,6 +278,7 @@ function benchDynamicTraits(declared: boolean) {
   });
 
   bench('shed a tag inside the walk picked by it', function* () {
+    warmArchetypes();
     const Tag = stored(trait());
     const { world, entities } = populate();
     function shed(_position: Vector, entity: Entity) {
