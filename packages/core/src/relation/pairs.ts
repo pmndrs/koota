@@ -202,13 +202,13 @@ export function cleanupRelationTarget(
   detachPair(ctx, entity, relation, target);
 }
 
-function detachPair(
+export /* @inline */ function detachPair(
   ctx: WorldContext,
   entity: Entity,
   relation: Relation<Trait>,
   target?: Entity
 ): void {
-  if (ctx.querySubscriberCount && ctx.queryRoot === undefined) {
+  if (ctx.querySubscriberCount && ctx.queryRoot === undefined) /* @cold */ {
     return batchQueryUpdates(ctx, entity, detachPair, relation, target);
   }
   if (target === undefined) removeAllRelationTargets(ctx, relation, entity);

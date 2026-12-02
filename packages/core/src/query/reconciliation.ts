@@ -336,7 +336,7 @@ function reconcileTargetQueries(ctx: WorldContext, entity: Entity, target: Entit
     const query = queries[i];
     if (!query.anchored) continue;
     if (dying) removeEntityFromQuery(query, entity);
-    else queueQueryRecheck(ctx, query.inputs!, entity);
+    else reconcileStaticQuery(ctx, entity, query);
   }
 }
 
