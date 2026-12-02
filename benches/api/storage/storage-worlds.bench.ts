@@ -43,7 +43,7 @@ group('storage allocation @storage @storage-allocation', () => {
 
   bench('spawn 10000 wide', function* () {
     warmArchetypes();
-    const world = createWorld({ retain: 0 });
+    const world = createWorld();
     yield {
       bench: () => {
         for (let i = 0; i < 10_000; i++) world.spawn(Wide);
