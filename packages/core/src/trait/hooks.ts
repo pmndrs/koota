@@ -177,7 +177,7 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
 }
 
 /** @inline */
-export function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
+function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return;
   const index = getEntityId(entity);

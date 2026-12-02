@@ -203,7 +203,8 @@ export type IterationBuffers = {
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
   changedEntities: Entity[];
-  changedTraits: Trait[];
+  /** Projection slots paired with changed entities. A missing trait is skipped at delivery. */
+  changedSlots: number[];
   next: IterationBuffers | undefined;
   /** The pool the buffers were created for and return to. */
   pool: IterationBufferPool;
