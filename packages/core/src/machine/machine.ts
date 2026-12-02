@@ -1,4 +1,4 @@
-import { storeByEntity } from '../trait/trait';
+import { clearEntityOps, storeByEntity } from '../trait/trait';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
 import { assertEntityAlive } from '../entity/entity-index';
@@ -93,9 +93,11 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
   marker[$internal].onRegister = registerMachine;
   marker[$internal].machine = context;
   marker[$internal].kind = 'machine';
+  clearEntityOps(marker);
   for (const member of members) {
     member[$internal].machine = context;
     member[$internal].kind = 'machine';
+    clearEntityOps(member);
   }
   return result;
 }

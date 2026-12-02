@@ -55,13 +55,15 @@ export function createRowSetter(
   schema: Schema,
   locate: string,
   rows: unknown,
-  store: unknown
+  store: unknown,
+  moved?: unknown
 ): (index: number, value: unknown) => boolean {
   return new Function(
     'rows',
     'store',
+    'moved',
     `return function (index, value) { ${compileSoASet(schema, locate)} };`
-  )(rows, store);
+  )(rows, store, moved);
 }
 
 /** Source that writes every key at page p and offset o, from value or its schema default. */
@@ -145,17 +147,19 @@ export function createRowReader(
   schema: Schema,
   locate: string,
   rows: unknown,
-  store: unknown
+  store: unknown,
+  moved?: unknown
 ): (index: number, out?: Record<string, unknown>) => unknown {
   return new Function(
     'rows',
     'store',
+    'moved',
     `return function (index, out) {
         ${locate}
         if (out === undefined) { ${compileSoASnapshot(schema)} }
         ${compileSoAFill(schema)}
       };`
-  )(rows, store);
+  )(rows, store, moved);
 }
 
 /** Prepare one complete value with add semantics without allocating or changing storage. */

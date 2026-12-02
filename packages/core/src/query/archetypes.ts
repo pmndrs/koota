@@ -1,5 +1,7 @@
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
+import { $internal } from '../internal';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -39,6 +41,15 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
   ctx.unlistedQueries.push(query);
 }
 
+/** Whether every entity of the query holds the trait, so a walk may be handed its value. */
+function requiresTrait(query: QueryInstance, instance: TraitInstance): boolean {
+  const masks = query.masks;
+  for (let i = 0; i < masks.length; i += 4) {
+    if (masks[i] === instance.generationId) return (masks[i + 1] & instance.bitflag) !== 0;
+  }
+  return false;
+}
+
 /** How many rows the archetypes have between them. */
 export function countArchetypeRows(nodes: Archetype[]): number {
   let rows = 0;
@@ -66,4 +77,38 @@ export function stampArchetypes(nodes: Archetype[]): number {
   let stamp = nodes.length;
   for (let i = 0; i < nodes.length; i++) stamp += nodes[i].version;
   return stamp;
+}
+
+/**
+ * What the row walks of a world have to say about moving a table trait to storage by entity id,
+ * in nanoseconds as measured, as what the move would save and what it would cost. A walk that
+ * names the trait would read a bit for each 32 of the rows it could match and find its matches
+ * apart. A match costs a half when the walk reads the trait's value, which it then finds by
+ * entity, and a tenth when it only tests for the trait, as it does for a tag or a trait it
+ * excludes. A walk that does not name it stops going through each archetype the trait splits
+ * off, at 3.6 each.
+ */
+export function weighRowWalks(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  rows: number
+): { saved: number; cost: number } {
+  const { generationId, bitflag } = instance;
+  let saved = 0;
+  let cost = 0;
+  for (const query of ctx.queriesHashMap.values()) {
+    const nodes = query.nodes;
+    if (query.walks === 0 || nodes === null) continue;
+    if (query.traitInstances.includes(instance)) {
+      const read = instance.trait[$internal].type !== 'tag' && requiresTrait(query, instance);
+      cost += query.walks * (20 + rows / 32 + (read ? 0.5 : 0.1) * countArchetypeRows(nodes));
+    } else {
+      let split = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        if ((nodes[i].words[generationId] & bitflag) !== 0) split++;
+      }
+      saved += query.walks * 3.6 * split;
+    }
+  }
+  return { saved, cost };
 }

@@ -1,3 +1,4 @@
+import type { $held, $read, $write } from '../internal';
 import type { Entity } from '../entity/types';
 import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -202,6 +203,27 @@ export type ColumnSet = {
    * Compiled the first time an entity is born into the archetype, since most are only moved into.
    */
   fill: ((row: number) => void) | undefined;
+};
+
+/**
+ * What a trait carries for access by entity id alone: a reader and a writer of its record, and
+ * while it is stored in tables the list of archetypes that hold it, by archetype id.
+ */
+export type EntityAccess = {
+  [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
+  [$write]?: (eid: number, value: unknown) => boolean | undefined;
+  [$held]?: boolean[];
+};
+
+/**
+ * Where a table trait's reader and writer by entity id go when they find no row for the trait.
+ * Both are empty while the trait is stored in tables, so a miss answers that the entity lacks it.
+ * Once the trait is stored by entity id they hold its reader and writer there. The two the trait
+ * was first given are never replaced, so code that names the trait keeps reading them as constants.
+ */
+export type MovedAccess = {
+  read: ((eid: number, out?: Record<string, unknown>) => unknown) | null;
+  write: ((eid: number, value: unknown) => boolean | undefined) | null;
 };
 
 /** What table storage compiles for a trait's schema: how to fill a row and how to empty one. */

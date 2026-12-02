@@ -1,12 +1,5 @@
-import { $held, $read, $write } from '../internal';
-import {
-  createColumnSet,
-  createEntityReader,
-  createEntityWriter,
-  createTableStore,
-  dropColumns,
-  padTableStore,
-} from '../storage/table';
+import { grantTableAccess } from '../storage/entity-access';
+import { createColumnSet, createTableStore, dropColumns, padTableStore } from '../storage/table';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { Archetype, ArchetypeGraph, ArchetypeSpace, TraitTable } from './types';
 
@@ -60,19 +53,8 @@ export function ensureTraitTable(space: ArchetypeSpace, trait: Trait): TraitTabl
     for (let id = 0; id < ids; id++) inArchetype.push(false);
     table = { inArchetype, store };
     space.tables.set(trait.id, table);
-    // Only the shared space is reached by entity id alone, so only it compiles the two.
-    if (space === sharedSpace) {
-      const direct = trait as {
-        [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
-        [$write]?: (eid: number, value: unknown) => boolean | undefined;
-        [$held]?: boolean[];
-      };
-      const read = createEntityReader(trait, space.rows, store);
-      const write = createEntityWriter(trait, space.rows, store);
-      if (read !== undefined) direct[$read] = read;
-      if (write !== undefined) direct[$write] = write;
-      direct[$held] = inArchetype;
-    }
+    // Only the shared space is reached by entity id alone.
+    if (space === sharedSpace) grantTableAccess(trait, space.rows, store, inArchetype);
   }
   return table;
 }
@@ -106,5 +88,7 @@ export function releaseArchetypes(graph: ArchetypeGraph, ownedPages: number[]) {
     space.byId[id] = undefined;
     space.free.push(id);
   }
+  for (let i = 0; i < graph.retired.length; i++) space.free.push(graph.retired[i]);
+  graph.retired.length = 0;
   for (const page of ownedPages) space.rows[page] = EMPTY_ROW_PAGE;
 }

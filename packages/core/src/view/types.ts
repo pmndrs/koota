@@ -111,6 +111,12 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 
 /** Resolves selected parameters to the stores and relation targets a view reads, in callback order. */
 export type ViewBinding = {
+  /** The storage epoch the binding was last checked in, with what it takes to make it again. */
+  epoch: number;
+  /** The storage epoch it was last made in. A check that finds none of its traits moved keeps it. */
+  built: number;
+  ctx: WorldContext | null;
+  scope: ViewScope | null;
   /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
   walkBuffers: IterationBuffers[];
   walkDepth: number;
@@ -271,13 +277,15 @@ export type ViewIterators = {
 };
 
 export type IteratorCache = {
-  keys: WeakMap<Trait | Projection, IteratorCache>;
+  keys: WeakMap<object, IteratorCache>;
   iterators: ViewIterators | undefined;
 };
 
 export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[], base: number) => R;
 
 export type IterationBuffers = {
+  /** The build of the binding the buffers were prepared for. */
+  built: number;
   /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */
   dense: DenseWalk<void> | undefined;
   denseTracked: DenseWalk<number> | undefined;

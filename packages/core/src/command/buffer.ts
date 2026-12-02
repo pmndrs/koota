@@ -151,6 +151,12 @@ export function settleWorld(ctx: WorldContext) {
     ctx.unsettled = false;
     ctx.deferDepth--;
   }
+  // Work that needs the world at rest runs here, once every scope has ended.
+  const after = ctx.afterSettle;
+  if (after !== null && ctx.deferDepth === 0) {
+    ctx.afterSettle = null;
+    after();
+  }
   if (failure) throw failure.error;
 }
 

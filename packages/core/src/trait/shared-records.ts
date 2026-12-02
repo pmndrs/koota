@@ -1,6 +1,7 @@
-import { $internal, $read, $write } from '../internal';
+import { $internal } from '../internal';
 import { createRowReader, createRowSetter } from '../storage/accessors';
-import type { Schema } from '../storage/types';
+import { grantEntityAccess } from '../storage/entity-access';
+import type { MovedAccess, Schema } from '../storage/types';
 import type { Trait, TraitInstanceArray } from './types';
 
 /**
@@ -12,8 +13,8 @@ import type { Trait, TraitInstanceArray } from './types';
 
 /**
  * The store a trait stored by entity id has for every world that shares entity ids, made the
- * first time one of them registers the trait. The reader and the writer of its records are put
- * on the trait itself, where entity methods find them. A tag stores nothing and gets neither.
+ * first time one of them registers the trait. Its reader and writer by entity id are compiled
+ * around the trait's mask slot here and handed to storage, which gives the trait its access.
  */
 export function ensureSharedStore(trait: Trait): unknown {
   const context = trait[$internal] as {
@@ -22,24 +23,22 @@ export function ensureSharedStore(trait: Trait): unknown {
   if (context.sharedStore !== undefined) return context.sharedStore;
   const store = (context.sharedStore = context.createStore());
   const mask = context.sharedMask;
-  const direct = trait as {
-    [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
-    [$write]?: (eid: number, value: unknown) => boolean | undefined;
-  };
+  let read: MovedAccess['read'] = null;
+  let write: MovedAccess['write'] = null;
   if (context.type === 'soa') {
     const schema = trait.schema as Schema;
     // Finds a record by entity id and answers nothing for an entity that lacks the trait.
     const locateHeld =
       'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return;';
-    direct[$read] = createRowReader(schema, locateHeld, mask, store);
-    direct[$write] = createRowSetter(schema, locateHeld, mask, store);
+    read = createRowReader(schema, locateHeld, mask, store);
+    write = createRowSetter(schema, locateHeld, mask, store);
   } else if (context.type === 'aos') {
     const pages = store as unknown[][];
-    direct[$read] = (eid) =>
+    read = (eid) =>
       (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0
         ? undefined
         : pages[eid >>> 10][eid & 1023];
-    direct[$write] = (eid, value) => {
+    write = (eid, value) => {
       if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return false;
       const page = pages[eid >>> 10];
       if (page[eid & 1023] === value) return false;
@@ -47,6 +46,8 @@ export function ensureSharedStore(trait: Trait): unknown {
       return true;
     };
   }
+  // A tag stores nothing and gets neither.
+  if (read !== null && write !== null) grantEntityAccess(trait, read, write);
   return store;
 }
 

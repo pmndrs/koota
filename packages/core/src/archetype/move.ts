@@ -9,11 +9,15 @@ import {
 } from '../query/reconciliation';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import {
+  dropEntityMembership,
+  dropTableMembership,
   dropTraitMembership,
-  holdsTrait,
+  holdEntityMembership,
   holdTraitMembership,
+  holdsTrait,
   settleRemoval,
 } from '../trait/membership';
+import { requestReview } from '../trait/promotion';
 import { getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -72,7 +76,11 @@ function settleMove(
   added: TraitInstance[],
   removed: TraitInstance[]
 ) {
-  for (let i = 0; i < removed.length; i++) dropTraitMembership(eid, removed[i]);
+  for (let i = 0; i < removed.length; i++) {
+    const instance = removed[i];
+    dropTraitMembership(eid, instance);
+    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+  }
   for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
 
   // A query without a list hears of the whole move once. The others hear of it trait by trait.
@@ -106,8 +114,8 @@ function moveRecords(
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
     const context = instance.trait[$internal];
-    if (context.rowAccessors === undefined) context.add(ctx, eid, instance.store, values[i]);
-    else (records ??= new Array<unknown>(added.length))[i] = context.rowAccessors.init(values[i]);
+    if (!instance.splits) context.add(ctx, eid, instance.store, values[i]);
+    else (records ??= new Array<unknown>(added.length))[i] = context.rowAccessors!.init(values[i]);
   }
   if (from !== to) {
     // With traits only added the old archetype's columns are the shared ones, with traits only
@@ -119,7 +127,8 @@ function moveRecords(
     const row = getRow(graph, eid);
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
-      instance.trait[$internal].rowAccessors?.write?.(instance.store, to.id, row, records[i]);
+      if (!instance.splits) continue;
+      instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, records[i]);
     }
   }
   for (let i = 0; i < removed.length; i++) {
@@ -192,7 +201,7 @@ function handGiven(traits: ConfigurableTrait[]) {
     if (typeof config === 'function') continue;
     const value = (config as [Trait, unknown])[1];
     const row = (config as [Trait, unknown])[0][$internal].rowAccessors;
-    if (row !== undefined) giveRowValue(row, value);
+    giveRowValue(row, value);
   }
 }
 
@@ -202,9 +211,9 @@ function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait
     const config = traits[i];
     const bare = typeof config === 'function';
     const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-    const context = trait[$internal];
-    if (context.rowAccessors !== undefined) continue;
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
+    if (instance.splits) continue;
+    const context = trait[$internal];
     // Named twice, the first config has stored its value and the entity holds the trait.
     if (holdsTrait(ctx, eid, instance)) continue;
     context.add(
@@ -240,31 +249,24 @@ function findMoveTarget(
   return to;
 }
 
-/** The move that adds one trait. There is nothing to remove, so it starts at step 2. */
+/**
+ * The move that adds one trait. There is nothing to remove, so it starts at step 2. Where the
+ * trait is stored is asked once, and each storage has the steps written out for it alone.
+ */
 export function addTraitToEntity(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
   value: unknown
 ) {
-  const eid = getEntityId(entity);
-  const accessors = instance.trait[$internal];
-
-  // A table trait is one edge of the archetype, which the row crosses.
-  if (accessors.rowAccessors !== undefined) addRecord(ctx, entity, eid, instance, value);
-  else accessors.add(ctx, eid, instance.store, value);
-  holdTraitMembership(eid, instance);
-
-  reconcileTraitQueries(ctx, entity, instance, 'add');
-
-  notifyTraitAdded(entity, instance);
+  if (instance.splits) addTableTrait(ctx, entity, instance, value);
+  else addEntityTrait(ctx, entity, instance, value);
 }
 
-/** Step 2 for one added table trait. */
-function addRecord(
+/** A table trait is one edge of the archetype, which the row crosses. The row records it. */
+export function addTableTrait(
   ctx: WorldContext,
   entity: Entity,
-  eid: number,
   instance: TraitInstance,
   value: unknown
 ) {
@@ -276,24 +278,59 @@ function addRecord(
   // The archetype the row leaves has every column the two share.
   const before = getArchetype(graph, entity);
   const after = stepArchetype(graph, before, instance);
-  const row = moveRow(graph, entity, eid, after, before, false);
+  const row = moveRow(graph, entity, getEntityId(entity), after, before, false);
   if (write !== undefined) write(instance.store, after.id, row, record);
+  instance.version++;
+
+  reconcileTraitQueries(ctx, entity, instance, 'add');
+
+  notifyTraitAdded(entity, instance);
 }
 
-/** The move that removes one trait. There is nothing to add, so it ends at step 4. */
-export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+/** A trait stored by entity id is written where the entity is, and its mask records it. */
+export function addEntityTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  value: unknown
+) {
   const eid = getEntityId(entity);
-  const accessors = instance.trait[$internal];
+  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  holdEntityMembership(eid, instance);
 
+  reconcileTraitQueries(ctx, entity, instance, 'add');
+
+  notifyTraitAdded(entity, instance);
+}
+
+/**
+ * The move that removes one trait. There is nothing to add, so it ends at step 4. Its hooks run
+ * first, while the entity still holds the trait, and then each storage has its own steps.
+ */
+export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   emit(instance.removeSubscriptions, entity);
+  if (instance.splits) removeTableTrait(ctx, entity, instance);
+  else removeEntityTrait(ctx, entity, instance);
+}
 
-  if (accessors.rowAccessors !== undefined) {
-    // The archetype the row joins has every column the two share.
-    const graph = ctx.archetypes;
-    const after = stepArchetype(graph, getArchetype(graph, entity), instance);
-    moveRow(graph, entity, eid, after, after, false);
-  } else accessors.remove(ctx, eid, instance.store);
-  dropTraitMembership(eid, instance);
+/** The row crosses the trait's edge back. A living entity that loses a table trait is counted. */
+export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const eid = getEntityId(entity);
+  // The archetype the row joins has every column the two share.
+  const graph = ctx.archetypes;
+  const after = stepArchetype(graph, getArchetype(graph, entity), instance);
+  moveRow(graph, entity, eid, after, after, false);
+  if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+  dropTableMembership(eid, instance);
+
+  reconcileTraitQueries(ctx, entity, instance, 'remove');
+}
+
+/** The value is let go where it stands and the mask records the loss. */
+export function removeEntityTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const eid = getEntityId(entity);
+  instance.trait[$internal].remove(ctx, eid, instance.store);
+  dropEntityMembership(eid, instance);
 
   reconcileTraitQueries(ctx, entity, instance, 'remove');
   settleRemoval(eid, instance);

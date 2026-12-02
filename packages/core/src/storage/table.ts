@@ -1,17 +1,16 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { compileRowLookup, readArchetypeId, readRow } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/row-pages';
 import { $internal } from '../internal';
 import {
   createInitializer,
-  createRowReader,
-  createRowSetter,
   createRowWriter,
   createLocatedAccessors,
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
+import { readRecordIn, writeRecordIn } from './entity-access';
 import type { ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
 /**
@@ -60,27 +59,9 @@ function readRecord(ctx: WorldContext, eid: number, store: unknown) {
   return readRecordIn(ctx.archetypes.rows, eid, store);
 }
 
-/** The same read against the row pages of a space. */
-function readRecordIn(rows: Uint32Array[], eid: number, store: unknown) {
-  const id = readArchetypeId(rows, eid);
-  const column = id === 0 ? undefined : (store as unknown[][])[id];
-  return column === undefined ? undefined : column[readRow(rows, eid)];
-}
-
 /** Replaces a whole record by entity and reports whether it changed. */
 function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unknown): boolean {
   return writeRecordIn(ctx.archetypes.rows, eid, store, value);
-}
-
-/** The same write against the row pages of a space. */
-function writeRecordIn(rows: Uint32Array[], eid: number, store: unknown, value: unknown): boolean {
-  const id = readArchetypeId(rows, eid);
-  const column = id === 0 ? undefined : (store as unknown[][])[id];
-  if (column === undefined) return false;
-  const row = readRow(rows, eid);
-  if (column[row] === value) return false;
-  column[row] = value;
-  return true;
 }
 
 /** The columns of the traits given, in one list a row can be moved through. */
@@ -131,11 +112,14 @@ export /* @inline */ function ensureRowFill(
 }
 
 /**
- * Hands a trait the value a spawn gave it, for the fill of the row being born to take. A tag
- * stores nothing and null stands for no value, so neither is kept.
+ * Hands a trait the value a spawn gave it, for the fill of the row being born to take. A trait
+ * that is not stored in tables has no row, a tag stores nothing and null stands for no value, so
+ * none of them is kept.
  */
-export /* @inline */ function giveRowValue(accessors: RowAccessors, value: unknown) {
-  if (value != null && accessors.write !== undefined) accessors.given = value;
+export /* @inline */ function giveRowValue(accessors: RowAccessors | undefined, value: unknown) {
+  if (accessors !== undefined && value != null && accessors.write !== undefined) {
+    accessors.given = value;
+  }
 }
 
 /**
@@ -274,40 +258,8 @@ export function dropColumns(store: unknown, archetype: number) {
  * given names. A reader or writer built around it returns early when the entity is not placed or
  * its archetype lacks the trait.
  */
-function locateByEntity(schema: Schema, rows = 'rows'): string {
+function locateByEntity(schema: Schema, rows: string): string {
   return `${compileRowLookup(rows)} if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
-}
-
-/**
- * A reader of a table trait's record by entity id alone. It is compiled around the rows and the
- * store of a space, so it needs neither the world nor the trait's instance. Undefined for a tag.
- */
-export function createEntityReader(
-  trait: Trait,
-  rows: Uint32Array[],
-  store: unknown
-): ((eid: number, out?: Record<string, unknown>) => unknown) | undefined {
-  const schema = trait.schema as Schema;
-  const type = trait[$internal].type;
-  if (type === 'tag') return undefined;
-  if (type === 'aos') return (eid) => readRecordIn(rows, eid, store);
-  return createRowReader(schema, locateByEntity(schema), rows, store);
-}
-
-/**
- * A writer of a table trait's record by entity id alone, which returns whether a value changed
- * and writes nothing for an entity that lacks the trait. Undefined for a tag.
- */
-export function createEntityWriter(
-  trait: Trait,
-  rows: Uint32Array[],
-  store: unknown
-): ((eid: number, value: unknown) => boolean | undefined) | undefined {
-  const schema = trait.schema as Schema;
-  const type = trait[$internal].type;
-  if (type === 'tag') return undefined;
-  if (type === 'aos') return (eid, value) => writeRecordIn(rows, eid, store, value);
-  return createRowSetter(schema, locateByEntity(schema), rows, store);
 }
 
 /** Gives a table trait its columns for an archetype, with room for a number of rows. */

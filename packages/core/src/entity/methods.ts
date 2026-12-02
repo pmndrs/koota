@@ -4,6 +4,7 @@ import { $held, $internal, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { EntityAccess } from '../storage/types';
 import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
 import {
   addTrait,
@@ -28,17 +29,6 @@ import { readArchetypeId } from '../archetype/row-pages';
 import { sharedRows } from '../archetype/space';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
-
-/**
- * What a trait carries for the methods below once a world that shares entity ids has registered
- * it: a reader and a writer of its record by entity id, and for a table trait the list of
- * archetypes that hold it.
- */
-type TableReads = {
-  [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
-  [$write]?: (eid: number, value: unknown) => boolean | undefined;
-  [$held]?: boolean[];
-};
 
 let installed = false;
 
@@ -86,6 +76,17 @@ export function installEntityMethods() {
 
   const methods = {
     add(this: Entity, ...traits: ConfigurableTrait[]) {
+      // One plain trait goes to the add its trait carries, which is written for its storage.
+      if (traits.length === 1 && !assertsEnabled) {
+        const config = traits[0];
+        const trait =
+          typeof config === 'function' ? config : Array.isArray(config) ? config[0] : undefined;
+        const attach = trait === undefined ? undefined : (trait as Trait)[$internal].attach;
+        if (attach !== undefined) {
+          attach(this, config);
+          return;
+        }
+      }
       addTrait(getEntityContext(this), this, traits);
     },
 
@@ -109,6 +110,14 @@ export function installEntityMethods() {
     },
 
     remove(this: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+      if (traits.length === 1 && !assertsEnabled) {
+        const trait = traits[0];
+        const detach = typeof trait === 'function' ? (trait as Trait)[$internal].detach : undefined;
+        if (detach !== undefined) {
+          detach(this, trait as Trait);
+          return;
+        }
+      }
       const ctx = sharedPageOwners[getEntityId(this) >>> 10];
       // A released page has no owner. Its world was destroyed, so nothing is left to remove.
       if (ctx !== null) removeTrait(ctx, this, traits);
@@ -123,8 +132,8 @@ export function installEntityMethods() {
       // world with entity methods shares keeps both, so no world is looked up. Comparing with
       // true hands the caller a plain condition. A bare list element would have to be converted
       // to one first.
-      const held = (trait as TableReads)[$held];
-      if (held !== undefined) return held[readArchetypeId(sharedRows, eid)] === true;
+      const held = (trait as EntityAccess)[$held];
+      if (held !== undefined && held[readArchetypeId(sharedRows, eid)] === true) return true;
       // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
       return !!(mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit);
@@ -143,7 +152,7 @@ export function installEntityMethods() {
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
       // A trait's record is read by entity id alone, from storage every world with entity
       // methods shares. Its reader makes a record or fills the one given.
-      const read = (trait as TableReads)[$read];
+      const read = (trait as EntityAccess)[$read];
       if (read !== undefined && !assertsEnabled) return read(getEntityId(this), out);
       return getWithWorld(this, trait, out);
     },
@@ -152,7 +161,7 @@ export function installEntityMethods() {
       // A trait's record is written by entity id alone, to storage every world with entity
       // methods shares. The world is only found for the trait's revision and for whoever observes
       // its changes.
-      const write = (trait as TableReads)[$write];
+      const write = (trait as EntityAccess)[$write];
       if (write !== undefined && !assertsEnabled && typeof value !== 'function') {
         const eid = getEntityId(this);
         const ctx = sharedPageOwners[eid >>> 10];

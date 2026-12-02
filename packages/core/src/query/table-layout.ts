@@ -159,8 +159,8 @@ function gatherPages(
   length: number,
   pages: QueryPage<any>[]
 ) {
-  const { instances, traits } = binding;
-  const mixed = traits.some((trait) => trait.storage !== 'table');
+  const instances = binding.instances;
+  const mixed = instances.some((instance) => !instance.splits);
   const groups = groupRows(graph, entities, length, mixed);
   for (let g = 0; g < groups.length; g++) {
     const { archetype, page, entities: members, rows: tableRows, ids } = groups[g];
@@ -170,7 +170,7 @@ function gatherPages(
     const indices: (Uint16Array | Uint32Array)[] = [];
     for (let j = 0; j < instances.length; j++) {
       const instance = instances[j];
-      if (traits[j].storage !== 'table') {
+      if (!instance.splits) {
         stores.push(getColumnPage(instance, page));
         indices.push(idRows);
       } else {
