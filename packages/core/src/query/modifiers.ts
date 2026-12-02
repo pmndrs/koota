@@ -1,4 +1,3 @@
-import { assertsEnabled } from '../build-flags';
 import { $internal, $stable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -94,6 +93,8 @@ function createModifier<TType extends string>(
   // The type comes first in every modifier literal. A literal that starts with a computed key
   // keeps only four properties in the object.
   return {
+    [$modifier]: true,
+    [$stable]: false,
     type,
     [$modifier]: true,
     [$stable]: false,

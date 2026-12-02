@@ -24,7 +24,6 @@ import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait, removeMachineTrait } from '../machine/transitions';
 import { resolveTargetQuery } from '../query/query';
-import { reconcileGainedTraits } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
 import {
