@@ -56,9 +56,24 @@ world.query(Or(IsBoss, Not(IsHidden, IsDisabled))) // Bosses or entities with ne
 
 Static and tracking branches can share an `Or`. In `Or(Changed(Position), IsVisible)`, visible entities appear on every read while changes to other entities are consumed once. Tracking modifiers outside `Or` still have to fire for an entity to match.
 
+## Where
+
+`Where(Trait, predicate)` filters by a data trait’s current value.
+
+```js
+const LowHealth = Where(Health, (h) => h.current < h.max * 0.25)
+world.query(Position, LowHealth).each((position) => drawWarning(position))
+```
+
+Reuse the predicate or modifier across frames so walks can reuse cached matches.
+
+Use a pure predicate that returns a boolean for every value and reads only the borrowed value and fixed inputs. `Where` composes with `Or` and tracking modifiers. `onEnter` and `onExit` fire when membership changes.
+
+## Tracking modifiers
+
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals, including [destroyed entities](#destroyed-entities) that have not been evicted.
 
-## Added
+### Added
 
 The `Added` modifier tracks all entities that have added the specified traits or relations since the last time the query was run. A new instance of the modifier must be created for tracking to be unique.
 
@@ -84,7 +99,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 // After running the query, the Added modifier is reset
 ```
 
-## Removed
+### Removed
 
 The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including [destroyed entities](#destroyed-entities). Read retained values through `each` arguments or `getPages` stores until the trait is added back or the entity is evicted. A custom `remove` accessor may clear retained data. Ordinary entity methods require a live entity, and `get` returns `undefined` for a removed trait on a live entity. A new instance of the modifier must be created for tracking to be unique.
 
@@ -110,7 +125,7 @@ const eitherRemoved = world.query(Or(Removed(Position), Removed(Velocity)))
 // After running the query, the Removed modifier is reset
 ```
 
-## Changed
+### Changed
 
 `Changed` tracks additions and writes to the specified traits or relation stores. Its first run includes all current matches. Create a separate modifier for each independent reader.
 
@@ -221,6 +236,8 @@ Koota allows you to subscribe to add, remove, and change events for specific tra
 - `onChange` triggers after a trait is added (including spawn), written with `entity.set()` or `entity.upsert()`, or flagged with `entity.changed()`. It also reports writes detected by `.each()`.
 
 Subscriptions only report future events. `Changed` queries also include current matches on their first run.
+
+A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. To observe writes in `each`, register the query before the walk. Detected writes update matches when the walk finishes. After writing directly to a store or mutating a nested object, call `entity.changed(Trait)`.
 
 ```js
 // Subscribe to Position changes

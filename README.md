@@ -735,6 +735,31 @@ Traits, relations and relation pairs can be mixed in one `Or`.
 const targets = world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 ```
 
+#### Where
+
+`Where(Trait, predicate)` filters entities by a data trait’s current value. Define the modifier once so repeated queries reuse its cached matches.
+
+```js
+const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
+
+function drawWarnings(world) {
+  world.query(Position, LowHealth).each((position) => drawWarning(position))
+}
+```
+
+The view updates when an entity crosses the threshold.
+
+```js
+const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
+const warnings = world.query(Position, LowHealth)
+warnings.entities.includes(unit) // true
+
+unit.set(Health, { current: 80 })
+warnings.entities.includes(unit) // false
+```
+
+### Tracking modifiers
+
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
 
 #### Added

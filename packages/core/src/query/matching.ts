@@ -6,7 +6,7 @@ import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
 import { DESTROYED_WORD } from '../trait/mask-table';
 import type { WorldContext } from '../world/types';
-import type { QueryInstance, ResolvedRelationFilter } from './types';
+import type { QueryInstance, ResolvedRelationFilter, ValueFilter } from './types';
 
 export function matchesQuery(ctx: WorldContext, query: QueryInstance, entity: Entity): boolean {
   if (
@@ -109,9 +109,34 @@ export function matchesQueryFilters(
     }
   }
 
-  if (or) return true;
-  if (matchesOrMasks(ctx, orFilters.orMasks!, getEntityId(entity), query.retains)) return true;
-  const branches = orFilters.not;
+  const eid = getEntityId(entity);
+  const required = orFilters.requiredValues;
+  if (required !== null && !matchesRequiredValues(required, eid)) return false;
+  if (or || matchesOrMasks(ctx, orFilters.orMasks!, eid, query.retains)) return true;
+  const values = orFilters.orValues;
+  if (values !== null && matchesOrValues(values, eid, query.retains)) return true;
+  return orFilters.not.length !== 0 && matchesNegatedBranch(ctx, query, entity);
+}
+
+function matchesRequiredValues(values: ValueFilter[], eid: number) {
+  for (let i = 0; i < values.length; i++) if (!values[i].test(eid)) return false;
+  return true;
+}
+
+function matchesOrValues(values: ValueFilter[], eid: number, retained: boolean) {
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  for (let i = 0; i < values.length; i++) {
+    const { instance, test } = values[i];
+    const page = instance.masks[pageId];
+    const held = retained ? page[slot] | page[slot + DESTROYED_WORD] : page[slot];
+    if ((held & instance.bitflag) !== 0 && test(eid)) return true;
+  }
+  return false;
+}
+
+function matchesNegatedBranch(ctx: WorldContext, query: QueryInstance, entity: Entity) {
+  const branches = query.filters!.not;
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
@@ -156,6 +181,14 @@ export /* @inline @pure */ function hasFilterPair(
   return matches !== undefined
     ? hasRelationTargetInSet(ctx, filter.relation, entity, matches)
     : hasRelationPair(ctx, entity, filter);
+}
+
+/** A mask-only alternative survives into the next tracking batch while its entity is alive. */
+export function matchesLiveOrMasks(ctx: WorldContext, query: QueryInstance, entity: Entity) {
+  return (
+    isEntityAlive(ctx.entityIndex, entity) &&
+    matchesOrMasks(ctx, query.filters!.orMasks!, getEntityId(entity), query.retains)
+  );
 }
 
 /** Any held positive bit or absent negative bit satisfies the disjunction. */

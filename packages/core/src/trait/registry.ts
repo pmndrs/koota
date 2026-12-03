@@ -38,6 +38,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     reconcileMembership: undefined,
     queries: [],
     trackingQueries: [],
+    valueQueries: null,
+    reconcileWrite: undefined,
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],

@@ -1,7 +1,7 @@
 import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
+import { finishUntrackedWalk, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
   Callback,
   EntitySource,
@@ -92,14 +92,21 @@ export class EntityView {
   }
 
   forEach(callback: (entity: Entity, index: number) => void) {
-    const { dense, length } = this.getSource();
+    const source = this.getSource();
+    const { dense, length } = source;
     const guard = this.guard;
-    if (guard) guard.iterating++;
+    if (guard) {
+      guard.readers++;
+      guard.iterating++;
+    }
     beginDefer(this.ctx);
     try {
       for (let i = 0; i < length; i++) callback(dense[i] as Entity, i);
     } finally {
-      if (guard) guard.iterating--;
+      if (guard) {
+        guard.iterating--;
+        if (source.dense === dense) guard.readers--;
+      }
       endDefer(this.ctx);
     }
   }
@@ -116,21 +123,25 @@ export class EntityView {
    * Everything a change observer needs is one call away.
    */
   each(callback: Callback) {
-    const { dense, length } = this.getSource();
+    const source = this.getSource();
+    const { dense, length } = source;
     if (length === 0) return this;
     const { ctx, binding, pool } = this;
     const guard = this.guard;
-    const entities = dense as Entity[];
     const buffers = takeIterationBuffers(pool, binding);
     buffers.guard = guard;
-    if (guard) guard.iterating++;
+    if (guard) {
+      guard.readers++;
+      guard.iterating++;
+    }
     beginDefer(ctx);
-    if (binding.untracked === ctx.trackingRevision) {
+    const revision = ctx.trackingRevision;
+    if (binding.untracked === revision) {
       // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores);
-      endEach(ctx, buffers);
+      buffers.iterators!.each(ctx, source, length, callback, buffers, binding.stores);
+      finishUntrackedWalk(ctx, buffers, source, dense, length, revision);
     } else {
-      walkDetecting(ctx, binding, entities, length, callback, buffers);
+      walkDetecting(ctx, binding, source, length, callback, buffers);
     }
     return this;
   }

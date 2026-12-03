@@ -172,7 +172,7 @@ export interface ViewIterator extends IterableIterator<Entity> {
 
 export type Iterate<R = void> = (
   ctx: WorldContext,
-  entities: readonly Entity[],
+  source: EntitySource,
   length: number,
   callback: Callback,
   buffers: IterationBuffers,

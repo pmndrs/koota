@@ -4,8 +4,7 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
-import { reconcileChangedTracking } from '../query/reconciliation';
-import { batchQueryUpdates } from '../query/updates';
+import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
 import type { CursorKind, CursorSource } from '../storage/types';
@@ -14,6 +13,7 @@ import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
   Callback,
+  EntitySource,
   IterationBufferPool,
   IterationBuffers,
   IteratorCache,
@@ -117,6 +117,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 
   // A defer scope keeps every row's entity, traits and pairs alive until the walk ends.
   const setup = (kind: CursorKind) => `
+    var entities = source.dense;
     var cursors = buffers.cursors;
     ${hoist.join('\n    ')}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
@@ -144,7 +145,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   // whole walk a try keeps V8 from moving checks and loads out of the loop once the walk is
   // inlined. Around one step it costs nothing.
   const guard = (body: string) => `try {${body}
-      } catch (error) { endEach(ctx, buffers); throw error; }`;
+      } catch (error) { endEach(ctx, buffers, source, entities); throw error; }`;
 
   return new Function(
     'a',
@@ -157,9 +158,9 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   return {
-    each: function each(ctx, entities, length, callback, buffers, stores) {${setup('plain')}${loop(guard(step('plain', [], write)))}
+    each: function each(ctx, source, length, callback, buffers, stores) {${setup('plain')}${loop(guard(step('plain', [], write)))}
     },
-    track: function track(ctx, entities, length, callback, buffers, stores) {${setup('write')}
+    track: function track(ctx, source, length, callback, buffers, stores) {${setup('write')}
     ${tracked.join('\n    ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
     var changedSlots = buffers.changedSlots, changed = 0;${loop(step('write', snapshot, detect))}
@@ -233,24 +234,26 @@ function atomicChanged(value: any, snapshot: IterationBuffers['atomicSnapshots']
 export function walkDetecting(
   ctx: WorldContext,
   binding: ViewBinding,
-  entities: Entity[],
+  source: EntitySource,
   length: number,
   callback: Callback,
   buffers: IterationBuffers
 ) {
+  const entities = source.dense;
   const { instances, stores } = binding;
   const iterators = buffers.iterators!;
+  const revision = ctx.trackingRevision;
   if (!trackTraits(instances, buffers.tracked)) {
     binding.untracked = ctx.trackingRevision;
     // The untracked walk ends itself when the callback throws.
-    iterators.each(ctx, entities, length, callback, buffers, stores);
-    endEach(ctx, buffers);
+    iterators.each(ctx, source, length, callback, buffers, stores);
+    finishUntrackedWalk(ctx, buffers, source, entities, length, revision);
     return;
   }
   try {
-    const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores);
-    if (changedCount) {
-      batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount);
+    const changedCount = iterators.track(ctx, source, length, callback, buffers, stores);
+    if (changedCount || revision !== ctx.trackingRevision) {
+      batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount, entities, length, revision);
       for (let i = 0; i < changedCount; i++) {
         const slot = buffers.changedSlots[i];
         if (slot >= 0) emit(instances[slot].changeSubscriptions, buffers.changedEntities[i]);
@@ -258,11 +261,36 @@ export function walkDetecting(
     }
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
-    endEach(ctx, buffers);
+    endEach(ctx, buffers, source, entities);
   }
 }
 
-function reconcileWalk(ctx: WorldContext, _root: null, buffers: IterationBuffers, changed: number) {
+/** A query seeded inside the callback may have read a row before its final writeback. */
+export function finishUntrackedWalk(
+  ctx: WorldContext,
+  buffers: IterationBuffers,
+  source: EntitySource,
+  entities: readonly number[],
+  length: number,
+  revision: number
+) {
+  if (revision === ctx.trackingRevision) return endEach(ctx, buffers, source, entities);
+  try {
+    batchQueryUpdates(ctx, null, reconcileWalk, buffers, 0, entities, length, revision);
+  } finally {
+    endEach(ctx, buffers, source, entities);
+  }
+}
+
+function reconcileWalk(
+  ctx: WorldContext,
+  _root: null,
+  buffers: IterationBuffers,
+  changed: number,
+  entities: readonly number[],
+  length: number,
+  revision: number
+) {
   const { instances } = buffers.binding!;
   for (let i = 0; i < changed; i++) {
     const entity = buffers.changedEntities[i];
@@ -272,19 +300,45 @@ function reconcileWalk(ctx: WorldContext, _root: null, buffers: IterationBuffers
       buffers.changedSlots[i] = -1;
     } else {
       data.version++;
-      if (data.trackingQueries.length) reconcileChangedTracking(ctx, entity, data);
+      data.reconcileWrite?.(ctx, entity, data);
+    }
+  }
+  if (revision !== ctx.trackingRevision)
+    recheckNewValueQueries(ctx, instances, entities, length, revision);
+}
+
+function recheckNewValueQueries(
+  ctx: WorldContext,
+  instances: TraitInstance[],
+  entities: readonly number[],
+  length: number,
+  revision: number
+) {
+  for (const data of instances) {
+    if (!data.valueQueries) continue;
+    for (const query of data.valueQueries) {
+      if (query.filters!.valueRevision <= revision) continue;
+      for (let i = 0; i < length; i++) {
+        const entity = entities[i] as Entity;
+        if (query.inputs) queueQueryRecheck(ctx, query.inputs, entity);
+        else recheckQuery(query, entity, false);
+      }
     }
   }
 }
 
-/**
- * Ends an each walk and returns its buffers to their pool. The untracked walk calls it when a
- * callback throws, and whoever started that walk calls it when it returns. Changes are reported
- * before the deferred structural changes apply.
- */
-export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
+/** Return the walk's buffers and let deferred structural changes apply. */
+export function endEach(
+  ctx: WorldContext,
+  buffers: IterationBuffers,
+  source: EntitySource,
+  entities: readonly number[]
+) {
   const { guard, pool } = buffers;
-  if (guard) guard.iterating--;
+  if (guard) {
+    guard.iterating--;
+    if (source.dense === entities) guard.readers--;
+  }
   bumpVersions(buffers.binding!.instances);
   buffers.next = pool.iterationBuffers;
   pool.iterationBuffers = buffers;
@@ -381,7 +435,10 @@ function trackTraits(instances: TraitInstance[], tracked: boolean[]) {
   let anyTracked = false;
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
-    tracked[i] = hasSubscribers(instance.changeSubscriptions) || hasChangedQuery(instance);
+    tracked[i] =
+      instance.valueQueries !== null ||
+      hasSubscribers(instance.changeSubscriptions) ||
+      hasChangedQuery(instance);
     if (tracked[i]) anyTracked = true;
   }
   return anyTracked;

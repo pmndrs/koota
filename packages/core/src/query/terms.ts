@@ -1,3 +1,4 @@
+import { getEntityId } from '../entity/handle';
 import { createPageTable } from '../entity/page-table';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
@@ -7,7 +8,9 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { getTrackingType, isTrackingModifier } from './modifiers';
+import { matchesMaskWord } from './matching';
+import { addEntityToQuery, removeEntityFromQuery } from './membership';
+import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
 import { createQuery, isModifier, isQuery } from './query';
 import { EMPTY_TRACKER_PAGE } from './tracking';
 import type {
@@ -16,6 +19,7 @@ import type {
   QueryInstance,
   ResolvedRelationFilter,
   TrackingGroup,
+  WhereModifier,
 } from './types';
 
 export const IsExcluded: TagTrait = trait();
@@ -154,7 +158,16 @@ function addMaskBits(masks: number[], genId: number, bits: number, term: 1 | 2 |
 
 /** Allocate pair and or filters only when the static mask table cannot express them. */
 function ensureQueryFilters(query: QueryInstance) {
-  return (query.filters ??= { pairs: [], orMasks: null, not: [], tracking: null });
+  return (query.filters ??= {
+    pairs: [],
+    reconcileWrite: null,
+    valueRevision: 0,
+    requiredValues: null,
+    orValues: null,
+    orMasks: null,
+    not: [],
+    tracking: null,
+  });
 }
 
 /** A static or term can be satisfied by a held bit, a pair or a negated branch. */
@@ -162,6 +175,37 @@ function ensureOrFilters(query: QueryInstance) {
   const filters = ensureQueryFilters(query);
   filters.orMasks ??= [];
   return filters;
+}
+
+/** Bind a predicate to this world's trait store. */
+function addValueFilter(
+  ctx: WorldContext,
+  query: QueryInstance,
+  modifier: WhereModifier,
+  or: boolean
+) {
+  const [trait, predicate] = modifier.inputs;
+  const instance = ensureTraitInstance(ctx, trait);
+  const read = bindValueReader(ctx, instance);
+  const test = (eid: number) => predicate(read(eid));
+  const values = or
+    ? (ensureOrFilters(query).orValues ??= [])
+    : (ensureQueryFilters(query).requiredValues ??= []);
+  values.push({ instance, test });
+  return instance;
+}
+
+/** Reuse one complete record when reading a column-backed trait for a predicate. */
+export function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
+  const { get, getInto, type } = instance.trait[$internal];
+  const { store } = instance;
+  if (type !== 'soa') return (eid: number) => get(ctx, eid, store);
+  let record: ReturnType<typeof get>;
+  return (eid: number) => {
+    if (record === undefined) record = get(ctx, eid, store);
+    else getInto(ctx, eid, store, record);
+    return record;
+  };
 }
 
 /** Compile masks and filters and report whether spawn and destroy must visit this query. */
@@ -200,7 +244,9 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     if (isModifier(parameter)) {
       const traits = parameter.traits;
       const pairs = parameter.pairs;
-      if (parameter.type === 'not') {
+      if (isWhereModifier(parameter)) {
+        required.push(addValueFilter(ctx, query, parameter, false));
+      } else if (parameter.type === 'not') {
         for (let j = 0; j < traits.length; j++) forbidden.push(ensureTraitInstance(ctx, traits[j]));
         if (pairs !== null)
           for (let j = 0; j < pairs.length; j++) addPairFilter(ctx, query, pairs[j], 2);
@@ -215,7 +261,9 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         if (nested !== null) {
           for (let j = 0; j < nested.length; j++) {
             const branch = nested[j];
-            if (branch.type === 'not') {
+            if (isWhereModifier(branch)) {
+              all.push(addValueFilter(ctx, query, branch, true));
+            } else if (branch.type === 'not') {
               ensureOrFilters(query);
               const masks: number[] = [];
               const pairs: ResolvedRelationFilter[] = [];
@@ -261,13 +309,15 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     query.filters?.not.length === 1 &&
     or.length === 0 &&
     !query.filters.tracking &&
+    query.filters.orValues === null &&
     !query.filters.pairs.some((filter) => filter.term === 3)
   ) {
     masks.push(...query.filters.not[0].masks);
     for (const pair of query.filters.not[0].pairs) pair.term = 2;
     query.filters.orMasks = null;
     query.filters.not = [];
-    if (query.filters.pairs.length === 0) query.filters = null;
+    if (query.filters.pairs.length === 0 && query.filters.requiredValues === null)
+      query.filters = null;
   } else if (query.filters !== null && query.filters.not.length !== 0) {
     const filters = query.filters;
     // Single absent traits share a mask check with the positive alternatives.
@@ -291,6 +341,26 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
   for (let i = 0; i < or.length; i++) {
     all.push(or[i]);
     addMaskBits(orMasks ?? masks, or[i].generationId, or[i].bitflag, 3);
+  }
+  // The common inline query needs one membership word and one predicate on a write.
+  const values = query.filters?.requiredValues;
+  if (
+    values?.length === 1 &&
+    masks.length === 4 &&
+    parameters.every((p) => typeof p === 'function' || (isModifier(p) && p.type === 'where'))
+  ) {
+    const [generation, required, forbidden] = masks;
+    const pages = ctx.entityMasks[generation];
+    const test = values[0].test;
+    query.filters!.reconcileWrite = (_ctx, entity) => {
+      const eid = getEntityId(entity);
+      if (
+        matchesMaskWord(pages[eid >>> 10][(eid & 1023) << 2], required, forbidden, 0) &&
+        test(eid)
+      ) {
+        addEntityToQuery(query, entity);
+      } else removeEntityFromQuery(query, entity);
+    };
   }
   query.rechecks = or.length !== 0 || query.filters !== null || query.identifierFilters !== undefined;
 

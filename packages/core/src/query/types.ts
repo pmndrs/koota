@@ -2,7 +2,14 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { ExtractStore, IsTag, Trait, TraitInput, TraitInstance } from '../trait/types';
+import type {
+  ExtractStore,
+  IsTag,
+  Trait,
+  TraitInput,
+  TraitInstance,
+  TraitRecord,
+} from '../trait/types';
 import type {
   EntityComparator,
   EntityView,
@@ -95,6 +102,15 @@ export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = st
   inputs: readonly unknown[] | null;
 };
 
+/** Reads one borrowed trait value. The predicate must be pure and must not retain the value. */
+export type ValuePredicate<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => boolean;
+
+export type WhereModifier = Modifier<[], 'where'> & {
+  inputs: readonly [Trait, ValuePredicate];
+};
+
+export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
+
 /** Parameter types that can be passed to Or modifier */
 export type OrParameter = TraitInput | RelationPair | Modifier;
 
@@ -166,7 +182,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   exposed: SparseSet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;
-  /** Open for...of iterators that read the exposed array. A change detaches it while nonzero. */
+  /** Active readers of the exposed array. A removal detaches it while nonzero. */
   readers: number;
   isTracking: boolean;
   /**
@@ -177,6 +193,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];
+    /** Reconciles a write against one value predicate and plain trait requirements. */
+    reconcileWrite: ((ctx: WorldContext, entity: Entity) => void) | null;
+    valueRevision: number;
+    requiredValues: ValueFilter[] | null;
+    orValues: ValueFilter[] | null;
     /** Null without a static or term, otherwise positive and single absent alternatives. */
     orMasks: number[] | null;
     /** Each branch requires every listed trait and pair to be absent. */

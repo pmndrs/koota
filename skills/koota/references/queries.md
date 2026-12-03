@@ -7,7 +7,7 @@ Complete guide to querying entities in Koota.
 - [Basic queries](#basic-queries)
 - [Query lifecycle](#query-lifecycle) - Entering and exiting matching conditions
 - [Iterating entities](#iterating-entities) - Direct and indexed loops
-- [Query modifiers](#query-modifiers) - Not, Or
+- [Query modifiers](#query-modifiers) - Not, Or, Where
 - [Tracking modifiers](#tracking-modifiers) - Added, Removed, Changed
 - [Caching queries](#caching-queries) - createQuery for performance
 - [Change detection](#change-detection) - automatic with each
@@ -133,6 +133,31 @@ world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 Tracking modifiers accept pairs too. `Added(ChildOf(parent))` tracks that one pair, while `Added(ChildOf), ChildOf(parent)` tracks any `ChildOf` pair and filters by target.
 
 `Or(Not(T))` is equivalent to `Not(T)`. A branch `Not(A, B)` requires both traits to be absent, while separate branches `Or(Not(A), Not(B))` require either absence.
+
+### Where
+
+`Where(Trait, predicate)` filters entities by a data trait’s current value. Define the modifier once so repeated queries reuse its cached matches.
+
+```js
+const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
+
+function drawWarnings(world) {
+  world.query(Position, LowHealth).each((position) => drawWarning(position))
+}
+```
+
+The view updates when an entity crosses the threshold.
+
+```js
+const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
+const warnings = world.query(Position, LowHealth)
+warnings.entities.includes(unit) // true
+
+unit.set(Health, { current: 80 })
+warnings.entities.includes(unit) // false
+```
+
+Use a pure predicate that returns a boolean for every value and reads only the borrowed value and fixed inputs. `Where` composes with `Or` and tracking modifiers. `onEnter` and `onExit` fire when membership changes.
 
 ## Tracking modifiers
 
@@ -275,7 +300,9 @@ function updateMovement(world: World) {
 
 ## Change detection
 
-`each` automatically detects changes for traits tracked via `onChange` or `Changed` modifier.
+`each` automatically detects changes for traits tracked via `onChange`, `Changed` or `Where`.
+
+A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. To observe writes in `each`, register the query before the walk. Detected writes update matches when the walk finishes. After writing directly to a store or mutating a nested object, call `entity.changed(Trait)`.
 
 ```typescript
 // Default: selective detection (only tracked traits)

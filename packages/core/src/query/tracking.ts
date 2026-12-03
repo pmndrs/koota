@@ -11,6 +11,7 @@ import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
+  matchesLiveOrMasks,
   matchesStaticMasks,
   matchesQueryFilters,
 } from './matching';
@@ -40,11 +41,20 @@ export function consumeTrackingBatch(query: QueryInstance) {
   for (let i = 0; i < length; i++) {
     resetQueryTrackingBitmasks(query, getEntityId(dense[i] as Entity));
   }
-  if (query.filters?.tracking === 'or') {
-    // Pending matches already satisfy the mandatory terms. Carry forward their static alternatives.
+  const filters = query.filters;
+  if (filters?.tracking === 'or') {
+    // Choose the static alternative test once for every row carried into the next batch.
+    const matches =
+      filters.orMasks !== null &&
+      !filters.pairs.length &&
+      !filters.not.length &&
+      filters.requiredValues === null &&
+      filters.orValues === null
+        ? matchesLiveOrMasks
+        : matchesQueryFilters;
     for (let i = 0; i < length; i++) {
       const entity = dense[i] as Entity;
-      if (matchesQueryFilters(query.ctx, query, entity)) next.add(entity);
+      if (matches(query.ctx, query, entity)) next.add(entity);
     }
   }
 }

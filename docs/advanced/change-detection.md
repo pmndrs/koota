@@ -6,7 +6,7 @@ nav: 12
 
 ## `each`
 
-`each` turns on change detection for traits that are being tracked via `onChange` or the `Changed` modifier. Walks over traits that nothing tracks skip it.
+`each` turns on change detection for traits observed by `onChange`, `Changed` or `Where`. Walks over traits that nothing tracks skip it.
 
 ```js
 world.onChange(Position, (entity) => {})

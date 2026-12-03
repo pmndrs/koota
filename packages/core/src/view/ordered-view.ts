@@ -23,7 +23,7 @@ export class OrderedSource implements EntitySource {
   dense: Entity[];
   /** Callback walks in progress. */
   iterating = 0;
-  /** Open for...of iterators that read the current array. A write replaces it while nonzero. */
+  /** Readers of the current array. A write replaces it while nonzero. */
   readers = 0;
   views: ListView[] = [];
   dropped: Entity | undefined = undefined;

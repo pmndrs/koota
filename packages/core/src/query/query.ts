@@ -93,6 +93,10 @@ function hashModifierExtras(param: Modifier, cursor: number, pairKeys: string[])
   if (nested === null) return cursor;
   for (let n = 0; n < nested.length; n++) {
     const modifier = nested[n];
+    if (modifier.type === 'where') {
+      sortBuf[cursor++] = modifier.id + 0.75;
+      continue;
+    }
     if (modifier.type === 'not') {
       // Keep each conjunction of absent inputs together inside the disjunction.
       const keys = modifier.traitIds.map((id) => `t${id}`);
@@ -161,6 +165,11 @@ export const createQueryHash = (
       continue;
     }
 
+    // Traits and pairs use integers and nested trackers use half steps. Value terms own the quarters.
+    if (param.type === 'where') {
+      sortBuf[cursor++] = param.id + 0.25;
+      continue;
+    }
     for (let j = 0; j < param.traitIds.length; j++) {
       sortBuf[cursor++] = param.id * MODIFIER_FACTOR + param.traitIds[j];
     }

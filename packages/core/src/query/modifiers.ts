@@ -1,8 +1,9 @@
+import { assertsEnabled } from '../build-flags';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { resolveTrait } from '../trait/trait';
-import type { ExtractModifierTraits, Trait, TraitInput } from '../trait/types';
+import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
   EventType,
@@ -11,6 +12,8 @@ import type {
   ModifierInput,
   OrModifier,
   OrParameter,
+  ValuePredicate,
+  WhereModifier,
 } from './types';
 
 /**
@@ -155,6 +158,38 @@ export const Or = <T extends OrParameter[]>(...params: T): OrModifier<T> => {
   return internModifier(orCache, 'or', 2, params) as unknown as OrModifier<T>;
 };
 
+let nextValueId = 0;
+
+/** Matches the current value of one data trait without projecting it into each. */
+export function Where<T extends Trait>(
+  trait: T extends TagTrait ? never : T,
+  predicate: ValuePredicate<T>
+): Modifier<[], 'where'> {
+  return trait[$internal].valueModifiers?.get(predicate) ?? createWhere(trait, predicate);
+}
+
+function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
+  if (assertsEnabled && trait[$internal].type === 'tag') {
+    throw new Error('Koota: [WHERE_TRAIT] Where requires a trait with data.');
+  }
+  const modifier: WhereModifier = {
+    [$modifier]: true,
+    type: 'where',
+    id: nextValueId++,
+    traits: [],
+    traitIds: [],
+    pairs: null,
+    modifiers: null,
+    inputs: [trait, predicate],
+  };
+  (trait[$internal].valueModifiers ??= new WeakMap()).set(predicate, modifier);
+  return modifier;
+}
+
+export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
+  return modifier.type === 'where';
+}
+
 export function createRemoved() {
   const id = createTrackingId();
   const type = `removed-${id}` as const;
@@ -170,7 +205,7 @@ export function createRemoved() {
   };
 }
 
-// Ids 0 to 2 belong to the has, not and or modifiers, which track nothing.
+// Tracking reader ids follow has, not and or.
 let cursor = 3;
 
 /**
