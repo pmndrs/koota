@@ -172,15 +172,18 @@ export function swapMarks(archetype: Archetype, row: number, last: number) {
 export function compileMarkedRows(test: MarkTest): MarkedRows {
   const terms: string[] = [];
   const heads: string[] = [];
+  const full: string[] = [];
   let bind = 'var mka = ctx.archetypes.byId[pg], mk = mka.marks, mh = mka.markHeads;';
   test.required.forEach((slot, k) => {
     bind += ` var mr${k} = mk[${slot}], hr${k} = mh[${slot}];`;
     terms.push(`mr${k}[w]`);
     heads.push(`hr${k}[h]`);
+    full.push(`mc[${slot}] === mka.entities.length`);
   });
   test.forbidden.forEach((slot, k) => {
     bind += ` var mf${k} = mk[${slot}];`;
     terms.push(`~mf${k}[w]`);
+    full.push(`mc[${slot}] === 0`);
   });
   if (test.either.length !== 0) {
     const any: string[] = [];
@@ -200,7 +203,10 @@ export function compileMarkedRows(test: MarkTest): MarkedRows {
     }
     terms.push(`(${any.join(' | ')})`);
     heads.push(`(${anyHead.join(' | ')})`);
+    full.push(tables.length !== 0 ? 'mo !== 0' : 'false');
   }
+  // The archetype counts the marks of each trait, which says when every row passes.
+  bind += ` var mc = mka.markCounts, mfull = ${full.join(' && ')};`;
   // A single column is read as an unsigned number, which the loops want as an integer.
   const word = terms.length === 1 ? `${terms[0]} | 0` : terms.join(' & ');
   const head = heads.length === 1 ? `${heads[0]} | 0` : heads.join(' & ');
@@ -226,21 +232,26 @@ export function compileMarkedRows(test: MarkTest): MarkedRows {
           ${body}
         }
       }`;
-  const rows = (body: string) =>
-    words(`while (word !== 0) {
+  // An archetype whose rows all pass is walked as a count and reads no bits, which is what a
+  // trait that every entity of the archetype holds gives.
+  const rows = (body: string) => `if (mfull) {
+        for (var row = start; row < limit; row = (row + 1) | 0) {
+          ${body}
+        }
+      } else {
+        ${words(`while (word !== 0) {
             var row = ((w << 5) + 31 - Math.clz32(word & -word)) | 0;
             word &= word - 1;
             ${body}
-          }`);
+          }`)}
+      }`;
   return { bind, words, rows };
 }
 
 /**
  * Compiles what reads the marked rows of a list of archetypes without walking them with a
- * callback: how many there are, their entities, the first of them and the runs they form. A run
- * is an archetype's id with a first row and the row after its last, and the set bits of a word
- * are read a stretch at a time. Each uses the loops the walk uses, so the walk and these readers
- * agree by construction.
+ * callback: how many there are, their entities and the first of them. Each uses the loops the
+ * walk uses, so the walk and these readers agree by construction.
  */
 export function compileMarkReaders(test: MarkTest): MarkReaders {
   const marked = compileMarkedRows(test);
@@ -283,22 +294,6 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
           return n;
         }
         ${append(true)}
-        return n;
-      },
-      runs: function runs(ctx, nodes, out) {
-        var n = 0;
-        ${scan(
-          `var base = n;
-      ${marked.words(`while (word !== 0) {
-            var s = 31 - Math.clz32(word & -word);
-            var t = ~(word >>> s);
-            var len = t === 0 ? 32 : 31 - Math.clz32(t & -t);
-            var from = ((w << 5) + s) | 0;
-            if (n !== base && out[n - 1] === from) out[n - 1] = from + len;
-            else { out[n] = pg; out[n + 1] = from; out[n + 2] = from + len; n = (n + 3) | 0; }
-            word = s + len >= 32 ? 0 : word & ~(((1 << len) - 1) << s);
-          }`)}`
-        )}
         return n;
       },
       first: function first(ctx, nodes) {
