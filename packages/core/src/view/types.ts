@@ -70,6 +70,8 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
 export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];
+  /** Destroy the live entities in the current sorted order, respecting defer scopes. */
+  destroyAll(): void;
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;

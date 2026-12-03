@@ -95,10 +95,6 @@ export type EntityIndex = {
   sparse: number[];
   /** Dense list of leased page IDs. */
   ownedPages: number[];
-  /** Per-page cursor: next fresh offset to allocate from (parallel to ownedPages). */
-  pageCursors: number[];
-  /** Index into ownedPages of the page we're currently filling. */
-  currentPageIdx: number;
   /** The world's own allocator, or the one worlds with entity methods share. */
   allocator: PageAllocator;
   /** The context recorded as the owner of every page the index leases. */
@@ -109,7 +105,7 @@ export type EntityIndex = {
 
 export type PageAllocator = {
   /** Per-page generation values (pageId -> Uint8Array(PAGE_SIZE)). */
-  generations: (Uint8Array | undefined)[];
+  generations: Uint8Array[];
   /**
    * By entity id, where the id is in the dense list of the world that leased its page. One list
    * serves every world of the allocator, because ids are theirs in common. A list per world would
@@ -120,8 +116,6 @@ export type PageAllocator = {
   sparse: number[];
   /** Stack of released page IDs available for leasing. */
   freePages: number[];
-  /** Next fresh page ID to allocate. */
-  pageCursor: number;
   /**
    * Maps pageId -> owning WorldContext. A world that owns its allocator only finds itself here,
    * a cycle nothing else refers to. Worlds that share one are found through it by entity methods.

@@ -79,10 +79,8 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
  */
 export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
   const entityQueue = ctx.destroyQueue;
-  entityQueue.push(root);
   try {
-    while (entityQueue.length > 0) {
-      const entity = entityQueue.pop()!;
+    for (let entity: Entity | undefined = root; entity !== undefined; entity = entityQueue.pop()) {
       // A cycle or shared descendant can enqueue a handle more than once.
       if (!isEntityAlive(ctx.entityIndex, entity)) continue;
       const eid = getEntityId(entity);
@@ -209,7 +207,7 @@ function finishDyingTraitRemoval(
 }
 
 /** Keep the newest retain destroyed entities. Overflow evicts the oldest, including unread data. */
-function retainDestroyedEntity(ctx: WorldContext, entity: Entity) {
+export function retainDestroyedEntity(ctx: WorldContext, entity: Entity) {
   if (ctx.retain === 0) {
     evictEntity(ctx, entity);
     return;

@@ -18,20 +18,25 @@ export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pag
   return page;
 }
 
-/** Drop a shared world's target pages before their ids can be leased again. */
-export function clearSharedTargetPages(ctx: WorldContext) {
+/** Unpublish shared targets before their ids can be leased again. */
+export function releaseWorldTargetPages(ctx: WorldContext) {
   for (const relation of ctx.relations) {
     const def = relation[$internal];
-    const owned = ctx.traitInstances[def.trait.id]?.relationTargets;
-    if (!owned) continue;
-    const pageIds = Object.keys(owned);
-    def.sharedTargetPageCount -= pageIds.length;
-    if (def.sharedTargetPageCount === 0) {
-      def.sharedTargets = undefined;
-    } else {
-      const pages = def.sharedTargets!;
-      for (const pageId of pageIds) pages[Number(pageId)] = undefined;
+    const instance = ctx.traitInstances[def.trait.id]!;
+    if (ctx.entityIndex.allocator === sharedAllocator && instance.relationTargets !== undefined) {
+      const pageIds = Object.keys(instance.relationTargets);
+      def.sharedTargetPageCount -= pageIds.length;
+      if (def.sharedTargetPageCount === 0) {
+        def.sharedTargets = undefined;
+      } else {
+        const pages = def.sharedTargets!;
+        for (const pageId of pageIds) pages[Number(pageId)] = undefined;
+      }
     }
+    // A held view can keep this instance alive after the world drops the graph.
+    instance.relationTargets = undefined;
+    instance.relationSourcesByTarget = undefined;
+    instance.relationSlots = undefined;
   }
 }
 

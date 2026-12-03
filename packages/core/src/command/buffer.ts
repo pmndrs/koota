@@ -1,3 +1,5 @@
+import { tryDestroyBatch } from '../entity/destroy-batch';
+import { applyDestroyEntity } from '../entity/entity';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -45,18 +47,18 @@ export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
   }
 }
 
-/** Appends a command as four flat entries, so deferring allocates nothing per call. */
+/** A command holds one handle or an owned snapshot to visit in order. */
 export function deferCommand(
   ctx: WorldContext,
   apply: Command,
-  entity: Entity,
+  target: Entity | Entity[],
   a: unknown,
   b: unknown
 ) {
   const commands = ctx.commands;
   const count = ctx.commandCount;
   commands[count] = apply;
-  commands[count + 1] = entity;
+  commands[count + 1] = target;
   commands[count + 2] = a;
   commands[count + 3] = b;
   ctx.commandCount = count + 4;
@@ -109,12 +111,28 @@ export function settleWorld(ctx: WorldContext) {
         }
         const end = ctx.commandCount;
         for (; head < end; head += 4) {
-          const entity = commands[head + 1] as Entity;
-          if (!isEntityAlive(ctx.entityIndex, entity)) continue;
-          try {
-            (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
-          } catch (error) {
-            failure ??= { error };
+          const apply = commands[head] as Command;
+          const target = commands[head + 1] as Entity | Entity[];
+          const a = commands[head + 2];
+          const b = commands[head + 3];
+          const count = typeof target === 'number' ? 1 : target.length;
+          // Let the first destroy schedule settled listeners in their normal order.
+          const batchStart = ctx.settledCallbacks === undefined ? 0 : 1;
+          for (let i = 0; i < count; i++) {
+            if (
+              i === batchStart &&
+              typeof target !== 'number' &&
+              apply === applyDestroyEntity &&
+              tryDestroyBatch(ctx, target, i)
+            )
+              break;
+            const entity = typeof target === 'number' ? target : target[i];
+            if (apply !== applyDestroyEntity && !isEntityAlive(ctx.entityIndex, entity)) continue;
+            try {
+              apply(ctx, entity, a, b);
+            } catch (error) {
+              failure ??= { error };
+            }
           }
         }
       }

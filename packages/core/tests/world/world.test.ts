@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createWorld, relation, trait, type Entity, type World } from '../../src';
+import { createWorld, relation, trait, whenSettled, type Entity, type World } from '../../src';
 
 describe('World', () => {
   it('should create a world with its world entity', () => {
@@ -45,7 +45,10 @@ describe('World', () => {
     const Tag = trait();
     const world = createWorld();
     const stale = world.spawn(Tag);
+    const staleMatches = world.query(Tag);
+    expect(staleMatches.toArray()).toEqual([stale]);
     world.destroy();
+    expect(staleMatches).toHaveLength(0);
 
     const other = createWorld();
     const replacement = other.spawn(Tag);
@@ -77,11 +80,34 @@ describe('World', () => {
 
   it('should reset the world', () => {
     const world = createWorld();
-    world.spawn();
+    const Tag = trait();
+    world.spawn(Tag);
+    world.spawn(Tag);
+    const remaining: number[] = [];
+    world.onRemove(
+      Tag,
+      whenSettled(() => remaining.push(world.entities.length))
+    );
     world.reset();
 
     // Always has one entity that is the world itself.
     expect(world.entities.length).toBe(1);
+    expect(remaining).toEqual([1]);
+  });
+
+  it('delivers exits subscribed during query registration', () => {
+    const Position = trait({ x: 0 });
+    const world = createWorld();
+    const exits: Entity[] = [];
+    world.onTraitRegistered((registered) => {
+      if (registered === Position) world.onExit([Position], (entity) => exits.push(entity));
+    });
+    const positions = world.query(Position);
+    const entity = world.spawn(Position);
+    world.onEntityDestroy(() => world.spawn(Position));
+    world.destroy();
+    expect(exits).toEqual([entity]);
+    expect(positions).toHaveLength(0);
   });
 
   it.each(['reset', 'destroy'] as const)(

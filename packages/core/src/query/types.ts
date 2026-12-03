@@ -42,6 +42,8 @@ export type QueryUnsubscriber = () => void;
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Zero-copy array. Do not mutate it. Finish reading before another query run or membership change. */
   readonly entities: readonly Entity[];
+  /** Destroy the live entities in the current result, in view order, respecting defer scopes. */
+  destroyAll(): void;
   getPages(): readonly QueryPage<T>[];
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */

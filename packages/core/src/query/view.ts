@@ -1,3 +1,4 @@
+import { destroyEntities } from '../entity/destroy-batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -75,6 +76,10 @@ class View implements QueryView<any> {
 
   getPages() {
     return getQueryPages(this.query, this.source, this.binding);
+  }
+
+  destroyAll() {
+    destroyEntities(this.ctx, this.entities);
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */

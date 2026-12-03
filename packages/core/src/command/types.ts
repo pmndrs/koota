@@ -1,7 +1,7 @@
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 
-/** Applies one structural change. The log stores it with its entity and two arguments. */
+/** Applies one structural change to one entity. */
 export type Command = (ctx: WorldContext, entity: Entity, a: any, b: any) => void;
 
 /** Shared by subscriptions using one wrapper in one world. */

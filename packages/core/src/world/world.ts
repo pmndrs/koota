@@ -1,5 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
+import { canBatchDestroy } from '../entity/destroy-batch';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
   createEntityIndex,
@@ -19,12 +20,13 @@ import { $internal } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
+import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
-import { clearSharedTargetPages } from '../relation/target-pages';
 import { IsExcluded } from '../query/terms';
 import { growTrackerTables } from '../query/tracking';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { query, queryFirst } from '../query/view';
+import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import {
   subscribeAdd,
@@ -343,15 +345,20 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
-    getAliveEntities(ctx.entityIndex).forEach((entity) => {
-      if (isEntityAlive(ctx.entityIndex, entity)) {
+    if (!canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) {
+      let checkSettled = ctx.settledCallbacks !== undefined;
+      for (const entity of getAliveEntities(ctx.entityIndex)) {
         applyDestroyEntity(ctx, entity);
+        if (checkSettled && ctx.settledCount !== 0) {
+          checkSettled = false;
+          if (canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) break;
+        }
       }
-    });
+    }
 
     // Clear shared pages before their ids can be leased by another world.
+    releaseWorldTargetPages(ctx);
     if (ctx.entityIndex.allocator === sharedAllocator) {
-      clearSharedTargetPages(ctx);
       clearMaskPages(ctx.entityMasks, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
       releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
@@ -361,6 +368,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
 
+    ctx.entityIndex.aliveCount = 0;
     releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
@@ -372,6 +380,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
 
     for (const query of ctx.queriesHashMap.values()) {
       dropQuerySubscriptions(query);
+      clearQueryResults(query);
       query.inlineNodes = null;
       if (query.cleanup === null) continue;
       for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
@@ -395,6 +404,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
     ctx.targetQueries.length = 0;
+    ctx.targetFlags.length = 0;
 
     ctx.entitySubscribedInstances.clear();
 

@@ -149,11 +149,7 @@ import { useActions } from 'koota/react'
 
 const actions = createActions((world) => ({
   spawnShip: (position) => world.spawn(Position(position), Velocity),
-  destroyAllShips: () => {
-    world.query(Position, Velocity).forEach((entity) => {
-      entity.destroy()
-    })
-  },
+  destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
 }))
 
 function DoomButton() {
@@ -197,11 +193,7 @@ useEffect(() => {
 
   const actions = createActions((world) => ({
     spawnShip: (position) => world.spawn(Position(position), Velocity),
-    destroyAllShips: () => {
-      world.query(Position, Velocity).forEach((entity) => {
-        entity.destroy()
-      })
-    },
+    destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
   }))
 
   const { spawnShip, destroyAllShips } = useActions(actions)
@@ -1624,6 +1616,14 @@ const allEntities = world.query()
 ```
 
 This differs from `world.entities` which includes all entities, even system ones. Koota excludes its internal system entities from queries to keep userland queries from being polluted.
+
+#### Destroying query matches
+
+`destroyAll()` destroys the current matches in one batch. It respects defer scopes and runs the usual removal hooks and relation cascades.
+
+```js
+world.query(IsDead).destroyAll()
+```
 
 #### Excluding entities from queries
 

@@ -372,14 +372,19 @@ describe('Relation', () => {
     const droppedChild = world.spawn(Mesh, ChildOf(dropped));
     const keptQuery = createQuery(Mesh, ChildOf(kept));
     const droppedQuery = createQuery(Mesh, ChildOf(dropped));
+    const meshesOrChildren = world.query(Or(Mesh, ChildOf(dropped)));
     const onRemove = vi.fn();
     world.onExit(droppedQuery, onRemove);
 
     expect([...world.query(keptQuery)]).toEqual([keptChild]);
     expect([...world.query(droppedQuery)]).toEqual([droppedChild]);
+    expect(meshesOrChildren).toHaveLength(2);
     expect(world.query(Mesh, ChildOf(kept), ChildOf(dropped)).length).toBe(0);
 
     dropped.destroy();
+    expect(meshesOrChildren).toHaveLength(0);
+    meshesOrChildren.destroyAll();
+    expect(world.query(Mesh)).toHaveLength(2);
     expect(onRemove).toHaveBeenCalledOnce();
     expect(onRemove).toHaveBeenCalledWith(droppedChild);
     expect(world.query(droppedQuery)).toHaveLength(0);

@@ -11,6 +11,14 @@ export function detachWalkedSet(query: QueryInstance) {
   query.readers = 0;
 }
 
+/** Clear the live length first so an open iterator keeps its array and its replacement starts empty. */
+export function clearQueryResults(query: QueryInstance) {
+  query.exposed.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
+  if (query.isTracking) query.entities.clear();
+  query.version++;
+}
+
 /** Expired history leaves both batches without emitting a second removal event. */
 export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
   // Tracking queries reset on spawn. Identifier queries are outside that list.

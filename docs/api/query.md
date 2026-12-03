@@ -64,6 +64,16 @@ const allEntities = world.query()
 
 This differs from `world.entities` which includes all entities, even system ones. Koota excludes its internal system entities from queries to keep userland queries from being polluted.
 
+## Destroying query matches
+
+`world.query(IsDead).destroyAll()` destroys the live entities in the current result. It captures the handles once, in view order. A removal hook can spawn another match without extending that list. Relation cascades still run and can destroy dependents outside the query.
+
+Inside a walk, a hook, or `world.defer`, destruction is queued at the point of the call. Selected and sorted views use their current sequence. Tracking views use their exposed batch. Handles that have already died are skipped. If a removal hook throws, the remaining handles and queued work run before the first error is rethrown.
+
+Ordinary hooks run as each entity is destroyed and can observe earlier removals. Use `whenSettled(fn)` to coalesce notifications and read the world after pending changes finish.
+
+A view becomes empty when its world resets or is destroyed. If a concrete relation target dies and Koota discards the query, its held views also become empty. Run the query again to get its current matches.
+
 ## Excluding entities from queries
 
 Any entity can be excluded from queries by adding the built-in tag `IsExcluded` to it. System entities get this tag added to them so that they do not interfere with the app.

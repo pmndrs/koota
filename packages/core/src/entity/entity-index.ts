@@ -14,14 +14,12 @@ export const createEntityIndex = (
   dense: [],
   sparse: allocator.sparse,
   ownedPages: [],
-  pageCursors: [],
-  currentPageIdx: -1,
   allocator,
   owner,
   growTables,
 });
 
-/** Place an allocated entity at the alive boundary, moving whatever free entry sat there to the end. */
+/** Place a fresh entity at the alive boundary, moving any retained entry there to the end. */
 function enterAlive(index: EntityIndex, entity: Entity, entityId: number) {
   const denseIdx = index.aliveCount;
   if (denseIdx < index.dense.length) {
@@ -36,10 +34,14 @@ function enterAlive(index: EntityIndex, entity: Entity, entityId: number) {
   index.aliveCount++;
 }
 
-/** A fresh id from the page cursor. */
+/** Each fresh id appends one dense slot. Recycling a slot leaves the page offset unchanged. */
 const allocateFreshEntity = (index: EntityIndex): Entity => {
-  const entity = takeFreshId(index);
-  enterAlive(index, entity, getEntityId(entity));
+  const offset = index.dense.length & (PAGE_SIZE - 1);
+  if (offset === 0) leaseNextPage(index);
+  const pageId = index.ownedPages[index.ownedPages.length - 1];
+  const entityId = pageId * PAGE_SIZE + offset;
+  const entity = packEntity(index.allocator.generations[pageId][offset], entityId);
+  enterAlive(index, entity, entityId);
   return entity;
 };
 
@@ -58,21 +60,6 @@ function leaseNextPage(index: EntityIndex) {
     index.growTables(owner, owner.pageLimit);
   }
   index.ownedPages.push(pid);
-  index.pageCursors.push(0);
-  index.currentPageIdx = index.ownedPages.length - 1;
-}
-
-/** The next id on the current page, leasing a page when it is full. */
-function takeFreshId(index: EntityIndex): Entity {
-  const allocator = index.allocator;
-  if (index.currentPageIdx === -1 || index.pageCursors[index.currentPageIdx] >= PAGE_SIZE) {
-    leaseNextPage(index);
-  }
-  const pid = index.ownedPages[index.currentPageIdx];
-  const offset = index.pageCursors[index.currentPageIdx]++;
-  const entityId = pid * PAGE_SIZE + offset;
-  // The generation comes from the page, so a re-leased page continues from where it left off.
-  return packEntity(allocator.generations[entityId >>> 10]![offset], entityId);
 }
 
 /** Move the entity after the reusable region, keeping it readable until eviction. */
@@ -106,7 +93,7 @@ export const releaseRetainedEntity = (index: EntityIndex, entity: Entity): void 
   index.dense[denseIdx] = first;
 
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
-  index.allocator.generations[entityId >>> 10]![entityId & 1023] = nextGen;
+  index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
   const fresh = packEntity(nextGen, entityId);
   index.dense[firstIdx] = fresh;
   index.sparse[entityId] = firstIdx;
@@ -144,8 +131,6 @@ export function releaseOwnedPages(index: EntityIndex): void {
     releasePage(index.allocator, index.ownedPages[i]);
   }
   index.ownedPages.length = 0;
-  index.pageCursors.length = 0;
-  index.currentPageIdx = -1;
 }
 
 export /* @inline */ function assertEntityAlive(
