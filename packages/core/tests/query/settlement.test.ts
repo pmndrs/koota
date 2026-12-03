@@ -152,6 +152,61 @@ describe('query settlement', () => {
     expect(marked.first).toBe(other);
   });
 
+  it('reports a write made inside a walk when the walk ends', () => {
+    const Value = trait({ n: 0 });
+    world.spawn(Value);
+    world.spawn(Value);
+    const changed = createQuery(createChanged()(Value));
+    const events: string[] = [];
+    world.onEnter(changed, (entity) => events.push(`changed ${entity.get(Value)!.n}`));
+
+    world.query(Value).forEach((entity, index) => {
+      entity.set(Value, { n: index + 1 });
+      events.push(`row ${index}`);
+    });
+    expect(events).toEqual(['row 0', 'row 1', 'changed 1', 'changed 2']);
+  });
+
+  it('reports a callback write in call order with the changes it deferred', () => {
+    const Active = trait();
+    const Marked = trait();
+    const Value = trait({ n: 0 });
+    const other = world.spawn(Value);
+    const changed = createQuery(createChanged()(Value));
+    const events: string[] = [];
+    world.onEnter(changed, () => events.push('changed'));
+    world.onEnter([Marked], () => events.push('marked'));
+    world.onEnter([Active], () => {
+      other.add(Marked);
+      other.set(Value, { n: 1 });
+      events.push('callback returned');
+    });
+
+    world.spawn(Active);
+    expect(events).toEqual(['callback returned', 'marked', 'changed']);
+  });
+
+  it('drops events still waiting when the world resets', () => {
+    const Active = trait();
+    const Value = trait({ n: 0 });
+    const changed = createQuery(createChanged()(Value));
+    const stale = vi.fn();
+    world.spawn(Active);
+    const other = world.spawn(Value);
+    world.onEnter(changed, stale);
+    world.onExit([Active], () => {
+      if (other.isAlive()) other.set(Value, { n: 1 });
+    });
+    world.reset();
+
+    const fresh = vi.fn();
+    const entity = world.spawn(Value);
+    world.onEnter(changed, fresh);
+    world.defer(() => entity.set(Value, { n: 2 }));
+    expect(stale).not.toHaveBeenCalled();
+    expect(fresh).toHaveBeenCalledExactlyOnceWith(entity);
+  });
+
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);

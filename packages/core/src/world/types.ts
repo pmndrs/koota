@@ -62,7 +62,6 @@ export type WorldContext = {
     count: number;
     listeners: (QueryListener | undefined)[];
     entities: Entity[];
-    publishing: boolean;
   };
   /** Some entity may hold a pending bit, so membership changes clear the pending word. */
   defersChanges: boolean;

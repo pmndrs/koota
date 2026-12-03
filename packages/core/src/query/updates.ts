@@ -1,4 +1,5 @@
 import { SparseSet } from '@koota/collections';
+import { deferCommand } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { recheckQuery } from './reconciliation';
@@ -7,6 +8,7 @@ import type { QueryInputs, QueryInstance, QueryListener, QuerySubscriptions } fr
 /**
  * Record the inputs of one mutation, match subjects from targets to sources, then deliver events.
  * A single-entity write supplies its root. A walk can write many entities and supplies null.
+ * Inside another scope the events stay queued for the delivery that scope logged.
  */
 export function batchQueryUpdates<Root extends Entity | null, Args extends unknown[]>(
   ctx: WorldContext,
@@ -37,7 +39,7 @@ export function batchQueryUpdates<Root extends Entity | null, Args extends unkno
   } finally {
     ctx.queryRoot = undefined;
   }
-  publishQueryEvents(ctx);
+  if (ctx.deferDepth < 2) publishQueryEvents(ctx);
 }
 
 function clearInputs(inputs: QueryInputs) {
@@ -89,23 +91,29 @@ function snapshotListeners(subs: QuerySubscriptions): QueryListener {
   };
 }
 
+/**
+ * Every write holds a defer scope around its hooks, so a depth of one is the outermost write and
+ * its event is delivered at once. Deeper is a write made by a walk, a hook or a callback. It has
+ * applied, and its event waits in the queue. The first one logs the delivery as a command, so the
+ * queue is delivered in call order with the deferred changes.
+ */
 function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
   const listener = (subs.delivery ??= snapshotListeners(subs));
-  const events = ctx.queryEvents;
-  if (ctx.queryRoot === undefined && !events.publishing) {
-    events.publishing = true;
+  if (ctx.queryRoot === undefined && ctx.deferDepth < 2) {
     try {
       listener.callback!(entity);
     } catch (error) {
       discardEvents(ctx, 0);
       throw error;
-    } finally {
-      events.publishing = false;
     }
-    if (events.count) publishQueryEvents(ctx);
     return;
   }
+  const events = ctx.queryEvents;
   const i = events.count++;
+  if (i === 0 && ctx.deferDepth > 1) {
+    // A command needs a living entity, and the world entity lives as long as the world.
+    deferCommand(ctx, publishQueryEvents, ctx.worldEntity!, undefined, undefined);
+  }
   events.listeners[i] = listener;
   events.entities[i] = entity;
 }
@@ -115,11 +123,9 @@ function discardEvents(ctx: WorldContext, start: number) {
   while (events.count > start) events.listeners[--events.count] = undefined;
 }
 
-/** A nested write settles immediately and appends its events behind those already being delivered. */
+/** Callbacks run at depth one, so the events of their own writes queue behind and this pass delivers them. */
 function publishQueryEvents(ctx: WorldContext) {
   const events = ctx.queryEvents;
-  if (events.publishing || !events.count) return;
-  events.publishing = true;
   try {
     for (let i = 0; i < events.count; i++) {
       const listener = events.listeners[i]!;
@@ -129,6 +135,5 @@ function publishQueryEvents(ctx: WorldContext) {
     events.count = 0;
   } finally {
     if (events.count) discardEvents(ctx, 0);
-    events.publishing = false;
   }
 }
