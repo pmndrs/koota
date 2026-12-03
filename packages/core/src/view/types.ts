@@ -2,6 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
+  GlobalModifier,
   IsNotModifier,
   Modifier,
   Query,
@@ -30,18 +31,27 @@ export type InstancesFromParameters<
             ? [ReturnType<ExtractSchema<First>>]
             : [TraitRecord<First>]
           : []
-        : First extends Modifier
-          ? IsNotModifier<First> extends true
-            ? []
-            : InstancesFromParameters<UnwrapModifierData<First>, false>
-          : Targets extends true
-            ? First extends RelationPair
-              ? RelationInstances<First['relation'][typeof $internal]['exclusive'], First['target']>
-              : []
-            : []),
+        : First extends GlobalModifier<infer G>
+          ? [GlobalInstance<G>]
+          : First extends Modifier
+            ? IsNotModifier<First> extends true
+              ? []
+              : InstancesFromParameters<UnwrapModifierData<First>, false>
+            : Targets extends true
+              ? First extends RelationPair
+                ? RelationInstances<First['relation'][typeof $internal]['exclusive'], First['target']>
+                : []
+              : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
     ]
   : [];
+
+/**
+ * A world trait reaches the callback as a record read when the walk
+ * starts, or as its stored value.
+ */
+type GlobalInstance<T extends Trait> =
+  ExtractSchema<T> extends AoSFactory ? ReturnType<ExtractSchema<T>> : Readonly<TraitRecord<T>>;
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
@@ -99,8 +109,8 @@ export type ViewBinding = {
   /** The world's instance of each trait, parallel to traits. */
   instances: TraitInstance[];
   stores: Store<any>[];
-  /** Data traits and target projections in each's callback argument order. */
-  projection: (Trait | TargetProjection)[];
+  /** Data traits, target projections and world traits in each's callback argument order. */
+  projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
   /** The live view a supplier keeps for this selection, created on first use. */
@@ -124,6 +134,15 @@ export type TargetProjection = {
   instance: TraitInstance;
   mode: 'slot' | 'filter';
 };
+
+/** A trait the world itself holds, read once when a walk starts. Interned like a pair's entry. */
+export type GlobalProjection = {
+  instance: TraitInstance;
+  mode: 'global';
+};
+
+/** A callback argument that is not one of the walked traits. */
+export type Projection = TargetProjection | GlobalProjection;
 
 /** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
 export type TargetFilter = {
@@ -189,7 +208,7 @@ export type ViewIterators = {
 };
 
 export type IteratorCache = {
-  keys: WeakMap<Trait | TargetProjection, IteratorCache>;
+  keys: WeakMap<Trait | Projection, IteratorCache>;
   iterators: ViewIterators | undefined;
 };
 
@@ -200,6 +219,8 @@ export type IterationBuffers = {
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
   targetSnapshots: Entity[][];
+  /** Records this walk filled from world traits, indexed by projection position. */
+  globals: unknown[];
   iterators: ViewIterators | undefined;
   /** Whether each data trait has a change observer for this walk. */
   tracked: boolean[];

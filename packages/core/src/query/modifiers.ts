@@ -7,6 +7,7 @@ import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trai
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
   EventType,
+  GlobalModifier,
   Modifier,
   ModifierCache,
   ModifierInput,
@@ -188,6 +189,36 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
 
 export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
   return modifier.type === 'where';
+}
+
+/**
+ * Hands each the value of a trait the world itself holds, as one more argument. It selects data
+ * and does not filter, so the entities are the ones the other terms match.
+ */
+export function Global<T extends Trait>(trait: T extends TagTrait ? never : T): GlobalModifier<T> {
+  return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;
+}
+
+function createGlobal(trait: Trait): GlobalModifier {
+  if (assertsEnabled && trait[$internal].type === 'tag') {
+    throw new Error('Koota: [GLOBAL_TRAIT] Global requires a trait with data.');
+  }
+  const modifier: GlobalModifier = {
+    [$modifier]: true,
+    type: 'global',
+    id: 0,
+    traits: [],
+    traitIds: [],
+    pairs: null,
+    modifiers: null,
+    inputs: [trait],
+  };
+  trait[$internal].globalModifier = modifier;
+  return modifier;
+}
+
+export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier {
+  return modifier.type === 'global';
 }
 
 export function createRemoved() {

@@ -1,6 +1,6 @@
 import type { SparseSet } from '@koota/collections';
 import { endDefer } from '../command/buffer';
-import { ENTITY_ID_MASK } from '../entity/handle';
+import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
@@ -9,6 +9,7 @@ import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
 import type { CursorKind, CursorSource } from '../storage/types';
 import { emit, hasSubscribers } from '../trait/hooks';
+import { hasTraitMembership } from '../trait/membership';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
@@ -65,6 +66,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const detect: string[] = [];
   const snapshot: string[] = [];
   const args: string[] = [];
+  const globals: string[] = [];
   let paged = false;
 
   for (let j = 0; j < traits.length; j++) {
@@ -105,6 +107,10 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   let traitIndex = 0;
   const projectedArgs = projection.map((part, j) => {
     if (typeof part === 'function') return args[traitIndex++];
+    if (part.mode === 'global') {
+      globals.push(`var gv${j} = readGlobal(ctx, instances[${j}], buffers, ${j});`);
+      return `gv${j}`;
+    }
     hoist.push(`var rt${j} = instances[${j}].relationTargets${paged ? `, rp${j}` : ''};`);
     if (paged) rebind.push(`rp${j} = rt${j}[pg];`);
     const slot = paged ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
@@ -115,11 +121,19 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     return `filterTargetSnapshot(${slot}, ts${j}, tf${j})`;
   });
 
+  // World traits are read before the first row. The each walk has to end itself when one is
+  // missing, where the caller of track does that.
+  const readGlobals = (kind: CursorKind) =>
+    globals.length === 0 || kind === 'write'
+      ? globals.join(' ')
+      : `try { ${globals.join(' ')} }
+    catch (error) { endEach(ctx, buffers, source, entities); throw error; }`;
   // A defer scope keeps every row's entity, traits and pairs alive until the walk ends.
   const setup = (kind: CursorKind) => `
     var entities = source.dense;
     var cursors = buffers.cursors;
     ${hoist.join('\n    ')}
+    ${readGlobals(kind)}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
   const call = `callback(${[...projectedArgs, 'entity', 'i'].join(', ')});`;
@@ -154,6 +168,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     'atomicChanged',
     'filterTargetSnapshot',
     'endEach',
+    'readGlobal',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -169,13 +184,41 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   };`
   )(
     accessors,
-    // Relation instances by projection position, so the hoists read storage with one load.
+    // Relation and world trait instances by projection position, so the hoists read storage
+    // with one load.
     projection.map((part) => (typeof part === 'function' ? undefined : part.instance)),
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
-    endEach
+    endEach,
+    readGlobal
   ) as ViewIterators;
+}
+
+/**
+ * Reads the world's own value of a trait for one walk. A trait with columns fills a record the
+ * walk's buffers keep, so the callback reads plain properties and repeated walks allocate
+ * nothing. Any other trait hands over its stored value.
+ */
+function readGlobal(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  buffers: IterationBuffers,
+  slot: number
+) {
+  const world = ctx.worldEntity;
+  const trait = instance.trait;
+  if (world === null || !hasTraitMembership(ctx, world, trait)) {
+    throw new Error(
+      'Koota: [GLOBAL_MISSING] Global reads a trait the world does not hold. Add it to the world first.'
+    );
+  }
+  const { get, getInto, type } = trait[$internal];
+  const eid = getEntityId(world);
+  if (type !== 'soa') return get(ctx, eid, instance.store);
+  const record = buffers.globals[slot];
+  if (record === undefined) return (buffers.globals[slot] = get(ctx, eid, instance.store));
+  return getInto(ctx, eid, instance.store, record);
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */
@@ -369,6 +412,7 @@ function createIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     binding: undefined,
     cursors: [],
     targetSnapshots: [],
+    globals: [],
     iterators: undefined,
     tracked: [],
     atomicSnapshots: [],
@@ -417,6 +461,8 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     cursors[i] = trait[$internal].cursor?.create();
   }
   cursors.length = traits.length;
+  // A record kept for another projection belongs to another trait.
+  buffers.globals.length = 0;
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
     if (typeof part !== 'function' && part.mode === 'filter') {

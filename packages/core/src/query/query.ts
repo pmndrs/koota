@@ -165,6 +165,11 @@ export const createQueryHash = (
       continue;
     }
 
+    // A global selects data and joins no membership, so only the ordered key names it.
+    if (param.type === 'global') {
+      if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
+      continue;
+    }
     // Traits and pairs use integers and nested trackers use half steps. Value terms own the quarters.
     if (param.type === 'where') {
       sortBuf[cursor++] = param.id + 0.25;

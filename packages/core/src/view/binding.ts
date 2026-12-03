@@ -1,6 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
+import { isGlobalModifier } from '../query/modifiers';
 import { createQuery, isModifier, isQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
@@ -9,7 +10,7 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { ensureViewIterators } from './iteration';
-import type { TargetProjection, ViewBinding, ViewScope } from './types';
+import type { Projection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
@@ -89,6 +90,13 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (isGlobalModifier(param)) {
+        const entry = projection[argument++];
+        const instance = getTraitInstance(ctx.traitInstances, param.inputs[0]);
+        if (entry === undefined || typeof entry === 'function') return false;
+        if (entry.mode !== 'global' || entry.instance !== instance) return false;
+        continue;
+      }
       for (let j = 0; j < param.traits.length; j++) {
         const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
@@ -131,6 +139,13 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (isGlobalModifier(param)) {
+        // A world trait is an argument of the callback and none of the walked traits.
+        const instance = ensureTraitInstance(ctx, param.inputs[0]);
+        projection.push(internProjection(instance, 'global'));
+        targets.push(undefined);
+        continue;
+      }
       for (let j = 0; j < param.traits.length; j++) {
         const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
@@ -165,25 +180,20 @@ function bindPairProjection(
   const exclusive = pair.relation[$internal].exclusive;
   const matches =
     !exclusive && pair.targetQuery !== undefined ? findTargetMatches(scope, pair) : undefined;
-  binding.projection.push(
-    internTargetProjection(instance, matches === undefined ? 'slot' : 'filter')
-  );
+  binding.projection.push(internProjection(instance, matches === undefined ? 'slot' : 'filter'));
   binding.targets.push(matches);
 }
 
-const targetProjections = new WeakMap<
-  TraitInstance,
-  Partial<Record<TargetProjection['mode'], TargetProjection>>
->();
+const projections = new WeakMap<TraitInstance, { [M in Projection['mode']]?: Projection }>();
 
 /** One interned entry per instance and mode, so bindings and iterator caches compare identity. */
-function internTargetProjection(
+function internProjection<M extends Projection['mode']>(
   instance: TraitInstance,
-  mode: TargetProjection['mode']
-): TargetProjection {
-  let modes = targetProjections.get(instance);
-  if (modes === undefined) targetProjections.set(instance, (modes = {}));
-  return (modes[mode] ??= { instance, mode });
+  mode: M
+): Extract<Projection, { mode: M }> {
+  let modes = projections.get(instance);
+  if (modes === undefined) projections.set(instance, (modes = {}));
+  return (modes[mode] ??= { instance, mode } as Projection) as Extract<Projection, { mode: M }>;
 }
 
 /** A pair matches a stored projection by relation instance, read mode and target query match set. */
@@ -191,7 +201,7 @@ function matchesPairProjection(
   ctx: WorldContext,
   scope: ViewScope | null,
   pair: RelationPair,
-  entry: Trait | TargetProjection | undefined,
+  entry: Trait | Projection | undefined,
   target: SparseSet | undefined
 ): boolean {
   if (entry === undefined || typeof entry === 'function') return false;

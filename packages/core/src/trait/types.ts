@@ -2,7 +2,13 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { EventType, QueryInstance, ValuePredicate, WhereModifier } from '../query/types';
+import type {
+  EventType,
+  GlobalModifier,
+  QueryInstance,
+  ValuePredicate,
+  WhereModifier,
+} from '../query/types';
 import type {
   ConfigurablePair,
   OrderedRelation,
@@ -109,6 +115,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
+  /** The one Global term for this trait, created on first use. */
+  globalModifier: GlobalModifier | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
   machine: MachineContext | undefined;
