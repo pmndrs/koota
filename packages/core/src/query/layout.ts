@@ -90,29 +90,48 @@ export function sparseLayout(query: QueryInstance): QueryLayoutCache {
       entities[at] = entity;
     }
   }
+  const pageFirsts = new Int32Array(ids.length);
+  for (let i = 0; i < ids.length; i++) {
+    const from = pageStarts[i];
+    pageFirsts[i] = consecutiveStart(offsets.subarray(from, from + pageCounts[i])) ?? -1;
+  }
   return (query.layoutCache = {
     version: stamp,
     pageCount: ids.length,
     pageIds,
     pageStarts,
     pageCounts,
+    pageFirsts,
     offsets,
     entities,
   });
 }
 
+/**
+ * Whether a walk of traits stored by entity id goes page by page. That needs the query's entities
+ * listed by page, which is made again whenever they change, so it is used once two walks in a row
+ * find the same entities. A walk that finds them changed goes row by row, which keeps nothing.
+ */
+export function walksPages(query: QueryInstance, layout: SelectionLayout) {
+  const stamp = stampMembership(query);
+  if (layout.walkedAt === stamp) return true;
+  layout.walkedAt = stamp;
+  return false;
+}
+
 function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   const { traits, instances } = binding;
   let tables = 0;
-  // Every row the query takes holds each trait it requires, wherever the trait is stored.
-  let packed = query.nodes !== null;
+  // Every entity the query takes holds each trait it requires, wherever the trait is stored.
+  let required = true;
   for (let i = 0; i < traits.length; i++) {
     if (instances[i].splits) tables++;
-    if (!requiresTrait(query.masks, instances[i])) packed = false;
+    if (!requiresTrait(query.masks, instances[i])) required = false;
   }
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
-    packed,
+    required,
+    packed: required && query.nodes !== null,
     rows: -1,
     pagesAt: -1,
     gatheredRows: -1,
@@ -124,16 +143,13 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     listedAt: -1,
     stores: [],
     source: null,
-    runList: null,
-    runListAt: -1,
-    runListRows: -1,
+    rowGroups: null,
+    rowGroupsAt: -1,
+    rowGroupsRows: -1,
     rowWalk: null,
     walkedAt: -1,
-    idWalk: null,
-    idStores: null,
-    idFirsts: null,
-    idStoresOf: null,
-    runWalk: null,
+    idWalks: null,
+    groupWalk: null,
   };
   return (binding.layout = layout);
 }
@@ -159,7 +175,7 @@ export function getQueryPages(query: QueryInstance, binding: ViewBinding): Query
     const rows = sparse.offsets.subarray(first, end);
     pages.push({
       index,
-      start: consecutiveStart(rows),
+      start: sparse.pageFirsts[index] < 0 ? undefined : sparse.pageFirsts[index],
       entities: sparse.entities.slice(first, end),
       stores: binding.instances.map((instance) => getColumnPage(instance, id)),
       indices: binding.instances.map(() => rows),

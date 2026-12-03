@@ -3,7 +3,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
+import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
   ExtractStore,
   IsTag,
@@ -51,11 +51,10 @@ export type QueryUnsubscriber = () => void;
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Native columns and their row offsets, in projection order. */
   getPages(): readonly QueryPage<T>[];
-  /** The query's entities as runs of consecutive rows, each with the columns of those rows. */
-  runs(): readonly QueryRun<T>[];
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
-   * the row, which indexes them all. Writes to a column tell no one.
+   * the row, which indexes them all. The selected traits must share one storage and the query
+   * must require each of them. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
@@ -346,10 +345,12 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
   storage: 'sparse' | 'table' | 'mixed';
+  /** The query requires every selected trait, so each entity it takes holds them all. */
+  required: boolean;
   /**
-   * The query requires every selected trait, so each row it lets through holds them all and the
-   * selection can be walked row by row. A table trait is read from its column in the row's
-   * archetype and a trait stored by entity id from the row's entity.
+   * The same of a query whose entities are rows of its archetypes, so the selection can be
+   * walked row by row. A table trait is read from its column in the row's archetype and a trait
+   * stored by entity id from the row's entity.
    */
   packed: boolean;
   /** The graph revision the runs of rows are of. */
@@ -376,26 +377,19 @@ export type SelectionLayout = {
   /** The sparse layout the pages were cut from. */
   source: QueryLayoutCache | null;
   /**
-   * The runs last handed out, with the stamp they were made at. Runs gathered entity by entity
-   * also follow where rows are, so they keep the graph revision, which is -1 for any other.
+   * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
+   * stamp and the graph revision they were gathered at.
    */
-  runList: QueryRun<any>[] | null;
-  runListAt: number;
-  runListRows: number;
-  /** The compiled walks of eachRow, over the runs of the query's archetypes and over gathered runs. */
+  rowGroups: RowGroup[] | null;
+  rowGroupsAt: number;
+  rowGroupsRows: number;
+  /** The compiled walks of eachRow, over the runs of the query's archetypes and over gathered rows. */
   rowWalk: RowWalk | null;
-  runWalk: RunWalk | null;
-  /**
-   * The compiled walk of eachRow over traits stored by entity id, with the columns of each page
-   * of the sparse layout they were read for. A page whose ids follow one another has its first
-   * row in idFirsts and any other has -1 there.
-   */
+  groupWalk: GroupWalk | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
-  idWalk: IdWalk | null;
-  idStores: unknown[][] | null;
-  idFirsts: Int32Array | null;
-  idStoresOf: QueryLayoutCache | null;
+  /** The compiled walks of eachRow over traits stored by entity id. */
+  idWalks: IdWalks | null;
 };
 
 export type RowCallback = (...args: any[]) => void;
@@ -405,13 +399,17 @@ export type RowWalk = (
   runs: number[],
   stores: unknown[]
 ) => void;
-export type IdWalk = (
+/** The walks of traits stored by entity id: by page of ids, and by the rows of archetypes. */
+export type IdWalks = {
+  byPage: (ctx: WorldContext, callback: RowCallback, sparse: QueryLayoutCache) => void;
+  byRow: (ctx: WorldContext, callback: RowCallback, runs: number[]) => void;
+};
+export type GroupWalk = (
   ctx: WorldContext,
   callback: RowCallback,
-  sparse: QueryLayoutCache,
-  layout: SelectionLayout
+  groups: RowGroup[],
+  stores: unknown[]
 ) => void;
-export type RunWalk = (callback: RowCallback, runs: QueryRun<any>[]) => void;
 
 export type EventType = 'add' | 'remove' | 'change';
 
@@ -425,6 +423,8 @@ export type QueryLayout = {
   pageIds: Uint32Array;
   pageStarts: Uint32Array;
   pageCounts: Uint16Array;
+  /** The first slot of a page whose ids follow one another in the list, and -1 for any other. */
+  pageFirsts: Int32Array;
   offsets: Uint16Array;
   entities: readonly Entity[];
 };
@@ -445,18 +445,6 @@ export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
   /** When defined, entities[i] is at row start + i in every store and the indices are not needed. */
   readonly start: number | undefined;
   /** Borrowed. A page of table rows hands out the table's own list. */
-  readonly entities: readonly Entity[];
-};
-
-/**
- * A stretch of consecutive rows and the columns they are in. Every column is read at the same
- * row, from start up to end, and the entity of a row is entities[row].
- */
-export type QueryRun<T extends QueryParameter[] = QueryParameter[]> = {
-  readonly columns: PageStoresFromParameters<T>;
-  readonly start: number;
-  readonly end: number;
-  /** Borrowed, and it holds more than the run. Read it only at the rows of the run. */
   readonly entities: readonly Entity[];
 };
 
