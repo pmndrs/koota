@@ -247,6 +247,27 @@ function compileViewIterators(
       ${kind === 'write' ? 'return changed;' : written}
     }
   }`;
+  // A selection stored by entity id alone can also be walked a page of ids at a time, from the
+  // list of a page's entities and their slots. The bind then runs once per page, where the walk
+  // of rows runs it whenever the next row's entity is on another page.
+  const byPage = rowed && table.length === 0 && rebind.length > 0;
+  const pages = `function bind_pages(buffers, stores) {
+    ${setup('plain')}
+    var walked = buffers.binding.instances;
+    return function pages(ctx, callback, layout) {
+      var offsets = layout.offsets, members = layout.entities, ids = layout.pageIds;
+      var starts = layout.pageStarts, counts = layout.pageCounts;
+      for (var p = 0, total = layout.pageCount; p < total; p++) {
+        var pg = ids[p];
+        ${rebind.join(' ')}
+        for (var i = starts[p], end = i + counts[p]; i < end; i = (i + 1) | 0) {
+          var entity = members[i], off = offsets[i];
+          ${step('plain', [], write, 'i')}
+        }
+      }
+      ${written}
+    }
+  }`;
   const bound = (kind: CursorKind) =>
     `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
   const each = setup('plain') + loop(guard(plain));
@@ -290,12 +311,14 @@ function compileViewIterators(
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   ${rowed ? dense('plain', step('plain', [], write, 'i')) + dense('write', step('write', snapshot, detect, 'i')) : ''}
+  ${byPage ? pages : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores, first0, changed0) {${track}},
     lists: ${chained ? `function lists(ctx, count, callback, buffers, stores) {${several}}` : 'undefined'},
     bind: ${rowed ? 'bind_plain' : 'undefined'},
     ranged: ${rowed},
+    bindPages: ${byPage ? 'bind_pages' : 'undefined'},
   };`
   )(
     accessors,
@@ -320,11 +343,11 @@ function compileViewIterators(
  * recording what a call site sees after a function has run about eight times, so they repeat
  * well past that.
  */
-export function guardWalk(
-  walk: DenseWalk<void>,
+export function guardWalk<R>(
+  walk: (ctx: WorldContext, callback: Callback, rows: R, first: number) => void,
   ctx: WorldContext,
   callback: Callback,
-  runs: number[],
+  runs: R,
   first: number,
   buffers: IterationBuffers
 ) {
@@ -584,6 +607,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     built: -1,
     dense: undefined,
     denseTracked: undefined,
+    paged: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],
@@ -639,6 +663,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   }
   buffers.dense = undefined;
   buffers.denseTracked = undefined;
+  buffers.paged = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {
