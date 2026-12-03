@@ -360,5 +360,123 @@ The project's own conventions come first. Without any, use these.
 
 The bindings live in `koota/react` and `koota/svelte` and share their names, such as `useQuery`, `useTrait` and `useActions`. Before writing view code, read the reference for the project's framework. Each has the rules for the bindings and how an app is put together (frame loop, renderers, syncing entities to the DOM or Three.js, input).
 
-- [references/react-app.md](references/react-app.md)
-- [references/svelte-app.md](references/svelte-app.md)
+Development builds assert entity lifetime, trait membership for `set` and `changed`, concrete live relation targets in the same world, existing relation pairs before setting, required values on add, and relation index consistency. Missing-trait reads, duplicate adds, absent-trait removals, lifetime probes, and Removed query history remain valid. Setter callbacks must preserve their entity and trait or pair before writeback. Query accessors leave snapshot validity and selected trait membership to the caller. Raw `getStore` and `eachRow` writes require the caller to preserve invariants. Assertions default to off when `NODE_ENV` is `'production'`. Consumers can define `__KOOTA_ASSERTS__` as `true` to retain them in production or `false` to remove them through dead code elimination. Keep each assertion condition inside the flagged block so its work is also removed. See [assertion configuration](../../docs/api/asserts.md).
+
+Development builds also warn about valid but slow patterns, such as a tuple that mixes numbers with other values. Warnings use their own flag, `__KOOTA_WARNINGS__`, with the same `NODE_ENV` default. See [warning configuration](../../docs/api/warnings.md).
+
+## Queries
+
+Queries fetch entities matching an archetype and are the primary way to batch update state.
+
+```typescript
+// Query and update
+world.query(Position, Velocity).each((pos, vel) => {
+  pos.x += vel.x
+  pos.y += vel.y
+})
+
+// Reads go through each as well
+const data: Array<{ x: number; y: number }> = []
+world.query(Position, Velocity).each((pos, vel) => {
+  data.push({ x: pos.x, y: pos.y })
+})
+
+// Get first match
+const player = world.queryFirst(IsPlayer, Position)
+
+// Filter with modifiers
+world.query(Position, Not(Velocity)) // Has Position but not Velocity
+world.query(Or(IsPlayer, IsEnemy)) // Has either trait
+const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
+world.query(Position, LowHealth)
+
+// Read a world trait in the walk
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+
+// Mark the terms the walk only reads, R is a shorthand for Read
+world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+Define the `Where` predicate once and reuse it. A predicate written inline registers a new query on every call and is not supported.
+
+Prefer `each` over `for...of` + `entity.get()` for data-bearing queries. The entity follows the trait arguments.
+
+A query result is a live view that promises no order. It hands out no array of its own, so call `toArray()` for a copy to index, and sort the query or use an ordered relation when order matters. React and Svelte `useQuery` return a plain array sorted by id.
+
+`each` is zero-copy, the values it passes are only valid during the callback. Call `entity.get(Trait)` for a snapshot.
+
+A thrown error aborts `each` without rollback or guaranteed delivery of pending change notifications.
+
+Structural changes inside callback walks such as `each` and `forEach` are deferred until the outermost walk ends, so every row is visited with its entity, traits and relation targets intact. A `for...of` loop defers nothing. Its changes apply at once while it keeps its starting sequence, so wrap it in `world.defer` to defer them. Hooks such as `onRemove` defer the structural changes they make until the operation that reached them completes.
+
+**Note:** `each` passes data-bearing traits (SoA/AoS) and targets discovered by `R('*')` or `R(query)`. Exclusive relations pass an `Entity`, otherwise a read-only target array. `Global(Trait)` passes the world's own value of a trait, writable like the others, and the walk visits nothing while the world lacks it. `Read(Trait)` passes the value read only, and the walk neither writes it back nor checks it for changes. Tags, a `Global` tag, `Not()`, `Where()`, concrete `R(entity)` pairs, and relation pairs inside modifiers contribute no arguments:
+
+```typescript
+world.query(IsPlayer, Position, Velocity).each((pos, vel) => {
+  // Two trait arguments, IsPlayer (tag) excluded
+})
+```
+
+Use `query.sortBy(Position, byX)` to sort by a numeric trait key other than `NaN`. The selector reads borrowed data once per entity per refresh and must not mutate or retain it or change the world. Every entity must carry the key trait. Keys sort ascending, so return a negative key for descending order. The key trait is tracked automatically, and `each` walks that include it count as possible writes. Read `sorted.entities` to reuse a clean cached order. Keep the selector function stable to reuse the view, and call `invalidate()` after changing external selector state.
+
+```typescript
+const byX = (position: Readonly<{ x: number }>) => position.x
+const sorted = world.query(Position).sortBy(Position, byX)
+```
+
+Use `query.sort(compare, [Position])` for a custom entity comparator. The dependency array lists the traits read by the comparator. Omit it or pass `[]` to sort on every access.
+
+`sorted.entities` exposes the cached ordered array without an extra copy. Access checks whether the order needs refreshing. Read it once per loop and finish before another view access or changes to membership or sort data.
+
+Observe query lifecycle with `world.onEnter(query, callback)` and `world.onExit(query, callback)`. Pass a query or an array of query parameters. Both return an unsubscribe function and report future events without replaying existing matches. Entry starts matching and exit stops matching, so adding a trait can cause an exit through `Not`. This applies to ordinary traits, relations and identifiers.
+
+For query lifecycle, tracking changes, caching queries, and advanced patterns, see [references/queries.md](references/queries.md).
+
+## React integration
+
+**Imports:** Core types (`World`, `Entity`) from `'koota'`. React hooks from `'koota/react'`.
+
+**Change detection:** `entity.set()` and `world.set()` trigger change events that cause hooks like `useTrait` to rerender. For AoS traits where you mutate objects directly, manually signal with `entity.changed(Trait)`.
+
+`useMachine(entity, Machine)` observes the current state of a machine and rerenders on transitions. See the [React API documentation](../../docs/react/api.md#usemachine) for a component example.
+
+For React hooks and actions, see [references/react-hooks.md](references/react-hooks.md).
+
+For component patterns (App, Startup, Renderer, view sync, input), see [references/react-patterns.md](references/react-patterns.md).
+
+For the public integration API, see the [React API documentation](../../docs/react/api.md).
+
+## Svelte integration
+
+**Imports:** Core types (`World`, `Entity`) from `'koota'`. Svelte bindings from `'koota/svelte'`.
+
+Svelte bindings return objects with a reactive `current` property. Call `provideWorld(world)` during component initialization before using bindings in that component or its descendants. Target arguments are getters; pass trait, tag, and relation constants directly, but wrap relation pairs in a getter when their target is reactive.
+
+For an ordered relation trait, `useTrait(() => parent, OrderedChildren).current` is a frozen `readonly Entity[]` in relation order. It keeps the same array while the sequence is unchanged. Add, remove, or reorder children through `parent.get(OrderedChildren)`.
+
+`useMachine(() => entity, Machine)` exposes the current member as `state.current`. It updates on transitions, including self-transitions, removal and destruction. It accepts entity or world getters, including nullish targets, and a direct machine or getter. Use `useTrait` for data-only writes within a state.
+
+```svelte
+<script lang="ts">
+  import { createWorld, trait } from 'koota'
+  import { provideWorld, useQuery, useTrait } from 'koota/svelte'
+
+  const Position = trait({ x: 0, y: 0 })
+  const world = createWorld()
+  provideWorld(world)
+  const entities = useQuery(Position)
+  const position = useTrait(() => entities.current[0], Position)
+</script>
+```
+
+For the public integration API, see the [Svelte API documentation](../../docs/svelte/api.md).
+
+## Runtime
+
+Systems query the world and update entities. Run them via frameloop (continuous) or event handlers (discrete).
+
+For systems, frameloop, event-driven patterns, and time management, see [references/runtime.md](references/runtime.md).
