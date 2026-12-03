@@ -232,7 +232,7 @@ function groupQueryRows(query: QueryInstance, layout: SelectionLayout, instances
     return layout.rowGroups;
   }
   const source = readQueryEntities(query);
-  const groups = groupRows(graph, source.dense as Entity[], source.length, false);
+  const groups = groupRows(graph, source.dense as Entity[], source.length);
   for (let g = 0; g < groups.length; g++) {
     const id = groups[g].archetype;
     layout.stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
