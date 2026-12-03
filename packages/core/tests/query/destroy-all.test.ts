@@ -2,6 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { createRemoved, createWorld, relation, trait, whenSettled, type Entity } from '../../src';
 
 describe('destroyAll', () => {
+  it('clears matches across pages while an iterator keeps its original sequence', () => {
+    const world = createWorld();
+    const Expired = trait();
+    const Visible = trait();
+    world.spawn().destroy();
+    // The world entity and the retained handle occupy the first two slots.
+    for (let i = 0; i < 1021; i++) world.spawn();
+    const first = world.spawn(Expired, Visible);
+    for (let i = 0; i < 16; i++) world.spawn(Expired);
+    const last = world.spawn(Expired, Visible);
+    const survivor = world.spawn(Visible);
+    const expired = world.query(Expired);
+    const visible = world.query(Visible);
+    const iterator = visible[Symbol.iterator]();
+
+    expect(expired.length).toBe(18);
+    expired.destroyAll();
+
+    expect(expired.length).toBe(0);
+    expect(visible.toArray()).toEqual([survivor]);
+    expect([...iterator]).toEqual([first, last, survivor]);
+    world.destroy();
+  });
+
   it('destroys matching entities and their dependents, leaving unrelated entities alive', () => {
     const world = createWorld();
     const Expired = trait();

@@ -1,7 +1,7 @@
 import { deferCommand, settleWorld } from '../command/buffer';
 import { needsNotification } from '../command/settled';
 import { $internal } from '../internal';
-import { detachWalkedSet } from '../query/membership';
+import { clearQueryResults, detachWalkedSet } from '../query/membership';
 import type { QueryInstance, QuerySubscriptions } from '../query/types';
 import { noop } from '../storage/accessors';
 import { DESTROYED_WORD, REMOVED_WORD } from '../trait/mask-table';
@@ -11,10 +11,14 @@ import { freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
 
-/** Queue the current handles in view order before any destroy can change the result. */
+/** An immediate batch can borrow the view until a hook or defer scope requires a snapshot. */
 export function destroyEntities(ctx: WorldContext, entities: readonly Entity[]) {
   if (entities.length === 0) return;
-  deferCommand(ctx, applyDestroyEntity, entities.slice(), undefined, undefined);
+  // A settled listener needs the first ordinary removal to queue its notification.
+  if (ctx.deferDepth === 0 && ctx.settledCallbacks === undefined && tryDestroyBatch(ctx, entities, 0))
+    return;
+  const target = entities.length === 1 ? entities[0] : entities.slice();
+  deferCommand(ctx, applyDestroyEntity, target, undefined, undefined);
   if (ctx.deferDepth === 0) settleWorld(ctx);
 }
 
@@ -69,33 +73,48 @@ export function tryDestroyBatch(
   )
     return false;
 
-  // Mark each affected trait revision once. No callback can observe intermediate revisions.
-  const changed: number[] = new Array(ctx.entityMasks.length).fill(0);
-  for (let i = start; i < entities.length; i++) {
-    const entity = entities[i];
-    if (!isEntityAlive(ctx.entityIndex, entity)) continue;
-    const eid = getEntityId(entity);
-    const pageId = eid >>> 10;
-    const slot = (eid & 1023) << 2;
-    for (let g = 0; g < changed.length; g++) {
-      const page = ctx.entityMasks[g][pageId];
+  for (let first = start; first < entities.length;) {
+    let end = first;
+    while (end < entities.length && isEntityAlive(ctx.entityIndex, entities[end])) end++;
+    if (first !== end) destroyLiveRange(ctx, entities, first, end);
+    first = end + 1;
+  }
+  removeBatchFromQueries(ctx, entities, start);
+  return true;
+}
+
+/** Query handles are unique. Between stale handles each mask group can visit the same live range. */
+function destroyLiveRange(
+  ctx: WorldContext,
+  entities: readonly Entity[],
+  start: number,
+  end: number
+) {
+  for (let g = 0; g < ctx.entityMasks.length; g++) {
+    const pages = ctx.entityMasks[g];
+    let changed = 0;
+    for (let i = start; i < end; i++) {
+      const eid = getEntityId(entities[i]);
+      const page = pages[eid >>> 10];
+      const slot = (eid & 1023) << 2;
       const word = page[slot];
       if (word === 0) continue;
-      changed[g] |= word;
+      changed |= word;
       page[slot + REMOVED_WORD] |= word;
       page[slot + DESTROYED_WORD] |= word;
       page[slot] = 0;
     }
+    // No callback can observe the batch between trait revisions.
+    while (changed !== 0) {
+      ctx.traitsByBit[g][31 - Math.clz32(changed & -changed)].version++;
+      changed &= changed - 1;
+    }
+  }
+  for (let i = start; i < end; i++) {
+    const entity = entities[i];
     freeEntity(ctx.entityIndex, entity);
     retainDestroyedEntity(ctx, entity);
   }
-  for (let g = 0; g < changed.length; g++) {
-    for (let word = changed[g]; word !== 0; word &= word - 1) {
-      ctx.traitsByBit[g][31 - Math.clz32(word & -word)].version++;
-    }
-  }
-  removeBatchFromQueries(ctx, entities, start);
-  return true;
 }
 
 /** Use the shorter sequence to find removals and preserve swap-removal order in each query. */
@@ -109,6 +128,11 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
     const members = query.entities;
     const before = members.length;
     if (before === 0) continue;
+    // Clearing a borrowed source leaves its backing array intact for the other queries.
+    if ((members.dense as Entity[]) === entities) {
+      clearQueryResults(query);
+      continue;
+    }
     if (alive < before && alive < count) {
       let survivor: Entity | undefined;
       let i = 0;
@@ -166,8 +190,6 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
 
 /** Empty and singleton sets have only one possible order. */
 function keepSurvivor(query: QueryInstance, survivor: Entity | undefined) {
-  if (query.readers !== 0) detachWalkedSet(query);
-  query.entities.clear();
+  clearQueryResults(query);
   if (survivor !== undefined) query.entities.add(survivor);
-  query.version++;
 }

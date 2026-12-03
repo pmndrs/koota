@@ -11,10 +11,10 @@ export function detachWalkedSet(query: QueryInstance) {
   query.readers = 0;
 }
 
-/** A retired query has no current result. Open iterators keep their starting sequence. */
+/** Clear the live length first so an open iterator keeps its array and its replacement starts empty. */
 export function clearQueryResults(query: QueryInstance) {
-  if (query.readers !== 0) detachWalkedSet(query);
   query.exposed.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
   if (query.isTracking) query.entities.clear();
   query.version++;
 }

@@ -365,7 +365,7 @@ function seedQuery(
  */
 function scanMaskPages(ctx: WorldContext, query: QueryInstance) {
   const index = ctx.entityIndex;
-  const { ownedPages, pageCursors } = index;
+  const { ownedPages, dense } = index;
   const { generations } = index.allocator;
   const masks = query.masks;
   const entityMasks = ctx.entityMasks;
@@ -380,8 +380,8 @@ function scanMaskPages(ctx: WorldContext, query: QueryInstance) {
 
   for (let p = 0; p < ownedPages.length; p++) {
     const pageId = ownedPages[p];
-    const end = pageCursors[p];
-    const gens = generations[pageId]!;
+    const end = Math.min(PAGE_SIZE, dense.length - p * PAGE_SIZE);
+    const gens = generations[pageId];
     const page = entityMasks[masks[0]][pageId];
     for (let offset = 0; offset < end; offset++) {
       const word = page[offset << 2];
