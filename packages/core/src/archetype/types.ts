@@ -164,8 +164,6 @@ export type MarkReaders = {
   count(ctx: unknown, nodes: Archetype[]): number;
   append(ctx: unknown, nodes: Archetype[], out: Entity[]): number;
   first(ctx: unknown, nodes: Archetype[]): Entity | undefined;
-  /** Writes each run as an archetype id, a first row and an end row. Returns how many numbers. */
-  runs(ctx: unknown, nodes: Archetype[], out: number[]): number;
 };
 
 /**

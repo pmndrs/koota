@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorld, trait, type Entity } from '../../src';
-import { members } from '../utils/members';
+import { createWorld, Or, relation, trait } from '../../src';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -83,39 +82,44 @@ describe('Query rows', () => {
     expect(world.query(Position).length).toBe(10);
   });
 
+  it('walks the rows of a relation query with eachRow', () => {
+    const Position = trait({ x: 0 }).setStorage('table');
+    const ChildOf = relation();
+    const parent = world.spawn();
+    const entities = Array.from({ length: 30 }, (_, i) =>
+      i % 2 === 0 ? world.spawn(Position, ChildOf(parent)) : world.spawn(Position)
+    );
+
+    world.query(Position, ChildOf(parent)).eachRow((position, row) => {
+      position.x[row] = 1;
+    });
+
+    expect(entities.map((entity) => entity.get(Position)!.x)).toEqual(
+      entities.map((_, i) => (i % 2 === 0 ? 1 : 0))
+    );
+  });
+
   it('refuses columns that do not share a row', () => {
     const Position = trait({ x: 0 }).setStorage('table');
     const Heat = trait({ value: 0 }).setStorage('sparse');
     world.spawn(Position, Heat);
 
     expect(() => world.query(Position, Heat).eachRow(() => {})).toThrow(/same storage/);
-    expect(() => world.query(Position, Heat).runs()).toThrow(/same storage/);
   });
 
-  it('gives runs whose rows cover every entity of the query once', () => {
-    const Position = trait({ x: 0 }).setStorage('table');
-    const Active = trait().setStorage('sparse');
-    const entities = Array.from({ length: 100 }, (_, i) => {
-      const entity = world.spawn(Position({ x: i }));
-      if (i % 4 !== 0) entity.add(Active);
-      return entity;
-    }).filter((entity) => entity.has(Active));
+  it('refuses a trait the query does not require', () => {
+    const Position = trait({ x: 0 });
+    const Velocity = trait({ x: 0 });
+    const Spin = trait({ rate: 0 });
+    world.spawn(Position, Velocity);
+    world.spawn(Position, Spin);
+    const moving = world.query(Position, Or(Velocity, Spin));
 
-    const visited: Entity[] = [];
-    for (const {
-      columns: [position],
-      start,
-      end,
-      entities: rowEntities,
-    } of world.query(Position, Active).runs()) {
-      for (let row = start; row < end; row++) {
-        position.x[row] = -1;
-        visited.push(rowEntities[row]);
-      }
-    }
+    expect(() => moving.eachRow(() => {})).toThrow(/must require/);
 
-    expect(members(visited)).toEqual(members(entities));
-    expect(entities.every((entity) => entity.get(Position)!.x === -1)).toBe(true);
+    let rows = 0;
+    moving.select(Position).eachRow(() => rows++);
+    expect(rows).toBe(2);
   });
 });
 

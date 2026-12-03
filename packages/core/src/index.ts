@@ -26,7 +26,6 @@ export { IsExcluded } from './query/terms';
 export type {
   QueryLayout,
   QueryPage,
-  QueryRun,
   StoresFromParameters,
   PageStoresFromParameters,
 } from './query/types';
