@@ -51,78 +51,11 @@ function walkPages(world: World, query: Moving) {
   }
 }
 
-function walkRuns(world: World, query: Moving) {
-  for (const {
-    columns: [position, velocity],
-    start,
-    end,
-  } of world.query(query).runs()) {
-    for (let row = start; row < end; row++) {
-      position.x[row] += velocity.x[row];
-      position.y[row] += velocity.y[row];
-    }
-  }
-}
-
-/** The same loop written without destructuring, which costs a little for every run. */
-function walkRunsPlain(world: World, query: Moving) {
-  const runs = world.query(query).runs();
-  for (let r = 0; r < runs.length; r++) {
-    const run = runs[r];
-    const position = run.columns[0];
-    const velocity = run.columns[1];
-    for (let row = run.start, end = run.end; row < end; row++) {
-      position.x[row] += velocity.x[row];
-      position.y[row] += velocity.y[row];
-    }
-  }
-}
-
-type Ranged = { columns: { x: number[]; y: number[] }[]; ranges: Uint32Array };
-let ranged: Ranged[] | null = null;
-
-/**
- * A sketch of another shape, which the library does not have: the columns once for each table
- * and its rows as pairs of a first row and an end row in one typed array. It is built from the
- * runs the first time and kept, so it only stands for a walk of steady membership.
- */
-function walkRanged(world: World, query: Moving) {
-  if (ranged === null) {
-    ranged = [];
-    const flat: number[][] = [];
-    for (const run of world.query(query).runs()) {
-      let at = ranged.findIndex((entry) => entry.columns === run.columns);
-      if (at === -1) {
-        at = ranged.length;
-        ranged.push({ columns: run.columns, ranges: new Uint32Array(0) });
-        flat.push([]);
-      }
-      flat[at].push(run.start, run.end);
-    }
-    for (let i = 0; i < ranged.length; i++) ranged[i].ranges = Uint32Array.from(flat[i]);
-  }
-  for (let t = 0; t < ranged.length; t++) {
-    const { columns, ranges } = ranged[t];
-    const position = columns[0];
-    const velocity = columns[1];
-    for (let r = 0; r < ranges.length; r += 2) {
-      for (let row = ranges[r], end = ranges[r + 1]; row < end; row++) {
-        position.x[row] += velocity.x[row];
-        position.y[row] += velocity.y[row];
-      }
-    }
-  }
-}
-
 const walks = [
   ['each', walkEach],
   ['eachRow', walkEachRow],
   ['getPages', walkPages],
-  ['runs', walkRuns],
-  ['runs, plain loop', walkRunsPlain],
 ] as const;
-
-const steadyWalks = [...walks, ['ranges sketch', walkRanged]] as const;
 
 const COUNT = 10_000;
 
@@ -140,11 +73,10 @@ function sumX(entities: Entity[], position: typeof Position | typeof SparsePosit
   return sum;
 }
 
-/** Every row of one table matches, so the whole table is one run. */
-group('runs: table 10k @query @runs', () => {
-  for (const [name, walk] of steadyWalks) {
+/** Every row of one table matches. */
+group('rows: table 10k @query @rows', () => {
+  for (const [name, walk] of walks) {
     bench(name, function* () {
-      ranged = null;
       warmWalks();
       const world = createWorld();
       const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity({ x: 1 })));
@@ -162,12 +94,11 @@ group('runs: table 10k @query @runs', () => {
   }
 });
 
-/** A sparse tag picks rows out of one table. The membership is steady, so runs and pages are kept. */
+/** A sparse tag picks rows out of one table. The membership is steady, so pages are kept. */
 for (const pattern in patterns) {
-  group(`runs: table 10k, sparse tag on ${pattern} @query @runs @runs-filter`, () => {
-    for (const [name, walk] of steadyWalks) {
+  group(`rows: table 10k, sparse tag on ${pattern} @query @rows @rows-filter`, () => {
+    for (const [name, walk] of walks) {
       bench(name, function* () {
-        ranged = null;
         warmWalks();
         const world = createWorld();
         const state = mulberry32.create(42);
@@ -200,7 +131,7 @@ for (const pattern in patterns) {
  * Half the rows hold the tag at random and 100 entities gain or lose it before every walk, so
  * each walk has to find its rows again.
  */
-group('runs: table 10k, 100 tags toggled before each walk @query @runs @runs-toggle', () => {
+group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-toggle', () => {
   for (const [name, walk] of walks) {
     bench(name, function* () {
       warmWalks();
@@ -229,7 +160,7 @@ group('runs: table 10k, 100 tags toggled before each walk @query @runs @runs-tog
 });
 
 /** The same toggles with no walk, to take out of the group above. */
-group('runs: table 10k, 100 tags toggled before each walk @query @runs @runs-toggle', () => {
+group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-toggle', () => {
   bench('toggles alone', function* () {
     const world = createWorld();
     const state = mulberry32.create(42);
@@ -273,11 +204,10 @@ function spawnSparse(world: World, churned: boolean) {
 /** Both traits are stored by entity id. Ids in order give long runs and ids after churn do not. */
 for (const churned of [false, true]) {
   group(
-    `runs: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'} @query @runs @runs-sparse`,
+    `rows: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'} @query @rows @rows-sparse`,
     () => {
-      for (const [name, walk] of steadyWalks) {
+      for (const [name, walk] of walks) {
         bench(name, function* () {
-          ranged = null;
           warmWalks();
           const world = createWorld();
           const entities = spawnSparse(world, churned);
@@ -303,7 +233,7 @@ for (const churned of [false, true]) {
  */
 for (const churned of [false, true]) {
   group(
-    `runs: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'}, 100 toggled before each walk @query @runs @runs-sparse-toggle`,
+    `rows: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'}, 100 toggled before each walk @query @rows @rows-sparse-toggle`,
     () => {
       for (const [name, walk] of [...walks, ['toggles alone', null] as const]) {
         bench(name, function* () {
