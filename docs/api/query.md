@@ -89,7 +89,7 @@ query.entities.includes(entity) // This will always be false
 
 ## Select traits on queries for updates
 
-Query filters entity results and `select` is used to choose what traits are fetched for `each` and `getPages`. This can be useful if your query is wider than the data you want to modify.
+Query filters entity results and `select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -130,7 +130,7 @@ world.query(Position, ChildOf(parent)).each((position, child) => {
 
 Arrays are read only and hold until the callback returns. A wildcard pair passes the relation's own list, so writing to it corrupts the relation. Copy with `contents.slice()` to keep one. Structural changes to any entity wait until the outermost walk ends.
 
-Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `getPages` keeps its trait only layout.
+Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `eachRow` keeps its trait only layout.
 
 ## Direct entity access
 
@@ -147,9 +147,9 @@ for (let i = 0, length = entities.length; i < length; i++) {
 
 Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
 
-## Direct page access
+## Direct column access
 
-Use `query.getPages()` to read or write native trait arrays directly. A page exposes `stores` and a matching tuple of `indices` arrays in selection order, with the page's `entities` and their `count`. The index arrays work for every page. `start` is defined when every store holds the page in consecutive rows, and then row `start + i` belongs to `entities[i]`. Pages stay valid until the next structural change. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
+Use `query.eachRow()` to read or write native trait columns directly. The callback gets one column per selected trait, then a row that indexes every one of them. The selected traits must share a storage and the query must require each of them. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the rules, tuple fields, and change notification behavior.
 
 ## Ordered views
 
