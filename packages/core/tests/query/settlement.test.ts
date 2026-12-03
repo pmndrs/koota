@@ -119,6 +119,19 @@ describe('query settlement', () => {
     expect(moved).not.toHaveBeenCalled();
   });
 
+  it('reports the exit from the old target before the enter on the new one', () => {
+    const Parent = relation({ exclusive: true });
+    const old = world.spawn();
+    const next = world.spawn();
+    const child = world.spawn(Parent(old));
+    const events: string[] = [];
+    world.onEnter([Parent(next)], () => events.push('enter'));
+    world.onExit([Parent(old)], () => events.push('exit'));
+
+    child.add(Parent(next));
+    expect(events).toEqual(['exit', 'enter']);
+  });
+
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);

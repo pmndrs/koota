@@ -57,7 +57,8 @@ export function queueQueryRecheck(
   if (!subjects.length) {
     const pending = ctx.pendingQueries;
     let i = pending.length;
-    while (i > 0 && pending[i - 1].depth < inputs.depth) i--;
+    // Queries of one depth are checked in the order their inputs changed.
+    while (i > 0 && pending[i - 1].depth <= inputs.depth) i--;
     if (i === pending.length) pending.push(inputs);
     else pending.splice(i, 0, inputs);
   }
