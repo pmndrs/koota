@@ -250,9 +250,17 @@ export function walkDetecting(
     finishUntrackedWalk(ctx, buffers, source, entities, length, revision);
     return;
   }
+  let reading: readonly number[] | undefined = entities;
   try {
     const changedCount = iterators.track(ctx, source, length, callback, buffers, stores);
     if (changedCount || revision !== ctx.trackingRevision) {
+      // The loop has read its last row, so a row that leaves now can edit the array in place. A
+      // query registered during the walk still rechecks the walked rows and keeps the array.
+      const guard = buffers.guard;
+      if (guard && revision === ctx.trackingRevision && source.dense === entities) {
+        guard.readers--;
+        reading = undefined;
+      }
       batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount, entities, length, revision);
       for (let i = 0; i < changedCount; i++) {
         const slot = buffers.changedSlots[i];
@@ -261,7 +269,7 @@ export function walkDetecting(
     }
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
-    endEach(ctx, buffers, source, entities);
+    endEach(ctx, buffers, source, reading);
   }
 }
 
@@ -327,12 +335,15 @@ function recheckNewValueQueries(
   }
 }
 
-/** Return the walk's buffers and let deferred structural changes apply. */
+/**
+ * Return the walk's buffers and let deferred structural changes apply. The array is the one the
+ * walk still reads, or undefined when it already stopped reading.
+ */
 export function endEach(
   ctx: WorldContext,
   buffers: IterationBuffers,
   source: EntitySource,
-  entities: readonly number[]
+  entities: readonly number[] | undefined
 ) {
   const { guard, pool } = buffers;
   if (guard) {
