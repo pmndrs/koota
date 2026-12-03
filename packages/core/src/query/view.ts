@@ -139,8 +139,12 @@ export function runQuery<T extends QueryParameter[]>(
 /** Inline and compiled queries share the live view for their membership and projection. */
 function runInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
   const node = findInlineQuery(ctx, params);
-  if (node !== null) return runQueryInstance(ctx, node.query!, node.params!);
+  if (node === null) return runNewInlineQuery(ctx, params);
+  return runQueryInstance(ctx, node.query!, node.params!);
+}
 
+/** The first run of a parameter list registers its query. Out of line so the usual hit stays small. */
+function runNewInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
