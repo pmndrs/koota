@@ -156,6 +156,13 @@ export type CursorCompiler = {
     visit: (record: object, index: number) => void
   ): (entities: readonly Entity[]) => void;
   compile(cursor: string, store: string, page?: string, offset?: string): CursorSource;
+  /**
+   * The bind for a walk that keeps a cursor of its own for each page, in a list by page that the
+   * pool local names. A page change then takes the page's cursor, where the bind of one cursor
+   * stores every column into it again. A cursor takes its columns the first time its page is
+   * met. Undefined when a bind stores nothing in the cursor, which leaves nothing to save.
+   */
+  compilePool(cursor: string, store: string, pool: string): string | undefined;
 };
 
 /**
