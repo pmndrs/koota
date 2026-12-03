@@ -92,6 +92,20 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       }
       return reader(store, visit);
     },
+    compilePool(cursor, store, pool) {
+      const stored: string[] = [];
+      const locals: string[] = [];
+      keys.forEach((key, k) => {
+        const column = `${store}[${JSON.stringify(key)}][pg]`;
+        if (strides[k] === 0) stored.push(`${cursor}.${prefix}${k} = ${column};`);
+        else
+          locals.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k}, ${cursor}p${k} = ${column};`);
+      });
+      if (stored.length === 0) return;
+      // A cursor's columns start out null, so the first one says whether its page was ever met.
+      const unbound = `${cursor}.${prefix}${strides.indexOf(0)} === null`;
+      return `${cursor} = ${pool}[pg]; if (${unbound}) { ${stored.join(' ')} } ${locals.join(' ')}`;
+    },
     compile(cursor, store, page = 'pg', offset = 'off') {
       const init: string[] = [];
       const bind: string[] = [];
