@@ -40,7 +40,7 @@ function churn(world: World, random: ReturnType<typeof mulberry32.create>) {
 }
 
 group('N-body 2k after churn @n-body @pages @large @hot @steady', () => {
-  for (const run of [each, getPages]) {
+  for (const run of [each, eachRow]) {
     bench(run.name, function* () {
       warmWalks();
       const world = createWorld();
@@ -109,32 +109,21 @@ function each(world: World) {
   });
 }
 
-function getPages(world: World) {
-  const pages = world.query(Position, Acceleration).getPages();
-  for (const {
-    stores: [position, acceleration],
-    indices: [positions, accelerations],
-  } of pages) {
-    for (let i = 0; i < positions.length; i++) {
-      const a = positions[i];
-      let x = 0;
-      let y = 0;
-      for (const {
-        stores: [other],
-        indices: [otherIndices],
-      } of pages) {
-        for (let j = 0; j < otherIndices.length; j++) {
-          const b = otherIndices[j];
-          const dx = other.x[b] - position.x[a];
-          const dy = other.y[b] - position.y[a];
-          // In two dimensions the pull falls off with distance, so a pair costs one division.
-          const force = 1 / (dx * dx + dy * dy + 1);
-          x += dx * force;
-          y += dy * force;
-        }
-      }
-      acceleration.x[accelerations[i]] = x;
-      acceleration.y[accelerations[i]] = y;
-    }
-  }
+function eachRow(world: World) {
+  const bodies = world.query(Position, Acceleration);
+  const sources = bodies.select(Position);
+  // The pull adds up in the column itself. A number kept in a variable the inner callback
+  // writes would be boxed again for every pair.
+  bodies.eachRow((position, acceleration, row) => {
+    acceleration.x[row] = 0;
+    acceleration.y[row] = 0;
+    sources.eachRow((other, otherRow) => {
+      const dx = other.x[otherRow] - position.x[row];
+      const dy = other.y[otherRow] - position.y[row];
+      // In two dimensions the pull falls off with distance, so a pair costs one division.
+      const force = 1 / (dx * dx + dy * dy + 1);
+      acceleration.x[row] += dx * force;
+      acceleration.y[row] += dy * force;
+    });
+  });
 }

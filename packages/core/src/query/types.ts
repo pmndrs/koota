@@ -49,8 +49,6 @@ export type QueryUnsubscriber = () => void;
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
-  /** Native columns and their row offsets, in projection order. */
-  getPages(): readonly QueryPage<T>[];
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. The selected traits must share one storage and the query
@@ -339,8 +337,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 };
 
 /**
- * What was last laid out for one selection of a query, with the stamp and row versions it was
- * found at. Runs serve walks and pages serve getPages.
+ * What was last laid out for one selection of a query, with the stamps and row versions it was
+ * found at, and the walks compiled for it.
  */
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
@@ -360,11 +358,6 @@ export type SelectionLayout = {
   count: number;
   /** The list the runs are written into, kept so that writing them again allocates nothing. */
   runBuffer: number[];
-  /** Built when asked for and built again when the stamp they were made at has moved. */
-  pages: QueryPage<any>[] | null;
-  pagesAt: number;
-  /** The graph revision that pages gathered entity by entity are of, since those follow rows. */
-  gatheredRows: number;
   /**
    * The query's entities as a list, for a selection that cannot be walked as rows, with the
    * stamp it was gathered at. A new list is gathered when the stamp moves, so a walk that still
@@ -372,10 +365,8 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The columns of each archetype, by archetype id. They outlive a refresh. */
-  stores: (QueryPage<any>['stores'] | undefined)[];
-  /** The sparse layout the pages were cut from. */
-  source: QueryLayoutCache | null;
+  /** The columns of each archetype, by archetype id, for eachRow over table traits. */
+  stores: (unknown[] | undefined)[];
   /**
    * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
    * stamp and the graph revision they were gathered at.
@@ -431,25 +422,6 @@ export type QueryLayout = {
 
 export type QueryLayoutCache = QueryLayout & { version: number };
 
-/**
- * Direct column views whose capacity is internal and may grow in place. Use indices to visit
- * entities and access only traits they hold or retain. Do not resize or replace columns.
- */
-export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
-  readonly index: number;
-  /** The number of entities on the page. Loop to this, the entity list may be longer. */
-  readonly count: number;
-  readonly stores: PageStoresFromParameters<T>;
-  /** indices[s][i] is the row of entities[i] in stores[s], for i below count. */
-  readonly indices: StoreOffsets<PageStoresFromParameters<T>>;
-  /** When defined, entities[i] is at row start + i in every store and the indices are not needed. */
-  readonly start: number | undefined;
-  /** Borrowed. A page of table rows hands out the table's own list. */
-  readonly entities: readonly Entity[];
-};
-
-type StoreOffsets<S extends readonly unknown[]> = { [K in keyof S]: Uint16Array | Uint32Array };
-
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
   ? [
       ...(First extends Trait
@@ -467,6 +439,7 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
     ? (unknown[][] | Record<string, unknown[][]>)[]
     : [];
 
+/** The columns eachRow hands out for one trait: a list per field, or the list of records. */
 type StorePage<S> = S extends unknown[][]
   ? S[number]
   : { [P in keyof S]: S[P] extends unknown[] ? S[P][number] : never };

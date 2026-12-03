@@ -8,6 +8,13 @@ const Velocity = trait({ x: 0, y: 0 });
 const Time = trait({ delta: 1 });
 const Dirty = trait();
 
+type Columns = { x: number[]; y: number[] };
+
+function integrateRow(position: Columns, velocity: Columns, row: number) {
+  position.x[row] += velocity.x[row];
+  position.y[row] += velocity.y[row];
+}
+
 function integrate(position: { x: number; y: number }, velocity: { x: number; y: number }) {
   position.x += velocity.x;
   position.y += velocity.y;
@@ -101,26 +108,11 @@ group('movement 10k @query @query-walk @movement', () => {
       return checksum(passes);
     });
 
-    bench(prefix + 'getPages loop', function* () {
+    bench(prefix + 'eachRow', function* () {
       const { world, query, checksum } = setup(packed);
       let passes = 0;
       yield () => {
-        for (const page of world.query(query).getPages()) {
-          const [position, velocity] = page.stores;
-          if (page.start !== undefined) {
-            const end = page.start + page.count;
-            for (let row = page.start; row < end; row++) {
-              position.x[row] += velocity.x[row];
-              position.y[row] += velocity.y[row];
-            }
-          } else {
-            const [pi, vi] = page.indices;
-            for (let i = 0; i < pi.length; i++) {
-              position.x[pi[i]] += velocity.x[vi[i]];
-              position.y[pi[i]] += velocity.y[vi[i]];
-            }
-          }
-        }
+        world.query(query).eachRow(integrateRow);
         passes++;
       };
       return checksum(passes);

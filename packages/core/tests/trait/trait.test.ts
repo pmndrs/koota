@@ -321,24 +321,16 @@ describe('Trait', () => {
       expect([...world.query(Changed(Position))]).toEqual([moving]);
     });
 
-    it('exposes interleaved columns through pages', () => {
+    it('exposes interleaved columns through eachRow', () => {
       const Position = trait({ value: [0, 0, 0], mass: 1 });
       const entities = Array.from({ length: 1500 }, (_, i) =>
         i % 2 === 0 ? world.spawn(Position({ value: [i, i, i] })) : world.spawn()
       ).filter((entity) => entity.has(Position));
 
-      const pages = world.query(Position).getPages();
-      expectTypeOf(pages[0].stores).toEqualTypeOf<[{ value: number[]; mass: number[] }]>();
-
-      for (const {
-        stores: [position],
-        indices: [indices],
-      } of pages) {
-        for (let i = 0; i < indices.length; i++) {
-          const o = indices[i] * 3;
-          position.value[o + 1] += position.mass[indices[i]];
-        }
-      }
+      world.query(Position).eachRow((position, row) => {
+        expectTypeOf(position).toEqualTypeOf<{ value: number[]; mass: number[] }>();
+        position.value[row * 3 + 1] += position.mass[row];
+      });
 
       expect(entities.map((entity) => entity.get(Position)!.value[1])).toEqual(
         entities.map((_, i) => i * 2 + 1)
