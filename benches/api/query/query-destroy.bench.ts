@@ -5,8 +5,14 @@ import { warmTraits } from '../../warm-traits';
 group('destroy query matches @query @query-destroy', () => {
   const Expired = trait();
   const Position = trait({ x: 0, y: 0 });
+  const Visible = trait();
 
-  for (const method of ['destroyAll', 'forEach', 'destroyAll with settled removal hook'] as const) {
+  for (const method of [
+    'destroyAll',
+    'forEach',
+    'destroyAll with settled removal hook',
+    'destroyAll with sparse overlap',
+  ] as const) {
     bench(`${method}, 512 matches`, function* () {
       warmTraits();
       let remaining = 0;
@@ -15,10 +21,18 @@ group('destroy query matches @query @query-destroy', () => {
         heap: false,
         manual: () => {
           const world = createWorld();
-          for (let i = 0; i < 512; i++) world.spawn(Expired, Position);
+          for (let i = 0; i < 512; i++) {
+            const entity = world.spawn(Expired, Position);
+            if (method === 'destroyAll with sparse overlap' && i % 32 === 0) {
+              entity.add(Visible);
+              world.spawn(Visible);
+            }
+          }
           world.spawn(Position);
           const expired = world.query(Expired);
-          const positions = world.query(Position);
+          const survivors = world.query(
+            method === 'destroyAll with sparse overlap' ? Visible : Position
+          );
           notifications = 0;
           if (method === 'destroyAll with settled removal hook') {
             world.onRemove(
@@ -30,12 +44,12 @@ group('destroy query matches @query @query-destroy', () => {
           if (method === 'forEach') expired.forEach((entity) => entity.destroy());
           else expired.destroyAll();
           const elapsed = performance.now() - start;
-          remaining = positions.length;
+          remaining = survivors.length;
           world.destroy();
           return elapsed * 1e6;
         },
         snapshot: () => {
-          assert.equal(remaining, 1);
+          assert.equal(remaining, method === 'destroyAll with sparse overlap' ? 16 : 1);
           assert.equal(notifications, method === 'destroyAll with settled removal hook' ? 1 : 0);
           return remaining;
         },

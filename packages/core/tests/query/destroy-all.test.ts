@@ -41,8 +41,8 @@ describe('destroyAll', () => {
     world.destroy();
   });
 
-  it('settles after the batch and retains the last removals in view order', () => {
-    const world = createWorld({ retain: 2 });
+  it.each([2, 32])('keeps query and removal order with retention %i', (retain) => {
+    const world = createWorld({ retain });
     const Rank = trait({ value: 0 });
     const entities = Array.from({ length: 24 }, (_, value) => world.spawn(Rank({ value })));
     const ranks = world.query(Rank);
@@ -63,7 +63,7 @@ describe('destroyAll', () => {
     expect(settled).toEqual([0]);
     expect(visible.toArray()).toEqual([first, second]);
     const Removed = createRemoved();
-    expect(world.query(Removed(Rank)).toArray()).toEqual([entities[1], entities[0]]);
+    expect(world.query(Removed(Rank)).toArray()).toEqual(entities.slice(0, retain).reverse());
     world.destroy();
   });
 });

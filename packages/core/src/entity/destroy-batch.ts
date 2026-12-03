@@ -100,24 +100,25 @@ export function tryDestroyBatch(
 
 /** Use the shorter sequence to find removals and preserve swap-removal order in each query. */
 function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], start: number) {
-  let order: Map<Entity, number> | undefined;
-  const removed: Entity[] = [];
+  let order: number[] | undefined;
+  let removed: Entity[] | undefined;
   const index = ctx.entityIndex;
+  const alive = index.aliveCount;
   const count = entities.length - start;
   for (const query of ctx.queriesHashMap.values()) {
     const members = query.entities;
     const before = members.length;
     if (before === 0) continue;
-    if (index.aliveCount < before && index.aliveCount < count) {
+    if (alive < before && alive < count) {
       let survivor: Entity | undefined;
       let i = 0;
-      for (; i < index.aliveCount; i++) {
+      for (; i < alive; i++) {
         const live = index.dense[i];
         if (!members.has(live)) continue;
         if (survivor !== undefined) break;
         survivor = live;
       }
-      if (i === index.aliveCount) {
+      if (i === alive) {
         keepSurvivor(query, survivor);
         continue;
       }
@@ -128,9 +129,9 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
       for (let i = 0; i < before; i++) {
         const entity = members.dense[i] as Entity;
         if (isEntityAlive(ctx.entityIndex, entity)) survivor = entity;
-        else removed.push(entity);
+        else (removed ??= []).push(entity);
       }
-      if (removed.length === 0) continue;
+      if (!removed?.length) continue;
       if (removed.length >= before - 1) {
         keepSurvivor(query, survivor);
         removed.length = 0;
@@ -138,11 +139,20 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
       }
       if (query.readers !== 0) detachWalkedSet(query);
       if (removed.length > 1) {
-        if (order === undefined) {
-          order = new Map();
-          for (let i = start; i < entities.length; i++) order.set(entities[i], i);
+        // With no reusable slots, freeEntity placed the handles in descending dense order.
+        // Eviction can move those slots, so index the captured order once for all sparse queries.
+        if (index.freeCount !== 0 && order === undefined) {
+          order = new Array<number>(count);
+          for (let i = start; i < entities.length; i++) {
+            const slot = index.sparse[getEntityId(entities[i])] - alive;
+            if (slot >= 0) order[slot] = i;
+          }
         }
-        removed.sort((a, b) => order!.get(a)! - order!.get(b)!);
+        removed.sort((a, b) => {
+          const left = index.sparse[getEntityId(a)] - alive;
+          const right = index.sparse[getEntityId(b)] - alive;
+          return order === undefined ? right - left : order[left] - order[right];
+        });
       }
       for (const entity of removed) members.remove(entity);
       removed.length = 0;
