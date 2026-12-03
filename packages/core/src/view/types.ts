@@ -12,7 +12,7 @@ import type {
   RowWalks,
   UnwrapModifierData,
 } from '../query/types';
-import type { SelectionLayout } from '../query/types';
+import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
 import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
@@ -273,12 +273,24 @@ export type ViewIterators = {
   bind: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
   /** Whether the selection can be walked row by row, as runs of rows. */
   ranged: boolean;
+  /**
+   * Makes the walk by page of entity ids for a set of buffers. Undefined unless every selected
+   * trait is stored by entity id.
+   */
+  bindPages: ((buffers: IterationBuffers, stores: unknown[]) => PagedWalk) | undefined;
 };
 
 export type IteratorCache = {
   keys: WeakMap<object, IteratorCache>;
   iterators: ViewIterators | undefined;
 };
+
+export type PagedWalk = (
+  ctx: WorldContext,
+  callback: Callback,
+  pages: QueryLayoutCache,
+  base: number
+) => void;
 
 export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[], base: number) => R;
 
@@ -288,6 +300,8 @@ export type IterationBuffers = {
   /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */
   dense: DenseWalk<void> | undefined;
   denseTracked: DenseWalk<number> | undefined;
+  /** The walk by page of entity ids, bound like the counted walkers. */
+  paged: PagedWalk | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

@@ -48,7 +48,7 @@ function collectTableLists(
   return n;
 }
 
-function sparseLayout(query: QueryInstance): QueryLayoutCache {
+export function sparseLayout(query: QueryInstance): QueryLayoutCache {
   const stamp = stampMembership(query);
   if (query.layoutCache?.version === stamp) return query.layoutCache;
   const lists: (readonly Entity[])[] = [];
@@ -125,6 +125,16 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     listedAt: -1,
     stores: [],
     source: null,
+    runList: null,
+    runListAt: -1,
+    runListRows: -1,
+    rowWalk: null,
+    walkedAt: -1,
+    idWalk: null,
+    idStores: null,
+    idFirsts: null,
+    idStoresOf: null,
+    runWalk: null,
   };
   return (binding.layout = layout);
 }
