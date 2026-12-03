@@ -76,6 +76,8 @@ function compileViewIterators(
   const tracked: string[] = [];
   const read: string[] = [];
   const rebind: string[] = [];
+  const rebindPooled: string[] = [];
+  const pools: number[] = [];
   const seek: CursorSource['seek'][] = [];
   const write: string[] = [];
   const detect: string[] = [];
@@ -101,7 +103,12 @@ function compileViewIterators(
     if (cursor !== undefined) {
       const source = packed ? packed.source! : cursor.compile(c, `s${j}`);
       if (packed) table.push(packed.column);
-      else rebind.push(source.bind);
+      else {
+        rebind.push(source.bind);
+        const pooled = cursor.compilePool(c, `s${j}`, `k${j}`);
+        if (pooled !== undefined) pools.push(j);
+        rebindPooled.push(pooled ?? source.bind);
+      }
       args.push(c);
       const pair = `cursors[${j}]`;
       plainCursors.push(`var ${c} = ${pair}.plain; ${source.init}`);
@@ -121,6 +128,7 @@ function compileViewIterators(
     } else if (traitCtx.get === readAoS) {
       const record = compileSparseRecord(j, `s${j}`, `r${j}`);
       rebind.push(record.bind);
+      rebindPooled.push(record.bind);
       read.push(record.read);
     } else {
       bind.push(`const g${j} = a[${accessors.length}];`);
@@ -173,7 +181,10 @@ function compileViewIterators(
       return c;
     }
     hoist.push(`var rt${j} = instances[${j}].relationTargets${paged ? `, rp${j}` : ''};`);
-    if (paged) rebind.push(`rp${j} = rt${j}[pg];`);
+    if (paged) {
+      rebind.push(`rp${j} = rt${j}[pg];`);
+      rebindPooled.push(`rp${j} = rt${j}[pg];`);
+    }
     const slot = paged ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
     // The walk's defer scope keeps every target list as it is, so the stored value is passed as is.
     if (part.mode === 'slot') return slot;
@@ -239,31 +250,66 @@ function compileViewIterators(
   // The plain walk of rows marks its traits as possibly written when it is done, so whoever
   // started it has only the scope to close.
   const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
+  // A walk of rows whose entities lie scattered over pages of ids changes page at nearly every
+  // row, and a trait stored by entity id then has its columns stored into its cursor each time.
+  // The pooled walk keeps a cursor for each page instead and only takes the page's cursor. With
+  // few page changes that is the slower of the two, so both count their changes and hand the
+  // buffers the other walk when the count says so.
+  const swaps = pools.length > 0;
+  const turn = 'turns = (turns + 1) | 0;';
+  const turned = marks === null ? 'first' : '(n - first0)';
   const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
     ${setup(kind)}
-    ${kind === 'plain' ? 'var walked = buffers.binding.instances;' : ''}
+    ${kind === 'plain' ? 'var walked = buffers.binding.instances, pooled;' : ''}
     return function dense(ctx, callback, runs, first0, changed0) {
-      ${kind === 'write' ? tracking : ''}
-      ${compileTableRunLoop(table, rebind, body, marks)}
+      ${kind === 'write' ? tracking : swaps ? 'var turns = 0;' : ''}
+      ${compileTableRunLoop(table, kind === 'plain' && swaps ? [turn, ...rebind] : rebind, body, marks)}
       ${kind === 'write' ? 'return changed;' : written}
+      ${kind === 'plain' && swaps ? `if ((turns << 2) > ${turned}) buffers.dense = (pooled ??= bind_pooled(buffers, stores, dense));` : ''}
+    }
+  }`;
+  // The lists of cursors grow with the world's pages before the loop, which holds no call.
+  const densePooled = (body: string) => `function bind_pooled(buffers, stores, single) {
+    ${setup('plain')}
+    var walked = buffers.binding.instances;
+    ${pools.map((j) => `var k${j} = [], K${j} = c${j}.constructor;`).join(' ')}
+    return function dense(ctx, callback, runs, first0) {
+      var turns = 0;
+      ${pools
+        .map(
+          (j) => `for (var q = k${j}.length; q < ctx.pageLimit; q++) k${j}.push(new K${j}());
+      var c${j} = k${j}[0];`
+        )
+        .join('\n      ')}
+      ${compileTableRunLoop(table, [turn, ...rebindPooled], body, marks)}
+      ${written}
+      if ((turns << 3) < ${turned}) buffers.dense = single;
     }
   }`;
   // A selection stored by entity id alone can also be walked a page of ids at a time, from the
   // list of a page's entities and their slots. The bind then runs once per page, where the walk
-  // of rows runs it whenever the next row's entity is on another page.
+  // of rows runs it whenever the next row's entity is on another page. A page whose ids follow
+  // one another is walked as a count from its first slot.
   const byPage = rowed && table.length === 0 && rebind.length > 0;
   const pages = `function bind_pages(buffers, stores) {
     ${setup('plain')}
     var walked = buffers.binding.instances;
     return function pages(ctx, callback, layout) {
       var offsets = layout.offsets, members = layout.entities, ids = layout.pageIds;
-      var starts = layout.pageStarts, counts = layout.pageCounts;
+      var starts = layout.pageStarts, counts = layout.pageCounts, firsts = layout.pageFirsts;
       for (var p = 0, total = layout.pageCount; p < total; p++) {
-        var pg = ids[p];
+        var pg = ids[p], i = starts[p], end = i + counts[p], shift = firsts[p] - i;
         ${rebind.join(' ')}
-        for (var i = starts[p], end = i + counts[p]; i < end; i = (i + 1) | 0) {
-          var entity = members[i], off = offsets[i];
-          ${step('plain', [], write, 'i')}
+        if (firsts[p] >= 0) {
+          for (; i < end; i = (i + 1) | 0) {
+            var entity = members[i], off = (i + shift) | 0;
+            ${step('plain', [], write, 'i')}
+          }
+        } else {
+          for (; i < end; i = (i + 1) | 0) {
+            var entity = members[i], off = offsets[i];
+            ${step('plain', [], write, 'i')}
+          }
         }
       }
       ${written}
@@ -312,6 +358,7 @@ function compileViewIterators(
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   ${rowed ? dense('plain', step('plain', [], write, 'i')) + dense('write', step('write', snapshot, detect, 'i')) : ''}
+  ${rowed && swaps ? densePooled(step('plain', [], write, 'i')) : ''}
   ${byPage ? pages : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
