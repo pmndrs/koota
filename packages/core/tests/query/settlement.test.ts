@@ -132,6 +132,26 @@ describe('query settlement', () => {
     expect(events).toEqual(['exit', 'enter']);
   });
 
+  it('applies a set inside a callback at once and defers a structural change', () => {
+    const Active = trait();
+    const Marked = trait();
+    const Value = trait({ n: 0 });
+    const other = world.spawn(Value);
+    const marked = world.query(Marked);
+    const changed = createQuery(createChanged()(Value));
+    world.query(changed);
+    const seen: number[][] = [];
+    world.onEnter([Active], () => {
+      other.set(Value, { n: 1 });
+      other.add(Marked);
+      seen.push([world.query(changed).length, marked.length]);
+    });
+
+    world.spawn(Active);
+    expect(seen).toEqual([[1, 0]]);
+    expect(marked.first).toBe(other);
+  });
+
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);

@@ -84,7 +84,7 @@ stopEnter()
 stopExit()
 ```
 
-Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
+Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a callback, `spawn`, `set` and `changed` apply at once, and structural changes are deferred until the write that reached the callback completes. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
 
 ## Iterating entities
 
