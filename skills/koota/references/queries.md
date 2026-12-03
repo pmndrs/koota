@@ -13,8 +13,7 @@ Complete guide to querying entities in Koota.
 - [Change detection](#change-detection) - automatic with each
 - [Query + select](#query--select) - Select subset of traits for updates
 - [Ordered views](#ordered-views) - Cached entity ordering
-- [Walking a query](#walking-a-query) - each for records, eachRow for lean column walks
-- [Fast walk callbacks](#fast-walk-callbacks) - Callbacks created once, sums in objects, for...of to break early
+- [Direct store access](#direct-store-access) - eachRow for performance
 
 ## Basic queries
 
@@ -235,7 +234,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` and `getPages` hand the value each entity lost. Values stay readable until the walk that reads them ends, or for pages and lists until the next structural change, then they are released. A destroyed entity's id is not reused until every reader has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
+**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` hands the value each entity lost. Values stay readable until the walk that reads them ends, or for lists until the next structural change, then they are released. A destroyed entity's id is not reused until every reader has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
 
 ```typescript
 const stoppedEntities = world.query(Removed(Velocity))
@@ -388,45 +387,38 @@ world
 
 ## Walking a query
 
-Use `getPages()` to read or write native trait columns. Each page gives you `stores` in query or `select()` order, the `entities` on the page and their `count`. `indices[s][i]` is the row of `entities[i]` in `stores[s]`. Tags and filters contribute no columns.
+Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
 
 ```ts
 const Position = trait({ x: 0 })
 const Velocity = trait({ x: 1 })
-const moving = world.query(Position, Velocity)
 
-for (const {
-  stores: [p, v],
-  indices: [pi, vi],
-  count,
-} of moving.getPages()) {
-  for (let i = 0; i < count; i++) {
-    p.x[pi[i]] += v.x[vi[i]] * delta
-  }
-}
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row] * delta
+})
 ```
 
-This loop works for every storage. When the rows of a page are consecutive, the page also gives `start`. Then `entities[i]` is at row `start + i` in every store and the loop needs no index arrays.
+No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
 
-```js
-for (const page of moving.getPages()) {
-  const [p, v] = page.stores
-  if (page.start === undefined) continue // Use the indexed loop above.
-  for (let row = page.start, end = row + page.count; row < end; row++) {
-    p.x[row] += v.x[row] * delta
-  }
-}
+The columns must line up at one row, so the selected traits must share a [storage](../SKILL.md#trait-storage) and the query must require each of them. A trait under `Or`, `Not` or `Removed` cannot be selected. Any trait can still filter, so use `select()` to pick the columns.
+
+```ts
+const Heat = trait({ value: 0 }).setStorage('sparse')
+
+// Heat filters. Position is the only column.
+world
+  .query(Position, Heat)
+  .select(Position)
+  .eachRow((position, row) => {
+    position.x[row] = 0
+  })
 ```
 
-Loop to `count`, not to `entities.length`. A page of table rows can borrow the table's own entity list, which grows when an entity is spawned into that table. Treat every array as borrowed, and write only to the columns.
+A tuple field's components start at the row times the tuple's length.
 
-A table trait's rows are positions in its table and a sparse trait's rows are entity ids. See [Trait storage](../SKILL.md#trait-storage) for how a trait's storage is chosen.
+A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
 
-A query whose required and excluded table traits decide its result, such as `world.query(Position, Velocity)`, is walked table by table by both `.each()` and `getPages()`. A few entities outside the query in those tables, such as excluded ones, are stepped over. A query that a sparse trait narrows further is walked entity by entity, and each entity's row is looked up.
-
-Walks promise no order. `.each()` and `getPages()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
-
-Query each frame and hold pages only until the next structural change. Inside `world.defer` adds, removes and destroys wait until the scope ends, so pages stay valid for the whole scope and an entity spawned meanwhile lands past `count`. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+Walks promise no order. `.each()` and `eachRow()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
 
 ## Ordered views
 
