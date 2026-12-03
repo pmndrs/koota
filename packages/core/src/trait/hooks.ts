@@ -7,9 +7,7 @@ import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { createQuery, isQuery } from '../query/query';
-import { reconcileChangedTracking } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
-import { batchQueryUpdates } from '../query/updates';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
@@ -198,7 +196,7 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.trackingQueries.length !== 0 || hasSubscribers(data.changeSubscriptions)) {
+  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeSubscriptions)) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
@@ -215,12 +213,12 @@ export function notifyChangeSubscribers(
 ) {
   beginDefer(ctx);
   try {
-    if (data.trackingQueries.length !== 0) {
-      if (data.subscribedQueryCount && (data.trackingQueries.length > 1 || target !== undefined)) {
-        batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
-      } else reconcileChangedTracking(ctx, entity, data, target);
+    const reconcile = data.reconcileWrite;
+    if (reconcile === undefined) emitSubscribers(data.changeSubscriptions, entity, target);
+    else {
+      reconcile(ctx, entity, data, target);
+      emit(data.changeSubscriptions, entity, target);
     }
-    emit(data.changeSubscriptions, entity, target);
   } finally {
     endDefer(ctx);
   }
@@ -232,7 +230,7 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   const index = getEntityId(entity);
   if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
   data.version++;
-  if (data.trackingQueries.length !== 0 || hasSubscribers(data.changeSubscriptions)) {
+  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeSubscriptions)) {
     notifyChangeSubscribers(ctx, entity, data, target);
   }
 }

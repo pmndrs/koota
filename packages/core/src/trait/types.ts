@@ -2,7 +2,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { EventType, QueryInstance } from '../query/types';
+import type { EventType, QueryInstance, ValuePredicate, WhereModifier } from '../query/types';
 import type { ConfigurablePair, Relation, RelationPair, RelationSources } from '../relation/types';
 import type {
   AoSFactory,
@@ -101,6 +101,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
   registered: boolean;
+  /** Shared inline value filters, keyed by predicate identity. */
+  valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
   machine: MachineContext | undefined;
@@ -203,6 +205,11 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   queries: QueryInstance[];
   /** Tracking queries (Added/Removed/Changed) that include this trait */
   trackingQueries: QueryInstance[];
+  /** Queries that recheck membership on a write to this trait. */
+  valueQueries: QueryInstance[] | null;
+  /** Bound when queries register so ordinary writes can skip query reconciliation in one check. */
+  reconcileWrite:
+    ((ctx: WorldContext, entity: Entity, data: TraitInstance, target?: Entity) => void) | undefined;
   /** Queries that filter by this relation (only for relation traits) */
   relationQueries: QueryInstance[];
   /** Required identifier keys narrow the static queries that read this relation. */

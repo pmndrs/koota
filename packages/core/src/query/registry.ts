@@ -1,4 +1,5 @@
 import { SparseSet } from '@koota/collections';
+import { warningsEnabled } from '../build-flags';
 import { getEntityId, packEntity, PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -26,6 +27,7 @@ import {
   hasQuerySubscriptions,
   invalidateQueryTransitions,
   refreshMembershipHandler,
+  refreshWriteHandler,
 } from './reconciliation';
 import { compileQueryTerms, hasPositiveMask } from './terms';
 import {
@@ -85,8 +87,13 @@ export function registerQuery<T extends QueryParameter[]>(
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;
   ctx.queriesHashMap.set(query.hash, query);
-  const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
-  seedQuery(ctx, query, targetCandidates);
+  try {
+    const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
+    seedQuery(ctx, query, targetCandidates);
+  } catch (error) {
+    dropQuery(ctx, query);
+    throw error;
+  }
   return query;
 }
 
@@ -142,13 +149,39 @@ function registerQueryDependencies(
     if (all.indexOf(instance) !== i) continue;
     // The key lists reconcile a static query for every identifier it filters by key.
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
-    if (anchorRelation === undefined) joinList(getQueryList(query, instance), query, i);
-    else if (!instance.anchorRelations.includes(anchorRelation)) {
+    if (anchorRelation === undefined) {
+      joinList(getQueryList(query, instance), query, i);
+      if (query.isTracking) refreshWriteHandler(instance);
+    } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
     }
     refreshMembershipHandler(ctx, instance);
   }
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
+
+  if (query.filters !== null) {
+    for (const values of [query.filters.requiredValues, query.filters.orValues]) {
+      if (values === null) continue;
+      for (const { instance } of values) {
+        const queries = (instance.valueQueries ??= []);
+        if (queries.includes(query)) continue;
+        queries.push(query);
+        // A predicate written inline is a new query on every call, and none of them is released.
+        if (warningsEnabled && queries.length === 32) {
+          console.warn(
+            'Koota: 32 Where queries read the same trait, and every write to it checks each one. A predicate written inline registers a new query on every call. Define the predicate once and reuse it.'
+          );
+        }
+        refreshWriteHandler(instance);
+        query.filters.valueRevision = ++ctx.trackingRevision;
+        (query.cleanup ??= []).push(() => {
+          queries.splice(queries.indexOf(query), 1);
+          if (queries.length === 0) instance.valueQueries = null;
+          refreshWriteHandler(instance);
+        });
+      }
+    }
+  }
 
   // A tracking query exposes one set while it collects the next batch in the other.
   query.exposed = query.isTracking ? new SparseSet() : query.entities;
@@ -471,6 +504,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
     refreshMembershipHandler(ctx, instance);
+    if (query.isTracking) refreshWriteHandler(instance);
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {

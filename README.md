@@ -52,7 +52,7 @@ const goblin = world.spawn(Position({ x: 10, y: 10 }), Velocity, Mesh)
 
 ### Query and update data
 
-Queries fetch entities sharing traits (archetypes). Use them to batch update entities efficiently. Writes made in `each` are change detected for traits tracked with `onChange` or `Changed`.
+Queries fetch entities sharing traits (archetypes). Use them to batch update entities efficiently. Writes made in `each` are change detected for traits observed by `onChange`, `Changed` or `Where`.
 
 ```js
 // each passes each trait as its own argument, then the entity and index
@@ -726,6 +726,39 @@ Traits, relations and relation pairs can be mixed in one `Or`.
 // Children of either team, or any boss
 const targets = world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 ```
+
+#### Where
+
+The `Where` modifier filters entities by a trait's current value. Matches stay live as values are written.
+
+```js
+import { Where } from 'koota'
+
+// Define the predicate once and reuse it
+const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
+
+const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
+const warnings = world.query(Position, LowHealth)
+warnings.entities.includes(unit) // true
+
+// Writes through set, each or entity.changed update the matches
+unit.set(Health, { current: 80 })
+warnings.entities.includes(unit) // false
+```
+
+`Where` works beside other parameters, inside `Or` and inside a relation filter.
+
+```js
+// Low health or shielded
+const fragile = world.query(Or(LowHealth, IsShielded))
+
+// Children of a parent with low health
+const atRisk = world.query(ChildOf(LowHealth))
+```
+
+Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/api/query-modifiers.md#where) for the predicate rules.
+
+### Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
 

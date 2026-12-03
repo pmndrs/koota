@@ -14,6 +14,7 @@ import {
   matchesQueryFilters,
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
+import { bindValueReader } from './terms';
 import {
   notifyChangedTrackingQueries,
   checkQueryTracking,
@@ -28,6 +29,7 @@ import type {
   ResolvedRelationFilter,
   Transition,
   TransitionCache,
+  WhereModifier,
 } from './types';
 
 // A null entry marks a query list that cannot be matched from one word.
@@ -191,7 +193,7 @@ export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: 
   }
 }
 
-export function reconcileChangedTracking(
+function reconcileChangedTracking(
   ctx: WorldContext,
   entity: Entity,
   data: TraitInstance,
@@ -199,6 +201,79 @@ export function reconcileChangedTracking(
 ) {
   notifyChangedTrackingQueries(ctx, entity, data);
   if (target !== undefined) reconcileRelationQueries(ctx, data, entity, target, 'change', true);
+}
+
+/** Select the write handler when queries join or leave the trait, outside the write path. */
+export function refreshWriteHandler(data: TraitInstance) {
+  const queries = data.valueQueries;
+  if (queries === null) {
+    if (data.trackingQueries.length === 0) {
+      data.reconcileWrite = undefined;
+    } else if (data.trackingQueries.length === 1 && !data.trait[$internal].relation) {
+      data.reconcileWrite = reconcileChangedTracking;
+    } else {
+      data.reconcileWrite = (ctx, entity, instance, target) => {
+        if (instance.subscribedQueryCount)
+          batchQueryUpdates(ctx, entity, reconcileChangedTracking, instance, target);
+        else reconcileChangedTracking(ctx, entity, instance, target);
+      };
+    }
+  } else if (data.trackingQueries.length === 0 && queries.length === 1) {
+    data.reconcileWrite = queries[0].filters!.reconcileWrite ?? updateValueQueries;
+  } else if (
+    queries.length > 1 &&
+    queries.every((q) => q.parameters.length === 1 && q.filters!.reconcileWrite !== null)
+  ) {
+    // Standalone predicates on the same trait share their mask and one borrowed value.
+    const [generation, required, forbidden] = queries[0].masks;
+    const pages = queries[0].ctx.entityMasks[generation];
+    const read = bindValueReader(queries[0].ctx, data);
+    const predicates = queries.map((q) => (q.parameters[0] as WhereModifier).inputs[1]);
+    const update = (_ctx: WorldContext, entity: Entity) => {
+      const eid = getEntityId(entity);
+      const held = matchesMaskWord(pages[eid >>> 10][(eid & 1023) << 2], required, forbidden, 0);
+      const value = held ? read(eid) : undefined;
+      for (let i = 0; i < queries.length; i++) {
+        if (held && predicates[i](value)) addEntityToQuery(queries[i], entity);
+        else removeEntityFromQuery(queries[i], entity);
+      }
+    };
+    data.reconcileWrite = bindValueQueries(update);
+  } else data.reconcileWrite = bindValueQueries(updateValueQueries);
+}
+
+function bindValueQueries(
+  update: typeof updateValueQueries
+): NonNullable<TraitInstance['reconcileWrite']> {
+  const reconcile = (ctx: WorldContext, entity: Entity, data: TraitInstance, target?: Entity) => {
+    if (data.trackingQueries.length !== 0) reconcileChangedTracking(ctx, entity, data, target);
+    update(ctx, entity, data);
+  };
+  return (ctx, entity, data, target) => batchQueryUpdates(ctx, entity, reconcile, data, target);
+}
+
+function updateValueQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
+  const queries = data.valueQueries!;
+  for (let i = 0; i < queries.length; i++) {
+    const query = queries[i];
+    const reconcile = query.filters!.reconcileWrite;
+    if (reconcile !== null) {
+      reconcile(ctx, entity);
+      continue;
+    }
+    // Changed on this trait already evaluated the whole query for this write.
+    if (query.isTracking && (query.changedMasks[data.generationId] & data.bitflag) !== 0) continue;
+    if (query.inputs) {
+      queueQueryRecheck(ctx, query.inputs, entity);
+      continue;
+    }
+    const matches = query.isTracking
+      ? checkQueryTracking(ctx, query, entity, 'change', -1, 0)
+      : matchesQueryWithFilters(ctx, query, entity);
+    if (query.entities.has(entity) === matches) continue;
+    if (matches) addEntityToQuery(query, entity);
+    else removeEntityFromQuery(query, entity);
+  }
 }
 
 /** Record both events before matching a tracking query against the final membership. */
@@ -211,7 +286,9 @@ export function reconcileMachine(
   dying: boolean
 ) {
   if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
-  if (before === after && before?.trackingQueries.length === 0) return;
+  // Self-entry can replace the state value while preserving its trait bit.
+  if (before === after && before?.trackingQueries.length === 0 && before.valueQueries === null)
+    return;
   if (
     before !== after &&
     !before?.reconcileMembership &&
@@ -233,6 +310,11 @@ function reconcileMachineQueries(
   let queries: Set<QueryInstance> | undefined;
   let tracked: Set<QueryInstance> | undefined;
   let anchored = false;
+  if (before === after && before?.valueQueries) {
+    for (const query of before.valueQueries) {
+      if (!query.isTracking) (queries ??= new Set()).add(query);
+    }
+  }
   for (let i = 0; i < 3; i++) {
     const instance = i === 0 ? before : i === 1 ? after : marker;
     if (instance === undefined) continue;
