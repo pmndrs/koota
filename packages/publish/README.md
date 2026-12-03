@@ -739,6 +739,23 @@ const atRisk = world.query(ChildOf(LowHealth))
 
 Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/api/query-modifiers.md#where) for the predicate rules.
 
+#### Global
+
+The `Global` modifier hands `each` the value of a [world trait](#world-traits) as one more argument, in query order. It selects data and does not filter entities.
+
+```js
+import { Global } from 'koota'
+
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+The value is read when the walk starts and is read only, so write with `world.set`. A walk throws when the world does not hold the trait. A callback also runs faster when it takes the value as an argument than when it reads a `const` from the scope around it.
+
 ### Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
@@ -905,7 +922,7 @@ entity.onRemove(Position, (entity) => {})
 
 ### World traits
 
-For global data like time, these can be traits added to the world. **World traits do not appear in queries.**
+For global data like time, these can be traits added to the world. **World traits do not appear in query results.** Use [`Global`](#global) to read one inside a query walk.
 
 ```js
 const Time = trait({ delta: 0, current: 0 })

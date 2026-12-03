@@ -71,6 +71,27 @@ The predicate must be pure. It returns a boolean for every value and reads only 
 
 `Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
 
+## Global
+
+`Global(Trait)` hands `each` the value of a [world trait](world.md#world-traits) as one more argument, in query order.
+
+```js
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+`Global` selects data and does not filter. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
+
+A trait with a schema arrives as a record read when the walk starts. It is read only, and writing to it changes nothing in the world, so write with `world.set`. A trait made from a callback arrives as its stored value. Walks never mark the world trait as changed.
+
+The world must hold the trait when a walk with entities starts, otherwise the walk throws `[GLOBAL_MISSING]`. `Global` takes a trait with data, not a tag. Inside `Not`, `Or` or a tracking modifier it is ignored. `getPages` keeps its trait only layout.
+
+A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
+
 ## Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals, including [destroyed entities](#destroyed-entities) that have not been evicted.
