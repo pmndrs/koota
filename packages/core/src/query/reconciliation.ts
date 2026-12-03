@@ -3,6 +3,7 @@ import type { Entity } from '../entity/types';
 import type { IdentifierKey } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
+import { queueAddQuery, trackAddQuery } from '../trait/add-batch';
 import { REMOVED_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -134,6 +135,10 @@ function reconcileQueries(ctx: WorldContext, entity: Entity, queries: QueryInsta
   // A query a subscriber registers during the walk is filled as it is made, so the walk covers only
   // the queries the list held when the event arrived.
   const count = queries.length;
+  if (ctx.adding === entity) {
+    for (let i = 0; i < count; i++) queueAddQuery(ctx.addBatch!, queries[i], false);
+    return;
+  }
   const start = count < 4 ? 0 : reconcileCachedQueries(ctx, entity, queries);
   for (let i = start; i < count; i++) {
     const query = queries[i];
@@ -144,7 +149,9 @@ function reconcileQueries(ctx: WorldContext, entity: Entity, queries: QueryInsta
 }
 
 function reconcileStaticQuery(ctx: WorldContext, entity: Entity, query: QueryInstance) {
-  if (query.inputs && ctx.queryRoot !== undefined) {
+  if (ctx.adding === entity) {
+    queueAddQuery(ctx.addBatch!, query, false);
+  } else if (query.inputs && ctx.queryRoot !== undefined) {
     queueQueryRecheck(ctx, query.inputs, entity);
   } else if (
     matchesQuery(ctx, query, entity) &&
@@ -189,6 +196,7 @@ export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: 
     if (query.identifierFilters === undefined) continue;
     // Replacement is not a tracked event, so the recheck reads history and records nothing.
     if (query.inputs) queueQueryRecheck(ctx, query.inputs, entity);
+    else if (ctx.adding === entity) queueAddQuery(ctx.addBatch!, query, false);
     else recheckQuery(query, entity, false);
   }
 }
@@ -335,15 +343,21 @@ function reconcileMachineQueries(
       for (let i = 0; i < 3; i++) {
         const instance = i === 0 ? before : i === 1 ? after : marker;
         if (instance === undefined) continue;
+        const event = i === 0 || after === undefined ? 'remove' : 'add';
+        if (ctx.adding === entity) {
+          trackAddQuery(ctx.addBatch!, query, event, instance.generationId, instance.bitflag);
+          continue;
+        }
         matches = checkQueryTracking(
           ctx,
           query,
           entity,
-          i === 0 || after === undefined ? 'remove' : 'add',
+          event,
           instance.generationId,
           instance.bitflag
         );
       }
+      if (ctx.adding === entity) continue;
       if (query.inputs) {
         queueQueryRecheck(ctx, query.inputs, entity, true);
       } else if (matches) addEntityToQuery(query, entity);
@@ -575,7 +589,7 @@ function batchTraitQueries(
   batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
 }
 
-function reconcileTraitQueryLists(
+export function reconcileTraitQueryLists(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
@@ -599,6 +613,10 @@ export function reconcileTrackingQueries(
   const { trackingQueries, generationId, bitflag } = instance;
   for (let i = 0; i < trackingQueries.length; i++) {
     const query = trackingQueries[i];
+    if (ctx.adding === entity) {
+      trackAddQuery(ctx.addBatch!, query, eventType, generationId, bitflag);
+      continue;
+    }
     const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
     if (query.inputs && ctx.queryRoot !== undefined) {
       queueQueryRecheck(ctx, query.inputs, entity, true);

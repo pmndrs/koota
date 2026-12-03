@@ -200,4 +200,93 @@ describe('Ordered relation views', () => {
     a.destroy();
     expect(world.has(next)).toBe(false);
   });
+
+  it('settles ordered parents before publishing a batch that reparents a child twice', () => {
+    const ChildOf = relation({ exclusive: true });
+    const Children = ordered(ChildOf);
+    const Ready = trait();
+    const a = world.spawn(Children);
+    const b = world.spawn(Children);
+    const child = world.spawn();
+    const Changed = createChanged();
+    world.query(Changed(Children));
+    const expectFinalParents = () => {
+      expect(a.get(Children)!.toArray()).toEqual([]);
+      expect(b.get(Children)!.toArray()).toEqual([child]);
+      expect(child.has(Ready)).toBe(true);
+    };
+    const entered = vi.fn(() => {
+      expectFinalParents();
+      expect(new Set(world.query(Changed(Children)))).toEqual(new Set([a, b]));
+    });
+    const changed = vi.fn(expectFinalParents);
+    const pairAdded = vi.fn((source: Entity) => source.targetFor(ChildOf));
+    child.onAdd(ChildOf('*'), pairAdded);
+    world.onEnter([Ready], entered);
+    const stopA = a.onChange(Children, changed);
+    const stopB = b.onChange(Children, changed);
+
+    child.add(ChildOf(a), ChildOf(b), Ready);
+
+    expect(entered).toHaveBeenCalledExactlyOnceWith(child);
+    expect(changed.mock.calls).toEqual([[a], [b]]);
+    expect(pairAdded.mock.calls).toEqual([
+      [child, a],
+      [child, b],
+    ]);
+    expect(pairAdded.mock.results.map((call) => call.value)).toEqual([b, b]);
+    expectFinalParents();
+    stopA();
+    stopB();
+  });
+
+  it('keeps the old parent when a pre-removal hook interrupts a move', () => {
+    const ChildOf = relation({ exclusive: true });
+    const Children = ordered(ChildOf);
+    const Ready = trait();
+    const a = world.spawn(Children);
+    const b = world.spawn(Children);
+    const child = world.spawn(ChildOf(a));
+    const stop = child.onRemove(ChildOf(a), () => {
+      expect(a.get(Children)!.toArray()).toEqual([child]);
+      throw new Error('move interrupted');
+    });
+
+    expect(() => child.add(Ready, ChildOf(b))).toThrow('move interrupted');
+    expect(child.has(Ready)).toBe(true);
+    expect(child.targetFor(ChildOf)).toBe(a);
+    expect(a.get(Children)!.toArray()).toEqual([child]);
+    expect(b.get(Children)!.toArray()).toEqual([]);
+    stop();
+  });
+
+  it('enters a tracking query once when an ordered trait is added and written in the same batch', () => {
+    const Link = relation();
+    const Children = ordered(Link);
+    const entity = world.spawn();
+    const entered = vi.fn();
+    world.onEnter([createChanged()(Children)], entered);
+
+    entity.add(Children, Link(entity));
+
+    expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
+    expect(entity.get(Children)!.toArray()).toEqual([entity]);
+  });
+
+  it('releases the old parent before initializing a replacement edge', () => {
+    const record = vi.fn(() => 1);
+    const ChildOf = relation({ exclusive: true, store: { weight: record } });
+    const Children = ordered(ChildOf);
+    const a = world.spawn(Children);
+    const b = world.spawn(Children);
+    const child = world.spawn(ChildOf(a));
+    record.mockImplementationOnce(() => {
+      expect(a.get(Children)!.toArray()).toEqual([]);
+      throw new Error('edge initializer failed');
+    });
+
+    expect(() => child.add(ChildOf(b), trait())).toThrow('edge initializer failed');
+    expect(child.targetFor(ChildOf)).toBeUndefined();
+    expect(b.get(Children)!.toArray()).toEqual([]);
+  });
 });

@@ -169,6 +169,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * filter or an identifier. A query of plain traits is only reached when one of its bits flips.
    */
   rechecks: boolean;
+  /** Queued for a multi-trait add, with 2 marking a tracking event for an existing member. */
+  pendingAdd: 0 | 1 | 2;
   hash: QueryHash;
   queryId: number;
   traits: Trait[];

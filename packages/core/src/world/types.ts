@@ -29,6 +29,7 @@ import type {
   TraitRecord,
   TraitValue,
 } from '../trait/types';
+import type { AddBatch } from '../trait/add-batch';
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
@@ -97,6 +98,11 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
+  /** The entity whose multi-trait add is collecting query inputs and post-commit hooks. */
+  adding: Entity | undefined;
+  addBatch: AddBatch | undefined;
+  /** The first trait add or change subscription enables delivery of batched plain adds. */
+  observesTraitAdds: boolean;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
   settledQueue: (SettledCallback | undefined)[];
   settledCount: number;

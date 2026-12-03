@@ -2,7 +2,8 @@ import { SparseSet } from '@koota/collections';
 import { deferCommand } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { matchesQueryWithFilters } from './matching';
+import { queueAddQuery } from '../trait/add-batch';
+import { matchesQuery, matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { checkQueryTracking } from './tracking';
 import type { QueryInputs, QueryInstance, QuerySubscription, QuerySubscriptions } from './types';
@@ -60,6 +61,7 @@ export function queueQueryRecheck(
   entity: Entity,
   tracked = false
 ) {
+  if (ctx.adding === entity) return queueAddQuery(ctx.addBatch!, inputs.query, tracked);
   if (ctx.queryRoot === undefined) return recheckQuery(inputs.query, entity, tracked);
   const subjects = (inputs.subjects ??= new SparseSet());
   if (!subjects.length) {
@@ -79,7 +81,9 @@ export function recheckQuery(query: QueryInstance, entity: Entity, tracked: bool
   const ctx = query.ctx;
   const match = query.isTracking
     ? checkQueryTracking(ctx, query, entity, 'change', 0, 0)
-    : matchesQueryWithFilters(ctx, query, entity);
+    : query.filters === null
+      ? matchesQuery(ctx, query, entity)
+      : matchesQueryWithFilters(ctx, query, entity);
   if (!match) removeEntityFromQuery(query, entity);
   else if (!query.isTracking || tracked || !query.entities.has(entity))
     addEntityToQuery(query, entity);

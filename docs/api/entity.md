@@ -61,6 +61,12 @@ const key = entity.targetFor(WireId)
 entity.destroy()
 ```
 
+`entity.add(Position({ x: 10 }), Velocity, Visible)` initializes plain traits in argument order. A later initializer can read an earlier trait. Query hooks see the final membership, so a query for `Position, Not(Velocity)` receives no enter or exit from this add. Each newly added trait then fires `onAdd` followed by `onChange`. A Position hook can read Velocity and Visible.
+
+Already held traits keep their values. If an initializer throws, earlier additions still publish. Queued follow-up edits finish before the first error reaches the caller. The same rules apply to world-first and deferred adds. A pre-removal hook for a machine state or exclusive relation still runs while the outgoing value is readable. Ordered relation views reflect the final parents when query and add hooks run.
+
+If one call adds two targets of an exclusive relation, each pair's `onAdd` receives its own target. Reading the relation from either callback returns the final target.
+
 For introspection, `unpackEntity` can be used to get all of the encoded values. This can be useful for debugging.
 
 ```js

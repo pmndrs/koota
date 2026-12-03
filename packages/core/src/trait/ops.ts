@@ -1,5 +1,11 @@
 import { assertsEnabled } from '../build-flags';
-import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
+import {
+  beginRootDefer,
+  deferCommand,
+  endFailedRootDefer,
+  endRootDefer,
+  runCommand,
+} from '../command/buffer';
 import { assertAliveOrWorldDestroyed, assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -32,7 +38,8 @@ import {
 } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { emit, notifyChanged, notifyTraitAdded, notifyTraitChanged } from './hooks';
+import { addPlainPrefix, collectAddedTrait, publishAddBatch, type AddBatch } from './add-batch';
+import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
 import {
   assertTraitMembership,
   createTraitMembershipError,
@@ -46,7 +53,7 @@ import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 export /* @inline */ function addTrait(
   ctx: WorldContext,
   entity: Entity,
-  traits: ConfigurableTrait[]
+  traits: readonly ConfigurableTrait[]
 ) {
   if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
@@ -59,10 +66,12 @@ export /* @inline */ function addTrait(
   } else {
     beginRootDefer(ctx);
     try {
-      applyAddTrait(ctx, entity, traits);
-    } finally {
-      endRootDefer(ctx);
+      if (traits.length > 1) applyAddBatch(ctx, entity, traits);
+      else applyAddTrait(ctx, entity, traits);
+    } catch (error) {
+      endFailedRootDefer(ctx, error);
     }
+    endRootDefer(ctx);
   }
 }
 
@@ -72,8 +81,40 @@ export function deferAddOneTrait(ctx: WorldContext, entity: Entity, config: Conf
 }
 
 /** Logs the add of several traits. The rest parameter is the array the command keeps. */
-export function deferAddTrait(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
-  deferCommand(ctx, applyAddTrait, entity, traits, undefined);
+export function deferAddTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  ...traits: readonly ConfigurableTrait[]
+) {
+  deferCommand(ctx, applyAddBatch, entity, traits, undefined);
+}
+
+export function applyAddBatch(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly ConfigurableTrait[]
+) {
+  const batch = (ctx.addBatch ??= {
+    plain: [],
+    plainCount: 0,
+    queries: [],
+    related: undefined,
+    tracking: [],
+    events: [],
+    eventCount: 0,
+    publishing: undefined,
+  });
+  let failure: { error: unknown } | undefined;
+  ctx.adding = entity;
+  try {
+    const next = addPlainPrefix(ctx, entity, traits, batch);
+    if (next < traits.length) applyAddTrait(ctx, entity, traits, batch, next);
+  } catch (error) {
+    // A failed initializer leaves its successfully added prefix to publish.
+    failure = { error };
+  }
+  ctx.adding = undefined;
+  publishAddBatch(ctx, entity, batch, failure);
 }
 
 /** The add of one trait as a command, the common case, which keeps argument arrays out of the log. */
@@ -85,10 +126,12 @@ function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: Configurabl
 export /* @inline */ function applyAddTrait(
   ctx: WorldContext,
   entity: Entity,
-  traits: ConfigurableTrait[]
+  traits: readonly ConfigurableTrait[],
+  batch?: AddBatch,
+  start?: number
 ) {
   const eid = getEntityId(entity);
-  for (let i = 0; i < traits.length; i++) {
+  for (let i = start ?? 0; i < traits.length; i++) {
     const config = traits[i];
     let trait: Trait;
     let params: Record<string, any> | undefined;
@@ -115,8 +158,11 @@ export /* @inline */ function applyAddTrait(
       if (instance === undefined) instance = registerTrait(ctx, trait);
       // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
       trait[$internal].add(ctx, eid, instance.store, params);
-      grantTraitMembership(ctx, entity, instance);
-      notifyTraitAdded(entity, instance);
+      if (batch) collectAddedTrait(ctx, entity, instance, batch);
+      else {
+        grantTraitMembership(ctx, entity, instance);
+        emitTraitAdded(entity, instance, undefined);
+      }
     }
   }
 }
@@ -126,7 +172,7 @@ export function addPair(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair | IdentifierPair,
-  traits: ConfigurableTrait[],
+  traits: readonly ConfigurableTrait[],
   offset: number
 ) {
   if (isRelationPair(pair)) addRelationPair(ctx, entity, pair);
@@ -143,7 +189,7 @@ function addScopedIdentifierPair(
   ctx: WorldContext,
   entity: Entity,
   pair: IdentifierPair,
-  traits: ConfigurableTrait[],
+  traits: readonly ConfigurableTrait[],
   offset: number
 ) {
   const scope = pair.identifier[$internal].scope!;

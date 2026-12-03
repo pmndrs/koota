@@ -127,6 +127,9 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
+    adding: undefined,
+    addBatch: undefined,
+    observesTraitAdds: false,
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
@@ -388,6 +391,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
 
     clearTraitInstances(ctx.traitInstances);
     ctx.traits.clear();
+    ctx.observesTraitAdds = false;
+    ctx.addBatch = undefined;
     ctx.relations.length = 0;
 
     ctx.queriesHashMap.clear();

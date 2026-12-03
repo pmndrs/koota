@@ -3,7 +3,13 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { EventType, QueryInstance, ValuePredicate, WhereModifier } from '../query/types';
-import type { ConfigurablePair, Relation, RelationPair, RelationSources } from '../relation/types';
+import type {
+  ConfigurablePair,
+  OrderedRelation,
+  Relation,
+  RelationPair,
+  RelationSources,
+} from '../relation/types';
 import type {
   AoSFactory,
   CursorCompiler,
@@ -238,6 +244,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
   relationSourcesByTarget?: RelationSources[];
+  /** Ordered projections of the sources of each target. */
+  orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }
 
 /** A type whose presence can be queried or observed through a trait. */

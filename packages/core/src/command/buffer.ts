@@ -37,6 +37,13 @@ export /* @inline */ function endRootDefer(ctx: WorldContext) {
   if (ctx.unsettled) settleWorld(ctx);
 }
 
+/** Finish queued work while preserving the error that the root mutation already raised. */
+export function endFailedRootDefer(ctx: WorldContext, error: unknown): never {
+  ctx.deferDepth = 0;
+  if (ctx.unsettled) settleWorld(ctx, { error });
+  throw error;
+}
+
 /** Runs a function inside a defer scope and returns its result. */
 export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
   beginDefer(ctx);
@@ -94,10 +101,9 @@ export function runCommand(
  * change it observes, where a recursive call would have overflowed the stack. Errors are recorded
  * while both queues finish, then the first error is rethrown.
  */
-export function settleWorld(ctx: WorldContext) {
+export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
   let waves = 0;
   let nextCallback = 0;
-  let failure: { error: unknown } | undefined;
   const { commands, settledQueue } = ctx;
   ctx.deferDepth++;
   try {

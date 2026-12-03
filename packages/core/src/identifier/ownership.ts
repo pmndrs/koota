@@ -7,7 +7,7 @@ import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconcilia
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
+import { emit, notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
 import { grantTraitMembership, revokeTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
@@ -170,15 +170,9 @@ function notifyIdentifierAssignment(
 ) {
   batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) {
-    emit(data.removeSubscriptions, entity, previous);
+    notifyReplacedTarget(ctx, entity, data, previous);
   }
-  // Subscribers run inside the defer scope of the add, so the assignment holds through all of them.
-  if (hasSubscribers(data.addSubscriptions)) {
-    emitSubscribers(data.addSubscriptions, entity, pair.target);
-  }
-  if (hasSubscribers(data.changeSubscriptions)) {
-    emitSubscribers(data.changeSubscriptions, entity, pair.target);
-  }
+  notifyTraitAdded(ctx, entity, data, pair.target);
 }
 
 function reconcileIdentifierAssignment(

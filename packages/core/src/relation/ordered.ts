@@ -4,7 +4,8 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { createSchemaAccessors } from '../storage/accessors';
-import { notifyChanged, subscribeAll } from '../trait/hooks';
+import { emit, notifyChanged } from '../trait/hooks';
+import { queueAddEvent, trackAddQuery } from '../trait/add-batch';
 import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { createTraitDefinition } from '../trait/trait';
@@ -57,40 +58,93 @@ export /* @pure */ function isOrderedTrait(trait: Trait | RelationPair): trait i
 }
 
 function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): void {
-  const {
-    trait: orderedTrait,
-    masks,
-    bitflag,
-    store,
-  } = orderedInstance as TraitInstance<OrderedRelation>;
-  const relation = orderedTrait[$orderedTargetsTrait].relation;
-  const relationTrait = relation[$internal].trait;
+  const data = orderedInstance as TraitInstance<OrderedRelation>;
+  const relation = data.trait[$orderedTargetsTrait].relation;
+  const backing = ensureTraitInstance(ctx, relation[$internal].trait);
+  (backing.orderedTraits ??= []).push(data);
+}
 
-  const relationInstance = ensureTraitInstance(ctx, relationTrait);
-
-  const { entityIndex } = ctx;
-  const traitCtx = orderedTrait[$internal];
-
-  const getList = (parent: Entity): RelationView | undefined => {
-    const eid = getEntityId(parent);
-    return masks[eid >>> 10][(eid & 1023) << 2] & bitflag
-      ? (traitCtx.get(ctx, eid, store) as RelationView)
-      : undefined;
-  };
-
-  type RelationSub = (entity: Entity, target: Entity) => void;
-
-  subscribeAll(relationInstance.addSubscriptions, ((child, parent) => {
-    getList(parent)?.appendFromRelation(child);
-  }) as RelationSub);
-
-  subscribeAll(relationInstance.removeSubscriptions, ((child, parent) => {
-    const eid = getEntityId(parent);
-    const denseIdx = entityIndex.sparse[eid];
-    if (denseIdx < entityIndex.dense.length && getEntityId(entityIndex.dense[denseIdx]) === eid) {
-      getList(parent)?.removeFromRelation(child);
+/** Keep every ordered projection current before queries or subscribers can read either parent. */
+export function updateOrderedViews(
+  ctx: WorldContext,
+  traits: TraitInstance<OrderedRelation>[],
+  child: Entity,
+  removed: Entity | readonly Entity[] | undefined,
+  added: Entity | undefined,
+  changed?: RelationView[]
+) {
+  if (typeof removed === 'number') {
+    changed = updateOrderedParent(ctx, traits, child, removed, false, changed);
+  } else if (removed) {
+    for (let i = 0; i < removed.length; i++) {
+      changed = updateOrderedParent(ctx, traits, child, removed[i], false, changed);
     }
-  }) as RelationSub);
+  }
+  if (added !== undefined) changed = updateOrderedParent(ctx, traits, child, added, true, changed);
+  return changed;
+}
+
+function updateOrderedParent(
+  ctx: WorldContext,
+  traits: TraitInstance<OrderedRelation>[],
+  child: Entity,
+  parent: Entity,
+  adding: boolean,
+  changed: RelationView[] | undefined
+) {
+  const eid = getEntityId(parent);
+  for (let i = 0; i < traits.length; i++) {
+    const data = traits[i];
+    if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) continue;
+    if (!adding && !isEntityAlive(ctx.entityIndex, parent)) continue;
+    const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
+    if (adding) view.appendFromRelation(child);
+    else if (!view.source.drop(child)) continue;
+    if (ctx.adding === child) queueOrderedChange(ctx, child, view, data);
+    else if (
+      ctx.subscribedQueryCount ||
+      data.trackingQueries.length ||
+      data.changeSubscriptions.count
+    ) {
+      (changed ??= []).push(view);
+    } else data.version++;
+  }
+  return changed;
+}
+
+/** An ordered projection publishes one write for all edge changes in a command. */
+function queueOrderedChange(
+  ctx: WorldContext,
+  child: Entity,
+  view: RelationView,
+  data: TraitInstance
+) {
+  data.version++;
+  if (view.pendingChange) return;
+  view.pendingChange = true;
+  const batch = ctx.addBatch!;
+  const { parent } = view;
+  for (const query of data.trackingQueries) {
+    if (query.changedMasks[data.generationId] & data.bitflag) {
+      trackAddQuery(
+        batch,
+        query,
+        'change',
+        data.generationId,
+        data.bitflag,
+        parent === child ? undefined : parent
+      );
+    }
+  }
+  queueAddEvent(batch, () => {
+    view.pendingChange = false;
+    emit(data.changeSubscriptions, parent);
+  });
+}
+
+/** A standalone relation write publishes after its queries settle. */
+export function publishOrderedChanges(views: RelationView[]) {
+  for (const view of views) view.changed();
 }
 
 /**
@@ -167,6 +221,7 @@ class RelationView extends ListView implements MutableOrderedView<any> {
   relation: Relation;
   trait: Trait;
   active = true;
+  pendingChange = false;
   inserting: Entity | undefined = undefined;
   insertIndex = 0;
 
@@ -241,12 +296,6 @@ class RelationView extends ListView implements MutableOrderedView<any> {
     const entities = this.source.write();
     if (this.inserting === entity) entities.splice(this.insertIndex, 0, entity);
     else entities.push(entity);
-    notifyChanged(this.ctx, this.parent, this.trait);
-  }
-
-  /** The relation sync found this view on its live parent, so it is attached. */
-  removeFromRelation(entity: Entity): void {
-    if (this.source.drop(entity)) notifyChanged(this.ctx, this.parent, this.trait);
   }
 
   isAttached() {

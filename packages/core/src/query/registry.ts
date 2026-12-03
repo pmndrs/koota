@@ -54,6 +54,7 @@ export function registerQuery<T extends QueryParameter[]>(
     parameters,
     identifierFilters: undefined,
     rechecks: false,
+    pendingAdd: 0,
     hash: '',
     queryId: -1,
     traits: [],

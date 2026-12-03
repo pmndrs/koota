@@ -3,6 +3,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
+import { queueAddEvent } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
@@ -47,7 +48,7 @@ export function addMachineTrait(
   entity: Entity,
   member: Trait,
   params: unknown,
-  configs: ConfigurableTrait[]
+  configs: readonly ConfigurableTrait[]
 ) {
   const machine = member[$internal].machine!;
   let selected: Trait | undefined;
@@ -119,7 +120,11 @@ function changeMachine(
       : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data);
   else changeMachinePresence(ctx, entity, before, after, value, marker, dying);
-  if (subscribed) notifyTransition(data, version, entity, from, to, previous);
+  if (subscribed) {
+    if (ctx.adding === entity) {
+      queueAddEvent(ctx.addBatch!, () => notifyTransition(data, version, entity, from, to, previous));
+    } else notifyTransition(data, version, entity, from, to, previous);
+  }
 }
 
 /** Switch between registered states. The machine itself stays present. */
@@ -143,7 +148,7 @@ function switchMachineState(
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);
   reconcileMachine(ctx, entity, before, after, undefined, false);
-  notifyTraitAdded(entity, after);
+  notifyTraitAdded(ctx, entity, after);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -184,8 +189,8 @@ function changeMachinePresence(
   advanceMachineRevision(data, eid);
   reconcileMachine(ctx, entity, before, after, marker, dying);
   if (after) {
-    notifyTraitAdded(entity, after);
-    notifyTraitAdded(entity, marker);
+    notifyTraitAdded(ctx, entity, after);
+    notifyTraitAdded(ctx, entity, marker);
   }
 }
 
