@@ -48,6 +48,8 @@ stopExit()
 
 Entry and exit describe query membership. Adding `Hidden` makes an entity exit `[Renderable, Not(Hidden)]`, and removing `Hidden` makes it enter. Trait changes, relation target changes and identifier changes can all affect membership.
 
+A write updates dependent query results before it delivers query callbacks. A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one of those scopes, a query callback included, `spawn`, `set` and `changed` still apply at once and update live views, and their query events are delivered with the deferred changes when the outermost scope ends. Structural changes such as `add`, `remove` and `destroy` are deferred as in any hook and apply at that same point. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown.
+
 Trait `onAdd` and `onRemove` hooks retain their own lifecycle timing.
 
 Tracking queries using `Added`, `Removed` or `Changed` retain their tracking semantics. Their events describe the tracking query, not a history of every mutation.

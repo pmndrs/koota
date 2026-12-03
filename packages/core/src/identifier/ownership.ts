@@ -4,6 +4,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
+import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
 import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
@@ -167,27 +168,34 @@ function notifyIdentifierAssignment(
   pair: IdentifierPair,
   previous: IdentifierKey | undefined
 ) {
-  if (previous === undefined) {
-    grantTraitMembership(ctx, entity, data);
-  } else {
-    data.version++;
-  }
-  if (data.identifier!.queries.size !== 0) {
-    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
-    reconcileKeyQueries(ctx, entity, data, pair.target);
-  }
+  batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) {
-    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
     emit(data.removeSubscriptions, entity, previous);
   }
   // Subscribers run inside the defer scope of the add, so the assignment holds through all of them.
   if (hasSubscribers(data.addSubscriptions)) {
     emitSubscribers(data.addSubscriptions, entity, pair.target);
   }
-  // Membership already recorded a first assignment for Changed queries. A replacement is a write.
-  if (previous !== undefined) markTraitChanged(ctx, entity, data);
   if (hasSubscribers(data.changeSubscriptions)) {
     emitSubscribers(data.changeSubscriptions, entity, pair.target);
+  }
+}
+
+function reconcileIdentifierAssignment(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  pair: IdentifierPair,
+  previous: IdentifierKey | undefined
+) {
+  if (previous === undefined) grantTraitMembership(ctx, entity, data);
+  if (data.identifier!.queries.size !== 0) {
+    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
+    reconcileKeyQueries(ctx, entity, data, pair.target);
+  }
+  if (previous !== undefined) {
+    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
+    markTraitChanged(ctx, entity, data);
   }
 }
 
@@ -255,7 +263,16 @@ export function getIdentifierOwners(
 /** Release the key before membership, then tell the queries and subscribers of that key. */
 export function releaseIdentifierTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const target = releaseIdentifier(entity, instance);
+  batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
+  emit(instance.removeSubscriptions, entity, target);
+}
+
+function reconcileIdentifierRemoval(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  target: IdentifierKey
+) {
   revokeTraitMembership(ctx, entity, instance.trait);
   reconcileKeyQueries(ctx, entity, instance, target);
-  emit(instance.removeSubscriptions, entity, target);
 }

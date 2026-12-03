@@ -5,11 +5,11 @@ import { getEntityId } from '../entity/handle';
 import type { Entity, EntityIndex } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { subscribeTargetQuery } from '../query/hooks';
+import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { createQuery, isQuery } from '../query/query';
-import { reconcileRelationQueries } from '../query/reconciliation';
+import { reconcileChangedTracking } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
-import { notifyChangedTrackingQueries } from '../query/tracking';
+import { batchQueryUpdates } from '../query/updates';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
@@ -216,10 +216,9 @@ export function notifyChangeSubscribers(
   beginDefer(ctx);
   try {
     if (data.trackingQueries.length !== 0) {
-      notifyChangedTrackingQueries(ctx, entity, data);
-      if (target !== undefined) {
-        reconcileRelationQueries(ctx, data, entity, target, 'change', true);
-      }
+      if (data.subscribedQueryCount && (data.trackingQueries.length > 1 || target !== undefined)) {
+        batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
+      } else reconcileChangedTracking(ctx, entity, data, target);
     }
     emit(data.changeSubscriptions, entity, target);
   } finally {
@@ -338,8 +337,8 @@ function ensureRelationFilterHooks(
     const sources = getRelationSources(ctx, pair.relation as Relation<Trait>, target);
     for (let i = 0; i < sources.length; i++) emit(subs, sources[i], target);
   };
-  const stopEnter = subscribeTargetQuery(ctx, targetQuery, (target) => notify(added, target), true);
-  const stopExit = subscribeTargetQuery(ctx, targetQuery, (target) => notify(removed, target), false);
+  const stopEnter = subscribeEnter(ctx, targetQuery, (target) => notify(added, target));
+  const stopExit = subscribeExit(ctx, targetQuery, (target) => notify(removed, target));
 
   hooks = {
     added,

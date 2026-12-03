@@ -75,3 +75,67 @@ group('structural subscriptions per entity @subscription @settled', () => {
     });
   }
 });
+
+group('query enter and exit listeners @query-events', () => {
+  for (const count of [1, 2, 8, 32]) {
+    bench(`${count} listeners per event`, function* () {
+      const Tag = trait();
+      const world = createWorld();
+      const entity = world.spawn();
+      let events = 0;
+      for (let i = 0; i < count; i++) {
+        const observe = () => events++;
+        world.onEnter([Tag], observe);
+        world.onExit([Tag], observe);
+      }
+
+      let toggles = 0;
+      yield {
+        bench: () => {
+          entity.add(Tag);
+          entity.remove(Tag);
+          toggles++;
+        },
+        snapshot: () => {
+          assert.equal(events, toggles * 2 * count);
+          return events / toggles;
+        },
+      };
+      world.destroy();
+    });
+  }
+});
+
+group('two sibling queries @sibling-settlement', () => {
+  for (const observer of ['none', 'unrelated', 'affected'] as const) {
+    bench(observer, function* () {
+      const world = createWorld();
+      const Value = trait({ value: 0 });
+      const Tag = trait();
+      const Other = trait();
+      const entity = world.spawn(Value);
+      const tagged = world.query(Tag);
+      const taggedValue = world.query(Tag, Value);
+      let events = 0;
+      if (observer !== 'none') {
+        world.onEnter([observer === 'affected' ? Tag : Other], () => events++);
+      }
+      let toggles = 0;
+
+      yield {
+        bench: () => {
+          entity.add(Tag);
+          entity.remove(Tag);
+          toggles++;
+        },
+        snapshot: () => {
+          assert.equal(events, observer === 'affected' ? toggles : 0);
+          assert.equal(tagged.length, 0);
+          assert.equal(taggedValue.length, 0);
+          return observer === 'affected' ? events / toggles : events;
+        },
+      };
+      world.destroy();
+    });
+  }
+});

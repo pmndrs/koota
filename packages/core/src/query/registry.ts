@@ -11,16 +11,22 @@ import type { Relation, RelationPair } from '../relation/types';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { subscribeTargetQuery } from './hooks';
+import { batchQueryUpdates, queueQueryRecheck } from './updates';
+import { dropQuerySubscriptions, subscribeTargetQuery } from './hooks';
 import {
   matchesQuery,
   matchesQueryWithFilters,
   matchesMaskWord,
   matchesQueryMasks,
 } from './matching';
-import { addEntityToQuery } from './membership';
+import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
-import { invalidateQueryTransitions, reconcileTargetFilter } from './reconciliation';
+import {
+  bindTargetFilter,
+  hasQuerySubscriptions,
+  invalidateQueryTransitions,
+  refreshMembershipHandler,
+} from './reconciliation';
 import { compileQueryTerms, hasPositiveMask } from './terms';
 import {
   checkQueryTrackingSeed,
@@ -66,6 +72,7 @@ export function registerQuery<T extends QueryParameter[]>(
     listSlots: [],
     cleanup: null,
 
+    inputs: null,
     addSubscriptions: null,
     removeSubscriptions: null,
     layoutCache: null,
@@ -136,6 +143,7 @@ function registerQueryDependencies(
     else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
     }
+    refreshMembershipHandler(ctx, instance);
   }
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
 
@@ -152,6 +160,14 @@ function registerQueryDependencies(
   // Entities already related to a concrete target are the only candidates such a query can match.
   let targetCandidates: readonly Entity[] | undefined;
 
+  if (relationFilters.length) {
+    query.inputs = {
+      depth: 0,
+      query,
+      subjects: undefined,
+      tracked: undefined,
+    };
+  }
   for (let k = 0; k < relationFilters.length; k++) {
     const pair = relationFilters[k];
     const relationTrait = pair.relation[$internal].trait;
@@ -159,6 +175,7 @@ function registerQueryDependencies(
     if (relationTraitInstance && anchorRelation !== undefined) {
       if (!relationTraitInstance.anchorRelations.includes(anchorRelation)) {
         relationTraitInstance.anchorRelations.push(anchorRelation);
+        refreshMembershipHandler(ctx, relationTraitInstance);
       }
     } else if (
       relationTraitInstance &&
@@ -192,38 +209,99 @@ function registerQueryDependencies(
       }
     }
 
-    if (pair.resolvedTargetQuery && pair.targetQueryMatches) {
+    if (pair.resolvedTargetQuery) {
       const targetQuery = ensureQueryInstance(ctx, pair.resolvedTargetQuery);
-      if (targetQuery.isTracking) consumeTrackingBatch(targetQuery);
-      const { dense, length } = targetQuery.exposed;
-      for (let i = 0; i < length; i++) pair.targetQueryMatches.add(dense[i]);
+      // Static filters share live membership. A tracking query rotates its exposed set on read.
+      const tracked = targetQuery.isTracking ? new SparseSet() : undefined;
+      if (tracked) {
+        consumeTrackingBatch(targetQuery);
+        const { dense, length } = targetQuery.exposed;
+        for (let i = 0; i < length; i++) tracked.add(dense[i]);
+      }
+      pair.targetQueryMatches = tracked ?? targetQuery.entities;
 
+      const inputs = query.inputs!;
+      inputs.depth = Math.max(inputs.depth, (targetQuery.inputs?.depth ?? 0) + 1);
       const cleanup = (query.cleanup ??= []);
-      cleanup.push(
-        subscribeTargetQuery(
-          ctx,
-          pair.resolvedTargetQuery,
-          (target) => {
-            pair.targetQueryMatches!.add(target);
-            reconcileTargetFilter(ctx, query, pair, target, 'add');
-          },
-          true
-        )
-      );
-      cleanup.push(
-        subscribeTargetQuery(
-          ctx,
-          pair.resolvedTargetQuery,
-          (target) => {
-            pair.targetQueryMatches!.remove(target);
-            reconcileTargetFilter(ctx, query, pair, target, 'remove');
-          },
-          false
-        )
-      );
+      if (
+        pair.term === 1 &&
+        query.parameters.length === 1 &&
+        query.masks.length === 4 &&
+        !tracked &&
+        !targetQuery.inputs
+      ) {
+        const update = bindDirectTargetFilter(query, relationTraitInstance!, pair);
+        cleanup.push(
+          subscribeTargetQuery(targetQuery, update, true),
+          subscribeTargetQuery(targetQuery, update, false)
+        );
+        continue;
+      }
+      for (const added of [true, false]) {
+        const event = added ? 'add' : 'remove';
+        const update = bindTargetFilter(ctx, query, pair, event);
+        cleanup.push(
+          subscribeTargetQuery(
+            targetQuery,
+            (target) => {
+              if (tracked) {
+                if (added) tracked.add(target);
+                else tracked.remove(target);
+              }
+              update(target);
+            },
+            added
+          )
+        );
+      }
     }
   }
   return targetCandidates;
+}
+
+/** The reverse index supplies one known target of a source. Only its other targets need a search. */
+function bindDirectTargetFilter(
+  query: QueryInstance,
+  relation: TraitInstance,
+  pair: ResolvedRelationFilter
+) {
+  const [generation, required, forbidden] = query.masks;
+  const pages = query.ctx.entityMasks[generation];
+  const matches = pair.targetQueryMatches!;
+  const update = (
+    _ctx: WorldContext,
+    _root: null,
+    sources: readonly Entity[],
+    targetMatches: boolean
+  ) => {
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      const eid = getEntityId(source);
+      const page = eid >>> 10;
+      const slot = eid & 1023;
+      const matched =
+        matchesMaskWord(pages[page][slot << 2], required, forbidden, 0) &&
+        (targetMatches || hasOtherMatchingTarget(relation.relationTargets?.[page]?.[slot], matches));
+      if (matched) addEntityToQuery(query, source);
+      else removeEntityFromQuery(query, source);
+    }
+  };
+  const ctx = query.ctx;
+  return (target: Entity) => {
+    const sources = getRelationSources(ctx, pair.relation, target);
+    // A bare pair can follow a single base target directly. A walk can change several targets.
+    if (ctx.queryRoot !== undefined && ctx.queryRoot !== target) {
+      for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, query.inputs!, sources[i]);
+    } else if (ctx.queryRoot === undefined && sources.length > 1 && hasQuerySubscriptions(query)) {
+      batchQueryUpdates(ctx, null, update, sources, matches.has(target));
+    } else update(ctx, null, sources, matches.has(target));
+  };
+}
+
+function hasOtherMatchingTarget(targets: Entity | Entity[] | undefined, matches: SparseSet) {
+  if (!Array.isArray(targets) || targets.length < 2) return false;
+  for (const target of targets) if (matches.has(target)) return true;
+  return false;
 }
 
 function seedQuery(
@@ -378,6 +456,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     }
     query.inlineNodes = null;
   }
+  dropQuerySubscriptions(query);
   if (query.cleanup !== null) {
     for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
     query.cleanup = null;
@@ -387,6 +466,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
+    refreshMembershipHandler(ctx, instance);
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {
@@ -442,10 +522,7 @@ export function dropTargetQueries(
 ) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
-    const disposable =
-      (evicted || !query.isTracking) &&
-      (query.addSubscriptions === null || query.addSubscriptions.size === 0) &&
-      (query.removeSubscriptions === null || query.removeSubscriptions.size === 0);
+    const disposable = (evicted || !query.isTracking) && !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
       const pair = filters[k];

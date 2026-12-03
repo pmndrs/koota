@@ -1,0 +1,153 @@
+import { SparseSet } from '@koota/collections';
+import { deferCommand } from '../command/buffer';
+import type { Entity } from '../entity/types';
+import type { WorldContext } from '../world/types';
+import { matchesQueryWithFilters } from './matching';
+import { addEntityToQuery, removeEntityFromQuery } from './membership';
+import { checkQueryTracking } from './tracking';
+import type { QueryInputs, QueryInstance, QuerySubscription, QuerySubscriptions } from './types';
+
+/**
+ * Record the inputs of one mutation, match subjects from targets to sources, then deliver events.
+ * A single-entity write supplies its root. A walk can write many entities and supplies null.
+ * Inside another scope the events stay queued for the delivery that scope logged. A caller may
+ * skip the batch when no subscribed query can see its update. It asks the narrowest owner whose
+ * count covers every query the update reaches, a query, a trait instance or the world.
+ */
+export function batchQueryUpdates<Root extends Entity | null, Args extends unknown[]>(
+  ctx: WorldContext,
+  root: Root,
+  update: (ctx: WorldContext, root: Root, ...args: Args) => void,
+  ...args: Args
+) {
+  if (ctx.queryRoot !== undefined || !ctx.subscribedQueryCount) return update(ctx, root, ...args);
+  const pending = ctx.pendingQueries;
+  const start = ctx.queryEventCount;
+  ctx.queryRoot = root;
+  try {
+    update(ctx, root, ...args);
+    while (pending.length) {
+      // Dependents have greater depth, so this query stays last until it finishes.
+      const inputs = pending[pending.length - 1];
+      const { dense, length } = inputs.subjects!;
+      for (let i = 0; i < length; i++) {
+        const entity = dense[i] as Entity;
+        recheckQuery(inputs.query, entity, inputs.tracked?.has(entity) === true);
+      }
+      clearInputs(pending.pop()!);
+    }
+  } catch (error) {
+    while (pending.length) clearInputs(pending.pop()!);
+    // The events of an update that failed are not reported.
+    const events = ctx.queryEvents;
+    while (ctx.queryEventCount > start) events[--ctx.queryEventCount] = undefined;
+    throw error;
+  } finally {
+    ctx.queryRoot = undefined;
+  }
+  if (ctx.deferDepth < 2) publishQueryEvents(ctx);
+}
+
+function clearInputs(inputs: QueryInputs) {
+  inputs.subjects!.clear();
+  inputs.tracked?.clear();
+}
+
+/** Mark a subject once, however many inputs changed. Tracking hits are recorded by their input. */
+export function queueQueryRecheck(
+  ctx: WorldContext,
+  inputs: QueryInputs,
+  entity: Entity,
+  tracked = false
+) {
+  if (ctx.queryRoot === undefined) return recheckQuery(inputs.query, entity, tracked);
+  const subjects = (inputs.subjects ??= new SparseSet());
+  if (!subjects.length) {
+    const pending = ctx.pendingQueries;
+    let i = pending.length;
+    // Queries of one depth are checked in the order their inputs changed.
+    while (i > 0 && pending[i - 1].depth <= inputs.depth) i--;
+    if (i === pending.length) pending.push(inputs);
+    else pending.splice(i, 0, inputs);
+  }
+  subjects.add(entity);
+  if (tracked) (inputs.tracked ??= new SparseSet()).add(entity);
+}
+
+/** Rechecking membership only repeats an entry when a tracking term received a new event. */
+export function recheckQuery(query: QueryInstance, entity: Entity, tracked: boolean) {
+  const ctx = query.ctx;
+  const match = query.isTracking
+    ? checkQueryTracking(ctx, query, entity, 'change', 0, 0)
+    : matchesQueryWithFilters(ctx, query, entity);
+  if (!match) removeEntityFromQuery(query, entity);
+  else if (!query.isTracking || tracked || !query.entities.has(entity))
+    addEntityToQuery(query, entity);
+}
+
+export function notifyQuerySubscribers(query: QueryInstance, entity: Entity, added: boolean) {
+  const subs = (added ? query.addSubscriptions : query.removeSubscriptions)!;
+  const deps = subs.dependents;
+  if (deps?.length === 1 && !subs.size) deps[0](entity);
+  else if (deps?.length) batchQueryUpdates(query.ctx, entity, propagate, subs);
+  else if (subs.size) queueQueryEvent(query.ctx, subs, entity);
+}
+
+function propagate(ctx: WorldContext, entity: Entity, subs: QuerySubscriptions) {
+  for (const dependent of subs.dependents!) dependent(entity);
+  if (subs.size) queueQueryEvent(ctx, subs, entity);
+}
+
+/** Share one snapshot across events until the subscriptions change. Removed ones cancel in place. */
+function snapshotSubscriptions(subs: QuerySubscriptions): QuerySubscription {
+  const snapshot = Array.from(subs.values());
+  return {
+    callback(entity) {
+      for (let i = 0; i < snapshot.length; i++) snapshot[i].callback?.(entity);
+    },
+  };
+}
+
+/**
+ * Every write holds a defer scope around its hooks, so a depth of one is the outermost write and
+ * its event is delivered at once. Deeper is a write made by a walk, a hook or a callback. It has
+ * applied, and its event waits in the queue. The first one logs the delivery as a command, so the
+ * queue is delivered in call order with the deferred changes.
+ */
+function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
+  const subscription = (subs.delivery ??= snapshotSubscriptions(subs));
+  if (ctx.queryRoot === undefined && ctx.deferDepth < 2) {
+    subscription.callback!(entity);
+    return;
+  }
+  const events = ctx.queryEvents;
+  const count = ctx.queryEventCount;
+  if (count === 0 && ctx.deferDepth > 1) {
+    // A command needs a living entity, and the world entity lives as long as the world.
+    deferCommand(ctx, publishQueryEvents, ctx.worldEntity!, undefined, undefined);
+  }
+  events[count] = subscription;
+  events[count + 1] = entity;
+  ctx.queryEventCount = count + 2;
+}
+
+/**
+ * Delivers the waiting events in order, two slots each. Callbacks run at depth one, so the events
+ * of their own writes queue behind and this pass delivers them. As with commands, a callback that
+ * throws does not stop the rest and the first error is rethrown at the end.
+ */
+function publishQueryEvents(ctx: WorldContext) {
+  const events = ctx.queryEvents;
+  let failure: { error: unknown } | undefined;
+  for (let i = 0; i < ctx.queryEventCount; i += 2) {
+    const subscription = events[i] as QuerySubscription;
+    events[i] = undefined;
+    try {
+      subscription.callback?.(events[i + 1] as Entity);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  ctx.queryEventCount = 0;
+  if (failure) throw failure.error;
+}

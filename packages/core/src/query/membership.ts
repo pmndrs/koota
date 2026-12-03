@@ -1,15 +1,11 @@
 import type { SparseSet } from '@koota/collections';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { notifyQuerySubscribers } from './hooks';
+import { notifyQuerySubscribers } from './updates';
 import { resetQueryTrackingBitmasks } from './tracking';
 import type { QueryInstance } from './types';
 
-/**
- * A for...of iterator reads the exposed array with no defer scope. A change while one may still
- * read it moves the set to a fresh array instead, so the iterator keeps the sequence it started
- * with. The readers left behind hold the old array and are no longer counted.
- */
+/** Leave active readers on their starting array and apply changes to a fresh one. */
 export function detachWalkedSet(query: QueryInstance) {
   query.exposed.detach();
   query.readers = 0;
@@ -28,27 +24,28 @@ export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
 }
 
 export function addEntityToQuery(query: QueryInstance, entity: Entity) {
-  if (query.rechecks || query.ctx.queryBatch !== undefined) {
+  if (query.rechecks || query.ctx.queryRoot !== undefined) {
     if (!enterQuery(query, entity)) return;
   } else query.entities.add(entity);
   query.version++;
 
-  if (query.addSubscriptions !== null || query.removeSubscriptions !== null) {
+  if (query.addSubscriptions !== null) {
     notifyQuerySubscribers(query, entity, true);
   }
 }
 
-/**
- * Callback walks defer the structural changes that reach here, and a for...of reader is detached
- * first, so the removal can always apply at once.
- */
 export function removeEntityFromQuery(query: QueryInstance, entity: Entity) {
-  if (!query.entities.has(entity)) return;
-  if (query.readers !== 0) detachWalkedSet(query);
-  query.entities.remove(entity);
+  const entities = query.entities;
+  if (query.readers !== 0 && entities === query.exposed) {
+    if (!entities.has(entity)) return;
+    detachWalkedSet(query);
+  }
+  const held = entities.length;
+  entities.remove(entity);
+  if (entities.length === held) return;
   query.version++;
 
-  if (query.removeSubscriptions !== null || query.addSubscriptions !== null) {
+  if (query.removeSubscriptions !== null) {
     notifyQuerySubscribers(query, entity, false);
   }
 }

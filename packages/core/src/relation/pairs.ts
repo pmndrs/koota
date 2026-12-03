@@ -2,13 +2,10 @@ import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
-import {
-  reconcileRelationQueries,
-  reconcileTrackingQueries,
-  reconcileTraitQueries,
-} from '../query/reconciliation';
+import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
 import {
   emit,
   emitSubscribers,
@@ -16,12 +13,7 @@ import {
   notifyTraitAdded,
   notifyPairChanged,
 } from '../trait/hooks';
-import {
-  grantTraitMembership,
-  hasTraitMembership,
-  revokeTraitMembership,
-  setTraitMembership,
-} from '../trait/membership';
+import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -82,21 +74,37 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
 
   const instance = known ?? ensureTraitInstance(ctx, relationTrait);
   if (relationCtx.exclusive && held !== undefined) /* @cold */ {
-    emit(instance.removeSubscriptions, entity, held);
-    try {
-      removeRelationTarget(ctx, relation, entity, held);
-      initPairRecord(ctx, entity, relation, instance, 0, params);
-    } catch (error) {
-      // The exit hook or record factory can throw after the old edge is gone.
-      if (getExclusiveTarget(ctx, relation, entity) === undefined)
-        revokeTraitMembership(ctx, entity, relationTrait);
-      throw error;
+    replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params);
+  } else {
+    if (relationTrait[$internal].type !== 'tag') {
+      initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
     }
-  } else if (relationTrait[$internal].type !== 'tag') {
-    initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
+    commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined);
   }
+}
 
-  commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive);
+/** An exclusive relation trades its target as one move, so queries settle on both edges together. */
+export function replaceExclusiveTarget(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  instance: TraitInstance,
+  previous: Entity,
+  target: Entity,
+  params: Record<string, unknown> | undefined
+) {
+  emit(instance.removeSubscriptions, entity, previous);
+  clearExclusiveTarget(instance, entity, getEntityId(entity), previous);
+  instance.version++;
+  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
+  try {
+    initPairRecord(ctx, entity, relation, instance, 0, params);
+  } catch (error) {
+    // The record factory can throw after the old edge is gone.
+    reconcileRelationMove(ctx, entity, instance, previous, undefined, true);
+    throw error;
+  }
+  commitRelationPair(ctx, instance, entity, target, true, previous);
 }
 
 /** A scope edge and all of its identifier mappings change as one observable operation. */
@@ -116,18 +124,8 @@ export function setScopedRelationPair(
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
-  if (target !== undefined && !present) grantTraitMembership(ctx, entity, instance);
-  if (previous !== undefined) {
-    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
-  }
-  if (target !== undefined) {
-    reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
-    if (present && instance.trackingQueries.length !== 0) {
-      reconcileTrackingQueries(ctx, entity, instance, 'add');
-    }
-  } else {
-    revokeTraitMembership(ctx, entity, trait);
-  }
+  if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
+  reconcileRelationMove(ctx, entity, instance, previous, target, present);
   if (previous !== undefined) emit(instance.removeSubscriptions, entity, previous);
   // Subscribers run inside the defer scope of the move, so the edge holds through all of them.
   if (target !== undefined) notifyTraitAdded(entity, instance, target);
@@ -146,9 +144,9 @@ export function releaseRelationTargets(
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance) emitPairRemovals(instance, entity);
-  removeAllRelationTargets(ctx, relation, entity);
-  revokeTraitMembership(ctx, entity, trait);
+  if (!instance) return;
+  emitPairRemovals(instance, entity);
+  detachPair(ctx, entity, instance, relation);
 }
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
@@ -178,22 +176,21 @@ export /* @inline */ function removeRelationPair(
 
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
 
+  if (!instance) return;
   if (target === '*') {
-    if (instance) emitPairRemovals(instance, entity);
-    removeAllRelationTargets(ctx, relation, entity);
-    revokeTraitMembership(ctx, entity, relationTrait);
+    emitPairRemovals(instance, entity);
+    detachPair(ctx, entity, instance, relation);
     return;
   }
 
   if (typeof target === 'number') {
-    if (instance && hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
+    if (hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
       if (hasRelationToTarget(ctx, relation, entity, target)) {
         emitSubscribers(instance.removeSubscriptions, entity, target);
       }
     }
 
-    const remaining = removeRelationTarget(ctx, relation, entity, target);
-    if (remaining === 0) revokeTraitMembership(ctx, entity, relationTrait);
+    detachPair(ctx, entity, instance, relation, target);
   }
 }
 
@@ -218,10 +215,25 @@ export function cleanupRelationTarget(
   const relationTrait = relation[$internal].trait;
 
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
-  if (instance) emit(instance.removeSubscriptions, entity, target);
+  if (!instance) return;
+  emit(instance.removeSubscriptions, entity, target);
 
-  const remaining = removeRelationTarget(ctx, relation, entity, target);
-  if (remaining === 0) revokeTraitMembership(ctx, entity, relationTrait);
+  detachPair(ctx, entity, instance, relation, target);
+}
+
+export function detachPair(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  relation: Relation<Trait>,
+  target?: Entity
+): void {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) /* @cold */ {
+    return batchQueryUpdates(ctx, entity, detachPair, instance, relation, target);
+  }
+  if (target === undefined) removeAllRelationTargets(ctx, relation, entity);
+  else if (removeRelationTarget(ctx, relation, entity, target) !== 0) return;
+  revokeTraitMembership(ctx, entity, relation[$internal].trait);
 }
 
 export /* @inline */ function getRelationPairRecord(
@@ -323,13 +335,17 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
   return createEntityNotAliveError(target as Entity);
 };
 
-/** Publish a prepared pair after membership and both directions of the edge are readable. */
+/**
+ * Publish a prepared pair after membership and both directions of the edge are readable. A
+ * replaced exclusive target is named so its queries reconcile with the new edge.
+ */
 export function commitRelationPair(
   ctx: WorldContext,
   instance: TraitInstance,
   entity: Entity,
   target: Entity,
-  exclusive: boolean
+  exclusive: boolean,
+  previous: Entity | undefined
 ) {
   const eid = getEntityId(entity);
   const p = eid >>> 10,
@@ -343,12 +359,41 @@ export function commitRelationPair(
   instance.version++;
   addToRelationSources(ctx, instance, entity, target);
 
-  if (!present) reconcileTraitQueries(ctx, entity, instance, 'add');
+  if (
+    instance.reconcileMembership ||
+    instance.relationQueries.length ||
+    instance.relationQueryIdentifiers
+  ) /* @cold */ {
+    reconcileRelationMove(ctx, entity, instance, previous, target, present);
+  }
+  notifyTraitAdded(entity, instance, target);
+}
+
+function reconcileRelationMove(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  present: boolean
+): void {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
+    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
+  }
+  if (previous !== undefined)
+    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  if (target === undefined) {
+    revokeTraitMembership(ctx, entity, instance.trait);
+    return;
+  }
+  // The pair check below also updates anchored queries.
+  if (!present && (instance.queries.length || instance.trackingQueries.length)) {
+    instance.reconcileMembership?.(ctx, entity, instance, 'add');
+  }
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (present && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
-  notifyTraitAdded(entity, instance, target);
 }
 
 /** Update both indexes of a scope edge before publishing the move. */
@@ -395,9 +440,7 @@ export function removeRelationTarget(
 
   if (relationCtx.exclusive) {
     if (page[o] !== target) return -1;
-    removeFromRelationSources(data, entity, target, 0);
-    page[o] = undefined;
-    clearPairRecords(data, eid, true);
+    clearExclusiveTarget(data, entity, eid, target);
   } else {
     const entityTargets = page[o] as Entity[] | undefined;
     if (!entityTargets) return -1;
@@ -409,6 +452,14 @@ export function removeRelationTarget(
 
   finishPairRemoval(ctx, data, entity, target);
   return remaining;
+}
+
+/** Removes the one target of an exclusive relation from both indexes along with its record. */
+/* @inline */
+function clearExclusiveTarget(data: TraitInstance, entity: Entity, eid: number, target: Entity) {
+  removeFromRelationSources(data, entity, target, 0);
+  data.relationTargets![eid >>> 10][eid & 1023] = undefined;
+  clearPairRecords(data, eid, true);
 }
 
 /**

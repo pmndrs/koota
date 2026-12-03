@@ -285,21 +285,29 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
     world.destroy();
   });
 
-  bench('move a child between two parents', function* () {
-    warmTraits();
-    const { world, parent, other, child } = buildWorld();
-    const from = ChildOf(parent);
-    const to = ChildOf(other);
-    yield () => {
-      for (let i = 0; i < 50; i++) {
-        child.remove(from);
-        child.add(to);
-        child.remove(to);
-        child.add(from);
+  for (const unrelated of [false, true]) {
+    bench(
+      unrelated
+        ? 'move a child with an unrelated query listener'
+        : 'move a child between two parents',
+      function* () {
+        warmTraits();
+        const { world, parent, other, child } = buildWorld();
+        if (unrelated) world.onEnter([IsActive], () => {});
+        const from = ChildOf(parent);
+        const to = ChildOf(other);
+        yield () => {
+          for (let i = 0; i < 50; i++) {
+            child.remove(from);
+            child.add(to);
+            child.remove(to);
+            child.add(from);
+          }
+        };
+        world.destroy();
       }
-    };
-    world.destroy();
-  });
+    );
+  }
 
   bench('spawn + destroy a child', function* () {
     warmTraits();

@@ -1,4 +1,3 @@
-import { SparseSet } from '@koota/collections';
 import { createPageTable } from '../entity/page-table';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
@@ -34,7 +33,7 @@ function resolveRelationFilter(
     ...pair,
     term,
     resolvedTargetQuery: isQuery(targetQuery) ? targetQuery : createQuery(...targetQuery),
-    targetQueryMatches: new SparseSet(),
+    targetQueryMatches: undefined,
   };
 }
 

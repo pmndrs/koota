@@ -872,7 +872,7 @@ entity.set(Position, { x: 10, y: 20 })
 entity.remove(Position)
 ```
 
-Hooks run inside the operation that reached them. Structural changes a hook makes, such as removing another relation from an `onRemove` callback, are deferred and apply in call order once that operation completes, so a hook always sees the operation it observes in a consistent state. Data writes with `set` are immediate.
+Hooks run inside the operation that reached them. Structural changes a hook makes, such as removing another relation from an `onRemove` callback, are deferred and apply in call order once that operation completes, so a hook always sees the operation it observes in a consistent state. Data writes with `set` are immediate, and the query events they cause are delivered once that operation completes.
 
 ```js
 // Removing Link(a) runs the hook, which queues the removal of Link(b).

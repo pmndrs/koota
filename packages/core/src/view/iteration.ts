@@ -4,10 +4,12 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
+import { reconcileChangedTracking } from '../query/reconciliation';
+import { batchQueryUpdates } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
 import type { CursorKind, CursorSource } from '../storage/types';
-import { hasSubscribers, notifyChanged } from '../trait/hooks';
+import { emit, hasSubscribers } from '../trait/hooks';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type {
@@ -67,8 +69,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 
   for (let j = 0; j < traits.length; j++) {
     const traitCtx = traits[j][$internal];
-    const record = `{ changedEntities[changed] = entity; changedTraits[changed++] = T${j}; }`;
-    bind.push(`const T${j} = traits[${j}];`);
+    const record = `{ changedEntities[changed] = entity; changedSlots[changed++] = ${j}; }`;
     hoist.push(`var s${j} = stores[${j}];`);
     tracked.push(`var observed${j} = buffers.tracked[${j}];`);
 
@@ -147,7 +148,6 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 
   return new Function(
     'a',
-    'traits',
     'instances',
     'snapshotAtomic',
     'atomicChanged',
@@ -162,13 +162,12 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     track: function track(ctx, entities, length, callback, buffers, stores) {${setup('write')}
     ${tracked.join('\n    ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
-    var changedTraits = buffers.changedTraits, changed = 0;${loop(step('write', snapshot, detect))}
+    var changedSlots = buffers.changedSlots, changed = 0;${loop(step('write', snapshot, detect))}
       return changed;
     },
   };`
   )(
     accessors,
-    traits.slice(),
     // Relation instances by projection position, so the hoists read storage with one load.
     projection.map((part) => (typeof part === 'function' ? undefined : part.instance)),
     snapshotAtomic,
@@ -250,13 +249,31 @@ export function walkDetecting(
   }
   try {
     const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores);
-    const { changedEntities, changedTraits } = buffers;
-    for (let i = 0; i < changedCount; i++) {
-      notifyChanged(ctx, changedEntities[i], changedTraits[i]);
+    if (changedCount) {
+      batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount);
+      for (let i = 0; i < changedCount; i++) {
+        const slot = buffers.changedSlots[i];
+        if (slot >= 0) emit(instances[slot].changeSubscriptions, buffers.changedEntities[i]);
+      }
     }
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers);
+  }
+}
+
+function reconcileWalk(ctx: WorldContext, _root: null, buffers: IterationBuffers, changed: number) {
+  const { instances } = buffers.binding!;
+  for (let i = 0; i < changed; i++) {
+    const entity = buffers.changedEntities[i];
+    const data = instances[buffers.changedSlots[i]];
+    const eid = entity & ENTITY_ID_MASK;
+    if ((data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag) === 0) {
+      buffers.changedSlots[i] = -1;
+    } else {
+      data.version++;
+      if (data.trackingQueries.length) reconcileChangedTracking(ctx, entity, data);
+    }
   }
 }
 
@@ -291,7 +308,7 @@ function createIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     tracked: [],
     atomicSnapshots: [],
     changedEntities: [],
-    changedTraits: [],
+    changedSlots: [],
     next: undefined,
     pool,
     guard: null,
