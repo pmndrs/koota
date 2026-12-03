@@ -27,7 +27,7 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes } from './archetypes';
-import { ensureSelectionLayout, getQueryPages, layoutWalk, sparseLayout } from './layout';
+import { ensureSelectionLayout, getQueryPages, layoutWalk, sparseLayout, walksPages } from './layout';
 import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
 import {
@@ -42,21 +42,17 @@ import {
   readMarkedRows,
   readQueryEntities,
   readQueryVersion,
-  stampMembership,
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { walkQueryRows } from './row-walk';
-import { getQueryRuns } from './run-layout';
 import type {
   Query,
   QueryInstance,
   QueryParameter,
   QueryView,
   QueryPage,
-  QueryRun,
   RowCallback,
-  SelectionLayout,
 } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
@@ -98,10 +94,6 @@ class View implements QueryView<any> {
 
   getPages(): readonly QueryPage<any>[] {
     return getQueryPages(this.query, this.binding);
-  }
-
-  runs(): readonly QueryRun<any>[] {
-    return getQueryRuns(this.query, this.binding);
   }
 
   eachRow(callback: RowCallback) {
@@ -179,9 +171,11 @@ class RowView extends View {
   }
 
   /**
-   * A selection of table traits the query requires is walked as runs of rows, which is the
-   * common case. Its walk is called from here, so V8 can inline it and the callback into
-   * whoever called each. Any other selection is walked list by list.
+   * A selection the query requires is walked as runs of rows, which is the common case. Its
+   * walk is called from here, so V8 can inline it and the callback into whoever called each. A
+   * selection stored by entity id alone is walked a page of ids at a time instead, once the
+   * query's entities have stayed the same for two walks. Any other selection, and a walk that
+   * tracks changes, goes list by list.
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
@@ -217,18 +211,6 @@ class RowView extends View {
     walkLists(ctx, binding, count, callback, buffers);
     return this;
   }
-}
-
-/**
- * Whether a walk of traits stored by entity id goes page by page. That needs the query's entities
- * listed by page, which is made again whenever they change, so it is used once two walks in a row
- * find the same entities. A walk that finds them changed goes row by row, which keeps nothing.
- */
-function walksPages(query: QueryInstance, layout: SelectionLayout) {
-  const stamp = stampMembership(query);
-  if (layout.walkedAt === stamp) return true;
-  layout.walkedAt = stamp;
-  return false;
 }
 
 /**
