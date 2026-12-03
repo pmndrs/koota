@@ -136,7 +136,7 @@ Tracking modifiers accept pairs too. `Added(ChildOf(parent))` tracks that one pa
 
 ### Where
 
-`Where(Trait, predicate)` filters entities by a data trait’s current value. Define the modifier once so repeated queries reuse its cached matches.
+`Where(Trait, predicate)` filters entities by a data trait’s current value.
 
 ```js
 const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
@@ -145,6 +145,8 @@ function drawWarnings(world) {
   world.query(Position, LowHealth).each((position) => drawWarning(position))
 }
 ```
+
+Define the predicate once, outside the code that queries with it. Each new predicate function registers a new query that stays registered for the life of the world, and every write to the trait checks all of them, so a predicate written inline in a system or a React component is not supported. Koota warns in development when they pile up. For a one-off test or a threshold that changes, query the trait and filter inside the walk.
 
 The view updates when an entity crosses the threshold.
 
@@ -157,7 +159,9 @@ unit.set(Health, { current: 80 })
 warnings.entities.includes(unit) // false
 ```
 
-Use a pure predicate that returns a boolean for every value and reads only the borrowed value and fixed inputs. `Where` composes with `Or` and tracking modifiers. `onEnter` and `onExit` fire when membership changes.
+The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
+
+`Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
 
 ## Tracking modifiers
 
@@ -302,7 +306,7 @@ function updateMovement(world: World) {
 
 `each` automatically detects changes for traits tracked via `onChange`, `Changed` or `Where`.
 
-A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. To observe writes in `each`, register the query before the walk. Detected writes update matches when the walk finishes. After writing directly to a store or mutating a nested object, call `entity.changed(Trait)`.
+A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. Writes that `each` detects update matches when the walk finishes, not row by row. A direct store write or a nested mutation does not update matches until you call `entity.changed(Trait)`.
 
 ```typescript
 // Default: selective detection (only tracked traits)

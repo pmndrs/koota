@@ -52,7 +52,7 @@ const goblin = world.spawn(Position({ x: 10, y: 10 }), Velocity, Mesh)
 
 ### Query and update data
 
-Queries fetch entities sharing traits (archetypes). Use them to batch update entities efficiently. Writes made in `each` are change detected for traits tracked with `onChange` or `Changed`.
+Queries fetch entities sharing traits (archetypes). Use them to batch update entities efficiently. Writes made in `each` are change detected for traits observed by `onChange`, `Changed` or `Where`.
 
 ```js
 // each passes each trait as its own argument, then the entity and index
@@ -737,7 +737,7 @@ const targets = world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 
 #### Where
 
-`Where(Trait, predicate)` filters entities by a data trait’s current value. Define the modifier once so repeated queries reuse its cached matches.
+`Where(Trait, predicate)` filters entities by a data trait’s current value.
 
 ```js
 const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
@@ -746,6 +746,8 @@ function drawWarnings(world) {
   world.query(Position, LowHealth).each((position) => drawWarning(position))
 }
 ```
+
+Define the predicate once, outside the code that queries with it. Each new predicate function registers a new query that stays registered for the life of the world, and every write to the trait checks all of them, so a predicate written inline in a system or a React component is not supported. Koota warns in development when they pile up. For a one-off test or a threshold that changes, query the trait and filter inside the walk.
 
 The view updates when an entity crosses the threshold.
 
@@ -757,6 +759,12 @@ warnings.entities.includes(unit) // true
 unit.set(Health, { current: 80 })
 warnings.entities.includes(unit) // false
 ```
+
+The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
+
+`Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
+
+Matches update when you call `set` or `entity.changed(Trait)`. Writes that `each` detects update matches when the walk finishes, not row by row. A direct store write or a nested mutation does not update matches until you call `entity.changed(Trait)`.
 
 ### Tracking modifiers
 

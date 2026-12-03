@@ -357,7 +357,7 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 world.query(Position, LowHealth)
 ```
 
-For repeated queries, define the `Where` modifier once and pass it to each query to reuse cached matches.
+Define the `Where` predicate once and reuse it. A predicate written inline registers a new query on every call and is not supported.
 
 Prefer `each` over `for...of` + `entity.get()` for data-bearing queries. The entity follows the trait arguments.
 

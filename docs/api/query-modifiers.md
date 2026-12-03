@@ -65,9 +65,11 @@ const LowHealth = Where(Health, (h) => h.current < h.max * 0.25)
 world.query(Position, LowHealth).each((position) => drawWarning(position))
 ```
 
-Reuse the predicate or modifier across frames so walks can reuse cached matches.
+Define the predicate once, outside the code that queries with it. Each new predicate function registers a new query that stays registered for the life of the world, and every write to the trait checks all of them, so a predicate written inline in a system or a React component is not supported. Koota warns in development when they pile up. For a one-off test or a threshold that changes, query the trait and filter inside the walk.
 
-Use a pure predicate that returns a boolean for every value and reads only the borrowed value and fixed inputs. `Where` composes with `Or` and tracking modifiers. `onEnter` and `onExit` fire when membership changes.
+The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
+
+`Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
 
 ## Tracking modifiers
 
@@ -237,7 +239,7 @@ Koota allows you to subscribe to add, remove, and change events for specific tra
 
 Subscriptions only report future events. `Changed` queries also include current matches on their first run.
 
-A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. To observe writes in `each`, register the query before the walk. Detected writes update matches when the walk finishes. After writing directly to a store or mutating a nested object, call `entity.changed(Trait)`.
+A `Where` query updates its matches when you call `set` or `entity.changed(Trait)`. Writes that `each` detects update matches when the walk finishes, not row by row. A direct store write or a nested mutation does not update matches until you call `entity.changed(Trait)`.
 
 ```js
 // Subscribe to Position changes
