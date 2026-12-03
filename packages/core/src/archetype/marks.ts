@@ -237,8 +237,10 @@ export function compileMarkedRows(test: MarkTest): MarkedRows {
 
 /**
  * Compiles what reads the marked rows of a list of archetypes without walking them with a
- * callback: how many there are, their entities and the first of them. Each uses the loops the
- * walk uses, so the walk and these readers agree by construction.
+ * callback: how many there are, their entities, the first of them and the runs they form. A run
+ * is an archetype's id with a first row and the row after its last, and the set bits of a word
+ * are read a stretch at a time. Each uses the loops the walk uses, so the walk and these readers
+ * agree by construction.
  */
 export function compileMarkReaders(test: MarkTest): MarkReaders {
   const marked = compileMarkedRows(test);
@@ -281,6 +283,22 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
           return n;
         }
         ${append(true)}
+        return n;
+      },
+      runs: function runs(ctx, nodes, out) {
+        var n = 0;
+        ${scan(
+          `var base = n;
+      ${marked.words(`while (word !== 0) {
+            var s = 31 - Math.clz32(word & -word);
+            var t = ~(word >>> s);
+            var len = t === 0 ? 32 : 31 - Math.clz32(t & -t);
+            var from = ((w << 5) + s) | 0;
+            if (n !== base && out[n - 1] === from) out[n - 1] = from + len;
+            else { out[n] = pg; out[n + 1] = from; out[n + 2] = from + len; n = (n + 3) | 0; }
+            word = s + len >= 32 ? 0 : word & ~(((1 << len) - 1) << s);
+          }`)}`
+        )}
         return n;
       },
       first: function first(ctx, nodes) {
