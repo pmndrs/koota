@@ -1,4 +1,5 @@
 import { SparseSet } from '@koota/collections';
+import { warningsEnabled } from '../build-flags';
 import { getEntityId, packEntity, PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -162,6 +163,12 @@ function registerQueryDependencies(
         const queries = (instance.valueQueries ??= []);
         if (queries.includes(query)) continue;
         queries.push(query);
+        // A predicate written inline is a new query on every call, and none of them is released.
+        if (warningsEnabled && queries.length === 32) {
+          console.warn(
+            'Koota: 32 Where queries read the same trait, and every write to it checks each one. A predicate written inline registers a new query on every call. Define the predicate once and reuse it.'
+          );
+        }
         refreshWriteHandler(instance);
         query.filters.valueRevision = ++ctx.trackingRevision;
         (query.cleanup ??= []).push(() => {

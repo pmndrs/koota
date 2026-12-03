@@ -40,6 +40,17 @@ describe('Where', () => {
     expect(world.query(high)).toHaveLength(0);
   });
 
+  it('warns when new predicates keep registering queries on one trait', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 31; i++) world.query(Where(Health, (h) => h.current < 25));
+    expect(warn).not.toHaveBeenCalled();
+
+    world.query(Where(Health, (h) => h.current < 25));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/Define the predicate once/);
+    warn.mockRestore();
+  });
+
   it('reports entry and exit only when membership changes', () => {
     const query = createQuery(LowHealth);
     const enter = vi.fn();
