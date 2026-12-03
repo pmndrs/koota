@@ -443,7 +443,9 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
     const query = queries[i];
     if ((query.changedMasks[generationId] & bitflag) === 0) continue;
 
-    if (query.inputs && ctx.queryRoot !== undefined) {
+    // Only a query with relation filters has inputs. The filters are read below anyway, so a
+    // query without them pays nothing for this check.
+    if (query.filters !== null && query.inputs && ctx.queryRoot !== undefined) {
       accepted = true;
       queueTrackedChange(ctx, query.inputs, entity, data);
       continue;
