@@ -107,10 +107,11 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     iterationBuffers: undefined,
     actionInstances: [],
     notQueries: [],
-    querySubscriberCount: 0,
+    subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],
-    queryEvents: { count: 0, listeners: [], entities: [] },
+    queryEvents: [],
+    queryEventCount: 0,
     defersChanges: false,
     trackingRevision: 0,
     targetQueries: [],
@@ -381,9 +382,9 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.relations.length = 0;
 
     ctx.queriesHashMap.clear();
-    // Events still waiting belong to listeners that are gone.
-    ctx.queryEvents.count = 0;
-    ctx.queryEvents.listeners.length = 0;
+    // Events still waiting belong to subscriptions that are gone.
+    ctx.queryEvents.length = 0;
+    ctx.queryEventCount = 0;
     ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
     ctx.tombstones.head = 0;

@@ -94,10 +94,7 @@ export function replaceExclusiveTarget(
   params: Record<string, unknown> | undefined
 ) {
   emit(instance.removeSubscriptions, entity, previous);
-  const eid = getEntityId(entity);
-  removeFromRelationSources(instance, entity, previous, 0);
-  instance.relationTargets![eid >>> 10][eid & 1023] = undefined;
-  clearPairRecords(instance, eid, true);
+  clearExclusiveTarget(instance, entity, getEntityId(entity), previous);
   instance.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
   try {
@@ -231,7 +228,7 @@ export function detachPair(
   relation: Relation<Trait>,
   target?: Entity
 ): void {
-  if (instance.observedQueryCount && ctx.queryRoot === undefined) /* @cold */ {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) /* @cold */ {
     return batchQueryUpdates(ctx, entity, detachPair, instance, relation, target);
   }
   if (target === undefined) removeAllRelationTargets(ctx, relation, entity);
@@ -380,7 +377,7 @@ function reconcileRelationMove(
   target: Entity | undefined,
   present: boolean
 ): void {
-  if (instance.observedQueryCount && ctx.queryRoot === undefined) {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
   }
   if (previous !== undefined)
@@ -443,9 +440,7 @@ export function removeRelationTarget(
 
   if (relationCtx.exclusive) {
     if (page[o] !== target) return -1;
-    removeFromRelationSources(data, entity, target, 0);
-    page[o] = undefined;
-    clearPairRecords(data, eid, true);
+    clearExclusiveTarget(data, entity, eid, target);
   } else {
     const entityTargets = page[o] as Entity[] | undefined;
     if (!entityTargets) return -1;
@@ -457,6 +452,14 @@ export function removeRelationTarget(
 
   finishPairRemoval(ctx, data, entity, target);
   return remaining;
+}
+
+/** Removes the one target of an exclusive relation from both indexes along with its record. */
+/* @inline */
+function clearExclusiveTarget(data: TraitInstance, entity: Entity, eid: number, target: Entity) {
+  removeFromRelationSources(data, entity, target, 0);
+  data.relationTargets![eid >>> 10][eid & 1023] = undefined;
+  clearPairRecords(data, eid, true);
 }
 
 /**

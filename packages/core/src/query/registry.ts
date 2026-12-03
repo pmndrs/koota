@@ -22,9 +22,10 @@ import {
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { createQueryHash, isStableParameter } from './query';
 import {
+  bindTargetFilter,
+  hasQuerySubscriptions,
   invalidateQueryTransitions,
   refreshMembershipHandler,
-  bindTargetFilter,
 } from './reconciliation';
 import { compileQueryTerms, hasPositiveMask } from './terms';
 import {
@@ -291,11 +292,7 @@ function bindDirectTargetFilter(
     // A bare pair can follow a single base target directly. A walk can change several targets.
     if (ctx.queryRoot !== undefined && ctx.queryRoot !== target) {
       for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, query.inputs!, sources[i]);
-    } else if (
-      ctx.queryRoot === undefined &&
-      sources.length > 1 &&
-      (query.addSubscriptions || query.removeSubscriptions)
-    ) {
+    } else if (ctx.queryRoot === undefined && sources.length > 1 && hasQuerySubscriptions(query)) {
       batchQueryUpdates(ctx, null, update, sources, matches.has(target));
     } else update(ctx, null, sources, matches.has(target));
   };
@@ -525,12 +522,7 @@ export function dropTargetQueries(
 ) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
-    const disposable =
-      (evicted || !query.isTracking) &&
-      !query.addSubscriptions?.size &&
-      !query.removeSubscriptions?.size &&
-      !query.addSubscriptions?.dependents?.length &&
-      !query.removeSubscriptions?.dependents?.length;
+    const disposable = (evicted || !query.isTracking) && !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
       const pair = filters[k];

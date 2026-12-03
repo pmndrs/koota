@@ -11,7 +11,7 @@ import type {
   Query,
   QueryInstance,
   QueryInputs,
-  QueryListener,
+  QuerySubscription,
   QueryParameter,
   QueryUnsubscriber,
   QueryView,
@@ -53,16 +53,14 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
-  /** Number of queries with public listeners or dependent queries. */
-  querySubscriberCount: number;
-  /** The only entity whose base queries can change, null for several, undefined outside settlement. */
+  /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
+  subscribedQueryCount: number;
+  /** The only entity whose base queries can change, null for several, undefined outside a batch. */
   queryRoot: Entity | null | undefined;
   pendingQueries: QueryInputs[];
-  queryEvents: {
-    count: number;
-    listeners: (QueryListener | undefined)[];
-    entities: Entity[];
-  };
+  /** Events waiting for delivery, a subscription and its entity in two slots each. */
+  queryEvents: (QuerySubscription | Entity | undefined)[];
+  queryEventCount: number;
   /** Some entity may hold a pending bit, so membership changes clear the pending word. */
   defersChanges: boolean;
   /**

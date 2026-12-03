@@ -25,11 +25,11 @@ export type QueryInputs = {
   tracked: SparseSet | undefined;
 };
 
-/** A queued delivery keeps this registration so unsubscribing can cancel it. */
-export type QueryListener = { callback: QuerySubscriber | undefined };
+/** A queued event keeps this record, so unsubscribing cancels the delivery. */
+export type QuerySubscription = { callback: QuerySubscriber | undefined };
 
-export type QuerySubscriptions = Map<QuerySubscriber, QueryListener> & {
-  delivery: QueryListener | undefined;
+export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
+  delivery: QuerySubscription | undefined;
   dependents: QuerySubscriber[] | undefined;
 };
 export type QueryUnsubscriber = () => void;

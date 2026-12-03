@@ -61,7 +61,7 @@ describe('query settlement', () => {
     expect(seen).toEqual([[entity], [entity], []]);
   });
 
-  it('settles pair-only dependencies before a downstream exit hook runs', () => {
+  it('settles the pair and its wildcard before reporting the last edge leaving', () => {
     const Parent = relation();
     const Follows = relation();
     const Pinned = trait();
@@ -70,14 +70,15 @@ describe('query settlement', () => {
     const child = world.spawn(Follows(parent));
     const parents = world.query(Parent('*'));
     const followed = createQuery(Follows(createQuery(Or(Pinned, Parent(target)))));
-    const seen: Entity[][] = [];
-    world.onExit(followed, (entity) => {
-      expect(entity).toBe(child);
-      seen.push(parents.toArray());
-    });
+    const seen: [Entity, Entity[]][] = [];
+    world.onExit([Parent(target)], (entity) => seen.push([entity, parents.toArray()]));
+    world.onExit(followed, (entity) => seen.push([entity, parents.toArray()]));
 
-    world.defer(() => parent.remove(Parent(target)));
-    expect(seen).toEqual([[]]);
+    parent.remove(Parent(target));
+    expect(seen).toEqual([
+      [parent, []],
+      [child, []],
+    ]);
   });
 
   it('settles both parents before reporting a scoped move', () => {
@@ -222,7 +223,7 @@ describe('query settlement', () => {
     expect(events).toEqual(['first', 'second', 'first', 'second']);
   });
 
-  it('starts the next delivery cleanly after a listener throws during a nested write', () => {
+  it('still reports a nested write after the listener that made it throws', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);
     const changed = createQuery(createChanged()(Value));
@@ -236,8 +237,9 @@ describe('query settlement', () => {
 
     expect(() => entity.set(Value, { n: 1 })).toThrow('stop delivery');
     expect(entity.get(Value)?.n).toBe(2);
-    entity.set(Value, { n: 3 });
     expect(received).toHaveBeenCalledExactlyOnceWith(entity);
+    entity.set(Value, { n: 3 });
+    expect(received).toHaveBeenCalledTimes(2);
   });
 
   it('only delivers pending events to listeners still subscribed to that event', () => {
@@ -270,18 +272,6 @@ describe('query settlement', () => {
     entity.set(Link(target), { weight: 1 });
     entity.set(Link(target), { weight: 2 });
     expect(entered.mock.calls).toEqual([[entity], [entity]]);
-  });
-
-  it('settles the pair and its wildcard before reporting the last edge leaving', () => {
-    const Link = relation();
-    const target = world.spawn();
-    const entity = world.spawn(Link(target));
-    const any = world.query(Link('*'));
-    const seen: Entity[][] = [];
-    world.onExit([Link(target)], () => seen.push(any.toArray()));
-
-    entity.remove(Link(target));
-    expect(seen).toEqual([[]]);
   });
 
   it('makes all rows written by each visible to the first change listener', () => {

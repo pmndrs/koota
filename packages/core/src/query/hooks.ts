@@ -9,16 +9,16 @@ import { ensureInlineQuery, ensureQueryInstance } from './registry';
 import type {
   Query,
   QueryInstance,
-  QueryListener,
   QueryParameter,
   QuerySubscriber,
+  QuerySubscription,
   QuerySubscriptions,
 } from './types';
 
-/** Count an observed query once on every input that can change its membership. */
-function changeObservedQueries(query: QueryInstance, delta: 1 | -1) {
+/** Count a subscribed query on the world and once on every input that can change its membership. */
+function countSubscribedQuery(query: QueryInstance, delta: 1 | -1) {
   const ctx = query.ctx;
-  ctx.querySubscriberCount += delta;
+  ctx.subscribedQueryCount += delta;
   const inputs = new Set(query.traitInstances);
   if (query.filters) {
     for (const pair of query.filters.pairs) {
@@ -26,33 +26,38 @@ function changeObservedQueries(query: QueryInstance, delta: 1 | -1) {
     }
   }
   for (const instance of inputs) {
-    instance.observedQueryCount += delta;
+    instance.subscribedQueryCount += delta;
     refreshMembershipHandler(ctx, instance);
   }
 }
 
-function getQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubscriptions {
+function ensureQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubscriptions {
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key]) return query[key];
-  const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QueryListener>(), {
+  const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QuerySubscription>(), {
     dependents: undefined,
     delivery: undefined,
   }));
-  if (!(added ? query.removeSubscriptions : query.addSubscriptions)) changeObservedQueries(query, 1);
+  if (!(added ? query.removeSubscriptions : query.addSubscriptions)) countSubscribedQuery(query, 1);
   return subs;
 }
 
-export function listenToQuery(query: QueryInstance, added: boolean, callback: QuerySubscriber) {
-  const subs = getQuerySubscriptions(query, added);
-  let listener = subs.get(callback);
-  if (!listener) {
-    listener = { callback };
-    subs.set(callback, listener);
-    subs.delivery = subs.size === 1 ? listener : undefined;
+/** Attaches a callback to the enter or exit hook of a query instance. */
+export function subscribeQueryInstance(
+  query: QueryInstance,
+  added: boolean,
+  callback: QuerySubscriber
+) {
+  const subs = ensureQuerySubscriptions(query, added);
+  let subscription = subs.get(callback);
+  if (!subscription) {
+    subscription = { callback };
+    subs.set(callback, subscription);
+    subs.delivery = subs.size === 1 ? subscription : undefined;
   }
   return () => {
-    if (subs.get(callback) !== listener) return;
-    listener.callback = undefined;
+    if (subs.get(callback) !== subscription) return;
+    subscription.callback = undefined;
     subs.delete(callback);
     subs.delivery = subs.size === 1 ? subs.values().next().value : undefined;
     releaseSubscriptions(query, added, subs);
@@ -64,14 +69,14 @@ function releaseSubscriptions(query: QueryInstance, added: boolean, subs: QueryS
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key] === subs) {
     query[key] = null;
-    if (!query.addSubscriptions && !query.removeSubscriptions) changeObservedQueries(query, -1);
+    if (!query.addSubscriptions && !query.removeSubscriptions) countSubscribedQuery(query, -1);
   }
 }
 
 export function dropQuerySubscriptions(query: QueryInstance) {
   if (!query.addSubscriptions && !query.removeSubscriptions) return;
   query.addSubscriptions = query.removeSubscriptions = null;
-  changeObservedQueries(query, -1);
+  countSubscribedQuery(query, -1);
 }
 
 /** Resolve the world’s instance for a query or an inline parameter list. */
@@ -89,7 +94,7 @@ function subscribeQuery(
   added: boolean
 ): () => void {
   const query = resolveQueryArgs(ctx, args);
-  return subscribeHook(ctx, callback, (listener) => listenToQuery(query, added, listener));
+  return subscribeHook(ctx, callback, (listener) => subscribeQueryInstance(query, added, listener));
 }
 
 /** Backs onEnter. Reports entities that start matching from now on. */
@@ -119,7 +124,7 @@ export function subscribeTargetQuery(
   callback: (entity: Entity) => void,
   added: boolean
 ): () => void {
-  const subscriptions = getQuerySubscriptions(query, added);
+  const subscriptions = ensureQuerySubscriptions(query, added);
   const dependents = (subscriptions.dependents ??= []);
   dependents.push(callback);
   return () => {

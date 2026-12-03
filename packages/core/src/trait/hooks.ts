@@ -216,7 +216,7 @@ export function notifyChangeSubscribers(
   beginDefer(ctx);
   try {
     if (data.trackingQueries.length !== 0) {
-      if (ctx.querySubscriberCount && (data.trackingQueries.length > 1 || target !== undefined)) {
+      if (data.subscribedQueryCount && (data.trackingQueries.length > 1 || target !== undefined)) {
         batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
       } else reconcileChangedTracking(ctx, entity, data, target);
     }
