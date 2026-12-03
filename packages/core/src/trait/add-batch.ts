@@ -5,6 +5,7 @@ import { reconcileTraitQueryLists } from '../query/reconciliation';
 import { checkQueryTracking } from '../query/tracking';
 import type { EventType, QueryInstance } from '../query/types';
 import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
+import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { emitTraitAdded } from './hooks';
 import { setTraitMembership } from './membership';
@@ -54,9 +55,11 @@ export function addPlainPrefix(
       params = config[1];
     } else return i;
     const instance = ctx.traitInstances[trait.id];
-    if (instance === undefined || trait[$internal].kind !== 'trait') return i;
+    const definition = trait[$internal];
+    if (instance === undefined || definition.kind !== 'trait') return i;
     if ((instance.masks[pageId][slot] & instance.bitflag) !== 0) continue;
-    trait[$internal].add(ctx, eid, instance.store, params);
+    // Tags need only membership. Keep their no-op out of the storage initializer call site.
+    if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
     commitBatchMembership(ctx, entity, instance, batch);
     batch.plain[batch.plainCount++] = instance;
   }
