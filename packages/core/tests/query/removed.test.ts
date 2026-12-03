@@ -117,31 +117,6 @@ describe('Removed', () => {
     expect(world.query(Late(Mesh))).toHaveLength(0);
   });
 
-  it('reads removed values through pages', () => {
-    const Mesh = trait({ id: 0 });
-    const Removed = createRemoved();
-    world.query(Removed(Mesh));
-    const live = world.spawn(Mesh({ id: 1 }));
-    const dead = world.spawn(Mesh({ id: 2 }));
-    live.remove(Mesh);
-    dead.destroy();
-
-    const found = new Map<Entity, number>();
-    for (const {
-      stores: [mesh],
-      indices: [rows],
-      entities,
-    } of world.query(Removed(Mesh)).getPages()) {
-      for (let i = 0; i < rows.length; i++) found.set(entities[i], mesh.id[rows[i]]);
-    }
-    expect(found).toEqual(
-      new Map([
-        [live, 1],
-        [dead, 2],
-      ])
-    );
-  });
-
   it('keeps a destroyed entity out of every other query', () => {
     const Mesh = trait({ id: 0 });
     const Removed = createRemoved();
@@ -194,27 +169,6 @@ describe('Removed', () => {
       expect(ids()).not.toContain(dead.id());
     });
     expect(ids()).toContain(dead.id());
-  });
-
-  it('keeps pages readable until rows next change, then lets go', () => {
-    const Mesh = trait({ id: 0 });
-    const Other = trait();
-    const Removed = createRemoved();
-    world.query(Removed(Mesh));
-    const dead = world.spawn(Mesh({ id: 7 }));
-    world.spawn(Other);
-    dead.destroy();
-
-    const pages = world.query(Removed(Mesh)).getPages();
-    // Another walk changes no rows, so the pages are still the values that were lost.
-    world.query(Other).each(() => {});
-    const read = () =>
-      pages.flatMap(({ stores: [mesh], indices: [rows] }) => Array.from(rows, (row) => mesh.id[row]));
-    expect(read()).toEqual([7]);
-
-    // The next change to rows is where the pages stop being promised, and the row goes.
-    const next = world.spawn();
-    expect([next.id(), ...Array.from({ length: 3 }, () => world.spawn().id())]).toContain(dead.id());
   });
 
   it('lets go of what a reader kept when the entity its query names is destroyed', () => {

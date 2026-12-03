@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type QueryPage, type TraitStorage } from 'koota';
+import { createWorld, trait, type TraitStorage } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmArchetypes } from '../../warm-archetypes';
 
@@ -11,23 +11,17 @@ function integrate(p: Vector, v: Vector) {
   p.y += v.y;
 }
 
+function integrateRow(p: Columns, v: Columns, row: number) {
+  p.x[row] += v.x[row];
+  p.y[row] += v.y[row];
+}
+
 function increment(p: Vector) {
   p.y++;
 }
 
-/** Compare a single named row callback with the native counted and indexed loops. */
-function walkRows(page: QueryPage, visit: (pi: number, vi: number) => void) {
-  if (page.start !== undefined) {
-    const end = page.start + page.count;
-    for (let row = page.start; row < end; row++) visit(row, row);
-  } else {
-    const [pi, vi] = page.indices;
-    if (pi === vi) {
-      for (let i = 0; i < pi.length; i++) visit(pi[i], pi[i]);
-    } else {
-      for (let i = 0; i < pi.length; i++) visit(pi[i], vi[i]);
-    }
-  }
+function incrementRow(p: Columns, row: number) {
+  p.y[row]++;
 }
 
 function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
@@ -46,12 +40,12 @@ function setup(mode: 'sparse' | 'table' | 'hybrid' | 'split') {
   return { world, Position, Velocity, Selected, moving, selected, entities, movers };
 }
 
-type MotionWalk = 'each' | 'getPages' | 'indexed pages' | 'row callback';
+type MotionWalk = 'each' | 'eachRow';
 
 function movement(
   mode: Parameters<typeof setup>[0],
   passes?: number,
-  walks: readonly MotionWalk[] = ['each', 'getPages', 'indexed pages', 'row callback']
+  walks: readonly MotionWalk[] = ['each', 'eachRow']
 ) {
   const steps = passes ?? 4;
   for (const walk of walks) {
@@ -61,11 +55,6 @@ function movement(
     bench(`${mode} / ${label}`, function* () {
       warmArchetypes();
       const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
-      let position: Columns, velocity: Columns;
-      function integrateRows(pi: number, vi: number) {
-        position.x[pi] += velocity.x[vi];
-        position.y[pi] += velocity.y[vi];
-      }
       let frames = 0;
       yield {
         bench: () => {
@@ -73,40 +62,8 @@ function movement(
           for (let i = start; i < start + 32; i++) movers[i].add(Selected);
           for (let i = start; i < start + 8; i++) movers[i].remove(Velocity);
           for (let step = 0; step < steps; step++) {
-            if (walk === 'each') {
-              moving.each(integrate);
-            } else {
-              for (const page of moving.getPages()) {
-                const [p, v] = page.stores;
-                if (walk === 'row callback') {
-                  position = p;
-                  velocity = v;
-                  walkRows(page, integrateRows);
-                  continue;
-                }
-                const [pi, vi] = page.indices;
-                if (walk === 'getPages' && page.start !== undefined) {
-                  const end = page.start + page.count;
-                  for (let row = page.start; row < end; row++) {
-                    p.x[row] += v.x[row];
-                    p.y[row] += v.y[row];
-                  }
-                } else if (walk === 'getPages' && pi === vi) {
-                  for (let i = 0; i < pi.length; i++) {
-                    const row = pi[i];
-                    p.x[row] += v.x[row];
-                    p.y[row] += v.y[row];
-                  }
-                } else {
-                  for (let i = 0; i < pi.length; i++) {
-                    const pRow = pi[i],
-                      vRow = vi[i];
-                    p.x[pRow] += v.x[vRow];
-                    p.y[pRow] += v.y[vRow];
-                  }
-                }
-              }
-            }
+            if (walk === 'each') moving.each(integrate);
+            else moving.eachRow(integrateRow);
           }
           for (let i = start; i < start + 8; i++) movers[i].add(Velocity);
           for (let i = start; i < start + 32; i++) movers[i].remove(Selected);
@@ -134,20 +91,21 @@ group('moving bodies with structural edits @table-storage @table-motion', () => 
 });
 
 group('motion with table position and sparse velocity @table-storage @table-split', () => {
-  movement('split');
+  // The two traits share no row, so only each walks them together.
+  movement('split', undefined, ['each']);
 });
 
 // The same edits with fewer walks let Labs measure the additional cost of the walks.
 group('motion frame by pass count @motion-passes', () => {
   for (const mode of ['hybrid', 'table'] as const) {
     movement(mode, 0, ['each']);
-    for (const passes of [1, 4]) movement(mode, passes, ['each', 'getPages']);
+    for (const passes of [1, 4]) movement(mode, passes, ['each', 'eachRow']);
   }
 });
 
 group('selection churn and point writes @table-storage @table-selection', () => {
   for (const mode of ['sparse', 'table', 'hybrid'] as const) {
-    for (const walk of ['each', 'getPages']) {
+    for (const walk of ['each', 'eachRow']) {
       bench(`${mode} / ${walk}`, function* () {
         warmArchetypes();
         const { world, Position, Selected, selected, entities } = setup(mode);
@@ -160,20 +118,8 @@ group('selection churn and point writes @table-storage @table-selection', () => 
               entity.add(Selected);
               entity.set(Position, { y: 1 });
             }
-            if (walk === 'each') {
-              selected.each(increment);
-            } else {
-              for (const page of selected.getPages()) {
-                const [p] = page.stores;
-                if (page.start !== undefined) {
-                  const end = page.start + page.count;
-                  for (let row = page.start; row < end; row++) p.y[row]++;
-                } else {
-                  const [rows] = page.indices;
-                  for (let i = 0; i < rows.length; i++) p.y[rows[i]]++;
-                }
-              }
-            }
+            if (walk === 'each') selected.each(increment);
+            else selected.eachRow(incrementRow);
             for (let i = start; i < start + 256; i++) entities[(i * 25173) & 65535].remove(Selected);
           },
           snapshot: () => {

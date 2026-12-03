@@ -2,16 +2,15 @@ import { storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { getColumnPage } from '../storage/stores';
 import type { IterationBuffers, ViewBinding } from '../view/types';
 import { appendArchetypeLists } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
-import { getTablePages, layoutQueryTables, readsRows } from './table-layout';
-import type { QueryInstance, QueryLayoutCache, QueryPage, SelectionLayout } from './types';
+import { layoutQueryTables } from './table-layout';
+import type { QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
 
-/** Consecutive offsets let the caller use a counted loop over every column. */
-export function consecutiveStart(rows: Uint16Array | Uint32Array): number | undefined {
+/** The first of offsets that follow one another, which a walk can count through. */
+function consecutiveStart(rows: Uint16Array | Uint32Array): number | undefined {
   const start = rows[0];
   if (rows[rows.length - 1] !== start + rows.length - 1) return;
   for (let i = 1; i < rows.length; i++) if (rows[i] !== start + i) return;
@@ -133,16 +132,12 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     required,
     packed: required && query.nodes !== null,
     rows: -1,
-    pagesAt: -1,
-    gatheredRows: -1,
     runs: null,
     count: 0,
     runBuffer: [],
-    pages: null,
     list: null,
     listedAt: -1,
     stores: [],
-    source: null,
     rowGroups: null,
     rowGroupsAt: -1,
     rowGroupsRows: -1,
@@ -157,34 +152,6 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
 export function ensureSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   return binding.layout ?? createSelectionLayout(query, binding);
-}
-
-export function getQueryPages(query: QueryInstance, binding: ViewBinding): QueryPage<any>[] {
-  const layout = ensureSelectionLayout(query, binding);
-  if (layout.storage !== 'sparse' || readsRows(query, layout)) {
-    return getTablePages(query, binding, layout);
-  }
-  const sparse = sparseLayout(query);
-  if (layout.source === sparse && layout.pages !== null) return layout.pages;
-  const pages: QueryPage<any>[] = [];
-  // Every page literal lists its fields in this order, so all pages share one hidden class.
-  for (let index = 0; index < sparse.pageCount; index++) {
-    const id = sparse.pageIds[index];
-    const first = sparse.pageStarts[index];
-    const end = first + sparse.pageCounts[index];
-    const rows = sparse.offsets.subarray(first, end);
-    pages.push({
-      index,
-      start: sparse.pageFirsts[index] < 0 ? undefined : sparse.pageFirsts[index],
-      entities: sparse.entities.slice(first, end),
-      stores: binding.instances.map((instance) => getColumnPage(instance, id)),
-      indices: binding.instances.map(() => rows),
-      count: end - first,
-    });
-  }
-  layout.source = sparse;
-  layout.pages = pages;
-  return pages;
 }
 
 /**

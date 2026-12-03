@@ -27,7 +27,7 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes } from './archetypes';
-import { ensureSelectionLayout, getQueryPages, layoutWalk, sparseLayout, walksPages } from './layout';
+import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
 import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
 import {
@@ -46,14 +46,7 @@ import {
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { walkQueryRows } from './row-walk';
-import type {
-  Query,
-  QueryInstance,
-  QueryParameter,
-  QueryView,
-  QueryPage,
-  RowCallback,
-} from './types';
+import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -90,10 +83,6 @@ class View implements QueryView<any> {
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
     return sortByView(this, trait, selector, this.query);
-  }
-
-  getPages(): readonly QueryPage<any>[] {
-    return getQueryPages(this.query, this.binding);
   }
 
   eachRow(callback: RowCallback) {

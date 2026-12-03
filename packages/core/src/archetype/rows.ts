@@ -255,31 +255,23 @@ export function getArchetypeColumns(instance: TraitInstance, id: number) {
   return getColumnPage(instance, instance.inArchetype[id] ? id : 0);
 }
 
-/**
- * Group entities by the archetype that holds their row, in the order each archetype is first
- * met, and by their entity page as well when asked.
- */
+/** Group the rows of entities by the archetype that holds them, in the order each is first met. */
 export function groupRows(
   graph: ArchetypeGraph,
   entities: readonly Entity[],
-  length: number,
-  byPage: boolean
+  length: number
 ): RowGroup[] {
-  const buckets: (RowGroup[] | undefined)[] = [];
+  const byArchetype: (RowGroup | undefined)[] = [];
   const groups: RowGroup[] = [];
   for (let i = 0; i < length; i++) {
-    const entity = entities[i];
-    const eid = getEntityId(entity);
+    const eid = getEntityId(entities[i]);
     const archetype = readArchetypeId(graph.rows, eid);
-    const bucket = (buckets[byPage ? eid >>> 10 : 0] ??= []);
-    let group = bucket[archetype];
+    let group = byArchetype[archetype];
     if (group === undefined) {
-      group = bucket[archetype] = { archetype, page: eid >>> 10, entities: [], rows: [], ids: [] };
+      group = byArchetype[archetype] = { archetype, rows: [] };
       groups.push(group);
     }
-    group.entities.push(entity);
     group.rows.push(getRow(graph, eid));
-    if (byPage) group.ids.push(eid & 1023);
   }
   return groups;
 }

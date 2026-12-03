@@ -56,14 +56,8 @@ export type Archetype = {
   version: number;
 };
 
-/** The rows a list of entities has in one archetype, with their entity page when the list is split by it. */
-export type RowGroup = {
-  archetype: number;
-  page: number;
-  entities: Entity[];
-  rows: number[];
-  ids: number[];
-};
+/** The rows a list of entities has in one archetype. */
+export type RowGroup = { archetype: number; rows: number[] };
 
 /**
  * What a table trait keeps for every archetype of a space: whether each holds it and its columns
