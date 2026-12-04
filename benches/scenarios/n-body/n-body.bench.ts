@@ -1,33 +1,70 @@
+/**
+ * Hot and steady: many mutations and few structural changes.
+ *
+ * Every body reads every other body's position and writes its own acceleration. Nothing is
+ * spawned, destroyed, added or removed while it is measured.
+ *
+ * The world is churned before the bodies are spawned. Steady means steady after the app has run
+ * for a while, when ids have been handed out and given back in no order. A world spawned in id
+ * order and measured at once is the best case for a walk by entity id and tells nothing about
+ * how data is laid out later.
+ *
+ * This is the scenario that breaks the assumptions on purpose. It holds 2,000 bodies and walks
+ * four million pairs a frame, which is bulk numeric data of the kind an app usually keeps out of
+ * the world. It is here to show what each design does when one does not.
+ */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type World } from 'koota';
+import { createWorld, trait, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Acceleration = trait({ x: 0, y: 0 });
 
-group('N-body 2k @n-body @rows', () => {
+/**
+ * Gives the world a past before the bodies arrive. It spawns 6,000 entities and destroys 4,000 of
+ * them in no order, so the bodies that follow are given ids from all over the id space, as they
+ * would be after a few seconds of play. The 2,000 that survive stay among them.
+ */
+function churn(world: World, random: ReturnType<typeof mulberry32.create>) {
+  const others: Entity[] = [];
+  for (let i = 0; i < 6000; i++) others.push(world.spawn());
+  for (let i = others.length - 1; i > 0; i--) {
+    const j = Math.floor(mulberry32.sample(random) * (i + 1));
+    const swap = others[i];
+    others[i] = others[j];
+    others[j] = swap;
+  }
+  for (let i = 0; i < 4000; i++) others[i].destroy();
+}
+
+group('N-body 2k after churn @n-body @rows @large @hot @steady', () => {
   for (const run of [each, eachRow]) {
     bench(run.name, function* () {
       warmWalks();
       const world = createWorld();
       const random = mulberry32.create(42);
+      churn(world, random);
+      const bodies: Entity[] = [];
       for (let i = 0; i < 2000; i++) {
-        world.spawn(
-          Position({ x: mulberry32.sample(random) * 1000, y: mulberry32.sample(random) * 1000 }),
-          Acceleration
+        bodies.push(
+          world.spawn(
+            Position({ x: mulberry32.sample(random) * 1000, y: mulberry32.sample(random) * 1000 }),
+            Acceleration
+          )
         );
-        // Leave gaps to exercise sparse pages.
-        world.spawn();
       }
 
+      // Each body is weighted by the order it was spawned in, so the sum does not depend on
+      // which ids a world hands out after the churn.
       const checksum = () => {
         let x = 0;
         let y = 0;
-        world.query(Acceleration).each((acceleration, entity) => {
-          x += acceleration.x * (entity.id() + 1);
-          y += acceleration.y * (entity.id() + 1);
-        });
+        for (let i = 0; i < bodies.length; i++) {
+          const acceleration = bodies[i].get(Acceleration)!;
+          x += acceleration.x * (i + 1);
+          y += acceleration.y * (i + 1);
+        }
         return [x, y];
       };
 
@@ -63,8 +100,8 @@ function each(world: World) {
     sources.each((other) => {
       const dx = other.x - position.x;
       const dy = other.y - position.y;
-      const inverseDistance = 1 / Math.sqrt(dx * dx + dy * dy + 1);
-      const force = inverseDistance * inverseDistance * inverseDistance;
+      // In two dimensions the pull falls off with distance, so a pair costs one division.
+      const force = 1 / (dx * dx + dy * dy + 1);
       acceleration.x += dx * force;
       acceleration.y += dy * force;
     });
@@ -82,8 +119,8 @@ const pull = { x: 0, y: 0 };
 function attractRow(other: { x: number[]; y: number[] }, row: number) {
   const dx = other.x[row] - body.x;
   const dy = other.y[row] - body.y;
-  const inverseDistance = 1 / Math.sqrt(dx * dx + dy * dy + 1);
-  const force = inverseDistance * inverseDistance * inverseDistance;
+  // In two dimensions the pull falls off with distance, so a pair costs one division.
+  const force = 1 / (dx * dx + dy * dy + 1);
   pull.x += dx * force;
   pull.y += dy * force;
 }
