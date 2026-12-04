@@ -773,7 +773,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is read only. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
+The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
 
 ### Tracking modifiers
 

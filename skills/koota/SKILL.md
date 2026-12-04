@@ -374,7 +374,7 @@ A thrown error aborts `each` without rollback or guaranteed delivery of pending 
 
 Structural changes inside callback walks such as `each` and `forEach` are deferred until the outermost walk ends, so every row is visited with its entity, traits and relation targets intact. A `for...of` loop defers nothing. Its changes apply at once while it keeps its starting sequence, so wrap it in `world.defer` to defer them. Hooks such as `onRemove` defer the structural changes they make until the operation that reached them completes.
 
-**Note:** `each` passes data-bearing traits (SoA/AoS) and targets discovered by `R('*')` or `R(query)`. Exclusive relations pass an `Entity`, otherwise a read-only target array. `Global(Trait)` passes the world's own value of a trait as a read-only record, and the walk visits nothing while the world lacks it. Tags, a `Global` tag, `Not()`, `Where()`, concrete `R(entity)` pairs, and relation pairs inside modifiers contribute no arguments:
+**Note:** `each` passes data-bearing traits (SoA/AoS) and targets discovered by `R('*')` or `R(query)`. Exclusive relations pass an `Entity`, otherwise a read-only target array. `Global(Trait)` passes the world's own value of a trait, writable like the others, and the walk visits nothing while the world lacks it. Tags, a `Global` tag, `Not()`, `Where()`, concrete `R(entity)` pairs, and relation pairs inside modifiers contribute no arguments:
 
 ```typescript
 world.query(IsPlayer, Position, Velocity).each((pos, vel) => {

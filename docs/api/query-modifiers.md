@@ -86,7 +86,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 
 `Global` decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
 
-A trait with a schema arrives as a record read when the walk starts. It is read only, and writing to it changes nothing in the world, so write with `world.set`. A trait made from a callback arrives as its stored value. Walks never mark the world trait as changed.
+The value is the world's own, handed over like a trait of the row. A read sees the current value and a write lands at once, so later rows, nested walks and `world.get` see it. A walk that changed the value raises one change event for the world trait when it ends. A trait made from a callback arrives as its stored value.
 
 While the world does not hold the trait, a walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
 

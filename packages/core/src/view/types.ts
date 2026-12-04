@@ -32,9 +32,7 @@ export type InstancesFromParameters<
             : [TraitRecord<First>]
           : []
         : First extends GlobalModifier<infer G>
-          ? IsTag<G> extends false
-            ? [GlobalInstance<G>]
-            : []
+          ? InstancesFromParameters<[G], false>
           : First extends Modifier
             ? IsNotModifier<First> extends true
               ? []
@@ -47,13 +45,6 @@ export type InstancesFromParameters<
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
     ]
   : [];
-
-/**
- * A world trait reaches the callback as a record read when the walk
- * starts, or as its stored value.
- */
-type GlobalInstance<T extends Trait> =
-  ExtractSchema<T> extends AoSFactory ? ReturnType<ExtractSchema<T>> : Readonly<TraitRecord<T>>;
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
@@ -138,8 +129,8 @@ export type TargetProjection = {
 };
 
 /**
- * A trait the world itself must hold, read once when a walk starts. A tag only gates the walk.
- * Interned like a pair's entry.
+ * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
+ * the walk. Interned like a pair's entry.
  */
 export type GlobalProjection = {
   instance: TraitInstance;
@@ -224,7 +215,7 @@ export type IterationBuffers = {
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
   targetSnapshots: Entity[][];
-  /** The world trait values this walk hands over, indexed by projection position. */
+  /** The cursor or stored value of each world trait this walk hands over, by projection position. */
   globals: unknown[];
   iterators: ViewIterators | undefined;
   /** Whether each data trait has a change observer for this walk. */

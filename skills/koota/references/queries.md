@@ -178,7 +178,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-A trait with a schema arrives as a read-only record read when the walk starts, so write with `world.set`. A trait made from a callback arrives as its stored value.
+The value is the world's own and can be written like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends. A trait made from a callback arrives as its stored value.
 
 While the world does not hold the trait, the walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
 

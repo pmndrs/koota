@@ -139,6 +139,8 @@ export type CursorSource = {
 /** Creates runtime cursors and compiles the storage code that drives them during a walk. */
 export type CursorCompiler = {
   create(): CursorSet;
+  /** A write cursor for one row that stays bound for a whole walk. */
+  createFixed(): object;
   /** Reads one borrowed schema record per entity, in the given order. */
   createReader(
     store: Store<any>,

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createWorld, Global, trait } from '../../src';
 
 const Position = trait({ x: 0 });
@@ -24,7 +24,7 @@ describe('Global', () => {
     const moving = world.query(Position, Global(Time), Velocity);
 
     moving.each((position, time, velocity) => {
-      expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number; elapsed: number }>>();
+      expectTypeOf(time).toEqualTypeOf<{ delta: number; elapsed: number }>();
       position.x += velocity.x * time.delta;
     });
 
@@ -34,16 +34,18 @@ describe('Global', () => {
     expect(b.get(Position)!.x).toBe(12);
   });
 
-  it('reads the value again for every walk', () => {
+  it('writes to the world like any other trait and reports one change per walk', () => {
     world.spawn(Position);
-    const seen: number[] = [];
-    const walk = () => world.query(Position, Global(Time)).each((_, time) => seen.push(time.delta));
+    world.spawn(Position);
+    const changed = vi.fn();
+    world.onChange(Time, changed);
 
-    walk();
-    world.set(Time, { delta: 2 });
-    walk();
+    world.query(Position, Global(Time)).each((_, time) => {
+      time.elapsed += time.delta;
+    });
 
-    expect(seen).toEqual([0.5, 2]);
+    expect(world.get(Time)!.elapsed).toBe(1);
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('hands over the stored value of a trait made from a callback', () => {
