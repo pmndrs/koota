@@ -294,7 +294,7 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
 
 export const readAoS: GetAccessor = (_ctx, index, store) => store[index >>> 10][index & 1023];
 
-export const noop = () => undefined;
+const noop = () => undefined;
 
 const createAddFunction: Record<StoreType, (schema: Schema) => AddAccessor> = {
   soa: createSoAAddFunction,

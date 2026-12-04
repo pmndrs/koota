@@ -3,7 +3,16 @@ import type { WorldContext } from '../world/types';
 import type { AddBatch, HeldCall, TraitInstance } from './types';
 
 export function createAddBatch(): AddBatch {
-  return { gained: [], gainedCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
+  return {
+    gained: [],
+    gainedCount: 0,
+    flipped: [],
+    flippedCount: 0,
+    updates: [],
+    updateCount: 0,
+    hooks: [],
+    hookCount: 0,
+  };
 }
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */

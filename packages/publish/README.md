@@ -720,11 +720,11 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
-warnings.entities.includes(unit) // true
+warnings.length // 1
 
 // Writes through set, each or entity.changed update the matches
 unit.set(Health, { current: 80 })
-warnings.entities.includes(unit) // false
+warnings.length // 0
 ```
 
 `Where` works beside other parameters, inside `Or` and inside a relation filter.
@@ -779,7 +779,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 #### Added
 

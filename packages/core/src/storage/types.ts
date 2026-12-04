@@ -163,6 +163,10 @@ export type CursorCompiler = {
    * met. Undefined when a bind stores nothing in the cursor, which leaves nothing to save.
    */
   compilePool(cursor: string, store: string, pool: string): string | undefined;
+  /** A read only copy of one row, which holds the values themselves. */
+  createCopy(): object;
+  /** Statements that fill a copy from the row the page and offset locals name. */
+  compileCopy(copy: string, store: string, page: string, offset: string): string;
 };
 
 /**
@@ -188,7 +192,7 @@ export type CursorKind = 'write' | 'plain';
  * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
  * setters and nothing of it is stored back.
  */
-export type CursorSet = Record<CursorKind, object>;
+export type CursorSet = Record<CursorKind | 'read', object>;
 
 /**
  * The columns that hold the rows of one archetype: every stored field of its table traits. A

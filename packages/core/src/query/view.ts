@@ -1,4 +1,6 @@
+import { destroyEntities } from '../entity/entity';
 import { finishRemnantRead } from './tracking';
+
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -88,6 +90,10 @@ class View implements QueryView<any> {
   eachRow(callback: RowCallback) {
     walkQueryRows(this.ctx, this.query, this.binding, callback);
     return this;
+  }
+
+  destroyAll() {
+    destroyEntities(this.ctx, this.toArray());
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */

@@ -56,6 +56,93 @@ world.query(Or(IsBoss, Not(IsHidden, IsDisabled))) // Bosses or entities with ne
 
 Static and tracking branches can share an `Or`. In `Or(Changed(Position), IsVisible)`, visible entities appear on every read while changes to other entities are consumed once. Tracking modifiers outside `Or` still have to fire for an entity to match.
 
+## Where
+
+`Where(Trait, predicate)` filters by a data trait’s current value.
+
+```js
+const LowHealth = Where(Health, (h) => h.current < h.max * 0.25)
+world.query(Position, LowHealth).each((position) => drawWarning(position))
+```
+
+Define the predicate once, outside the code that queries with it. Each new predicate function registers a new query that stays registered for the life of the world, and every write to the trait checks all of them, so a predicate written inline in a system or a React component is not supported. Koota warns in development when they pile up. For a one-off test or a threshold that changes, query the trait and filter inside the walk.
+
+The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
+
+`Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
+
+## Global
+
+`Global(Trait)` requires a [world trait](world.md#world-traits) and hands `each` its value as one more argument, in query order.
+
+```js
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+`Global` decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
+
+The value is the world's own, handed over like a trait of the row. A read sees the current value and a write lands at once, so later rows, nested walks and `world.get` see it. A walk that changed the value raises one change event for the world trait when it ends. A trait made from a callback arrives as its stored value.
+
+While the world does not hold the trait, a walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```js
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `eachRow` hands over columns, which a world trait does not have, so it throws for a selection with a `Global`.
+
+A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
+
+## Read
+
+`Read(Trait)` requires a trait like the bare trait does and hands `each` its value read only. It takes any number of terms and hands them over in the order given, so `Read(A, B)` is the same as `Read(A), Read(B)`.
+
+```js
+world.query(Position, Read(Velocity)).each((position, velocity) => {
+  position.x += velocity.x
+})
+
+world.query(Read(Position, Velocity)).each((position, velocity) => {
+  console.log(position.x, velocity.x)
+})
+```
+
+`Read(Velocity)` and `Velocity` match the same entities and share one query, so `length`, `first`, `onEnter` and `onExit` are the same for both. It can be passed to `select` as well.
+
+`R` is a shorthand for `Read`. Both are the same function.
+
+```js
+import { R } from 'koota'
+
+world.query(Position, R(Velocity, Global(Time)))
+```
+
+The value is typed `Readonly`. Writing one of its fields throws. A tuple field arrives as a copy, so a write to its elements is dropped. A trait made from a callback arrives as its stored value, and a change made to that object through `Read` goes unnoticed.
+
+A walk does less for a trait it only reads. It writes nothing back, does not compare the value to find changes, raises no change events for it and does not mark it as written, so a sorted view keyed on it keeps its order. This is faster when the trait is observed by `onChange`, `Changed` or `Where`, and when it has tuple fields. For other traits the walk runs at the same speed.
+
+`Read(Global(Trait))` reads the world's value once, before the first entity. Every row is handed that value, including rows visited after the world trait is changed during the walk. The walk still visits nothing while the world does not hold the trait.
+
+```js
+world.query(Position, Velocity, Read(Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+Inside `Not`, `Or` or a tracking modifier `Read` is ignored.
+
+## Tracking modifiers
+
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 ### Added

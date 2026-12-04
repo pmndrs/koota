@@ -725,6 +725,77 @@ Traits, relations and relation pairs can be mixed in one `Or`.
 const targets = world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 ```
 
+#### Where
+
+The `Where` modifier filters entities by a trait's current value. Matches stay live as values are written.
+
+```js
+import { Where } from 'koota'
+
+// Define the predicate once and reuse it
+const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
+
+const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
+const warnings = world.query(Position, LowHealth)
+warnings.length // 1
+
+// Writes through set, each or entity.changed update the matches
+unit.set(Health, { current: 80 })
+warnings.length // 0
+```
+
+`Where` works beside other parameters, inside `Or` and inside a relation filter.
+
+```js
+// Low health or shielded
+const fragile = world.query(Or(LowHealth, IsShielded))
+
+// Children of a parent with low health
+const atRisk = world.query(ChildOf(LowHealth))
+```
+
+Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/api/query-modifiers.md#where) for the predicate rules.
+
+#### Global
+
+The `Global` modifier requires a [world trait](#world-traits) and hands `each` its value as one more argument.
+
+```js
+import { Global } from 'koota'
+
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
+
+#### Read
+
+The `Read` modifier hands `each` values it only reads. The walk does not write them back or check them for changes, which makes walks over observed traits and tuple fields faster.
+
+```js
+import { Read, R } from 'koota'
+
+world.query(Position, Read(Velocity)).each((position, velocity) => {
+  position.x += velocity.x
+  // ❌ velocity.x = 0 is a type error and throws
+})
+
+// R is a shorthand for Read, and both take several terms
+// Around Global, the world's value is read once before the first entity
+world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
+
+### Tracking modifiers
+
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 #### Added

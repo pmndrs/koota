@@ -36,7 +36,7 @@ group('entity mutations 10k @entity @mutation', () => {
   }
 
   bench('entity.add 3 traits with trait and query subscribers', function* () {
-    warmTraits();
+    warmArchetypes();
     const Active = trait();
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());

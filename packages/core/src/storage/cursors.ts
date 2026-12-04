@@ -62,15 +62,15 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       Copy ??= compileCopyClass(keys, strides, prefix);
       return new Copy();
     },
-    compileCopy(copy, store) {
+    compileCopy(copy, store, page, offset) {
       return keys
         .map((key, k) => {
-          const page = `${store}[${JSON.stringify(key)}][pg]`;
+          const column = `${store}[${JSON.stringify(key)}][${page}]`;
           const stride = strides[k];
-          if (stride === 0) return `${copy}.${prefix}v${k} = ${page}[off];`;
+          if (stride === 0) return `${copy}.${prefix}v${k} = ${column}[${offset}];`;
           return Array.from(
             { length: stride },
-            (_, c) => `${copy}.${prefix}v${k}[${c}] = ${page}[off * ${stride} + ${c}];`
+            (_, c) => `${copy}.${prefix}v${k}[${c}] = ${column}[${offset} * ${stride} + ${c}];`
           ).join(' ');
         })
         .join(' ');

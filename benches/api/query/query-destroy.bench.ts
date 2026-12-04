@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, whenSettled } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 group('destroy query matches @query @query-destroy', () => {
   const Expired = trait();
@@ -9,7 +9,7 @@ group('destroy query matches @query @query-destroy', () => {
   for (const settled of [false, true]) {
     const method = settled ? 'destroyAll with settled removal hook' : 'destroyAll';
     bench(`${method}, 512 matches`, function* () {
-      warmTraits();
+      warmArchetypes();
       let remaining = 0;
       let notifications = 0;
       yield {

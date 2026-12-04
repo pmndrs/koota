@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
-import { destroyEntities } from '../entity/destroy-batch';
+import { destroyEntities } from '../entity/entity';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -159,7 +159,7 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   destroyAll() {
-    destroyEntities(this.ctx, this.entities);
+    destroyEntities(this.ctx, this.entities.slice());
   }
 
   override getSource() {

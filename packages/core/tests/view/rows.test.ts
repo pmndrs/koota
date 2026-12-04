@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorld, Or, relation, trait } from '../../src';
+import { createWorld, Global, Or, Read, relation, trait } from '../../src';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -120,5 +120,31 @@ describe('Query rows', () => {
     let rows = 0;
     moving.select(Position).eachRow(() => rows++);
     expect(rows).toBe(2);
+  });
+
+  it('hands eachRow the column of a read trait', () => {
+    const Position = trait({ x: 0 });
+    const Velocity = trait({ x: 2 });
+    const entity = world.spawn(Position({ x: 1 }), Velocity);
+
+    world.query(Position, Read(Velocity)).eachRow((position, velocity, row) => {
+      position.x[row] += velocity.x[row];
+    });
+
+    expect(entity.get(Position)!.x).toBe(3);
+  });
+
+  it('refuses a world trait, which has no column', () => {
+    const Position = trait({ x: 0 });
+    const Time = trait({ delta: 1 });
+    world.add(Time);
+    world.spawn(Position);
+    const moving = world.query(Position, Global(Time));
+
+    expect(() => moving.eachRow(() => {})).toThrow(/trait of the world/);
+
+    let rows = 0;
+    moving.select(Position).eachRow(() => rows++);
+    expect(rows).toBe(1);
   });
 });

@@ -228,7 +228,7 @@ const world = createWorld()
 world.add(Time, Config)
 ```
 
-Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` are immediate. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
+Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` apply at once and their query events wait for the scope to end. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
 
 `world.destroy()` is final and idempotent. A destroyed world reads as empty, `spawn`, `reset` and adding a world trait throw, and `world.destroy(entity)` and `world.remove(entity, Trait)` do nothing, as do `entity.destroy()` and `entity.remove(Trait)`, so cleanup that runs after the world is gone is safe. Use `world.reset()` to empty a world and keep it.
 

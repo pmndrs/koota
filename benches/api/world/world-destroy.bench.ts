@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, relation, trait } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 group('world destruction @world @world-destroy', () => {
   const Position = trait({ x: 0, y: 0 });
@@ -8,7 +8,7 @@ group('world destruction @world @world-destroy', () => {
   const ChildOf = relation({ exclusive: true, autoDestroy: 'source' });
 
   bench('destroy 32 entities', function* () {
-    warmTraits();
+    warmArchetypes();
     let remaining = 0;
     yield {
       heap: false,

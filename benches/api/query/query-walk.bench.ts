@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmArchetypes } from '../../warm-archetypes';
 
@@ -120,6 +120,38 @@ group('movement 10k @query @query-walk @movement', () => {
   }
   movementWalks(false);
   movementWalks(true);
+
+  bench('each with a world trait', function* () {
+    warmWalks();
+    const { world, checksum } = setup();
+    world.add(Time);
+    const query = createQuery(Position, Velocity, Global(Time));
+    let passes = 0;
+    yield () => {
+      world.query(query).each((position, velocity, time) => {
+        position.x += velocity.x * time.delta;
+        position.y += velocity.y * time.delta;
+      });
+      passes++;
+    };
+    return checksum(passes);
+  });
+
+  bench('each with a read world trait', function* () {
+    warmWalks();
+    const { world, checksum } = setup();
+    world.add(Time);
+    const query = createQuery(Position, Velocity, Read(Global(Time)));
+    let passes = 0;
+    yield () => {
+      world.query(query).each((position, velocity, time) => {
+        position.x += velocity.x * time.delta;
+        position.y += velocity.y * time.delta;
+      });
+      passes++;
+    };
+    return checksum(passes);
+  });
 });
 
 /** Sheds a tag from every entity of the walked query, which defers each removal to the next run. */

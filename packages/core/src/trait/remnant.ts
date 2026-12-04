@@ -134,7 +134,7 @@ export function recordRemnant(ctx: WorldContext, entity: Entity, remnant: TraitI
 export function refreshRemnantReaders(ctx: WorldContext, entity: Entity, remnant: TraitInstance) {
   const readers = remnant.trackingQueries;
   for (let i = 0; i < readers.length; i++) {
-    if (readers[i].watched) refreshTrackingQuery(ctx, readers[i], entity);
+    if (readers[i].watched) refreshTrackingQuery(ctx, readers[i], entity, true);
   }
 }
 

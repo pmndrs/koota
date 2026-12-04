@@ -80,9 +80,14 @@ export type WorldContext = {
    * are done. The world hands it this, which moves the rows and frees the ids.
    */
   releaseRemnants: (ctx: WorldContext, remnants: TraitInstance[]) => void;
-  queryBatch: QueryNotification[] | undefined;
-  targetQuerySubscriptions:
-    WeakMap<QueryInstance, { add: Set<QuerySubscriber>; remove: Set<QuerySubscriber> }> | undefined;
+  /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
+  subscribedQueryCount: number;
+  /** The only entity whose base queries can change, null for several, undefined outside a batch. */
+  queryRoot: Entity | null | undefined;
+  pendingQueries: QueryInputs[];
+  /** Events waiting for delivery, a subscription and its entity in two slots each. */
+  queryEvents: (QuerySubscription | Entity | undefined)[];
+  queryEventCount: number;
   /**
    * Moves when a change subscriber or a Changed query is added. A binding found untracked at the
    * current value walks without change detection until it moves again.

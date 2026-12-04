@@ -3,6 +3,7 @@ import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
+  GlobalModifier,
   IsNotModifier,
   Modifier,
   Query,
@@ -34,15 +35,22 @@ export type InstancesFromParameters<
             ? [ReturnType<ExtractSchema<First>>]
             : [TraitRecord<First>]
           : []
-        : First extends Modifier
-          ? IsNotModifier<First> extends true
-            ? []
-            : InstancesFromParameters<UnwrapModifierData<First>, false>
-          : Targets extends true
-            ? First extends RelationPair
-              ? RelationInstances<First['relation'][typeof $internal]['exclusive'], First['target']>
-              : []
-            : []),
+        : First extends ReadModifier<infer R extends ReadTerm[]>
+          ? ReadonlyInstances<InstancesFromParameters<R, false>>
+          : First extends GlobalModifier<infer G>
+            ? InstancesFromParameters<[G], false>
+            : First extends Modifier
+              ? IsNotModifier<First> extends true
+                ? []
+                : InstancesFromParameters<UnwrapModifierData<First>, false>
+              : Targets extends true
+                ? First extends RelationPair
+                  ? RelationInstances<
+                      First['relation'][typeof $internal]['exclusive'],
+                      First['target']
+                    >
+                  : []
+                : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
     ]
   : [];
@@ -79,6 +87,9 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
+  /** Destroys the entities in the current sorted order, respecting defer scopes. */
+  destroyAll(): void;
+
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;
@@ -112,8 +123,10 @@ export type ViewBinding = {
   walkDepth: number;
   params: QueryParameter[];
   traits: Trait[];
+  /** The world's instance of each trait, parallel to traits. */
+  instances: TraitInstance[];
   stores: Store<any>[];
-  /** The world's instance of each trait a walk may write, in trait order. Read traits are left out. */
+  /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
   /** Data traits, target projections and world traits in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
@@ -158,6 +171,8 @@ export type LiveView = {
 export type TargetProjection = {
   instance: TraitInstance;
   mode: 'slot' | 'filter';
+  /** The storage the trait had when the entry was made. A trait that moves gets a new entry. */
+  storage: object;
 };
 
 /**
@@ -167,6 +182,7 @@ export type TargetProjection = {
 export type GlobalProjection = {
   instance: TraitInstance;
   mode: 'global';
+  storage: object;
 };
 
 /**
@@ -176,6 +192,7 @@ export type GlobalProjection = {
 export type ReadProjection = {
   instance: TraitInstance;
   mode: 'read' | 'globalRead';
+  storage: object;
 };
 
 /** A callback argument that is not a walked trait handed over for writing. */
@@ -235,7 +252,7 @@ export interface ViewIterator extends IterableIterator<Entity> {
 
 export type Iterate<R = void> = (
   ctx: WorldContext,
-  source: EntitySource,
+  entities: readonly Entity[],
   length: number,
   callback: Callback,
   buffers: IterationBuffers,
@@ -264,6 +281,16 @@ export type ViewIterators = {
         buffers: IterationBuffers,
         stores: unknown[]
       ) => void)
+    | undefined;
+  /** The same walk of every list with a change observer. Returns the number of changes. */
+  tracks:
+    | ((
+        ctx: WorldContext,
+        count: number,
+        callback: Callback,
+        buffers: IterationBuffers,
+        stores: unknown[]
+      ) => number)
     | undefined;
   /**
    * Makes the walk of runs of rows for a set of buffers, which keep it. Undefined when the
@@ -320,14 +347,18 @@ export type IterationBuffers = {
   /** The sequence guard of the walk in progress. */
   guard: WalkGuard | null;
   /**
+   * The sequence a guarded walk reads and the array it had when the walk started. The walk counts
+   * as a reader of that array until it has read its last row.
+   */
+  source: EntitySource | null;
+  reading: readonly number[] | null;
+  /**
    * A sequence that lies in several lists, put here by its supplier for one walk. Each list
    * comes with the count of it to walk and its runs, if it lies in any.
    */
   lists: (readonly Entity[])[];
   lengths: number[];
   listRuns: (number[] | null)[];
-  /** The runs of the list such a walk is about to start. */
-  runs: number[] | null;
 };
 
 /**
