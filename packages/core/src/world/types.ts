@@ -18,6 +18,7 @@ import type {
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type {
+  AddBatch,
   ConfigurableTrait,
   ExtractSchema,
   SetTraitCallback,
@@ -29,7 +30,6 @@ import type {
   TraitRecord,
   TraitValue,
 } from '../trait/types';
-import type { AddBatch } from '../trait/add-batch';
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {

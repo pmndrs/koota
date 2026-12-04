@@ -14,7 +14,9 @@ import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait, removeMachineTrait } from '../machine/transitions';
 import { createQuery, isQuery } from '../query/query';
+import { reconcileGainedTraits } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
+import { batchQueryUpdates } from '../query/updates';
 import {
   addRelationPair,
   getRelationPairRecord,
@@ -33,7 +35,7 @@ import {
 import type { Relation, RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdTraitAdded, publishAddBatch } from './add-batch';
+import { holdTraitAdded } from './add-batch';
 import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
 import {
   assertTraitMembership,
@@ -44,7 +46,7 @@ import {
   setTraitMembership,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
-import type { ConfigurableTrait, Trait, TraitInstance } from './types';
+import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
 
 export /* @inline */ function addTrait(
   ctx: WorldContext,
@@ -138,6 +140,65 @@ export function applyAddBatch(
     // An argument that fails leaves the ones before it added, so they still publish.
     ctx.adding = outer;
     publishAddBatch(ctx, entity, batch, gainedStart, updateStart, hookStart);
+  }
+}
+
+/** Settle queries, then deliver hooks in argument order. A hook that throws ends the delivery. */
+function publishAddBatch(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch,
+  gainedStart: number,
+  updateStart: number,
+  hookStart: number
+) {
+  try {
+    if (batch.gainedCount !== gainedStart || batch.updateCount !== updateStart) {
+      if (ctx.subscribedQueryCount) {
+        batchQueryUpdates(ctx, entity, settleQueries, batch, gainedStart, updateStart);
+      } else settleQueries(ctx, entity, batch, gainedStart, updateStart);
+    }
+    runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
+  } finally {
+    batch.gainedCount = gainedStart;
+    batch.updateCount = updateStart;
+    batch.hookCount = hookStart;
+  }
+}
+
+/** Membership is final here, so nothing can match a query that the whole add does not. */
+function settleQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch,
+  gainedStart: number,
+  updateStart: number
+) {
+  runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
+  const gained = batch.gained;
+  const gainedEnd = batch.gainedCount;
+  // One trait has no query to share, so it settles as a single add does.
+  if (gainedEnd - gainedStart === 1) {
+    gained[gainedStart].reconcileMembership!(ctx, entity, gained[gainedStart], 'add');
+  } else if (gainedEnd !== gainedStart) {
+    reconcileGainedTraits(ctx, entity, gained, gainedStart, gainedEnd);
+  }
+}
+
+function runHeldCalls(
+  ctx: WorldContext,
+  entity: Entity,
+  calls: unknown[],
+  start: number,
+  end: number
+) {
+  for (let i = start; i < end; i += 6) {
+    const call = calls[i];
+    if (typeof call !== 'function') {
+      emitTraitAdded(entity, call as TraitInstance, calls[i + 1] as string | number);
+    } else {
+      call(ctx, entity, calls[i + 1], calls[i + 2], calls[i + 3], calls[i + 4], calls[i + 5]);
+    }
   }
 }
 

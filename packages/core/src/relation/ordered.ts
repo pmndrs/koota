@@ -5,7 +5,6 @@ import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { createSchemaAccessors } from '../storage/accessors';
 import { notifyChanged } from '../trait/hooks';
-import { holdHook } from '../trait/add-batch';
 import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { createTraitDefinition } from '../trait/trait';
@@ -62,35 +61,6 @@ function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): voi
   const relation = data.trait[$orderedTargetsTrait].relation;
   const backing = ensureTraitInstance(ctx, relation[$internal].trait);
   (backing.orderedTraits ??= []).push(data);
-}
-
-function deliverViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
-  view.changed();
-}
-
-/**
- * Keep the ordered views of a relation in step with one pair. A view that changes reports a
- * write on its parent, which a multi-trait add of the child holds until it settles.
- */
-export function syncOrderedViews(
-  ctx: WorldContext,
-  traits: TraitInstance<OrderedRelation>[],
-  child: Entity,
-  parent: Entity,
-  added: boolean
-) {
-  const eid = getEntityId(parent);
-  for (let i = 0; i < traits.length; i++) {
-    const data = traits[i];
-    if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) continue;
-    // A dying parent takes its view with it.
-    if (!added && !isEntityAlive(ctx.entityIndex, parent)) continue;
-    const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
-    if (added) view.appendFromRelation(child);
-    else if (!view.source.drop(child)) continue;
-    if (ctx.adding === child) holdHook(ctx.addBatch, deliverViewChanged, view);
-    else view.changed();
-  }
 }
 
 /**
@@ -162,7 +132,7 @@ function applyReverse(_ctx: WorldContext, _parent: Entity, view: RelationView) {
 }
 
 /** Membership edits update relation pairs. Reordering only changes the owned sequence. */
-class RelationView extends ListView implements MutableOrderedView<any> {
+export class RelationView extends ListView implements MutableOrderedView<any> {
   parent: Entity;
   relation: Relation;
   trait: Trait;
@@ -241,6 +211,11 @@ class RelationView extends ListView implements MutableOrderedView<any> {
     const entities = this.source.write();
     if (this.inserting === entity) entities.splice(this.insertIndex, 0, entity);
     else entities.push(entity);
+  }
+
+  /** Whether the entity was in the list. */
+  removeFromRelation(entity: Entity): boolean {
+    return this.source.drop(entity);
   }
 
   isAttached() {

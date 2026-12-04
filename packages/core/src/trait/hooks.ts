@@ -267,7 +267,7 @@ export function notifyReplacedTarget(
   data: TraitInstance,
   target: string | number
 ) {
-  if (ctx.adding === entity) holdHook(ctx.addBatch, deliverRemoved, data, target);
+  if (ctx.adding === entity) holdHook(ctx, deliverRemoved, data, target);
   else emit(data.removeSubscriptions, entity, target);
 }
 

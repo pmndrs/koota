@@ -6,6 +6,7 @@ import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
 import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
+import { holdHook, holdQueryUpdate } from '../trait/add-batch';
 import {
   emit,
   emitSubscribers,
@@ -19,6 +20,7 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget } from './cascade';
+import type { RelationView } from './ordered';
 import {
   assertPairRecordParams,
   clearPairRecords,
@@ -39,9 +41,7 @@ import {
   hasRelationToTarget,
   removeFromRelationSources,
 } from './targets';
-import { holdQueryUpdate } from '../trait/add-batch';
-import { syncOrderedViews } from './ordered';
-import type { Relation, RelationPair } from './types';
+import type { OrderedRelation, Relation, RelationPair } from './types';
 
 export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation;
@@ -389,7 +389,7 @@ function reconcileRelationMove(
   present: boolean
 ): void {
   if (ctx.adding === entity) {
-    return holdQueryUpdate(ctx.addBatch, reconcileRelationMove, instance, previous, target, present);
+    return holdQueryUpdate(ctx, reconcileRelationMove, instance, previous, target, present);
   }
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
@@ -569,4 +569,33 @@ export function removeAllRelationTargets(
 export function clearRetainedPairs(instance: TraitInstance, eid: number) {
   const exclusive = instance.trait[$internal].relation![$internal].exclusive;
   if (clearRetainedTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+}
+
+function deliverViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
+  view.changed();
+}
+
+/**
+ * Keep the ordered views of a relation in step with one pair. A view that changes reports a
+ * write on its parent, which a multi-trait add of the child holds until it settles.
+ */
+export function syncOrderedViews(
+  ctx: WorldContext,
+  traits: TraitInstance<OrderedRelation>[],
+  child: Entity,
+  parent: Entity,
+  added: boolean
+) {
+  const eid = getEntityId(parent);
+  for (let i = 0; i < traits.length; i++) {
+    const data = traits[i];
+    if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) continue;
+    // A dying parent takes its view with it.
+    if (!added && !isEntityAlive(ctx.entityIndex, parent)) continue;
+    const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
+    if (added) view.appendFromRelation(child);
+    else if (!view.removeFromRelation(child)) continue;
+    if (ctx.adding === child) holdHook(ctx, deliverViewChanged, view);
+    else view.changed();
+  }
 }

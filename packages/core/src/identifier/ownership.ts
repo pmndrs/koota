@@ -119,6 +119,7 @@ export function addIdentifierPair(ctx: WorldContext, entity: Entity, pair: Ident
     addSharedIdentifierOwner(index, entity, pair.target, owners);
   }
   page[eid & 1023] = pair.target;
+  if (previous === undefined) setTraitMembership(ctx, entity, data);
 
   notifyIdentifierAssignment(ctx, entity, data, pair, previous);
 }
@@ -169,9 +170,8 @@ function notifyIdentifierAssignment(
   pair: IdentifierPair,
   previous: IdentifierKey | undefined
 ) {
-  if (previous === undefined) setTraitMembership(ctx, entity, data);
   if (ctx.adding === entity) {
-    holdQueryUpdate(ctx.addBatch, reconcileIdentifierAssignment, data, pair, previous);
+    holdQueryUpdate(ctx, reconcileIdentifierAssignment, data, pair, previous);
   } else batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) {
     notifyReplacedTarget(ctx, entity, data, previous);

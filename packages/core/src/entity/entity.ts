@@ -12,8 +12,7 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { syncOrderedViews } from '../relation/ordered';
-import { clearRetainedPairs } from '../relation/pairs';
+import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';

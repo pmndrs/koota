@@ -123,7 +123,7 @@ function changeMachine(
   if (subscribed) {
     // A multi-trait add of the entity holds the transition with its other hooks.
     if (ctx.adding !== entity) notifyTransition(ctx, entity, data, version, from, to, previous);
-    else holdHook(ctx.addBatch, notifyTransition, data, version, from, to, previous);
+    else holdHook(ctx, notifyTransition, data, version, from, to, previous);
   }
 }
 
@@ -148,7 +148,7 @@ function switchMachineState(
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);
   if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, undefined, false);
-  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, undefined, false);
+  else holdQueryUpdate(ctx, reconcileMachine, before, after, undefined, false);
   notifyTraitAdded(ctx, entity, after);
 }
 
@@ -189,7 +189,7 @@ function changeMachinePresence(
   }
   advanceMachineRevision(data, eid);
   if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, marker, dying);
-  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, marker, dying);
+  else holdQueryUpdate(ctx, reconcileMachine, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(ctx, entity, after);
     notifyTraitAdded(ctx, entity, marker);
