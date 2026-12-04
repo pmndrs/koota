@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait } from 'koota';
+import { createWorld, Read, trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
 
 for (const [count, layout] of [
@@ -7,7 +7,13 @@ for (const [count, layout] of [
   [8, 'mixed'],
 ] as const) {
   group(`${count} ${layout} trait accessors 10k @query @trait @accessor @query-accessor`, () => {
-    for (const mode of ['read', 'update', 'tracked read', 'tracked update'] as const) {
+    for (const mode of [
+      'read',
+      'update',
+      'tracked read',
+      'tracked update',
+      'tracked Read',
+    ] as const) {
       bench(`each ${mode}`, function* () {
         warmWalks();
         const traits = Array.from({ length: count }, (_, i) =>
@@ -21,9 +27,12 @@ for (const [count, layout] of [
           world.spawn(...traits.map((trait) => trait({ value: i })), Total);
         }
         if (mode.startsWith('tracked')) world.onChange(traits[0], () => {});
-        const query = world.query(...traits, Total);
+        // A Read term tells the walk the observed traits are not written.
+        const query = world.query(...(mode === 'tracked Read' ? traits.map(Read) : traits), Total);
         const args = traits.map((_, i) => `t${i}`);
-        const values = args.map((arg) => (mode.endsWith('read') ? `${arg}.value` : `++${arg}.value`));
+        const values = args.map((arg) =>
+          mode.endsWith('update') ? `++${arg}.value` : `${arg}.value`
+        );
         // Compile one positional parameter per trait, since a rest parameter allocates per entity.
         const run = new Function(
           'query',

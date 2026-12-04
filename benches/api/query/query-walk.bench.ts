@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Global, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmTraits } from '../../warm-traits';
 
@@ -91,6 +91,20 @@ group('movement 10k @query @query-walk @movement', () => {
     const { world, checksum } = setup();
     world.add(Time);
     const query = createQuery(Position, Velocity, Global(Time));
+    yield () => {
+      world.query(query).each((position, velocity, time) => {
+        position.x += velocity.x * time.delta;
+        position.y += velocity.y * time.delta;
+      });
+    };
+    return checksum();
+  });
+
+  bench('each with a read world trait', function* () {
+    warmWalks();
+    const { world, checksum } = setup();
+    world.add(Time);
+    const query = createQuery(Position, Velocity, Read(Global(Time)));
     yield () => {
       world.query(query).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
