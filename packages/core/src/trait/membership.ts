@@ -18,6 +18,18 @@ export function setTraitMembership(ctx: WorldContext, entity: Entity, instance: 
   instance.version++;
 }
 
+/**
+ * The same set for a caller that adds several traits to one entity and already holds its mask
+ * page id and slot.
+ */
+export function setTraitMembershipAt(instance: TraitInstance, pageId: number, slot: number) {
+  const generation = instance.masks;
+  let page = generation[pageId];
+  if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, pageId);
+  page[slot] |= instance.bitflag;
+  instance.version++;
+}
+
 /** Clear held membership and retain its removal without reconciling queries. */
 /** @inline */
 export function clearTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {

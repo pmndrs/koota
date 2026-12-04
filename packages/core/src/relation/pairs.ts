@@ -6,7 +6,7 @@ import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
 import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
-import { holdHook, holdQueryUpdate } from '../trait/add-batch';
+import { notifyWrite, settleWrite } from '../trait/add-batch';
 import {
   emit,
   emitSubscribers,
@@ -17,7 +17,7 @@ import {
 } from '../trait/hooks';
 import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget } from './cascade';
 import type { RelationView } from './ordered';
@@ -43,7 +43,13 @@ import {
 } from './targets';
 import type { OrderedRelation, Relation, RelationPair } from './types';
 
-export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
+/** Add one pair. Part of a multi-trait add, it takes that batch and leaves its later phases to it. */
+export /* @inline */ function addRelationPair(
+  ctx: WorldContext,
+  entity: Entity,
+  pair: RelationPair,
+  batch: AddBatch | undefined
+) {
   const relation = pair.relation;
   const target = pair.target;
 
@@ -71,18 +77,18 @@ export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity,
   }
 
   if (relationCtx.scopedIdentifiers !== undefined) {
-    setScopedRelationPair(ctx, entity, relation, target, params);
+    setScopedRelationPair(ctx, entity, relation, target, params, batch);
     return;
   }
 
   const instance = known ?? ensureTraitInstance(ctx, relationTrait);
   if (relationCtx.exclusive && held !== undefined) /* @cold */ {
-    replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params);
+    replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params, batch);
   } else {
     if (relationTrait[$internal].type !== 'tag') {
       initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
     }
-    commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined);
+    commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined, batch);
   }
 }
 
@@ -94,21 +100,25 @@ export function replaceExclusiveTarget(
   instance: TraitInstance,
   previous: Entity,
   target: Entity,
-  params: Record<string, unknown> | undefined
+  params: Record<string, unknown> | undefined,
+  batch: AddBatch | undefined
 ) {
+  // The old target is told first, while its record can still be read.
   emit(instance.removeSubscriptions, entity, previous);
   clearExclusiveTarget(instance, entity, getEntityId(entity), previous);
-  if (instance.orderedTraits) syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false);
+  if (instance.orderedTraits) {
+    syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false, batch);
+  }
   instance.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
   try {
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    reconcileRelationMove(ctx, entity, instance, previous, undefined, true);
+    settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, undefined, true);
     throw error;
   }
-  commitRelationPair(ctx, instance, entity, target, true, previous);
+  commitRelationPair(ctx, instance, entity, target, true, previous, batch);
 }
 
 /** A scope edge and all of its identifier mappings change as one observable operation. */
@@ -117,7 +127,8 @@ export function setScopedRelationPair(
   entity: Entity,
   relation: Relation,
   target: Entity | undefined,
-  params: Record<string, any> | undefined
+  params: Record<string, any> | undefined,
+  batch: AddBatch | undefined
 ): boolean {
   if (ctx.destroying === entity || !isEntityAlive(ctx.entityIndex, entity)) return false;
   const trait = relation[$internal].trait;
@@ -129,14 +140,14 @@ export function setScopedRelationPair(
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
   if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
-  reconcileRelationMove(ctx, entity, instance, previous, target, present);
+  settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
   const ordered = instance.orderedTraits;
   if (ordered) {
-    if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false);
-    if (target !== undefined) syncOrderedViews(ctx, ordered, entity, target, true);
+    if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
+    if (target !== undefined) syncOrderedViews(ctx, ordered, entity, target, true, batch);
   }
-  if (previous !== undefined) notifyReplacedTarget(ctx, entity, instance, previous);
-  if (target !== undefined) notifyTraitAdded(ctx, entity, instance, target);
+  if (previous !== undefined) notifyReplacedTarget(entity, batch, instance, previous);
+  if (target !== undefined) notifyTraitAdded(entity, batch, instance, target);
   return true;
 }
 
@@ -148,7 +159,7 @@ export function releaseRelationTargets(
   relation: Relation<Trait>
 ) {
   if (relation[$internal].scopedIdentifiers !== undefined) {
-    setScopedRelationPair(ctx, entity, relation, undefined, undefined);
+    setScopedRelationPair(ctx, entity, relation, undefined, undefined, undefined);
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
@@ -205,7 +216,7 @@ export /* @inline */ function removeRelationPair(
 /** A concrete removal only changes scope when it names the current parent. */
 export function removeScopedRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   if (pair.target === '*' || getExclusiveTarget(ctx, pair.relation, entity) === pair.target) {
-    setScopedRelationPair(ctx, entity, pair.relation, undefined, undefined);
+    setScopedRelationPair(ctx, entity, pair.relation, undefined, undefined, undefined);
   }
 }
 
@@ -217,7 +228,7 @@ export function cleanupRelationTarget(
 ): void {
   if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
     releaseConflictingRootKeys(ctx, relation, entity);
-    setScopedRelationPair(ctx, entity, relation, undefined, undefined);
+    setScopedRelationPair(ctx, entity, relation, undefined, undefined, undefined);
     return;
   }
   const relationTrait = relation[$internal].trait;
@@ -344,8 +355,8 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
 };
 
 /**
- * Publish a prepared pair after membership and both directions of the edge are readable. A
- * replaced exclusive target is named so its queries reconcile with the new edge.
+ * Write a prepared pair so membership and both directions of the edge are readable, then settle
+ * and notify. A replaced exclusive target is named so its queries reconcile with the new edge.
  */
 export function commitRelationPair(
   ctx: WorldContext,
@@ -353,7 +364,8 @@ export function commitRelationPair(
   entity: Entity,
   target: Entity,
   exclusive: boolean,
-  previous: Entity | undefined
+  previous: Entity | undefined,
+  batch: AddBatch | undefined
 ) {
   const eid = getEntityId(entity);
   const p = eid >>> 10,
@@ -372,12 +384,12 @@ export function commitRelationPair(
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    reconcileRelationMove(ctx, entity, instance, previous, target, present);
+    settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
-    syncOrderedViews(ctx, instance.orderedTraits, entity, target, true);
+    syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);
   }
-  notifyTraitAdded(ctx, entity, instance, target);
+  notifyTraitAdded(entity, batch, instance, target);
 }
 
 function reconcileRelationMove(
@@ -388,9 +400,6 @@ function reconcileRelationMove(
   target: Entity | undefined,
   present: boolean
 ): void {
-  if (ctx.adding === entity) {
-    return holdQueryUpdate(ctx.addBatch, reconcileRelationMove, instance, previous, target, present);
-  }
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
   }
@@ -512,7 +521,7 @@ function finishPairRemoval(
   data.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
   if (data.orderedTraits !== undefined) /* @cold */ {
-    syncOrderedViews(ctx, data.orderedTraits, entity, target, false);
+    syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
   }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
 }
@@ -571,20 +580,21 @@ export function clearRetainedPairs(instance: TraitInstance, eid: number) {
   if (clearRetainedTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 
-function deliverViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
+function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
   view.changed();
 }
 
 /**
- * Keep the ordered views of a relation in step with one pair. A view that changes reports a
- * write on its parent, which a multi-trait add of the child holds until it settles.
+ * Keep the ordered views of a relation in step with one pair. The list is written here. A view
+ * that changes then reports a write on its parent, which is the notify phase of this write.
  */
 export function syncOrderedViews(
   ctx: WorldContext,
   traits: TraitInstance<OrderedRelation>[],
   child: Entity,
   parent: Entity,
-  added: boolean
+  added: boolean,
+  batch: AddBatch | undefined
 ) {
   const eid = getEntityId(parent);
   for (let i = 0; i < traits.length; i++) {
@@ -595,7 +605,6 @@ export function syncOrderedViews(
     const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
     if (added) view.appendFromRelation(child);
     else if (!view.removeFromRelation(child)) continue;
-    if (ctx.adding === child) holdHook(ctx.addBatch, deliverViewChanged, view);
-    else view.changed();
+    notifyWrite(ctx, child, batch, notifyViewChanged, view);
   }
 }

@@ -43,7 +43,7 @@ import {
   grantTraitMembership,
   hasTraitMembership,
   revokeTraitMembership,
-  setTraitMembership,
+  setTraitMembershipAt,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
@@ -87,9 +87,10 @@ export function deferAddTrait(
 }
 
 /**
- * Add several traits as one change. Every argument commits before queries settle and hooks run.
- * Plain traits commit here. Pairs, identifiers and machines commit through their own domain, which
- * hands queries and hooks to the batch while the world is adding to this entity.
+ * Add several traits as one change, in three phases. Write puts every argument in place. A plain
+ * trait is written here, and a pair, an identifier or a machine by its own domain, which takes
+ * the batch and leaves its later phases to it. Settle then matches queries against the final
+ * state, and notify runs hooks in argument order.
  */
 export function applyAddBatch(
   ctx: WorldContext,
@@ -99,14 +100,12 @@ export function applyAddBatch(
   const batch = ctx.addBatch;
   // A spawn inside a hook adds while another add is still publishing. Each add works above the
   // marks it found and returns to them.
-  const outer = ctx.adding;
   const gainedStart = batch.gainedCount;
   const updateStart = batch.updateCount;
   const hookStart = batch.hookCount;
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  ctx.adding = entity;
   try {
     for (let i = 0; i < traits.length; i++) {
       const config = traits[i];
@@ -118,7 +117,7 @@ export function applyAddBatch(
         trait = config[0];
         params = config[1];
       } else {
-        addPair(ctx, entity, config, traits, i);
+        addPair(ctx, entity, config, traits, i, batch);
         continue;
       }
 
@@ -126,19 +125,18 @@ export function applyAddBatch(
       if (instance !== undefined && (instance.masks[pageId][slot] & instance.bitflag) !== 0) continue;
       const definition = trait[$internal];
       if (definition.kind === 'machine') {
-        addMachineTrait(ctx, entity, trait, params, traits);
+        addMachineTrait(ctx, entity, trait, params, traits, batch);
         continue;
       }
       if (instance === undefined) instance = registerTrait(ctx, trait);
       // Tags need only membership. Keep their no-op out of the storage initializer call site.
       if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
-      setTraitMembership(ctx, entity, instance);
+      setTraitMembershipAt(instance, pageId, slot);
       if (instance.reconcileMembership !== undefined) batch.gained[batch.gainedCount++] = instance;
-      holdTraitAdded(ctx, instance, undefined);
+      holdTraitAdded(batch, instance, undefined);
     }
   } finally {
     // An argument that fails leaves the ones before it added, so they still publish.
-    ctx.adding = outer;
     publishAddBatch(ctx, entity, batch, gainedStart, updateStart, hookStart);
   }
 }
@@ -207,7 +205,10 @@ function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: Configurabl
   applyAddTrait(ctx, entity, [config]);
 }
 
-/** Adds traits to a live entity inside the caller's defer scope. */
+/**
+ * Adds one trait to a live entity inside the caller's defer scope. It is in no batch, so its
+ * phases run back to back, write, settle, notify.
+ */
 export /* @inline */ function applyAddTrait(
   ctx: WorldContext,
   entity: Entity,
@@ -224,7 +225,7 @@ export /* @inline */ function applyAddTrait(
       trait = config[0];
       params = config[1];
     } else {
-      addPair(ctx, entity, config, traits, i);
+      addPair(ctx, entity, config, traits, i, undefined);
       continue;
     }
 
@@ -236,7 +237,7 @@ export /* @inline */ function applyAddTrait(
     )
       continue;
     if (trait[$internal].kind === 'machine') /* @cold */ {
-      addMachineTrait(ctx, entity, trait, params, traits);
+      addMachineTrait(ctx, entity, trait, params, traits, undefined);
     } else {
       if (instance === undefined) instance = registerTrait(ctx, trait);
       // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
@@ -253,12 +254,13 @@ export function addPair(
   entity: Entity,
   pair: RelationPair | IdentifierPair,
   traits: readonly ConfigurableTrait[],
-  offset: number
+  offset: number,
+  batch: AddBatch | undefined
 ) {
-  if (isRelationPair(pair)) addRelationPair(ctx, entity, pair);
+  if (isRelationPair(pair)) addRelationPair(ctx, entity, pair, batch);
   else if (pair.identifier[$internal].scope !== undefined) {
-    addScopedIdentifierPair(ctx, entity, pair, traits, offset);
-  } else addIdentifierPair(ctx, entity, pair);
+    addScopedIdentifierPair(ctx, entity, pair, traits, offset, batch);
+  } else addIdentifierPair(ctx, entity, pair, batch);
 }
 
 /**
@@ -270,17 +272,18 @@ function addScopedIdentifierPair(
   entity: Entity,
   pair: IdentifierPair,
   traits: readonly ConfigurableTrait[],
-  offset: number
+  offset: number,
+  batch: AddBatch | undefined
 ) {
   const scope = pair.identifier[$internal].scope!;
   for (let i = offset + 1; i < traits.length; i++) {
     const next = traits[i];
     if (isRelationPair(next) && next.relation === scope) {
-      addRelationPair(ctx, entity, next);
+      addRelationPair(ctx, entity, next, batch);
       break;
     }
   }
-  addIdentifierPair(ctx, entity, pair);
+  addIdentifierPair(ctx, entity, pair, batch);
 }
 
 /** Set the value where the trait or pair is present and add it with the value where it is absent. */
@@ -328,7 +331,7 @@ export function applyUpsertTrait(
     setRelationPairRecord(ctx, entity, trait, value, true);
   } else {
     // The relation call validates the target and builds the pair that carries the value.
-    addRelationPair(ctx, entity, trait.relation(trait.target!, value));
+    addRelationPair(ctx, entity, trait.relation(trait.target!, value), undefined);
   }
 }
 

@@ -68,7 +68,7 @@ function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): voi
  * detached view applies nothing.
  */
 function applyAdd(ctx: WorldContext, entity: Entity, view: RelationView) {
-  if (view.isAttached()) addRelationPair(ctx, entity, view.relation(view.parent));
+  if (view.isAttached()) addRelationPair(ctx, entity, view.relation(view.parent), undefined);
 }
 
 function applyRemove(ctx: WorldContext, entity: Entity, view: RelationView) {
@@ -83,7 +83,7 @@ function applyInsert(ctx: WorldContext, entity: Entity, view: RelationView, inde
   view.inserting = entity;
   view.insertIndex = index;
   try {
-    addRelationPair(ctx, entity, view.relation(view.parent));
+    addRelationPair(ctx, entity, view.relation(view.parent), undefined);
   } finally {
     view.inserting = undefined;
   }

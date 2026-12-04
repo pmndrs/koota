@@ -3,12 +3,12 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
-import { holdHook, holdQueryUpdate } from '../trait/add-batch';
+import { notifyWrite, settleWrite } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
-import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { MachineContext, MachineInstance } from './types';
 
@@ -20,7 +20,8 @@ export function applyEnter(
   state: Trait | [Trait, unknown]
 ) {
   const target = Array.isArray(state) ? state[0] : state;
-  changeMachine(ctx, entity, machine, target, Array.isArray(state) ? state[1] : undefined, true);
+  const value = Array.isArray(state) ? state[1] : undefined;
+  changeMachine(ctx, entity, machine, target, value, true, false, undefined);
 }
 
 export function getCurrentState(
@@ -42,13 +43,17 @@ export function getMachineRevision(ctx: WorldContext, state: Trait, eid: number)
   );
 }
 
-/** Explicit members override a bare machine in the same argument list. */
+/**
+ * Explicit members override a bare machine in the same argument list. Part of a multi-trait add,
+ * the transition takes that batch and leaves its later phases to it.
+ */
 export function addMachineTrait(
   ctx: WorldContext,
   entity: Entity,
   member: Trait,
   params: unknown,
-  configs: readonly ConfigurableTrait[]
+  configs: readonly ConfigurableTrait[],
+  batch: AddBatch | undefined
 ) {
   const machine = member[$internal].machine!;
   let selected: Trait | undefined;
@@ -74,7 +79,7 @@ export function addMachineTrait(
     member = selected ?? machine.initial;
     params = value;
   }
-  changeMachine(ctx, entity, machine, member, params, false);
+  changeMachine(ctx, entity, machine, member, params, false, false, batch);
 }
 
 export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Trait, dying = false) {
@@ -82,9 +87,10 @@ export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Tr
   if (!dying && member !== machine.trait) {
     throw new Error('Koota: [MACHINE_STATE_REQUIRED] Enter another state or remove the machine.');
   }
-  changeMachine(ctx, entity, machine, undefined, undefined, false, dying);
+  changeMachine(ctx, entity, machine, undefined, undefined, false, dying, undefined);
 }
 
+/** Write the new state, settle its queries, then notify the trait hooks and the transition. */
 function changeMachine(
   ctx: WorldContext,
   entity: Entity,
@@ -92,7 +98,8 @@ function changeMachine(
   to: Trait | undefined,
   value: unknown,
   reenter: boolean,
-  dying = false
+  dying: boolean,
+  batch: AddBatch | undefined
 ) {
   const from = getCurrentState(ctx, entity, machine);
   if (!reenter && from === to) return;
@@ -118,12 +125,10 @@ function changeMachine(
     subscribed && before
       ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
       : undefined;
-  if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data);
-  else changeMachinePresence(ctx, entity, before, after, value, marker, dying);
+  if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
+  else changeMachinePresence(ctx, entity, before, after, value, marker, dying, batch);
   if (subscribed) {
-    // A multi-trait add of the entity holds the transition with its other hooks.
-    if (ctx.adding !== entity) notifyTransition(ctx, entity, data, version, from, to, previous);
-    else holdHook(ctx.addBatch, notifyTransition, data, version, from, to, previous);
+    notifyWrite(ctx, entity, batch, notifyTransition, data, version, from, to, previous);
   }
 }
 
@@ -135,7 +140,8 @@ function switchMachineState(
   before: TraitInstance,
   after: TraitInstance,
   value: unknown,
-  data: MachineInstance
+  data: MachineInstance,
+  batch: AddBatch | undefined
 ) {
   const eid = getEntityId(entity);
   let prepared: unknown;
@@ -147,9 +153,8 @@ function switchMachineState(
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);
-  if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, undefined, false);
-  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, undefined, false);
-  notifyTraitAdded(ctx, entity, after);
+  settleWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
+  notifyTraitAdded(entity, batch, after, undefined);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -165,7 +170,8 @@ function changeMachinePresence(
   after: TraitInstance | undefined,
   value: unknown,
   marker: TraitInstance,
-  dying: boolean
+  dying: boolean,
+  batch: AddBatch | undefined
 ) {
   const data = marker.machine!;
   const eid = getEntityId(entity);
@@ -188,11 +194,10 @@ function changeMachinePresence(
     clearTraitMembership(ctx, entity, marker);
   }
   advanceMachineRevision(data, eid);
-  if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, marker, dying);
-  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, marker, dying);
+  settleWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
   if (after) {
-    notifyTraitAdded(ctx, entity, after);
-    notifyTraitAdded(ctx, entity, marker);
+    notifyTraitAdded(entity, batch, after, undefined);
+    notifyTraitAdded(entity, batch, marker, undefined);
   }
 }
 

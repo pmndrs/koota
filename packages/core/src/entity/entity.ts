@@ -185,7 +185,8 @@ function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: Tr
     for (const target of targets) emit(instance.removeSubscriptions, entity, target);
     detachRelationTargets(instance, entity);
     const ordered = instance.orderedTraits;
-    if (ordered) for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false);
+    if (ordered)
+      for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false, undefined);
     finishDyingTraitRemoval(ctx, entity, instance, targets);
     if (context.relation![$internal].autoDestroy === 'target') queueOwnedTargets(ctx, targets);
   }
