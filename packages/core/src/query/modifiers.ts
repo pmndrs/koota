@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { $internal } from '../internal';
+import { $internal, $stable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { resolveTrait } from '../trait/trait';
@@ -50,6 +50,7 @@ function createSharedModifier<TType extends string>(
   const modifier = createModifier(type, id, inputs);
   if (key !== null) {
     modifier.inputs = key;
+    modifier[$stable] = true;
     const shared = cache.get(key[0]);
     if (shared === undefined) cache.set(key[0], [modifier]);
     else shared.push(modifier);
@@ -91,6 +92,7 @@ function createModifier<TType extends string>(
   const traits = inputs as Trait[];
   return {
     [$modifier]: true,
+    [$stable]: false,
     type,
     id,
     traits,
@@ -176,6 +178,7 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
   }
   const modifier: WhereModifier = {
     [$modifier]: true,
+    [$stable]: true,
     type: 'where',
     id: nextValueId++,
     traits: [],
@@ -204,6 +207,7 @@ export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
 function createGlobal(trait: Trait): GlobalModifier {
   const modifier: GlobalModifier = {
     [$modifier]: true,
+    [$stable]: true,
     type: 'global',
     id: 0,
     traits: [],
@@ -237,6 +241,7 @@ function createRead(term: Trait | GlobalModifier): ReadModifier {
   const row = typeof term === 'function';
   const modifier: ReadModifier = {
     [$modifier]: true,
+    [$stable]: true,
     type: 'read',
     id: 0,
     traits: row ? [term] : [],

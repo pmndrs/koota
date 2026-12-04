@@ -2,7 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { createQuery, isModifier, isQuery, sameParams } from '../query/query';
+import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -245,16 +245,9 @@ function findTargetMatches(scope: ViewScope | null, pair: RelationPair): SparseS
   for (let i = 0; i < pairs.length; i++) {
     const filter = pairs[i];
     if (filter.relation !== pair.relation || filter.targetQuery === undefined) continue;
-    if (
-      filter.targetQuery === targetQuery ||
-      (!isQuery(targetQuery) &&
-        !isQuery(filter.targetQuery) &&
-        sameParams(filter.targetQuery, targetQuery))
-    ) {
-      return filter.targetQueryMatches;
-    }
+    if (sameParams(filter.targetQuery, targetQuery)) return filter.targetQueryMatches;
   }
-  const definition = isQuery(targetQuery) ? targetQuery : createQuery(...targetQuery);
+  const definition = resolveTargetQuery(targetQuery);
   for (let i = 0; i < pairs.length; i++) {
     const filter = pairs[i];
     if (filter.relation === pair.relation && filter.resolvedTargetQuery === definition) {

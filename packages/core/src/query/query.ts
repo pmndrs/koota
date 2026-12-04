@@ -1,8 +1,8 @@
 import { isIdentifierPair } from '../identifier/identifier';
-import { $internal } from '../internal';
+import { $internal, $stable, isStable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
-import type { Trait, TraitInput } from '../trait/types';
+import type { Trait } from '../trait/types';
 import type { Modifier, Query, QueryHash, QueryParameter } from './types';
 
 let queryId = 0;
@@ -22,6 +22,7 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
 
   const query = Object.freeze({
     [$query]: true,
+    [$stable]: true,
     id,
     hash,
     parameters,
@@ -66,9 +67,7 @@ function hashModifierPair(pair: RelationPair, cursor: number): number {
   const relationId = (pair.relation as Relation<Trait>)[$internal].trait.id;
 
   if (pair.targetQuery) {
-    const subHash = isQuery(pair.targetQuery)
-      ? pair.targetQuery.hash
-      : createQueryHash(pair.targetQuery, cursor);
+    const subHash = hashTargetTerms(pair.targetQuery, cursor);
     return relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
   }
 
@@ -151,9 +150,7 @@ export const createQueryHash = (
       if (param.targetQuery) {
         // Hash inline filters after the entries already written by this query.
         // The recursive call only reads the filter array.
-        const subHash = isQuery(param.targetQuery)
-          ? param.targetQuery.hash
-          : createQueryHash(param.targetQuery, cursor);
+        const subHash = hashTargetTerms(param.targetQuery, cursor);
         sortBuf[cursor++] =
           relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
         continue;
@@ -225,19 +222,24 @@ export /* @inline @pure */ function isModifier(param: unknown): param is Modifie
 }
 
 /**
- * Traits, wildcard pairs, pairs with a stable target query and shared modifiers are the same
- * object wherever they are written. A pair that names a target entity or an identifier key is a
- * new object on every call.
+ * The query a pair's target terms stand for. A relation keeps the terms as they were written, one
+ * query or a list of parameters, and this is where they are read.
  */
-export function isStableParameter(param: QueryParameter | TraitInput): boolean {
-  if (typeof param === 'function') return true;
-  if (isRelationPair(param)) {
-    const targetQuery = param.targetQuery;
-    if (targetQuery === undefined) return param.target === '*';
-    return isQuery(targetQuery) || targetQuery.every(isStableParameter);
+export function resolveTargetQuery(terms: readonly unknown[]): Query<QueryParameter[]> {
+  if (isQuery(terms[0])) {
+    if (terms.length > 1) throw Error('Query relations do not accept additional parameters.');
+    return terms[0];
   }
-  return isModifier(param) && param.inputs !== null;
+  return createQuery(...(terms as QueryParameter[]));
 }
+
+/** The hash of a pair's target terms, without making the query they stand for. */
+function hashTargetTerms(terms: readonly unknown[], cursor: number): string {
+  const first = terms[0];
+  return isQuery(first) ? first.hash : createQueryHash(terms as QueryParameter[], cursor);
+}
+
+export { isStable as isStableParameter };
 
 /** Compares two parameter lists entry by entry, by identity. */
 export function sameParams(a: readonly unknown[], b: readonly unknown[]): boolean {

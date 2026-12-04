@@ -1,7 +1,5 @@
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
-import { isQuery, isStableParameter, sameParams } from '../query/query';
-import type { QueryParameter } from '../query/types';
+import { $internal, $stable, isStable } from '../internal';
 import type { TraitSchema } from '../storage/types';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
@@ -48,15 +46,17 @@ function createRelation<S extends TraitSchema = Record<string, never>>(
     scopedIdentifiers: undefined,
   };
 
-  // A wildcard pair holds nothing of its own, so every call returns this one.
+  // A wildcard pair holds nothing of its own, so every call returns this one. It has four
+  // properties and no more. A literal keeps four in the object, and a fifth would move out along
+  // with the identity hash that every lookup keyed by this pair reads.
   const wildcard: RelationPair<Trait<S>> = {
     [$relationPair]: true,
+    [$stable]: true,
     relation: relationFn as unknown as Relation<Trait<S>>,
     target: '*',
-    params: undefined,
   };
 
-  // Pairs whose target query is the same objects on every call, listed under its first entry.
+  // Pairs whose target terms are the same objects on every call, listed under the first term.
   const targetQueryPairs = new WeakMap<object, RelationPair<Trait<S>>[]>();
 
   function relationFn(...args: any[]): RelationPair<Trait<S>> {
@@ -74,30 +74,23 @@ function createRelation<S extends TraitSchema = Record<string, never>>(
 
     if (firstArg === undefined) throw Error('Relation target is undefined');
 
+    // Anything but an entity or the wildcard names the target by terms a query will read. The
+    // relation keeps them as written and never looks inside. It only shares one pair between
+    // calls whose terms are the same stable objects, so a query written inline is found again.
     const shared = targetQueryPairs.get(firstArg);
     if (shared !== undefined) {
       for (let i = 0; i < shared.length; i++) {
-        const targetQuery = shared[i].targetQuery!;
-        // A target query compares by identity. Inline parameters are compared entry by entry.
-        if (
-          targetQuery === firstArg
-            ? args.length === 1
-            : sameParams(targetQuery as readonly QueryParameter[], args)
-        ) {
-          return shared[i];
-        }
+        if (sameTerms(shared[i].targetQuery!, args)) return shared[i];
       }
     }
-
-    if (isQuery(firstArg) && args.length > 1) {
-      throw Error('Query relations do not accept additional parameters.');
-    }
+    const stable = args.every(isStable);
     const pair: RelationPair<Trait<S>> = {
       [$relationPair]: true,
+      [$stable]: stable,
       relation: relationFn as unknown as Relation<Trait<S>>,
-      targetQuery: isQuery(firstArg) ? firstArg : (args as QueryParameter[]),
+      targetQuery: args,
     };
-    if (isStableParameter(pair)) {
+    if (stable) {
       if (shared === undefined) targetQueryPairs.set(firstArg, [pair]);
       else shared.push(pair);
     }
@@ -134,6 +127,13 @@ function registerRelation(ctx: WorldContext, instance: TraitInstance) {
 }
 
 export const relation = createRelation;
+
+/** Whether two lists of target terms hold the same objects in the same order. */
+function sameTerms(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 export const $relationPair = Symbol.for('relationPair');
 export const $relation = Symbol.for('relation');
