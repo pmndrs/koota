@@ -73,7 +73,7 @@ The predicate must be pure. It returns a boolean for every value and reads only 
 
 ## Global
 
-`Global(Trait)` hands `each` the value of a [world trait](world.md#world-traits) as one more argument, in query order.
+`Global(Trait)` requires a [world trait](world.md#world-traits) and hands `each` its value as one more argument, in query order.
 
 ```js
 const Time = trait({ delta: 0 })
@@ -84,11 +84,22 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-`Global` selects data and does not filter. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
+`Global` decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
 
 A trait with a schema arrives as a record read when the walk starts. It is read only, and writing to it changes nothing in the world, so write with `world.set`. A trait made from a callback arrives as its stored value. Walks never mark the world trait as changed.
 
-While the world does not hold the trait, a walk visits no entities. `length` and query hooks still report the entities the other terms match. A tag hands over no argument and only gates the walk. Inside `Not`, `Or` or a tracking modifier it is ignored. `getPages` keeps its trait only layout.
+While the world does not hold the trait, a walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```js
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `getPages` keeps its trait only layout.
 
 A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
 

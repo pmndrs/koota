@@ -167,7 +167,7 @@ The predicate must be pure. It returns a boolean for every value and reads only 
 
 ### Global
 
-`Global(Trait)` hands `each` the value of a world trait as one more argument, in query order. It selects data and does not filter entities.
+`Global(Trait)` requires a world trait and hands `each` its value as one more argument, in query order.
 
 ```typescript
 const Time = trait({ delta: 0 })
@@ -178,7 +178,20 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-A trait with a schema arrives as a read-only record read when the walk starts, so write with `world.set`. A trait made from a callback arrives as its stored value. While the world does not hold the trait, the walk visits no entities. A tag hands over no argument and only gates the walk. `Global` works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
+A trait with a schema arrives as a read-only record read when the walk starts, so write with `world.set`. A trait made from a callback arrives as its stored value.
+
+While the world does not hold the trait, the walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```typescript
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+The entities are still the ones the other parameters match, so `length`, `first` and query hooks do not depend on `Global`. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 Prefer `Global(Time)` over reading `world.get(Time)` into a `const` that the callback closes over. The callback reads the value as an argument, which keeps the walk fast.
 

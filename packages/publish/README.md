@@ -741,7 +741,7 @@ Each new predicate function registers a new query, so a predicate written inline
 
 #### Global
 
-The `Global` modifier hands `each` the value of a [world trait](#world-traits) as one more argument, in query order. It selects data and does not filter entities.
+The `Global` modifier requires a [world trait](#world-traits) and hands `each` its value as one more argument, in query order.
 
 ```js
 import { Global } from 'koota'
@@ -754,7 +754,23 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is read when the walk starts and is read only, so write with `world.set`. While the world does not hold the trait, the walk visits no entities. A tag hands over no argument and only gates the walk. A callback also runs faster when it takes the value as an argument than when it reads a `const` from the scope around it.
+The value is read when the walk starts and is read only, so write with `world.set`. A callback also runs faster when it takes the value as an argument than when it reads a `const` from the scope around it.
+
+While the world does not hold the trait, the walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```js
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+
+world.add(IsRunning) // The walk runs
+world.remove(IsRunning) // The walk visits nothing
+```
+
+`Global` decides whether a walk runs and what it is handed. The entities are still the ones the other parameters match, so `length`, `first` and query hooks do not depend on it. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
 
 ### Tracking modifiers
 
