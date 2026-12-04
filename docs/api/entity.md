@@ -61,6 +61,14 @@ const key = entity.targetFor(WireId)
 entity.destroy()
 ```
 
+Adding several traits in one call is one change. Queries update once every trait is in place, then each new trait fires `onAdd` and `onChange` in argument order, so every hook sees the completed add. `world.spawn` with several traits is the same one change. A remove hook the add causes, by replacing an exclusive target or a machine state, still runs before its value goes.
+
+```js
+entity.add(Position, Velocity)
+// A query for Position, Not(Velocity) receives no enter or exit
+// A Position hook can already read Velocity
+```
+
 For introspection, `unpackEntity` can be used to get all of the encoded values. This can be useful for debugging.
 
 ```js

@@ -4,7 +4,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { createSchemaAccessors } from '../storage/accessors';
-import { notifyChanged, subscribeAll } from '../trait/hooks';
+import { notifyChanged } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { createTraitDefinition } from '../trait/trait';
@@ -57,40 +57,10 @@ export /* @pure */ function isOrderedTrait(trait: Trait | RelationPair): trait i
 }
 
 function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): void {
-  const {
-    trait: orderedTrait,
-    masks,
-    bitflag,
-    store,
-  } = orderedInstance as TraitInstance<OrderedRelation>;
-  const relation = orderedTrait[$orderedTargetsTrait].relation;
-  const relationTrait = relation[$internal].trait;
-
-  const relationInstance = ensureTraitInstance(ctx, relationTrait);
-
-  const { entityIndex } = ctx;
-  const traitCtx = orderedTrait[$internal];
-
-  const getList = (parent: Entity): RelationView | undefined => {
-    const eid = getEntityId(parent);
-    return masks[eid >>> 10][(eid & 1023) << 2] & bitflag
-      ? (traitCtx.get(ctx, eid, store) as RelationView)
-      : undefined;
-  };
-
-  type RelationSub = (entity: Entity, target: Entity) => void;
-
-  subscribeAll(relationInstance.addSubscriptions, ((child, parent) => {
-    getList(parent)?.appendFromRelation(child);
-  }) as RelationSub);
-
-  subscribeAll(relationInstance.removeSubscriptions, ((child, parent) => {
-    const eid = getEntityId(parent);
-    const denseIdx = entityIndex.sparse[eid];
-    if (denseIdx < entityIndex.dense.length && getEntityId(entityIndex.dense[denseIdx]) === eid) {
-      getList(parent)?.removeFromRelation(child);
-    }
-  }) as RelationSub);
+  const data = orderedInstance as TraitInstance<OrderedRelation>;
+  const relation = data.trait[$orderedTargetsTrait].relation;
+  const backing = ensureTraitInstance(ctx, relation[$internal].trait);
+  (backing.orderedTraits ??= []).push(data);
 }
 
 /**
@@ -162,7 +132,7 @@ function applyReverse(_ctx: WorldContext, _parent: Entity, view: RelationView) {
 }
 
 /** Membership edits update relation pairs. Reordering only changes the owned sequence. */
-class RelationView extends ListView implements MutableOrderedView<any> {
+export class RelationView extends ListView implements MutableOrderedView<any> {
   parent: Entity;
   relation: Relation;
   trait: Trait;
@@ -241,12 +211,11 @@ class RelationView extends ListView implements MutableOrderedView<any> {
     const entities = this.source.write();
     if (this.inserting === entity) entities.splice(this.insertIndex, 0, entity);
     else entities.push(entity);
-    notifyChanged(this.ctx, this.parent, this.trait);
   }
 
-  /** The relation sync found this view on its live parent, so it is attached. */
-  removeFromRelation(entity: Entity): void {
-    if (this.source.drop(entity)) notifyChanged(this.ctx, this.parent, this.trait);
+  /** Whether the entity was in the list. */
+  removeFromRelation(entity: Entity): boolean {
+    return this.source.drop(entity);
   }
 
   isAttached() {

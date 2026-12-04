@@ -13,6 +13,7 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
+import { holdHook, holdTraitAdded } from './add-batch';
 import { getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type {
@@ -236,11 +237,47 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
 }
 
 /**
- * Add hooks see the initial value first. The defer scope keeps it present for change hooks.
+ * Add hooks see the initial value first. A multi-trait add of the entity holds them until every
+ * trait is in place.
  */
-export /* @inline */ function notifyTraitAdded(entity: Entity, data: TraitInstance, target?: Entity) {
+export /* @inline */ function notifyTraitAdded(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target?: string | number
+) {
+  if (ctx.adding === entity) holdTraitAdded(ctx, data, target);
+  else emitTraitAdded(entity, data, target);
+}
+
+/** @inline */
+export function emitTraitAdded(
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number | undefined
+) {
   emit(data.addSubscriptions, entity, target);
   emit(data.changeSubscriptions, entity, target);
+}
+
+/** Scope moves and key replacements publish the old target after committing the new one. */
+export function notifyReplacedTarget(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number
+) {
+  if (ctx.adding === entity) holdHook(ctx.addBatch, deliverRemoved, data, target);
+  else emit(data.removeSubscriptions, entity, target);
+}
+
+function deliverRemoved(
+  _ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number
+) {
+  emit(data.removeSubscriptions, entity, target);
 }
 
 /** Attaches a callback to a trait hook after resolving its entity, exact target or relation filter. */

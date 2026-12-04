@@ -601,9 +601,51 @@ export function reconcileTrackingQueries(
     const query = trackingQueries[i];
     const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
     if (query.inputs && ctx.queryRoot !== undefined) {
-      queueQueryRecheck(ctx, query.inputs, entity, true);
-    } else if (match) addEntityToQuery(query, entity);
-    else removeEntityFromQuery(query, entity);
+      queueQueryRecheck(ctx, query.inputs, entity, tracksTrait(query, generationId, bitflag));
+    } else if (!match) removeEntityFromQuery(query, entity);
+    // An event on a static term lets the entity in but does not repeat an entry it already has.
+    else if (!query.entities.has(entity) || tracksTrait(query, generationId, bitflag)) {
+      addEntityToQuery(query, entity);
+    }
+  }
+}
+
+function tracksTrait(query: QueryInstance, generationId: number, bitflag: number) {
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i].pairs === null && (groups[i].bitmasks[generationId]! & bitflag) !== 0) return true;
+  }
+  return false;
+}
+
+// Counts the multi-trait adds settled. Each marks the queries it has matched with its own number.
+let settles = 0;
+
+/**
+ * Settle the queries of the traits an entity gained in one add. Membership is final, so a query
+ * that reads several of the traits is matched once and entered once.
+ */
+export function reconcileGainedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  gained: TraitInstance[],
+  start: number,
+  end: number
+) {
+  const settle = ++settles;
+  for (let i = start; i < end; i++) {
+    const instance = gained[i];
+    const queries = instance.queries;
+    for (let j = 0; j < queries.length; j++) {
+      const query = queries[j];
+      if (query.settled === settle) continue;
+      query.settled = settle;
+      reconcileStaticQuery(ctx, entity, query);
+    }
+    if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
+    if (instance.trackingQueries.length !== 0) {
+      reconcileTrackingQueries(ctx, entity, instance, 'add');
+    }
   }
 }
 

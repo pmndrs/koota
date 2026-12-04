@@ -169,6 +169,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * filter or an identifier. A query of plain traits is only reached when one of its bits flips.
    */
   rechecks: boolean;
+  /** The multi-trait add that last settled the query, so one add matches it once. */
+  settled: number;
   hash: QueryHash;
   queryId: number;
   traits: Trait[];

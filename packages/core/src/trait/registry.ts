@@ -52,6 +52,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     relationTargets: undefined,
     relationSlots: undefined,
     relationSourcesByTarget: undefined,
+    orderedTraits: undefined,
     machine: undefined,
     identifier: undefined,
   };

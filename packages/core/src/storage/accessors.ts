@@ -73,18 +73,22 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
     })
     .join('\n    ');
 
+  // Outlining first writes keeps page allocation out of the generated initializer's inlining budget.
   return new Function(
     'schema',
     'createColumn',
     'growColumns',
     `
+      function ensurePage(ctx, store, p, o, page) {
+        var capacity = p === ctx.entityIndex.ownedPages[0] ? 1 << (32 - Math.clz32(o | 63)) : 1024;
+        if (!page) { ${pages} }
+        else growColumns(schema, store, p, capacity);
+      }
       return function (ctx, index, store, value) {
         var p = index >>> 10, o = index & 1023;
         var page = store.${keys[0]}[p];
         if (!page || page.length <= o * ${getStride(schema, keys[0]) || 1}) {
-          var capacity = p === ctx.entityIndex.ownedPages[0] ? 1 << (32 - Math.clz32(o | 63)) : 1024;
-          if (!page) { ${pages} }
-          else growColumns(schema, store, p, capacity);
+          ensurePage(ctx, store, p, o, page);
         }
         ${writes}
       };

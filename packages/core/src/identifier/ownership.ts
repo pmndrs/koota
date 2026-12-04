@@ -7,8 +7,9 @@ import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconcilia
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { emit, emitSubscribers, hasSubscribers } from '../trait/hooks';
-import { grantTraitMembership, revokeTraitMembership } from '../trait/membership';
+import { holdQueryUpdate } from '../trait/add-batch';
+import { emit, notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
+import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -118,6 +119,7 @@ export function addIdentifierPair(ctx: WorldContext, entity: Entity, pair: Ident
     addSharedIdentifierOwner(index, entity, pair.target, owners);
   }
   page[eid & 1023] = pair.target;
+  if (previous === undefined) setTraitMembership(ctx, entity, data);
 
   notifyIdentifierAssignment(ctx, entity, data, pair, previous);
 }
@@ -168,17 +170,13 @@ function notifyIdentifierAssignment(
   pair: IdentifierPair,
   previous: IdentifierKey | undefined
 ) {
-  batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
+  if (ctx.adding === entity) {
+    holdQueryUpdate(ctx.addBatch, reconcileIdentifierAssignment, data, pair, previous);
+  } else batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) {
-    emit(data.removeSubscriptions, entity, previous);
+    notifyReplacedTarget(ctx, entity, data, previous);
   }
-  // Subscribers run inside the defer scope of the add, so the assignment holds through all of them.
-  if (hasSubscribers(data.addSubscriptions)) {
-    emitSubscribers(data.addSubscriptions, entity, pair.target);
-  }
-  if (hasSubscribers(data.changeSubscriptions)) {
-    emitSubscribers(data.changeSubscriptions, entity, pair.target);
-  }
+  notifyTraitAdded(ctx, entity, data, pair.target);
 }
 
 function reconcileIdentifierAssignment(
@@ -188,7 +186,7 @@ function reconcileIdentifierAssignment(
   pair: IdentifierPair,
   previous: IdentifierKey | undefined
 ) {
-  if (previous === undefined) grantTraitMembership(ctx, entity, data);
+  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
   if (data.identifier!.queries.size !== 0) {
     if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
     reconcileKeyQueries(ctx, entity, data, pair.target);

@@ -34,6 +34,7 @@ import {
   subscribeRemove,
   subscribeTraitRegistered,
 } from '../trait/hooks';
+import { createAddBatch } from '../trait/add-batch';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import {
   addTrait,
@@ -127,6 +128,8 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
+    adding: -1 as Entity,
+    addBatch: createAddBatch(),
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,

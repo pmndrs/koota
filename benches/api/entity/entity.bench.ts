@@ -35,6 +35,35 @@ group('entity mutations 10k @entity @mutation', () => {
     });
   }
 
+  bench('entity.add 3 traits with trait and query subscribers', function* () {
+    warmTraits();
+    const Active = trait();
+    const world = createWorld();
+    const entities = Array.from({ length: 10_000 }, () => world.spawn());
+    let events = 0;
+    const count = () => events++;
+    world.onAdd(Position, count);
+    world.onChange(Velocity, count);
+    world.onEnter([Position, Velocity], count);
+    world.onEnter([Position, Velocity, Active], count);
+
+    yield {
+      bench: () => {
+        for (const entity of entities) entity.add(Position, Velocity, Active);
+      },
+      snapshot: () => {
+        assert.equal(events, entities.length * 4);
+        return events;
+      },
+      after: () => {
+        for (const entity of entities) entity.remove(Position, Velocity, Active);
+        events = 0;
+      },
+    };
+
+    world.destroy();
+  });
+
   bench('entity.add + remove 4 traits, 1 query', function* () {
     warmTraits();
     const traits = Array.from({ length: 4 }, () => trait({ value: 0 }));

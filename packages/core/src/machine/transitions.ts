@@ -3,6 +3,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
+import { holdHook, holdQueryUpdate } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
@@ -47,7 +48,7 @@ export function addMachineTrait(
   entity: Entity,
   member: Trait,
   params: unknown,
-  configs: ConfigurableTrait[]
+  configs: readonly ConfigurableTrait[]
 ) {
   const machine = member[$internal].machine!;
   let selected: Trait | undefined;
@@ -119,7 +120,11 @@ function changeMachine(
       : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data);
   else changeMachinePresence(ctx, entity, before, after, value, marker, dying);
-  if (subscribed) notifyTransition(data, version, entity, from, to, previous);
+  if (subscribed) {
+    // A multi-trait add of the entity holds the transition with its other hooks.
+    if (ctx.adding !== entity) notifyTransition(ctx, entity, data, version, from, to, previous);
+    else holdHook(ctx.addBatch, notifyTransition, data, version, from, to, previous);
+  }
 }
 
 /** Switch between registered states. The machine itself stays present. */
@@ -142,8 +147,9 @@ function switchMachineState(
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);
-  reconcileMachine(ctx, entity, before, after, undefined, false);
-  notifyTraitAdded(entity, after);
+  if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, undefined, false);
+  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, undefined, false);
+  notifyTraitAdded(ctx, entity, after);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -182,17 +188,19 @@ function changeMachinePresence(
     clearTraitMembership(ctx, entity, marker);
   }
   advanceMachineRevision(data, eid);
-  reconcileMachine(ctx, entity, before, after, marker, dying);
+  if (ctx.adding !== entity) reconcileMachine(ctx, entity, before, after, marker, dying);
+  else holdQueryUpdate(ctx.addBatch, reconcileMachine, before, after, marker, dying);
   if (after) {
-    notifyTraitAdded(entity, after);
-    notifyTraitAdded(entity, marker);
+    notifyTraitAdded(ctx, entity, after);
+    notifyTraitAdded(ctx, entity, marker);
   }
 }
 
 function notifyTransition(
+  _ctx: WorldContext,
+  entity: Entity,
   data: MachineInstance,
   subscriptionVersion: number,
-  entity: Entity,
   from: Trait | undefined,
   to: Trait | undefined,
   previous: unknown

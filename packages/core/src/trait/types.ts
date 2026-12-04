@@ -3,7 +3,13 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { EventType, QueryInstance, ValuePredicate, WhereModifier } from '../query/types';
-import type { ConfigurablePair, Relation, RelationPair, RelationSources } from '../relation/types';
+import type {
+  ConfigurablePair,
+  OrderedRelation,
+  Relation,
+  RelationPair,
+  RelationSources,
+} from '../relation/types';
 import type {
   AoSFactory,
   CursorCompiler,
@@ -238,6 +244,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
   relationSourcesByTarget?: RelationSources[];
+  /** Ordered projections of the sources of each target. */
+  orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }
 
 /** A type whose presence can be queried or observed through a trait. */
@@ -316,3 +324,31 @@ export type TraitHook<P extends unknown[] = []> = {
 };
 
 export type TraitInstanceArray = (TraitInstance | undefined)[];
+
+/** Work held for later. It takes the world and the entity ahead of its own inputs. */
+export type HeldCall = (
+  ctx: WorldContext,
+  entity: Entity,
+  a: any,
+  b: any,
+  c: any,
+  d: any,
+  e: any
+) => void;
+
+/**
+ * What a multi-trait add owes once every trait is in place. The adds of a world share these as
+ * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
+ * the add that is still publishing.
+ */
+export type AddBatch = {
+  /** The plain traits gained that a query reads. They settle together. */
+  gained: TraitInstance[];
+  gainedCount: number;
+  /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
+  updates: unknown[];
+  updateCount: number;
+  /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
+  hooks: unknown[];
+  hookCount: number;
+};
