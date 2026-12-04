@@ -12,9 +12,9 @@ import {
 } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
-  reconcileBatch,
-  reconcileDyingTraitQueries,
-  reconcileRelationMove,
+  reconcileRelationQueries,
+  reconcileTrackingQueries,
+  reconcileTraitQueries,
 } from '../query/reconciliation';
 import { notifyWrite, settleWrite } from '../trait/add-batch';
 import {
@@ -25,7 +25,7 @@ import {
   notifyReplacedTarget,
   notifyPairChanged,
 } from '../trait/hooks';
-import { grantTraitMembership, revokeTraitMembership } from '../archetype/move';
+import { revokeTraitMembership } from '../archetype/move';
 import { hasTraitMembership, holdTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
@@ -125,8 +125,7 @@ export function replaceExclusiveTarget(
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    clearTraitMembership(ctx, entity, instance);
-    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, undefined, false);
+    settlePair(ctx, entity, batch, instance, previous, undefined, true);
     throw error;
   }
   commitRelationPair(ctx, instance, entity, target, true, previous, batch);
@@ -150,13 +149,8 @@ export function setScopedRelationPair(
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
-  // Membership comes with the first edge and leaves with the last.
-  let kept = present;
-  if (target === undefined) {
-    clearTraitMembership(ctx, entity, instance);
-    kept = false;
-  } else if (!present) setTraitMembership(ctx, entity, instance);
-  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, kept);
+  if (target !== undefined && !present) holdTraitMembership(getEntityId(entity), instance);
+  settlePair(ctx, entity, batch, instance, previous, target, present);
   const ordered = instance.orderedTraits;
   if (ordered) {
     if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
@@ -532,16 +526,65 @@ export function commitRelationPair(
   addToRelationSources(ctx, instance, entity, target);
 
   if (
-    instance.reconcileMembership ||
+    instance.queries.length ||
+    instance.trackingQueries.length ||
+    instance.anchorRelations.length ||
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+    settlePair(ctx, entity, batch, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);
   }
   notifyTraitAdded(entity, batch, instance, target);
+}
+
+/**
+ * The settle phase of a pair. Part of a batch, the relation's trait settles with the other
+ * traits the add gained, and only the queries of the pair wait here.
+ */
+function settlePair(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  present: boolean
+) {
+  if (batch !== undefined && !present && target !== undefined) {
+    batch.gained[batch.gainedCount++] = instance;
+    present = true;
+  }
+  settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+}
+
+function reconcileRelationMove(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  present: boolean
+): void {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
+    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
+  }
+  if (previous !== undefined)
+    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  if (target === undefined) {
+    revokeTraitMembership(ctx, entity, instance.trait);
+    return;
+  }
+  // The pair check below also updates anchored queries.
+  if (!present && (instance.queries.length || instance.trackingQueries.length)) {
+    reconcileTraitQueries(ctx, entity, instance, 'add');
+  }
+  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
+  if (present && instance.trackingQueries.length !== 0) {
+    reconcileTrackingQueries(ctx, entity, instance, 'add');
+  }
 }
 
 /** Update both indexes of a scope edge before publishing the move. */
@@ -633,6 +676,9 @@ function finishPairRemoval(
   target: Entity
 ): void {
   data.version++;
+  if (data.orderedTraits !== undefined) /* @cold */ {
+    syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
+  }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
 }
 

@@ -56,9 +56,11 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
         : shared && traitCtx.kind === 'trait'
           ? (ensureSharedStore(trait) as never)
           : traitCtx.createStore(),
+    subscribedQueryCount: 0,
     queries: [],
     trackingQueries: [],
     changeWatchers: [],
+    valueQueries: null,
     remnant: null,
     remnantLog: null,
     relationQueries: [],

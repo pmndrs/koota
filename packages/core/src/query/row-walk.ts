@@ -184,6 +184,11 @@ export function walkQueryRows(
       'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
     );
   }
+  if (layout.global) {
+    throw new Error(
+      'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
+    );
+  }
   const instances = binding.instances;
   const columns = instances.length;
   if (columns !== 0 && layout.storage === 'sparse') {
@@ -267,15 +272,15 @@ function guardRowWalk<R, S>(
 
 /** Marks the walked traits as possibly written, since a column write tells no one. */
 function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
-  const instances = binding.instances;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
   binding.walkDepth--;
   endDefer(ctx);
 }
 
 {
   const ctx = { deferDepth: 0, unsettled: false } as WorldContext;
-  const binding = { walkDepth: 0, instances: [] } as unknown as ViewBinding;
+  const binding = { walkDepth: 0, written: [] } as unknown as ViewBinding;
   for (let i = 0; i < 32; i++) {
     const walk = i & 1 ? function first() {} : function second() {};
     guardRowWalk(walk as RowWalk, ctx, binding, undefined!, undefined!, undefined!);

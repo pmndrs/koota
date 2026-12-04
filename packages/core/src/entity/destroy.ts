@@ -2,7 +2,14 @@ import { isArchetypeQuiet } from '../archetype/graph';
 import { getArchetype, holdDyingRow, placeEntity, placeRow, releaseRow } from '../archetype/rows';
 import { placeWithTraits } from '../archetype/move';
 import { assertsEnabled } from '../build-flags';
-import { beginDefer, beginRootDefer, deferCommand, endDefer, endRootDefer } from '../command/buffer';
+import {
+  beginDefer,
+  beginRootDefer,
+  deferCommand,
+  endDefer,
+  endRootDefer,
+  settleWorld,
+} from '../command/buffer';
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
@@ -15,7 +22,7 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { clearDyingPairs } from '../relation/pairs';
+import { clearDyingPairs, syncOrderedViews } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { EMPTY_MASK_PAGE } from '../trait/mask-table';
@@ -115,6 +122,19 @@ export function createEntityRest(ctx: WorldContext, ...traits: ConfigurableTrait
   return entity;
 }
 
+/** Destroys a list the caller owns, in its order. The list waits as one command. */
+export function destroyEntities(ctx: WorldContext, entities: Entity[]) {
+  if (entities.length === 0) return;
+  deferCommand(
+    ctx,
+    applyDestroyEntity,
+    entities.length === 1 ? entities[0] : entities,
+    undefined,
+    undefined
+  );
+  if (ctx.deferDepth === 0) settleWorld(ctx);
+}
+
 export function destroyEntity(ctx: WorldContext, entity: Entity) {
   if (assertsEnabled) {
     assertAliveOrWorldDestroyed(ctx, entity);
@@ -183,9 +203,9 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
  */
 function destroyCascade(ctx: WorldContext, root: Entity) {
   const entityQueue = ctx.destroyQueue;
-  entityQueue.push(root);
   // The entity that is dying and has not finished leaving.
   let leaving: Entity | undefined;
+
   try {
     for (let entity: Entity | undefined = root; entity !== undefined; entity = entityQueue.pop()) {
       // A cycle or shared descendant can enqueue a handle more than once.
@@ -355,6 +375,9 @@ function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: Tr
     const targets = getStoredRelationTargets(instance, entity);
     for (const target of targets) emit(instance.removeSubscriptions, entity, target);
     detachRelationTargets(instance, entity);
+    const ordered = instance.orderedTraits;
+    if (ordered)
+      for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false, undefined);
     // Other hooks follow, so the entity stops holding the relation as it loses its targets. A
     // query that looks in between finds the two agree.
     clearDyingTraitMembership(ctx, entity, instance);

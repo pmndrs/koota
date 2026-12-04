@@ -5,6 +5,7 @@ import type { Entity } from '../entity/types';
 import { hasIdentifier } from '../identifier/lookup';
 import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
+import { holdsTrait } from '../trait/membership';
 import type { WorldContext } from '../world/types';
 import type {
   OrGroup,
@@ -162,10 +163,14 @@ export function matchesQueryFilters(
     if (pair.term <= 2 && hasFilterPair(ctx, entity, pair) !== (pair.term === 1)) return false;
   }
 
-  if (or) return true;
   const eid = getEntityId(entity);
+  const required = orFilters.requiredValues;
+  if (required !== null && !matchesRequiredValues(required, eid)) return false;
+  if (or) return true;
   const words = getMatchWords(ctx.archetypes, eid);
   if (matchesOrMasks(ctx, orFilters.orMasks!, words, eid)) return true;
+  const values = orFilters.orValues;
+  if (values !== null && matchesOrValues(ctx, values, eid)) return true;
   const branches = orFilters.not;
   for (let i = 0; i < branches.length; i++) {
     const branch = branches[i];
@@ -178,6 +183,20 @@ export function matchesQueryFilters(
       }
     }
     if (!held) return true;
+  }
+  return false;
+}
+
+function matchesRequiredValues(values: ValueFilter[], eid: number) {
+  for (let i = 0; i < values.length; i++) if (!values[i].test(eid)) return false;
+  return true;
+}
+
+/** An alternative on a value is met by an entity that holds the trait and passes its test. */
+function matchesOrValues(ctx: WorldContext, values: ValueFilter[], eid: number) {
+  for (let i = 0; i < values.length; i++) {
+    const { instance, test } = values[i];
+    if (holdsTrait(ctx, eid, instance) && test(eid)) return true;
   }
   return false;
 }
@@ -201,14 +220,6 @@ export /* @inline @pure */ function hasFilterPair(
   return matches !== undefined
     ? hasRelationTargetInSet(ctx, filter.relation, entity, matches)
     : hasRelationPair(ctx, entity, filter);
-}
-
-/** A mask-only alternative survives into the next tracking batch while its entity is alive. */
-export function matchesLiveOrMasks(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  return (
-    isEntityAlive(ctx.entityIndex, entity) &&
-    matchesOrMasks(ctx, query.filters!.orGroups[0].masks, getEntityId(entity))
-  );
 }
 
 /** Any held positive bit or absent negative bit satisfies the disjunction. */

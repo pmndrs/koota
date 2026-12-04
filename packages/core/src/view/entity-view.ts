@@ -1,7 +1,7 @@
 import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { finishUntrackedWalk, takeIterationBuffers, walkDetecting } from './iteration';
+import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
   Callback,
   EntitySource,
@@ -109,12 +109,15 @@ export class EntityView {
     const source = this.getSource();
     const { dense, length } = source;
     const guard = this.guard;
+    // A write inside the callback can take an entity out of the sequence at once.
+    guard.readers++;
     guard.iterating++;
     beginDefer(this.ctx);
     try {
       for (let i = 0; i < length; i++) callback(dense[i] as Entity, i);
     } finally {
       guard.iterating--;
+      if (source.dense === dense) guard.readers--;
       endDefer(this.ctx);
     }
   }
@@ -136,17 +139,21 @@ export class EntityView {
     if (length === 0) return this;
     const { ctx, binding, pool } = this;
     const guard = this.guard;
+    const entities = dense as Entity[];
     const buffers = takeIterationBuffers(pool, binding);
     buffers.guard = guard;
+    // A write inside the callback can take an entity out of the sequence at once.
+    buffers.source = source;
+    buffers.reading = dense;
+    guard.readers++;
     guard.iterating++;
     beginDefer(ctx);
-    const revision = ctx.trackingRevision;
-    if (binding.untracked === revision) {
+    if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
       buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores, 0);
       endEach(ctx, buffers);
     } else {
-      walkDetecting(ctx, binding, source, length, callback, buffers);
+      walkDetecting(ctx, binding, entities, length, callback, buffers);
     }
     return this;
   }

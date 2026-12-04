@@ -3,10 +3,16 @@ import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
-import { refreshMembershipHandler } from './reconciliation';
 import { isQuery } from './query';
 import { ensureInlineQuery, ensureQueryInstance, watchQuery } from './registry';
-import type { Query, QueryInstance, QueryParameter, QuerySubscriber } from './types';
+import type {
+  Query,
+  QueryInstance,
+  QueryParameter,
+  QuerySubscriber,
+  QuerySubscription,
+  QuerySubscriptions,
+} from './types';
 
 /** Count a subscribed query on the world and once on every input that can change its membership. */
 function countSubscribedQuery(query: QueryInstance, delta: 1 | -1) {
@@ -18,15 +24,14 @@ function countSubscribedQuery(query: QueryInstance, delta: 1 | -1) {
       inputs.add(getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait)!);
     }
   }
-  for (const instance of inputs) {
-    instance.subscribedQueryCount += delta;
-    refreshMembershipHandler(ctx, instance);
-  }
+  for (const instance of inputs) instance.subscribedQueryCount += delta;
 }
 
 function ensureQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubscriptions {
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key]) return query[key];
+  // A query without a list starts to work out who enters and leaves it.
+  watchQuery(query.ctx, query);
   const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QuerySubscription>(), {
     dependents: undefined,
     delivery: undefined,
@@ -87,9 +92,7 @@ function subscribeQuery(
   added: boolean
 ): () => void {
   const query = resolveQueryArgs(ctx, args);
-  watchQuery(ctx, query);
-  const key = added ? 'addSubscriptions' : 'removeSubscriptions';
-  return subscribeSet(ctx, (query[key] ??= new Set()), callback);
+  return subscribeHook(ctx, callback, (listener) => subscribeQueryInstance(query, added, listener));
 }
 
 /** Backs onEnter. Reports entities that start matching from now on. */

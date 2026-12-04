@@ -74,6 +74,10 @@ export function createTraitDefinition<S extends TraitSchema>(
     // Another kind brings accessors of its own, which say nothing of this.
     direct: accessors === undefined && storesDirectly(schema, type),
     registered: false,
+    valueModifiers: undefined,
+    globalModifier: undefined,
+    readModifier: undefined,
+    globalReadModifier: undefined,
     onRegister: undefined,
     machine: undefined,
     relation: null,

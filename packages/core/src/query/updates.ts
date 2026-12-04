@@ -4,7 +4,7 @@ import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import { checkQueryTracking } from './tracking';
+import { matchesTrackingQuery } from './tracking';
 import type { QueryInputs, QueryInstance, QuerySubscription, QuerySubscriptions } from './types';
 
 /**
@@ -81,7 +81,7 @@ export function queueQueryRecheck(
 export function recheckQuery(query: QueryInstance, entity: Entity, tracked: boolean) {
   const ctx = query.ctx;
   const match = query.isTracking
-    ? checkQueryTracking(ctx, query, entity, 'change', 0, 0)
+    ? matchesTrackingQuery(ctx, query, entity)
     : matchesQueryWithFilters(ctx, query, entity);
   if (!match) removeEntityFromQuery(query, entity);
   else if (!query.isTracking || tracked || !query.entities.has(entity))

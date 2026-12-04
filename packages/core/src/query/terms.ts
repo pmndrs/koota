@@ -8,7 +8,7 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait, createTraitDefinition } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { getTrackingType, isTrackingModifier } from './modifiers';
+import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
 import { ensureTraitStamps } from '../trait/membership';
 import { isModifier, resolveTargetQuery } from './query';
 import type {
@@ -182,8 +182,6 @@ function addMaskBits(masks: number[], genId: number, bits: number, term: 1 | 2 |
 function ensureQueryFilters(query: QueryInstance) {
   return (query.filters ??= {
     pairs: [],
-    reconcileWrite: null,
-    valueRevision: 0,
     requiredValues: null,
     orGroups: [],
     keepStaticMatches: false,
@@ -194,12 +192,14 @@ function ensureQueryFilters(query: QueryInstance) {
 function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
   const [trait, predicate] = modifier.inputs;
   const instance = ensureTraitInstance(ctx, trait);
+  // A stamped trait reports its writes, which is how a write reaches the query.
+  ensureTraitStamps(ctx, instance);
   const read = bindValueReader(ctx, instance);
   return { instance, test: (eid) => predicate(read(eid)) };
 }
 
 /** Reuse one complete record when reading a column-backed trait for a predicate. */
-export function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
+function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
   const { get, getInto, type } = instance.trait[$internal];
   const { store } = instance;
   if (type !== 'soa') return (eid: number) => get(eid, store);
@@ -338,7 +338,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         // A read trait is required like the bare trait. A read Global is none of these traits.
         for (let j = 0; j < traits.length; j++) {
           required.push(ensureTraitInstance(ctx, traits[j]));
-          query.traits.push(traits[j]);
         }
       } else {
         for (let j = 0; j < traits.length; j++) ensureTraitInstance(ctx, traits[j]);

@@ -1,7 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { notifyQuerySubscribers } from './hooks';
+import { notifyQuerySubscribers } from './updates';
 import { clearTrackedPairs } from './tracking';
 import type { QueryInstance } from './types';
 
@@ -16,6 +16,11 @@ export function clearQueryResults(query: QueryInstance) {
   query.exposed.clear();
   if (query.readers !== 0) detachWalkedSet(query);
   if (query.isTracking) query.entities.clear();
+  // A query without a list stops reading the rows of its archetypes.
+  if (query.nodes !== null) {
+    query.nodes.length = 0;
+    query.countedAt = -1;
+  }
   query.version++;
 }
 

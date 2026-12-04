@@ -2,7 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { getRemnantTrait, leavesRemnant } from '../trait/remnant';
-import { getTrackingType } from '../query/modifiers';
+import { getTrackingType, isGlobalModifier, isReadModifier } from '../query/modifiers';
 import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
@@ -20,6 +20,7 @@ const entityBinding: ViewBinding = {
   walkDepth: 0,
   params: [],
   traits: [],
+  instances: [],
   stores: [],
   written: [],
   projection: [],
@@ -42,10 +43,17 @@ const entityBinding: ViewBinding = {
  */
 export function refreshViewBinding(binding: ViewBinding) {
   binding.epoch = storageEpoch;
-  const { ctx, scope, instances, stores } = binding;
+  const { ctx, scope, instances, stores, projection } = binding;
   if (ctx === null) return;
   let moved = false;
   for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) moved = true;
+  // A world trait is none of the walked traits, so its entry says where it was stored.
+  for (let i = 0; i < projection.length; i++) {
+    const part = projection[i];
+    if (typeof part !== 'function' && part.storage !== part.instance.trait[$internal].storageKey) {
+      moved = true;
+    }
+  }
   const chained = scope !== null && scope.nodes !== null;
   const filter = scope === null ? null : scope.rowFilter;
   if (!moved && chained === binding.chained && filter === binding.filter) return;
@@ -55,7 +63,8 @@ export function refreshViewBinding(binding: ViewBinding) {
     binding.traits.length = 0;
     instances.length = 0;
     stores.length = 0;
-    binding.projection.length = 0;
+    binding.written.length = 0;
+    projection.length = 0;
     binding.targets.length = 0;
     fillViewBinding(ctx, scope, binding.params, binding);
   }
@@ -92,6 +101,7 @@ export function ensureViewBinding(
     walkDepth: 0,
     params,
     traits: [],
+    instances: [],
     stores: [],
     written: [],
     projection: [],
@@ -137,6 +147,23 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (isGlobalModifier(param) || isReadModifier(param)) {
+        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        const read = isReadModifier(param);
+        const count = read ? param.inputs.length : 1;
+        for (let t = 0; t < count; t++) {
+          const term = read ? param.inputs[t] : param;
+          const row = typeof term === 'function';
+          const trait = row ? term : term.inputs[0];
+          if (row && trait[$internal].type === 'tag') continue;
+          const instance = getTraitInstance(ctx.traitInstances, trait);
+          const mode = row ? 'read' : read ? 'globalRead' : 'global';
+          if (instance === undefined || projection[argument++] !== internProjection(instance, mode))
+            return false;
+          if (row) index++;
+        }
+        continue;
+      }
       const removed = getTrackingType(param) === 'remove';
       for (let j = 0; j < param.traits.length; j++) {
         let trait = param.traits[j];
@@ -170,7 +197,7 @@ function fillViewBinding(
   params: QueryParameter[],
   binding: ViewBinding
 ) {
-  const { traits, stores, written, projection, targets } = binding;
+  const { traits, instances, stores, written, projection, targets } = binding;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
     if (isIdentifierPair(param) || isIdentifier(param)) continue;
@@ -181,6 +208,28 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (isGlobalModifier(param) || isReadModifier(param)) {
+        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        const read = isReadModifier(param);
+        const count = read ? param.inputs.length : 1;
+        for (let t = 0; t < count; t++) {
+          const term = read ? param.inputs[t] : param;
+          const row = typeof term === 'function';
+          const trait = row ? term : term.inputs[0];
+          if (row && trait[$internal].type === 'tag') continue;
+          const instance = ensureTraitInstance(ctx, trait);
+          // A read trait is walked with the row but is none of the traits a walk may write. A
+          // world trait is required of the world and is none of the walked traits.
+          if (row) {
+            traits.push(trait);
+            instances.push(instance);
+            stores.push(instance.store);
+          }
+          projection.push(internProjection(instance, row ? 'read' : read ? 'globalRead' : 'global'));
+          targets.push(undefined);
+        }
+        continue;
+      }
       // A Removed term hands the value the entity lost, which its remnant holds.
       const removed = getTrackingType(param) === 'remove';
       for (let j = 0; j < param.traits.length; j++) {
@@ -191,6 +240,7 @@ function fillViewBinding(
         projection.push(trait);
         targets.push(undefined);
         const instance = ensureTraitInstance(ctx, trait);
+        instances.push(instance);
         written.push(instance);
         stores.push(instance.store);
       }
@@ -201,6 +251,7 @@ function fillViewBinding(
       projection.push(trait);
       targets.push(undefined);
       const instance = ensureTraitInstance(ctx, trait);
+      instances.push(instance);
       written.push(instance);
       stores.push(instance.store);
     }
@@ -224,14 +275,18 @@ function bindPairProjection(
 
 const projections = new WeakMap<TraitInstance, { [M in Projection['mode']]?: Projection }>();
 
-/** One interned entry per instance and mode, so bindings and iterator caches compare identity. */
-function internProjection<M extends Projection['mode']>(
-  instance: TraitInstance,
-  mode: M
-): Extract<Projection, { mode: M }> {
+/**
+ * One interned entry per instance and mode, so bindings and iterator caches compare identity. An
+ * entry is for where the trait is stored, so a trait that has moved gets a new one and nothing
+ * compiled for the old storage is found under it.
+ */
+function internProjection(instance: TraitInstance, mode: Projection['mode']): Projection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
-  return (modes[mode] ??= { instance, mode } as Projection) as Extract<Projection, { mode: M }>;
+  const storage = instance.trait[$internal].storageKey;
+  const entry = modes[mode];
+  if (entry !== undefined && entry.storage === storage) return entry;
+  return (modes[mode] = { instance, mode, storage } as Projection);
 }
 
 /** A pair matches a stored projection by relation instance, read mode and target query match set. */
