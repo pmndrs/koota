@@ -20,6 +20,6 @@ At its core, Koota is a **world** that owns **entities** and gives them data thr
 
 **[View](src/view/)**. A sequence of entities that can be walked with their records. A query supplies its matching entities and an ordered relation keeps a list. Sorting a query derives a new order, while sorting an ordered relation reorders its list in place. A view chooses which traits a walk hands back, so it can expose just positions even when velocity is also required to match.
 
-**[Command](src/command/)**. A change to what an entity holds or whether it exists, such as add, remove and destroy. Each domain defines its own commands. Inside a walk, a hook or `world.defer` a command joins the **buffer** and applies in call order when the outermost scope ends, so a walk never loses a row. Outside a scope it applies at once.
+**[Command](src/command/)**. A change to what an entity holds or whether it exists, such as add, remove and destroy. Each domain defines its own commands. Inside a walk, a hook or `world.defer` a command joins the **buffer** and applies in call order when the outermost scope ends, so a walk never loses a row. Outside a scope it applies at once. A command that adds runs in three phases. It **writes** everything it names, then queries **settle** on the result, then hooks are **notified** in the order written.
 
 **[Actions](src/actions.ts)**. A group of named operations that read or write a world’s data. An action such as `equip` can link a character to an item and update the character’s traits.

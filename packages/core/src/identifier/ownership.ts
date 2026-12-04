@@ -7,11 +7,11 @@ import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconcilia
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { holdQueryUpdate } from '../trait/add-batch';
+import { settleWrite } from '../trait/add-batch';
 import { emit, notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
 import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
-import type { TraitInstance } from '../trait/types';
+import type { AddBatch, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 
@@ -83,8 +83,16 @@ export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
     K | undefined;
 }
 
-/** Validate ownership before committing both directions, then notify the core. */
-export function addIdentifierPair(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
+/**
+ * Validate ownership, write the mapping in both directions, then settle and notify. Part of a
+ * multi-trait add, it takes that batch and leaves the later phases to it.
+ */
+export function addIdentifierPair(
+  ctx: WorldContext,
+  entity: Entity,
+  pair: IdentifierPair,
+  batch: AddBatch | undefined
+) {
   const trait = pair.identifier[$internal].trait;
   let data = getTraitInstance(ctx.traitInstances, trait);
   if (!data) {
@@ -121,7 +129,9 @@ export function addIdentifierPair(ctx: WorldContext, entity: Entity, pair: Ident
   page[eid & 1023] = pair.target;
   if (previous === undefined) setTraitMembership(ctx, entity, data);
 
-  notifyIdentifierAssignment(ctx, entity, data, pair, previous);
+  settleWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous);
+  if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
+  notifyTraitAdded(entity, batch, data, pair.target);
 }
 
 /** Replacing a key is rare. Releasing the last old key may have removed this scope's bucket. */
@@ -162,23 +172,6 @@ export function addSharedIdentifierOwner(
   }
 }
 
-/** Publish the committed mapping to queries and subscribers. */
-function notifyIdentifierAssignment(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  pair: IdentifierPair,
-  previous: IdentifierKey | undefined
-) {
-  if (ctx.adding === entity) {
-    holdQueryUpdate(ctx.addBatch, reconcileIdentifierAssignment, data, pair, previous);
-  } else batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
-  if (previous !== undefined) {
-    notifyReplacedTarget(ctx, entity, data, previous);
-  }
-  notifyTraitAdded(ctx, entity, data, pair.target);
-}
-
 function reconcileIdentifierAssignment(
   ctx: WorldContext,
   entity: Entity,
@@ -186,6 +179,9 @@ function reconcileIdentifierAssignment(
   pair: IdentifierPair,
   previous: IdentifierKey | undefined
 ) {
+  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
+  }
   if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
   if (data.identifier!.queries.size !== 0) {
     if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);

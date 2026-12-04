@@ -17,6 +17,7 @@ import { holdHook, holdTraitAdded } from './add-batch';
 import { getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type {
+  AddBatch,
   RelationFilterHooks,
   Slot,
   Subscriber,
@@ -237,17 +238,17 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
 }
 
 /**
- * Add hooks see the initial value first. A multi-trait add of the entity holds them until every
- * trait is in place.
+ * The notify phase of an added trait or pair. Add hooks see the initial value first. Part of a
+ * batch, they wait until every write of the batch is in place.
  */
 export /* @inline */ function notifyTraitAdded(
-  ctx: WorldContext,
   entity: Entity,
+  batch: AddBatch | undefined,
   data: TraitInstance,
-  target?: string | number
+  target: string | number | undefined
 ) {
-  if (ctx.adding === entity) holdTraitAdded(ctx, data, target);
-  else emitTraitAdded(entity, data, target);
+  if (batch === undefined) emitTraitAdded(entity, data, target);
+  else holdTraitAdded(batch, data, target);
 }
 
 /** @inline */
@@ -260,18 +261,18 @@ export function emitTraitAdded(
   emit(data.changeSubscriptions, entity, target);
 }
 
-/** Scope moves and key replacements publish the old target after committing the new one. */
+/** Scope moves and key replacements tell the old target after the new one is in place. */
 export function notifyReplacedTarget(
-  ctx: WorldContext,
   entity: Entity,
+  batch: AddBatch | undefined,
   data: TraitInstance,
   target: string | number
 ) {
-  if (ctx.adding === entity) holdHook(ctx.addBatch, deliverRemoved, data, target);
-  else emit(data.removeSubscriptions, entity, target);
+  if (batch === undefined) emit(data.removeSubscriptions, entity, target);
+  else holdHook(batch, emitReplacedTarget, data, target);
 }
 
-function deliverRemoved(
+function emitReplacedTarget(
   _ctx: WorldContext,
   entity: Entity,
   data: TraitInstance,

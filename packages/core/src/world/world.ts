@@ -128,7 +128,6 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
-    adding: -1 as Entity,
     addBatch: createAddBatch(),
     settledCallbacks: undefined,
     settledQueue: [],

@@ -1,3 +1,4 @@
+import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import type { AddBatch, HeldCall, TraitInstance } from './types';
 
@@ -51,15 +52,53 @@ function pushCall(
 
 /** The add hooks of a trait or pair, held only when the trait has a subscriber to call. */
 export function holdTraitAdded(
-  ctx: WorldContext,
+  batch: AddBatch,
   data: TraitInstance,
   target: string | number | undefined
 ) {
   if (data.addSubscriptions.count !== 0 || data.changeSubscriptions.count !== 0) {
-    const batch = ctx.addBatch;
     const count = batch.hookCount;
     batch.hooks[count] = data;
     batch.hooks[count + 1] = target;
     batch.hookCount = count + 6;
   }
+}
+
+/**
+ * The settle phase of a write, the call that reconciles its queries. Part of a batch, it waits
+ * until every write of the batch is in place. A write on its own settles now.
+ */
+/** @inline */
+export function settleWrite(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  call: (ctx: WorldContext, entity: Entity, a: any, b: any, c: any, d: any) => void,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown
+) {
+  if (batch === undefined) call(ctx, entity, a, b, c, d);
+  else holdQueryUpdate(batch, call, a, b, c, d);
+}
+
+/**
+ * The notify phase of a write, for a hook that is not the add of a trait. Part of a batch, it
+ * waits its turn behind the hooks of the writes before it. A write on its own notifies now.
+ */
+/** @inline */
+export function notifyWrite(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  call: HeldCall,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown,
+  e?: unknown
+) {
+  if (batch === undefined) call(ctx, entity, a, b, c, d, e);
+  else holdHook(batch, call, a, b, c, d, e);
 }
