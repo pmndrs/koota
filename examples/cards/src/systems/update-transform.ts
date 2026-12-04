@@ -1,9 +1,9 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { Dragging, Position, Rotation, Scale, Velocity } from '../traits';
 
 export function updateTransform(world: World) {
   world
-    .query(Velocity, Position, Rotation, Scale)
+    .query(R(Velocity), Position, Rotation, Scale)
     .each((velocity, position, rotation, scale, entity) => {
       const isDragging = entity.has(Dragging);
 

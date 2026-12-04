@@ -1,4 +1,4 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import * as THREE from 'three';
 import { Avoidance, Movement, SpatialHashMap, Transform } from '../traits';
 
@@ -6,7 +6,7 @@ const acceleration = new THREE.Vector3();
 
 export function updateAvoidance(world: World) {
   world
-    .query(Avoidance, Transform, Movement, Global(SpatialHashMap))
+    .query(R(Avoidance, Transform), Movement, R(Global(SpatialHashMap)))
     .each((avoidance, { position }, { velocity }, spatialHashMap) => {
       let neighbors = spatialHashMap.getNearbyEntities(
         position.x,

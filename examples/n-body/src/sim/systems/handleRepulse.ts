@@ -1,11 +1,11 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Circle, Mass, Position, Repulse, Time, Velocity } from '../traits';
 
 export const handleRepulse = ({ world }: { world: World }) => {
-  const repulsors = world.query(Repulse, Position, Circle, Global(Time));
+  const repulsors = world.query(Repulse, R(Position), Circle, R(Global(Time)));
   if (repulsors.length === 0) return;
 
-  const bodies = world.query(Position, Velocity, Mass);
+  const bodies = world.query(R(Position), Velocity, R(Mass));
 
   repulsors.each((repulse, position, circle, { delta }, entity) => {
     // Count down the delay

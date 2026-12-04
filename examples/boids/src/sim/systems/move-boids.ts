@@ -1,11 +1,11 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Position, Time, Velocity } from '../traits';
 import { CONFIG } from '../config';
 
 export const moveBoids = ({ world }: { world: World }) => {
   const { maxVelocity, minVelocity } = CONFIG;
 
-  world.query(Position, Velocity, Global(Time)).each((position, velocity, { delta }) => {
+  world.query(Position, Velocity, R(Global(Time))).each((position, velocity, { delta }) => {
     // Clamp velocity magnitude
     const speedSq = velocity.x ** 2 + velocity.y ** 2 + velocity.z ** 2;
     const speed = Math.sqrt(speedSq);

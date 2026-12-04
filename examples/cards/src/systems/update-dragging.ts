@@ -1,4 +1,4 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Dragging, Pointer, Position, Time, Velocity } from '../traits';
 import { dampedLerp } from '../utils/lerp';
 
@@ -6,7 +6,7 @@ const VELOCITY_DAMPING = 0.5;
 
 export function updateDragging(world: World) {
   world
-    .query(Position, Velocity, Dragging, Global(Pointer), Global(Time))
+    .query(Position, Velocity, R(Dragging, Global(Pointer), Global(Time)))
     .each((position, velocity, dragging, pointer, { delta }) => {
       const oldX = position.x;
       const oldY = position.y;

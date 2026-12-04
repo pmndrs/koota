@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { CONSTANTS } from '../constants';
 import { Circle, Color, Mass, Position, Velocity } from '../trait';
 import { addBody } from './init';
@@ -11,7 +11,7 @@ export const recycleBodiesSim = ({ world }: { world: World }) => {
   if (entities.length === 0) draining = false;
   if (entities.length > CONSTANTS.BODIES * 0.95) draining = true;
 
-  entities.select(Position).each((position, entity) => {
+  entities.select(R(Position)).each((position, entity) => {
     if (position.y < CONSTANTS.FLOOR) {
       // Remove the entity
       entity.destroy();

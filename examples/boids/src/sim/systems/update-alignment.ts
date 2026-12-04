@@ -1,11 +1,11 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { Forces, NeighborOf, Velocity } from '../traits';
 import { CONFIG } from '../config';
 
 export const updateAlignment = ({ world }: { world: World }) => {
   const { alignmentFactor } = CONFIG;
 
-  world.query(Forces, Velocity, NeighborOf('*')).each(({ alignment }, velocity, neighbors) => {
+  world.query(Forces, R(Velocity), NeighborOf('*')).each(({ alignment }, velocity, neighbors) => {
     alignment.x = 0;
     alignment.y = 0;
     alignment.z = 0;

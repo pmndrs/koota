@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { Card, Dragging, Position, Ref, Rotation, Scale, ZIndex } from '../traits';
 
 export function syncToDOM(world: World) {
@@ -9,7 +9,7 @@ export function syncToDOM(world: World) {
    * using the ZIndex trait to store the relevant data directly on the card entity.
    */
   world
-    .query(Card, Position, Rotation, Scale, Ref, ZIndex)
+    .query(R(Card, Position, Rotation, Scale, Ref, ZIndex))
     .each((_card, position, rotation, scale, ref, zIndex, entity) => {
       if (!ref) return;
 

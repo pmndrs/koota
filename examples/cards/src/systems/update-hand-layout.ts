@@ -1,4 +1,4 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Dragging, Hand, OrderedCards, Position, Time, Viewport, ZIndex } from '../traits';
 import { dampedLerp } from '../utils/lerp';
 
@@ -6,7 +6,7 @@ const POSITION_DAMPING = 1 - Math.pow(0.001, 1 / 60); // smooth transition
 
 export function updateHandLayout(world: World) {
   world
-    .query(Hand, OrderedCards, Global(Time), Global(Viewport))
+    .query(R(Hand), OrderedCards, R(Global(Time), Global(Viewport)))
     .each((hand, cards, { delta }, viewport) => {
       const fanSpread = hand.fanSpreadDeg; // degrees
       const fanRadius = hand.fanRadius; // pixels

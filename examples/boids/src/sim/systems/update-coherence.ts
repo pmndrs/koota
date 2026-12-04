@@ -1,11 +1,11 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { Forces, NeighborOf, Position } from '../traits';
 import { CONFIG } from '../config';
 
 export const updateCoherence = ({ world }: { world: World }) => {
   const { coherenceFactor } = CONFIG;
 
-  world.query(Forces, Position, NeighborOf('*')).each(({ coherence }, position, neighbors) => {
+  world.query(Forces, R(Position), NeighborOf('*')).each(({ coherence }, position, neighbors) => {
     coherence.x = 0;
     coherence.y = 0;
     coherence.z = 0;

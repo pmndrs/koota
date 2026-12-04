@@ -1,11 +1,11 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Ball, Position, Scale, Velocity, Wall } from '../traits';
 
 const BOUNCE = 0.2;
 
 export function collideWithWalls(world: World) {
   world
-    .query(Position, Velocity, Ball, Global(Wall))
+    .query(Position, Velocity, R(Ball, Global(Wall)))
     .each((position, velocity, { radius }, wall, entity) => {
       const scale = entity.get(Scale)?.value ?? 1;
       const scaledRadius = radius * scale;

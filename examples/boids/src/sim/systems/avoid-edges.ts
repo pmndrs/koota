@@ -1,11 +1,11 @@
-import type { World } from 'koota';
+import { R, type World } from 'koota';
 import { Forces, Position } from '../traits';
 import { CONFIG } from '../config';
 
 export const avoidEdges = ({ world }: { world: World }) => {
   const { avoidEdgesFactor, avoidEdgesMaxDistance } = CONFIG;
 
-  world.query(Forces, Position).each(({ avoidEdges }, position) => {
+  world.query(Forces, R(Position)).each(({ avoidEdges }, position) => {
     const distance = Math.sqrt(position.x ** 2 + position.y ** 2 + position.z ** 2);
 
     if (distance > avoidEdgesMaxDistance) {

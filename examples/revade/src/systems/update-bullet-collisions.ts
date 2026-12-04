@@ -1,10 +1,10 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Bullet, IsDying, IsEnemy, SpatialHashMap, Transform } from '../traits';
 
 export function updateBulletCollisions(world: World) {
   world
     .query(Bullet, Transform)
-    .select(Transform, Global(SpatialHashMap))
+    .select(R(Transform, Global(SpatialHashMap)))
     .each(({ position }, spatialHashMap, entity) => {
       const nearbyEntities = spatialHashMap.getNearbyEntities(position.x, position.y, position.z, 2);
 

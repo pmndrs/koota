@@ -1,4 +1,4 @@
-import { Global, type Entity, type World } from 'koota';
+import { Global, R, type Entity, type World } from 'koota';
 import * as THREE from 'three';
 import { IsEnemy, IsPlayer, Movement, ShieldVisibility, SpatialHashMap, Transform } from '../traits';
 
@@ -8,7 +8,7 @@ const pushForce = new THREE.Vector3();
 
 export function pushEnemies(world: World) {
   world
-    .query(IsPlayer, Transform, Movement, Global(SpatialHashMap))
+    .query(IsPlayer, R(Transform, Movement, Global(SpatialHashMap)))
     .each(({ position }, { velocity }, spatialHashMap, player) => {
       // Get nearby entities
       const nearbyEntities = spatialHashMap.getNearbyEntities(

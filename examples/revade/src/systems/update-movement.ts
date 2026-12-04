@@ -1,4 +1,4 @@
-import { Global, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import * as THREE from 'three';
 import { Movement, Time, Transform } from '../traits';
 
@@ -6,7 +6,7 @@ const tmpvec3 = new THREE.Vector3();
 
 export function updateMovement(world: World) {
   world
-    .query(Transform, Movement, Global(Time))
+    .query(Transform, Movement, R(Global(Time)))
     .each((transform, { velocity, maxSpeed, force }, { delta }) => {
       // Apply max speed
       velocity.clampLength(0, maxSpeed);

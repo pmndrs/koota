@@ -1,4 +1,4 @@
-import { type World } from 'koota';
+import { R, type World } from 'koota';
 import * as THREE from 'three';
 import { IsEnemy, Movement, Targeting, Transform } from '../traits';
 
@@ -6,7 +6,7 @@ const acceleration = new THREE.Vector3();
 
 export function followPlayer(world: World) {
   world
-    .query(IsEnemy, Transform, Movement, Targeting('*'))
+    .query(IsEnemy, R(Transform), Movement, Targeting('*'))
     .each((transform, { velocity, thrust, damping }, target) => {
       // The exclusive Targeting relation passes its target
       if (!target.has(Transform)) return;
