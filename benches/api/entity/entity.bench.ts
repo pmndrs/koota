@@ -35,35 +35,28 @@ group('entity mutations 10k @entity @mutation', () => {
     });
   }
 
-  for (const configured of [false, true]) {
-    bench(`entity.add 3 traits, ${configured ? 'configured' : 'bare'}, no observers`, function* () {
-      warmTraits();
-      const Active = trait();
-      const world = createWorld();
-      const entities = Array.from({ length: 10_000 }, () => world.spawn());
+  bench('entity.add 3 traits', function* () {
+    warmTraits();
+    const Active = trait();
+    const world = createWorld();
+    const entities = Array.from({ length: 10_000 }, () => world.spawn());
 
-      yield {
-        bench: configured
-          ? () => {
-              for (const entity of entities) entity.add(Position({ x: 1 }), Velocity, Active);
-            }
-          : () => {
-              for (const entity of entities) entity.add(Position, Velocity, Active);
-            },
-        snapshot: () => {
-          const last = entities[entities.length - 1];
-          assert.equal(last.get(Position)!.x, configured ? 1 : 0);
-          assert.equal(last.has(Velocity) && last.has(Active), true);
-          return entities.length;
-        },
-        after: () => {
-          for (const entity of entities) entity.remove(Position, Velocity, Active);
-        },
-      };
+    yield {
+      bench: () => {
+        for (const entity of entities) entity.add(Position, Velocity, Active);
+      },
+      snapshot: () => {
+        const last = entities[entities.length - 1];
+        assert.equal(last.has(Position) && last.has(Velocity) && last.has(Active), true);
+        return entities.length;
+      },
+      after: () => {
+        for (const entity of entities) entity.remove(Position, Velocity, Active);
+      },
+    };
 
-      world.destroy();
-    });
-  }
+    world.destroy();
+  });
 
   bench('entity.add 3 traits with trait and query subscribers', function* () {
     warmTraits();

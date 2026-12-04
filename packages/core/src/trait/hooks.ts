@@ -13,7 +13,7 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { addedPairInBatch, queueAddEvent } from './add-batch';
+import { holdHook, holdTraitAdded } from './add-batch';
 import { getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type {
@@ -236,16 +236,18 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   }
 }
 
-/** Batch delivery looks up subscribers after query callbacks and earlier trait hooks have run. */
+/**
+ * Add hooks see the initial value first. A multi-trait add of the entity holds them until every
+ * trait is in place.
+ */
 export /* @inline */ function notifyTraitAdded(
   ctx: WorldContext,
   entity: Entity,
   data: TraitInstance,
   target?: string | number
 ) {
-  if (ctx.adding === entity) {
-    queueAddEvent(ctx.addBatch!, target === undefined ? data : { data, target });
-  } else emitTraitAdded(entity, data, target);
+  if (ctx.adding === entity) holdTraitAdded(ctx, data, target);
+  else emitTraitAdded(entity, data, target);
 }
 
 /** @inline */
@@ -265,9 +267,17 @@ export function notifyReplacedTarget(
   data: TraitInstance,
   target: string | number
 ) {
-  const subs = data.removeSubscriptions;
-  if (ctx.adding === entity) queueAddEvent(ctx.addBatch!, () => emit(subs, entity, target));
-  else emit(subs, entity, target);
+  if (ctx.adding === entity) holdHook(ctx.addBatch, deliverRemoved, data, target);
+  else emit(data.removeSubscriptions, entity, target);
+}
+
+function deliverRemoved(
+  _ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number
+) {
+  emit(data.removeSubscriptions, entity, target);
 }
 
 /** Attaches a callback to a trait hook after resolving its entity, exact target or relation filter. */
@@ -283,8 +293,6 @@ function subscribeTrait(
   if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
-  if (event !== 'removeSubscriptions' && trait[$internal].kind === 'trait')
-    ctx.observesTraitAdds = true;
   if (event === 'changeSubscriptions') ctx.trackingRevision++;
   return subscribeHook(ctx, callback, (listener) => {
     const resolved = resolveHookCallback(ctx, input, listener);
@@ -362,12 +370,7 @@ function ensureRelationFilterHooks(
   // The filter reports a target once as it enters and once as it leaves.
   const notify = (subs: Subscriptions, target: Entity) => {
     const sources = getRelationSources(ctx, pair.relation as Relation<Trait>, target);
-    for (let i = 0; i < sources.length; i++) {
-      const source = sources[i];
-      const batch = ctx.addBatch;
-      if (batch?.publishing === source && addedPairInBatch(batch, instance, target)) continue;
-      emit(subs, source, target);
-    }
+    for (let i = 0; i < sources.length; i++) emit(subs, sources[i], target);
   };
   const stopEnter = subscribeEnter(ctx, targetQuery, (target) => notify(added, target));
   const stopExit = subscribeExit(ctx, targetQuery, (target) => notify(removed, target));

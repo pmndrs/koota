@@ -12,13 +12,13 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { publishOrderedChanges, updateOrderedViews } from '../relation/ordered';
+import { syncOrderedViews } from '../relation/ordered';
 import { clearRetainedPairs } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
-import { applyAddTrait } from '../trait/ops';
+import { applyAddBatch, applyAddTrait } from '../trait/ops';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
@@ -38,8 +38,9 @@ export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): En
   try {
     if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
 
-    // Spawn is create then add in argument order. A trait that throws leaves the earlier ones in place.
-    applyAddTrait(ctx, entity, traits);
+    // Spawn is create then add. A trait that throws leaves the earlier ones in place.
+    if (traits.length > 1) applyAddBatch(ctx, entity, traits);
+    else applyAddTrait(ctx, entity, traits);
 
     /* @cold */ if (
       ctx.entitySpawnSubscriptions.size > 0 &&
@@ -184,11 +185,9 @@ function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: Tr
     const targets = getStoredRelationTargets(instance, entity);
     for (const target of targets) emit(instance.removeSubscriptions, entity, target);
     detachRelationTargets(instance, entity);
-    const ordered =
-      instance.orderedTraits &&
-      updateOrderedViews(ctx, instance.orderedTraits, entity, targets, undefined);
+    const ordered = instance.orderedTraits;
+    if (ordered) for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false);
     finishDyingTraitRemoval(ctx, entity, instance, targets);
-    if (ordered) publishOrderedChanges(ordered);
     if (context.relation![$internal].autoDestroy === 'target') queueOwnedTargets(ctx, targets);
   }
 }

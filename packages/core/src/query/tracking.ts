@@ -4,7 +4,6 @@ import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { hasRelationToTarget } from '../relation/targets';
-import { trackAddQuery } from '../trait/add-batch';
 import { PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -454,11 +453,6 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
     const query = queries[i];
     if ((query.changedMasks[generationId] & bitflag) === 0) continue;
 
-    if (ctx.adding === entity) {
-      accepted = true;
-      trackAddQuery(ctx.addBatch!, query, 'change', generationId, bitflag);
-      continue;
-    }
     // Only a query with relation filters has inputs. The filters are read below anyway, so a
     // query without them pays nothing for this check.
     if (query.filters !== null && query.inputs && ctx.queryRoot !== undefined) {

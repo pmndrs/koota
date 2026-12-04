@@ -1,232 +1,148 @@
-import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
-import { reconcileTraitQueryLists } from '../query/reconciliation';
-import { checkQueryTracking } from '../query/tracking';
-import type { EventType, QueryInstance } from '../query/types';
-import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
-import { noop } from '../storage/accessors';
+import { reconcileGainedTraits } from '../query/reconciliation';
+import { batchQueryUpdates } from '../query/updates';
 import type { WorldContext } from '../world/types';
 import { emitTraitAdded } from './hooks';
-import { setTraitMembership } from './membership';
-import type { ConfigurableTrait, Trait, TraitInstance } from './types';
+import type { TraitInstance } from './types';
 
-type AddEvent = TraitInstance | { data: TraitInstance; target: string | number } | (() => void);
-
-/** Structural commands run one at a time in each world, so its adds share these buffers. */
-export type AddBatch = {
-  /** World-owned instances can stay in these slots until the buffer is reused or the world resets. */
-  plain: TraitInstance[];
-  plainCount: number;
-  queries: QueryInstance[];
-  /** Tracking queries on entities whose ordered relations the add also changed. */
-  related: Map<QueryInstance, Set<Entity>> | undefined;
-  tracking: {
-    query: QueryInstance;
-    event: EventType;
-    generation: number;
-    bit: number;
-    related: Entity | undefined;
-  }[];
-  events: (AddEvent | undefined)[];
-  eventCount: number;
-  publishing: Entity | undefined;
-};
+/** Work held for later. It takes the world and the entity ahead of its own inputs. */
+type HeldCall = (ctx: WorldContext, entity: Entity, a: any, b: any, c: any, d: any, e: any) => void;
 
 /**
- * Collect registered plain traits in order. General dispatch starts at the first other argument.
+ * What a multi-trait add owes once every trait is in place. The adds of a world share these as
+ * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
+ * the add that is still publishing.
  */
-export function addPlainPrefix(
-  ctx: WorldContext,
-  entity: Entity,
-  traits: readonly ConfigurableTrait[],
-  batch: AddBatch
+export type AddBatch = {
+  /** The plain traits gained that a query reads. They settle together. */
+  gained: TraitInstance[];
+  gainedCount: number;
+  /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
+  updates: unknown[];
+  updateCount: number;
+  /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
+  hooks: unknown[];
+  hookCount: number;
+};
+
+export function createAddBatch(): AddBatch {
+  return { gained: [], gainedCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
+}
+
+/** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */
+export function holdQueryUpdate(
+  batch: AddBatch,
+  call: HeldCall,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown
 ) {
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    let trait: Trait;
-    let params: Record<string, any> | undefined;
-    if (typeof config === 'function') trait = config;
-    else if (Array.isArray(config)) {
-      trait = config[0];
-      params = config[1];
-    } else return i;
-    const instance = ctx.traitInstances[trait.id];
-    const definition = trait[$internal];
-    if (instance === undefined || definition.kind !== 'trait') return i;
-    if ((instance.masks[pageId][slot] & instance.bitflag) !== 0) continue;
-    // Tags need only membership. Keep their no-op out of the storage initializer call site.
-    if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
-    commitBatchMembership(ctx, entity, instance, batch);
-    batch.plain[batch.plainCount++] = instance;
+  batch.updateCount = pushCall(batch.updates, batch.updateCount, call, a, b, c, d, undefined);
+}
+
+/** Hold a hook that is not the add of a trait, such as a transition or a replaced target. */
+export function holdHook(
+  batch: AddBatch,
+  call: HeldCall,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown,
+  e?: unknown
+) {
+  batch.hookCount = pushCall(batch.hooks, batch.hookCount, call, a, b, c, d, e);
+}
+
+function pushCall(
+  calls: unknown[],
+  count: number,
+  call: HeldCall,
+  a: unknown,
+  b: unknown,
+  c: unknown,
+  d: unknown,
+  e: unknown
+) {
+  calls[count] = call;
+  calls[count + 1] = a;
+  calls[count + 2] = b;
+  calls[count + 3] = c;
+  calls[count + 4] = d;
+  calls[count + 5] = e;
+  return count + 6;
+}
+
+/** The add hooks of a trait or pair, held only when the trait has a subscriber to call. */
+export function holdTraitAdded(
+  ctx: WorldContext,
+  data: TraitInstance,
+  target: string | number | undefined
+) {
+  if (data.addSubscriptions.count !== 0 || data.changeSubscriptions.count !== 0) {
+    const batch = ctx.addBatch;
+    const count = batch.hookCount;
+    batch.hooks[count] = data;
+    batch.hooks[count + 1] = target;
+    batch.hookCount = count + 6;
   }
-  return traits.length;
 }
 
-/** The general dispatcher uses the same commit once it reaches a special or unregistered trait. */
-export function collectAddedTrait(
+function runHeldCalls(
   ctx: WorldContext,
   entity: Entity,
-  instance: TraitInstance,
-  batch: AddBatch
+  calls: unknown[],
+  start: number,
+  end: number
 ) {
-  commitBatchMembership(ctx, entity, instance, batch);
-  queueAddEvent(batch, instance);
-}
-
-/** @inline */
-function commitBatchMembership(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  batch: AddBatch
-) {
-  setTraitMembership(ctx, entity, instance);
-  if (instance.reconcileMembership !== undefined) collectAddQueries(ctx, entity, instance, batch);
-}
-
-/** Ordinary static queries only need their final membership checked once. */
-function collectAddQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  batch: AddBatch
-) {
-  if (instance.anchorRelations.length || instance.trackingQueries.length) {
-    reconcileTraitQueryLists(ctx, entity, instance, 'add');
-  } else {
-    const queries = instance.queries;
-    for (let i = 0; i < queries.length; i++) queueAddQuery(batch, queries[i], false);
+  for (let i = start; i < end; i += 6) {
+    const call = calls[i];
+    if (typeof call !== 'function') {
+      emitTraitAdded(entity, call as TraitInstance, calls[i + 1] as string | number);
+    } else {
+      call(ctx, entity, calls[i + 1], calls[i + 2], calls[i + 3], calls[i + 4], calls[i + 5]);
+    }
   }
 }
 
-/** Clearing delivered slots keeps the buffer available for the next entity. */
-/** @inline */
-export function queueAddEvent(batch: AddBatch, event: AddEvent) {
-  batch.events[batch.eventCount++] = event;
-}
-
+/** Settle queries, then deliver hooks in argument order. A hook that throws ends the delivery. */
 export function publishAddBatch(
   ctx: WorldContext,
   entity: Entity,
   batch: AddBatch,
-  failure: { error: unknown } | undefined
+  gainedStart: number,
+  updateStart: number,
+  hookStart: number
 ) {
-  if (batch.queries.length || batch.tracking.length)
-    failure = publishAddQueries(ctx, entity, batch, failure);
-  if (ctx.observesTraitAdds) {
-    for (let i = 0; i < batch.plainCount; i++) {
-      try {
-        emitTraitAdded(entity, batch.plain[i], undefined);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-  }
-  batch.plainCount = 0;
-  if (batch.eventCount) failure = publishAddEvents(entity, batch, failure);
-  if (failure) throw failure.error;
-}
-
-function publishAddQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: AddBatch,
-  failure: { error: unknown } | undefined
-) {
-  batch.publishing = entity;
   try {
-    if (ctx.subscribedQueryCount) batchQueryUpdates(ctx, entity, reconcileAddBatch, batch);
-    else reconcileAddBatch(ctx, entity, batch);
-  } catch (error) {
-    failure ??= { error };
+    if (batch.gainedCount !== gainedStart || batch.updateCount !== updateStart) {
+      if (ctx.subscribedQueryCount) {
+        batchQueryUpdates(ctx, entity, settleQueries, batch, gainedStart, updateStart);
+      } else settleQueries(ctx, entity, batch, gainedStart, updateStart);
+    }
+    runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
   } finally {
-    batch.publishing = undefined;
-    while (batch.queries.length) batch.queries.pop()!.pendingAdd = 0;
-    if (batch.tracking.length) batch.tracking.length = 0;
-    batch.related?.clear();
-  }
-  return failure;
-}
-
-function publishAddEvents(entity: Entity, batch: AddBatch, failure: { error: unknown } | undefined) {
-  for (let i = 0; i < batch.eventCount; i++) {
-    const event = batch.events[i]!;
-    batch.events[i] = undefined;
-    try {
-      if (typeof event === 'function') event();
-      else if ('target' in event) emitTraitAdded(entity, event.data, event.target);
-      else emitTraitAdded(entity, event, undefined);
-    } catch (error) {
-      failure ??= { error };
-    }
-  }
-  batch.eventCount = 0;
-  return failure;
-}
-
-/** A newly added edge publishes its own filtered hook once the target queries have settled. */
-export function addedPairInBatch(batch: AddBatch, data: TraitInstance, target: Entity) {
-  for (let i = 0; i < batch.eventCount; i++) {
-    const event = batch.events[i]!;
-    if ('target' in event && event.data === data && event.target === target) return true;
-  }
-  return false;
-}
-
-/** A tracking hit can publish a new event for an entity already in the query. */
-export function queueAddQuery(batch: AddBatch, query: QueryInstance, tracked: boolean) {
-  if (!query.pendingAdd) {
-    batch.queries.push(query);
-    query.pendingAdd = 1;
-  }
-  if (tracked) query.pendingAdd = 2;
-}
-
-export function trackAddQuery(
-  batch: AddBatch,
-  query: QueryInstance,
-  event: EventType,
-  generation: number,
-  bit: number,
-  related?: Entity
-) {
-  batch.tracking.push({ query, event, generation, bit, related });
-  if (related === undefined) queueAddQuery(batch, query, true);
-  else {
-    const queries = (batch.related ??= new Map());
-    const subjects = queries.get(query);
-    if (subjects) subjects.add(related);
-    else queries.set(query, new Set([related]));
+    batch.gainedCount = gainedStart;
+    batch.updateCount = updateStart;
+    batch.hookCount = hookStart;
   }
 }
 
-function reconcileAddBatch(ctx: WorldContext, entity: Entity, batch: AddBatch) {
-  // Key filters and membership now see the same entity regardless of argument order.
-  for (let i = 0; i < batch.tracking.length; i++) {
-    const hit = batch.tracking[i];
-    checkQueryTracking(ctx, hit.query, hit.related ?? entity, hit.event, hit.generation, hit.bit);
-  }
-  for (let i = 0; i < batch.queries.length; i++) {
-    const query = batch.queries[i];
-    recheckAddedSubject(ctx, query, entity, query.pendingAdd === 2);
-  }
-  if (batch.related?.size) /* @cold */ {
-    for (const [query, subjects] of batch.related) {
-      for (const subject of subjects) recheckAddedSubject(ctx, query, subject, true);
-    }
-  }
-}
-
-function recheckAddedSubject(
+/** Membership is final here, so nothing can match a query that the whole add does not. */
+function settleQueries(
   ctx: WorldContext,
-  query: QueryInstance,
   entity: Entity,
-  tracked: boolean
+  batch: AddBatch,
+  gainedStart: number,
+  updateStart: number
 ) {
-  if (query.inputs) queueQueryRecheck(ctx, query.inputs, entity, tracked);
-  else recheckQuery(query, entity, tracked);
+  runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
+  const gained = batch.gained;
+  const gainedEnd = batch.gainedCount;
+  // One trait has no query to share, so it settles as a single add does.
+  if (gainedEnd - gainedStart === 1) {
+    gained[gainedStart].reconcileMembership!(ctx, entity, gained[gainedStart], 'add');
+  } else if (gainedEnd !== gainedStart) {
+    reconcileGainedTraits(ctx, entity, gained, gainedStart, gainedEnd);
+  }
 }

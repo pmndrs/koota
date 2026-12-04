@@ -39,7 +39,8 @@ import {
   hasRelationToTarget,
   removeFromRelationSources,
 } from './targets';
-import { publishOrderedChanges, updateOrderedViews } from './ordered';
+import { holdQueryUpdate } from '../trait/add-batch';
+import { syncOrderedViews } from './ordered';
 import type { Relation, RelationPair } from './types';
 
 export /* @inline */ function addRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
@@ -97,9 +98,7 @@ export function replaceExclusiveTarget(
 ) {
   emit(instance.removeSubscriptions, entity, previous);
   clearExclusiveTarget(instance, entity, getEntityId(entity), previous);
-  const ordered =
-    instance.orderedTraits &&
-    updateOrderedViews(ctx, instance.orderedTraits, entity, previous, undefined);
+  if (instance.orderedTraits) syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false);
   instance.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
   try {
@@ -107,10 +106,9 @@ export function replaceExclusiveTarget(
   } catch (error) {
     // The record factory can throw after the old edge is gone.
     reconcileRelationMove(ctx, entity, instance, previous, undefined, true);
-    if (ordered) publishOrderedChanges(ordered);
     throw error;
   }
-  commitRelationPair(ctx, instance, entity, target, true, previous, ordered);
+  commitRelationPair(ctx, instance, entity, target, true, previous);
 }
 
 /** A scope edge and all of its identifier mappings change as one observable operation. */
@@ -129,13 +127,14 @@ export function setScopedRelationPair(
   if (!prepareScopedPair(ctx, relation, entity, target, instance, params)) return false;
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
-  const ordered =
-    instance.orderedTraits &&
-    updateOrderedViews(ctx, instance.orderedTraits, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
   if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
   reconcileRelationMove(ctx, entity, instance, previous, target, present);
-  if (ordered) publishOrderedChanges(ordered);
+  const ordered = instance.orderedTraits;
+  if (ordered) {
+    if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false);
+    if (target !== undefined) syncOrderedViews(ctx, ordered, entity, target, true);
+  }
   if (previous !== undefined) notifyReplacedTarget(ctx, entity, instance, previous);
   if (target !== undefined) notifyTraitAdded(ctx, entity, instance, target);
   return true;
@@ -354,8 +353,7 @@ export function commitRelationPair(
   entity: Entity,
   target: Entity,
   exclusive: boolean,
-  previous: Entity | undefined,
-  ordered?: ReturnType<typeof updateOrderedViews>
+  previous: Entity | undefined
 ) {
   const eid = getEntityId(entity);
   const p = eid >>> 10,
@@ -368,8 +366,6 @@ export function commitRelationPair(
   else (page[o] ??= []).push(target);
   instance.version++;
   addToRelationSources(ctx, instance, entity, target);
-  if (instance.orderedTraits)
-    ordered = updateOrderedViews(ctx, instance.orderedTraits, entity, undefined, target, ordered);
 
   if (
     instance.reconcileMembership ||
@@ -378,7 +374,9 @@ export function commitRelationPair(
   ) /* @cold */ {
     reconcileRelationMove(ctx, entity, instance, previous, target, present);
   }
-  if (ordered) publishOrderedChanges(ordered);
+  if (instance.orderedTraits !== undefined) /* @cold */ {
+    syncOrderedViews(ctx, instance.orderedTraits, entity, target, true);
+  }
   notifyTraitAdded(ctx, entity, instance, target);
 }
 
@@ -390,6 +388,9 @@ function reconcileRelationMove(
   target: Entity | undefined,
   present: boolean
 ): void {
+  if (ctx.adding === entity) {
+    return holdQueryUpdate(ctx.addBatch, reconcileRelationMove, instance, previous, target, present);
+  }
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
   }
@@ -510,10 +511,10 @@ function finishPairRemoval(
 ): void {
   data.version++;
   if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
-  const ordered =
-    data.orderedTraits && updateOrderedViews(ctx, data.orderedTraits, entity, target, undefined);
+  if (data.orderedTraits !== undefined) /* @cold */ {
+    syncOrderedViews(ctx, data.orderedTraits, entity, target, false);
+  }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
-  if (ordered) publishOrderedChanges(ordered);
 }
 
 /**

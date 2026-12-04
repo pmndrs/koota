@@ -1,11 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import {
-  beginRootDefer,
-  deferCommand,
-  endFailedRootDefer,
-  endRootDefer,
-  runCommand,
-} from '../command/buffer';
+import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
 import { assertAliveOrWorldDestroyed, assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -37,8 +31,9 @@ import {
   hasRelationToTarget,
 } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { addPlainPrefix, collectAddedTrait, publishAddBatch, type AddBatch } from './add-batch';
+import { holdTraitAdded, publishAddBatch } from './add-batch';
 import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
 import {
   assertTraitMembership,
@@ -46,6 +41,7 @@ import {
   grantTraitMembership,
   hasTraitMembership,
   revokeTraitMembership,
+  setTraitMembership,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from './types';
@@ -68,10 +64,9 @@ export /* @inline */ function addTrait(
     try {
       if (traits.length > 1) applyAddBatch(ctx, entity, traits);
       else applyAddTrait(ctx, entity, traits);
-    } catch (error) {
-      endFailedRootDefer(ctx, error);
+    } finally {
+      endRootDefer(ctx);
     }
-    endRootDefer(ctx);
   }
 }
 
@@ -89,32 +84,61 @@ export function deferAddTrait(
   deferCommand(ctx, applyAddBatch, entity, traits, undefined);
 }
 
+/**
+ * Add several traits as one change. Every argument commits before queries settle and hooks run.
+ * Plain traits commit here. Pairs, identifiers and machines commit through their own domain, which
+ * hands queries and hooks to the batch while the world is adding to this entity.
+ */
 export function applyAddBatch(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly ConfigurableTrait[]
 ) {
-  const batch = (ctx.addBatch ??= {
-    plain: [],
-    plainCount: 0,
-    queries: [],
-    related: undefined,
-    tracking: [],
-    events: [],
-    eventCount: 0,
-    publishing: undefined,
-  });
-  let failure: { error: unknown } | undefined;
+  const batch = ctx.addBatch;
+  // A spawn inside a hook adds while another add is still publishing. Each add works above the
+  // marks it found and returns to them.
+  const outer = ctx.adding;
+  const gainedStart = batch.gainedCount;
+  const updateStart = batch.updateCount;
+  const hookStart = batch.hookCount;
+  const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
   ctx.adding = entity;
   try {
-    const next = addPlainPrefix(ctx, entity, traits, batch);
-    if (next < traits.length) applyAddTrait(ctx, entity, traits, batch, next);
-  } catch (error) {
-    // A failed initializer leaves its successfully added prefix to publish.
-    failure = { error };
+    for (let i = 0; i < traits.length; i++) {
+      const config = traits[i];
+      let trait: Trait;
+      let params: Record<string, any> | undefined;
+      if (typeof config === 'function') {
+        trait = config as Trait;
+      } else if (Array.isArray(config)) {
+        trait = config[0];
+        params = config[1];
+      } else {
+        addPair(ctx, entity, config, traits, i);
+        continue;
+      }
+
+      let instance = getTraitInstance(ctx.traitInstances, trait);
+      if (instance !== undefined && (instance.masks[pageId][slot] & instance.bitflag) !== 0) continue;
+      const definition = trait[$internal];
+      if (definition.kind === 'machine') {
+        addMachineTrait(ctx, entity, trait, params, traits);
+        continue;
+      }
+      if (instance === undefined) instance = registerTrait(ctx, trait);
+      // Tags need only membership. Keep their no-op out of the storage initializer call site.
+      if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
+      setTraitMembership(ctx, entity, instance);
+      if (instance.reconcileMembership !== undefined) batch.gained[batch.gainedCount++] = instance;
+      holdTraitAdded(ctx, instance, undefined);
+    }
+  } finally {
+    // An argument that fails leaves the ones before it added, so they still publish.
+    ctx.adding = outer;
+    publishAddBatch(ctx, entity, batch, gainedStart, updateStart, hookStart);
   }
-  ctx.adding = undefined;
-  publishAddBatch(ctx, entity, batch, failure);
 }
 
 /** The add of one trait as a command, the common case, which keeps argument arrays out of the log. */
@@ -126,12 +150,10 @@ function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: Configurabl
 export /* @inline */ function applyAddTrait(
   ctx: WorldContext,
   entity: Entity,
-  traits: readonly ConfigurableTrait[],
-  batch?: AddBatch,
-  start?: number
+  traits: readonly ConfigurableTrait[]
 ) {
   const eid = getEntityId(entity);
-  for (let i = start ?? 0; i < traits.length; i++) {
+  for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
     let trait: Trait;
     let params: Record<string, any> | undefined;
@@ -158,11 +180,8 @@ export /* @inline */ function applyAddTrait(
       if (instance === undefined) instance = registerTrait(ctx, trait);
       // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
       trait[$internal].add(ctx, eid, instance.store, params);
-      if (batch) collectAddedTrait(ctx, entity, instance, batch);
-      else {
-        grantTraitMembership(ctx, entity, instance);
-        emitTraitAdded(entity, instance, undefined);
-      }
+      grantTraitMembership(ctx, entity, instance);
+      emitTraitAdded(entity, instance, undefined);
     }
   }
 }
