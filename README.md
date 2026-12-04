@@ -773,7 +773,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is read when the walk starts and is read only, so write with `world.set`. A walk throws when the world does not hold the trait. A callback also runs faster when it takes the value as an argument than when it reads a `const` from the scope around it.
+The value is read when the walk starts and is read only, so write with `world.set`. While the world does not hold the trait, the walk visits no entities. A callback also runs faster when it takes the value as an argument than when it reads a `const` from the scope around it.
 
 ### Tracking modifiers
 

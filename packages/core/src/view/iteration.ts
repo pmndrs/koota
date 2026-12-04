@@ -108,7 +108,8 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const projectedArgs = projection.map((part, j) => {
     if (typeof part === 'function') return args[traitIndex++];
     if (part.mode === 'global') {
-      globals.push(`var gv${j} = readGlobal(ctx, instances[${j}], buffers, ${j});`);
+      globals.push(`if (!readGlobal(ctx, instances[${j}], buffers, ${j})) return 0;`);
+      globals.push(`var gv${j} = buffers.globals[${j}];`);
       return `gv${j}`;
     }
     hoist.push(`var rt${j} = instances[${j}].relationTargets${paged ? `, rp${j}` : ''};`);
@@ -121,19 +122,14 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     return `filterTargetSnapshot(${slot}, ts${j}, tf${j})`;
   });
 
-  // World traits are read before the first row. The each walk has to end itself when one is
-  // missing, where the caller of track does that.
-  const readGlobals = (kind: CursorKind) =>
-    globals.length === 0 || kind === 'write'
-      ? globals.join(' ')
-      : `try { ${globals.join(' ')} }
-    catch (error) { endEach(ctx, buffers, source, entities); throw error; }`;
+  // World traits are read before the first row. A walk whose world lacks one has no value to
+  // hand over, so it returns with no row walked and its caller ends it as usual.
   // A defer scope keeps every row's entity, traits and pairs alive until the walk ends.
   const setup = (kind: CursorKind) => `
     var entities = source.dense;
     var cursors = buffers.cursors;
     ${hoist.join('\n    ')}
-    ${readGlobals(kind)}
+    ${globals.join('\n    ')}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
   const call = `callback(${[...projectedArgs, 'entity', 'i'].join(', ')});`;
@@ -196,29 +192,26 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 }
 
 /**
- * Reads the world's own value of a trait for one walk. A trait with columns fills a record the
- * walk's buffers keep, so the callback reads plain properties and repeated walks allocate
- * nothing. Any other trait hands over its stored value.
+ * Reads the world's own value of a trait into the walk's buffers and returns whether the world
+ * holds it. A trait with columns fills a record the buffers keep, so the callback reads plain
+ * properties and repeated walks allocate nothing. Any other trait hands over its stored value.
  */
 function readGlobal(
   ctx: WorldContext,
   instance: TraitInstance,
   buffers: IterationBuffers,
   slot: number
-) {
+): boolean {
   const world = ctx.worldEntity;
   const trait = instance.trait;
-  if (world === null || !hasTraitMembership(ctx, world, trait)) {
-    throw new Error(
-      'Koota: [GLOBAL_MISSING] Global reads a trait the world does not hold. Add it to the world first.'
-    );
-  }
+  if (world === null || !hasTraitMembership(ctx, world, trait)) return false;
   const { get, getInto, type } = trait[$internal];
   const eid = getEntityId(world);
-  if (type !== 'soa') return get(ctx, eid, instance.store);
-  const record = buffers.globals[slot];
-  if (record === undefined) return (buffers.globals[slot] = get(ctx, eid, instance.store));
-  return getInto(ctx, eid, instance.store, record);
+  const globals = buffers.globals;
+  const record = globals[slot];
+  if (type !== 'soa' || record === undefined) globals[slot] = get(ctx, eid, instance.store);
+  else getInto(ctx, eid, instance.store, record);
+  return true;
 }
 
 /** Copies only the targets inside the pair's target query, so the callback sees what matched. */

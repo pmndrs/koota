@@ -219,7 +219,7 @@ export type IterationBuffers = {
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
   targetSnapshots: Entity[][];
-  /** Records this walk filled from world traits, indexed by projection position. */
+  /** The world trait values this walk hands over, indexed by projection position. */
   globals: unknown[];
   iterators: ViewIterators | undefined;
   /** Whether each data trait has a change observer for this walk. */

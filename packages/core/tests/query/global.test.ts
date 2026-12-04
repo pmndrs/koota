@@ -58,13 +58,17 @@ describe('Global', () => {
     expect(seen).toBe(world.get(Config));
   });
 
-  it('throws when the world does not hold the trait and leaves the world usable', () => {
-    const entity = world.spawn(Position);
+  it('walks nothing while the world does not hold the trait', () => {
+    world.spawn(Position);
     world.remove(Time);
+    const seen: number[] = [];
+    const walk = () => world.query(Position, Global(Time)).each((_, time) => seen.push(time.delta));
 
-    expect(() => world.query(Position, Global(Time)).each(() => {})).toThrow(/GLOBAL_MISSING/);
+    walk();
+    expect(seen).toEqual([]);
 
-    entity.add(Velocity);
-    expect(entity.has(Velocity)).toBe(true);
+    world.add(Time({ delta: 3 }));
+    walk();
+    expect(seen).toEqual([3]);
   });
 });
