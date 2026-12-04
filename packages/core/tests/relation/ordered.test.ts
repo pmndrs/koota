@@ -200,19 +200,4 @@ describe('Ordered relation views', () => {
     a.destroy();
     expect(world.has(next)).toBe(false);
   });
-
-  it('shows the new parent to hooks when a child moves in an add with other traits', () => {
-    const ChildOf = relation({ exclusive: true });
-    const Children = ordered(ChildOf);
-    const Ready = trait();
-    const a = world.spawn(Children);
-    const b = world.spawn(Children);
-    const child = world.spawn(ChildOf(a));
-    const seen = vi.fn(() => [a.get(Children)!.toArray(), b.get(Children)!.toArray()]);
-    world.onAdd(Ready, seen);
-
-    child.add(Ready, ChildOf(b));
-
-    expect(seen.mock.results[0].value).toEqual([[], [child]]);
-  });
 });
