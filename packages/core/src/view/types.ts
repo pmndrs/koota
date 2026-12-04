@@ -32,7 +32,9 @@ export type InstancesFromParameters<
             : [TraitRecord<First>]
           : []
         : First extends GlobalModifier<infer G>
-          ? [GlobalInstance<G>]
+          ? IsTag<G> extends false
+            ? [GlobalInstance<G>]
+            : []
           : First extends Modifier
             ? IsNotModifier<First> extends true
               ? []
@@ -109,7 +111,7 @@ export type ViewBinding = {
   /** The world's instance of each trait, parallel to traits. */
   instances: TraitInstance[];
   stores: Store<any>[];
-  /** Data traits, target projections and world traits in each's callback argument order. */
+  /** Data traits, target projections and world traits in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
@@ -135,7 +137,10 @@ export type TargetProjection = {
   mode: 'slot' | 'filter';
 };
 
-/** A trait the world itself holds, read once when a walk starts. Interned like a pair's entry. */
+/**
+ * A trait the world itself must hold, read once when a walk starts. A tag only gates the walk.
+ * Interned like a pair's entry.
+ */
 export type GlobalProjection = {
   instance: TraitInstance;
   mode: 'global';

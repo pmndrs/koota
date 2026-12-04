@@ -192,17 +192,15 @@ export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
 }
 
 /**
- * Hands each the value of a trait the world itself holds, as one more argument. It selects data
- * and does not filter, so the entities are the ones the other terms match.
+ * Requires a trait of the world itself and hands each its value as one more argument. A tag has
+ * no value and hands over nothing. The entities are the ones the other terms match, and a walk
+ * visits none of them while the world does not hold the trait.
  */
-export function Global<T extends Trait>(trait: T extends TagTrait ? never : T): GlobalModifier<T> {
+export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
   return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;
 }
 
 function createGlobal(trait: Trait): GlobalModifier {
-  if (assertsEnabled && trait[$internal].type === 'tag') {
-    throw new Error('Koota: [GLOBAL_TRAIT] Global requires a trait with data.');
-  }
   const modifier: GlobalModifier = {
     [$modifier]: true,
     type: 'global',

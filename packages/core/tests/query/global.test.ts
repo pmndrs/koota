@@ -4,6 +4,7 @@ import { createWorld, Global, trait } from '../../src';
 const Position = trait({ x: 0 });
 const Velocity = trait({ x: 1 });
 const Time = trait({ delta: 0, elapsed: 0 });
+const IsRunning = trait();
 
 describe('Global', () => {
   let world: ReturnType<typeof createWorld>;
@@ -70,5 +71,20 @@ describe('Global', () => {
     world.add(Time({ delta: 3 }));
     walk();
     expect(seen).toEqual([3]);
+  });
+
+  it('walks only while the world holds a tag, which adds no argument', () => {
+    const entity = world.spawn(Position({ x: 1 }), Velocity({ x: 2 }));
+    const step = () =>
+      world.query(Position, Global(IsRunning), Velocity).each((position, velocity) => {
+        position.x += velocity.x;
+      });
+
+    step();
+    expect(entity.get(Position)!.x).toBe(1);
+
+    world.add(IsRunning);
+    step();
+    expect(entity.get(Position)!.x).toBe(3);
   });
 });

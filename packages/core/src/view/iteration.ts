@@ -109,6 +109,8 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     if (typeof part === 'function') return args[traitIndex++];
     if (part.mode === 'global') {
       globals.push(`if (!readGlobal(ctx, instances[${j}], buffers, ${j})) return 0;`);
+      // A tag has no value, so it gates the walk and adds no argument.
+      if (part.instance.trait[$internal].type === 'tag') return '';
       globals.push(`var gv${j} = buffers.globals[${j}];`);
       return `gv${j}`;
     }
@@ -132,7 +134,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     ${globals.join('\n    ')}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
-  const call = `callback(${[...projectedArgs, 'entity', 'i'].join(', ')});`;
+  const call = `callback(${[...projectedArgs.filter(Boolean), 'entity', 'i'].join(', ')});`;
   // The step for one entity is the same under every loop.
   const step = (kind: CursorKind, before: string[], after: string[]) => `
       ${seek.map((source) => source[kind]).join('\n      ')}
@@ -194,7 +196,8 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
 /**
  * Reads the world's own value of a trait into the walk's buffers and returns whether the world
  * holds it. A trait with columns fills a record the buffers keep, so the callback reads plain
- * properties and repeated walks allocate nothing. Any other trait hands over its stored value.
+ * properties and repeated walks allocate nothing. A tag has nothing to read. Any other trait
+ * hands over its stored value.
  */
 function readGlobal(
   ctx: WorldContext,
@@ -209,6 +212,7 @@ function readGlobal(
   const eid = getEntityId(world);
   const globals = buffers.globals;
   const record = globals[slot];
+  if (type === 'tag') return true;
   if (type !== 'soa' || record === undefined) globals[slot] = get(ctx, eid, instance.store);
   else getInto(ctx, eid, instance.store, record);
   return true;

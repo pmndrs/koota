@@ -140,7 +140,7 @@ function fillViewBinding(
     if (isModifier(param)) {
       if (param.type === 'not') continue;
       if (isGlobalModifier(param)) {
-        // A world trait is an argument of the callback and none of the walked traits.
+        // A world trait is required of the world and is none of the walked traits.
         const instance = ensureTraitInstance(ctx, param.inputs[0]);
         projection.push(internProjection(instance, 'global'));
         targets.push(undefined);

@@ -178,7 +178,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-A trait with a schema arrives as a read-only record read when the walk starts, so write with `world.set`. A trait made from a callback arrives as its stored value. While the world does not hold the trait, the walk visits no entities. `Global` takes a trait with data, works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
+A trait with a schema arrives as a read-only record read when the walk starts, so write with `world.set`. A trait made from a callback arrives as its stored value. While the world does not hold the trait, the walk visits no entities. A tag hands over no argument and only gates the walk. `Global` works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 Prefer `Global(Time)` over reading `world.get(Time)` into a `const` that the callback closes over. The callback reads the value as an argument, which keeps the walk fast.
 
