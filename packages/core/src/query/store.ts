@@ -2,7 +2,8 @@ import { subscribeHook, whenSettled } from '../command/settled';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { ensureQueryInstance, watchQuery } from './registry';
+import { subscribeQueryInstance } from './hooks';
+import { ensureQueryInstance } from './registry';
 import { readQueryVersion } from './sources';
 import type { Query, QueryInstance, QueryView } from './types';
 import { runQuery } from './view';
@@ -59,11 +60,8 @@ export function createQueryStore(this: WorldContext, query: Query) {
         const bind = () => {
           if (this.destroyed) return;
           const instance = ensureQueryInstance(this, query);
-          watchQuery(this, instance);
-          const enter = (instance.addSubscriptions ??= new Set());
-          const exit = (instance.removeSubscriptions ??= new Set());
-          enter.add(refresh);
-          exit.add(refresh);
+          const stopEnter = subscribeQueryInstance(instance, true, refresh);
+          const stopExit = subscribeQueryInstance(instance, false, refresh);
           return () => {
             stopEnter();
             stopExit();

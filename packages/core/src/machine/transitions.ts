@@ -2,8 +2,8 @@ import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, settleWrite } from '../trait/add-batch';
+import { reconcileBatchedMachine, reconcileMachine } from '../query/reconciliation';
+import { holdQueryUpdate, notifyWrite } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
 import { swapTraitMembership } from '../archetype/move';
 import { hasTraitMembership } from '../trait/membership';
@@ -153,8 +153,31 @@ function switchMachineState(
   if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
   swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
+  settleMachine(ctx, entity, batch, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
+}
+
+/**
+ * The settle phase of a transition. Part of a batch, it waits, and the traits it gave and took
+ * are told to the queries without a list along with the rest of the add.
+ */
+function settleMachine(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  before: TraitInstance | undefined,
+  after: TraitInstance | undefined,
+  marker: TraitInstance | undefined,
+  dying: boolean
+) {
+  if (batch === undefined) {
+    reconcileMachine(ctx, entity, before, after, marker, dying);
+    return;
+  }
+  if (before !== undefined) batch.flipped[batch.flippedCount++] = before;
+  if (after !== undefined) batch.flipped[batch.flippedCount++] = after;
+  if (marker !== undefined) batch.flipped[batch.flippedCount++] = marker;
+  holdQueryUpdate(batch, reconcileBatchedMachine, before, after, marker);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -186,7 +209,7 @@ function changeMachinePresence(
     swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
+  settleMachine(ctx, entity, batch, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

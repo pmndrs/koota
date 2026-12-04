@@ -15,7 +15,7 @@ import {
 } from '../trait/membership';
 import type { Stamps, TraitInstance, RemnantLog } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { queueQueryRecheck } from './updates';
+import { queueQueryRecheck, recheckQuery } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
@@ -23,12 +23,7 @@ import {
   matchesQueryFilters,
   matchesStaticMasks,
 } from './matching';
-import {
-  addEntityToQuery,
-  detachWalkedSet,
-  exposeQuerySet,
-  removeEntityFromQuery,
-} from './membership';
+import { detachWalkedSet, exposeQuerySet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
@@ -479,14 +474,20 @@ export function consumeTrackingBatch(query: QueryInstance) {
  * Tells a query of an event that concerns one entity, after the event has been stamped. A reader
  * of one page table looks at the entity again at its next run, since the entity may now pass
  * its other terms with a stamp still to report. A watched query brings the set it keeps up to
- * date, and its subscribers hear of the entity entering or leaving.
+ * date, and its subscribers hear of the entity entering or leaving. An event one of its tracking
+ * terms reads is reported again for an entity it already holds. Any other change is not.
  */
-export function refreshTrackingQuery(ctx: WorldContext, query: QueryInstance, entity: Entity) {
+export function refreshTrackingQuery(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  tracked: boolean
+) {
   const only = query.reader!.only;
   if (only !== null) touchStampBlock(only, getEntityId(entity), ctx.reads);
   if (!query.watched) return;
-  if (matchesTrackingQuery(ctx, query, entity)) addEntityToQuery(query, entity);
-  else removeEntityFromQuery(query, entity);
+  if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
+  else recheckQuery(query, entity, tracked);
 }
 
 /**

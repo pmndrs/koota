@@ -130,6 +130,9 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
     required,
+    global: binding.projection.some(
+      (part) => typeof part !== 'function' && (part.mode === 'global' || part.mode === 'globalRead')
+    ),
     packed: required && query.nodes !== null,
     rows: -1,
     runs: null,

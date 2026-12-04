@@ -23,8 +23,6 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
   // A plain key comes first. A literal that starts with a computed key keeps only four
   // properties in the object.
   const query = Object.freeze({
-    [$query]: true,
-    [$stable]: true,
     id,
     [$query]: true,
     [$stable]: true,

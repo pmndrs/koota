@@ -114,18 +114,9 @@ export function settleWorld(ctx: WorldContext) {
           const a = commands[head + 2];
           const b = commands[head + 3];
           const count = typeof target === 'number' ? 1 : target.length;
-          // Let the first destroy schedule settled listeners in their normal order.
-          const batchStart = ctx.settledCallbacks === undefined ? 0 : 1;
           for (let i = 0; i < count; i++) {
-            if (
-              i === batchStart &&
-              typeof target !== 'number' &&
-              apply === applyDestroyEntity &&
-              tryDestroyBatch(ctx, target, i)
-            )
-              break;
             const entity = typeof target === 'number' ? target : target[i];
-            if (apply !== applyDestroyEntity && !isEntityAlive(ctx.entityIndex, entity)) continue;
+            if (!isEntityAlive(ctx.entityIndex, entity)) continue;
             try {
               apply(ctx, entity, a, b);
             } catch (error) {
