@@ -361,9 +361,9 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
   position.x += velocity.x * time.delta
 })
 
-// Mark a trait the walk only reads
-world.query(Position, Read(Velocity)).each((position, velocity) => {
-  position.x += velocity.x
+// Mark the terms the walk only reads, R is a shorthand for Read
+world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
 })
 ```
 

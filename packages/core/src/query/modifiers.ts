@@ -14,6 +14,7 @@ import type {
   OrModifier,
   OrParameter,
   ReadModifier,
+  ReadTerm,
   ValuePredicate,
   WhereModifier,
 } from './types';
@@ -221,32 +222,58 @@ export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier
 }
 
 /**
- * Hands each the value of a term read only. A walk does not write the value back or look for
- * changes to it, and leaves the trait's version alone. Around a trait the term still requires the
- * trait. Around a Global the world's value is read once, before the first row.
+ * Hands each the value of every term read only, in the order given. A walk does not write the
+ * values back or look for changes to them, and leaves the traits' versions alone. A trait is
+ * still required. The world's value of a Global is read once, before the first row.
  */
-export function Read<T extends Trait | GlobalModifier>(term: T): ReadModifier<T> {
+export function Read<T extends ReadTerm[]>(...terms: T): ReadModifier<T> {
+  // One term is found on its trait. Any other count is spread again, which keeps the engine from
+  // building the argument array for the common call.
+  if (terms.length === 1) return readOne(terms[0]) as ReadModifier<T>;
+  return readMany(...terms) as ReadModifier<T>;
+}
+
+function readOne(term: ReadTerm): ReadModifier {
   const read =
     typeof term === 'function'
       ? term[$internal].readModifier
       : term.inputs[0][$internal].globalReadModifier;
-  return (read ?? createRead(term)) as ReadModifier<T>;
+  return read ?? createRead([term]);
 }
 
-function createRead(term: Trait | GlobalModifier): ReadModifier {
-  const row = typeof term === 'function';
+const readCache: ModifierCache = new WeakMap();
+
+function readMany(...terms: ReadTerm[]): ReadModifier {
+  const shared = terms.length !== 0 ? readCache.get(terms[0]) : undefined;
+  if (shared !== undefined) {
+    for (let i = 0; i < shared.length; i++) {
+      if (sameParams(shared[i].inputs!, terms)) return shared[i] as ReadModifier;
+    }
+  }
+  return createRead(terms);
+}
+
+function createRead(terms: ReadTerm[]): ReadModifier {
+  const traits = terms.filter((term) => typeof term === 'function');
   const modifier: ReadModifier = {
     [$modifier]: true,
     type: 'read',
     id: 0,
-    traits: row ? [term] : [],
-    traitIds: row ? [term.id] : [],
+    traits,
+    traitIds: traits.map((trait) => trait.id),
     pairs: null,
     modifiers: null,
-    inputs: [term],
+    inputs: terms,
   };
-  if (row) term[$internal].readModifier = modifier;
-  else term.inputs[0][$internal].globalReadModifier = modifier;
+  // A Read of nothing has no term to be found under and is not shared.
+  if (terms.length === 0) return modifier;
+  const first = terms[0];
+  if (terms.length !== 1) {
+    const shared = readCache.get(first);
+    if (shared === undefined) readCache.set(first, [modifier]);
+    else shared.push(modifier);
+  } else if (typeof first === 'function') first[$internal].readModifier = modifier;
+  else first.inputs[0][$internal].globalReadModifier = modifier;
   return modifier;
 }
 

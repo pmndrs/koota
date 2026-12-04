@@ -28,7 +28,7 @@ for (const [count, layout] of [
         }
         if (mode.startsWith('tracked')) world.onChange(traits[0], () => {});
         // A Read term tells the walk the observed traits are not written.
-        const query = world.query(...(mode === 'tracked Read' ? traits.map(Read) : traits), Total);
+        const query = world.query(...(mode === 'tracked Read' ? [Read(...traits)] : traits), Total);
         const args = traits.map((_, i) => `t${i}`);
         const values = args.map((arg) =>
           mode.endsWith('update') ? `++${arg}.value` : `${arg}.value`

@@ -197,20 +197,21 @@ Prefer `Global(Time)` over reading `world.get(Time)` into a `const` that the cal
 
 ### Read
 
-`Read(Trait)` requires the trait and hands `each` its value read only. The walk writes nothing back and does not check the value for changes.
+`Read(Trait)` requires the trait and hands `each` its value read only. The walk writes nothing back and does not check the value for changes. It takes any number of terms, in callback order, and `R` is exported as a shorthand.
 
 ```typescript
 world.query(Position, Read(Velocity)).each((position, velocity) => {
   position.x += velocity.x
 })
 
+// Several terms in one call
 // Around Global, the world's value is read once before the first entity
-world.query(Position, Read(Global(Time))).each((position, time) => {
-  position.x += time.delta
+world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
 })
 ```
 
-`Read(Velocity)` matches the same entities as `Velocity`. `R` is exported as a shorthand, so `R(Velocity)` is the same term. Writing a field of the value throws. Use it for traits a system only reads, most of all traits observed by `onChange`, `Changed` or `Where` and traits with tuple fields, where the walk is faster. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
+`Read(Velocity)` matches the same entities as `Velocity`. Writing a field of the value throws. Use it for traits a system only reads, most of all traits observed by `onChange`, `Changed` or `Where` and traits with tuple fields, where the walk is faster. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Tracking modifiers
 

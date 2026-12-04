@@ -105,11 +105,15 @@ A callback that takes the value as an argument runs faster than one that reads a
 
 ## Read
 
-`Read(Trait)` requires a trait like the bare trait does and hands `each` its value read only.
+`Read(Trait)` requires a trait like the bare trait does and hands `each` its value read only. It takes any number of terms and hands them over in the order given, so `Read(A, B)` is the same as `Read(A), Read(B)`.
 
 ```js
 world.query(Position, Read(Velocity)).each((position, velocity) => {
   position.x += velocity.x
+})
+
+world.query(Read(Position, Velocity)).each((position, velocity) => {
+  console.log(position.x, velocity.x)
 })
 ```
 
@@ -120,7 +124,7 @@ world.query(Position, Read(Velocity)).each((position, velocity) => {
 ```js
 import { R } from 'koota'
 
-world.query(Position, R(Velocity), R(Global(Time)))
+world.query(Position, R(Velocity, Global(Time)))
 ```
 
 The value is typed `Readonly`. Writing one of its fields throws. A tuple field arrives as a copy, so a write to its elements is dropped. A trait made from a callback arrives as its stored value, and a change made to that object through `Read` goes unnoticed.

@@ -284,7 +284,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
       } else if (isTrackingModifier(parameter)) {
         addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
       } else if (parameter.type === 'read') {
-        // A read trait is required like the bare trait. A read Global names no trait here.
+        // A read trait is required like the bare trait. A read Global is none of these traits.
         for (let j = 0; j < traits.length; j++) {
           required.push(ensureTraitInstance(ctx, traits[j]));
           query.traits.push(traits[j]);

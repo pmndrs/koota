@@ -47,6 +47,7 @@ export type {
   ValuePredicate,
   GlobalModifier,
   ReadModifier,
+  ReadTerm,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {

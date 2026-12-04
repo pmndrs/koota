@@ -41,6 +41,25 @@ describe('Read', () => {
     expect(R(Velocity)).toBe(Read(Velocity));
   });
 
+  it('takes several terms and hands them over in the order given', () => {
+    world.add(Time({ delta: 2 }));
+    const moving = world.spawn(Position({ x: 1 }), Velocity({ x: 3 }));
+    world.spawn(Position({ x: 5 }));
+    const seen: number[] = [];
+
+    const query = world.query(R(Position, Global(Time), Velocity));
+    expect(query).toHaveLength(1);
+
+    query.each((position, time, velocity, entity) => {
+      expectTypeOf(position).toEqualTypeOf<Readonly<{ x: number }>>();
+      expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
+      expectTypeOf(velocity).toEqualTypeOf<Readonly<{ x: number }>>();
+      seen.push(position.x, time.delta, velocity.x, entity);
+    });
+
+    expect(seen).toEqual([1, 2, 3, moving]);
+  });
+
   it('reports changes to the traits it writes and none to one it only reads', () => {
     const Mesh = trait(() => ({ visible: true }));
     const entity = world.spawn(Mesh, Position);

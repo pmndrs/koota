@@ -8,6 +8,7 @@ import type {
   Query,
   QueryParameter,
   ReadModifier,
+  ReadTerm,
   UnwrapModifierData,
 } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
@@ -32,8 +33,8 @@ export type InstancesFromParameters<
             ? [ReturnType<ExtractSchema<First>>]
             : [TraitRecord<First>]
           : []
-        : First extends ReadModifier<infer R>
-          ? ReadonlyInstances<InstancesFromParameters<[R], false>>
+        : First extends ReadModifier<infer R extends ReadTerm[]>
+          ? ReadonlyInstances<InstancesFromParameters<R, false>>
           : First extends GlobalModifier<infer G>
             ? InstancesFromParameters<[G], false>
             : First extends Modifier

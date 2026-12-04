@@ -116,15 +116,15 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
   inputs: readonly [T];
 };
 
+/** A term a walk can be handed read only. */
+export type ReadTerm = Trait | GlobalModifier;
+
 /**
- * Hands a walk the value of a term read only. Around a trait it requires the trait like the bare
- * term does. Around a Global it selects the world's value.
+ * Hands a walk the value of each of its terms read only, in the order given. A trait is required
+ * like the bare trait. A Global selects the world's value.
  */
-export type ReadModifier<T extends Trait | GlobalModifier = Trait | GlobalModifier> = Modifier<
-  T extends Trait ? [T] : [],
-  'read'
-> & {
-  inputs: readonly [T];
+export type ReadModifier<T extends ReadTerm[] = ReadTerm[]> = Modifier<Trait[], 'read'> & {
+  inputs: readonly [...T];
 };
 
 export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
