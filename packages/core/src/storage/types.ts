@@ -147,6 +147,10 @@ export type CursorCompiler = {
     visit: (record: object, index: number) => void
   ): (entities: readonly Entity[]) => void;
   compile(cursor: string, store: string): CursorSource;
+  /** A read only copy of one row, which holds the values themselves. */
+  createCopy(): object;
+  /** Statements that fill a copy from the row the page loop locals name. */
+  compileCopy(copy: string, store: string): string;
 };
 
 /** A write cursor detects changes. A plain cursor skips the checks. */
@@ -155,6 +159,7 @@ export type CursorKind = 'write' | 'plain';
 /**
  * A cursor stands in for a SoA record during a walk. Scalar fields read and write the bound page
  * at the current offset, so nothing is copied per entity. A tuple field is an array the cursor
- * owns, filled when the cursor moves and stored back after the callback.
+ * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
+ * setters and nothing of it is stored back.
  */
-export type CursorSet = Record<CursorKind, object>;
+export type CursorSet = Record<CursorKind | 'read', object>;

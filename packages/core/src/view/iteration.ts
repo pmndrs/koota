@@ -51,7 +51,9 @@ export function ensureViewIterators(
  * the accessors no matter how many traits the app iterates elsewhere. Storage is only reached
  * through the trait definition. A SoA trait is walked with its cursor, and its cursor compiler
  * writes the source that binds the cursor per page and moves it per entity. An AoS trait is
- * read with get, which returns the stored value.
+ * read with get, which returns the stored value. A read trait is handed over the same way and
+ * then left alone. Nothing is written back or compared for it, and it has no place among the
+ * written traits that tracking and change delivery count by.
  */
 function compileViewIterators(traits: Trait[], projection: ViewBinding['projection']): ViewIterators {
   const accessors: unknown[] = [];
@@ -70,12 +72,22 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   const globalBind: string[] = [];
   const globalFlush: string[] = [];
   let paged = false;
+  let writes = 0;
+
+  // Whether each walked trait is only read, in trait order.
+  const reads: boolean[] = [];
+  for (const part of projection) {
+    if (typeof part === 'function') reads.push(false);
+    else if (part.mode === 'read') reads.push(true);
+  }
 
   for (let j = 0; j < traits.length; j++) {
     const traitCtx = traits[j][$internal];
-    const record = `{ changedEntities[changed] = entity; changedSlots[changed++] = ${j}; }`;
+    // The trait's place among the written traits, or -1 for a read trait.
+    const w = reads[j] ? -1 : writes++;
+    const record = `{ changedEntities[changed] = entity; changedSlots[changed++] = ${w}; }`;
     hoist.push(`var s${j} = stores[${j}];`);
-    tracked.push(`var observed${j} = buffers.tracked[${j}];`);
+    if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
@@ -84,9 +96,15 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
       paged = true;
       args.push(c);
       const pair = `cursors[${j}]`;
+      rebind.push(source.bind);
+      // A read cursor moves like a plain one in either walk and is never flushed or compared.
+      if (w === -1) {
+        hoist.push(`var ${c} = ${pair}.read; ${source.init}`);
+        seek.push({ plain: source.seek.plain, write: source.seek.plain });
+        continue;
+      }
       plainCursors.push(`var ${c} = ${pair}.plain; ${source.init}`);
       tracked.push(`var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init}`);
-      rebind.push(source.bind);
       seek.push(source.seek);
       // Scalar fields are written in place. Only tuple copies are stored after the callback.
       if (source.flush.plain) write.push(source.flush.plain);
@@ -100,6 +118,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     accessors.push(traitCtx.get);
     args.push(`r${j}`);
     read.push(`var r${j} = g${j}(ctx, eid, s${j});`);
+    if (w === -1) continue;
     snapshot.push(`if (observed${j}) snapshotAtomic(r${j}, snapshots, ${j});`);
     detect.push(`if (observed${j} && atomicChanged(r${j}, snapshots[${j}])) ${record}`);
   }
@@ -108,19 +127,28 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
   // Match sets belong to the binding, so shared iterators read them per walk.
   let traitIndex = 0;
   const projectedArgs = projection.map((part, j) => {
-    if (typeof part === 'function') return args[traitIndex++];
-    if (part.mode === 'global') {
+    if (typeof part === 'function' || part.mode === 'read') return args[traitIndex++];
+    if (part.mode === 'global' || part.mode === 'globalRead') {
       const { cursor, type } = part.instance.trait[$internal];
-      globals.push(`var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j});`);
+      const once = part.mode === 'globalRead';
+      globals.push(`var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once});`);
       globals.push(`if (gk${j} === 0) return 0;`);
       // A tag has no value, so it gates the walk and adds no argument.
       if (type === 'tag') return '';
       if (cursor === undefined) {
         globals.push(`var gv${j} = buffers.globals[${j}];`);
-        globalFlush.push(
-          `if (gk${j} === 2) commitAtomicGlobal(ctx, instances[${j}], buffers, ${j});`
-        );
+        if (!once) {
+          globalFlush.push(
+            `if (gk${j} === 2) commitAtomicGlobal(ctx, instances[${j}], buffers, ${j});`
+          );
+        }
         return `gv${j}`;
+      }
+      // A read world trait is copied out once, so its fields are values the walk already holds.
+      if (once) {
+        globals.push(`var gc${j} = buffers.globals[${j}], gs${j} = instances[${j}].store;`);
+        globalBind.push(cursor.compileCopy(`gc${j}`, `gs${j}`));
+        return `gc${j}`;
       }
       // The world's row is bound once and its fields are written in place like any other row.
       const c = `gc${j}`;
@@ -217,7 +245,9 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     accessors,
     // Relation and world trait instances by projection position, so the hoists read storage
     // with one load.
-    projection.map((part) => (typeof part === 'function' ? undefined : part.instance)),
+    projection.map((part) =>
+      typeof part === 'function' || part.mode === 'read' ? undefined : part.instance
+    ),
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
@@ -232,12 +262,14 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
  * Returns 0 when the world does not hold the trait and 1 when it does. A trait with columns is
  * walked with the cursor the buffers keep and a tag has nothing to read. Any other trait hands
  * over its stored value, and returns 2 when a change observer needs it compared after the walk.
+ * A value only read is never compared.
  */
 function readGlobal(
   ctx: WorldContext,
   instance: TraitInstance,
   buffers: IterationBuffers,
-  slot: number
+  slot: number,
+  once: boolean
 ): number {
   const world = ctx.worldEntity;
   const trait = instance.trait;
@@ -245,7 +277,7 @@ function readGlobal(
   const { get, cursor, type } = trait[$internal];
   if (type === 'tag' || cursor !== undefined) return 1;
   const value = (buffers.globals[slot] = get(ctx, getEntityId(world), instance.store));
-  if (!isObserved(instance)) return 1;
+  if (once || !isObserved(instance)) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;
 }
@@ -333,10 +365,10 @@ export function walkDetecting(
   buffers: IterationBuffers
 ) {
   const entities = source.dense;
-  const { instances, stores } = binding;
+  const { written, stores } = binding;
   const iterators = buffers.iterators!;
   const revision = ctx.trackingRevision;
-  if (!trackTraits(instances, buffers.tracked)) {
+  if (!trackTraits(written, buffers.tracked)) {
     binding.untracked = ctx.trackingRevision;
     // The untracked walk ends itself when the callback throws.
     iterators.each(ctx, source, length, callback, buffers, stores);
@@ -357,7 +389,7 @@ export function walkDetecting(
       batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount, entities, length, revision);
       for (let i = 0; i < changedCount; i++) {
         const slot = buffers.changedSlots[i];
-        if (slot >= 0) emit(instances[slot].changeSubscriptions, buffers.changedEntities[i]);
+        if (slot >= 0) emit(written[slot].changeSubscriptions, buffers.changedEntities[i]);
       }
     }
   } finally {
@@ -392,10 +424,10 @@ function reconcileWalk(
   length: number,
   revision: number
 ) {
-  const { instances } = buffers.binding!;
+  const { written } = buffers.binding!;
   for (let i = 0; i < changed; i++) {
     const entity = buffers.changedEntities[i];
-    const data = instances[buffers.changedSlots[i]];
+    const data = written[buffers.changedSlots[i]];
     const eid = entity & ENTITY_ID_MASK;
     if ((data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag) === 0) {
       buffers.changedSlots[i] = -1;
@@ -405,7 +437,7 @@ function reconcileWalk(
     }
   }
   if (revision !== ctx.trackingRevision)
-    recheckNewValueQueries(ctx, instances, entities, length, revision);
+    recheckNewValueQueries(ctx, written, entities, length, revision);
 }
 
 function recheckNewValueQueries(
@@ -443,14 +475,14 @@ export function endEach(
     guard.iterating--;
     if (source.dense === entities) guard.readers--;
   }
-  bumpVersions(buffers.binding!.instances);
+  bumpVersions(buffers.binding!.written);
   buffers.next = pool.iterationBuffers;
   pool.iterationBuffers = buffers;
   endDefer(ctx);
 }
 
 /**
- * Marks every walked trait as possibly written. Version readers have no change events to rely
+ * Marks every trait the walk may have written. Version readers have no change events to rely
  * on, and a nested read may cache an order before the walk's last write, so this runs after it.
  */
 function bumpVersions(instances: TraitInstance[]) {
@@ -518,6 +550,8 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     if (part.mode === 'filter') buffers.targetSnapshots[i] ??= [];
     else if (part.mode === 'global') {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
+    } else if (part.mode === 'globalRead') {
+      buffers.globals[i] = part.instance.trait[$internal].cursor?.createCopy();
     }
   }
   buffers.binding = binding;

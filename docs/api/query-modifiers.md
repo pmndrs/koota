@@ -103,6 +103,40 @@ Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `getPages` keeps 
 
 A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
 
+## Read
+
+`Read(Trait)` requires a trait like the bare trait does and hands `each` its value read only.
+
+```js
+world.query(Position, Read(Velocity)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+`Read(Velocity)` and `Velocity` match the same entities and share one query, so `length`, `first`, `onEnter` and `onExit` are the same for both. It can be passed to `select` as well.
+
+`R` is a shorthand for `Read`. Both are the same function.
+
+```js
+import { R } from 'koota'
+
+world.query(Position, R(Velocity), R(Global(Time)))
+```
+
+The value is typed `Readonly`. Writing one of its fields throws. A tuple field arrives as a copy, so a write to its elements is dropped. A trait made from a callback arrives as its stored value, and a change made to that object through `Read` goes unnoticed.
+
+A walk does less for a trait it only reads. It writes nothing back, does not compare the value to find changes, raises no change events for it and does not mark it as written, so a sorted view keyed on it keeps its order. This is faster when the trait is observed by `onChange`, `Changed` or `Where`, and when it has tuple fields. For other traits the walk runs at the same speed.
+
+`Read(Global(Trait))` reads the world's value once, before the first entity. Every row is handed that value, including rows visited after the world trait is changed during the walk. The walk still visits nothing while the world does not hold the trait.
+
+```js
+world.query(Position, Velocity, Read(Global(Time))).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+Inside `Not`, `Or` or a tracking modifier `Read` is ignored.
+
 ## Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals, including [destroyed entities](#destroyed-entities) that have not been evicted.

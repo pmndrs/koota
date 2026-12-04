@@ -170,6 +170,14 @@ export const createQueryHash = (
       if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
       continue;
     }
+    // A read term joins the membership its term joins. The ordered key sets it apart, since it
+    // hands the walk another kind of value.
+    if (param.type === 'read') {
+      const term = param.inputs![0] as Trait | Modifier;
+      if (typeof term === 'function') sortBuf[cursor++] = ordered ? term.id + 0.0625 : term.id;
+      else if (ordered) sortBuf[cursor++] = (term.inputs![0] as Trait).id + 0.1875;
+      continue;
+    }
     // Traits and pairs use integers and nested trackers use half steps. Value terms own the quarters.
     if (param.type === 'where') {
       sortBuf[cursor++] = param.id + 0.25;

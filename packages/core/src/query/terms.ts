@@ -283,6 +283,12 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         }
       } else if (isTrackingModifier(parameter)) {
         addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
+      } else if (parameter.type === 'read') {
+        // A read trait is required like the bare trait. A read Global names no trait here.
+        for (let j = 0; j < traits.length; j++) {
+          required.push(ensureTraitInstance(ctx, traits[j]));
+          query.traits.push(traits[j]);
+        }
       } else {
         for (let j = 0; j < traits.length; j++) ensureTraitInstance(ctx, traits[j]);
       }
@@ -347,7 +353,9 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
   if (
     values?.length === 1 &&
     masks.length === 4 &&
-    parameters.every((p) => typeof p === 'function' || (isModifier(p) && p.type === 'where'))
+    parameters.every(
+      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
+    )
   ) {
     const [generation, required, forbidden] = masks;
     const pages = ctx.entityMasks[generation];

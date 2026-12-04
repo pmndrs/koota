@@ -7,7 +7,7 @@ Complete guide to querying entities in Koota.
 - [Basic queries](#basic-queries)
 - [Query lifecycle](#query-lifecycle) - Entering and exiting matching conditions
 - [Iterating entities](#iterating-entities) - Direct and indexed loops
-- [Query modifiers](#query-modifiers) - Not, Or, Where, Global
+- [Query modifiers](#query-modifiers) - Not, Or, Where, Global, Read
 - [Tracking modifiers](#tracking-modifiers) - Added, Removed, Changed
 - [Caching queries](#caching-queries) - createQuery for performance
 - [Change detection](#change-detection) - automatic with each
@@ -194,6 +194,23 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 The entities are still the ones the other parameters match, so `length`, `first` and query hooks do not depend on `Global`. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 Prefer `Global(Time)` over reading `world.get(Time)` into a `const` that the callback closes over. The callback reads the value as an argument, which keeps the walk fast.
+
+### Read
+
+`Read(Trait)` requires the trait and hands `each` its value read only. The walk writes nothing back and does not check the value for changes.
+
+```typescript
+world.query(Position, Read(Velocity)).each((position, velocity) => {
+  position.x += velocity.x
+})
+
+// Around Global, the world's value is read once before the first entity
+world.query(Position, Read(Global(Time))).each((position, time) => {
+  position.x += time.delta
+})
+```
+
+`Read(Velocity)` matches the same entities as `Velocity`. `R` is exported as a shorthand, so `R(Velocity)` is the same term. Writing a field of the value throws. Use it for traits a system only reads, most of all traits observed by `onChange`, `Changed` or `Where` and traits with tuple fields, where the walk is faster. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Tracking modifiers
 

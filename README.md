@@ -775,6 +775,26 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 
 The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
 
+#### Read
+
+The `Read` modifier hands `each` a value it only reads. The walk does not write the value back or check it for changes, which makes walks over observed traits and tuple fields faster.
+
+```js
+import { Read } from 'koota'
+
+world.query(Position, Read(Velocity)).each((position, velocity) => {
+  position.x += velocity.x
+  // ❌ velocity.x = 0 is a type error and throws
+})
+
+// Around Global, the world's value is read once before the first entity
+world.query(Position, Read(Global(Time))).each((position, time) => {
+  position.x += time.delta
+})
+```
+
+`Read(Velocity)` matches the same entities as `Velocity`. `R` is a shorthand for `Read`, so `R(Velocity)` is the same term. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
+
 ### Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.

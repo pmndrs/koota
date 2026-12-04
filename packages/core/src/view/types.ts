@@ -7,6 +7,7 @@ import type {
   Modifier,
   Query,
   QueryParameter,
+  ReadModifier,
   UnwrapModifierData,
 } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
@@ -31,20 +32,28 @@ export type InstancesFromParameters<
             ? [ReturnType<ExtractSchema<First>>]
             : [TraitRecord<First>]
           : []
-        : First extends GlobalModifier<infer G>
-          ? InstancesFromParameters<[G], false>
-          : First extends Modifier
-            ? IsNotModifier<First> extends true
-              ? []
-              : InstancesFromParameters<UnwrapModifierData<First>, false>
-            : Targets extends true
-              ? First extends RelationPair
-                ? RelationInstances<First['relation'][typeof $internal]['exclusive'], First['target']>
-                : []
-              : []),
+        : First extends ReadModifier<infer R>
+          ? ReadonlyInstances<InstancesFromParameters<[R], false>>
+          : First extends GlobalModifier<infer G>
+            ? InstancesFromParameters<[G], false>
+            : First extends Modifier
+              ? IsNotModifier<First> extends true
+                ? []
+                : InstancesFromParameters<UnwrapModifierData<First>, false>
+              : Targets extends true
+                ? First extends RelationPair
+                  ? RelationInstances<
+                      First['relation'][typeof $internal]['exclusive'],
+                      First['target']
+                    >
+                  : []
+                : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
     ]
   : [];
+
+/** Read terms hand over values a callback may not write. */
+type ReadonlyInstances<T extends unknown[]> = { [K in keyof T]: Readonly<T[K]> };
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
@@ -99,9 +108,9 @@ export type ViewBinding = {
   iterationBuffers: IterationBuffers | undefined;
   params: QueryParameter[];
   traits: Trait[];
-  /** The world's instance of each trait, parallel to traits. */
-  instances: TraitInstance[];
   stores: Store<any>[];
+  /** The world's instance of each trait a walk may write, in trait order. Read traits are left out. */
+  written: TraitInstance[];
   /** Data traits, target projections and world traits in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
@@ -137,8 +146,17 @@ export type GlobalProjection = {
   mode: 'global';
 };
 
-/** A callback argument that is not one of the walked traits. */
-export type Projection = TargetProjection | GlobalProjection;
+/**
+ * A trait a walk reads and never writes. Read is a trait of the row, which stays among the walked
+ * traits. GlobalRead is the world's value, read once per walk. Interned like a pair's entry.
+ */
+export type ReadProjection = {
+  instance: TraitInstance;
+  mode: 'read' | 'globalRead';
+};
+
+/** A callback argument that is not a walked trait handed over for writing. */
+export type Projection = TargetProjection | GlobalProjection | ReadProjection;
 
 /** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
 export type TargetFilter = {
@@ -215,10 +233,10 @@ export type IterationBuffers = {
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
   targetSnapshots: Entity[][];
-  /** The cursor or stored value of each world trait this walk hands over, by projection position. */
+  /** The cursor, copy or stored value of each world trait this walk hands over, by projection position. */
   globals: unknown[];
   iterators: ViewIterators | undefined;
-  /** Whether each data trait has a change observer for this walk. */
+  /** Whether each written trait has a change observer for this walk. */
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
   changedEntities: Entity[];

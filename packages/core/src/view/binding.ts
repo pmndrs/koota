@@ -1,7 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { isGlobalModifier } from '../query/modifiers';
+import { isGlobalModifier, isReadModifier } from '../query/modifiers';
 import { createQuery, isModifier, isQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
@@ -17,8 +17,8 @@ const entityBinding: ViewBinding = {
   iterationBuffers: undefined,
   params: [],
   traits: [],
-  instances: [],
   stores: [],
+  written: [],
   projection: [],
   targets: [],
   view: null,
@@ -52,8 +52,8 @@ export function ensureViewBinding(
     iterationBuffers: undefined,
     params,
     traits: [],
-    instances: [],
     stores: [],
+    written: [],
     projection: [],
     targets: [],
     view: null,
@@ -90,11 +90,20 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
-      if (isGlobalModifier(param)) {
+      if (isGlobalModifier(param) || isReadModifier(param)) {
+        // The term a Read wraps is a trait of the row or a Global.
+        const read = isReadModifier(param);
+        const term = read ? param.inputs[0] : param;
+        const row = typeof term === 'function';
+        const trait = row ? term : term.inputs[0];
+        if (row && trait[$internal].type === 'tag') continue;
         const entry = projection[argument++];
-        const instance = getTraitInstance(ctx.traitInstances, param.inputs[0]);
         if (entry === undefined || typeof entry === 'function') return false;
-        if (entry.mode !== 'global' || entry.instance !== instance) return false;
+        if (entry.mode !== (row ? 'read' : read ? 'globalRead' : 'global')) {
+          return false;
+        }
+        if (entry.instance !== getTraitInstance(ctx.traitInstances, trait)) return false;
+        if (row) index++;
         continue;
       }
       for (let j = 0; j < param.traits.length; j++) {
@@ -128,7 +137,7 @@ function fillViewBinding(
   params: QueryParameter[],
   binding: ViewBinding
 ) {
-  const { traits, instances, stores, projection, targets } = binding;
+  const { traits, stores, written, projection, targets } = binding;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
     if (isIdentifierPair(param) || isIdentifier(param)) continue;
@@ -139,10 +148,21 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
-      if (isGlobalModifier(param)) {
-        // A world trait is required of the world and is none of the walked traits.
-        const instance = ensureTraitInstance(ctx, param.inputs[0]);
-        projection.push(internProjection(instance, 'global'));
+      if (isGlobalModifier(param) || isReadModifier(param)) {
+        // The term a Read wraps is a trait of the row or a Global.
+        const read = isReadModifier(param);
+        const term = read ? param.inputs[0] : param;
+        const row = typeof term === 'function';
+        const trait = row ? term : term.inputs[0];
+        if (row && trait[$internal].type === 'tag') continue;
+        const instance = ensureTraitInstance(ctx, trait);
+        // A read trait is walked with the row but is none of the traits a walk may write. A
+        // world trait is required of the world and is none of the walked traits.
+        if (row) {
+          traits.push(trait);
+          stores.push(instance.store);
+        }
+        projection.push(internProjection(instance, row ? 'read' : read ? 'globalRead' : 'global'));
         targets.push(undefined);
         continue;
       }
@@ -153,7 +173,7 @@ function fillViewBinding(
         projection.push(trait);
         targets.push(undefined);
         const instance = ensureTraitInstance(ctx, trait);
-        instances.push(instance);
+        written.push(instance);
         stores.push(instance.store);
       }
     } else {
@@ -163,7 +183,7 @@ function fillViewBinding(
       projection.push(trait);
       targets.push(undefined);
       const instance = ensureTraitInstance(ctx, trait);
-      instances.push(instance);
+      written.push(instance);
       stores.push(instance.store);
     }
   }

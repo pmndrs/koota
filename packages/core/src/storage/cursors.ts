@@ -35,6 +35,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
 
   let Cursors: (new () => CursorSet) | undefined;
   let Fixed: (new () => object) | undefined;
+  let Copy: (new () => object) | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
   return {
     create() {
@@ -48,6 +49,23 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
         return Fixed;`
       )() as new () => object;
       return new Fixed();
+    },
+    createCopy() {
+      Copy ??= compileCopyClass(keys, strides, prefix);
+      return new Copy();
+    },
+    compileCopy(copy, store) {
+      return keys
+        .map((key, k) => {
+          const page = `${store}[${JSON.stringify(key)}][pg]`;
+          const stride = strides[k];
+          if (stride === 0) return `${copy}.${prefix}v${k} = ${page}[off];`;
+          return Array.from(
+            { length: stride },
+            (_, c) => `${copy}.${prefix}v${k}[${c}] = ${page}[off * ${stride} + ${c}];`
+          ).join(' ');
+        })
+        .join(' ');
     },
     createReader(store, visit) {
       if (reader === undefined) {
@@ -121,9 +139,41 @@ function compileCursorSetClass(
     `'use strict';
     ${createCursorClassSource('Write', keys, strides, prefix, 'write')}
     ${createCursorClassSource('Plain', keys, strides, prefix, 'plain')}
-    function Cursors() { this.write = new Write(); this.plain = new Plain(); }
+    ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+    function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
     return Cursors;`
   )();
+}
+
+/**
+ * A copy holds one row's values in slots of its own and hands them out through getters, so it is
+ * read only like a read cursor. The values sit past the third slot, clear of the slots a walk
+ * writes on its row cursors for every entity. V8 would otherwise load a value there again for
+ * each one.
+ */
+function compileCopyClass(keys: string[], strides: number[], prefix: string): new () => object {
+  const fields = keys.map(
+    (key, k) =>
+      `[${JSON.stringify(key)}]: { get: function () { return this.${prefix}v${k}; }, enumerable: true }`
+  );
+  const slots = [0, 1, 2].map((pad) => hidden(`${prefix}pad${pad}`, '0'));
+  strides.forEach((stride, k) =>
+    slots.push(hidden(`${prefix}v${k}`, stride === 0 ? '0' : `[${'0,'.repeat(stride)}]`))
+  );
+  return new Function(
+    `'use strict';
+    var CopyFields = { ${fields.join(', ')} };
+    function Copy() {
+      ${slots.join(' ')}
+      Object.defineProperties(this, CopyFields);
+    }
+    return Copy;`
+  )();
+}
+
+/** Source that gives the object under construction a slot its field names cannot reach. */
+function hidden(slot: string, value: string) {
+  return `Object.defineProperty(this, '${slot}', { value: ${value}, writable: true, enumerable: false, configurable: false });`;
 }
 
 function createCursorClassSource(
@@ -134,9 +184,6 @@ function createCursorClassSource(
   kind: CursorKind | 'read',
   fixed = false
 ) {
-  const hidden = (slot: string, value: string) =>
-    `Object.defineProperty(this, '${slot}', { value: ${value}, writable: true, enumerable: false, configurable: false });`;
-
   // Schema fields are enumerable own properties. Every cursor of this kind shares their accessors.
   const slots: string[] = [];
   const accessors = keys.map((key, k) => {
@@ -153,9 +200,9 @@ function createCursorClassSource(
       get = `return this.${prefix}t${k};`;
       set = `var t = this.${prefix}t${k}; ${Array.from({ length: strides[k] }, (_, c) => `t[${c}] = v[${c}];`).join(' ')}`;
     }
+    // A read cursor has no setter, so a write to one of its fields throws in strict code.
     return `[${JSON.stringify(key)}]: {
-      get: function () { ${get} },
-      set: function (v) { ${kind === 'read' ? '' : set} },
+      get: function () { ${get} },${kind === 'read' ? '' : `\n      set: function (v) { ${set} },`}
       enumerable: true,
     }`;
   });
