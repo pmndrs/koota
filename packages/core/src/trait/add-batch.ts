@@ -7,20 +7,19 @@ export function createAddBatch(): AddBatch {
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */
 export function holdQueryUpdate(
-  ctx: WorldContext,
+  batch: AddBatch,
   call: HeldCall,
   a?: unknown,
   b?: unknown,
   c?: unknown,
   d?: unknown
 ) {
-  const batch = ctx.addBatch;
   batch.updateCount = pushCall(batch.updates, batch.updateCount, call, a, b, c, d, undefined);
 }
 
 /** Hold a hook that is not the add of a trait, such as a transition or a replaced target. */
 export function holdHook(
-  ctx: WorldContext,
+  batch: AddBatch,
   call: HeldCall,
   a?: unknown,
   b?: unknown,
@@ -28,7 +27,6 @@ export function holdHook(
   d?: unknown,
   e?: unknown
 ) {
-  const batch = ctx.addBatch;
   batch.hookCount = pushCall(batch.hooks, batch.hookCount, call, a, b, c, d, e);
 }
 

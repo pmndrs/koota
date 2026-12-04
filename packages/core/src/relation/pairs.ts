@@ -389,7 +389,7 @@ function reconcileRelationMove(
   present: boolean
 ): void {
   if (ctx.adding === entity) {
-    return holdQueryUpdate(ctx, reconcileRelationMove, instance, previous, target, present);
+    return holdQueryUpdate(ctx.addBatch, reconcileRelationMove, instance, previous, target, present);
   }
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, present);
@@ -595,7 +595,7 @@ export function syncOrderedViews(
     const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
     if (added) view.appendFromRelation(child);
     else if (!view.removeFromRelation(child)) continue;
-    if (ctx.adding === child) holdHook(ctx, deliverViewChanged, view);
+    if (ctx.adding === child) holdHook(ctx.addBatch, deliverViewChanged, view);
     else view.changed();
   }
 }

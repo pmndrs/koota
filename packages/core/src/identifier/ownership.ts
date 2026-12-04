@@ -171,7 +171,7 @@ function notifyIdentifierAssignment(
   previous: IdentifierKey | undefined
 ) {
   if (ctx.adding === entity) {
-    holdQueryUpdate(ctx, reconcileIdentifierAssignment, data, pair, previous);
+    holdQueryUpdate(ctx.addBatch, reconcileIdentifierAssignment, data, pair, previous);
   } else batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) {
     notifyReplacedTarget(ctx, entity, data, previous);
