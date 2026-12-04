@@ -6,9 +6,8 @@ import type { Entity, EntityIndex } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
-import { createQuery, isQuery } from '../query/query';
+import { resolveTargetQuery } from '../query/query';
 import { ensureQueryInstance } from '../query/registry';
-import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
@@ -364,8 +363,7 @@ function ensureRelationFilterHooks(
   let hooks = index.get(pair);
   if (hooks !== undefined) return hooks;
 
-  const filter = pair.targetQuery;
-  const targetQuery = isQuery(filter) ? filter : createQuery(...(filter as QueryParameter[]));
+  const targetQuery = resolveTargetQuery(pair.targetQuery);
   const added = createSubscriptions();
   const removed = createSubscriptions();
   // The filter reports a target once as it enters and once as it leaves.
@@ -438,7 +436,7 @@ function resolveHookCallback(
 
   const pairTargetQuery = input.targetQuery;
   if (pairTargetQuery) {
-    const targetQuery = isQuery(pairTargetQuery) ? pairTargetQuery : createQuery(...pairTargetQuery);
+    const targetQuery = resolveTargetQuery(pairTargetQuery);
 
     return (entity: Entity, target?: Entity) => {
       // The filter's member set answers for one target, so the cost does not follow its matches.

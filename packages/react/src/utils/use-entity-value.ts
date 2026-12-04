@@ -1,10 +1,12 @@
 import {
   $internal,
   $identifierPair,
+  $query,
   $relationPair,
   createQuery,
   type Entity,
   type IdentifierPair,
+  type QueryParameter,
   type RelationPair,
   type World,
 } from '@koota/core';
@@ -49,8 +51,11 @@ type Binding<T, I> = {
   version: number;
 };
 
-function resolveTargetQuery(query: RelationPair['targetQuery']) {
-  return Array.isArray(query) ? createQuery(...query) : query;
+/** A pair names its target by terms, which are one query or a list of query parameters. */
+function resolveTargetQuery(terms: RelationPair['targetQuery']) {
+  if (terms === undefined) return undefined;
+  const first = terms[0] as { [$query]?: true } | undefined;
+  return first?.[$query] ? first : createQuery(...(terms as QueryParameter[]));
 }
 
 function sameInput(a: unknown, b: unknown) {

@@ -1,3 +1,4 @@
+import type { $stable } from '../internal';
 import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -71,6 +72,7 @@ export type QueryHash = string;
 
 export type Query<T extends QueryParameter[] = QueryParameter[]> = {
   readonly [$query]: true;
+  readonly [$stable]: true;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Hash string for deduplication */
@@ -102,6 +104,8 @@ export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = st
   modifiers: Modifier[] | null;
   /** The inputs it was created from when every call with them returns this modifier. */
   inputs: readonly unknown[] | null;
+  /** True when it is shared, so every call with its inputs returns this object. */
+  [$stable]: boolean;
 };
 
 /** Reads one borrowed trait value. The predicate must be pure and must not retain the value. */

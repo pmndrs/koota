@@ -11,7 +11,7 @@ import type { WorldContext } from '../world/types';
 import { matchesMaskWord } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
-import { createQuery, isModifier, isQuery } from './query';
+import { isModifier, resolveTargetQuery } from './query';
 import { EMPTY_TRACKER_PAGE } from './tracking';
 import type {
   EventType,
@@ -36,7 +36,7 @@ function resolveRelationFilter(
   return {
     ...pair,
     term,
-    resolvedTargetQuery: isQuery(targetQuery) ? targetQuery : createQuery(...targetQuery),
+    resolvedTargetQuery: resolveTargetQuery(targetQuery),
     targetQueryMatches: undefined,
   };
 }

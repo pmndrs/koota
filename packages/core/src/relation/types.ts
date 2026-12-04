@@ -1,6 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { Identifier } from '../identifier/types';
-import type { $internal } from '../internal';
+import type { $internal, $stable } from '../internal';
 import type { Query, QueryParameter } from '../query/types';
 import type { AoSFactory, RequiredField, Schema, TraitSchema } from '../storage/types';
 import type { Trait, TraitInit } from '../trait/types';
@@ -32,17 +32,24 @@ interface ConcreteRelationPair<
   Target extends RelationTarget = RelationTarget,
 > {
   readonly [$relationPair]: true;
+  readonly [$stable]?: boolean;
   readonly relation: Relation<T, Exclusive>;
   readonly target: Target;
   readonly targetQuery?: undefined;
   readonly params?: RelationInit<T>;
 }
 
+/**
+ * A relation called with anything but an entity or the wildcard. The target is named by terms
+ * for a query to read, kept as they were written: one query, or a list of query parameters. The
+ * relation never looks inside them.
+ */
 export interface QueryRelationPair<T extends Trait = Trait, Exclusive extends boolean = boolean> {
   readonly [$relationPair]: true;
+  readonly [$stable]?: boolean;
   readonly relation: Relation<T, Exclusive>;
   readonly target?: undefined;
-  readonly targetQuery: Query<QueryParameter[]> | readonly QueryParameter[];
+  readonly targetQuery: readonly unknown[];
   readonly params?: undefined;
 }
 

@@ -13,7 +13,7 @@ import {
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait, removeMachineTrait } from '../machine/transitions';
-import { createQuery, isQuery } from '../query/query';
+import { resolveTargetQuery } from '../query/query';
 import { reconcileGainedTraits } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
@@ -579,8 +579,7 @@ export function hasEntityRelationPair(
 ): boolean {
   /* @cold */ if (pair.targetQuery) {
     if (!hasTraitMembership(ctx, entity, pair.relation[$internal].trait)) return false;
-    const filter = pair.targetQuery;
-    const targetQuery = isQuery(filter) ? filter : createQuery(...filter);
+    const targetQuery = resolveTargetQuery(pair.targetQuery);
     // The entity's own targets are checked against the filter's members, so the cost follows
     // the targets of one entity and not every match of the filter.
     return hasRelationTargetInSet(

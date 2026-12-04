@@ -162,7 +162,7 @@ export type Projection = TargetProjection | GlobalProjection | ReadProjection;
 /** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
 export type TargetFilter = {
   relation: Relation<any>;
-  targetQuery?: Query<QueryParameter[]> | readonly QueryParameter[];
+  targetQuery?: readonly unknown[];
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
   targetQueryMatches: SparseSet | undefined;
 };

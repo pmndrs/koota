@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { $internal } from '../internal';
+import { $internal, $stable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { resolveTrait } from '../trait/trait';
@@ -51,6 +51,7 @@ function createSharedModifier<TType extends string>(
   const modifier = createModifier(type, id, inputs);
   if (key !== null) {
     modifier.inputs = key;
+    modifier[$stable] = true;
     const shared = cache.get(key[0]);
     if (shared === undefined) cache.set(key[0], [modifier]);
     else shared.push(modifier);
@@ -90,9 +91,12 @@ function createModifier<TType extends string>(
   if (count !== inputs.length) inputs.length = count;
 
   const traits = inputs as Trait[];
+  // The type comes first in every modifier literal. A literal that starts with a computed key
+  // keeps only four properties in the object.
   return {
-    [$modifier]: true,
     type,
+    [$modifier]: true,
+    [$stable]: false,
     id,
     traits,
     traitIds: traits.map((trait) => trait.id),
@@ -176,8 +180,9 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
     throw new Error('Koota: [WHERE_TRAIT] Where requires a trait with data.');
   }
   const modifier: WhereModifier = {
-    [$modifier]: true,
     type: 'where',
+    [$modifier]: true,
+    [$stable]: true,
     id: nextValueId++,
     traits: [],
     traitIds: [],
@@ -204,8 +209,9 @@ export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
 
 function createGlobal(trait: Trait): GlobalModifier {
   const modifier: GlobalModifier = {
-    [$modifier]: true,
     type: 'global',
+    [$modifier]: true,
+    [$stable]: true,
     id: 0,
     traits: [],
     traitIds: [],
@@ -256,8 +262,9 @@ function readMany(...terms: ReadTerm[]): ReadModifier {
 function createRead(terms: ReadTerm[]): ReadModifier {
   const traits = terms.filter((term) => typeof term === 'function');
   const modifier: ReadModifier = {
-    [$modifier]: true,
     type: 'read',
+    [$modifier]: true,
+    [$stable]: true,
     id: 0,
     traits,
     traitIds: traits.map((trait) => trait.id),
