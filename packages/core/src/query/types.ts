@@ -116,6 +116,17 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
   inputs: readonly [T];
 };
 
+/**
+ * Hands a walk the value of a term read only. Around a trait it requires the trait like the bare
+ * term does. Around a Global it selects the world's value.
+ */
+export type ReadModifier<T extends Trait | GlobalModifier = Trait | GlobalModifier> = Modifier<
+  T extends Trait ? [T] : [],
+  'read'
+> & {
+  inputs: readonly [T];
+};
+
 export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
 
 /** Parameter types that can be passed to Or modifier */

@@ -13,6 +13,7 @@ import type {
   ModifierInput,
   OrModifier,
   OrParameter,
+  ReadModifier,
   ValuePredicate,
   WhereModifier,
 } from './types';
@@ -217,6 +218,40 @@ function createGlobal(trait: Trait): GlobalModifier {
 
 export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier {
   return modifier.type === 'global';
+}
+
+/**
+ * Hands each the value of a term read only. A walk does not write the value back or look for
+ * changes to it, and leaves the trait's version alone. Around a trait the term still requires the
+ * trait. Around a Global the world's value is read once, before the first row.
+ */
+export function Read<T extends Trait | GlobalModifier>(term: T): ReadModifier<T> {
+  const read =
+    typeof term === 'function'
+      ? term[$internal].readModifier
+      : term.inputs[0][$internal].globalReadModifier;
+  return (read ?? createRead(term)) as ReadModifier<T>;
+}
+
+function createRead(term: Trait | GlobalModifier): ReadModifier {
+  const row = typeof term === 'function';
+  const modifier: ReadModifier = {
+    [$modifier]: true,
+    type: 'read',
+    id: 0,
+    traits: row ? [term] : [],
+    traitIds: row ? [term.id] : [],
+    pairs: null,
+    modifiers: null,
+    inputs: [term],
+  };
+  if (row) term[$internal].readModifier = modifier;
+  else term.inputs[0][$internal].globalReadModifier = modifier;
+  return modifier;
+}
+
+export function isReadModifier(modifier: Modifier): modifier is ReadModifier {
+  return modifier.type === 'read';
 }
 
 export function createRemoved() {

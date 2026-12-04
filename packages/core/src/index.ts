@@ -14,7 +14,16 @@ export { createActions } from './actions';
 export type { Actions, ActionsInitializer, ActionRecord } from './actions';
 export type { Entity, EntityMethods, Register } from './entity/types';
 export { getEntityId, unpackEntity } from './entity/handle';
-export { createAdded, createChanged, createRemoved, Global, Not, Or, Where } from './query/modifiers';
+export {
+  createAdded,
+  createChanged,
+  createRemoved,
+  Global,
+  Not,
+  Or,
+  Read,
+  Where,
+} from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
 export { IsExcluded } from './query/terms';
 export type {
@@ -36,6 +45,7 @@ export type {
   QueryHash,
   ValuePredicate,
   GlobalModifier,
+  ReadModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {
