@@ -1,11 +1,9 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { Dragging, Hand, HeldBy, OrderedCards, Position, Viewport } from '../traits';
 import { arcXForIndex } from '../utils/arc-x-for-index';
 
 export function updateCardOrder(world: World) {
-  const viewport = world.get(Viewport)!;
-
-  world.query(Hand, OrderedCards).each((hand, cards, handEntity) => {
+  world.query(Hand, OrderedCards, Global(Viewport)).each((hand, cards, viewport, handEntity) => {
     // Find the card being dragged in this hand
     const draggingCard = world.queryFirst(Dragging, HeldBy(handEntity));
     if (!draggingCard) return;

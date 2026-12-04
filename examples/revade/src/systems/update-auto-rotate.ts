@@ -1,9 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { AutoRotate, Time, Transform } from '../traits';
 
 export function updateAutoRotate(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Transform, AutoRotate).each(({ rotation }, autoRotate) => {
+  world.query(Transform, AutoRotate, Global(Time)).each(({ rotation }, autoRotate, { delta }) => {
     rotation.x = rotation.y += delta * autoRotate.speed;
   });
 }
