@@ -90,10 +90,12 @@ function createModifier<TType extends string>(
   if (count !== inputs.length) inputs.length = count;
 
   const traits = inputs as Trait[];
+  // The type comes first in every modifier literal. A literal that starts with a computed key
+  // keeps only four properties in the object.
   return {
+    type,
     [$modifier]: true,
     [$stable]: false,
-    type,
     id,
     traits,
     traitIds: traits.map((trait) => trait.id),
@@ -177,9 +179,9 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
     throw new Error('Koota: [WHERE_TRAIT] Where requires a trait with data.');
   }
   const modifier: WhereModifier = {
+    type: 'where',
     [$modifier]: true,
     [$stable]: true,
-    type: 'where',
     id: nextValueId++,
     traits: [],
     traitIds: [],
@@ -206,9 +208,9 @@ export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
 
 function createGlobal(trait: Trait): GlobalModifier {
   const modifier: GlobalModifier = {
+    type: 'global',
     [$modifier]: true,
     [$stable]: true,
-    type: 'global',
     id: 0,
     traits: [],
     traitIds: [],
@@ -240,9 +242,9 @@ export function Read<T extends Trait | GlobalModifier>(term: T): ReadModifier<T>
 function createRead(term: Trait | GlobalModifier): ReadModifier {
   const row = typeof term === 'function';
   const modifier: ReadModifier = {
+    type: 'read',
     [$modifier]: true,
     [$stable]: true,
-    type: 'read',
     id: 0,
     traits: row ? [term] : [],
     traitIds: row ? [term.id] : [],

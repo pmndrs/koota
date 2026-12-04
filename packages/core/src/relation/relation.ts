@@ -47,8 +47,9 @@ function createRelation<S extends TraitSchema = Record<string, never>>(
   };
 
   // A wildcard pair holds nothing of its own, so every call returns this one. It has four
-  // properties and no more. A literal keeps four in the object, and a fifth would move out along
-  // with the identity hash that every lookup keyed by this pair reads.
+  // properties and no more. A literal that starts with a computed key keeps four in the object,
+  // and a fifth would move out along with the identity hash that every lookup keyed by this pair
+  // reads.
   const wildcard: RelationPair<Trait<S>> = {
     [$relationPair]: true,
     [$stable]: true,

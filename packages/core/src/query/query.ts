@@ -20,10 +20,12 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
   let id = queryIds.get(hash);
   if (id === undefined) queryIds.set(hash, (id = queryId++));
 
+  // A plain key comes first. A literal that starts with a computed key keeps only four
+  // properties in the object.
   const query = Object.freeze({
+    id,
     [$query]: true,
     [$stable]: true,
-    id,
     hash,
     parameters,
   }) as Query<T>;
