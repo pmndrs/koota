@@ -5,10 +5,9 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type {
-  EventType,
   GlobalModifier,
-  ReadModifier,
   QueryInstance,
+  ReadModifier,
   ValuePredicate,
   WhereModifier,
 } from '../query/types';
@@ -313,6 +312,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   bitflag: number;
   trait: T;
   store: Store<S>;
+  /** Queries with subscriptions or dependents that read this trait or its pairs. */
+  subscribedQueryCount: number;
   /**
    * The static queries told when an entity gains or loses the trait: those that keep a list and
    * those a subscriber watches.
@@ -322,6 +323,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   trackingQueries: QueryInstance[];
   /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
   changeWatchers: QueryInstance[];
+  /** The queries that test this trait's value. A write has each of them test the entity again. */
+  valueQueries: QueryInstance[] | null;
   /**
    * While a Removed reader names the trait, the remnant an entity that loses it gains in its place,
    * which holds the value it lost. Null otherwise.
@@ -448,4 +451,41 @@ export type Stamps = {
   added: Float64Array[];
   changed: Float64Array[];
   lost: Float64Array[];
+};
+
+/** Work held for later. It takes the world and the entity ahead of its own inputs. */
+export type HeldCall = (
+  ctx: WorldContext,
+  entity: Entity,
+  a: any,
+  b: any,
+  c: any,
+  d: any,
+  e: any
+) => void;
+
+/**
+ * What a multi-trait add owes once every trait is in place. The adds of a world share these as
+ * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
+ * the add that is still publishing.
+ */
+export type AddBatch = {
+  /**
+   * The traits gained: the plain ones, and the trait a pair or an identifier brought with it.
+   * They settle together, so a query that reads several of them hears of the add once.
+   */
+  gained: TraitInstance[];
+  gainedCount: number;
+  /**
+   * The traits a machine gave and took. The machine settles its own queries that keep a list.
+   * Those that keep none hear of these with the traits gained.
+   */
+  flipped: TraitInstance[];
+  flippedCount: number;
+  /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
+  updates: unknown[];
+  updateCount: number;
+  /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
+  hooks: unknown[];
+  hookCount: number;
 };

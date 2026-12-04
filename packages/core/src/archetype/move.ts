@@ -7,7 +7,7 @@ import {
   reconcileMovedQueries,
   reconcileTraitQueries,
 } from '../query/reconciliation';
-import { emit, notifyTraitAdded } from '../trait/hooks';
+import { emit, emitTraitAdded } from '../trait/hooks';
 import {
   dropEntityMembership,
   dropTableMembership,
@@ -82,6 +82,24 @@ export function moveEntity(
   }
 }
 
+/**
+ * Steps 2 and 3 of a move that adds traits as part of a larger add. Whoever asked for it tells the
+ * queries and runs the add hooks once the rest of that add is in place.
+ */
+export function placeTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  added: TraitInstance[],
+  values: unknown[]
+) {
+  const eid = getEntityId(entity);
+  const graph = ctx.archetypes;
+  const before = getArchetype(graph, entity);
+  const after = findMoveTarget(graph, before, added, NONE);
+  moveRecords(ctx, graph, entity, eid, before, after, added, values, NONE);
+  for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
+}
+
 /** Steps 3 to 5 of a move that somebody listens to or that changes a trait stored by entity id. */
 function settleMove(
   ctx: WorldContext,
@@ -100,12 +118,12 @@ function settleMove(
   // A query without a list hears of the whole move once. The others hear of it trait by trait.
   reconcileMovedQueries(ctx, entity, added, removed);
   for (let i = 0; i < removed.length; i++) {
-    reconcileListedQueries(ctx, entity, removed[i], 'remove');
+    reconcileListedQueries(ctx, entity, removed[i], 'remove', 0);
     settleRemoval(eid, removed[i]);
   }
-  for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add');
+  for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add', 0);
 
-  for (let i = 0; i < added.length; i++) notifyTraitAdded(entity, added[i]);
+  for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
 }
 
 /**
@@ -302,7 +320,7 @@ export function addTableTrait(
 
   reconcileTraitQueries(ctx, entity, instance, 'add');
 
-  notifyTraitAdded(entity, instance);
+  emitTraitAdded(entity, instance, undefined);
 }
 
 /** A trait stored by entity id is written where the entity is, and its mask records it. */
@@ -321,7 +339,7 @@ export function addEntityTrait(
 
   reconcileTraitQueries(ctx, entity, instance, 'add');
 
-  notifyTraitAdded(entity, instance);
+  emitTraitAdded(entity, instance, undefined);
 }
 
 /**
@@ -543,7 +561,7 @@ function addTableTraitAcrossRemnant(
   dropTableMembership(remnant);
   refreshRemnantReaders(ctx, entity, remnant);
   reconcileTraitQueries(ctx, entity, instance, 'add');
-  notifyTraitAdded(entity, instance);
+  emitTraitAdded(entity, instance, undefined);
 }
 
 /** The same for a trait stored by entity id, whose remnant goes after it is added. */
@@ -569,7 +587,7 @@ function addEntityTraitAcrossRemnant(
   holdEntityMembership(eid, instance);
   reconcileTraitQueries(ctx, entity, instance, 'add');
   dropRemnant(ctx, entity, instance.remnant!);
-  notifyTraitAdded(entity, instance);
+  emitTraitAdded(entity, instance, undefined);
 }
 
 /** Takes a remnant off a living entity: crossed back over in the tables, or where it stands. */
@@ -590,9 +608,13 @@ function dropRemnantRow(ctx: WorldContext, entity: Entity, eid: number, remnant:
 
 /** After a move that added several traits, takes off the remnants of those the entity regained. */
 export function dropRegainedRemnants(ctx: WorldContext, entity: Entity, added: TraitInstance[]) {
-  const eid = getEntityId(entity);
-  for (let i = 0; i < added.length; i++) {
-    const remnant = added[i].remnant;
-    if (remnant !== null && holdsTrait(ctx, eid, remnant)) dropRemnant(ctx, entity, remnant);
+  for (let i = 0; i < added.length; i++) dropRegainedRemnant(ctx, entity, added[i]);
+}
+
+/** The same for one trait the entity gained. */
+export function dropRegainedRemnant(ctx: WorldContext, entity: Entity, added: TraitInstance) {
+  const remnant = added.remnant;
+  if (remnant !== null && holdsTrait(ctx, getEntityId(entity), remnant)) {
+    dropRemnant(ctx, entity, remnant);
   }
 }

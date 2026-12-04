@@ -1,6 +1,7 @@
 import { runAtRest } from '../command/buffer';
 import { listeners } from '../trait/hooks';
 import { SparseSet } from '@koota/collections';
+import { warningsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -13,11 +14,17 @@ import type { Relation, RelationPair } from '../relation/types';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { subscribeTargetQuery } from './hooks';
+import { dropQuerySubscriptions, subscribeTargetQuery } from './hooks';
+import { recheckQuery } from './updates';
 import { matchesQuery, matchesQueryWithFilters } from './matching';
-import { addEntityToQuery } from './membership';
+import { addEntityToQuery, clearQueryResults } from './membership';
+
 import { createQueryHash, isStableParameter } from './query';
-import { invalidateQueryTransitions, reconcileTargetFilter } from './reconciliation';
+import {
+  bindTargetFilter,
+  hasQuerySubscriptions,
+  invalidateQueryTransitions,
+} from './reconciliation';
 import { findQuerySource, readQueryEntities, stampMembership } from './sources';
 import { compileQueryTerms } from './terms';
 import { consumeTrackingBatch, createTrackingReader, matchesTrackingQuery } from './tracking';
@@ -95,8 +102,13 @@ export function registerQuery<T extends QueryParameter[]>(
     findQuerySource(ctx, query);
     return query;
   }
-  const targetCandidates = registerQueryDependencies(ctx, query);
-  seedQuery(ctx, query, targetCandidates);
+  try {
+    const targetCandidates = registerQueryDependencies(ctx, query);
+    seedQuery(ctx, query, targetCandidates);
+  } catch (error) {
+    dropQuery(ctx, query);
+    throw error;
+  }
   return query;
 }
 
@@ -190,17 +202,10 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
     if (anchorRelation === undefined) {
       joinList(getQueryList(query, instance), query, i);
-      if (query.isTracking) {
-        const tracked = ctx.trackedTraits;
-        while (tracked.length <= instance.generationId) tracked.push(0);
-        tracked[instance.generationId] |= instance.bitflag;
-        refreshWriteHandler(instance);
-      }
     } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
       listeners.revision++;
     }
-    refreshMembershipHandler(ctx, instance);
   }
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
 
@@ -217,14 +222,22 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
             'Koota: 32 Where queries read the same trait, and every write to it checks each one. A predicate written inline registers a new query on every call. Define the predicate once and reuse it.'
           );
         }
-        refreshWriteHandler(instance);
-        query.filters.valueRevision = ++ctx.trackingRevision;
+        // Walks start to report their writes to the trait.
+        ctx.trackingRevision++;
         (query.cleanup ??= []).push(() => {
           queries.splice(queries.indexOf(query), 1);
           if (queries.length === 0) instance.valueQueries = null;
-          refreshWriteHandler(instance);
         });
       }
+    }
+    // A walk in progress writes its rows back and has no one to tell of them. A query registered
+    // inside a scope tests every entity again once the world is at rest.
+    if (ctx.deferDepth !== 0 && (query.filters.requiredValues ?? query.filters.orValues) !== null) {
+      runAtRest(ctx, () => {
+        if (ctx.queriesHashMap.get(query.hash) !== query) return;
+        const { dense, aliveCount } = ctx.entityIndex;
+        for (let i = 0; i < aliveCount; i++) recheckQuery(query, dense[i], false);
+      });
     }
   }
 
@@ -293,37 +306,22 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (pair.resolvedTargetQuery) {
       const targetQuery = ensureQueryInstance(ctx, pair.resolvedTargetQuery);
       if (targetQuery.isTracking) consumeTrackingBatch(targetQuery);
+      // A target query may keep no list, so the filter keeps the targets that match for itself.
+      const matches = pair.targetQueryMatches!;
       const { dense, length } = readQueryEntities(targetQuery);
-      for (let i = 0; i < length; i++) pair.targetQueryMatches.add(dense[i]);
+      for (let i = 0; i < length; i++) matches.add(dense[i]);
 
       const inputs = query.inputs!;
       inputs.depth = Math.max(inputs.depth, (targetQuery.inputs?.depth ?? 0) + 1);
       const cleanup = (query.cleanup ??= []);
-      if (
-        pair.term === 1 &&
-        query.parameters.length === 1 &&
-        query.masks.length === 4 &&
-        !tracked &&
-        !targetQuery.inputs
-      ) {
-        const update = bindDirectTargetFilter(query, relationTraitInstance!, pair);
-        cleanup.push(
-          subscribeTargetQuery(targetQuery, update, true),
-          subscribeTargetQuery(targetQuery, update, false)
-        );
-        continue;
-      }
       for (const added of [true, false]) {
-        const event = added ? 'add' : 'remove';
-        const update = bindTargetFilter(ctx, query, pair, event);
+        const update = bindTargetFilter(ctx, query, pair, added ? 'add' : 'remove');
         cleanup.push(
           subscribeTargetQuery(
             targetQuery,
             (target) => {
-              if (tracked) {
-                if (added) tracked.add(target);
-                else tracked.remove(target);
-              }
+              if (added) matches.add(target);
+              else matches.remove(target);
               update(target);
             },
             added
@@ -333,51 +331,6 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     }
   }
   return targetCandidates;
-}
-
-/** The reverse index supplies one known target of a source. Only its other targets need a search. */
-function bindDirectTargetFilter(
-  query: QueryInstance,
-  relation: TraitInstance,
-  pair: ResolvedRelationFilter
-) {
-  const [generation, required, forbidden] = query.masks;
-  const pages = query.ctx.entityMasks[generation];
-  const matches = pair.targetQueryMatches!;
-  const update = (
-    _ctx: WorldContext,
-    _root: null,
-    sources: readonly Entity[],
-    targetMatches: boolean
-  ) => {
-    for (let i = 0; i < sources.length; i++) {
-      const source = sources[i];
-      const eid = getEntityId(source);
-      const page = eid >>> 10;
-      const slot = eid & 1023;
-      const matched =
-        matchesMaskWord(pages[page][slot << 2], required, forbidden, 0) &&
-        (targetMatches || hasOtherMatchingTarget(relation.relationTargets?.[page]?.[slot], matches));
-      if (matched) addEntityToQuery(query, source);
-      else removeEntityFromQuery(query, source);
-    }
-  };
-  const ctx = query.ctx;
-  return (target: Entity) => {
-    const sources = getRelationSources(ctx, pair.relation, target);
-    // A bare pair can follow a single base target directly. A walk can change several targets.
-    if (ctx.queryRoot !== undefined && ctx.queryRoot !== target) {
-      for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, query.inputs!, sources[i]);
-    } else if (ctx.queryRoot === undefined && sources.length > 1 && hasQuerySubscriptions(query)) {
-      batchQueryUpdates(ctx, null, update, sources, matches.has(target));
-    } else update(ctx, null, sources, matches.has(target));
-  };
-}
-
-function hasOtherMatchingTarget(targets: Entity | Entity[] | undefined, matches: SparseSet) {
-  if (!Array.isArray(targets) || targets.length < 2) return false;
-  for (const target of targets) if (matches.has(target)) return true;
-  return false;
 }
 
 function seedQuery(
@@ -492,7 +445,11 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
     // with the next reader. A remnant nobody reads is retired once the world is at rest, since
     // it may hold rows a destroy has kept.
-    if (instance.trackingQueries.length === 0 && instance.stamps !== null) {
+    if (
+      instance.trackingQueries.length === 0 &&
+      instance.valueQueries === null &&
+      instance.stamps !== null
+    ) {
       if (instance.remnantLog !== null) {
         runAtRest(ctx, () => ctx.releaseRemnants(ctx, [instance]));
       } else {

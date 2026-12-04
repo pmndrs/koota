@@ -29,6 +29,7 @@ import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
 import { releaseRemnants } from '../entity/kept';
+
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
@@ -127,8 +128,11 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     remnantTraits: [],
     remnantReads: [],
     releaseRemnants,
-    queryBatch: undefined,
-    targetQuerySubscriptions: undefined,
+    subscribedQueryCount: 0,
+    queryRoot: undefined,
+    pendingQueries: [],
+    queryEvents: [],
+    queryEventCount: 0,
     trackingRevision: 0,
     reads: 1,
     targetQueries: [],
@@ -448,19 +452,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.remnantReads.length = 0;
     ctx.atRest.length = 0;
     ctx.keeping.remnants.length = 0;
-    getAliveEntities(ctx.entityIndex).forEach((entity) => {
-      if (isEntityAlive(ctx.entityIndex, entity)) {
-        applyDestroyEntity(ctx, entity);
-        if (checkSettled && ctx.settledCount !== 0) {
-          checkSettled = false;
-          if (canBatchDestroy(ctx)) break;
-        }
-      }
-      // The world entity goes last, so a hook can read world traits while the rest is destroyed.
-      // The events still waiting are for entities that are gone, and its destroy would deliver them.
-      dropQueryEvents(ctx);
-      applyDestroyEntity(ctx, worldEntity);
-    }
+    for (const entity of getAliveEntities(ctx.entityIndex)) applyDestroyEntity(ctx, entity);
 
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
@@ -478,7 +470,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.observedRemovals = [];
     ctx.trackedTraits = [];
 
-    ctx.entityIndex.aliveCount = 0;
     releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createWorld, relation, trait, type Entity } from '../../src';
+import { members } from '../utils/members';
 
 describe('destroyAll', () => {
   it('destroys only the matches and updates overlapping views without disturbing an open iterator', () => {
@@ -20,8 +21,8 @@ describe('destroyAll', () => {
 
     expect(matches.every((entity) => !world.has(entity))).toBe(true);
     expect(expired).toHaveLength(0);
-    expect(visible.toArray()).toEqual([first, second]);
-    expect([...iterator]).toEqual([matches[1], matches[0], first, matches[2], second]);
+    expect(members(visible)).toEqual(members([first, second]));
+    expect(members(iterator)).toEqual(members([matches[1], matches[0], first, matches[2], second]));
     world.destroy();
   });
 

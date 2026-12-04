@@ -75,7 +75,7 @@ export const releaseEntity = (index: EntityIndex, entity: Entity): void => {
     index.sparse[getEntityId(displaced)] = lastIdx;
   }
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
-  index.allocator.generations[entityId >>> 10]![entityId & 1023] = nextGen;
+  index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
   index.dense[endIdx] = packEntity(nextGen, entityId);
   index.sparse[entityId] = endIdx;
   index.aliveCount--;
@@ -103,7 +103,7 @@ export function keepEntity(index: EntityIndex, entity: Entity, reads: number): v
     index.sparse[getEntityId(displaced)] = lastIdx;
   }
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
-  index.allocator.generations[entityId >>> 10]![entityId & 1023] = nextGen;
+  index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
   index.dense[endIdx] = packEntity(nextGen, entityId);
   index.sparse[entityId] = endIdx;
   index.aliveCount--;

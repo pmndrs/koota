@@ -11,6 +11,7 @@ import type {
   Trait,
   TraitInput,
   TraitInstance,
+  TraitRecord,
   RemnantLog,
 } from '../trait/types';
 import type {
@@ -49,12 +50,15 @@ export type QueryUnsubscriber = () => void;
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
+  /** Destroys the entities in the query, respecting defer scopes. */
+  destroyAll(): void;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. The selected traits must share one storage and the query
    * must require each of them. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
+
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -243,9 +247,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];
-    /** Reconciles a write against one value predicate and plain trait requirements. */
-    reconcileWrite: ((ctx: WorldContext, entity: Entity) => void) | null;
-    valueRevision: number;
+    /** The value tests an entity must pass, and those that each satisfy the query's Or term. */
     requiredValues: ValueFilter[] | null;
     orValues: ValueFilter[] | null;
     /** Null without a static or term, otherwise positive and single absent alternatives. */
@@ -345,6 +347,8 @@ export type SelectionLayout = {
   storage: 'sparse' | 'table' | 'mixed';
   /** The query requires every selected trait, so each entity it takes holds them all. */
   required: boolean;
+  /** The selection hands over a trait of the world, which has no column. */
+  global: boolean;
   /**
    * The same of a query whose entities are rows of its archetypes, so the selection can be
    * walked row by row. A table trait is read from its column in the row's archetype and a trait
@@ -428,8 +432,9 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
         ? IsTag<First> extends true
           ? []
           : [ExtractStore<First>]
-        : First extends Modifier
-          ? IsNotModifier<First> extends true
+        : First extends ReadModifier<infer R extends ReadTerm[]>
+          ? StoresFromParameters<R>
+          : First extends GlobalModifier
             ? []
             : First extends Modifier
               ? IsNotModifier<First> extends true
