@@ -1,11 +1,9 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { CONSTANTS } from '../constants';
 import { Time, Velocity } from '../trait';
 
 export const updateGravity = ({ world }: { world: World }) => {
-  const { delta } = world.get(Time)!;
-
-  world.query(Velocity).each((velocity) => {
+  world.query(Velocity, Global(Time)).each((velocity, { delta }) => {
     // Apply gravity directly to the velocity
     velocity.y += CONSTANTS.GRAVITY * delta;
   });

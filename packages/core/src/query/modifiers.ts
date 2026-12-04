@@ -7,6 +7,7 @@ import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trai
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
   EventType,
+  GlobalModifier,
   Modifier,
   ModifierCache,
   ModifierInput,
@@ -188,6 +189,34 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
 
 export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
   return modifier.type === 'where';
+}
+
+/**
+ * Requires a trait of the world itself and hands each its value as one more argument. A tag has
+ * no value and hands over nothing. The entities are the ones the other terms match, and a walk
+ * visits none of them while the world does not hold the trait.
+ */
+export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
+  return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;
+}
+
+function createGlobal(trait: Trait): GlobalModifier {
+  const modifier: GlobalModifier = {
+    [$modifier]: true,
+    type: 'global',
+    id: 0,
+    traits: [],
+    traitIds: [],
+    pairs: null,
+    modifiers: null,
+    inputs: [trait],
+  };
+  trait[$internal].globalModifier = modifier;
+  return modifier;
+}
+
+export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier {
+  return modifier.type === 'global';
 }
 
 export function createRemoved() {

@@ -1,10 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { Time, Timer } from '../traits';
 
 export function updateTimers(world: World) {
-  const { delta } = world.get(Time)!;
-
-  world.query(Timer).each((timer, entity) => {
+  world.query(Timer, Global(Time)).each((timer, { delta }, entity) => {
     timer.remaining -= delta;
 
     if (timer.remaining <= 0) {

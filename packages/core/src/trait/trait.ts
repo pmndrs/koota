@@ -52,6 +52,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     cursor,
     registered: false,
     valueModifiers: undefined,
+    globalModifier: undefined,
     onRegister: undefined,
     machine: undefined,
     relation: null,

@@ -111,6 +111,11 @@ export type WhereModifier = Modifier<[], 'where'> & {
   inputs: readonly [Trait, ValuePredicate];
 };
 
+/** Selects the world's own value of a trait. It joins no membership. */
+export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
+  inputs: readonly [T];
+};
+
 export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
 
 /** Parameter types that can be passed to Or modifier */

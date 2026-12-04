@@ -7,7 +7,7 @@ Complete guide to querying entities in Koota.
 - [Basic queries](#basic-queries)
 - [Query lifecycle](#query-lifecycle) - Entering and exiting matching conditions
 - [Iterating entities](#iterating-entities) - Direct and indexed loops
-- [Query modifiers](#query-modifiers) - Not, Or, Where
+- [Query modifiers](#query-modifiers) - Not, Or, Where, Global
 - [Tracking modifiers](#tracking-modifiers) - Added, Removed, Changed
 - [Caching queries](#caching-queries) - createQuery for performance
 - [Change detection](#change-detection) - automatic with each
@@ -164,6 +164,36 @@ warnings.entities.includes(unit) // false
 The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
 
 `Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
+
+### Global
+
+`Global(Trait)` requires a world trait and hands `each` its value as one more argument, in query order.
+
+```typescript
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+The value is the world's own and can be written like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends. A trait made from a callback arrives as its stored value.
+
+While the world does not hold the trait, the walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```typescript
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+The entities are still the ones the other parameters match, so `length`, `first` and query hooks do not depend on `Global`. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
+
+Prefer `Global(Time)` over reading `world.get(Time)` into a `const` that the callback closes over. The callback reads the value as an argument, which keeps the walk fast.
 
 ## Tracking modifiers
 

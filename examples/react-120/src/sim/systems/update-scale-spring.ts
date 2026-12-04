@@ -1,10 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { Scale, ScaleSpring, Time } from '../traits';
 
 export function updateScaleSpring(world: World) {
-  const { delta } = world.get(Time)!;
-
-  world.query(ScaleSpring, Scale).each((spring, scale) => {
+  world.query(ScaleSpring, Scale, Global(Time)).each((spring, scale, { delta }) => {
     // Classic damped spring toward target using normalized damping ratio
     const displacement = spring.current - spring.target;
     const stiffness = spring.stiffness;

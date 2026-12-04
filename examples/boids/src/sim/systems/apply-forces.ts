@@ -1,10 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { Forces, Time, Velocity } from '../traits';
 
 export const applyForces = ({ world }: { world: World }) => {
-  const { delta } = world.get(Time)!;
-
-  world.query(Forces, Velocity).each((forces, velocity) => {
+  world.query(Forces, Velocity, Global(Time)).each((forces, velocity, { delta }) => {
     velocity.x += forces.coherence.x * delta;
     velocity.y += forces.coherence.y * delta;
     velocity.z += forces.coherence.z * delta;

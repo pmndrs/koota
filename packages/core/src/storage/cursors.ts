@@ -34,11 +34,20 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
   while (keys.some((key) => key.startsWith(prefix))) prefix += '$';
 
   let Cursors: (new () => CursorSet) | undefined;
+  let Fixed: (new () => object) | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
   return {
     create() {
       Cursors ??= compileCursorSetClass(keys, strides, prefix);
       return new Cursors();
+    },
+    createFixed() {
+      Fixed ??= new Function(
+        `'use strict';
+        ${createCursorClassSource('Fixed', keys, strides, prefix, 'write', true)}
+        return Fixed;`
+      )() as new () => object;
+      return new Fixed();
     },
     createReader(store, visit) {
       if (reader === undefined) {
@@ -122,7 +131,8 @@ function createCursorClassSource(
   keys: string[],
   strides: number[],
   prefix: string,
-  kind: CursorKind | 'read'
+  kind: CursorKind | 'read',
+  fixed = false
 ) {
   const hidden = (slot: string, value: string) =>
     `Object.defineProperty(this, '${slot}', { value: ${value}, writable: true, enumerable: false, configurable: false });`;
@@ -153,7 +163,13 @@ function createCursorClassSource(
   // The slots a walk writes for every entity come second and third. A cursor's first slot sits
   // where an array keeps its length, and V8 takes a write there as a write to the length of every
   // array it reads in the loop, which makes it load them all again for each entity.
-  slots.splice(1, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+  // A fixed cursor keeps them past the third slot instead. A walk writes the second and third
+  // slot of its row cursors for every entity, and V8 takes that as a write to the same slot of
+  // every cursor, so a fixed cursor's offset there would be loaded again for each entity.
+  if (fixed) {
+    while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
+    slots.push(hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+  } else slots.splice(1, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
   return `var ${Cursor}Fields = { ${accessors.join(', ')} };
     function ${Cursor}() {
       ${slots.join(' ')}

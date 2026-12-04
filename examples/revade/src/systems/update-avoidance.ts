@@ -1,38 +1,38 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import * as THREE from 'three';
 import { Avoidance, Movement, SpatialHashMap, Transform } from '../traits';
 
 const acceleration = new THREE.Vector3();
 
 export function updateAvoidance(world: World) {
-  const spatialHashMap = world.get(SpatialHashMap)!;
-
-  world.query(Avoidance, Transform, Movement).each((avoidance, { position }, { velocity }) => {
-    let neighbors = spatialHashMap.getNearbyEntities(
-      position.x,
-      position.y,
-      position.z,
-      avoidance.range,
-      avoidance.neighbors
-    );
-
-    // Only avoid other avoidance entities
-    neighbors = neighbors.filter((neighbor) => {
-      return (
-        neighbor.has(Avoidance) &&
-        neighbor.get(Transform)!.position.distanceTo(position) <= avoidance.range
+  world
+    .query(Avoidance, Transform, Movement, Global(SpatialHashMap))
+    .each((avoidance, { position }, { velocity }, spatialHashMap) => {
+      let neighbors = spatialHashMap.getNearbyEntities(
+        position.x,
+        position.y,
+        position.z,
+        avoidance.range,
+        avoidance.neighbors
       );
-    });
 
-    if (neighbors.length) {
-      acceleration.setScalar(0);
+      // Only avoid other avoidance entities
+      neighbors = neighbors.filter((neighbor) => {
+        return (
+          neighbor.has(Avoidance) &&
+          neighbor.get(Transform)!.position.distanceTo(position) <= avoidance.range
+        );
+      });
 
-      for (const neighbor of neighbors) {
-        acceleration.add(neighbor.get(Transform)!.position).sub(position);
+      if (neighbors.length) {
+        acceleration.setScalar(0);
+
+        for (const neighbor of neighbors) {
+          acceleration.add(neighbor.get(Transform)!.position).sub(position);
+        }
+
+        acceleration.divideScalar(-neighbors.length).normalize().multiplyScalar(2);
+        velocity.add(acceleration);
       }
-
-      acceleration.divideScalar(-neighbors.length).normalize().multiplyScalar(2);
-      velocity.add(acceleration);
-    }
-  });
+    });
 }

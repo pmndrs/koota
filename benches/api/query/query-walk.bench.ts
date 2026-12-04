@@ -1,10 +1,11 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Global, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
 import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0, y: 0 });
 const Velocity = trait({ x: 0, y: 0 });
+const Time = trait({ delta: 1 });
 const Dirty = trait();
 
 /** Walks 10k entities with the view iterator and with each. */
@@ -80,6 +81,20 @@ group('movement 10k @query @query-walk @movement', () => {
       world.query(query).each((position, velocity) => {
         position.x += velocity.x;
         position.y += velocity.y;
+      });
+    };
+    return checksum();
+  });
+
+  bench('each with a world trait', function* () {
+    warmWalks();
+    const { world, checksum } = setup();
+    world.add(Time);
+    const query = createQuery(Position, Velocity, Global(Time));
+    yield () => {
+      world.query(query).each((position, velocity, time) => {
+        position.x += velocity.x * time.delta;
+        position.y += velocity.y * time.delta;
       });
     };
     return checksum();

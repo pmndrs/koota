@@ -1,9 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { IsShieldVisible, ShieldVisibility, Time } from '../traits';
 
 export function tickShieldVisibility(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(ShieldVisibility).each((shield, entity) => {
+  world.query(ShieldVisibility, Global(Time)).each((shield, { delta }, entity) => {
     shield.current += delta * 1000;
 
     if (shield.current >= shield.duration) {

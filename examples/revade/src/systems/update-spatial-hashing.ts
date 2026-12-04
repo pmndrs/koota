@@ -1,10 +1,8 @@
-import type { World } from 'koota';
+import { Global, type World } from 'koota';
 import { SpatialHashMap, Transform } from '../traits';
 
 export function updateSpatialHashing(world: World) {
-  const spatialHashMap = world.get(SpatialHashMap)!;
-
-  world.query(Transform).each(({ position }, entity) => {
+  world.query(Transform, Global(SpatialHashMap)).each(({ position }, spatialHashMap, entity) => {
     spatialHashMap.setEntity(entity, position.x, position.y, position.z);
   });
 }

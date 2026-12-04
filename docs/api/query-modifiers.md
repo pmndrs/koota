@@ -71,6 +71,38 @@ The predicate must be pure. It returns a boolean for every value and reads only 
 
 `Where` takes a trait with data, not a tag, relation or identifier. Use it beside other parameters, including tracking modifiers, or inside `Or`. Inside `Not` or a tracking modifier it is a type error and is ignored at runtime, so negate the predicate instead. `onEnter` and `onExit` fire when membership changes.
 
+## Global
+
+`Global(Trait)` requires a [world trait](world.md#world-traits) and hands `each` its value as one more argument, in query order.
+
+```js
+const Time = trait({ delta: 0 })
+world.add(Time)
+
+world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
+  position.x += velocity.x * time.delta
+})
+```
+
+`Global` decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, and `length`, `first`, `onEnter` and `onExit` do not depend on it. It can be passed to `select` as well.
+
+The value is the world's own, handed over like a trait of the row. A read sees the current value and a write lands at once, so later rows, nested walks and `world.get` see it. A walk that changed the value raises one change event for the world trait when it ends. A trait made from a callback arrives as its stored value.
+
+While the world does not hold the trait, a walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+
+```js
+const IsRunning = trait()
+
+// Walks only while the world holds IsRunning
+world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `getPages` keeps its trait only layout.
+
+A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
+
 ## Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals, including [destroyed entities](#destroyed-entities) that have not been evicted.
