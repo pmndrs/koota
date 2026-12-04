@@ -210,7 +210,7 @@ world.query(Position, Read(Global(Time))).each((position, time) => {
 })
 ```
 
-`Read(Velocity)` matches the same entities as `Velocity`. Writing a field of the value throws. Use it for traits a system only reads, most of all traits observed by `onChange`, `Changed` or `Where` and traits with tuple fields, where the walk is faster. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
+`Read(Velocity)` matches the same entities as `Velocity`. `R` is exported as a shorthand, so `R(Velocity)` is the same term. Writing a field of the value throws. Use it for traits a system only reads, most of all traits observed by `onChange`, `Changed` or `Where` and traits with tuple fields, where the walk is faster. It works in `select`, and is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Tracking modifiers
 

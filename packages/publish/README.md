@@ -774,7 +774,7 @@ world.query(Position, Read(Global(Time))).each((position, time) => {
 })
 ```
 
-`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
+`Read(Velocity)` matches the same entities as `Velocity`. `R` is a shorthand for `Read`, so `R(Velocity)` is the same term. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
 
 ### Tracking modifiers
 

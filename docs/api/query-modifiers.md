@@ -115,6 +115,14 @@ world.query(Position, Read(Velocity)).each((position, velocity) => {
 
 `Read(Velocity)` and `Velocity` match the same entities and share one query, so `length`, `first`, `onEnter` and `onExit` are the same for both. It can be passed to `select` as well.
 
+`R` is a shorthand for `Read`. Both are the same function.
+
+```js
+import { R } from 'koota'
+
+world.query(Position, R(Velocity), R(Global(Time)))
+```
+
 The value is typed `Readonly`. Writing one of its fields throws. A tuple field arrives as a copy, so a write to its elements is dropped. A trait made from a callback arrives as its stored value, and a change made to that object through `Read` goes unnoticed.
 
 A walk does less for a trait it only reads. It writes nothing back, does not compare the value to find changes, raises no change events for it and does not mark it as written, so a sorted view keyed on it keeps its order. This is faster when the trait is observed by `onChange`, `Changed` or `Where`, and when it has tuple fields. For other traits the walk runs at the same speed.

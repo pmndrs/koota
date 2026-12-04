@@ -22,6 +22,7 @@ export {
   Not,
   Or,
   Read,
+  Read as R,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';

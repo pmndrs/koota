@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, Global, Read, trait } from '../../src';
+import { createWorld, Global, R, Read, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ x: 1 });
@@ -35,6 +35,10 @@ describe('Read', () => {
       })
     ).toThrow(TypeError);
     expect(moving.get(Velocity)!.x).toBe(2);
+  });
+
+  it('is also exported as R', () => {
+    expect(R(Velocity)).toBe(Read(Velocity));
   });
 
   it('reports changes to the traits it writes and none to one it only reads', () => {
