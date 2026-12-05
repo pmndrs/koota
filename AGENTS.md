@@ -41,6 +41,10 @@ Follow the Gitmoji specification.
 
 Benchmarks live in `benches/`. Benches should be run only for the relevant set using the tags or names and then compared to look for regressions or to optimize code.
 
+The set covers the common operations and the app sized scenarios in `benches/scenarios/assumptions.md`. A bench earns its place by catching a regression in something most apps do. Parameter sweeps and benches written for one investigation are not checked in.
+
+Every bench builds its world from `COUNT` in `benches/size.ts`, 512 entities by default, and states its other counts as shares of it. `--size large` runs the same benches at 16,384.
+
 ```sh
 # Run suites using tags or by name and name with -n
 pnpm bench "@relation @graph" -n "Name"
@@ -50,6 +54,9 @@ pnpm bench baseline "Name"
 
 # Compare baseline to a test by name
 pnpm bench compare "Name"
+
+# Run at the size of a large app
+pnpm bench --size large "@query-walk"
 
 # Compare against another checkout, interleaved in one session so clock drift cancels out
 git worktree add ../koota-base canary
