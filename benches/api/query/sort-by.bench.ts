@@ -1,7 +1,8 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity, type SortKeySelector } from 'koota';
+import { createWorld, ordered, R, relation, trait, type SortKeySelector } from 'koota';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
-import { warmArchetypes } from '../../warm-archetypes';
 
 group(`sortBy ${COUNT} @sort-by`, () => {
   // A walk in key order, with the order still good or made stale by one write.
@@ -44,7 +45,7 @@ group(`sortBy ${COUNT} @sort-by`, () => {
   for (const workload of ['churn', 'single write'] as const) {
     bench(`entities after ${workload}`, function* () {
       warmWalks();
-      warmArchetypes();
+      warmTraits();
       const world = createWorld();
       const Value = trait({ key: 0, x: 0, y: 0, z: 0 });
       let serial = 0;
@@ -81,8 +82,9 @@ group(`sortBy ${COUNT} @sort-by`, () => {
   }
 });
 
-  bench('480 churn entity comparator', function* () {
-    warmArchetypes();
+group(`ordered children ${COUNT} @ordered-view @relation`, () => {
+  bench('each over the children of one parent', function* () {
+    warmWalks();
     const world = createWorld();
     const Position = trait({ x: 0 });
     // The walk sums into this trait, as a system would. Every value is a fraction so the

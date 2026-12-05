@@ -10,7 +10,6 @@ import type {
   QueryParameter,
   ReadModifier,
   ReadTerm,
-  RowWalks,
   UnwrapModifierData,
 } from '../query/types';
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';

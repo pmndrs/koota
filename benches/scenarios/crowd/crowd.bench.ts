@@ -3,10 +3,11 @@
  *
  * Every agent holds six data traits for life and is moved every frame. Each agent also holds one
  * of three states and may be selected, grounded, visible and under any of four status effects,
- * all as tags that change during play. There are 512 agents. A frame changes 16 states, 8
- * selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order unlike the
- * spawn order. It then moves every agent, copies the visible ones to a render buffer, tires the
- * fleeing ones and makes the alert ones more aware, each result written to a trait of the agent.
+ * all as tags that change during play. At the app size there are 512 agents. A frame changes 16
+ * states, 8 selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order
+ * unlike the spawn order. It then moves every agent, copies the visible ones to a render buffer,
+ * tires the fleeing ones and makes the alert ones more aware, each result written to a trait of
+ * the agent. A walk marks the traits it only reads.
  *
  * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
  * holding one or two agents, with neighbours rarely in the same one. Five of the tags pick no
@@ -16,16 +17,16 @@
  * The first group declares no storage, as an app would write it. Every flag change then moves a
  * row of six values and every walk goes through hundreds of archetypes. The second group stores
  * the tags by entity id. The agents then share one archetype, a flag change moves nothing and a
- * walk picked by a flag tests each agent as it goes. The rows split the frame into its flag
+ * walk picked by a flag tests each agent as it goes. The benches split the frame into its flag
  * changes and its walks.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, R, trait, type Entity } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
-// The size the common app has. Every count below is a share of it.
-const COUNT = 512;
+// Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
 type Vector = { x: number; y: number };
@@ -155,7 +156,7 @@ function createCrowd(tagsByEntity: boolean) {
   };
 
   let moves = 0;
-  function move(position: Vector, velocity: Vector) {
+  function move(position: Vector, velocity: Readonly<Vector>) {
     position.x += velocity.x;
     position.y += velocity.y;
   }
@@ -167,12 +168,12 @@ function createCrowd(tagsByEntity: boolean) {
   // The visible agents go to a buffer, as they would on their way to a renderer.
   const drawn = new Float64Array(COUNT * 2);
   let drawnCount = 0;
-  function draw(position: Vector) {
+  function draw(position: Readonly<Vector>) {
     drawn[drawnCount++] = position.x;
     drawn[drawnCount++] = position.y;
   }
   // The other two walks write what they work out to a trait of the agent, as a system does.
-  function tire(velocity: Vector, fatigue: { value: number }) {
+  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
     fatigue.value += velocity.x + velocity.y;
   }
   function notice(awareness: { level: number }) {
@@ -235,8 +236,8 @@ function createCrowd(tagsByEntity: boolean) {
 }
 
 for (const [title, tagsByEntity] of [
-  ['crowd 512 @crowd @fragmented', false],
-  ['crowd 512, tags by entity id @crowd @declared', true],
+  [`crowd ${COUNT} @crowd @fragmented`, false],
+  [`crowd ${COUNT}, tags by entity id @crowd @declared`, true],
 ] as const) {
   group(title, () => {
     for (const [name, part] of [
@@ -247,7 +248,7 @@ for (const [title, tagsByEntity] of [
     ] as const) {
       bench(name, function* () {
         warmWalks();
-        warmArchetypes();
+        warmTraits();
         const crowd = createCrowd(tagsByEntity);
         // Enough frames for every agent to have changed each of its flags at least once.
         for (let i = 0; i < 96; i++) crowd.frame();

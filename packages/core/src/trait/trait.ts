@@ -1,7 +1,7 @@
 import { $internal } from '../internal';
 import { createRecordFunction, createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
-import { createClearFunction, createStore } from '../storage/stores';
+import { createClearFunction, createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
@@ -54,7 +54,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     id,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
-    createStore: () => createStore(schema),
+    createStore: createStoreFactory(schema),
     // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
     clear: table ? undefined : createClearFunction(schema),
     add,

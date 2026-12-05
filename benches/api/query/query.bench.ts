@@ -1,6 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createChanged, createQuery, createWorld, type Entity, Not, trait } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { createQuery, createWorld, Not, relation, trait, type Entity } from 'koota';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
@@ -106,8 +107,9 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
   };
 
   bench('spawn when 20 queries active', function* () {
-    warmArchetypes();
-    const world = buildWithQueries();
+    warmTraits();
+    const world = setup();
+
     yield {
       bench: () => {
         for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health);
@@ -128,12 +130,9 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
   });
 
   bench('add trait when 20 queries active', function* () {
-    warmArchetypes();
-    const world = buildWithQueries();
-    const entities: Entity[] = [];
-    for (let i = 0; i < 10_000; i++) {
-      entities.push(world.spawn(Position, Velocity));
-    }
+    warmTraits();
+    const world = setup();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
 
     yield {
       bench: () => {
@@ -155,12 +154,11 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
   });
 
   bench('remove trait and query when 20 queries active', function* () {
-    warmArchetypes();
-    const world = buildWithQueries();
-    const entities: Entity[] = [];
-    for (let i = 0; i < 10_000; i++) {
-      entities.push(world.spawn(Position, Velocity, Health, HasRender));
-    }
+    warmTraits();
+    const world = setup();
+    const entities: Entity[] = Array.from({ length: COUNT }, () =>
+      world.spawn(Position, Velocity, Health, HasRender)
+    );
 
     yield {
       bench: () => {
