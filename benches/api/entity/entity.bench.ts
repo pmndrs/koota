@@ -7,29 +7,21 @@ const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
 
 /**
- * Each of these needs the world put back before it runs again, so it times its own work. A
- * short bench is otherwise run several times between resets, and every run after the first
- * would find nothing left to do.
+ * Each of these needs the world put back before it runs again. A hook does that around every
+ * call and stays out of the timing.
  */
 group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
   bench('spawn with 1 trait', function* () {
     warmTraits();
     const world = createWorld();
-    let spawned = 0;
-
-    const run = () => {
-      const start = performance.now();
-      for (let i = 0; i < COUNT; i++) world.spawn(Position);
-      const elapsed = performance.now() - start;
-      spawned = world.query(Position).length;
-      world.reset();
-      return elapsed * 1e6;
-    };
 
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (let i = 0; i < COUNT; i++) world.spawn(Position);
+      },
+      after: () => world.reset(),
       snapshot: () => {
+        const spawned = world.query(Position).length;
         assert.equal(spawned, COUNT);
         return spawned;
       },
@@ -42,21 +34,14 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     warmTraits();
     const Tag = trait();
     const world = createWorld();
-    let spawned = 0;
-
-    const run = () => {
-      const start = performance.now();
-      for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Tag);
-      const elapsed = performance.now() - start;
-      spawned = world.query(Position, Velocity, Tag).length;
-      world.reset();
-      return elapsed * 1e6;
-    };
 
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Tag);
+      },
+      after: () => world.reset(),
       snapshot: () => {
+        const spawned = world.query(Position, Velocity, Tag).length;
         assert.equal(spawned, COUNT);
         return spawned;
       },
@@ -70,21 +55,16 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     const Tag = trait();
     const world = createWorld();
     const entities: Entity[] = [];
-    let alive = 0;
-
-    const run = () => {
-      for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Tag);
-      const start = performance.now();
-      for (let i = 0; i < COUNT; i++) entities[i].destroy();
-      const elapsed = performance.now() - start;
-      alive = world.query(Position).length;
-      return elapsed * 1e6;
-    };
 
     yield {
-      heap: false,
-      manual: run,
+      before: () => {
+        for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Tag);
+      },
+      bench: () => {
+        for (let i = 0; i < COUNT; i++) entities[i].destroy();
+      },
       snapshot: () => {
+        const alive = world.query(Position).length;
         assert.equal(alive, 0);
         return alive;
       },
@@ -154,19 +134,15 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.onEnter([Position, Velocity], count);
     world.onEnter([Position, Velocity, Active], count);
 
-    // Timed by hand for the reason given above the lifecycle benches.
-    const run = () => {
-      events = 0;
-      const start = performance.now();
-      for (const entity of entities) entity.add(Position, Velocity, Active);
-      const elapsed = performance.now() - start;
-      for (const entity of entities) entity.remove(Position, Velocity, Active);
-      return elapsed * 1e6;
-    };
-
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (const entity of entities) entity.add(Position, Velocity, Active);
+      },
+      // The traits come off again outside the timing.
+      after: () => {
+        for (const entity of entities) entity.remove(Position, Velocity, Active);
+        events = 0;
+      },
       snapshot: () => {
         assert.equal(events, entities.length * 4);
         return events;

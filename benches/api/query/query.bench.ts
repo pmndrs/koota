@@ -73,8 +73,8 @@ group('query call @query @query-api', () => {
 
 /**
  * Structural changes while the world holds the queries of twenty systems. Each bench needs the
- * world put back before it runs again, so it times its own work. A short bench is otherwise run
- * several times between resets, and every run after the first would find nothing left to do.
+ * world put back before it runs again. A hook does that around every call and stays out of the
+ * timing.
  */
 group(`query maintenance ${COUNT} @query @maintenance`, () => {
   const setup = () => {
@@ -110,23 +110,17 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     warmTraits();
     const world = setup();
 
-    let spawned = 0;
-
-    const run = () => {
-      const start = performance.now();
-      for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health);
-      const elapsed = performance.now() - start;
-      spawned = world.query(Position, Velocity, Health).length;
-      for (const entity of world.query(Position)) entity.destroy();
-      // Commit removals while the world is empty.
-      world.query(Position);
-      return elapsed * 1e6;
-    };
-
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health);
+      },
+      after: () => {
+        for (const entity of world.query(Position)) entity.destroy();
+        // Commit removals while the world is empty.
+        world.query(Position);
+      },
       snapshot: () => {
+        const spawned = world.query(Position, Velocity, Health).length;
         assert.equal(spawned, COUNT);
         return spawned;
       },
@@ -140,23 +134,17 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     const world = setup();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
 
-    let matched = 0;
-
-    const run = () => {
-      const start = performance.now();
-      for (let i = 0; i < entities.length; i++) entities[i].add(HasRender);
-      const elapsed = performance.now() - start;
-      matched = world.query(Position, HasRender).length;
-      for (const entity of entities) entity.remove(HasRender);
-      // Commit removals before the next add.
-      world.query(HasRender);
-      return elapsed * 1e6;
-    };
-
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (let i = 0; i < entities.length; i++) entities[i].add(HasRender);
+      },
+      after: () => {
+        for (const entity of entities) entity.remove(HasRender);
+        // Commit removals before the next add.
+        world.query(HasRender);
+      },
       snapshot: () => {
+        const matched = world.query(Position, HasRender).length;
         assert.equal(matched, COUNT);
         return matched;
       },
@@ -172,21 +160,16 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
       world.spawn(Position, Velocity, Health, HasRender)
     );
 
-    let left = 0;
-
-    const run = () => {
-      const start = performance.now();
-      for (let i = 0; i < entities.length; i++) entities[i].remove(Velocity);
-      left = world.query(Position, Velocity).length;
-      const elapsed = performance.now() - start;
-      for (const entity of entities) entity.add(Velocity);
-      return elapsed * 1e6;
-    };
-
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        for (let i = 0; i < entities.length; i++) entities[i].remove(Velocity);
+        return world.query(Position, Velocity).length;
+      },
+      after: () => {
+        for (const entity of entities) entity.add(Velocity);
+      },
       snapshot: () => {
+        const left = world.query(Position, Velocity).length;
         assert.equal(left, 0);
         return left;
       },
@@ -195,28 +178,33 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     world.destroy();
   });
 
-  bench('destroyAll on a query', function* () {
+  bench('destroyAll on a query in 4 worlds', function* () {
     warmTraits();
     const Expired = trait();
-    let remaining = 0;
+    // Each call gets fresh worlds, each with one entity that is not expired. Four of them keep
+    // the call long enough for the clock.
+    const build = () => {
+      const world = createWorld();
+      for (let i = 0; i < COUNT; i++) world.spawn(Expired, Position);
+      world.spawn(Position);
+      return { world, expired: world.query(Expired), positions: world.query(Position) };
+    };
+    let scenes: ReturnType<typeof build>[] = [];
 
     yield {
-      heap: false,
-      manual: () => {
-        const world = createWorld();
-        for (let i = 0; i < COUNT; i++) world.spawn(Expired, Position);
-        world.spawn(Position);
-        const expired = world.query(Expired);
-        const positions = world.query(Position);
-        const start = performance.now();
-        expired.destroyAll();
-        const elapsed = performance.now() - start;
-        remaining = positions.length;
-        world.destroy();
-        return elapsed * 1e6;
+      before: () => {
+        scenes = Array.from({ length: 4 }, build);
+      },
+      bench: () => {
+        for (let i = 0; i < scenes.length; i++) scenes[i].expired.destroyAll();
+      },
+      after: () => {
+        for (const scene of scenes) scene.world.destroy();
       },
       snapshot: () => {
-        assert.equal(remaining, 1);
+        let remaining = 0;
+        for (const scene of scenes) remaining += scene.positions.length;
+        assert.equal(remaining, 4);
         return remaining;
       },
     };
