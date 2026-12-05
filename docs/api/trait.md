@@ -127,7 +127,7 @@ world.query(Transform, Velocity).each((transform, velocity) => {
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 
-A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Its pages then store values generically, so every number written to them allocates. This is fine for data read and set through entities, but slow in tight loops over `getPages`. Development builds [warn](warnings.md) when a trait has a mixed tuple. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
+A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Its pages then store values generically, so every number written to them allocates. This is fine for data read and set through entities, but slow in tight loops with `eachRow`. Development builds [warn](warnings.md) when a trait has a mixed tuple. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
 
 ## Structure of Arrays
 
@@ -178,6 +178,24 @@ const store = [
 // Similarly, this will create a new instance of Mesh in each index
 const Mesh = trait(() => new THREE.Mesh())
 ```
+
+## Storage
+
+A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+
+`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+
+```js
+const IsHovered = trait().setStorage('sparse')
+
+IsHovered.storage // 'sparse'
+```
+
+Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
+
+A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
+
+Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
 
 ## Trait record
 
@@ -263,7 +281,7 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
 
 ## Accessing the store directly
 
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use the [`getPages` API](../advanced/performance.md#modifying-trait-stores-directly) instead.
+`getStore` is deprecated. It returns the store of a trait whose rows are entity ids, bypasses Koota's guard rails, and throws for a trait with table storage. It remains for debugging where direct introspection of the store is needed. To read or write columns, use [`eachRow`](../advanced/performance.md#modifying-trait-stores-directly) instead.
 
 ```js
 // Returns SoA or AoS depending on the trait

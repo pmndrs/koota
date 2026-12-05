@@ -383,8 +383,6 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-`Removed` queries can still read [relations on destroyed entities](docs/api/query-modifiers.md#destroyed-entities).
-
 #### Exclusive relations
 
 Exclusive relations ensure each entity can only have one target.
@@ -566,7 +564,7 @@ const orphaned = world.query(Removed(ChildOf))
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it, including when the entity or the target is destroyed. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written. A query that names an entity ends when that entity is destroyed, so use `Removed(ChildOf)` to find the entities a destroyed target leaves without a pair.
 
 ```js
 const parent = world.spawn()
@@ -739,11 +737,11 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
-warnings.entities.includes(unit) // true
+warnings.length // 1
 
 // Writes through set, each or entity.changed update the matches
 unit.set(Health, { current: 80 })
-warnings.entities.includes(unit) // false
+warnings.length // 0
 ```
 
 `Where` works beside other parameters, inside `Or` and inside a relation filter.
@@ -798,7 +796,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 #### Added
 
@@ -828,9 +826,11 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 #### Removed
 
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including destroyed entities. A new instance of the modifier must be created for tracking to be unique.
+The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now. An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
 
-Removed data stays available through `.each()` or `.getPages()` so you can clean up resources. See the [query modifier API](docs/api/query-modifiers.md#destroyed-entities) for retention limits.
+For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends, or for lists until the next structural change, and are released then. A destroyed entity's id is not reused until every `Removed` reader of its traits has read it.
+
+For relations, identifiers and machine states, `Removed` reports live entities only and hands no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -994,7 +994,7 @@ world.set(Time, { current: performance.now() })
 
 ### Select traits on queries for updates
 
-`select` is used to choose what traits are fetched for `each` and `getPages`. This can be useful if your query is wider than the data you want to modify.
+`select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -1050,45 +1050,50 @@ Treat the array as read-only. Finish reading before accessing the view again or 
 
 ### Modifying trait stores directly
 
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
+Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
 
 ```js
-const pages = world.query(Position, Velocity).getPages()
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
 
-for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
-  }
-}
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row] * delta
+})
 ```
 
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
+No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
 
-A tuple field's components start at the offset times the tuple's length. Write them in place.
+The columns must line up at one row, so the selected traits must share a [storage](#storage) and the query must require each of them. A trait under `Or`, `Not` or `Removed` cannot be selected. Any trait can still filter, so use `select()` to pick the columns.
+
+```js
+const Heat = trait({ value: 0 }).setStorage('sparse')
+
+// Heat filters. Position is the only column.
+world
+  .query(Position, Heat)
+  .select(Position)
+  .eachRow((position, row) => {
+    position.x[row] = 0
+  })
+```
+
+A tuple field's components start at the row times the tuple's length. Write them in place.
 
 ```js
 const Transform = trait({ position: [0, 0, 0] })
 const Velocity = trait({ value: [0, 0, 0] })
 
-for (const {
-  stores: [transform, velocity],
-  indices,
-} of world.query(Transform, Velocity).getPages()) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i] * 3
-    transform.position[offset] += velocity.value[offset] * delta
-    transform.position[offset + 1] += velocity.value[offset + 1] * delta
-    transform.position[offset + 2] += velocity.value[offset + 2] * delta
-  }
-}
+world.query(Transform, Velocity).eachRow((transform, velocity, row) => {
+  const at = row * 3
+  transform.position[at] += velocity.value[at] * delta
+  transform.position[at + 1] += velocity.value[at + 1] * delta
+  transform.position[at + 2] += velocity.value[at + 2] * delta
+})
 ```
 
-Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
+
+Walks promise no order. `.each()` and `eachRow()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
 
 ### Query tips for the curious
 
@@ -1166,15 +1171,10 @@ This is where all data is stored. We have methods on entities but this is a bit 
 
 Worlds can have traits, which is our version of a singleton. Use these for global resources like a clock. Each world gets its own entity used for world traits. This entity is not queryable but will show up in the list of active entities making the only way to retrieve a world trait with its API.
 
-The optional `retain` cap must be a non-negative safe integer.
-
 ```js
-// Set the retention cap at creation (default 1024)
-const world = createWorld({ retain: 1024 })
+const world = createWorld()
 // Add singleton traits separately
 world.add(Time, Config)
-
-world.retain // 1024, read-only and preserved by reset
 
 // Spawns an entity
 // Can pass any number of traits
@@ -1561,6 +1561,24 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
+#### Storage
+
+A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+
+`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+
+```js
+const IsHovered = trait().setStorage('sparse')
+
+IsHovered.storage // 'sparse'
+```
+
+Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
+
+A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
+
+Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
+
 #### Trait record
 
 The state of a given entity-trait pair is called a trait record and is like the row of a table in a database. When the trait store is SoA the record returned is a snapshot of the state while when it is AoS the record is a ref to the object inserted there. A tag has no data, so it has no record and `get` returns `undefined`. Check for it with `has`.
@@ -1645,7 +1663,7 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
 
 #### Accessing the store directly
 
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use the [`getPages` API](#modifying-trait-stores-directly) instead.
+`getStore` is deprecated. It returns the store of a trait whose rows are entity ids, bypasses Koota's guard rails, and throws for a trait with table storage. It remains for debugging where direct introspection of the store is needed. To read or write columns, use [`eachRow`](#modifying-trait-stores-directly) instead.
 
 ```js
 // Returns SoA or AoS depending on the trait

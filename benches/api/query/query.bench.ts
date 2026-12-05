@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createChanged, createQuery, createWorld, type Entity, Not, trait } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ vx: 0, vy: 0, vz: 0 });
@@ -134,7 +134,7 @@ group('query maintenance 10k @query @maintenance', () => {
   };
 
   bench('spawn when 20 queries active', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = buildWithQueries();
     yield {
       bench: () => {
@@ -153,7 +153,7 @@ group('query maintenance 10k @query @maintenance', () => {
   });
 
   bench('add trait when 20 queries active', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = buildWithQueries();
     const entities: Entity[] = [];
     for (let i = 0; i < 10_000; i++) {
@@ -178,7 +178,7 @@ group('query maintenance 10k @query @maintenance', () => {
   });
 
   bench('remove trait and query when 20 queries active', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = buildWithQueries();
     const entities: Entity[] = [];
     for (let i = 0; i < 10_000; i++) {

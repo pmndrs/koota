@@ -6,7 +6,7 @@ nav: 5
 
 A Koota query is a lot like a database query. Parameters define how to find entities and efficiently process them in batches. Queries are the primary way to update and transform your app state, similar to how you'd use SQL to filter and modify database records.
 
-Query results are live views of entity handles. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities. Callback walks, `each`, `forEach` and `map`, defer structural changes. Adds, removes, destroys and machine transitions made inside apply in call order when the outermost walk ends, so each row keeps its entity, traits and relation targets while it is visited. Reads inside the walk see the world as it was when the walk started plus any data writes and spawned entities, so `has` still reports a trait whose removal is pending and `isAlive` still reports an entity whose destroy is pending. Spawning is immediate and the new entity joins the next run. A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. A deferred call reads its arguments when it applies, so give each deferred `add` its own value object. A `for...of` loop is your own loop and defers nothing. Changes made in its body apply at once and the loop keeps the sequence it started with, so it can reach an entity destroyed earlier in the loop. Wrap a `for...of` or indexed loop in `world.defer` to defer its changes the way a walk does. Guard stale handles with `entity.isAlive()` when retaining a copy.
+Query results are live views of entity handles. A query promises no order, and the order of a walk can change after any structural change. Sort the query or use an ordered relation when order matters. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities. Callback walks, `each`, `forEach` and `map`, defer structural changes. Adds, removes, destroys and machine transitions made inside apply in call order when the outermost walk ends, so each row keeps its entity, traits and relation targets while it is visited. Reads inside the walk see the world as it was when the walk started plus any data writes and spawned entities, so `has` still reports a trait whose removal is pending and `isAlive` still reports an entity whose destroy is pending. Spawning is immediate and the new entity joins the next run. A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. A deferred call reads its arguments when it applies, so give each deferred `add` its own value object. A `for...of` loop is your own loop and defers nothing. Changes made in its body apply at once and the loop keeps the sequence it started with, so it can reach an entity destroyed earlier in the loop. Wrap a `for...of` or indexed loop in `world.defer` to defer its changes the way a walk does. Guard stale handles with `entity.isAlive()` when retaining a copy.
 
 `each` passes each selected trait as its own argument followed by the entity and index. On a schema trait, `Object.keys(value)` lists its fields and `{ ...value }` reads their current values. The record and its tuple arrays are borrowed for the callback. Use `entity.get(Trait)` to keep a snapshot with independent tuple arrays.
 
@@ -48,7 +48,7 @@ stopExit()
 
 Entry and exit describe query membership. Adding `Hidden` makes an entity exit `[Renderable, Not(Hidden)]`, and removing `Hidden` makes it enter. Trait changes, relation target changes and identifier changes can all affect membership.
 
-A write updates dependent query results before it delivers query callbacks. A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one of those scopes, a query callback included, `spawn`, `set` and `changed` still apply at once and update live views, and their query events are delivered with the deferred changes when the outermost scope ends. Structural changes such as `add`, `remove` and `destroy` are deferred as in any hook and apply at that same point. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown.
+A write updates dependent query results before it delivers query callbacks. A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one of those scopes, a query callback included, `spawn`, `set` and `changed` still apply at once and update live views, and their query events are delivered with the deferred changes when the outermost scope ends. Structural changes such as `add`, `remove` and `destroy` are deferred as in any hook and apply at that same point. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown. A write made outside those scopes may deliver its events one at a time, and there a callback that throws ends that write's delivery.
 
 Trait `onAdd` and `onRemove` hooks retain their own lifecycle timing.
 
@@ -66,9 +66,9 @@ This differs from `world.entities` which includes all entities, even system ones
 
 ## Destroying query matches
 
-`world.query(IsDead).destroyAll()` destroys the live entities in the current result. It captures the handles once, in view order. A removal hook can spawn another match without extending that list. Relation cascades still run and can destroy dependents outside the query.
+`world.query(IsDead).destroyAll()` destroys the live entities in the current result. It captures the handles once. A removal hook can spawn another match without extending that list. Relation cascades still run and can destroy dependents outside the query.
 
-Inside a walk, a hook, or `world.defer`, destruction is queued at the point of the call. Selected and sorted views use their current sequence. Tracking views use their exposed batch. Handles that have already died are skipped. If a removal hook throws, the remaining handles and queued work run before the first error is rethrown.
+Inside a walk, a hook, or `world.defer`, destruction is queued at the point of the call. A sorted view destroys in its order. Handles that have already died are skipped. If a removal hook throws, the remaining handles and queued work run before the first error is rethrown.
 
 Ordinary hooks run as each entity is destroyed and can observe earlier removals. Use `whenSettled(fn)` to coalesce notifications and read the world after pending changes finish.
 
@@ -89,7 +89,7 @@ query.entities.includes(entity) // This will always be false
 
 ## Select traits on queries for updates
 
-Query filters entity results and `select` is used to choose what traits are fetched for `each` and `getPages`. This can be useful if your query is wider than the data you want to modify.
+Query filters entity results and `select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -130,7 +130,7 @@ world.query(Position, ChildOf(parent)).each((position, child) => {
 
 Arrays are read only and hold until the callback returns. A wildcard pair passes the relation's own list, so writing to it corrupts the relation. Copy with `contents.slice()` to keep one. Structural changes to any entity wait until the outermost walk ends.
 
-Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `getPages` keeps its trait only layout.
+Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `eachRow` keeps its trait only layout.
 
 ## Direct entity access
 
@@ -147,9 +147,9 @@ for (let i = 0, length = entities.length; i < length; i++) {
 
 Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
 
-## Direct page access
+## Direct column access
 
-Use `query.getPages()` to iterate cached page views and read or write trait arrays directly. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
+Use `query.eachRow()` to read or write native trait columns directly. The callback gets one column per selected trait, then a row that indexes every one of them. The selected traits must share a storage and the query must require each of them. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the rules, tuple fields, and change notification behavior.
 
 ## Ordered views
 

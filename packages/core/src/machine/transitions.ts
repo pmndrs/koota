@@ -2,11 +2,11 @@ import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, settleWrite } from '../trait/add-batch';
+import { reconcileBatchedMachine, reconcileMachine } from '../query/reconciliation';
+import { holdQueryUpdate, notifyWrite } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
-import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
-import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
+import { swapTraitMembership } from '../archetype/move';
+import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -147,14 +147,37 @@ function switchMachineState(
   let prepared: unknown;
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
+  // Removal hooks see the old state. No membership or query changes have happened yet.
   emit(before.removeSubscriptions, entity);
   before.trait[$internal].remove(ctx, eid, before.store);
   if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
-  clearTraitMembership(ctx, entity, before);
-  setTraitMembership(ctx, entity, after);
+  swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
+  settleMachine(ctx, entity, batch, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
+}
+
+/**
+ * The settle phase of a transition. Part of a batch, it waits, and the traits it gave and took
+ * are told to the queries without a list along with the rest of the add.
+ */
+function settleMachine(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  before: TraitInstance | undefined,
+  after: TraitInstance | undefined,
+  marker: TraitInstance | undefined,
+  dying: boolean
+) {
+  if (batch === undefined) {
+    reconcileMachine(ctx, entity, before, after, marker, dying);
+    return;
+  }
+  if (before !== undefined) batch.flipped[batch.flippedCount++] = before;
+  if (after !== undefined) batch.flipped[batch.flippedCount++] = after;
+  if (marker !== undefined) batch.flipped[batch.flippedCount++] = marker;
+  holdQueryUpdate(batch, reconcileBatchedMachine, before, after, marker);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -177,24 +200,16 @@ function changeMachinePresence(
   const eid = getEntityId(entity);
   if (after) {
     after.trait[$internal].add(ctx, eid, after.store, value);
-    setTraitMembership(ctx, entity, after);
-    setTraitMembership(ctx, entity, marker);
+    swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
+    // Removal hooks see the old state. No membership or query changes have happened yet.
     emit(before.removeSubscriptions, entity);
     emit(marker.removeSubscriptions, entity);
     before.trait[$internal].remove(ctx, eid, before.store);
-    if (dying) {
-      for (const generation of ctx.entityMasks) {
-        const page = generation[eid >>> 10];
-        if (page !== EMPTY_MASK_PAGE)
-          page[((eid & 1023) << 2) + DESTROYED_WORD] |= page[(eid & 1023) << 2];
-      }
-    }
-    clearTraitMembership(ctx, entity, before);
-    clearTraitMembership(ctx, entity, marker);
+    swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
+  settleMachine(ctx, entity, batch, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

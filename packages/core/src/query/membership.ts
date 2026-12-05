@@ -2,7 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { notifyQuerySubscribers } from './updates';
-import { resetQueryTrackingBitmasks } from './tracking';
+import { clearTrackedPairs } from './tracking';
 import type { QueryInstance } from './types';
 
 /** Leave active readers on their starting array and apply changes to a fresh one. */
@@ -16,15 +16,17 @@ export function clearQueryResults(query: QueryInstance) {
   query.exposed.clear();
   if (query.readers !== 0) detachWalkedSet(query);
   if (query.isTracking) query.entities.clear();
+  // A query without a list stops reading the rows of its archetypes.
+  if (query.nodes !== null) {
+    query.nodes.length = 0;
+    query.countedAt = -1;
+  }
   query.version++;
 }
 
 /** Expired history leaves both batches without emitting a second removal event. */
 export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
-  // Tracking queries reset on spawn. Identifier queries are outside that list.
-  if (query.identifierFilters !== undefined) {
-    resetQueryTrackingBitmasks(query, getEntityId(entity));
-  }
+  if (query.reader !== null) clearTrackedPairs(query, getEntityId(entity));
   if (query.readers !== 0) detachWalkedSet(query);
   if (query.entities.length !== 0) query.entities.remove(entity);
   if (query.exposed.length !== 0) query.exposed.remove(entity);
@@ -32,9 +34,10 @@ export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
 }
 
 export function addEntityToQuery(query: QueryInstance, entity: Entity) {
-  if (query.rechecks || query.ctx.queryRoot !== undefined) {
-    if (!enterQuery(query, entity)) return;
-  } else query.entities.add(entity);
+  // A tracking query nobody listens to keeps no set between runs. Its runs read the stamps.
+  if (query.isTracking && !query.watched) return;
+  // A move that adds several traits can reach the same query once for each of them.
+  if (!enterQuery(query, entity)) return;
   query.version++;
 
   if (query.addSubscriptions !== null) {

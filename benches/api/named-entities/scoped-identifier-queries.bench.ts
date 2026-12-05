@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, identifier, relation, trait, type Entity } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 function createScene() {
   const ChildOf = relation({ exclusive: true });
@@ -61,7 +61,7 @@ group('scoped query reads 1024 @identifier-scope-query @identifier @query', () =
             Position
           )
         );
-        read = (i) => world.query(queries[i]).at(0);
+        read = (i) => world.query(queries[i]).first;
       }
 
       // Register and validate every query before measuring steady reads.
@@ -85,7 +85,7 @@ group('scoped query maintenance 256 @identifier-scope-query @identifier @query',
     ['rename parent', 1024],
   ] as const) {
     bench(`${operation} / ${count} cached paths`, function* () {
-      warmTraits();
+      warmArchetypes();
       const { world, ChildOf, Name, RobotId, Position, arms, paths } = createScene();
       const observed = paths.slice(0, count);
       const queries = observed.map((request) =>

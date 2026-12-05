@@ -120,7 +120,7 @@ group('inline plain trait 10k @relation-each-inline', () => {
         });
       },
       snapshot: () => {
-        const last = world.query(Position, Total).at(9999)!;
+        const last = world.query(Position, Total).toArray()[9999]!;
         assert.equal(last.get(Total)!.value, 0.5 + 9999 * frames);
         return 10_000;
       },

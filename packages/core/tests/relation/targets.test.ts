@@ -1,15 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import {
-  createQuery,
-  createRemoved,
-  createWorld,
-  Not,
-  Or,
-  ordered,
-  relation,
-  trait,
-  type Entity,
-} from '../../src';
+import { createQuery, createWorld, Not, Or, ordered, relation, trait, type Entity } from '../../src';
 
 describe('relation targets in each', () => {
   it('passes exclusive wildcard and query targets in parameter order', () => {
@@ -303,31 +293,8 @@ describe('relation targets in each', () => {
           if (other !== entity) other.remove(ChildOf(parentA));
         }
       });
-    expect(sortedVisited).toEqual([first, readded, last]);
-    world.destroy();
-  });
-
-  it('reads the targets a destroyed entity died with in Removed walks', () => {
-    const world = createWorld();
-    const Removed = createRemoved();
-    const Health = trait({ hp: 1 });
-    const ChildOf = relation({ exclusive: true });
-    const Contains = relation();
-    const parent = world.spawn();
-    const item = world.spawn();
-    const child = world.spawn(Health, ChildOf(parent), Contains(item));
-    const query = createQuery(ChildOf('*'), Contains('*'), Removed(Health));
-    expect(world.query(query).length).toBe(0);
-
-    child.destroy();
-    // The Removed term still passes the record the entity died with, ahead of the entity.
-    const seen: [Entity, readonly Entity[], number, Entity][] = [];
-    world
-      .query(query)
-      .each((target, contents, health, entity) =>
-        seen.push([target, contents.slice(), health.hp, entity])
-      );
-    expect(seen).toEqual([[parent, [item], 1, child]]);
+    // The view sorts by handle, and a recycled id can sort anywhere.
+    expect(sortedVisited).toEqual([first, readded, last].sort((a, b) => a - b));
     world.destroy();
   });
 });

@@ -1,6 +1,8 @@
+import { createArchetypeGraph } from '../archetype/graph';
+import { growRowPages } from '../archetype/rows';
+import { createArchetypeSpace, releaseArchetypes, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
-import { canBatchDestroy } from '../entity/destroy-batch';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
   createEntityIndex,
@@ -22,8 +24,9 @@ import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
+import { releaseRemnants } from '../entity/kept';
+
 import { IsExcluded } from '../query/terms';
-import { growTrackerTables } from '../query/tracking';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { query, queryFirst } from '../query/view';
 import { releaseWorldTargetPages } from '../relation/target-pages';
@@ -36,6 +39,7 @@ import {
 } from '../trait/hooks';
 import { createAddBatch } from '../trait/add-batch';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
+import { releaseSharedRecords } from '../trait/shared-records';
 import {
   addTrait,
   hasTrait,
@@ -49,7 +53,7 @@ import {
 } from '../trait/ops';
 import { clearTraitInstances } from '../trait/registry';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
-import type { World, WorldContext, WorldOptions } from './types';
+import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
 
@@ -58,9 +62,9 @@ let nextWorldId = 0;
  * at hand. Worlds created here share one id space, which is how a method finds the world that
  * owns its entity. That table holds a world until it is destroyed.
  */
-export function createWorld(options?: WorldOptions): World {
+export function createWorld(): World {
   installEntityMethods();
-  return createWorldWithAllocator(sharedAllocator, options);
+  return createWorldWithAllocator(sharedAllocator);
 }
 
 /**
@@ -69,37 +73,32 @@ export function createWorld(options?: WorldOptions): World {
  * world. A program must not mix these with worlds from createWorld, since an entity method
  * cannot tell the two apart and reaches whichever shared world holds that id.
  */
-export function createIsolatedWorld(options?: WorldOptions): World {
-  return createWorldWithAllocator(createPageAllocator([]), options);
+export function createIsolatedWorld(): World {
+  return createWorldWithAllocator(createPageAllocator([]));
 }
 
 /** The allocator decides where entity ids come from, shared between worlds or owned by this one. */
-function createWorldWithAllocator(allocator: PageAllocator, options?: WorldOptions): World {
-  const ctx = createWorldContext(allocator, options);
+function createWorldWithAllocator(allocator: PageAllocator): World {
+  const ctx = createWorldContext(allocator);
   const id = nextWorldId++;
   // Every world has the same properties in the same order, so all worlds share one hidden class.
   return Object.create(worldMethods, {
     [$internal]: { value: ctx },
     id: { value: id, enumerable: true },
-    retain: { value: ctx.retain, enumerable: true },
     traits: { value: ctx.traits, enumerable: true },
     entities: { get: getEntities, enumerable: true },
   }) as World;
 }
 
-function createWorldContext(allocator: PageAllocator, options?: WorldOptions): WorldContext {
-  const retain = options?.retain ?? 1024;
-  if (!Number.isSafeInteger(retain) || retain < 0) {
-    throw new RangeError('Koota: retain must be a non-negative safe integer.');
-  }
-
+function createWorldContext(allocator: PageAllocator): WorldContext {
   const ctx = {
     entityIndex: null! as ReturnType<typeof createEntityIndex>,
     entityMasks: [],
+    archetypes: createArchetypeGraph(
+      allocator === sharedAllocator ? sharedSpace : createArchetypeSpace(),
+      0
+    ),
     pageLimit: 0,
-    retain,
-    tombstones: { ids: [], head: 0 },
-    pairRemovals: { entries: [], head: 0 },
     traitInstances: [],
     traitsByBit: [],
     traits: new Set<Trait>(),
@@ -107,20 +106,33 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     queriesHashMap: new Map(),
     inlineQueries: { next: null, params: null, query: null, parent: null, key: null },
     queryInstances: [],
-    iterationBuffers: undefined,
+    walkBuffers: [],
+    walkDepth: 0,
     actionInstances: [],
     notQueries: [],
+    unlistedQueries: [],
+    moveId: 0,
+    destroyId: 0,
+    moveFlips: [],
+    dyingHeld: [],
+    keeping: { count: 0, remnants: [], values: [], held: 0, words: undefined },
+    stamped: [],
+    remnantTraits: [],
+    remnantReads: [],
+    releaseRemnants,
     subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],
     queryEvents: [],
     queryEventCount: 0,
-    defersChanges: false,
     trackingRevision: 0,
+    reads: 1,
     targetQueries: [],
     commands: [],
     commandCount: 0,
     unsettled: false,
+    atRest: [],
+    ref: null,
     destroyQueue: [],
     targetFlags: [],
     destroying: undefined,
@@ -340,28 +352,26 @@ const worldMethods: ThisType<World> = {
 /** Each domain that keeps tables by page extends its own to the world's new page limit. */
 function growPageTables(ctx: WorldContext, pageLimit: number) {
   growMaskTables(ctx, pageLimit);
-  growTrackerTables(ctx, pageLimit);
+  growRowPages(ctx.archetypes, pageLimit);
 }
 
 /** Drops every entity, trait instance and query. Reset then starts over with a new world entity. */
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
-    if (!canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) {
-      let checkSettled = ctx.settledCallbacks !== undefined;
-      for (const entity of getAliveEntities(ctx.entityIndex)) {
-        applyDestroyEntity(ctx, entity);
-        if (checkSettled && ctx.settledCount !== 0) {
-          checkSettled = false;
-          if (canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) break;
-        }
-      }
-    }
+    // Nothing is kept for Removed readers, which go with the rest.
+    ctx.remnantTraits.length = 0;
+    ctx.remnantReads.length = 0;
+    ctx.atRest.length = 0;
+    ctx.keeping.remnants.length = 0;
+    for (const entity of getAliveEntities(ctx.entityIndex)) applyDestroyEntity(ctx, entity);
 
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
     if (ctx.entityIndex.allocator === sharedAllocator) {
       clearMaskPages(ctx.entityMasks, ctx.entityIndex.ownedPages);
+      releaseSharedRecords(ctx.traitInstances, ctx.entityIndex.ownedPages);
+      releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
       releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
       // Reset leases its pages again and grows the new tables to match.
@@ -370,15 +380,12 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
 
-    ctx.entityIndex.aliveCount = 0;
     releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
       ctx,
       growPageTables
     );
-
-    ctx.defersChanges = false;
 
     for (const query of ctx.queriesHashMap.values()) {
       dropQuerySubscriptions(query);
@@ -389,8 +396,23 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx.traitInstances);
+    ctx.stamped.length = 0;
+    // A world with ids of its own starts over with a space of its own.
+    ctx.archetypes = createArchetypeGraph(
+      ctx.archetypes.space === sharedSpace ? sharedSpace : createArchetypeSpace(),
+      ctx.pageLimit
+    );
+    // A destroyed world keeps no archetype id another world could use.
+    if (!recreate) releaseArchetypes(ctx.archetypes, []);
+    for (const trait of ctx.traits) {
+      const worlds = trait[$internal].worlds;
+      const at = worlds.indexOf(ctx.ref!);
+      if (at !== -1) worlds.splice(at, 1);
+    }
     ctx.traits.clear();
     ctx.relations.length = 0;
+    // The buffers of the last adds still name traits that are gone.
+    ctx.addBatch = createAddBatch();
 
     ctx.queriesHashMap.clear();
     // Events still waiting belong to subscriptions that are gone.
@@ -398,13 +420,11 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.queryEventCount = 0;
     ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
-    ctx.tombstones.head = 0;
-    ctx.tombstones.ids.length = 0;
-    ctx.pairRemovals.head = 0;
-    ctx.pairRemovals.entries.length = 0;
-    ctx.iterationBuffers = undefined;
+    ctx.walkBuffers = [];
+    ctx.walkDepth = 0;
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
+    ctx.unlistedQueries.length = 0;
     ctx.targetQueries.length = 0;
     ctx.targetFlags.length = 0;
 

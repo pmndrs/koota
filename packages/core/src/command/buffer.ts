@@ -1,10 +1,8 @@
-import { tryDestroyBatch } from '../entity/destroy-batch';
-import { applyDestroyEntity } from '../entity/entity';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { takeSettledCallback } from './settled';
-import type { Command } from './types';
+import type { Command, RestWork } from './types';
 
 /**
  * A defer scope holds the world's defer depth. Every structural operation opens one around its
@@ -116,18 +114,9 @@ export function settleWorld(ctx: WorldContext) {
           const a = commands[head + 2];
           const b = commands[head + 3];
           const count = typeof target === 'number' ? 1 : target.length;
-          // Let the first destroy schedule settled listeners in their normal order.
-          const batchStart = ctx.settledCallbacks === undefined ? 0 : 1;
           for (let i = 0; i < count; i++) {
-            if (
-              i === batchStart &&
-              typeof target !== 'number' &&
-              apply === applyDestroyEntity &&
-              tryDestroyBatch(ctx, target, i)
-            )
-              break;
             const entity = typeof target === 'number' ? target : target[i];
-            if (apply !== applyDestroyEntity && !isEntityAlive(ctx.entityIndex, entity)) continue;
+            if (!isEntityAlive(ctx.entityIndex, entity)) continue;
             try {
               apply(ctx, entity, a, b);
             } catch (error) {
@@ -168,7 +157,27 @@ export function settleWorld(ctx: WorldContext) {
     ctx.unsettled = false;
     ctx.deferDepth--;
   }
+  if (ctx.atRest.length !== 0 && ctx.deferDepth === 0) runRestWork(ctx);
   if (failure) throw failure.error;
+}
+
+/**
+ * Asks for work to run once the world is next at rest. A domain hands over work that moves rows
+ * or changes a storage, which no open walk or scope may see. Asking twice for the same work runs
+ * it once.
+ */
+export function runAtRest(ctx: WorldContext, work: RestWork) {
+  if (!ctx.atRest.includes(work)) ctx.atRest.push(work);
+  ctx.unsettled = true;
+}
+
+/** The list is taken first, so work that asks for more work starts the next list. */
+function runRestWork(ctx: WorldContext) {
+  const work = ctx.atRest;
+  ctx.atRest = [];
+  for (let i = 0; i < work.length; i++) {
+    if (work[i](ctx) === true) runAtRest(ctx, work[i]);
+  }
 }
 
 /** Clearing in place drops the references and keeps the store a length write would release. */
@@ -180,8 +189,8 @@ function clearCommands(ctx: WorldContext) {
 }
 
 /**
- * World wide operations cannot run while a defer scope may still hold commands. Unlike the
- * assertions above this is checked in every build, since a reset under a walk corrupts the walk.
+ * World wide operations cannot run while a defer scope may still hold commands. This is checked
+ * in every build, since a reset under a walk corrupts the walk.
  */
 export function assertOutsideDefer(ctx: WorldContext, operation: string) {
   if (ctx.deferDepth !== 0) {

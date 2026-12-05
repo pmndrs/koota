@@ -4,7 +4,7 @@ import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import { checkQueryTracking } from './tracking';
+import { matchesTrackingQuery } from './tracking';
 import type { QueryInputs, QueryInstance, QuerySubscription, QuerySubscriptions } from './types';
 
 /**
@@ -19,13 +19,26 @@ export function batchQueryUpdates<Root extends Entity | null, Args extends unkno
   root: Root,
   update: (ctx: WorldContext, root: Root, ...args: Args) => void,
   ...args: Args
+): void;
+// The inputs of an update ride in five slots, so a batch makes no list of them.
+export function batchQueryUpdates(
+  ctx: WorldContext,
+  root: Entity | null,
+  update: (ctx: WorldContext, root: any, a: any, b: any, c: any, d: any, e: any) => void,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown,
+  e?: unknown
 ) {
-  if (ctx.queryRoot !== undefined || !ctx.subscribedQueryCount) return update(ctx, root, ...args);
+  if (ctx.queryRoot !== undefined || !ctx.subscribedQueryCount) {
+    return update(ctx, root, a, b, c, d, e);
+  }
   const pending = ctx.pendingQueries;
   const start = ctx.queryEventCount;
   ctx.queryRoot = root;
   try {
-    update(ctx, root, ...args);
+    update(ctx, root, a, b, c, d, e);
     while (pending.length) {
       // Dependents have greater depth, so this query stays last until it finishes.
       const inputs = pending[pending.length - 1];
@@ -65,10 +78,13 @@ export function queueQueryRecheck(
   if (!subjects.length) {
     const pending = ctx.pendingQueries;
     let i = pending.length;
-    // Queries of one depth are checked in the order their inputs changed.
-    while (i > 0 && pending[i - 1].depth <= inputs.depth) i--;
-    if (i === pending.length) pending.push(inputs);
-    else pending.splice(i, 0, inputs);
+    // Queries of one depth are checked in the order their inputs changed. The ones that wait
+    // behind this one move up a place as they are passed, which makes no list as a splice would.
+    while (i > 0 && pending[i - 1].depth <= inputs.depth) {
+      pending[i] = pending[i - 1];
+      i--;
+    }
+    pending[i] = inputs;
   }
   subjects.add(entity);
   if (tracked) (inputs.tracked ??= new SparseSet()).add(entity);
@@ -78,7 +94,7 @@ export function queueQueryRecheck(
 export function recheckQuery(query: QueryInstance, entity: Entity, tracked: boolean) {
   const ctx = query.ctx;
   const match = query.isTracking
-    ? checkQueryTracking(ctx, query, entity, 'change', 0, 0)
+    ? matchesTrackingQuery(ctx, query, entity)
     : matchesQueryWithFilters(ctx, query, entity);
   if (!match) removeEntityFromQuery(query, entity);
   else if (!query.isTracking || tracked || !query.entities.has(entity))

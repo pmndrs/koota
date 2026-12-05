@@ -1,0 +1,288 @@
+import { compileMarkedRows } from '../archetype/marks';
+import { getArchetypeColumns, groupRows } from '../archetype/rows';
+import type { MarkTest } from '../archetype/types';
+import { ENTITY_ID_MASK } from '../entity/handle';
+import type { Entity } from '../entity/types';
+import type { TraitInstance } from '../trait/types';
+import { beginDefer, endDefer } from '../command/buffer';
+import type { ViewBinding } from '../view/types';
+import type { WorldContext } from '../world/types';
+import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
+import { readQueryEntities, stampMembership } from './sources';
+import { layoutQueryTables } from './table-layout';
+import type {
+  GroupWalk,
+  IdWalks,
+  QueryInstance,
+  RowCallback,
+  RowWalk,
+  SelectionLayout,
+} from './types';
+
+let walkSerial = 0;
+
+/**
+ * Compiles the walk that hands a callback the columns of a row and the row. The loop over the
+ * runs of a query's archetypes is the one each uses, and with a test of marks so are the loops
+ * over the marked rows, so nothing is gathered first. The serial line keeps every source
+ * distinct, since V8 hands identical sources one shared function and its record of the callback.
+ */
+function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
+  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
+  const call = `callback(${[...names, 'row'].join(', ')});`;
+  const marks = test === null ? null : compileMarkedRows(test);
+  return new Function(`'use strict';
+  // row walk ${walkSerial++}
+  return function rows(ctx, callback, runs, stores) {
+    var first = 0;
+    for (var r = 0; r < runs.length; r += 3) {
+      var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
+      var delta = first - start, limit = end - delta;
+      var columns = stores[pg];
+      ${names.map((name, i) => `var ${name} = columns[${i}];`).join(' ')}
+      ${
+        marks === null
+          ? `for (var row = start; row < limit; row = (row + 1) | 0) { ${call} }`
+          : `${marks.bind}
+      ${marks.rows(call)}`
+      }
+      first = end;
+    }
+  }`)() as RowWalk;
+}
+
+/**
+ * The two walks for traits stored by entity id, where a page of ids holds the columns and the
+ * row is the id's place in the page.
+ *
+ * The walk by page goes through the list of the query's entities by page. A page whose ids
+ * follow one another is walked as a count from its first row and any other reads its rows from
+ * the list. The walk by row goes through the rows of the query's archetypes and keeps no list,
+ * for a query whose entities have just changed. A row gives an entity, whose id names the page
+ * and the row in it.
+ *
+ * A schema trait's columns of a page are an object, made once and kept by page. Any other trait
+ * keeps its records by page already. The walk by page makes the object when it comes to a page.
+ * The walk by row changes page inside its loop, where a branch that makes one slows every row,
+ * so the objects of the world's own pages with columns are made before it starts. A page of
+ * another world is left out, since it may come to this one later with other columns.
+ */
+function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWalks {
+  const names = instances.map((_, i) => `c${i}`);
+  const take: string[] = [];
+  const make: string[] = [];
+  const fill: string[] = [];
+  const kept: string[] = [];
+  instances.forEach((instance, i) => {
+    const store = instance.store as object;
+    if (Array.isArray(store)) {
+      take.push(`c${i} = s${i}[page];`);
+      return;
+    }
+    const keys = Object.keys(store).map((key) => JSON.stringify(key));
+    const columns = `{ ${keys.map((key) => `${key}: s${i}[${key}][page]`).join(', ')} }`;
+    kept.push(`var p${i} = [];`);
+    take.push(`c${i} = p${i}[page];`);
+    make.push(`if (c${i} === undefined) c${i} = p${i}[page] = ${columns};`);
+    fill.push(
+      `if (p${i}[page] === undefined && s${i}[${keys[0]}][page] !== undefined) p${i}[page] = ${columns};`
+    );
+  });
+  const marks = test === null ? null : compileMarkedRows(test);
+  const body = `var eid = members[row] & ${ENTITY_ID_MASK}, page = eid >>> 10;
+        if (page !== previous) { previous = page; ${take.join(' ')} }
+        callback(${[...names, 'eid & 1023'].join(', ')});`;
+  return new Function(
+    ...instances.map((_, i) => `s${i}`),
+    `'use strict';
+  // id walks ${walkSerial++}
+  ${kept.join(' ')}
+  function fill(owned) {
+    for (var n = 0; n < owned.length; n++) { var page = owned[n]; ${fill.join(' ')} }
+  }
+  return {
+    byPage: function rowsByPage(ctx, callback, sparse) {
+      var offsets = sparse.offsets, starts = sparse.pageStarts, counts = sparse.pageCounts;
+      var ids = sparse.pageIds, firsts = sparse.pageFirsts, ${names.join(', ')};
+      for (var p = 0, total = sparse.pageCount; p < total; p++) {
+        var page = ids[p], first = firsts[p];
+        ${take.join(' ')} ${make.join(' ')}
+        if (first >= 0) {
+          for (var row = first, limit = first + counts[p]; row < limit; row = (row + 1) | 0) {
+            callback(${[...names, 'row'].join(', ')});
+          }
+        } else {
+          for (var i = starts[p], end = i + counts[p]; i < end; i = (i + 1) | 0) {
+            callback(${[...names, 'offsets[i]'].join(', ')});
+          }
+        }
+      }
+    },
+    byRow: function rowsByRow(ctx, callback, runs) {
+      fill(ctx.entityIndex.ownedPages);
+      var first = 0, previous = -1, ${names.join(', ')};
+      for (var r = 0; r < runs.length; r += 3) {
+        var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
+        var delta = first - start, limit = end - delta;
+        var members = ctx.archetypes.byId[pg].entities;
+        ${
+          marks === null
+            ? `for (var row = start; row < limit; row = (row + 1) | 0) { ${body} }`
+            : `${marks.bind}
+        ${marks.rows(body)}`
+        }
+        first = end;
+      }
+    },
+  };`
+  )(...instances.map((instance) => instance.store)) as IdWalks;
+}
+
+/** The same callback over rows gathered entity by entity and grouped by their archetype. */
+function compileGroupWalk(columns: number): GroupWalk {
+  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
+  return new Function(`'use strict';
+  // group walk ${walkSerial++}
+  return function rowsOfGroups(ctx, callback, groups, stores) {
+    for (var g = 0; g < groups.length; g++) {
+      var group = groups[g], rows = group.rows, columns = stores[group.archetype];
+      ${names.map((name, i) => `var ${name} = columns[${i}];`).join(' ')}
+      for (var i = 0; i < rows.length; i = (i + 1) | 0) {
+        callback(${[...names, 'rows[i]'].join(', ')});
+      }
+    }
+  }`)() as GroupWalk;
+}
+
+/**
+ * Walks a query row by row and hands the callback each selected trait's columns and the row,
+ * which indexes them all. The selected traits have to share one kind of row: all in tables,
+ * where the row is the entity's place in its archetype, or all stored by entity id, where it is
+ * the id within its page. The query has to require each of them, so every row has a value in
+ * every column. A query whose entities are rows of its archetypes is walked where they are, and
+ * its marks are read as the walk goes. Traits stored by entity id are walked a page of ids at a
+ * time once the query's entities have stayed the same for two walks. A query that keeps a list
+ * has the rows of its table traits gathered entity by entity.
+ *
+ * Changes to what entities hold wait until the walk ends, so no row moves under it. Writes to a
+ * column tell no one.
+ */
+export function walkQueryRows(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  callback: RowCallback
+) {
+  const layout = ensureSelectionLayout(query, binding);
+  if (layout.storage === 'mixed') {
+    throw new Error(
+      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
+    );
+  }
+  if (!layout.required) {
+    throw new Error(
+      'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
+    );
+  }
+  if (layout.global) {
+    throw new Error(
+      'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
+    );
+  }
+  const instances = binding.instances;
+  const columns = instances.length;
+  if (columns !== 0 && layout.storage === 'sparse') {
+    // The list of entities by page is made again whenever they change, so a query whose
+    // entities have just changed is walked by its rows, which keeps nothing.
+    const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
+    if (layout.packed && !walksPages(query, layout)) {
+      layoutQueryTables(query, layout, binding.walkDepth !== 0);
+      if (layout.runs !== null)
+        guardRowWalk(walks.byRow, ctx, binding, callback, layout.runs, undefined);
+      return;
+    }
+    guardRowWalk(walks.byPage, ctx, binding, callback, sparseLayout(query), undefined);
+    return;
+  }
+  const stores = layout.stores;
+  if (!layout.packed) {
+    const groups = groupQueryRows(query, layout, instances);
+    const walk = (layout.groupWalk ??= compileGroupWalk(columns));
+    guardRowWalk(walk, ctx, binding, callback, groups, stores);
+    return;
+  }
+  layoutQueryTables(query, layout, binding.walkDepth !== 0);
+  const runs = layout.runs;
+  if (runs === null) return;
+  for (let r = 0; r < runs.length; r += 3) {
+    const id = runs[r];
+    stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
+  }
+  const walk = (layout.rowWalk ??= compileRowWalk(columns, query.rowFilter));
+  guardRowWalk(walk, ctx, binding, callback, runs, stores);
+}
+
+/**
+ * The rows of a query's entities grouped by archetype, for a query that keeps a list. They are
+ * kept until the query's entities change or a row moves.
+ */
+function groupQueryRows(query: QueryInstance, layout: SelectionLayout, instances: TraitInstance[]) {
+  const graph = query.ctx.archetypes;
+  const stamp = stampMembership(query);
+  if (
+    layout.rowGroups !== null &&
+    layout.rowGroupsAt === stamp &&
+    layout.rowGroupsRows === graph.revision
+  ) {
+    return layout.rowGroups;
+  }
+  const source = readQueryEntities(query);
+  const groups = groupRows(graph, source.dense as Entity[], source.length);
+  for (let g = 0; g < groups.length; g++) {
+    const id = groups[g].archetype;
+    layout.stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
+  }
+  layout.rowGroupsAt = stamp;
+  layout.rowGroupsRows = graph.revision;
+  return (layout.rowGroups = groups);
+}
+
+/**
+ * Runs a walk inside a defer scope and closes the scope when the callback throws. The walk has
+ * to stay a call from here: a loop that V8 inlines under a try keeps its checks and loads
+ * inside the loop. V8 inlines a call only while it has seen a single target there, and the
+ * calls below show it two before any walk runs.
+ */
+function guardRowWalk<R, S>(
+  walk: (ctx: WorldContext, callback: RowCallback, rows: R, stores: S) => void,
+  ctx: WorldContext,
+  binding: ViewBinding,
+  callback: RowCallback,
+  rows: R,
+  stores: S
+) {
+  beginDefer(ctx);
+  binding.walkDepth++;
+  try {
+    walk(ctx, callback, rows, stores);
+  } finally {
+    endRowsWalk(ctx, binding);
+  }
+}
+
+/** Marks the walked traits as possibly written, since a column write tells no one. */
+function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
+  binding.walkDepth--;
+  endDefer(ctx);
+}
+
+{
+  const ctx = { deferDepth: 0, unsettled: false } as WorldContext;
+  const binding = { walkDepth: 0, written: [] } as unknown as ViewBinding;
+  for (let i = 0; i < 32; i++) {
+    const walk = i & 1 ? function first() {} : function second() {};
+    guardRowWalk(walk as RowWalk, ctx, binding, undefined!, undefined!, undefined!);
+  }
+}

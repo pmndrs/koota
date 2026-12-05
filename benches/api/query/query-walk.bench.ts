@@ -1,12 +1,24 @@
-import { bench, group } from '@pmndrs/labs';
+import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
 import { warmWalks } from '../../warm-walks';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0 });
 const Velocity = trait({ x: 0, y: 0 });
 const Time = trait({ delta: 1 });
 const Dirty = trait();
+
+type Columns = { x: number[]; y: number[] };
+
+function integrateRow(position: Columns, velocity: Columns, row: number) {
+  position.x[row] += velocity.x[row];
+  position.y[row] += velocity.y[row];
+}
+
+function integrate(position: { x: number; y: number }, velocity: { x: number; y: number }) {
+  position.x += velocity.x;
+  position.y += velocity.y;
+}
 
 /** Walks 10k entities with the view iterator and with each. */
 group('entity walk 10k @query @query-walk', () => {
@@ -46,16 +58,23 @@ group('entity walk 10k @query @query-walk', () => {
 
 /** Integrates velocity into position for 10k entities with each access style. */
 group('movement 10k @query @query-walk @movement', () => {
-  const setup = () => {
+  const setup = (packed = false) => {
     const world = createWorld();
-    for (let i = 0; i < 10_000; i++) world.spawn(Position({ x: i }), Velocity({ x: 1, y: 2 }));
-    const query = createQuery(Position, Velocity);
-    // x advances by 1 and y by 2 per step, so x - y / 2 recovers the spawn index whatever the count.
-    const checksum = () => {
+    const positionTrait = packed ? trait({ x: 0, y: 0 }).setStorage('table') : Position;
+    const velocityTrait = packed ? trait({ x: 0, y: 0 }).setStorage('table') : Velocity;
+    const entities = Array.from({ length: 10_000 }, (_, i) =>
+      world.spawn(positionTrait({ x: i }), velocityTrait({ x: 1, y: 2 }))
+    );
+    const query = createQuery(positionTrait, velocityTrait);
+    const checksum = (passes: number) => {
+      assert(passes > 0, 'Expected at least one movement pass');
       let sum = 0;
-      world.query(query).each((position) => {
-        sum = (sum + position.x - position.y / 2) | 0;
-      });
+      for (let i = 0; i < entities.length; i++) {
+        const position = entities[i].get(positionTrait)!;
+        assert.equal(position.x, i + passes);
+        assert.equal(position.y, 2 * passes);
+        sum += position.x - passes;
+      }
       world.destroy();
       return sum;
     };
@@ -64,40 +83,58 @@ group('movement 10k @query @query-walk @movement', () => {
 
   bench('for of + get + set', function* () {
     const { world, query, checksum } = setup();
+    let passes = 0;
     yield () => {
       for (const entity of world.query(query)) {
         const position = entity.get(Position)!;
         const velocity = entity.get(Velocity)!;
         entity.set(Position, { x: position.x + velocity.x, y: position.y + velocity.y });
       }
+      passes++;
     };
-    return checksum();
+    return checksum(passes);
   });
 
-  bench('each', function* () {
-    warmWalks();
-    const { world, query, checksum } = setup();
-    yield () => {
-      world.query(query).each((position, velocity) => {
-        position.x += velocity.x;
-        position.y += velocity.y;
-      });
-    };
-    return checksum();
-  });
+  function movementWalks(packed: boolean) {
+    const prefix = packed ? 'table / ' : '';
+    bench(prefix + 'each', function* () {
+      warmWalks();
+      const { world, query, checksum } = setup(packed);
+      let passes = 0;
+      yield () => {
+        world.query(query).each(integrate);
+        passes++;
+      };
+      return checksum(passes);
+    });
+
+    bench(prefix + 'eachRow', function* () {
+      const { world, query, checksum } = setup(packed);
+      let passes = 0;
+      yield () => {
+        world.query(query).eachRow(integrateRow);
+        passes++;
+      };
+      return checksum(passes);
+    });
+  }
+  movementWalks(false);
+  movementWalks(true);
 
   bench('each with a world trait', function* () {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
     const query = createQuery(Position, Velocity, Global(Time));
+    let passes = 0;
     yield () => {
       world.query(query).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
         position.y += velocity.y * time.delta;
       });
+      passes++;
     };
-    return checksum();
+    return checksum(passes);
   });
 
   bench('each with a read world trait', function* () {
@@ -105,28 +142,15 @@ group('movement 10k @query @query-walk @movement', () => {
     const { world, checksum } = setup();
     world.add(Time);
     const query = createQuery(Position, Velocity, Read(Global(Time)));
+    let passes = 0;
     yield () => {
       world.query(query).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
         position.y += velocity.y * time.delta;
       });
+      passes++;
     };
-    return checksum();
-  });
-
-  bench('getPages loop', function* () {
-    const { world, query, checksum } = setup();
-    yield () => {
-      for (const { stores, indices } of world.query(query).getPages()) {
-        const [position, velocity] = stores;
-        for (let i = 0; i < indices.length; i++) {
-          const offset = indices[i];
-          position.x[offset] += velocity.x[offset];
-          position.y[offset] += velocity.y[offset];
-        }
-      }
-    };
-    return checksum();
+    return checksum(passes);
   });
 });
 
@@ -138,7 +162,7 @@ group('shed tag in each @query @query-walk @removal', () => {
   ] as const) {
     bench(`${count} per walk x${walks}`, function* () {
       warmWalks();
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
       const entities = Array.from({ length: count }, () => world.spawn(Position, Dirty));
       const query = createQuery(Position, Dirty);

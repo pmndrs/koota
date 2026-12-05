@@ -11,45 +11,50 @@ Performance, safety and readability are all tradeoffs. The standard patterns are
 
 ## Modifying trait stores directly
 
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
+Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
 
 ```js
-const pages = world.query(Position, Velocity).getPages()
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
 
-for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
-  }
-}
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row] * delta
+})
 ```
 
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
+No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
 
-A tuple field's components start at the offset times the tuple's length. Write them in place, or read and write with a math library's buffer helpers such as `vec3.fromBuffer` and `vec3.toBuffer`.
+The columns must line up at one row, so the selected traits must share a [storage](../api/trait.md#storage) and the query must require each of them. A trait under `Or`, `Not` or `Removed` cannot be selected. Any trait can still filter, so use `select()` to pick the columns.
+
+```js
+const Heat = trait({ value: 0 }).setStorage('sparse')
+
+// Heat filters. Position is the only column.
+world
+  .query(Position, Heat)
+  .select(Position)
+  .eachRow((position, row) => {
+    position.x[row] = 0
+  })
+```
+
+A tuple field's components start at the row times the tuple's length. Write them in place, or read and write with a math library's buffer helpers such as `vec3.fromBuffer` and `vec3.toBuffer`.
 
 ```js
 const Transform = trait({ position: [0, 0, 0] })
 const Velocity = trait({ value: [0, 0, 0] })
 
-for (const {
-  stores: [transform, velocity],
-  indices,
-} of world.query(Transform, Velocity).getPages()) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i] * 3
-    transform.position[offset] += velocity.value[offset] * delta
-    transform.position[offset + 1] += velocity.value[offset + 1] * delta
-    transform.position[offset + 2] += velocity.value[offset + 2] * delta
-  }
-}
+world.query(Transform, Velocity).eachRow((transform, velocity, row) => {
+  const at = row * 3
+  transform.position[at] += velocity.value[at] * delta
+  transform.position[at + 1] += velocity.value[at + 1] * delta
+  transform.position[at + 2] += velocity.value[at + 2] * delta
+})
 ```
 
-Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
+
+Walks promise no order. `.each()` and `eachRow()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
 
 ## Query optimization
 

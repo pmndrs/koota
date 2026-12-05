@@ -49,7 +49,7 @@ for (const [count, layout] of [
             const expected = query.first!.get(traits[0])!;
             for (const trait of traits) {
               assert.equal(query.first!.get(trait), expected);
-              assert.equal(query.at(9999)!.get(trait), { value: expected.value + 9999 });
+              assert.equal(query.toArray()[9999]!.get(trait), { value: expected.value + 9999 });
             }
             return query.length * traits.length;
           },
@@ -85,7 +85,7 @@ group('alternating query selections 100 entities @query @query-selection', () =>
         });
       },
       snapshot: () => {
-        assert.equal(moving.at(99)!.get(Total), { value: 0.5 + 4 * frames });
+        assert.equal(moving.toArray()[99]!.get(Total), { value: 0.5 + 4 * frames });
         return moving.length;
       },
     };

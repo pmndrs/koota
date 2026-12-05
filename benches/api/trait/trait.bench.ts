@@ -1,7 +1,7 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Trait } from 'koota';
 import { warmWalks } from '../../warm-walks';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 for (const layout of ['soa', 'aos'] as const) {
   group(`${layout} traits 10k @trait @accessor`, () => {
@@ -49,7 +49,7 @@ for (const layout of ['soa', 'aos'] as const) {
     });
 
     bench('spawn defaults', function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
 
       yield {
@@ -77,7 +77,7 @@ for (const layout of ['soa', 'aos'] as const) {
           });
         },
         snapshot: () => {
-          assert.equal(query.at(9999)!.get(Total), { value: 0.5 + 9999 * frames });
+          assert.equal(query.toArray()[9999]!.get(Total), { value: 0.5 + 9999 * frames });
           return query.length;
         },
       };
@@ -101,7 +101,7 @@ for (const layout of ['soa', 'aos'] as const) {
           },
           snapshot: () => {
             const x = query.first!.get(Position)!.x;
-            assert.equal(query.at(9999)!.get(Position), { x, y: 0, z: 0 });
+            assert.equal(query.toArray()[9999]!.get(Position), { x, y: 0, z: 0 });
             if (tracked) assert.equal(notifications, x * query.length);
             return query.length;
           },

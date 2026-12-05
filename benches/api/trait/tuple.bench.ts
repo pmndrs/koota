@@ -59,15 +59,12 @@ group('vec3 tuple fields 10k @trait @tuple', () => {
         query.each((position, velocity) => {
           vec3.scaleAndAdd(position.value, position.value, velocity.value, dt);
         }),
-      // Read through pages so the measured walk stays the only callback on this query.
+      // Read through eachRow so the measured walk stays the only each callback on this query.
       snapshot: () => {
         let y = 0;
-        for (const {
-          stores: [position],
-          indices,
-        } of query.getPages()) {
-          for (let i = 0; i < indices.length; i++) y += position.value[indices[i] * 3 + 1];
-        }
+        query.eachRow((position, _velocity, row) => {
+          y += position.value[row * 3 + 1];
+        });
         assert.equal(y, integrated);
         return y;
       },
@@ -75,25 +72,19 @@ group('vec3 tuple fields 10k @trait @tuple', () => {
     world.destroy();
   });
 
-  bench('getPages integrate', function* () {
+  bench('eachRow integrate', function* () {
     const world = createWorld();
     for (let i = 0; i < 10_000; i++) world.spawn(TuplePosition, TupleVelocity);
     const query = world.query(TuplePosition, TupleVelocity);
 
     yield {
-      bench: () => {
-        for (const {
-          stores: [position, velocity],
-          indices,
-        } of query.getPages()) {
-          for (let i = 0; i < indices.length; i++) {
-            const o = indices[i] * 3;
-            position.value[o] += velocity.value[o] * dt;
-            position.value[o + 1] += velocity.value[o + 1] * dt;
-            position.value[o + 2] += velocity.value[o + 2] * dt;
-          }
-        }
-      },
+      bench: () =>
+        query.eachRow((position, velocity, row) => {
+          const o = row * 3;
+          position.value[o] += velocity.value[o] * dt;
+          position.value[o + 1] += velocity.value[o + 1] * dt;
+          position.value[o + 2] += velocity.value[o + 2] * dt;
+        }),
       snapshot: () => {
         let y = 0;
         query.each((position) => (y += position.value[1]));

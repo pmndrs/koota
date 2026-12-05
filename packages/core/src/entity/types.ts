@@ -8,6 +8,7 @@ import type {
   Trait,
   TraitHook,
   TraitInit,
+  TraitInstance,
   TraitOut,
   TraitRecord,
   TraitValue,
@@ -35,7 +36,7 @@ declare const $entityBrand: unique symbol;
  */
 export type Entity = number & { readonly [$entityBrand]: true } & WithEntityMethods<EntityMethods>;
 
-/** Trait and relation reads require liveness. Read retained values through Removed query iteration. */
+/** Trait and relation reads require liveness. */
 export type EntityMethods = {
   add: (...traits: ConfigurableTrait[]) => void;
   /** Set the value if the entity has the trait or pair, or add it with the value if it does not. */
@@ -78,13 +79,12 @@ export type EntityMethods = {
 export type EntityIndex = {
   /** The number of currently alive entities. */
   aliveCount: number;
-  /** Reusable entries immediately after the alive region. Retained entries follow them. */
+  /** Reusable entries immediately after the alive region. */
   freeCount: number;
-  /** Counts every entity that left the alive region. Removal history reads it as a clock. */
-  releases: number;
   /**
-   * Packed entities in three regions: alive, reusable, retained. Eviction bumps the generation
-   * before moving a retained entry into the reusable region.
+   * Packed entities in three regions: alive, then reusable, then kept. A destroyed entity's id
+   * gets its next generation as it joins the end of the reusable region, or the kept region when
+   * a Removed reader still needs its row.
    */
   dense: Entity[];
   /**
@@ -101,6 +101,11 @@ export type EntityIndex = {
   owner: WorldContext;
   /** Extends the owner's page tables after the index leases a page past the ones they cover. */
   growTables: (owner: WorldContext, pageLimit: number) => void;
+  /**
+   * For a kept entity, how many of its remnants still wait to be read, by entity page. A kept id
+   * sits past the reusable region of the dense list until it is freed.
+   */
+  keptReads: (Uint8Array | undefined)[];
 };
 
 export type PageAllocator = {
@@ -121,4 +126,20 @@ export type PageAllocator = {
    * a cycle nothing else refers to. Worlds that share one are found through it by entity methods.
    */
   pageOwners: (WorldContext | null)[];
+};
+
+/**
+ * What a destroy keeps of an entity for its Removed readers, read while it still holds
+ * everything: the remnants it gains and the values it lost, by the same index. Between a table
+ * trait and a table remnant the value goes with the row and none is read.
+ */
+export type KeepPlan = {
+  /** How many remnants it gains, which are the first entries of the lists. */
+  count: number;
+  remnants: TraitInstance[];
+  values: unknown[];
+  /** How many remnants it held already, from removals before it died. */
+  held: number;
+  /** What it held by entity id, as mask words, held again once the destroy is done. */
+  words: number[] | undefined;
 };

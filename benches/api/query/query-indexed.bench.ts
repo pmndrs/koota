@@ -40,7 +40,8 @@ group('indexed query iteration 10000 @query-indexed', () => {
             break;
           case 'query entities indexed':
             walk = () => {
-              const entities = query.entities;
+              // A query hands out no array of its own, so the loop takes a copy.
+              const entities = query.toArray();
               let result = 0;
               for (let i = 0, length = entities.length; i < length; i++) {
                 result = (result + entities[i]) | 0;
@@ -50,7 +51,8 @@ group('indexed query iteration 10000 @query-indexed', () => {
             break;
           case 'query entities for of':
             walk = () => {
-              const entities = query.entities;
+              // A query hands out no array of its own, so the loop takes a copy.
+              const entities = query.toArray();
               let result = 0;
               for (const entity of entities) result = (result + entity) | 0;
               sum = result;

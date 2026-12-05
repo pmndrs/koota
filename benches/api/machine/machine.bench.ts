@@ -1,11 +1,11 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, machine, trait } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 group('machine transitions 10k @machine @mutation', () => {
   for (const observers of ['none', 'queries']) {
     bench(`re-enter one state, observers ${observers}`, function* () {
-      warmTraits();
+      warmArchetypes();
       const Loading = trait({ requestId: 0 });
       const Download = machine({ states: { Loading }, initial: Loading });
       const world = createWorld();
@@ -36,7 +36,7 @@ group('machine transitions 10k @machine @mutation', () => {
 
   for (const observers of ['none', 'transitions', 'queries']) {
     bench(`enter two states, observers ${observers}`, function* () {
-      warmTraits();
+      warmArchetypes();
       const Idle = trait();
       const Loading = trait({ requestId: 0 });
       const Download = machine({ states: { Idle, Loading }, initial: Idle });
@@ -77,7 +77,7 @@ group('machine transitions 10k @machine @mutation', () => {
 
 group('machine transition table 10k @machine @machine-table @mutation', () => {
   bench('enter two states with a transition table', function* () {
-    warmTraits();
+    warmArchetypes();
     const Idle = trait();
     const Loading = trait({ requestId: 0 });
     const Download = machine({

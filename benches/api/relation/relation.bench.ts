@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, ordered, relation, trait, type Entity } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const IsPlayer = trait();
@@ -8,7 +8,7 @@ const IsActive = trait();
 
 group('relation mutations 10k @relation @mutation', () => {
   bench('relation add + remove', function* () {
-    warmTraits();
+    warmArchetypes();
     const Link = relation();
     const world = createWorld();
     const target = world.spawn();
@@ -78,7 +78,7 @@ group('relation queries 10k @relation', () => {
   });
 
   bench('new parent, direct lookup ChildOf(parent) @relation-new-target', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const parent = world.spawn(Position);
     for (let i = 0; i < 10_000; i++) {
@@ -103,7 +103,7 @@ group('relation queries 10k @relation', () => {
   bench(
     'new parent, create and drop query Position, ChildOf(parent) @relation-new-target',
     function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
       const parent = world.spawn(Position);
       for (let i = 0; i < 10_000; i++) {
@@ -202,7 +202,7 @@ group('relation target filters 10k @relation @query', () => {
   });
 
   bench('toggle 200 parents with ChildOf(IsPlayer) active', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const parents: Entity[] = [];
 
@@ -261,7 +261,7 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
   };
 
   bench('add + remove trait on a child', function* () {
-    warmTraits();
+    warmArchetypes();
     const { world, child } = buildWorld();
     yield () => {
       for (let i = 0; i < 100; i++) {
@@ -273,7 +273,7 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
   });
 
   bench('add + remove trait on a child of a queried parent', function* () {
-    warmTraits();
+    warmArchetypes();
     const { world, parent, child } = buildWorld();
     world.query(Position, ChildOf(parent));
     yield () => {
@@ -291,7 +291,7 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
         ? 'move a child with an unrelated query listener'
         : 'move a child between two parents',
       function* () {
-        warmTraits();
+        warmArchetypes();
         const { world, parent, other, child } = buildWorld();
         if (unrelated) world.onEnter([IsActive], () => {});
         const from = ChildOf(parent);
@@ -310,7 +310,7 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
   }
 
   bench('spawn + destroy a child', function* () {
-    warmTraits();
+    warmArchetypes();
     const { world, parent } = buildWorld();
     const pair = ChildOf(parent);
     yield () => {
@@ -322,7 +322,7 @@ group('upkeep among 1000 queried parents x100 @relation @query @upkeep', () => {
 
 group('relation target lifecycle 1k @relation @lifecycle', () => {
   bench('spawn after 100 destroyed targets', function* () {
-    warmTraits();
+    warmArchetypes();
     const ChildOf = relation({ autoDestroy: 'orphan' });
     const Mesh = trait();
     const world = createWorld();
@@ -360,7 +360,7 @@ group('relation target lifecycle 1k @relation @lifecycle', () => {
   });
 
   bench('destroy queried targets among 100 unrelated queries', function* () {
-    warmTraits();
+    warmArchetypes();
     const ChildOf = relation();
     const Mesh = trait();
     const world = createWorld();
@@ -402,7 +402,7 @@ group('relation target lifecycle 1k @relation @lifecycle', () => {
 group('children of one parent 10k @relation @lifecycle', () => {
   for (const mode of ['relation', 'ordered'] as const) {
     bench(`spawn + destroy children, ${mode}`, function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
       const ChildOf = relation();
       const Children = ordered(ChildOf);
@@ -423,7 +423,7 @@ group('children of one parent 10k @relation @lifecycle', () => {
     });
 
     bench(`spawn children + destroy the parent, ${mode}`, function* () {
-      warmTraits();
+      warmArchetypes();
       const world = createWorld();
       const ChildOf = relation({ autoDestroy: 'orphan' });
       const Children = ordered(ChildOf);

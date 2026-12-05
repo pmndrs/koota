@@ -1,151 +1,198 @@
+import { storageEpoch } from '../trait/trait';
+import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { createColumn } from '../storage/stores';
-import type { Store } from '../storage/types';
-import type { EntitySource, ViewBinding } from '../view/types';
-import type {
-  QueryInstance,
-  QueryLayout,
-  QueryLayoutCache,
-  QueryPage,
-  QueryPageBuilder,
-} from './types';
+import type { IterationBuffers, ViewBinding } from '../view/types';
+import { appendArchetypeLists } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
+import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
+import { layoutQueryTables } from './table-layout';
+import type { QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
 
-const EMPTY_LAYOUT_CACHE: QueryLayoutCache = {
-  version: -1,
-  pageCount: 0,
-  pageIds: new Uint32Array(0),
-  pageStarts: new Uint32Array(0),
-  pageCounts: new Uint16Array(0),
-  offsets: new Uint16Array(0),
-  entities: [],
-};
-
-function ensureQueryLayout(
-  query: QueryInstance,
-  entities: readonly number[],
-  length: number
-): QueryLayout {
-  // Membership changes bump the version and a tracking batch swap clears the cache.
-  const cache = query.layoutCache;
-  if (cache && cache.version === query.version) return cache;
-
-  const next = createQueryLayout(entities, length, query.version);
-  query.layoutCache = next;
-  return next;
+/** The first of offsets that follow one another, which a walk can count through. */
+function consecutiveStart(rows: Uint16Array | Uint32Array): number | undefined {
+  const start = rows[0];
+  if (rows[rows.length - 1] !== start + rows.length - 1) return;
+  for (let i = 1; i < rows.length; i++) if (rows[i] !== start + i) return;
+  return start;
 }
 
-function createQueryLayout(
-  entities: readonly number[],
-  length: number,
-  version: number
-): QueryLayoutCache {
-  if (length === 0) return EMPTY_LAYOUT_CACHE;
-
-  const pagesById = new Map<number, QueryPageBuilder>();
-
-  for (let i = 0; i < length; i++) {
-    const entity = entities[i] as Entity;
-    const eid = getEntityId(entity);
-    const pageId = eid >>> 10;
-
-    let page = pagesById.get(pageId);
-    if (!page) {
-      page = {
-        pageId,
-        offsets: [],
-        entities: [],
-      };
-      pagesById.set(pageId, page);
-    }
-
-    page.offsets.push(eid & 1023);
-    page.entities.push(entity);
+/**
+ * The lists that together hold a query's entities, and how much of each is in use. The entity
+ * lists of its archetypes serve a query whose rows are all matches. Any other has one sequence.
+ */
+export function collectLists(query: QueryInstance, lists: (readonly Entity[])[], lengths: number[]) {
+  const nodes = query.nodes;
+  if (nodes !== null && query.rowFilter === null) collectTableLists(query, nodes, lists, lengths);
+  else {
+    const source = readQueryEntities(query);
+    lists.push(source.dense as Entity[]);
+    lengths.push(source.length);
   }
+}
 
-  const orderedPages = Array.from(pagesById.values()).sort((a, b) => a.pageId - b.pageId);
-  const pageCount = orderedPages.length;
-  const pageIds = new Uint32Array(pageCount);
-  const pageStarts = new Uint32Array(pageCount);
-  const pageCounts = new Uint16Array(pageCount);
-
-  let flatIndex = 0;
-  for (let i = 0; i < pageCount; i++) {
-    const page = orderedPages[i];
-    pageIds[i] = page.pageId;
-    pageStarts[i] = flatIndex;
-    pageCounts[i] = page.offsets.length;
-    flatIndex += page.offsets.length;
+/** The entity lists of a query's archetypes. Returns how many there are. */
+function collectTableLists(
+  query: QueryInstance,
+  nodes: Archetype[],
+  lists: (readonly Entity[])[],
+  lengths: number[]
+): number {
+  const graph = query.ctx.archetypes;
+  let n = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].entities.length === 0) continue;
+    n = appendArchetypeLists(graph, nodes[i], lists, lengths, n);
   }
+  return n;
+}
 
-  const offsets = new Uint16Array(flatIndex);
-  const orderedEntities = new Array<Entity>(flatIndex);
-
-  let offsetIndex = 0;
-  for (let i = 0; i < pageCount; i++) {
-    const page = orderedPages[i];
-    for (let j = 0; j < page.offsets.length; j++) {
-      offsets[offsetIndex] = page.offsets[j];
-      orderedEntities[offsetIndex] = page.entities[j];
-      offsetIndex++;
+export function sparseLayout(query: QueryInstance): QueryLayoutCache {
+  const stamp = stampMembership(query);
+  if (query.layoutCache?.version === stamp) return query.layoutCache;
+  const lists: (readonly Entity[])[] = [];
+  const lengths: number[] = [];
+  collectLists(query, lists, lengths);
+  const cursors = new Uint32Array(query.ctx.pageLimit);
+  const ids: number[] = [];
+  let length = 0;
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l];
+    length += lengths[l];
+    for (let i = 0; i < lengths[l]; i++) {
+      const id = getEntityId(list[i]) >>> 10;
+      if (cursors[id]++ === 0) ids.push(id);
     }
   }
 
-  return {
-    version,
-    pageCount,
+  // Count first so every entity can be written straight into its final page segment.
+  ids.sort((a, b) => a - b);
+  const pageIds = Uint32Array.from(ids);
+  const pageStarts = new Uint32Array(ids.length);
+  const pageCounts = new Uint16Array(ids.length);
+  let start = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    pageCounts[i] = cursors[id];
+    cursors[id] = pageStarts[i] = start;
+    start += pageCounts[i];
+  }
+  const offsets = new Uint16Array(length);
+  const entities = new Array<Entity>(length);
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l];
+    for (let i = 0; i < lengths[l]; i++) {
+      const entity = list[i];
+      const eid = getEntityId(entity);
+      const at = cursors[eid >>> 10]++;
+      offsets[at] = eid & 1023;
+      entities[at] = entity;
+    }
+  }
+  const pageFirsts = new Int32Array(ids.length);
+  for (let i = 0; i < ids.length; i++) {
+    const from = pageStarts[i];
+    pageFirsts[i] = consecutiveStart(offsets.subarray(from, from + pageCounts[i])) ?? -1;
+  }
+  return (query.layoutCache = {
+    version: stamp,
+    pageCount: ids.length,
     pageIds,
     pageStarts,
     pageCounts,
+    pageFirsts,
     offsets,
-    entities: orderedEntities,
-  };
+    entities,
+  });
 }
 
-// Each layout can serve multiple query parameter orders and selections.
-const pageCaches = new WeakMap<QueryLayout, { stores: Store<any>[]; pages: QueryPage<any>[] }[]>();
+/**
+ * Whether a walk of traits stored by entity id goes page by page. That needs the query's entities
+ * listed by page, which is made again whenever they change, so it is used once two walks in a row
+ * find the same entities. A walk that finds them changed goes row by row, which keeps nothing.
+ */
+export function walksPages(query: QueryInstance, layout: SelectionLayout) {
+  const stamp = stampMembership(query);
+  if (layout.walkedAt === stamp) return true;
+  layout.walkedAt = stamp;
+  return false;
+}
 
-export function getQueryPages(
+function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
+  const { traits, instances } = binding;
+  let tables = 0;
+  // Every entity the query takes holds each trait it requires, wherever the trait is stored.
+  let required = true;
+  for (let i = 0; i < traits.length; i++) {
+    if (instances[i].splits) tables++;
+    if (!requiresTrait(query.masks, instances[i])) required = false;
+  }
+  const layout: SelectionLayout = {
+    storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
+    required,
+    global: binding.projection.some(
+      (part) => typeof part !== 'function' && (part.mode === 'global' || part.mode === 'globalRead')
+    ),
+    packed: required && query.nodes !== null,
+    rows: -1,
+    runs: null,
+    count: 0,
+    runBuffer: [],
+    list: null,
+    listedAt: -1,
+    stores: [],
+    rowGroups: null,
+    rowGroupsAt: -1,
+    rowGroupsRows: -1,
+    rowWalk: null,
+    walkedAt: -1,
+    idWalks: null,
+    groupWalk: null,
+  };
+  return (binding.layout = layout);
+}
+
+export function ensureSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
+  if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
+  return binding.layout ?? createSelectionLayout(query, binding);
+}
+
+/**
+ * Puts what a walk of a query with rows goes through in the buffers and returns how many entries
+ * there are. A selection that is read row by row gets the runs of rows as one entry, which holds
+ * its own entities. Any other gets the entity list of each archetype, or one gathered list when
+ * the query takes only the marked rows.
+ */
+export function layoutWalk(
   query: QueryInstance,
-  source: EntitySource,
-  binding: ViewBinding
-): QueryPage<any>[] {
-  const { traits, stores } = binding;
-  const layout = ensureQueryLayout(query, source.dense, source.length);
-  if (layout.pageCount === 0) return [];
-
-  let cache = pageCaches.get(layout);
-  if (cache) {
-    for (const entry of cache) {
-      if (entry.stores.length !== stores.length) continue;
-      if (entry.stores.every((store, i) => store === stores[i])) return entry.pages;
+  binding: ViewBinding,
+  buffers: IterationBuffers
+): number {
+  const { lists, lengths, listRuns } = buffers;
+  const layout = ensureSelectionLayout(query, binding);
+  if (layout.packed && buffers.iterators!.ranged) {
+    layoutQueryTables(query, layout, binding.walkDepth > 1);
+    if (layout.runs === null) return 0;
+    lists[0] = buffers.changedEntities;
+    lengths[0] = layout.count;
+    listRuns[0] = layout.runs;
+    return 1;
+  }
+  if (query.rowFilter !== null) {
+    const stamp = stampMembership(query);
+    if (layout.list === null || layout.listedAt !== stamp) {
+      layout.list = gatherQuery(query);
+      layout.listedAt = stamp;
     }
-  } else {
-    cache = [];
-    pageCaches.set(layout, cache);
+    const list = layout.list;
+    if (list.length === 0) return 0;
+    lists[0] = list;
+    lengths[0] = list.length;
+    listRuns[0] = null;
+    return 1;
   }
-
-  const pages: QueryPage<any>[] = [];
-  for (let p = 0; p < layout.pageCount; p++) {
-    const id = layout.pageIds[p];
-    const start = layout.pageStarts[p];
-    const end = start + layout.pageCounts[p];
-    const pageStores = stores.map((store, i) => {
-      // Materialize missing pages so later trait additions use the same arrays.
-      if (Array.isArray(store)) return (store[id] ??= []);
-      const schema = traits[i].schema as Record<string, unknown>;
-      const page: Record<string, unknown[]> = {};
-      for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
-      return page;
-    });
-    pages.push({
-      index: p,
-      stores: pageStores as QueryPage<any>['stores'],
-      indices: layout.offsets.subarray(start, end),
-      entities: layout.entities.slice(start, end),
-    });
-  }
-
-  cache.push({ stores: stores.slice(), pages });
-  return pages;
+  // Lengths are read before the walk, so an entity the callback spawns waits for the next one.
+  const count = collectTableLists(query, query.nodes!, lists, lengths);
+  for (let i = 0; i < count; i++) listRuns[i] = null;
+  return count;
 }

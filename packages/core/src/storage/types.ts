@@ -1,4 +1,6 @@
+import type { $held, $read, $write } from '../internal';
 import type { Entity } from '../entity/types';
+import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 /**
@@ -25,6 +27,13 @@ export type Store<T extends Schema = any> = T extends AoSFactory
  * - 'tag': No data storage - empty schema marker
  */
 export type StoreType = 'aos' | 'soa' | 'tag';
+
+/**
+ * Where a trait's rows live.
+ * - 'sparse': the row is the entity id, so it never moves
+ * - 'table': entities holding the same table traits are packed into adjacent rows
+ */
+export type TraitStorage = 'sparse' | 'table';
 
 /**
  * Schema definition for traits.
@@ -146,12 +155,33 @@ export type CursorCompiler = {
     store: Store<any>,
     visit: (record: object, index: number) => void
   ): (entities: readonly Entity[]) => void;
-  compile(cursor: string, store: string): CursorSource;
+  compile(cursor: string, store: string, page?: string, offset?: string): CursorSource;
+  /**
+   * The bind for a walk that keeps a cursor of its own for each page, in a list by page that the
+   * pool local names. A page change then takes the page's cursor, where the bind of one cursor
+   * stores every column into it again. A cursor takes its columns the first time its page is
+   * met. Undefined when a bind stores nothing in the cursor, which leaves nothing to save.
+   */
+  compilePool(cursor: string, store: string, pool: string): string | undefined;
   /** A read only copy of one row, which holds the values themselves. */
   createCopy(): object;
-  /** Statements that fill a copy from the row the page loop locals name. */
-  compileCopy(copy: string, store: string): string;
+  /** Statements that fill a copy from the row the page and offset locals name. */
+  compileCopy(copy: string, store: string, page: string, offset: string): string;
 };
+
+/**
+ * Source for one table trait in a generated walk. The bind reads the archetype local tb plus the
+ * cursor's index and the body reads the row local to plus that index. The probe is an expression
+ * for the trait's column in the archetype local tp, undefined when the archetype lacks the trait.
+ */
+export type TableCursor = { index: number; bind: string; probe: string };
+
+/**
+ * Copies the value one trait holds in a row into another trait's column of another row: from the
+ * archetype and row an entity leaves to the archetype and row it takes. Compiled for the two
+ * traits' stores, which share a schema.
+ */
+export type ColumnCarry = (from: number, old: number, to: number, row: number) => void;
 
 /** A write cursor detects changes. A plain cursor skips the checks. */
 export type CursorKind = 'write' | 'plain';
@@ -163,3 +193,72 @@ export type CursorKind = 'write' | 'plain';
  * setters and nothing of it is stored back.
  */
 export type CursorSet = Record<CursorKind | 'read', object>;
+
+/**
+ * The columns that hold the rows of one archetype: every stored field of its table traits. A
+ * trait's store holds one column per archetype for each field, found by the archetype's id, and a
+ * row indexes it.
+ */
+export type ColumnSet = {
+  /** For each stored field, its columns by archetype id. A row moves by going through the list. */
+  columns: unknown[][][];
+  /** How many elements a row takes in each column. */
+  strides: number[];
+  /** Copies one row to a row of another archetype or of the same one. Compiled for the strides. */
+  copy: (
+    columns: unknown[][][],
+    fromArchetype: number,
+    from: number,
+    toArchetype: number,
+    to: number
+  ) => void;
+  /** The clear functions of the traits whose rows hold references, and the store of each. */
+  clears: ((archetype: number, row: number, store: any) => void)[];
+  clearStores: unknown[];
+  /**
+   * Writes a new row of the archetype the set belongs to, every field of every trait in one call.
+   * Compiled the first time an entity is born into the archetype, since most are only moved into.
+   */
+  fill: ((row: number) => void) | undefined;
+};
+
+/**
+ * What a trait carries for access by entity id alone: a reader and a writer of its record, and
+ * while it is stored in tables the list of archetypes that hold it, by archetype id.
+ */
+export type EntityAccess = {
+  [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
+  [$write]?: (eid: number, value: unknown) => boolean | undefined;
+  [$held]?: boolean[];
+};
+
+/**
+ * Where a table trait's reader and writer by entity id go when they find no row for the trait.
+ * Both are empty while the trait is stored in tables, so a miss answers that the entity lacks it.
+ * Once the trait is stored by entity id they hold its reader and writer there. The two the trait
+ * was first given are never replaced, so code that names the trait keeps reading them as constants.
+ */
+export type MovedAccess = {
+  read: ((eid: number, out?: Record<string, unknown>) => unknown) | null;
+  write: ((eid: number, value: unknown) => boolean | undefined) | null;
+};
+
+/** What table storage compiles for a trait's schema: how to fill a row and how to empty one. */
+export type RowAccessors = {
+  /** Releases the references a vacated row held. Undefined when it holds none. */
+  clear: ((archetype: number, row: number, store: any) => void) | undefined;
+  /** Makes the record to store from the value given on add. It can run user factories. */
+  init: (value: unknown) => unknown;
+  /** Stores a record at a row of an archetype. Undefined for a tag. */
+  write: ((store: any, archetype: number, row: number, record: unknown) => void) | undefined;
+  /**
+   * The value a spawn handed the trait for the row being born. The fill of the row's archetype
+   * takes it, so it waits here for no longer than the call that hands it over.
+   */
+  given: unknown;
+};
+
+/** The accessor set of a table trait, with what fills and empties a row. */
+export type TableAccessors = TraitAccessors & {
+  rowAccessors: RowAccessors;
+};

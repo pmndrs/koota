@@ -2,13 +2,14 @@ import { assertsEnabled, warningsEnabled } from '../build-flags';
 import { isIdentifier } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $internal } from '../internal';
+import { $held, $internal, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
-import { subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
+import type { EntityAccess } from '../storage/types';
+import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
 import {
   addTrait,
   hasEntityRelationPair,
@@ -23,12 +24,17 @@ import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../tr
 import { destroyEntity } from './entity';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
+import { readArchetypeId } from '../archetype/row-pages';
+import { sharedRows } from '../archetype/space';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
 
 let installed = false;
 
-// Keep pair dispatch out of the bytecode for repeated plain trait checks.
+// The general form of each read and write finds the entity's world and handles every kind of
+// trait. It is kept out of the methods, so a method holds only the short path for a trait's own
+// record and a caller that uses several of them can still inline them all. A pair with a target
+// needs no world. It is read from the target pages that worlds with entity methods share.
 function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
   if (isRelationPair(pair)) {
     if (pair.target === undefined)
@@ -37,6 +43,23 @@ function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
     return hasTargetInPages(def.sharedTargets, entity, pair.target, def.exclusive);
   }
   return hasIdentifier(getEntityContext(entity), entity, pair);
+}
+
+function getWithWorld(
+  entity: Entity,
+  trait: Trait | RelationPair,
+  out: Record<string, unknown> | undefined
+) {
+  return getTrait(getEntityContext(entity), entity, trait, out);
+}
+
+function setWithWorld(
+  entity: Entity,
+  trait: Trait | RelationPair,
+  value: unknown,
+  triggerChanged: boolean
+) {
+  setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
 }
 
 /**
@@ -50,6 +73,17 @@ export function installEntityMethods() {
 
   const methods = {
     add(this: Entity, ...traits: ConfigurableTrait[]) {
+      // One plain trait goes to the add its trait carries, which is written for its storage.
+      if (traits.length === 1 && !assertsEnabled) {
+        const config = traits[0];
+        const trait =
+          typeof config === 'function' ? config : Array.isArray(config) ? config[0] : undefined;
+        const attach = trait === undefined ? undefined : (trait as Trait)[$internal].attach;
+        if (attach !== undefined) {
+          attach(this, config);
+          return;
+        }
+      }
       addTrait(getEntityContext(this), this, traits);
     },
 
@@ -58,6 +92,14 @@ export function installEntityMethods() {
     },
 
     remove(this: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+      if (traits.length === 1 && !assertsEnabled) {
+        const trait = traits[0];
+        const detach = typeof trait === 'function' ? (trait as Trait)[$internal].detach : undefined;
+        if (detach !== undefined) {
+          detach(this, trait as Trait);
+          return;
+        }
+      }
       const ctx = sharedPageOwners[getEntityId(this) >>> 10];
       // A released page has no owner. Its world was destroyed, so nothing is left to remove.
       if (ctx !== null) removeTrait(ctx, this, ...traits);
@@ -66,8 +108,14 @@ export function installEntityMethods() {
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
       if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
-      // An identifier reads the same mask slot as its backing trait.
       const eid = getEntityId(this);
+      // A table trait is held when the archetype of the entity's row holds it. The space every
+      // world with entity methods shares keeps both, so no world is looked up. Comparing with
+      // true hands the caller a plain condition. A bare list element would have to be converted
+      // to one first.
+      const held = (trait as EntityAccess)[$held];
+      if (held !== undefined && held[readArchetypeId(sharedRows, eid)] === true) return true;
+      // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
       return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;
     },
@@ -83,11 +131,29 @@ export function installEntityMethods() {
     },
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
-      return getTrait(getEntityContext(this), this, trait, out);
+      // A trait's record is read by entity id alone, from storage every world with entity
+      // methods shares. Its reader makes a record or fills the one given.
+      const read = (trait as EntityAccess)[$read];
+      if (read !== undefined && !assertsEnabled) return read(getEntityId(this), out);
+      return getWithWorld(this, trait, out);
     },
 
     set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
-      setTrait(getEntityContext(this), this, trait, value, triggerChanged);
+      // A trait's record is written by entity id alone, to storage every world with entity
+      // methods shares. The world is only found for the trait's revision and for whoever observes
+      // its changes.
+      const write = (trait as EntityAccess)[$write];
+      if (write !== undefined && !assertsEnabled && typeof value !== 'function') {
+        const eid = getEntityId(this);
+        const ctx = sharedPageOwners[eid >>> 10];
+        const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
+        if (data === undefined) return;
+        write(eid, value);
+        if (triggerChanged) notifyTraitChanged(ctx!, this, data);
+        else data.version++;
+        return;
+      }
+      setWithWorld(this, trait, value, triggerChanged);
     },
 
     onTransition(this: Entity, machine: Machine, callback: TransitionSubscriber) {

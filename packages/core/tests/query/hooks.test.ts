@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, Or, relation, trait } from '../../src';
+import { createQuery, createWorld, Or, relation, trait, Where } from '../../src';
 
 const Position = trait({ x: 0, y: 0 });
 const Foo = trait();
@@ -7,8 +7,7 @@ const Bar = trait();
 const Value = trait({ value: 0 });
 
 describe('query hooks', () => {
-  // Disable destroyed-entity retention so ids can be reused on the next spawn.
-  const world = createWorld({ retain: 0 });
+  const world = createWorld();
 
   beforeEach(() => {
     world.reset();
@@ -115,6 +114,79 @@ describe('query hooks', () => {
       first.remove(Position);
       second.remove(Position);
       expect(events).toEqual(['filter enter', 'filter exit']);
+    });
+
+    it('gives every reader of a query the same entities inside enter and exit hooks', () => {
+      const entity = world.spawn(Position, Value);
+      const other = world.spawn(Position, Value);
+      const seen: string[] = [];
+      const report = () => {
+        const query = world.query(Position, Value);
+        const walked: number[] = [];
+        query.each((_position, _value, member) => walked.push(member));
+        const listed = [...query.toArray()].sort((a, b) => a - b);
+        seen.push(
+          JSON.stringify([listed, walked.sort((a, b) => a - b), [...query].length, query.length])
+        );
+      };
+      world.onExit([Position], report);
+      world.onEnter([Position], report);
+      // The walked query has a hook of its own and is settled after the one that reports.
+      world.onEnter([Position, Value], () => {});
+      entity.remove(Position);
+      entity.add(Position);
+      entity.destroy();
+      const both = [entity, other].sort((a, b) => a - b);
+      expect(seen).toEqual([
+        JSON.stringify([[other], [other], 1, 1]),
+        JSON.stringify([both, both, 2, 2]),
+        JSON.stringify([[other], [other], 1, 1]),
+      ]);
+    });
+
+    it('settles a filtered query before a hook hears of traits added together', () => {
+      const High = Where(Value, (value) => value.value > 0);
+      const entity = world.spawn(Value({ value: 1 }));
+      const seen: number[] = [];
+      world.query(Bar, High);
+      world.onEnter([Foo], () => seen.push(world.query(Bar, High).length));
+      entity.add(Foo, Bar);
+      world.spawn(Value({ value: 2 }), Foo, Bar);
+      expect(seen).toEqual([1, 2]);
+    });
+
+    it('hands a hook the current entities of a query its write has yet to tell', () => {
+      const entity = world.spawn(Bar);
+      const seen: number[] = [];
+      world.onEnter([Foo], () => seen.push([...world.query(Foo, Bar)].length));
+      world.onExit([Foo], () => seen.push([...world.query(Foo, Bar)].length));
+      world.onEnter([Foo, Bar], () => {});
+      world.onExit([Foo, Bar], () => {});
+      expect([...world.query(Foo, Bar)]).toEqual([]);
+      entity.add(Foo);
+      expect([...world.query(Foo, Bar)]).toEqual([entity]);
+      entity.remove(Foo);
+      expect(seen).toEqual([1, 0]);
+    });
+
+    it('lets go of a dying entity when a query starts to keep its list while the entity dies', () => {
+      const Linked = relation();
+      const target = world.spawn();
+      const dying = world.spawn(Linked(target), Value);
+      const kept = world.spawn(Linked(target), Value);
+      expect(world.query(Linked('*')).length).toBe(2);
+      const entered: number[] = [];
+      let armed = true;
+      world.onRemove(Value, () => {
+        if (!armed) return;
+        armed = false;
+        world.onEnter([Linked('*')], (member) => entered.push(member));
+      });
+      dying.destroy();
+      expect(world.query(Linked('*')).toArray()).toEqual([kept]);
+      const next = world.spawn(Linked(target), Value);
+      expect(new Set(world.query(Linked('*')))).toEqual(new Set([kept, next]));
+      expect(entered).toEqual([next]);
     });
   });
 });

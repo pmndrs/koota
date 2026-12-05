@@ -1,18 +1,22 @@
+import { ensureTraitTable } from '../archetype/space';
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createSubscriptions } from './hooks';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
+import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
+  traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
 
   let slot: number;
   let generationId: number;
-  if (ctx.entityIndex.allocator === sharedAllocator) {
+  const shared = ctx.entityIndex.allocator === sharedAllocator;
+  if (shared) {
     slot = claimMaskSlot(traitCtx.sharedMask);
     // Each world walks only the shared tables its own traits use.
     const table = traitCtx.sharedMask.table;
@@ -27,19 +31,39 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     ctx.entityMasks[generationId] ??= createPageTable(ctx.pageLimit, EMPTY_MASK_PAGE);
   }
 
+  // A table trait keeps its membership list and its store in the world's space.
+  const table =
+    traitCtx.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
   const data: TraitInstance = {
     version: 0,
+    removes: 0,
+    reviewAt: 64,
+    stamps: null,
     generationId,
+    edge: generationId * 31 + (slot % 31),
+    splits: table !== undefined,
+    inArchetype: table === undefined ? [] : table.inArchetype,
     masks: ctx.entityMasks[generationId],
+    membership: 0,
+    marks: null,
     bitflag: 1 << (slot % 31),
     trait,
-    store: traitCtx.createStore(),
+    // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
+    // kinds keep more than records, per world.
+    store:
+      table !== undefined
+        ? (table.store as never)
+        : shared && traitCtx.kind === 'trait'
+          ? (ensureSharedStore(trait) as never)
+          : traitCtx.createStore(),
     subscribedQueryCount: 0,
-    reconcileMembership: undefined,
     queries: [],
+    keptQueryCount: 0,
     trackingQueries: [],
+    changeWatchers: [],
     valueQueries: null,
-    reconcileWrite: undefined,
+    remnant: null,
+    remnantLog: null,
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],
@@ -70,11 +94,18 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   return data;
 }
 
-/** Raw writes bypass accessors. Callers must preserve any trait-owned invariants. */
+/**
+ * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
+ * @deprecated Read and write columns through a query's eachRow, which works for every storage.
+ */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C> {
+  // Asked of the definition, since the world may not have met the trait yet.
+  if (trait[$internal].storage === 'table') {
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use eachRow.');
+  }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;

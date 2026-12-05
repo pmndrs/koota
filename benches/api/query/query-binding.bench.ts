@@ -60,7 +60,7 @@ for (const count of [1, 10_000]) {
             });
         },
         snapshot: () => {
-          assert.equal(query.at(count - 1)!.get(Total)!.value, 0.5 + (1 + active) * frames);
+          assert.equal(query.toArray()[count - 1]!.get(Total)!.value, 0.5 + (1 + active) * frames);
           return query.length;
         },
       };

@@ -1,7 +1,7 @@
 import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { finishUntrackedWalk, takeIterationBuffers, walkDetecting } from './iteration';
+import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
   Callback,
   EntitySource,
@@ -22,7 +22,7 @@ export class EntityView {
   binding: ViewBinding;
   source: EntitySource;
   /** Null when nothing else can change the sequence while it is read. */
-  guard: WalkGuard | null;
+  guard: WalkGuard;
   /** Where walks of this view check out their buffers. */
   pool: IterationBufferPool;
 
@@ -30,7 +30,7 @@ export class EntityView {
     ctx: WorldContext,
     binding: ViewBinding,
     source: EntitySource,
-    guard: WalkGuard | null,
+    guard: WalkGuard,
     pool: IterationBufferPool
   ) {
     this.ctx = ctx;
@@ -44,6 +44,20 @@ export class EntityView {
     return this.source;
   }
 
+  /**
+   * A list of the view's entities, which the caller owns. A caller that has a list nobody else
+   * reads may hand it over to be filled again.
+   */
+  gather(_into?: Entity[]): Entity[] {
+    const { dense, length } = this.getSource();
+    return dense.slice(0, length) as Entity[];
+  }
+
+  /** A number that changes when the sequence gains or loses an entity. A plain list has none. */
+  getRevision(): number {
+    return 0;
+  }
+
   get length() {
     return this.getSource().length;
   }
@@ -51,13 +65,6 @@ export class EntityView {
   get first(): Entity | undefined {
     const { dense, length } = this.getSource();
     return length !== 0 ? (dense[0] as Entity) : undefined;
-  }
-
-  at(index: number): Entity | undefined {
-    const { dense, length } = this.getSource();
-    index = Math.trunc(index) || 0;
-    if (index < 0) index += length;
-    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
   }
 
   /**
@@ -71,7 +78,7 @@ export class EntityView {
     // Trim retired slots so V8 can share the loop bound with the array access.
     if (dense.length !== source.length) dense.length = source.length;
     const guard = this.guard;
-    if (guard) guard.readers++;
+    guard.readers++;
     // A local cursor can be eliminated by V8. Reuse its result to avoid per-entity allocations.
     return {
       index: 0,
@@ -95,18 +102,15 @@ export class EntityView {
     const source = this.getSource();
     const { dense, length } = source;
     const guard = this.guard;
-    if (guard) {
-      guard.readers++;
-      guard.iterating++;
-    }
+    // A write inside the callback can take an entity out of the sequence at once.
+    guard.readers++;
+    guard.iterating++;
     beginDefer(this.ctx);
     try {
       for (let i = 0; i < length; i++) callback(dense[i] as Entity, i);
     } finally {
-      if (guard) {
-        guard.iterating--;
-        if (source.dense === dense) guard.readers--;
-      }
+      guard.iterating--;
+      if (source.dense === dense) guard.readers--;
       endDefer(this.ctx);
     }
   }
@@ -128,20 +132,21 @@ export class EntityView {
     if (length === 0) return this;
     const { ctx, binding, pool } = this;
     const guard = this.guard;
+    const entities = dense as Entity[];
     const buffers = takeIterationBuffers(pool, binding);
     buffers.guard = guard;
-    if (guard) {
-      guard.readers++;
-      guard.iterating++;
-    }
+    // A write inside the callback can take an entity out of the sequence at once.
+    buffers.source = source;
+    buffers.reading = dense;
+    guard.readers++;
+    guard.iterating++;
     beginDefer(ctx);
-    const revision = ctx.trackingRevision;
-    if (binding.untracked === revision) {
+    if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, source, length, callback, buffers, binding.stores);
-      finishUntrackedWalk(ctx, buffers, source, dense, length, revision);
+      buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores, 0);
+      endEach(ctx, buffers);
     } else {
-      walkDetecting(ctx, binding, source, length, callback, buffers);
+      walkDetecting(ctx, binding, entities, length, callback, buffers);
     }
     return this;
   }
@@ -182,6 +187,6 @@ function finishViewIterator(iterator: ViewIterator) {
     iterator.result.done = true;
     iterator.index = iterator.length;
     const guard = iterator.guard;
-    if (guard !== null && iterator.source.dense === iterator.dense) guard.readers--;
+    if (iterator.source.dense === iterator.dense) guard.readers--;
   }
 }

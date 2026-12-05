@@ -13,7 +13,7 @@ Complete guide to querying entities in Koota.
 - [Change detection](#change-detection) - automatic with each
 - [Query + select](#query--select) - Select subset of traits for updates
 - [Ordered views](#ordered-views) - Cached entity ordering
-- [Direct store access](#direct-store-access) - getPages for performance
+- [Direct store access](#direct-store-access) - eachRow for performance
 
 ## Basic queries
 
@@ -86,7 +86,7 @@ stopEnter()
 stopExit()
 ```
 
-Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
+Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. A write made outside those scopes may deliver its events one at a time, where a callback that throws ends that write's delivery. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
 
 ## Iterating entities
 
@@ -215,7 +215,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ## Tracking modifiers
 
-Track structural and data changes. Create a separate modifier for each independent reader. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Track structural and data changes. Create a separate modifier for each independent reader. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 ```typescript
 import { createAdded, createRemoved, createChanged } from 'koota'
@@ -238,13 +238,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments and `getPages` stores so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
-
-The world defers cleanup of existing data for its newest `retain` destroyed entities, fixed by `createWorld({ retain })` and defaulting to 1024. Each destroy that exceeds the cap evicts the oldest, even if unread. Eviction invalidates the handle, removes pending and exposed query entries, releases stored values and relations, and makes the id reusable. Slow readers can miss evicted entities. Zero cleans up destroyed entities immediately, while live trait removals still work.
-
-Readers consume independent batches within the cap. A run exposes its pending batch and the next run replaces it. Reading does not clean up retained data, so late queries can still seed retained destroys in destroy order. The cap bounds entity count, not bytes, and allocated pages remain available for reuse. Mutations that overflow the cap also invalidate evicted entries in existing views and snapshots.
-
-Ordinary entity reads and writes require liveness, even inside `Removed` callbacks. A live entity's `get` returns `undefined` after the trait is removed. Retained relation pairs still match query filters, including children destroyed with their parent:
+**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` hands the value each entity lost. Values stay readable until the walk that reads them ends, or for lists until the next structural change, then they are released. A destroyed entity's id is not reused until every reader has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
 
 ```typescript
 const stoppedEntities = world.query(Removed(Velocity))
@@ -252,15 +246,8 @@ const stoppedEntities = world.query(Removed(Velocity))
 // Track orphaned entities
 const orphaned = world.query(Removed(ChildOf))
 
-// Track entities that lost one pair, also when the entity or the target is destroyed
+// Track entities that lost one pair. A query that names an entity ends when it is destroyed
 const lostChildren = world.query(Removed(ChildOf(parent)))
-
-// Register after destruction and still read retained data
-const entity = world.spawn(ServerSync)
-entity.destroy()
-const RemovedSync = createRemoved()
-world.query(RemovedSync(ServerSync)).each((serverSync) => serverSync.disconnect())
-world.query(Removed(ChildOf), ChildOf(parent)).forEach((child) => detach(child, parent))
 ```
 
 **Changed** - Entities whose traits were added or written since the last query. The first run includes all current matches. `onChange` reports the same additions and writes, but callbacks only observe future events:
@@ -319,7 +306,7 @@ Static and tracking branches can share an `Or`. For `Or(Changed(Position), IsVis
 - Create instances at module scope, not inside functions
 - Tracking resets after each query execution
 - Changed tracks trait additions, `set()` calls, `entity.changed()` signals, and changes detected by `each`
-- Removed needs no warm up, a reader created after a removal sees it on its first run while the trait stays removed and the entity has not been evicted
+- Removed reports removals made after its query first ran, so run the query once to start it
 
 ## Caching queries
 
@@ -404,26 +391,38 @@ world
 
 ## Direct store access
 
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
+Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
 
-```typescript
-const pages = world.query(Position, Velocity).getPages()
+```ts
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
 
-for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
-  }
-}
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row] * delta
+})
 ```
 
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
+No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
 
-Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+The columns must line up at one row, so the selected traits must share a [storage](../SKILL.md#trait-storage) and the query must require each of them. A trait under `Or`, `Not` or `Removed` cannot be selected. Any trait can still filter, so use `select()` to pick the columns.
+
+```ts
+const Heat = trait({ value: 0 }).setStorage('sparse')
+
+// Heat filters. Position is the only column.
+world
+  .query(Position, Heat)
+  .select(Position)
+  .eachRow((position, row) => {
+    position.x[row] = 0
+  })
+```
+
+A tuple field's components start at the row times the tuple's length.
+
+A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
+
+Walks promise no order. `.each()` and `eachRow()` visit entities in the order storage holds them, which can change after any structural change. Use `sortBy`, `sort` or an ordered relation when order matters.
 
 ## Ordered views
 

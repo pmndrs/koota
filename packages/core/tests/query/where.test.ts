@@ -107,9 +107,6 @@ describe('Where', () => {
       p.x = 4;
     });
     expect(unit.get(Position)!.x).toBe(4);
-    const { stores } = view.getPages()[0];
-    expectTypeOf(stores).toEqualTypeOf<[{ x: number[] }]>();
-    expect(stores).toHaveLength(1);
   });
 
   it('combines value filters and updates them after a signaled mutation', () => {
@@ -461,7 +458,9 @@ describe('Where', () => {
     unit.set(Health, { current: 10 });
     expect(world.query(changed).first).toBe(unit);
     expect(world.query(changed)).toHaveLength(0);
-    unit.destroy();
+    // Removed reports what was lost after its first run, from an entity that is still alive.
+    expect(world.query(removed)).toHaveLength(0);
+    unit.remove(Position);
     expect(world.query(removed).first).toBe(unit);
   });
 });

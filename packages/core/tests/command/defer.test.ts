@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { whenSettled, createChanged, createWorld, relation, trait, type Entity } from '../../src';
+import { members } from '../utils/members';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ dx: 0 });
@@ -168,7 +169,7 @@ describe('deferred structural changes', () => {
     });
 
     expect(child.get(Position)?.x).toBe(9);
-    expect(world.query(Position).toArray()).toEqual([parent, child]);
+    expect(members(world.query(Position).toArray())).toEqual(members([parent, child]));
     world.destroy();
   });
 
@@ -196,14 +197,14 @@ describe('deferred structural changes', () => {
   it('defers changes made inside world.defer, for...of included, and returns its result', () => {
     const world = createWorld();
     const entities = [world.spawn(Position), world.spawn(Position), world.spawn(Position)];
-    const dense = world.query(Position).entities;
+    const query = world.query(Position);
 
     const result = world.defer(() => {
       for (const entity of world.query(Position)) {
         entity.destroy();
         expect(entity.isAlive()).toBe(true);
       }
-      return dense.length;
+      return query.length;
     });
 
     expect(result).toBe(3);

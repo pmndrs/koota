@@ -1,6 +1,6 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, trait, type Entity } from 'koota';
-import { warmTraits } from '../../warm-traits';
+import { warmArchetypes } from '../../warm-archetypes';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
 const Velocity = trait({ x: 0, y: 0, z: 0 });
@@ -8,7 +8,7 @@ const Velocity = trait({ x: 0, y: 0, z: 0 });
 group('entity mutations 10k @entity @mutation', () => {
   for (const queryCount of [0, 1]) {
     bench(`entity.add + remove, ${queryCount} queries`, function* () {
-      warmTraits();
+      warmArchetypes();
       const Tag = trait();
       const world = createWorld();
       const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -36,7 +36,7 @@ group('entity mutations 10k @entity @mutation', () => {
   }
 
   bench('entity.add 3 traits with trait and query subscribers', function* () {
-    warmTraits();
+    warmArchetypes();
     const Active = trait();
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -65,7 +65,7 @@ group('entity mutations 10k @entity @mutation', () => {
   });
 
   bench('entity.add + remove 4 traits, 1 query', function* () {
-    warmTraits();
+    warmArchetypes();
     const traits = Array.from({ length: 4 }, () => trait({ value: 0 }));
     const world = createWorld();
     const entities = Array.from({ length: 10_000 }, () => world.spawn());
@@ -88,9 +88,14 @@ group('entity mutations 10k @entity @mutation', () => {
   });
 });
 
-group('spawn throughput 10k @entity @lifecycle @spawn', () => {
+/**
+ * Spawn is measured twice. A world that starts empty has to make room as it fills, which it pays
+ * once for every row. A world that has reached its size spawns into rows that are already there,
+ * which is what a running app pays.
+ */
+group('spawn 10k into an empty world @entity @lifecycle @spawn', () => {
   bench('spawn with no traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
 
     yield {
@@ -107,7 +112,7 @@ group('spawn throughput 10k @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 1 trait', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
 
     yield {
@@ -124,7 +129,7 @@ group('spawn throughput 10k @entity @lifecycle @spawn', () => {
   });
 
   bench('spawn with 8 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
 
@@ -135,6 +140,65 @@ group('spawn throughput 10k @entity @lifecycle @spawn', () => {
       snapshot: () => world.query(...traits).length,
       after: () => world.reset(),
     };
+
+    world.destroy();
+  });
+});
+
+group('spawn 10k into rows that are already there @entity @lifecycle @spawn', () => {
+  bench('spawn with no traits', function* () {
+    warmArchetypes();
+    const world = createWorld();
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn();
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    // One round first, so every row the bench spawns into is already there.
+    fill();
+    const count = world.entities.length;
+    empty();
+
+    yield { bench: fill, snapshot: () => world.entities.length - count, after: empty };
+
+    world.destroy();
+  });
+
+  bench('spawn with 1 trait', function* () {
+    warmArchetypes();
+    const world = createWorld();
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn(Position);
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    fill();
+    empty();
+
+    yield { bench: fill, snapshot: () => world.query(Position).length, after: empty };
+
+    world.destroy();
+  });
+
+  bench('spawn with 8 traits', function* () {
+    warmArchetypes();
+    const world = createWorld();
+    const traits = Array.from({ length: 8 }, () => trait({ value: 0 }));
+    const entities: Entity[] = Array.from({ length: 10_000 });
+    const fill = () => {
+      for (let i = 0; i < 10_000; i++) entities[i] = world.spawn(...traits);
+    };
+    const empty = () => {
+      for (let i = 0; i < 10_000; i++) entities[i].destroy();
+    };
+    fill();
+    empty();
+
+    yield { bench: fill, snapshot: () => world.query(...traits).length, after: empty };
 
     world.destroy();
   });
@@ -187,7 +251,7 @@ group('entity.has dispatch 10k @entity @has', () => {
 
 group('entity.destroy 10k @entity @lifecycle', () => {
   bench('destroy entities', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const entities: Entity[] = [];
     const spawn = () => {
@@ -209,7 +273,7 @@ group('entity.destroy 10k @entity @lifecycle', () => {
   });
 
   bench('destroy entities with 3 traits', function* () {
-    warmTraits();
+    warmArchetypes();
     const world = createWorld();
     const Tag = trait();
     const entities: Entity[] = [];
