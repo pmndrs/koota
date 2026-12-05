@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, Or, relation, trait } from '../../src';
+import { createQuery, createWorld, Or, relation, trait, Where } from '../../src';
 
 const Position = trait({ x: 0, y: 0 });
 const Foo = trait();
@@ -142,6 +142,17 @@ describe('query hooks', () => {
         JSON.stringify([both, both, 2, 2]),
         JSON.stringify([[other], [other], 1, 1]),
       ]);
+    });
+
+    it('settles a filtered query before a hook hears of traits added together', () => {
+      const High = Where(Value, (value) => value.value > 0);
+      const entity = world.spawn(Value({ value: 1 }));
+      const seen: number[] = [];
+      world.query(Bar, High);
+      world.onEnter([Foo], () => seen.push(world.query(Bar, High).length));
+      entity.add(Foo, Bar);
+      world.spawn(Value({ value: 2 }), Foo, Bar);
+      expect(seen).toEqual([1, 2]);
     });
 
     it('lets go of a dying entity when a query starts to keep its list while the entity dies', () => {
