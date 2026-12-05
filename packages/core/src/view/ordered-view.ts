@@ -124,6 +124,17 @@ export class ListView extends EntityView {
     return this.source;
   }
 
+  /**
+   * The entity at a place in the order. A negative index counts from the end. Only a view that
+   * owns an order has places, so a query view has no such read.
+   */
+  at(index: number): Entity | undefined {
+    const { dense, length } = this.getSource();
+    index = Math.trunc(index) || 0;
+    if (index < 0) index += length;
+    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
+  }
+
   select(this: SortedView, ...params: QueryParameter[]): SortedView;
   select(...params: QueryParameter[]): ListView;
   select(...params: QueryParameter[]): ListView {

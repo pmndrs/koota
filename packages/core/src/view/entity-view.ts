@@ -53,13 +53,6 @@ export class EntityView {
     return length !== 0 ? (dense[0] as Entity) : undefined;
   }
 
-  at(index: number): Entity | undefined {
-    const { dense, length } = this.getSource();
-    index = Math.trunc(index) || 0;
-    if (index < 0) index += length;
-    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
-  }
-
   /**
    * Walks the sequence present when the loop starts. Nothing bounds an iterator's lifetime, so it
    * holds no defer scope and changes made by the loop body apply at once. It registers as a reader
