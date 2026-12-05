@@ -19,13 +19,26 @@ export function batchQueryUpdates<Root extends Entity | null, Args extends unkno
   root: Root,
   update: (ctx: WorldContext, root: Root, ...args: Args) => void,
   ...args: Args
+): void;
+// The inputs of an update ride in five slots, so a batch makes no list of them.
+export function batchQueryUpdates(
+  ctx: WorldContext,
+  root: Entity | null,
+  update: (ctx: WorldContext, root: any, a: any, b: any, c: any, d: any, e: any) => void,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown,
+  d?: unknown,
+  e?: unknown
 ) {
-  if (ctx.queryRoot !== undefined || !ctx.subscribedQueryCount) return update(ctx, root, ...args);
+  if (ctx.queryRoot !== undefined || !ctx.subscribedQueryCount) {
+    return update(ctx, root, a, b, c, d, e);
+  }
   const pending = ctx.pendingQueries;
   const start = ctx.queryEventCount;
   ctx.queryRoot = root;
   try {
-    update(ctx, root, ...args);
+    update(ctx, root, a, b, c, d, e);
     while (pending.length) {
       // Dependents have greater depth, so this query stays last until it finishes.
       const inputs = pending[pending.length - 1];
