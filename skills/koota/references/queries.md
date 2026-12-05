@@ -13,7 +13,7 @@ Complete guide to querying entities in Koota.
 - [Change detection](#change-detection) - automatic with each
 - [Query + select](#query--select) - Select subset of traits for updates
 - [Ordered views](#ordered-views) - Cached entity ordering
-- [Walking with each and eachRow](#walking-with-each-and-eachrow) - The two callback walks and when to use each
+- [Walking a query](#walking-a-query) - each for records, eachRow for lean column walks
 - [Fast walk callbacks](#fast-walk-callbacks) - Callbacks created once, sums in objects, for...of to break early
 
 ## Basic queries
@@ -403,19 +403,22 @@ world
   })
 ```
 
-## Walking with `each` and `eachRow`
+## Walking a query
 
-A query has two callback walks. `each` hands over a record per trait and detects writes. `eachRow` is lean compared to `each`. It hands over the columns themselves, which allows efficient iteration of dense data. Both hold adds, removes and destroys made in the callback until the walk ends.
+A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically. Structural changes such as add, remove and destroy are deferred to the end of the walk.
 
 ```ts
-// each gets a record per trait, then the entity and its index
-// Writes are detected, so onChange and Changed see them
+// Records come in query order, then the entity and its index
 world.query(Position, Velocity).each((position, velocity, entity, index) => {
+  // onChange and Changed see this write
   position.x += velocity.x
 })
+```
 
-// eachRow gets the columns of each trait, then the row that indexes them all
-// No entity is passed and writes tell no one
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+
+```ts
+// Columns come in query order, then the row that indexes them all
 world.query(Position, Velocity).eachRow((position, velocity, row) => {
   position.x[row] += velocity.x[row]
 })
@@ -425,7 +428,6 @@ world.query(Transform).eachRow((transform, row) => {
   transform.position[row * 3] += 1
 })
 
-// eachRow reads one row across its columns, so the query must require each selected trait
 // Any trait can still filter, select picks the columns
 world
   .query(Position, Velocity)
@@ -436,7 +438,7 @@ world
   })
 ```
 
-Use `each` by default and `eachRow` for hot loops that need no entity or change events. `eachRow` cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. A trait made from a callback hands over the list of its records. `eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
+`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. A trait made from a callback hands over the list of its records. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
 
 ## Fast walk callbacks
 
