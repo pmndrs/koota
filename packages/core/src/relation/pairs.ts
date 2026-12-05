@@ -15,7 +15,7 @@ import {
   reconcileTrackingQueries,
   reconcileTraitQueries,
 } from '../query/reconciliation';
-import { notifyWrite, settleWrite } from '../trait/add-batch';
+import { holdQueryUpdate, notifyWrite, settleWrite } from '../trait/add-batch';
 import {
   emit,
   emitSubscribers,
@@ -457,7 +457,16 @@ function settlePair(
 ) {
   if (batch !== undefined && !present && target !== undefined) {
     batch.gained[batch.gainedCount++] = instance;
-    present = true;
+    // Its anchored queries are matched with the gained trait. A call is held only for the
+    // queries that read the pair itself.
+    if (
+      instance.relationQueries.length !== 0 ||
+      instance.trackingQueries.length !== 0 ||
+      instance.relationQueryIdentifiers !== undefined
+    ) {
+      holdQueryUpdate(batch, reconcileRelationMove, instance, previous, target, true);
+    }
+    return;
   }
   settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
 }
