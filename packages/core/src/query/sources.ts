@@ -207,10 +207,12 @@ export function readQueryEntities(query: QueryInstance): EntitySource {
 
 /**
  * The query's version. A query that keeps no list and has no hook is not told of changes, so its
- * version moves here, when its stamp says its entities may have changed since the last read.
+ * version moves here, when its stamp says its entities may have changed since the last read. One
+ * with a hook is told by its events. A write tells its queries one after another, so a callback
+ * can read a query its write has yet to tell, and inside a write the stamp is asked as well.
  */
 export function readQueryVersion(query: QueryInstance): number {
-  if (!query.listed && !query.watched) {
+  if (!query.listed && (!query.watched || query.ctx.deferDepth !== 0)) {
     const stamp = stampMembership(query);
     if (stamp !== query.stamp) {
       query.stamp = stamp;
