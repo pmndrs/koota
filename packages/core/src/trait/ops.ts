@@ -85,18 +85,6 @@ export /* @inline */ function addTrait(
   }
 }
 
-/**
- * Adds several traits as one change. The rest parameter is an array of its own, so the caller's
- * rest array is never handed over.
- */
-export function applyAddRest(
-  ctx: WorldContext,
-  entity: Entity,
-  ...traits: readonly ConfigurableTrait[]
-) {
-  if (traits.length !== 0) applyAddBatch(ctx, entity, traits);
-}
-
 /** Logs the add of one trait, the common case, with no argument array. */
 export function deferAddOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   deferCommand(ctx, applyAddOne, entity, config, undefined);
