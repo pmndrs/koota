@@ -21,6 +21,7 @@ import { addEntityToQuery, clearQueryResults } from './membership';
 
 import { createQueryHash, isStableParameter } from './query';
 import {
+  bindDirectTargetFilter,
   bindTargetFilter,
   hasQuerySubscriptions,
   invalidateQueryTransitions,
@@ -202,6 +203,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
     if (anchorRelation === undefined) {
       joinList(getQueryList(query, instance), query, i);
+      if (!query.isTracking) instance.keptQueryCount++;
     } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
       listeners.revision++;
@@ -314,8 +316,22 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
       const inputs = query.inputs!;
       inputs.depth = Math.max(inputs.depth, (targetQuery.inputs?.depth ?? 0) + 1);
       const cleanup = (query.cleanup ??= []);
+      // The targets are kept here, so the traits that decide them have a kept query to settle.
+      const deciding = new Set(targetQuery.traitInstances);
+      for (const instance of deciding) instance.keptQueryCount++;
+      cleanup.push(() => {
+        for (const instance of deciding) instance.keptQueryCount--;
+      });
+      const direct =
+        pair.term === 1 &&
+        query.parameters.length === 1 &&
+        relationTraitInstance !== undefined &&
+        !targetQuery.isTracking &&
+        !targetQuery.inputs
+          ? bindDirectTargetFilter(ctx, query, relationTraitInstance, pair)
+          : undefined;
       for (const added of [true, false]) {
-        const update = bindTargetFilter(ctx, query, pair, added ? 'add' : 'remove');
+        const update = direct ?? bindTargetFilter(ctx, query, pair, added ? 'add' : 'remove');
         cleanup.push(
           subscribeTargetQuery(
             targetQuery,
@@ -441,6 +457,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
+    if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
     // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
     // with the next reader. A remnant nobody reads is retired once the world is at rest, since

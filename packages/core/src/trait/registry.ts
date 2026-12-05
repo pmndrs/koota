@@ -58,6 +58,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
           : traitCtx.createStore(),
     subscribedQueryCount: 0,
     queries: [],
+    keptQueryCount: 0,
     trackingQueries: [],
     changeWatchers: [],
     valueQueries: null,
