@@ -20,7 +20,7 @@ Broad `Or` queries can match entities without every data trait. Use `select` to 
 
 `each` leaves snapshot validity and selected trait membership to the caller. They do not assert entity lifetime or trait membership before access or writeback. Update callbacks must preserve the selected traits they write back. Discard query results after resetting or destroying their world.
 
-Raw writes through `getStore` or `eachRow` bypass these checks. Their callers must maintain storage and membership invariants. Application rules such as finite coordinates or health bounds belong in the simulation's systems because Koota accepts arbitrary trait values. Replay recording is also an application concern.
+`eachRow` writes are raw and bypass these checks. Rules about values, such as finite coordinates or health bounds, belong in the app's systems, since Koota accepts any trait value.
 
 Entity generations survive world resets and page reuse. Generations are eight bits, so an individual slot wraps after 256 lifetimes. Assertions cannot distinguish an ancient handle from an identical packed handle after that wrap.
 

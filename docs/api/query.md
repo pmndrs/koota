@@ -99,7 +99,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](trait.md#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -180,12 +180,6 @@ for (let i = 0, length = entities.length; i < length; i++) {
   draw(entities[i])
 }
 ```
-
-Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
-
-## Direct column access
-
-Use `query.eachRow()` to read or write native trait columns directly. The callback gets one column per selected trait, then a row that indexes every one of them. The selected traits must share a storage and the query must require each of them. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the rules, tuple fields, and change notification behavior.
 
 ## Ordered views
 
