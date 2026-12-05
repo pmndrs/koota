@@ -413,7 +413,6 @@ export type ModifierInput = TraitInput | RelationPair | Modifier;
 /** Modifiers shared by every call with the same inputs, listed under their first input. */
 export type ModifierCache = WeakMap<object, Modifier[]>;
 
-/** A query's entities by page of ids. Each page has a run of offsets, the ids' places in it. */
 export type QueryLayout = {
   pageCount: number;
   pageIds: Uint32Array;
@@ -422,6 +421,7 @@ export type QueryLayout = {
   /** The first slot of a page whose ids follow one another in the list, and -1 for any other. */
   pageFirsts: Int32Array;
   offsets: Uint16Array;
+  entities: readonly Entity[];
 };
 
 export type QueryLayoutCache = QueryLayout & { version: number };

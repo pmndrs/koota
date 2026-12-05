@@ -3,27 +3,30 @@
  *
  * Particles are born and die every frame while every live one moves. Some are set alight for a
  * few frames, which adds a data trait to a live entity and removes it again. A particle lives for
- * sixteen frames and 240 are alive. A frame spawns 16, destroys 16 and sets 8 of the newborn
- * alight.
+ * sixteen frames. At the app size 240 are alive, and a frame spawns 16, destroys 16 and sets 8 of
+ * the newborn alight.
  *
  * The first group declares no storage, so setting a particle alight moves its row. The second
  * stores the heat by entity id, which leaves the particle where it is.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, R, trait, type Entity, type World } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
 type Vector = { x: number; y: number };
 
 function createParticles(world: World, born: number, heatByEntity: boolean) {
   const Position = trait({ x: 0, y: 0 });
-  const Velocity = trait({ x: 1, y: 2 });
+  // Steps are a half and a quarter so the columns hold floats, as an app's do. They add without
+  // rounding in any walk order.
+  const Velocity = trait({ x: 0.5, y: 0.25 });
   const Age = trait({ frames: 0 });
   // Heat comes and goes on a live particle.
   const Heat = heatByEntity ? trait({ value: 0 }).setStorage('sparse') : trait({ value: 0 });
 
-  function move(position: Vector, velocity: Vector) {
+  function move(position: Vector, velocity: Readonly<Vector>) {
     position.x += velocity.x;
     position.y += velocity.y;
   }
@@ -40,7 +43,7 @@ function createParticles(world: World, born: number, heatByEntity: boolean) {
   const frame = () => {
     // Last frame's newborns are alive, so setting them alight changes a live entity.
     for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
-    for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i }), Velocity, Age);
+    for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i + 0.5 }), Velocity, Age);
     world.query(Position, R(Velocity)).each(move);
     world.query(Heat).each(cool);
     world.query(Age).each(age);
@@ -48,11 +51,13 @@ function createParticles(world: World, born: number, heatByEntity: boolean) {
   return { frame, Position, Velocity, Heat };
 }
 
-/** The frame with a number of particles born each time, which sets how many are alive. */
-function benchParticles(born: number, heatByEntity: boolean) {
+/** The frame with the heat as an app writes it, or stored by entity id. */
+function benchParticles(heatByEntity: boolean) {
   bench('frame', function* () {
     warmWalks();
-    warmArchetypes();
+    warmTraits();
+    // The particles born each frame, which sets how many are alive.
+    const born = COUNT / 32;
     const world = createWorld();
     const { frame, Position, Velocity, Heat } = createParticles(world, born, heatByEntity);
     // Sixteen frames fill every age, and from then on each frame leaves the same population.
@@ -61,14 +66,14 @@ function benchParticles(born: number, heatByEntity: boolean) {
     yield {
       bench: frame,
       snapshot: () => {
-        // Ages 1 to 15 are alive after a frame. A particle of age a sits at y = 2a.
+        // Ages 1 to 15 are alive after a frame. A particle of age a sits at y = a / 4.
         assert.equal(world.query(Position, Velocity).length, 15 * born);
         assert.equal(world.query(Heat).length, 3 * (born / 2));
         let y = 0;
         world.query(R(Position)).each((position) => {
           y += position.y;
         });
-        assert.equal(y, 2 * born * 120);
+        assert.equal(y, 0.25 * born * 120);
         return y;
       },
     };
@@ -76,5 +81,7 @@ function benchParticles(born: number, heatByEntity: boolean) {
   });
 }
 
-group('particles 240 @particles @hot @dynamic', () => benchParticles(16, false));
-group('particles 240, heat by entity id @particles @declared', () => benchParticles(16, true));
+group(`particles ${(COUNT / 32) * 15} @particles @hot @dynamic`, () => benchParticles(false));
+group(`particles ${(COUNT / 32) * 15}, heat by entity id @particles @declared`, () =>
+  benchParticles(true)
+);

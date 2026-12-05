@@ -2,26 +2,26 @@
  * Cold and dynamic: few mutations and many structural changes. Presence is the data.
  *
  * Agents hold one of three states as a tag, some are selected, and some target another agent
- * through a relation. There are 512 agents. A frame moves 32 to their next state, selects 8, retargets 16
- * and then reads who is in which state. No field is written, so a change has no value to move.
+ * through a relation. At the app size there are 512 agents. A frame moves 32 to their next state,
+ * selects 8, retargets 16 and then reads who is in which state. No field is written, so a change has no value to move.
  *
  * The first group declares no storage. The second stores the tags by entity id. An agent carries
  * no data, so a row has nothing to move and declaring is expected to gain nothing here.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait, type Entity } from 'koota';
-import { warmArchetypes } from '../../warm-archetypes';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
-// The size the common app has. Every count below is a share of it.
-const COUNT = 512;
+// Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
 /** The frame with the tags as an app writes them, or stored by entity id. */
 function benchAgents(tagsByEntity: boolean) {
   bench('frame', function* () {
     warmWalks();
-    warmArchetypes();
+    warmTraits();
     const tag = () => (tagsByEntity ? trait().setStorage('sparse') : trait());
     const IsIdle = tag();
     const IsAlert = tag();
@@ -30,8 +30,12 @@ function benchAgents(tagsByEntity: boolean) {
     const Targeting = relation({ exclusive: true });
     const states = [IsIdle, IsAlert, IsFleeing];
     const world = createWorld();
-    const agents = Array.from({ length: COUNT }, () => world.spawn(IsIdle));
-    const state = new Uint8Array(COUNT);
+    // States start out mixed, so the walks reach about the same number of agents every frame.
+    const state = Uint8Array.from(
+      { length: COUNT },
+      (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 8) % 3
+    );
+    const agents = Array.from({ length: COUNT }, (_, i) => world.spawn(states[state[i]]));
     const selected = new Uint8Array(COUNT);
     let frames = 0;
     let counted = 0;
@@ -101,5 +105,5 @@ function benchAgents(tagsByEntity: boolean) {
   });
 }
 
-group('agent states 512 @agent-states @cold @dynamic', () => benchAgents(false));
-group('agent states 512, tags by entity id @agent-states @declared', () => benchAgents(true));
+group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => benchAgents(false));
+group(`agent states ${COUNT}, tags by entity id @agent-states @declared`, () => benchAgents(true));
