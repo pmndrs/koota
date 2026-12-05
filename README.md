@@ -1168,6 +1168,8 @@ world.query(Position, Velocity).eachRow((position, velocity, row) => {
 
 No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
 
+The examples here read `delta` from outside for brevity. See [Write fast walk callbacks](#write-fast-walk-callbacks) for the form that walks fastest.
+
 The columns must line up at one row, so the selected traits must share a [storage](#storage) and the query must require each of them. A trait under `Or`, `Not` or `Removed` cannot be selected. Any trait can still filter, so use `select()` to pick the columns.
 
 ```js
@@ -1206,11 +1208,15 @@ Performance and readability are often a tradeoff. The standard patterns are plen
 
 #### Write fast walk callbacks
 
-Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
+These hold for `each`, `eachRow` and `forEach`.
+
+- **Create the callback once**, outside the system. An inline callback that reads a `const` or `let` from the code around it makes the walk up to several times slower.
+- **Hand `each` frame values as arguments** with [`Global`](#global). `eachRow` and `forEach` take no `Global`, so keep them in an object the callback reads.
+- **Keep running sums in an object field or a typed array.** Adding into a number variable outside the callback allocates at every entity. A plain array does not allocate but is slower than either.
+- **In a nested walk, create the inner callback once.** It is otherwise created for every outer row. Keep the outer row's values in an object for it to read. The [n-body example](examples/n-body/src/sim/systems/updateGravity.ts) shows one.
 
 ```js
-// ❌ An inline callback that reads a const from outside walks several times slower
-// and a sum kept in a variable outside it allocates at every entity
+// ❌ Created for each call, reads delta from outside and sums into a variable
 function updateMovement(world) {
   const { delta } = world.get(Time)
   let distance = 0
@@ -1221,12 +1227,9 @@ function updateMovement(world) {
   return distance
 }
 
-// ✅ Sum into an object field or a typed array
+// ✅ Created once, takes delta as an argument and sums into a field
 const total = { distance: 0 }
 
-// ✅ Create the callback once
-// Global hands each the frame value as an argument
-// eachRow takes no Global, so it reads such values from an object like total
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step
@@ -1240,17 +1243,13 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) shows one.
-
 #### Use `for...of` to break early
 
-`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
+`each`, `eachRow` and `forEach` visit every entity. To stop at a match, loop with `for...of` and `break`.
 
 ```js
 let target
 
-// A step costs far more than a step of each does, so walk with each
-// and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {
     target = entity
@@ -1258,6 +1257,8 @@ for (const entity of world.query(Position, IsEnemy)) {
   }
 }
 ```
+
+Each step costs several times what a step of `each` does. When the match is usually far into the query, a full `each` that records the match in an object is faster.
 
 #### Query results are live views
 
