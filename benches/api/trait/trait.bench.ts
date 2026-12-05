@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait } from 'koota';
+import { createWorld, R, trait } from 'koota';
 import { vec3 } from 'math';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
@@ -115,7 +115,7 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
     warmWalks();
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity);
-    const query = world.query(Position, Velocity);
+    const query = world.query(Position, R(Velocity));
     let frames = 0;
 
     yield {

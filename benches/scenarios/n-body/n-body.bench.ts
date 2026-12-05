@@ -14,7 +14,7 @@
  * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity, type World } from 'koota';
+import { createWorld, R, trait, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
@@ -94,9 +94,9 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
 });
 
 function each(world: World) {
-  const sources = world.query(Position);
-  // The pull adds up in the trait itself, as a system would write it.
-  world.query(Position, Acceleration).each((position, acceleration) => {
+  const sources = world.query(R(Position));
+  // The pull adds up in the trait itself, as a system would write it. Positions are only read.
+  world.query(R(Position), Acceleration).each((position, acceleration) => {
     acceleration.x = 0;
     acceleration.y = 0;
     sources.each((other) => {

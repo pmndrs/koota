@@ -14,7 +14,7 @@
  * The benches split the frame into its tweens and its draw.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity } from 'koota';
+import { createWorld, R, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -101,7 +101,11 @@ function createTweens() {
   // Every element goes to a buffer, as it would on its way to a renderer.
   const drawn = new Float64Array(COUNT * 5);
   let drawnCount = 0;
-  function draw(position: Vector, size: Extent, opacity: { value: number }) {
+  function draw(
+    position: Readonly<Vector>,
+    size: Readonly<Extent>,
+    opacity: { readonly value: number }
+  ) {
     drawn[drawnCount++] = position.x;
     drawn[drawnCount++] = position.y;
     drawn[drawnCount++] = size.w;
@@ -110,7 +114,7 @@ function createTweens() {
   }
   const drawAll = () => {
     drawnCount = 0;
-    world.query(Position, Size, Opacity).each(draw);
+    world.query(R(Position, Size, Opacity)).each(draw);
   };
 
   const tweens = () => {
