@@ -1027,7 +1027,7 @@ world
   })
 ```
 
-`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. A trait made from a callback hands over the list of its records. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
+`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
 
 ### Select traits on queries for updates
 
