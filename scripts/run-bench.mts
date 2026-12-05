@@ -50,6 +50,13 @@ checkout directory, such as a worktree, and is compiled on its own before the ru
   git worktree add ../koota-base canary
   pnpm bench --against ../koota-base '@entity' -n entity
 
+For add-trait and sparse React comparisons, keep a baseline with the same bench definitions
+before changing Koota. These commands run 12 fresh processes per side.
+
+  git worktree add --detach ../koota-bench-base HEAD
+  pnpm bench:add-trait --against ../koota-bench-base -n add-trait
+  pnpm bench:react-1-in-16 --against ../koota-bench-base -n react-1-in-16
+
 Labs arguments and result commands are forwarded unchanged.`);
   process.exit(0);
 }
