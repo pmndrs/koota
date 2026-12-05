@@ -10,7 +10,7 @@
  * stores the heat by entity id, which leaves the particle where it is.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity, type World } from 'koota';
+import { createWorld, R, trait, type Entity, type World } from 'koota';
 import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
@@ -41,7 +41,7 @@ function createParticles(world: World, born: number, heatByEntity: boolean) {
     // Last frame's newborns are alive, so setting them alight changes a live entity.
     for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
     for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i }), Velocity, Age);
-    world.query(Position, Velocity).each(move);
+    world.query(Position, R(Velocity)).each(move);
     world.query(Heat).each(cool);
     world.query(Age).each(age);
   };
@@ -65,7 +65,7 @@ function benchParticles(born: number, heatByEntity: boolean) {
         assert.equal(world.query(Position, Velocity).length, 15 * born);
         assert.equal(world.query(Heat).length, 3 * (born / 2));
         let y = 0;
-        world.query(Position).each((position) => {
+        world.query(R(Position)).each((position) => {
           y += position.y;
         });
         assert.equal(y, 2 * born * 120);

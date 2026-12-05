@@ -20,7 +20,7 @@
  * changes and its walks.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Not, trait, type Entity } from 'koota';
+import { createWorld, Not, R, trait, type Entity } from 'koota';
 import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
@@ -160,7 +160,7 @@ function createCrowd(tagsByEntity: boolean) {
     position.y += velocity.y;
   }
   const moveAll = () => {
-    world.query(Position, Velocity).each(move);
+    world.query(Position, R(Velocity)).each(move);
     moves++;
   };
 
@@ -180,8 +180,8 @@ function createCrowd(tagsByEntity: boolean) {
   }
   const walkFlagged = () => {
     drawnCount = 0;
-    world.query(Position, IsVisible).each(draw);
-    world.query(Velocity, Fatigue, IsFleeing).each(tire);
+    world.query(R(Position), IsVisible).each(draw);
+    world.query(R(Velocity), Fatigue, IsFleeing).each(tire);
     world.query(Awareness, IsAlert, Not(IsSelected)).each(notice);
     expected[0] += fleeing;
     expected[1] += watchful;

@@ -18,7 +18,7 @@
  * The rows split the frame into its tweens and its draw.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity } from 'koota';
+import { createWorld, R, trait, type Entity } from 'koota';
 import { warmArchetypes } from '../../warm-archetypes';
 import { warmWalks } from '../../warm-walks';
 
@@ -116,7 +116,7 @@ function createTweens(tweensByEntity: boolean) {
   }
   const drawAll = () => {
     drawnCount = 0;
-    world.query(Position, Size, Opacity).each(draw);
+    world.query(R(Position, Size, Opacity)).each(draw);
   };
 
   const tweens = () => {
