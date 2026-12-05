@@ -5,8 +5,9 @@
  * of three states and may be selected, grounded, visible and under any of four status effects,
  * all as tags that change during play. At the app size there are 512 agents. A frame changes 16
  * states, 8 selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order
- * unlike the spawn order. It then moves every agent, copies the visible ones to a render buffer, tires the
- * fleeing ones and makes the alert ones more aware, each result written to a trait of the agent.
+ * unlike the spawn order. It then moves every agent by the time step held in a world trait, copies
+ * the visible ones to a render buffer, tires the fleeing ones and makes the alert ones more aware,
+ * each result written to a trait of the agent. A walk marks the traits it only reads.
  *
  * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
  * holding one or two agents, with neighbours rarely in the same one. Five of the tags pick no
@@ -15,7 +16,7 @@
  * The benches split the frame into its flag changes and its walks.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Not, trait, type Entity } from 'koota';
+import { createWorld, Global, Not, R, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -42,8 +43,11 @@ function createCrowd() {
   const Awareness = trait({ level: 0 });
   const Health = trait({ value: 100 });
   const Stamina = trait({ value: 1 });
+  // The time step is one, so the checks stay exact.
+  const Time = trait({ delta: 1 });
 
   const world = createWorld();
+  world.add(Time);
   const state = new Uint8Array(COUNT);
   const selected = new Uint8Array(COUNT);
   const grounded = new Uint8Array(COUNT);
@@ -149,24 +153,24 @@ function createCrowd() {
   };
 
   let moves = 0;
-  function move(position: Vector, velocity: Vector) {
-    position.x += velocity.x;
-    position.y += velocity.y;
+  function move(position: Vector, velocity: Readonly<Vector>, time: { readonly delta: number }) {
+    position.x += velocity.x * time.delta;
+    position.y += velocity.y * time.delta;
   }
   const moveAll = () => {
-    world.query(Position, Velocity).each(move);
+    world.query(Position, R(Velocity, Global(Time))).each(move);
     moves++;
   };
 
   // The visible agents go to a buffer, as they would on their way to a renderer.
   const drawn = new Float64Array(COUNT * 2);
   let drawnCount = 0;
-  function draw(position: Vector) {
+  function draw(position: Readonly<Vector>) {
     drawn[drawnCount++] = position.x;
     drawn[drawnCount++] = position.y;
   }
   // The other two walks write what they work out to a trait of the agent, as a system does.
-  function tire(velocity: Vector, fatigue: { value: number }) {
+  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
     fatigue.value += velocity.x + velocity.y;
   }
   function notice(awareness: { level: number }) {
@@ -174,8 +178,8 @@ function createCrowd() {
   }
   const walkFlagged = () => {
     drawnCount = 0;
-    world.query(Position, IsVisible).each(draw);
-    world.query(Velocity, Fatigue, IsFleeing).each(tire);
+    world.query(R(Position), IsVisible).each(draw);
+    world.query(R(Velocity), Fatigue, IsFleeing).each(tire);
     world.query(Awareness, IsAlert, Not(IsSelected)).each(notice);
     expected[0] += fleeing;
     expected[1] += watchful;

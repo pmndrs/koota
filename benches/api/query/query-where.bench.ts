@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, Where, type ValuePredicate } from 'koota';
+import { createWorld, R, trait, Where, type ValuePredicate } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
@@ -26,7 +26,7 @@ group(`Where ${COUNT}, 10% match @query @query-where`, () => {
                 position.x++;
               })
           : () =>
-              world.query(Position, Health).each((position, health) => {
+              world.query(Position, R(Health)).each((position, health) => {
                 if (health.current < 10) position.x++;
               });
       let walks = 0;

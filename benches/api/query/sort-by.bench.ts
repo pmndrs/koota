@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, ordered, relation, trait, type SortKeySelector } from 'koota';
+import { createWorld, ordered, R, relation, trait, type SortKeySelector } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -16,11 +16,11 @@ group(`sortBy ${COUNT} @sort-by`, () => {
       // column holds floats from the first write.
       const Total = trait({ value: 0.5 });
       for (let i = 0; i < COUNT; i++) world.spawn(Revision, Tile, Total);
-      const query = world.query(Tile, Total);
+      const query = world.query(R(Tile), Total);
       const first = query.first!;
       const view = query.sortBy(Revision, (revision) => revision.current);
       let frames = 1;
-      const visit = (tile: { z: number }, total: { value: number }) => {
+      const visit = (tile: { readonly z: number }, total: { value: number }) => {
         total.value += tile.z;
       };
       view.each(visit);
@@ -95,7 +95,7 @@ group(`ordered children ${COUNT} @ordered-view @relation`, () => {
     const parent = world.spawn(Children);
     let last = parent;
     for (let i = 0; i < COUNT; i++) last = world.spawn(Position({ x: i }), Total, ChildOf(parent));
-    const children = parent.get(Children)!.select(Position, Total);
+    const children = parent.get(Children)!.select(R(Position), Total);
     assert.equal(children.length, COUNT);
     let frames = 0;
 
