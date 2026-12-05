@@ -5,9 +5,9 @@
  * of three states and may be selected, grounded, visible and under any of four status effects,
  * all as tags that change during play. At the app size there are 512 agents. A frame changes 16
  * states, 8 selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order
- * unlike the spawn order. It then moves every agent by the time step held in a world trait, copies
- * the visible ones to a render buffer, tires the fleeing ones and makes the alert ones more aware,
- * each result written to a trait of the agent. A walk marks the traits it only reads.
+ * unlike the spawn order. It then moves every agent, copies the visible ones to a render buffer,
+ * tires the fleeing ones and makes the alert ones more aware, each result written to a trait of
+ * the agent. A walk marks the traits it only reads.
  *
  * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
  * holding one or two agents, with neighbours rarely in the same one. Five of the tags pick no
@@ -16,7 +16,7 @@
  * The benches split the frame into its flag changes and its walks.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Global, Not, R, trait, type Entity } from 'koota';
+import { createWorld, Not, R, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -43,11 +43,8 @@ function createCrowd() {
   const Awareness = trait({ level: 0 });
   const Health = trait({ value: 100 });
   const Stamina = trait({ value: 1 });
-  // The time step is one, so the checks stay exact.
-  const Time = trait({ delta: 1 });
 
   const world = createWorld();
-  world.add(Time);
   const state = new Uint8Array(COUNT);
   const selected = new Uint8Array(COUNT);
   const grounded = new Uint8Array(COUNT);
@@ -153,12 +150,12 @@ function createCrowd() {
   };
 
   let moves = 0;
-  function move(position: Vector, velocity: Readonly<Vector>, time: { readonly delta: number }) {
-    position.x += velocity.x * time.delta;
-    position.y += velocity.y * time.delta;
+  function move(position: Vector, velocity: Readonly<Vector>) {
+    position.x += velocity.x;
+    position.y += velocity.y;
   }
   const moveAll = () => {
-    world.query(Position, R(Velocity, Global(Time))).each(move);
+    world.query(Position, R(Velocity)).each(move);
     moves++;
   };
 
