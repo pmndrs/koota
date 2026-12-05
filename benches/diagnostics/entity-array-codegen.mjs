@@ -1,11 +1,11 @@
 // oxlint-disable typescript/no-implied-eval -- V8 intrinsics are compiled dynamically for diagnostics.
-// Build the publish package, then inspect native traversal through its entity array getters.
+// Build the publish package, then inspect native traversal through a sorted view's entity array getter.
 // NODE_ENV=production node --allow-natives-syntax --print-bytecode --print-bytecode-filter=walk \
 //   --print-opt-code --print-opt-code-filter=walk --trace-turbo-inlining \
-//   benches/diagnostics/entity-array-codegen.mjs query
-// Modes: array, query, sorted. Run each mode in a separate process.
+//   benches/diagnostics/entity-array-codegen.mjs sorted
+// Modes: array, sorted. Run each mode in a separate process.
 const { createWorld, trait } = await import('../../packages/publish/dist/index.js');
-const mode = process.argv[2] ?? 'query';
+const mode = process.argv[2] ?? 'sorted';
 const world = createWorld();
 const Included = trait();
 for (let i = 0; i < 10_000; i++) world.spawn(Included);
@@ -14,9 +14,6 @@ let view;
 switch (mode) {
   case 'array':
     view = { entities: query.toArray() };
-    break;
-  case 'query':
-    view = query;
     break;
   case 'sorted':
     view = query.sort((a, b) => a - b, [Included]);
