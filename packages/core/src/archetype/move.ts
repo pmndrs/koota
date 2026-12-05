@@ -2,11 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import {
-  reconcileListedQueries,
-  reconcileMovedQueries,
-  reconcileTraitQueries,
-} from '../query/reconciliation';
+import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
 import { emit, emitTraitAdded } from '../trait/hooks';
 import {
   dropEntityMembership,
@@ -115,13 +111,8 @@ function settleMove(
   }
   for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
 
-  // A query without a list hears of the whole move once. The others hear of it trait by trait.
-  reconcileMovedQueries(ctx, entity, added, removed);
-  for (let i = 0; i < removed.length; i++) {
-    reconcileListedQueries(ctx, entity, removed[i], 'remove', 0);
-    settleRemoval(eid, removed[i]);
-  }
-  for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add', 0);
+  reconcileMove(ctx, entity, added, removed);
+  for (let i = 0; i < removed.length; i++) settleRemoval(eid, removed[i]);
 
   for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
 }

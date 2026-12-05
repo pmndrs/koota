@@ -319,7 +319,12 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    * those a subscriber watches.
    */
   queries: QueryInstance[];
-  /** Tracking queries (Added/Changed) that include this trait */
+  /**
+   * How many of them keep entities of their own, in a list or in the list of a query that
+   * follows them. Any other is read from where the traits are stored and is never out of date.
+   */
+  keptQueryCount: number;
+  /** Tracking queries (Added/Removed/Changed) that include this trait */
   trackingQueries: QueryInstance[];
   /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
   changeWatchers: QueryInstance[];

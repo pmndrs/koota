@@ -81,11 +81,54 @@ function notifyTransition(query: QueryInstance, entity: Entity, entered: boolean
 }
 
 /**
+ * Tells the queries of a move that changed several traits at once. A query without a list hears
+ * of the whole move once and the others hear of it trait by trait. When a subscriber hears and
+ * some query keeps entities, they all settle before any event is delivered.
+ */
+export function reconcileMove(
+  ctx: WorldContext,
+  entity: Entity,
+  added: TraitInstance[],
+  removed: TraitInstance[]
+): void {
+  if (
+    ctx.subscribedQueryCount !== 0 &&
+    ctx.queryRoot === undefined &&
+    settlesKeptQueries(added, removed)
+  ) {
+    return batchQueryUpdates(ctx, entity, reconcileMove, added, removed);
+  }
+  reconcileMovedQueries(ctx, entity, added, removed);
+  for (let i = 0; i < removed.length; i++) {
+    reconcileListedQueries(ctx, entity, removed[i], 'remove', 0);
+  }
+  for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add', 0);
+}
+
+/** Whether a subscribed query reads a trait of a move and a query that keeps entities reads one. */
+function settlesKeptQueries(added: TraitInstance[], removed: TraitInstance[]): boolean {
+  let subscribed = false;
+  let kept = false;
+  for (let n = 0; n < 2; n++) {
+    const instances = n === 0 ? removed : added;
+    for (let i = 0; i < instances.length; i++) {
+      const instance = instances[i];
+      subscribed ||= instance.subscribedQueryCount !== 0;
+      kept ||=
+        instance.keptQueryCount !== 0 ||
+        instance.trackingQueries.length !== 0 ||
+        instance.anchorRelations.length !== 0;
+    }
+  }
+  return subscribed && kept;
+}
+
+/**
  * Tells the watched queries without a list of a move that changed several traits at once. Each
  * is reached once, however many of its traits changed, and compares the entity before the whole
  * move with the entity after it.
  */
-export function reconcileMovedQueries(
+function reconcileMovedQueries(
   ctx: WorldContext,
   entity: Entity,
   added: TraitInstance[],
@@ -640,7 +683,8 @@ export function hasQuerySubscriptions(query: QueryInstance) {
 
 /**
  * Re-evaluate the queries that include a trait after an entity gained or lost it alone. When one
- * of several has a subscriber, they all settle before any event is delivered.
+ * of several has a subscriber, those that keep entities settle before any event is delivered.
+ * Queries that keep none are settled by the move itself, so their events are delivered in turn.
  */
 export function reconcileTraitQueries(
   ctx: WorldContext,
@@ -651,8 +695,9 @@ export function reconcileTraitQueries(
   if (
     instance.subscribedQueryCount !== 0 &&
     ctx.queryRoot === undefined &&
-    (instance.queries.length + instance.trackingQueries.length > 1 ||
-      instance.anchorRelations.length !== 0)
+    (instance.anchorRelations.length !== 0 ||
+      (instance.queries.length + instance.trackingQueries.length > 1 &&
+        instance.keptQueryCount + instance.trackingQueries.length !== 0))
   ) {
     return batchQueryUpdates(ctx, entity, reconcileTraitQueries, instance, eventType);
   }
@@ -673,7 +718,7 @@ export function reconcileTraitQueries(
  * through several traits passes the id it marks queries with, and a query already matched under
  * it is skipped. With 0 nothing is marked.
  */
-export function reconcileListedQueries(
+function reconcileListedQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
@@ -789,8 +834,12 @@ export function bindTargetFilter(
   const apply = (_ctx: WorldContext, _root: null, sources: readonly Entity[]) => {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
-      if (!query.isTracking) queueQueryRecheck(ctx, inputs, source);
-      else {
+      if (!query.isTracking) {
+        // Outside a batch nothing waits on the answer, so the source is matched here.
+        if (ctx.queryRoot !== undefined) queueQueryRecheck(ctx, inputs, source);
+        else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
+        else removeEntityFromQuery(query, source);
+      } else {
         if (tracked) stampEvent(ctx, pair.stamps!, getEntityId(source), eventType);
         refreshTrackingQuery(ctx, query, source, tracked);
       }
@@ -805,91 +854,50 @@ export function bindTargetFilter(
 }
 
 /**
- * The reconcile phase of every pair write. The entity lost the previous target, gained the new
- * one, or both, and `kept` tells whether it held the relation before the write and still does.
+ * The same for a query that is one required pair and nothing else. The target that entered or
+ * left answers for each of its sources, and only a source with other targets has them searched.
+ * Inside a batch another target started, several targets can change, so the sources wait.
  */
-export function reconcileRelationMove(
+export function bindDirectTargetFilter(
   ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  previous: Entity | undefined,
-  target: Entity | undefined,
-  kept: boolean
-): void {
-  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
-    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
-  }
-  if (previous !== undefined)
-    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
-  if (target === undefined) {
-    if (!kept) instance.reconcileMembership?.(ctx, entity, instance, 'remove');
-    return;
-  }
-  // The pair check below also updates anchored queries.
-  if (!kept && (instance.queries.length || instance.trackingQueries.length)) {
-    instance.reconcileMembership?.(ctx, entity, instance, 'add');
-  }
-  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
-  if (kept && instance.trackingQueries.length !== 0) {
-    reconcileTrackingQueries(ctx, entity, instance, 'add');
-  }
+  query: QueryInstance,
+  relation: TraitInstance,
+  pair: ResolvedRelationFilter
+) {
+  const matches = pair.targetQueryMatches!;
+  const update = (
+    _ctx: WorldContext,
+    _root: null,
+    sources: readonly Entity[],
+    targetMatches: boolean
+  ) => {
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      const eid = getEntityId(source);
+      if (
+        matchesQuery(ctx, query, source) &&
+        (targetMatches ||
+          hasOtherMatchingTarget(relation.relationTargets?.[eid >>> 10]?.[eid & 1023], matches))
+      ) {
+        addEntityToQuery(query, source);
+      } else removeEntityFromQuery(query, source);
+    }
+  };
+  return (target: Entity) => {
+    const sources = getRelationSources(ctx, pair.relation, target);
+    if (ctx.queryRoot !== undefined && ctx.queryRoot !== target) {
+      for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, query.inputs!, sources[i]);
+    } else if (ctx.queryRoot === undefined && sources.length > 1 && hasQuerySubscriptions(query)) {
+      batchQueryUpdates(ctx, null, update, sources, matches.has(target));
+    } else update(ctx, null, sources, matches.has(target));
+  };
 }
 
-/** The reconcile phase of taking a key. The entity gained the trait, or moved from a previous key. */
-export function reconcileIdentifierAssignment(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  pair: IdentifierPair,
-  previous: IdentifierKey | undefined
+function hasOtherMatchingTarget(
+  targets: Entity | Entity[] | undefined,
+  matches: { has(entity: Entity): boolean }
 ) {
-  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
-    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
-  }
-  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
-  if (data.identifier!.queries.size !== 0) {
-    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
-    reconcileKeyQueries(ctx, entity, data, pair.target);
-  }
-  if (previous !== undefined) {
-    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
-    markTraitChanged(ctx, entity, data);
-  }
-}
-
-/** The reconcile phase of giving up a key, for the queries of the trait and of the key. */
-export function reconcileIdentifierRemoval(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  target: IdentifierKey
-) {
-  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
-    return batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
-  }
-  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
-  reconcileKeyQueries(ctx, entity, instance, target);
-}
-
-/** A dying entity only leaves the queries of an identifier and of the key it held. */
-export function reconcileDyingIdentifier(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  target: IdentifierKey
-) {
-  batchQueryUpdates(ctx, entity, exitIdentifierQueries, instance, target);
-}
-
-function exitIdentifierQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  target: IdentifierKey
-) {
-  if (instance.reconcileMembership !== undefined) {
-    reconcileDyingTraitQueries(ctx, entity, instance, undefined);
-  }
-  // A query of the key requires the key, so the entity can only leave it.
-  reconcileKeyQueries(ctx, entity, instance, target);
+  if (!Array.isArray(targets) || targets.length < 2) return false;
+  for (let i = 0; i < targets.length; i++) if (matches.has(targets[i])) return true;
+  return false;
 }
