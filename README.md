@@ -1681,7 +1681,7 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
 
 #### Accessing the store directly
 
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use [`eachRow`](#walking-a-query) instead.
+`getStore` is deprecated. It returns a trait's store, bypasses Koota's guard rails, and remains only for debugging where direct introspection of the store is needed. To read or write columns, use [`eachRow`](#walking-a-query) instead.
 
 ```js
 // Returns SoA or AoS depending on the trait

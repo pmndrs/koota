@@ -4,7 +4,6 @@ import {
   createChanged,
   createRemoved,
   createWorld,
-  getStore,
   Not,
   Or,
   relation,
@@ -451,10 +450,7 @@ describe('Query modifiers', () => {
     entityA.set(Position, { x: 6 }, false);
     expect(world.query(Changed(Position)).length).toBe(0);
 
-    const positions = getStore(world, Position);
-    const eidA = entityA & 0xfffff;
-    positions.x[eidA >>> 10][eidA & 1023] = 10;
-    positions.y[eidA >>> 10][eidA & 1023] = 20;
+    entityA.set(Position, { x: 10, y: 20 }, false);
 
     // Set changed should populate the query.
     entityA.changed(Position);
