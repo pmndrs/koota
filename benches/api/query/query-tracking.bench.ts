@@ -28,7 +28,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     });
   }
 
-  bench('Added, a tag on 1 in 16', function* () {
+  bench('Added, a tag added to 1 in 16 and removed again', function* () {
     warmTraits();
     const Added = createAdded();
     const Tag = trait();
@@ -48,32 +48,33 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     return result;
   });
 
-  bench('Removed, read the lost value of each', function* () {
+  bench('Removed, a trait removed from all and its lost value read', function* () {
     warmWalks();
     warmTraits();
     const Removed = createRemoved();
-    const Lost = trait({ x: 1 });
-    // The walk sums into this trait, as a system would. It starts at a fraction so its column
-    // holds floats from the first write.
+    const Lost = trait({ x: 0.25 });
+    // The walk sums into this trait, as a system would. Every value is a fraction so the
+    // columns hold floats.
     const Total = trait({ value: 0.5 });
     const world = createWorld();
-    const entities = Array.from({ length: COUNT }, () => world.spawn(Lost, Total));
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Total));
     world.query(Removed(Lost), Total);
     let frames = 0;
 
     yield {
+      // The trait goes on outside the timing. Taking it off is what fills the query.
+      before: () => {
+        for (const entity of entities) entity.add(Lost);
+      },
       bench: () => {
         frames++;
-        for (const entity of entities) {
-          entity.add(Lost);
-          entity.remove(Lost);
-        }
+        for (const entity of entities) entity.remove(Lost);
         world.query(Removed(Lost), Total).each((lost, total) => {
           total.value += lost.x;
         });
       },
       snapshot: () => {
-        assert.equal(entities[COUNT - 1].get(Total), { value: 0.5 + frames });
+        assert.equal(entities[COUNT - 1].get(Total), { value: 0.5 + 0.25 * frames });
         return entities.length;
       },
     };

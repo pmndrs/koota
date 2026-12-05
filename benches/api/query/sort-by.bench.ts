@@ -87,14 +87,15 @@ group(`ordered children ${COUNT} @ordered-view @relation`, () => {
     warmWalks();
     const world = createWorld();
     const Position = trait({ x: 0 });
-    // The walk sums into this trait, as a system would. It starts at a fraction so its column
-    // holds floats from the first write.
+    // The walk sums into this trait, as a system would. Every value is a fraction so the
+    // columns hold floats.
     const Total = trait({ value: 0.5 });
     const ChildOf = relation();
     const Children = ordered(ChildOf);
     const parent = world.spawn(Children);
     let last = parent;
-    for (let i = 0; i < COUNT; i++) last = world.spawn(Position({ x: i }), Total, ChildOf(parent));
+    for (let i = 0; i < COUNT; i++)
+      last = world.spawn(Position({ x: i + 0.5 }), Total, ChildOf(parent));
     const children = parent.get(Children)!.select(R(Position), Total);
     assert.equal(children.length, COUNT);
     let frames = 0;
@@ -107,7 +108,7 @@ group(`ordered children ${COUNT} @ordered-view @relation`, () => {
         });
       },
       snapshot: () => {
-        assert.equal(last.get(Total), { value: 0.5 + (COUNT - 1) * frames });
+        assert.equal(last.get(Total), { value: 0.5 + (COUNT - 0.5) * frames });
         return COUNT;
       },
     };

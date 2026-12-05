@@ -6,15 +6,13 @@ import { createSchedule } from './systems/schedule.ts';
 /**
  * Hot and steady, reached through a hierarchy: many mutations and few structural changes.
  *
- * Benchmarks scene-graph-style value propagation over a large synthetic hierarchy:
- * each iteration dirties a small subset of nodes, walks up to collect ancestor state,
- * then propagates updated totals down through descendants using different child storage strategies.
- *
- * Each variant runs in an isolated worker process.
+ * Passes values down a synthetic hierarchy, as a scene graph does. A frame changes one node in a
+ * hundred, walks up from each to add up its ancestors, then writes the new totals to everything
+ * below it. Children are found through an exclusive relation.
  */
 group(`scene graph propagation ${COUNT} @scene @graph @relation @hot @steady`, () => {
-  bench(function* () {
-    const ctx = createSceneGraphContext('child-of-exclusive');
+  bench('frame', function* () {
+    const ctx = createSceneGraphContext();
     const schedule = createSchedule(ctx);
 
     yield {

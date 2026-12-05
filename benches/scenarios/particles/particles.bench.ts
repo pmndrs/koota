@@ -16,7 +16,9 @@ type Vector = { x: number; y: number };
 
 function createParticles(world: World, born: number) {
   const Position = trait({ x: 0, y: 0 });
-  const Velocity = trait({ x: 1, y: 2 });
+  // Steps are a half and a quarter so the columns hold floats, as an app's do. They add without
+  // rounding in any walk order.
+  const Velocity = trait({ x: 0.5, y: 0.25 });
   const Age = trait({ frames: 0 });
   // Heat comes and goes on a live particle.
   const Heat = trait({ value: 0 });
@@ -38,7 +40,7 @@ function createParticles(world: World, born: number) {
   const frame = () => {
     // Last frame's newborns are alive, so setting them alight changes a live entity.
     for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
-    for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i }), Velocity, Age);
+    for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i + 0.5 }), Velocity, Age);
     world.query(Position, R(Velocity)).each(move);
     world.query(Heat).each(cool);
     world.query(Age).each(age);
@@ -60,14 +62,14 @@ group(`particles ${(COUNT / 32) * 15} @particles @hot @dynamic`, () => {
     yield {
       bench: frame,
       snapshot: () => {
-        // Ages 1 to 15 are alive after a frame. A particle of age a sits at y = 2a.
+        // Ages 1 to 15 are alive after a frame. A particle of age a sits at y = a / 4.
         assert.equal(world.query(Position, Velocity).length, 15 * born);
         assert.equal(world.query(Heat).length, 3 * (born / 2));
         let y = 0;
         world.query(R(Position)).each((position) => {
           y += position.y;
         });
-        assert.equal(y, 2 * born * 120);
+        assert.equal(y, 0.25 * born * 120);
         return y;
       },
     };

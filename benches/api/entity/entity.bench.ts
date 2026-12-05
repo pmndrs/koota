@@ -8,20 +8,26 @@ const Velocity = trait({ x: 0, y: 0, z: 0 });
 
 /**
  * Each of these needs the world put back before it runs again. A hook does that around every
- * call and stays out of the timing.
+ * call and stays out of the timing. The world itself is kept, so a spawn lands in a world that
+ * already knows its traits, as it does in an app after its first frame.
  */
 group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
   bench('spawn with 1 trait', function* () {
     warmTraits();
     const world = createWorld();
+    const entities: Entity[] = [];
 
     yield {
       bench: () => {
-        for (let i = 0; i < COUNT; i++) world.spawn(Position);
+        for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position);
       },
-      after: () => world.reset(),
+      after: () => {
+        for (let i = 0; i < COUNT; i++) entities[i].destroy();
+      },
+      // Counted without a query, which the spawns would then have to keep up to date.
       snapshot: () => {
-        const spawned = world.query(Position).length;
+        let spawned = 0;
+        for (let i = 0; i < COUNT; i++) if (entities[i].has(Position)) spawned++;
         assert.equal(spawned, COUNT);
         return spawned;
       },
@@ -34,14 +40,21 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     warmTraits();
     const Tag = trait();
     const world = createWorld();
+    const entities: Entity[] = [];
 
     yield {
       bench: () => {
-        for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Tag);
+        for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Tag);
       },
-      after: () => world.reset(),
+      after: () => {
+        for (let i = 0; i < COUNT; i++) entities[i].destroy();
+      },
       snapshot: () => {
-        const spawned = world.query(Position, Velocity, Tag).length;
+        let spawned = 0;
+        for (let i = 0; i < COUNT; i++) {
+          if (entities[i].has(Position) && entities[i].has(Velocity) && entities[i].has(Tag))
+            spawned++;
+        }
         assert.equal(spawned, COUNT);
         return spawned;
       },

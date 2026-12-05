@@ -90,7 +90,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
       });
     };
     return checksum();
-  });
+  }).batch(true);
 
   bench('each with a world trait', function* () {
     warmWalks();
@@ -104,7 +104,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
       });
     };
     return checksum();
-  });
+  }).batch(true);
 
   bench('each with read terms', function* () {
     warmWalks();
@@ -118,7 +118,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
       });
     };
     return checksum();
-  });
+  }).batch(true);
 
   bench('eachRow', function* () {
     const { world, query, checksum } = setup();
@@ -184,7 +184,10 @@ group(`observed walk ${COUNT} @query @query-walk @observed`, () => {
   }
 });
 
-/** Sheds a tag from every entity of the walked query, which defers each removal to the next run. */
+/**
+ * Sheds a tag from every entity of the walked query, which defers each removal to the next run.
+ * The tag returns in a hook, outside the timing.
+ */
 group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
   bench('shed a tag from every entity', function* () {
     warmWalks();
@@ -195,14 +198,21 @@ group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
     const shed = (_position: unknown, entity: Entity) => {
       entity.remove(Dirty);
     };
-    let left = 0;
-    yield () => {
-      world.query(query).each(shed);
-      // Reading the query commits the removals before the tag returns.
-      left += world.query(query).length;
-      for (let i = 0; i < COUNT; i++) entities[i].add(Dirty);
+    yield {
+      // Reading the query commits the removals.
+      bench: () => {
+        world.query(query).each(shed);
+        return world.query(query).length;
+      },
+      after: () => {
+        for (let i = 0; i < COUNT; i++) entities[i].add(Dirty);
+      },
+      snapshot: () => {
+        const left = world.query(query).length;
+        assert.equal(left, 0);
+        return left;
+      },
     };
     world.destroy();
-    return left;
   });
 });

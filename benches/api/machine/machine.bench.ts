@@ -31,6 +31,7 @@ group(`machine transitions ${COUNT} @machine @mutation`, () => {
           assert.equal(Download.current(entities[COUNT - 1]), Idle);
           assert.equal(entities[COUNT - 1].has(Loading), false);
           assert.equal(events, transitions);
+          assert.equal(transitions > 0, observed);
           return entities.length;
         },
       };
