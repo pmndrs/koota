@@ -12,7 +12,33 @@ export function createAddBatch(): AddBatch {
     updateCount: 0,
     hooks: [],
     hookCount: 0,
+    traits: undefined,
+    values: undefined,
   };
+}
+
+/**
+ * Starts a borrowed list with its first entry. A list comes back one entry long, since one that
+ * is emptied gives up its room, so the entry takes that place and the rest are pushed after it.
+ */
+export function startList<T>(list: T[] | undefined, first: T): T[] {
+  const started = list ?? [];
+  started[0] = first;
+  return started;
+}
+
+/**
+ * Hands the lists of an add back, cut to one entry by popping, which is cheaper than setting a
+ * length. The values are let go and the traits stay with the world.
+ */
+export function returnLists(batch: AddBatch, traits: TraitInstance[], values: unknown[]) {
+  while (traits.length > 1) {
+    traits.pop();
+    values.pop();
+  }
+  values[0] = undefined;
+  batch.traits = traits;
+  batch.values = values;
 }
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */

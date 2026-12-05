@@ -493,4 +493,11 @@ export type AddBatch = {
   /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
   hooks: unknown[];
   hookCount: number;
+  /**
+   * The list an add gathers its plain traits in, and the list of the values given for them. An
+   * add borrows both and hands them back, so they are made once. While they are out, an add that
+   * starts inside that one makes its own.
+   */
+  traits: TraitInstance[] | undefined;
+  values: unknown[] | undefined;
 };
