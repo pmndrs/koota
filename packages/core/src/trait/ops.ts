@@ -64,12 +64,25 @@ export /* @inline */ function addTrait(
   } else {
     beginRootDefer(ctx);
     try {
-      if (traits.length > 1) applyAddBatch(ctx, entity, traits);
-      else applyAddTrait(ctx, entity, traits);
+      // The rest array is handed to no call, so an add of one trait never allocates it.
+      if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
+      else applyAddRest(ctx, entity, ...traits);
     } finally {
       endRootDefer(ctx);
     }
   }
+}
+
+/**
+ * Adds several traits as one change. The rest parameter is an array of its own, so the caller's
+ * rest array is never handed over.
+ */
+export function applyAddRest(
+  ctx: WorldContext,
+  entity: Entity,
+  ...traits: readonly ConfigurableTrait[]
+) {
+  if (traits.length !== 0) applyAddBatch(ctx, entity, traits);
 }
 
 /** Logs the add of one trait, the common case, with no argument array. */
@@ -202,48 +215,40 @@ function runHeldCalls(
 
 /** The add of one trait as a command, the common case, which keeps argument arrays out of the log. */
 function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  applyAddTrait(ctx, entity, [config]);
+  applyAddOne(ctx, entity, config);
 }
 
 /**
  * Adds one trait to a live entity inside the caller's defer scope. It is in no batch, so its
- * phases run back to back, write, settle, notify.
+ * phases run back to back, write, settle, notify. It takes the trait itself, so the common add
+ * needs no argument array.
  */
-export /* @inline */ function applyAddTrait(
+export /* @inline */ function applyAddOne(
   ctx: WorldContext,
   entity: Entity,
-  traits: readonly ConfigurableTrait[]
+  config: ConfigurableTrait
 ) {
-  const eid = getEntityId(entity);
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    let trait: Trait;
-    let params: Record<string, any> | undefined;
-    if (typeof config === 'function') {
-      trait = config as Trait;
-    } else if (Array.isArray(config)) {
-      trait = config[0];
-      params = config[1];
-    } else {
-      addPair(ctx, entity, config, traits, i, undefined);
-      continue;
-    }
-
+  if (typeof config !== 'function' && !Array.isArray(config)) {
+    addPair(ctx, entity, config, [config], 0, undefined);
+  } else {
+    const trait = (typeof config === 'function' ? config : config[0]) as Trait;
     // One instance load serves the membership check, registration and the add.
+    const eid = getEntityId(entity);
     let instance = getTraitInstance(ctx.traitInstances, trait);
     if (
-      instance !== undefined &&
-      (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0
-    )
-      continue;
-    if (trait[$internal].kind === 'machine') /* @cold */ {
-      addMachineTrait(ctx, entity, trait, params, traits, undefined);
-    } else {
-      if (instance === undefined) instance = registerTrait(ctx, trait);
-      // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
-      trait[$internal].add(ctx, eid, instance.store, params);
-      grantTraitMembership(ctx, entity, instance);
-      emitTraitAdded(entity, instance, undefined);
+      instance === undefined ||
+      (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0
+    ) {
+      const params = typeof config === 'function' ? undefined : config[1];
+      if (trait[$internal].kind === 'machine') /* @cold */ {
+        addMachineTrait(ctx, entity, trait, params, [config], undefined);
+      } else {
+        if (instance === undefined) instance = registerTrait(ctx, trait);
+        // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
+        trait[$internal].add(ctx, eid, instance.store, params);
+        grantTraitMembership(ctx, entity, instance);
+        emitTraitAdded(entity, instance, undefined);
+      }
     }
   }
 }
@@ -322,7 +327,7 @@ export function applyUpsertTrait(
       trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
       notifyTraitChanged(ctx, entity, instance);
     } else {
-      applyAddTrait(ctx, entity, [[trait, value]]);
+      applyAddOne(ctx, entity, [trait, value]);
     }
   } else if (
     typeof trait.target === 'number' &&
