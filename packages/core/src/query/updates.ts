@@ -65,10 +65,13 @@ export function queueQueryRecheck(
   if (!subjects.length) {
     const pending = ctx.pendingQueries;
     let i = pending.length;
-    // Queries of one depth are checked in the order their inputs changed.
-    while (i > 0 && pending[i - 1].depth <= inputs.depth) i--;
-    if (i === pending.length) pending.push(inputs);
-    else pending.splice(i, 0, inputs);
+    // Queries of one depth are checked in the order their inputs changed. The ones that wait
+    // behind this one move up a place as they are passed, which makes no list as a splice would.
+    while (i > 0 && pending[i - 1].depth <= inputs.depth) {
+      pending[i] = pending[i - 1];
+      i--;
+    }
+    pending[i] = inputs;
   }
   subjects.add(entity);
   if (tracked) (inputs.tracked ??= new SparseSet()).add(entity);
