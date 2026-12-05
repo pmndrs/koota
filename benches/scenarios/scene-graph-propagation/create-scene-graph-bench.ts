@@ -1,12 +1,10 @@
-import { createChanged, createWorld, ordered, relation, trait, type Entity, type World } from 'koota';
+import { createChanged, createWorld, relation, trait, type Entity, type World } from 'koota';
 import { CONFIG } from './config.ts';
 
 /**
  * Dirties a mix of leaves and groups, then propagates ancestor totals to descendants.
  * Fixed batches balance estimated traversal cost by depth and subtree size.
  */
-export type SceneGraphVariant = 'child-of-exclusive' | 'child-of-not-exclusive' | 'ordered-relation';
-
 export type SceneGraphContext = {
   world: World;
   dirty: (ctx: { world: World }) => void;
@@ -14,30 +12,30 @@ export type SceneGraphContext = {
   snapshot: () => number;
 };
 
-function createTraits(variant: SceneGraphVariant) {
-  const ChildOf = variant === 'child-of-not-exclusive' ? relation() : relation({ exclusive: true });
-  const OrderedChildren = variant === 'ordered-relation' ? ordered(ChildOf) : null;
+function createTraits() {
+  const ChildOf = relation({ exclusive: true });
   const IsGroup = trait();
   const IsObject = trait();
   const Value = trait({ value: 0 });
   const TotalValue = trait({ value: 0 });
 
-  return { ChildOf, OrderedChildren, IsGroup, IsObject, Value, TotalValue };
+  return { ChildOf, IsGroup, IsObject, Value, TotalValue };
 }
 
 type Traits = ReturnType<typeof createTraits>;
 
 function buildGraph(world: World, traits: Traits) {
-  const { ChildOf, OrderedChildren, IsGroup, IsObject, Value, TotalValue } = traits;
+  const { ChildOf, IsGroup, IsObject, Value, TotalValue } = traits;
   const { targetEntityCount, bottomLeafFraction, groupChildrenCycle, objectChildrenCycle } = CONFIG;
   const allEntities: Entity[] = [];
+  // Groups in spawn order. A query promises no order and the graph must not depend on one.
+  const groups: Entity[] = [];
 
   const spawnGroup = () => {
     const value = Value({ value: (allEntities.length * 37) % 65 });
-    const group = OrderedChildren
-      ? world.spawn(IsGroup, OrderedChildren, value)
-      : world.spawn(IsGroup, value);
+    const group = world.spawn(IsGroup, value);
     allEntities.push(group);
+    groups.push(group);
     return group;
   };
 
@@ -91,23 +89,18 @@ function buildGraph(world: World, traits: Traits) {
     pending = nextPending.concat(pending.slice(pendingIndex));
   }
 
-  const root =
-    pending.length === 1
-      ? pending[0]
-      : OrderedChildren
-        ? world.spawn(IsGroup, OrderedChildren, Value({ value: 0 }))
-        : world.spawn(IsGroup, Value({ value: 0 }));
+  const root = pending.length === 1 ? pending[0] : world.spawn(IsGroup, Value({ value: 0 }));
 
   if (pending.length > 1) {
+    groups.push(root);
     for (const child of pending) {
       child.add(ChildOf(root));
     }
   }
 
   if (allEntities.length < targetEntityCount) {
-    const groups = world.query(IsGroup);
     for (let i = 0; allEntities.length < targetEntityCount; i++) {
-      spawnLeaf().add(ChildOf(groups.at(i % groups.length)!));
+      spawnLeaf().add(ChildOf(groups[i % groups.length]));
     }
   }
 
@@ -183,10 +176,7 @@ function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits) {
   };
 }
 
-function createPropagateSystem(
-  traits: Pick<Traits, 'ChildOf' | 'OrderedChildren' | 'Value' | 'TotalValue'>
-) {
-  const { ChildOf, OrderedChildren, Value, TotalValue } = traits;
+function createPropagateSystem({ ChildOf, Value, TotalValue }: Traits) {
   const Changed = createChanged();
 
   const collectAncestorSum = (entity: Entity) => {
@@ -199,7 +189,7 @@ function createPropagateSystem(
     return sum;
   };
 
-  const propagateUnordered = (world: World, entity: Entity, ancestorSum: number) => {
+  const propagate = (world: World, entity: Entity, ancestorSum: number) => {
     const total = ancestorSum + entity.get(Value)!.value;
 
     if (entity.has(TotalValue)) {
@@ -207,40 +197,20 @@ function createPropagateSystem(
     }
 
     for (const child of world.query(ChildOf(entity))) {
-      propagateUnordered(world, child, total);
-    }
-  };
-
-  const propagateOrdered = (entity: Entity, ancestorSum: number) => {
-    const total = ancestorSum + entity.get(Value)!.value;
-
-    if (entity.has(TotalValue)) {
-      entity.set(TotalValue, { value: total });
-    }
-
-    const children = entity.get(OrderedChildren!);
-    if (!children) return;
-
-    for (let i = 0; i < children.length; i++) {
-      propagateOrdered(children.at(i)!, total);
+      propagate(world, child, total);
     }
   };
 
   return ({ world }: { world: World }) => {
     for (const entity of world.query(Changed(Value))) {
-      const ancestorSum = collectAncestorSum(entity);
-      if (OrderedChildren) {
-        propagateOrdered(entity, ancestorSum);
-      } else {
-        propagateUnordered(world, entity, ancestorSum);
-      }
+      propagate(world, entity, collectAncestorSum(entity));
     }
   };
 }
 
-export function createSceneGraphContext(variant: SceneGraphVariant): SceneGraphContext {
+export function createSceneGraphContext(): SceneGraphContext {
   const world = createWorld();
-  const traits = createTraits(variant);
+  const traits = createTraits();
   const allEntities = buildGraph(world, traits);
   const dirty = createDirtySystem(allEntities, traits);
   const propagate = createPropagateSystem(traits);

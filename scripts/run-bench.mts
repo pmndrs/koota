@@ -7,6 +7,7 @@ const repoDir = fileURLToPath(new URL('../', import.meta.url));
 const benchDir = join(repoDir, 'benches/');
 const args: string[] = [];
 let asserts = 'off';
+let size = 'app';
 
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -17,15 +18,26 @@ for (let i = 2; i < process.argv.length; i++) {
       process.exit(1);
     }
     asserts = mode;
+  } else if (arg === '--size' || arg.startsWith('--size=')) {
+    size = arg === '--size' ? process.argv[++i] : arg.slice('--size='.length);
+    if (size !== 'app' && size !== 'large') {
+      console.error('Expected --size app or --size large.');
+      process.exit(1);
+    }
   } else {
     args.push(arg);
   }
 }
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`Usage: pnpm bench [--asserts on|off] [Labs arguments]
+  console.log(`Usage: pnpm bench [--asserts on|off] [--size app|large] [Labs arguments]
 
 Assertions default to off. Benchmark runs compile Koota with the selected mode.
+
+Worlds default to the size of the common app, 512 entities. A large run builds 16,384, and its
+groups carry that count in their names, so results of the two sizes never compare.
+
+  pnpm bench --size large '@query-walk'
 
   pnpm bench --asserts off '@accessor' -n accessors-off
   pnpm bench --asserts on '@accessor' -n accessors-on
@@ -37,6 +49,13 @@ checkout directory, such as a worktree, and is compiled on its own before the ru
 
   git worktree add ../koota-base canary
   pnpm bench --against ../koota-base '@entity' -n entity
+
+For add-trait and sparse React comparisons, keep a baseline with the same bench definitions
+before changing Koota. These commands run 12 fresh processes per side.
+
+  git worktree add --detach ../koota-bench-base HEAD
+  pnpm bench:add-trait --against ../koota-bench-base -n add-trait
+  pnpm bench:react-1-in-16 --against ../koota-bench-base -n react-1-in-16
 
 Labs arguments and result commands are forwarded unchanged.`);
   process.exit(0);
@@ -126,7 +145,7 @@ function compileSide(flag: string) {
 if (['baseline', 'compare', 'list', 'clear', 'delete', 'prune'].includes(args[0])) {
   run(['exec', 'labs', ...args]);
 } else {
-  console.log(`Koota benchmarks: asserts ${asserts} (compiled)`);
+  console.log(`Koota benchmarks: asserts ${asserts} (compiled), size ${size}`);
   // A candidate directory stands in for the working tree, which then has nothing to compile.
   if (!args.includes('--candidate')) compile(repoDir);
   compileSide('--against');
@@ -134,5 +153,6 @@ if (['baseline', 'compare', 'list', 'clear', 'delete', 'prune'].includes(args[0]
   run(['exec', 'labs', ...args], {
     ...process.env,
     KOOTA_BENCH_BUILD: join('.labs', 'build', `asserts-${asserts}`),
+    KOOTA_BENCH_SIZE: size,
   });
 }

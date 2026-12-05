@@ -6,6 +6,8 @@
   "prettier": "./.config/prettier/base.json",
   "scripts": {
     "bench": "node scripts/run-bench.mts",
+    "bench:add-trait": "pnpm bench api/query/query.bench.ts --filter \"add trait when 20 queries active\" --blocks 12",
+    "bench:react-1-in-16": "pnpm bench react-hooks.bench.ts --filter \"1 in 16 entities change\" --blocks 12",
     "build": "pnpm -F koota build",
     "examples": "tsx ./scripts/examples.ts",
     "release": "pnpm test:build && pnpm -F koota publish",
