@@ -2,19 +2,19 @@
  * Cold and dynamic: few mutations and many structural changes. Presence is the data.
  *
  * Agents hold one of three states as a tag, some are selected, and some target another agent
- * through a relation. There are 512 agents. A frame moves 32 to their next state, selects 8, retargets 16
- * and then reads who is in which state. No field is written, so a change has no value to move.
+ * through a relation. At the app size there are 512 agents. A frame moves 32 to their next state,
+ * selects 8, retargets 16 and then reads who is in which state. No field is written, so a change has no value to move.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait, type Entity } from 'koota';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
-// The size the common app has. Every count below is a share of it.
-const COUNT = 512;
+// Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-group('agent states 512 @agent-states @cold @dynamic', () => {
+group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => {
   bench('frame', function* () {
     warmWalks();
     warmTraits();

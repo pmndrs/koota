@@ -1,113 +1,85 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createChanged, createQuery, createWorld, type Entity, Not, trait } from 'koota';
+import { createQuery, createWorld, Not, relation, trait, type Entity } from 'koota';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
 const Position = trait({ x: 0, y: 0, z: 0 });
-const Velocity = trait({ vx: 0, vy: 0, vz: 0 });
+const Velocity = trait({ x: 0, y: 0, z: 0 });
 const Health = trait({ hp: 100 });
+const IsPlayer = trait();
 const IsActive = trait();
-const IsStatic = trait();
 const HasPhysics = trait();
 const HasRender = trait();
+const ChildOf = relation();
 
-group('query matching 50k @query', () => {
-  bench('1 trait, ~1% match', function* () {
+/**
+ * A query written inline is found again on every call. One matching entity keeps the result
+ * small and constant, so these measure the call itself and do not follow the bench size.
+ */
+group('query call @query @query-api', () => {
+  const setup = () => {
     const world = createWorld();
-    for (let i = 0; i < 50_000; i++) {
-      if (i % 100 === 0) world.spawn(Velocity);
-      else world.spawn();
-    }
+    const grandparent = world.spawn(IsActive);
+    const parent = world.spawn(IsPlayer, ChildOf(grandparent));
+    const entity = world.spawn(Position, Velocity, Health, ChildOf(parent));
+    // A sibling that does not match shows when a call loses its leading trait.
+    world.spawn(ChildOf(parent));
+    return { world, parent, entity };
+  };
 
-    const result = yield () => world.query(Velocity);
-
+  bench('inline, 2 traits', function* () {
+    const { world, entity } = setup();
+    assert.equal(world.query(Position, Velocity).toArray(), [entity]);
+    yield () => world.query(Position, Velocity);
     world.destroy();
-    return result.length;
   });
 
-  bench('3 traits, ~16% match', function* () {
-    const world = createWorld();
-    for (let i = 0; i < 50_000; i++) {
-      const traits: any[] = [Position];
-      if (i % 2 === 0) traits.push(Velocity);
-      if (i % 3 === 0) traits.push(Health);
-      world.spawn(...traits);
-    }
-
-    const result = yield () => world.query(Position, Velocity, Health);
-
+  bench('inline, 2 traits + Not', function* () {
+    const { world, entity } = setup();
+    assert.equal(world.query(Position, Velocity, Not(IsPlayer)).toArray(), [entity]);
+    yield () => world.query(Position, Velocity, Not(IsPlayer));
     world.destroy();
-    return result.length;
   });
 
-  bench('2 traits, 50% entities excluded', function* () {
-    const world = createWorld();
-    for (let i = 0; i < 50_000; i++) {
-      if (i % 2 === 0) world.spawn(Position, IsStatic);
-      else world.spawn(Position);
-    }
-
-    const result = yield () => world.query(Position, Not(IsStatic));
-
+  bench('inline, trait + wildcard pair', function* () {
+    const { world, entity } = setup();
+    assert.equal(world.query(Position, ChildOf('*')).toArray(), [entity]);
+    yield () => world.query(Position, ChildOf('*'));
     world.destroy();
-    return result.length;
   });
-});
 
-group('queryFirst 10k matches @query @query-first', () => {
-  for (const mode of ['inline', 'cached'] as const) {
-    bench(mode, function* () {
-      const world = createWorld();
-      const Position = trait({ x: 0 });
-      const entities: Entity[] = [];
-      for (let i = 0; i < 10_000; i++) entities.push(world.spawn(Position));
-      const query = createQuery(Position);
-      const first =
-        mode === 'cached' ? () => world.queryFirst(query) : () => world.queryFirst(Position);
-      let result = first();
-      assert.equal(result, entities[0]);
+  bench('inline, trait + pair with a target', function* () {
+    const { world, parent, entity } = setup();
+    assert.equal(world.query(Position, ChildOf(parent)).toArray(), [entity]);
+    yield () => world.query(Position, ChildOf(parent));
+    world.destroy();
+  });
 
-      yield {
-        bench: () => (result = first()),
-        snapshot: () => {
-          assert.equal(result, entities[0]);
-          return result;
-        },
-      };
+  bench('created query, 2 traits', function* () {
+    const { world, entity } = setup();
+    const query = createQuery(Position, Velocity);
+    assert.equal(world.query(query).toArray(), [entity]);
+    yield () => world.query(query);
+    world.destroy();
+  });
 
-      world.destroy();
-    });
-  }
-
-  bench('change and consume tracking', function* () {
-    const world = createWorld();
-    const Position = trait({ x: 0 });
-    const Changed = createChanged();
-    const query = createQuery(Changed(Position));
-    const entities: Entity[] = [];
-    for (let i = 0; i < 10_000; i++) entities.push(world.spawn(Position));
-    let result = world.queryFirst(query);
-    assert.equal(result, entities[0]);
-
-    yield {
-      bench: () => {
-        for (const entity of entities) entity.changed(Position);
-        return (result = world.queryFirst(query));
-      },
-      snapshot: () => {
-        assert.equal(result, entities[0]);
-        assert.equal(world.queryFirst(query), undefined);
-        return result;
-      },
-    };
-
+  bench('queryFirst inline, 2 traits', function* () {
+    const { world, entity } = setup();
+    assert.equal(world.queryFirst(Position, Velocity), entity);
+    yield () => world.queryFirst(Position, Velocity);
     world.destroy();
   });
 });
 
-group('query maintenance 10k @query @maintenance', () => {
-  const buildWithQueries = () => {
+/**
+ * Structural changes while the world holds the queries of twenty systems. Each bench needs the
+ * world put back before it runs again, so it times its own work. A short bench is otherwise run
+ * several times between resets, and every run after the first would find nothing left to do.
+ */
+group(`query maintenance ${COUNT} @query @maintenance`, () => {
+  const setup = () => {
     const world = createWorld();
-    const traitSubsets = [
+    for (const terms of [
       [Position],
       [Velocity],
       [Health],
@@ -128,49 +100,65 @@ group('query maintenance 10k @query @maintenance', () => {
       [Position, Velocity, HasRender],
       [Position, Velocity, HasPhysics],
       [Position, Velocity, Health, HasRender],
-    ];
-    for (const subset of traitSubsets) world.query(...subset);
+    ]) {
+      world.query(...terms);
+    }
     return world;
   };
 
   bench('spawn when 20 queries active', function* () {
     warmTraits();
-    const world = buildWithQueries();
+    const world = setup();
+
+    let spawned = 0;
+
+    const run = () => {
+      const start = performance.now();
+      for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health);
+      const elapsed = performance.now() - start;
+      spawned = world.query(Position, Velocity, Health).length;
+      for (const entity of world.query(Position)) entity.destroy();
+      // Commit removals while the world is empty.
+      world.query(Position);
+      return elapsed * 1e6;
+    };
+
     yield {
-      bench: () => {
-        for (let i = 0; i < 10_000; i++) {
-          world.spawn(Position, Velocity, Health);
-        }
-      },
-      snapshot: () => world.query(Position, Velocity, Health).length,
-      after: () => {
-        for (const entity of world.query(Position)) entity.destroy();
-        // Commit removals while the world is empty.
-        world.query(Position);
+      heap: false,
+      manual: run,
+      snapshot: () => {
+        assert.equal(spawned, COUNT);
+        return spawned;
       },
     };
+
     world.destroy();
   });
 
   bench('add trait when 20 queries active', function* () {
     warmTraits();
-    const world = buildWithQueries();
-    const entities: Entity[] = [];
-    for (let i = 0; i < 10_000; i++) {
-      entities.push(world.spawn(Position, Velocity));
-    }
+    const world = setup();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
+
+    let matched = 0;
+
+    const run = () => {
+      const start = performance.now();
+      for (let i = 0; i < entities.length; i++) entities[i].add(HasRender);
+      const elapsed = performance.now() - start;
+      matched = world.query(Position, HasRender).length;
+      for (const entity of entities) entity.remove(HasRender);
+      // Commit removals before the next add.
+      world.query(HasRender);
+      return elapsed * 1e6;
+    };
 
     yield {
-      bench: () => {
-        for (let i = 0; i < entities.length; i++) {
-          entities[i].add(HasRender);
-        }
-      },
-      snapshot: () => world.query(Position, HasRender).length,
-      after: () => {
-        for (const entity of entities) entity.remove(HasRender);
-        // Commit removals before the next add.
-        world.query(HasRender);
+      heap: false,
+      manual: run,
+      snapshot: () => {
+        assert.equal(matched, COUNT);
+        return matched;
       },
     };
 
@@ -179,25 +167,58 @@ group('query maintenance 10k @query @maintenance', () => {
 
   bench('remove trait and query when 20 queries active', function* () {
     warmTraits();
-    const world = buildWithQueries();
-    const entities: Entity[] = [];
-    for (let i = 0; i < 10_000; i++) {
-      entities.push(world.spawn(Position, Velocity, Health, HasRender));
-    }
+    const world = setup();
+    const entities: Entity[] = Array.from({ length: COUNT }, () =>
+      world.spawn(Position, Velocity, Health, HasRender)
+    );
+
+    let left = 0;
+
+    const run = () => {
+      const start = performance.now();
+      for (let i = 0; i < entities.length; i++) entities[i].remove(Velocity);
+      left = world.query(Position, Velocity).length;
+      const elapsed = performance.now() - start;
+      for (const entity of entities) entity.add(Velocity);
+      return elapsed * 1e6;
+    };
 
     yield {
-      bench: () => {
-        for (let i = 0; i < entities.length; i++) {
-          entities[i].remove(Velocity);
-        }
-        return world.query(Position, Velocity).length;
-      },
-      snapshot: () => world.query(Position, Velocity).length,
-      after: () => {
-        for (const entity of entities) entity.add(Velocity);
+      heap: false,
+      manual: run,
+      snapshot: () => {
+        assert.equal(left, 0);
+        return left;
       },
     };
 
     world.destroy();
+  });
+
+  bench('destroyAll on a query', function* () {
+    warmTraits();
+    const Expired = trait();
+    let remaining = 0;
+
+    yield {
+      heap: false,
+      manual: () => {
+        const world = createWorld();
+        for (let i = 0; i < COUNT; i++) world.spawn(Expired, Position);
+        world.spawn(Position);
+        const expired = world.query(Expired);
+        const positions = world.query(Position);
+        const start = performance.now();
+        expired.destroyAll();
+        const elapsed = performance.now() - start;
+        remaining = positions.length;
+        world.destroy();
+        return elapsed * 1e6;
+      },
+      snapshot: () => {
+        assert.equal(remaining, 1);
+        return remaining;
+      },
+    };
   });
 });
