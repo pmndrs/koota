@@ -138,7 +138,14 @@ function moveRecords(
     const instance = added[i];
     const context = instance.trait[$internal];
     if (!instance.splits) context.add(ctx, eid, instance.store, values[i]);
-    else (records ??= new Array<unknown>(added.length))[i] = context.rowAccessors!.init(values[i]);
+    else {
+      if (records === undefined) {
+        // Borrowed, so a move that starts inside a value being made finds none and makes its own.
+        records = graph.records ?? [];
+        graph.records = undefined;
+      }
+      records[i] = context.rowAccessors!.init(values[i]);
+    }
   }
   if (from !== to) {
     // With traits only added the old archetype's columns are the shared ones, with traits only
@@ -152,7 +159,9 @@ function moveRecords(
       const instance = added[i];
       if (!instance.splits) continue;
       instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, records[i]);
+      records[i] = undefined;
     }
+    graph.records = records;
   }
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];

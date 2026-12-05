@@ -115,6 +115,11 @@ export type ArchetypeGraph = {
   /** The id of that entity, or -1. Matching reads it for every entity, so it is a number. */
   leavingId: number;
   /**
+   * The values a move makes for its table traits before the row moves, each at its trait's place
+   * in the move. A move borrows the list and hands it back empty, so it is made once.
+   */
+  records: unknown[] | undefined;
+  /**
    * The ids of archetypes that were emptied and dropped while the world lives. An id is not used
    * again until the world gives its ids back, so what a reader keeps by archetype id never comes
    * to mean another archetype.

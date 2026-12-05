@@ -48,7 +48,7 @@ import {
 import type { Relation, RelationPair } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { getEntityContext, sharedPageOwners } from '../entity/page-allocator';
-import { holdTraitAdded } from './add-batch';
+import { holdTraitAdded, returnLists, startList } from './add-batch';
 import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
 import { storageHook } from './storage-hook';
 import {
@@ -144,6 +144,7 @@ export function applyAddOne(ctx: WorldContext, entity: Entity, config: Configura
  */
 function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
   const eid = getEntityId(entity);
+  const batch = ctx.addBatch;
   // A row moves once, so every value is gathered before anything is stored.
   let added: TraitInstance[] | undefined;
   let values: unknown[] | undefined;
@@ -165,10 +166,19 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
     if (holdsTrait(ctx, eid, instance) || (added !== undefined && added.includes(instance))) {
       continue;
     }
-    (added ??= []).push(instance);
-    (values ??= []).push(params);
+    if (added === undefined) {
+      added = startList(batch.traits, instance);
+      values = startList(batch.values, params);
+      batch.traits = batch.values = undefined;
+    } else {
+      added.push(instance);
+      values!.push(params);
+    }
   }
-  if (added !== undefined) moveEntity(ctx, entity, added, values!, NONE);
+  if (added !== undefined) {
+    moveEntity(ctx, entity, added, values!, NONE);
+    returnLists(batch, added, values!);
+  }
 }
 
 /**
@@ -220,8 +230,14 @@ function applyAddBatch(
       if (holdsTrait(ctx, eid, instance) || (added !== undefined && added.includes(instance))) {
         continue;
       }
-      (added ??= []).push(instance);
-      (values ??= []).push(params);
+      if (added === undefined) {
+        added = startList(batch.traits, instance);
+        values = startList(batch.values, params);
+        batch.traits = batch.values = undefined;
+      } else {
+        added.push(instance);
+        values!.push(params);
+      }
     }
     if (added !== undefined) placeGained(ctx, entity, batch, added, values!);
   } finally {
@@ -243,6 +259,7 @@ function placeGained(
     batch.gained[batch.gainedCount++] = added[i];
     holdTraitAdded(batch, added[i], undefined);
   }
+  returnLists(batch, added, values);
 }
 
 /** Settle queries, then deliver hooks in argument order. A hook that throws ends the delivery. */

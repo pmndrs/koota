@@ -411,6 +411,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
     ctx.traits.clear();
     ctx.relations.length = 0;
+    // The buffers of the last adds still name traits that are gone.
+    ctx.addBatch = createAddBatch();
 
     ctx.queriesHashMap.clear();
     // Events still waiting belong to subscriptions that are gone.
