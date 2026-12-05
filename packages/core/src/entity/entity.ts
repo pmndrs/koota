@@ -17,7 +17,7 @@ import { detachRelationTargets, getStoredRelationTargets } from '../relation/tar
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
-import { applyAddBatch, applyAddTrait } from '../trait/ops';
+import { applyAddBatch, applyAddOne } from '../trait/ops';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
@@ -39,7 +39,7 @@ export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): En
 
     // Spawn is create then add. A trait that throws leaves the earlier ones in place.
     if (traits.length > 1) applyAddBatch(ctx, entity, traits);
-    else applyAddTrait(ctx, entity, traits);
+    else if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
 
     /* @cold */ if (
       ctx.entitySpawnSubscriptions.size > 0 &&

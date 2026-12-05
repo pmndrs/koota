@@ -1,19 +1,33 @@
 import { PAGE_SIZE } from '../entity/handle';
 import type { Schema, Store } from './types';
 
-export function createStore<T extends Schema>(schema: T): Store<T>;
-export function createStore(schema: Schema): unknown {
-  if (typeof schema === 'function') {
-    return [];
-  } else {
-    const store: Record<string, unknown[]> = {};
+/** The function that makes a store, per list of keys. */
+const storeFactories = new Map<string, () => unknown>();
 
-    for (const key in schema) {
-      store[key] = [];
-    }
-
-    return store;
+/**
+ * Returns the function that makes a schema's store. A store of fields is made by a constructor,
+ * since an object built from an empty literal shares its shape with an app's own objects that
+ * have the same keys, and V8 would then store every number written to those as an object.
+ * Traits with the same keys share one constructor and so one store shape. Their accessors
+ * compile from the same source, which V8 gives one set of feedback, and a shape per trait would
+ * make every store read in them a lookup.
+ */
+export function createStoreFactory<T extends Schema>(schema: T): () => Store<T>;
+export function createStoreFactory(schema: Schema): () => unknown {
+  if (typeof schema === 'function') return () => [];
+  const fields = Object.keys(schema)
+    .map((key) => `this[${JSON.stringify(key)}] = [];`)
+    .join(' ');
+  let factory = storeFactories.get(fields);
+  if (factory === undefined) {
+    factory = new Function(
+      `'use strict';
+      function Store() { ${fields} }
+      return function createStore() { return new Store(); };`
+    )() as () => unknown;
+    storeFactories.set(fields, factory);
   }
+  return factory;
 }
 
 /** Compile reference cleanup once. Numeric and boolean columns need no eviction work. */
