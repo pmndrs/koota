@@ -89,7 +89,7 @@ query.entities.includes(entity) // This will always be false
 
 ## Walking with `each` and `eachRow`
 
-A query has two callback walks. `each` hands over a record per trait and detects writes. `eachRow` hands over the columns themselves, which is the fastest way to read and write them. Both hold adds, removes and destroys made in the callback until the walk ends.
+A query has two callback walks. `each` hands over a record per trait and detects writes. `eachRow` is lean compared to `each`. It hands over the columns themselves, which allows efficient iteration of dense data. Both hold adds, removes and destroys made in the callback until the walk ends.
 
 ```js
 // each gets a record per trait, then the entity and its index
