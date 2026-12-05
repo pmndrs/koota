@@ -99,7 +99,7 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 })
 ```
 
-Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `getPages` keeps its trait only layout.
+Inside `Not`, `Or` or a tracking modifier `Global` is ignored. `eachRow` hands over columns, which a world trait does not have, so it throws for a selection with a `Global`.
 
 A callback that takes the value as an argument runs faster than one that reads a `const` from the scope around it, because the engine can keep the walk's checks out of the loop.
 
@@ -173,7 +173,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 ### Removed
 
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including [destroyed entities](#destroyed-entities). Read retained values through `each` arguments or `getPages` stores until the trait is added back or the entity is evicted. A custom `remove` accessor may clear retained data. Ordinary entity methods require a live entity, and `get` returns `undefined` for a removed trait on a live entity. A new instance of the modifier must be created for tracking to be unique.
+The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including [destroyed entities](#destroyed-entities). Read retained values through `each` arguments until the trait is added back or the entity is evicted. A custom `remove` accessor may clear retained data. Ordinary entity methods require a live entity, and `get` returns `undefined` for a removed trait on a live entity. A new instance of the modifier must be created for tracking to be unique.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -249,7 +249,7 @@ Passing the base relation and a separate pair is a different query. `Changed(Chi
 
 ## Destroyed entities
 
-A destroyed entity keeps its id and data until eviction, and every trait it held when it died counts as removed. `Removed` queries expose retained values through `each` and `getPages`. Ordinary `get`, `has`, `targetFor` and `targetsFor` require a live entity, even inside those loops. Other query terms match the traits and pairs held at destruction. `isAlive` distinguishes a destroy from a live removal.
+A destroyed entity keeps its id and data until eviction, and every trait it held when it died counts as removed. `Removed` queries expose retained values through `each`. Ordinary `get`, `has`, `targetFor` and `targetsFor` require a live entity, even inside those loops. Other query terms match the traits and pairs held at destruction. `isAlive` distinguishes a destroy from a live removal.
 
 The world keeps its newest `retain` destroyed entities, 1024 by default and fixed at creation with `createWorld({ retain })`. Each destroy that exceeds the cap evicts the oldest entity, even if a reader has not consumed it. Eviction invalidates its handle, removes it from pending and exposed query batches, releases its stored values and relations, and makes its id reusable. The cap is enforced during destroy, without waiting for another spawn. Slow readers can miss evicted entities.
 
@@ -270,23 +270,7 @@ world.query(Removed(ServerSync)).each((serverSync) => {
 })
 ```
 
-Queries registered after removal can read retained values until re-addition or eviction. Late readers receive retained destroyed entities in destroy order. For a custom page loop:
-
-```js
-const RemovedPosition = createRemoved()
-for (const {
-  stores: [position],
-  indices,
-  entities,
-} of world.query(RemovedPosition(Position)).getPages()) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    recordRemoval(entities[i], position.x[offset], position.y[offset])
-  }
-}
-```
-
-Finish page reads before structural mutations that may evict or reuse their rows.
+Queries registered after removal can read retained values until re-addition or eviction. Late readers receive retained destroyed entities in destroy order.
 
 Retained relation pairs still match query filters. Children destroyed with their parent through `autoDestroy` keep that parent for matching. Ordinary relation readers require a live entity. A live entity that drops a pair or whose target dies loses the pair as before.
 

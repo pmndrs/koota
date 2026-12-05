@@ -6,66 +6,62 @@ nav: 11
 
 Performance, safety and readability are all tradeoffs. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips and patterns.
 
-- [Modifying trait stores directly](#modifying-trait-stores-directly)
-- [Query optimization](#query-optimization)
-
-## Modifying trait stores directly
-
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
-
-```js
-const pages = world.query(Position, Velocity).getPages()
-
-for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
-  }
-}
-```
-
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
-
-A tuple field's components start at the offset times the tuple's length. Write them in place, or read and write with a math library's buffer helpers such as `vec3.fromBuffer` and `vec3.toBuffer`.
-
-```js
-const Transform = trait({ position: [0, 0, 0] })
-const Velocity = trait({ value: [0, 0, 0] })
-
-for (const {
-  stores: [transform, velocity],
-  indices,
-} of world.query(Transform, Velocity).getPages()) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i] * 3
-    transform.position[offset] += velocity.value[offset] * delta
-    transform.position[offset + 1] += velocity.value[offset + 1] * delta
-    transform.position[offset + 2] += velocity.value[offset + 2] * delta
-  }
-}
-```
-
-Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
-
 ## Query optimization
 
 Consider these tips to optimize query performance.
 
-### Create update functions once
+### Write fast walk callbacks
 
-An inline callback is created each time `each` is called, then reused for the entities in that walk. Define it once if the same function can be shared across calls.
+Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
 
 ```js
-// Create the function once
-const handleMove = (position, velocity) => {}
+// ❌ An inline callback that reads a const from outside walks several times slower
+// and a sum kept in a variable outside it allocates at every entity
+function updateMovement(world) {
+  const { delta } = world.get(Time)
+  let distance = 0
+  world.query(Position, Velocity).each((position, velocity) => {
+    position.x += velocity.x * delta
+    distance += velocity.x * delta
+  })
+  return distance
+}
+
+// ✅ Sum into an object field or a typed array
+const total = { distance: 0 }
+
+// ✅ Create the callback once
+// Global hands each the frame value as an argument
+// eachRow takes no Global, so it reads such values from an object like total
+const move = (position, velocity, time) => {
+  const step = velocity.x * time.delta
+  position.x += step
+  total.distance += step
+}
 
 function updateMovement(world) {
-  // Use it for each
-  world.query(Position, Velocity).each(handleMove)
+  total.distance = 0
+  world.query(Position, R(Velocity, Global(Time))).each(move)
+  return total.distance
+}
+```
+
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read.
+
+### Use `for...of` to break early
+
+`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
+
+```js
+let target
+
+// A step costs far more than a step of each does, so walk with each
+// and record the match when it is usually far into the query
+for (const entity of world.query(Position, IsEnemy)) {
+  if (entity.get(Position).x > 100) {
+    target = entity
+    break
+  }
 }
 ```
 

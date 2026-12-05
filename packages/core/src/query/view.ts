@@ -21,7 +21,6 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { getQueryPages } from './layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -29,9 +28,10 @@ import {
   findInlineQuery,
   rememberInlineQuery,
 } from './registry';
+import { walkQueryRows } from './row-walk';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import type { Query, QueryInstance, QueryParameter, QueryView } from './types';
+import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -74,8 +74,9 @@ class View implements QueryView<any> {
     return sortByView(this, trait, selector, this.query);
   }
 
-  getPages() {
-    return getQueryPages(this.query, this.source, this.binding);
+  eachRow(callback: RowCallback) {
+    walkQueryRows(this.ctx, this.query, this.binding, this.source, callback);
+    return this;
   }
 
   destroyAll() {

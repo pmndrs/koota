@@ -18,45 +18,26 @@ export const syncThreeObjects = ({ world }: { world: World }) => {
   const colors = particles.geometry.attributes.color.array;
   const sizes = particles.geometry.attributes.size.array;
 
-  for (const {
-    stores: [position, circle, color],
-    indices,
-    entities: pageEntities,
-  } of entities.getPages()) {
-    const posX = position.x;
-    const posY = position.y;
-    const posZ = position.z;
-    const radius = circle.radius;
-    const colorR = color.r;
-    const colorG = color.g;
-    const colorB = color.b;
+  entities.each((position, circle, color, entity) => {
+    const eid = entity.id();
 
-    for (let i = 0; i < indices.length; i++) {
-      const eid = pageEntities[i].id();
-      const offset = indices[i];
+    // Update positions
+    positions[eid * 3] = position.x;
+    positions[eid * 3 + 1] = position.y;
+    positions[eid * 3 + 2] = position.z;
 
-      // Update positions
-      positions[eid * 3] = posX[offset];
-      positions[eid * 3 + 1] = posY[offset];
-      positions[eid * 3 + 2] = posZ[offset];
+    // Update sizes
+    sizes[eid] = circle.radius * 0.3;
 
-      // Update sizes
-      sizes[eid] = radius[offset] * 0.3;
+    // Update colors
+    colors[eid * 3] = normalize(color.r, 0, 255);
+    colors[eid * 3 + 1] = normalize(color.g, 0, 255);
+    colors[eid * 3 + 2] = normalize(color.b, 0, 255);
+  });
 
-      // Update colors
-      const r = normalize(colorR[offset], 0, 255);
-      const g = normalize(colorG[offset], 0, 255);
-      const b = normalize(colorB[offset], 0, 255);
-      colors[eid * 3] = r;
-      colors[eid * 3 + 1] = g;
-      colors[eid * 3 + 2] = b;
-    }
-  }
-
-  for (let i = 0; i < removedEntities.length; i++) {
-    const eid = removedEntities.at(i)!.id();
-    sizes[eid] = 0;
-  }
+  removedEntities.forEach((entity) => {
+    sizes[entity.id()] = 0;
+  });
 
   particles.geometry.attributes.position.needsUpdate = true;
   particles.geometry.attributes.color.needsUpdate = true;

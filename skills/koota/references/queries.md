@@ -13,7 +13,8 @@ Complete guide to querying entities in Koota.
 - [Change detection](#change-detection) - automatic with each
 - [Query + select](#query--select) - Select subset of traits for updates
 - [Ordered views](#ordered-views) - Cached entity ordering
-- [Direct store access](#direct-store-access) - getPages for performance
+- [Walking a query](#walking-a-query) - each for records, eachRow for lean column walks
+- [Fast walk callbacks](#fast-walk-callbacks) - Callbacks created once, sums in objects, for...of to break early
 
 ## Basic queries
 
@@ -238,7 +239,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments and `getPages` stores so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
+**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
 
 The world defers cleanup of existing data for its newest `retain` destroyed entities, fixed by `createWorld({ retain })` and defaulting to 1024. Each destroy that exceeds the cap evicts the oldest, even if unread. Eviction invalidates the handle, removes pending and exposed query entries, releases stored values and relations, and makes the id reusable. Slow readers can miss evicted entities. Zero cleans up destroyed entities immediately, while live trait removals still work.
 
@@ -402,28 +403,97 @@ world
   })
 ```
 
-## Direct store access
+## Walking a query
 
-For performance-critical operations, `getPages()` returns cached page views with direct access to trait arrays. Each page contains a `stores` tuple in query or `select()` order, `indices` for the matching store offsets, and an `entities` array aligned with those indices. The returned array supports both `for...of` and indexed loops.
+A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically. Structural changes such as add, remove and destroy are deferred to the end of the walk.
 
-```typescript
-const pages = world.query(Position, Velocity).getPages()
+```ts
+// Records come in query order, then the entity and its index
+world.query(Position, Velocity).each((position, velocity, entity, index) => {
+  // onChange and Changed see this write
+  position.x += velocity.x
+})
+```
 
-for (const {
-  stores: [position, velocity],
-  indices,
-} of pages) {
-  for (let i = 0; i < indices.length; i++) {
-    const offset = indices[i]
-    position.x[offset] += velocity.x[offset] * delta
-    position.y[offset] += velocity.y[offset] * delta
-  }
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+
+```ts
+// Columns come in query order, then the row that indexes them all
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row]
+})
+
+// A tuple field is written in place, starting at the row times its length
+world.query(Transform).eachRow((transform, row) => {
+  transform.position[row * 3] += 1
+})
+
+// Any trait can still filter, select picks the columns
+world
+  .query(Position, Velocity)
+  .select(Position)
+  .eachRow((position, row) => {
+    // Only good inside the callback, so don't keep the columns or the row
+    position.x[row] = 0
+  })
+```
+
+`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
+
+## Fast walk callbacks
+
+Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
+
+```ts
+// ❌ An inline callback that reads a const from outside walks several times slower
+// and a sum kept in a variable outside it allocates at every entity
+function updateMovement(world) {
+  const { delta } = world.get(Time)
+  let distance = 0
+  world.query(Position, Velocity).each((position, velocity) => {
+    position.x += velocity.x * delta
+    distance += velocity.x * delta
+  })
+  return distance
+}
+
+// ✅ Sum into an object field or a typed array
+const total = { distance: 0 }
+
+// ✅ Create the callback once
+// Global hands each the frame value as an argument
+// eachRow takes no Global, so it reads such values from an object like total
+const move = (position, velocity, time) => {
+  const step = velocity.x * time.delta
+  position.x += step
+  total.distance += step
+}
+
+function updateMovement(world) {
+  total.distance = 0
+  world.query(Position, R(Velocity, Global(Time))).each(move)
+  return total.distance
 }
 ```
 
-`page.indices[i]` is the store offset for `page.entities[i]`. Use it to access values like `position.x[offset]` (SoA) or `objects[offset]` (AoS).
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read.
 
-Query each frame and finish the loop before adding or removing traits or entities. Direct writes don't notify subscribers. Call `entity.changed(Trait)` when you need notifications.
+### Use `for...of` to break early
+
+`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
+
+```ts
+let target
+
+// A step costs far more than a step of each does, so walk with each
+// and record the match when it is usually far into the query
+for (const entity of world.query(Position, IsEnemy)) {
+  if (entity.get(Position).x > 100) {
+    target = entity
+    break
+  }
+}
+```
 
 ## Ordered views
 

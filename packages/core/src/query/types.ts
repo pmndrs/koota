@@ -52,7 +52,12 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   readonly entities: readonly Entity[];
   /** Destroy the live entities in the current result, in view order, respecting defer scopes. */
   destroyAll(): void;
-  getPages(): readonly QueryPage<T>[];
+  /**
+   * Walks the query row by row. The callback gets each selected trait's columns and the row,
+   * which indexes them all. The query must require each selected trait. Writes to a column tell
+   * no one.
+   */
+  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -258,26 +263,29 @@ export type ModifierInput = TraitInput | RelationPair | Modifier;
 /** Modifiers shared by every call with the same inputs, listed under their first input. */
 export type ModifierCache = WeakMap<object, Modifier[]>;
 
+/** A query's entities by page of ids. Each page has a run of offsets, the ids' places in it. */
 export type QueryLayout = {
   pageCount: number;
   pageIds: Uint32Array;
   pageStarts: Uint32Array;
   pageCounts: Uint16Array;
+  /** The first offset of a page whose ids follow one another in the list, and -1 for any other. */
+  pageFirsts: Int32Array;
   offsets: Uint16Array;
-  entities: readonly Entity[];
 };
 
 export type QueryLayoutCache = QueryLayout & { version: number };
 
-/**
- * Direct column views whose capacity is internal and may grow in place. Use indices to visit
- * entities and access only traits they hold or retain. Do not resize or replace columns.
- */
-export type QueryPage<T extends QueryParameter[] = QueryParameter[]> = {
-  readonly index: number;
-  readonly stores: PageStoresFromParameters<T>;
-  readonly indices: Uint16Array;
-  readonly entities: readonly Entity[];
+export type RowCallback = (...args: any[]) => void;
+/** The walks of eachRow: by page of ids, and through the query's own list of entities. */
+export type RowWalks = {
+  byPage: (callback: RowCallback, layout: QueryLayout) => void;
+  byList: (
+    callback: RowCallback,
+    entities: readonly number[],
+    length: number,
+    ownedPages: number[]
+  ) => void;
 };
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
@@ -286,30 +294,29 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
         ? IsTag<First> extends true
           ? []
           : [ExtractStore<First>]
-        : First extends Modifier
-          ? IsNotModifier<First> extends true
+        : First extends ReadModifier<infer R extends ReadTerm[]>
+          ? StoresFromParameters<R>
+          : First extends GlobalModifier
             ? []
-            : StoresFromParameters<UnwrapModifierData<First>>
-          : []),
+            : First extends Modifier
+              ? IsNotModifier<First> extends true
+                ? []
+                : StoresFromParameters<UnwrapModifierData<First>>
+              : []),
       ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
     ]
   : [];
 
-export type PageStores<T extends unknown[]> = {
-  [K in keyof T]: T[K] extends unknown[][]
-    ? T[K][number]
-    : { [P in keyof T[K]]: T[K][P] extends unknown[] ? T[K][P][number] : never };
-};
+/** The columns eachRow hands out for one trait: a list per field, or the list of records. */
+type StorePage<S> = S extends unknown[][]
+  ? S[number]
+  : { [P in keyof S]: S[P] extends unknown[] ? S[P][number] : never };
+
+export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
 export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
   StoresFromParameters<T>
 >;
-
-export type QueryPageBuilder = {
-  pageId: number;
-  offsets: number[];
-  entities: Entity[];
-};
 
 /** Actions follow the trait's query list in order. An index adds and its bitwise complement removes. */
 export type Transition = { everHeld: number; actions: number[] };

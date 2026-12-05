@@ -1,61 +1,44 @@
 import type { World } from 'koota';
 import { CONSTANTS } from '../constants';
+import { Mass, Position } from '../traits';
 import { Time } from '../traits/Time';
 import { bodyTraits } from './setInitial';
 
+// The body being pulled and the pull on it added up so far
+const body = { x: 0, y: 0 };
+const pull = { x: 0, y: 0 };
+
+// Adds the pull of one source. It is declared once and reads the body from the objects above. A
+// callback made for each body would read the body from its scope, and V8 then checks every
+// column again at every row, which makes the walk several times slower.
+function addPull(position: { x: number[]; y: number[] }, mass: { value: number[] }, row: number) {
+  const dx = position.x[row] - body.x;
+  const dy = position.y[row] - body.y;
+  // A body is at no distance from itself, so its own pull comes to nothing
+  const distanceSquared = Math.max(dx * dx + dy * dy, CONSTANTS.STICKY);
+  const strength = mass.value[row] / (distanceSquared * Math.sqrt(distanceSquared));
+
+  pull.x += dx * strength;
+  pull.y += dy * strength;
+}
+
 export const updateGravity = ({ world }: { world: World }) => {
-  const pages = world.query(...bodyTraits).getPages();
+  const bodies = world.query(...bodyTraits);
+  const sources = bodies.select(Position, Mass);
   const { delta } = world.get(Time)!;
 
-  for (const currentPage of pages) {
-    const [position, velocity, mass, , acceleration] = currentPage.stores;
-    const currentPosX = position.x;
-    const currentPosY = position.y;
-    const currentVelX = velocity.x;
-    const currentVelY = velocity.y;
-    const currentMass = mass.value;
-    const currentAccX = acceleration.x;
-    const currentAccY = acceleration.y;
+  bodies.eachRow((position, velocity, _mass, _circle, acceleration, row) => {
+    body.x = position.x[row];
+    body.y = position.y[row];
+    pull.x = 0;
+    pull.y = 0;
 
-    for (let currentIndex = 0; currentIndex < currentPage.indices.length; currentIndex++) {
-      const currentOffset = currentPage.indices[currentIndex];
-      const currentX = currentPosX[currentOffset];
-      const currentY = currentPosY[currentOffset];
-      const bodyMass = +currentMass[currentOffset];
+    sources.eachRow(addPull);
 
-      currentAccX[currentOffset] = 0;
-      currentAccY[currentOffset] = 0;
-
-      for (const targetPage of pages) {
-        const [targetPosition, , targetBodyMass] = targetPage.stores;
-        const targetPosX = targetPosition.x;
-        const targetPosY = targetPosition.y;
-        const targetMass = targetBodyMass.value;
-
-        for (let targetIndex = 0; targetIndex < targetPage.indices.length; targetIndex++) {
-          const targetOffset = targetPage.indices[targetIndex];
-
-          if (currentPage === targetPage && currentOffset === targetOffset) {
-            continue;
-          }
-
-          const dx = targetPosX[targetOffset] - currentX;
-          const dy = targetPosY[targetOffset] - currentY;
-          let distanceSquared = dx * dx + dy * dy;
-
-          if (distanceSquared < CONSTANTS.STICKY) distanceSquared = CONSTANTS.STICKY;
-
-          const distance = Math.sqrt(distanceSquared);
-          const forceMagnitude = (bodyMass * +targetMass[targetOffset]) / distanceSquared;
-
-          currentAccX[currentOffset] += (dx / distance) * forceMagnitude;
-          currentAccY[currentOffset] += (dy / distance) * forceMagnitude;
-        }
-      }
-
-      // Apply computed force to entity's velocity, adjusting for its mass
-      currentVelX[currentOffset] += (currentAccX[currentOffset] * delta) / bodyMass;
-      currentVelY[currentOffset] += (currentAccY[currentOffset] * delta) / bodyMass;
-    }
-  }
+    // The body's own mass cancels out of the force it feels, so the sum is its acceleration
+    acceleration.x[row] = pull.x;
+    acceleration.y[row] = pull.y;
+    velocity.x[row] += pull.x * delta;
+    velocity.y[row] += pull.y * delta;
+  });
 };

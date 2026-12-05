@@ -127,7 +127,7 @@ world.query(Transform, Velocity).each((transform, velocity) => {
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 
-A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Its pages then store values generically, so every number written to them allocates. This is fine for data read and set through entities, but slow in tight loops over `getPages`. Development builds [warn](warnings.md) when a trait has a mixed tuple. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
+A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Its pages then store values generically, so every number written to them allocates. This is fine for data read and set through entities, but slow in tight loops with `eachRow`. Development builds [warn](warnings.md) when a trait has a mixed tuple. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
 
 ## Structure of Arrays
 
@@ -263,7 +263,7 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
 
 ## Accessing the store directly
 
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use the [`getPages` API](../advanced/performance.md#modifying-trait-stores-directly) instead.
+The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use [`eachRow`](query.md#walking-a-query) instead.
 
 ```js
 // Returns SoA or AoS depending on the trait

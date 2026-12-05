@@ -6,8 +6,8 @@ import { warmWalks } from '../../warm-walks';
 const Position = trait({ x: 0, y: 0 });
 const Acceleration = trait({ x: 0, y: 0 });
 
-group('N-body 2k @n-body @pages', () => {
-  for (const run of [each, getPages]) {
+group('N-body 2k @n-body @rows', () => {
+  for (const run of [each, eachRow]) {
     bench(run.name, function* () {
       warmWalks();
       const world = createWorld();
@@ -71,32 +71,33 @@ function each(world: World) {
   });
 }
 
-function getPages(world: World) {
-  const pages = world.query(Position, Acceleration).getPages();
-  for (const {
-    stores: [position, acceleration],
-    indices,
-  } of pages) {
-    for (let i = 0; i < indices.length; i++) {
-      const a = indices[i];
-      let x = 0;
-      let y = 0;
-      for (const {
-        stores: [other],
-        indices: otherIndices,
-      } of pages) {
-        for (let j = 0; j < otherIndices.length; j++) {
-          const b = otherIndices[j];
-          const dx = other.x[b] - position.x[a];
-          const dy = other.y[b] - position.y[a];
-          const inverseDistance = 1 / Math.sqrt(dx * dx + dy * dy + 1);
-          const force = inverseDistance * inverseDistance * inverseDistance;
-          x += dx * force;
-          y += dy * force;
-        }
-      }
-      acceleration.x[a] = x;
-      acceleration.y[a] = y;
-    }
-  }
+/**
+ * The body being pulled and the pull on it added up so far. The callback that adds one source's
+ * pull is declared once and reads the body from here. A callback made for each body would read
+ * the body from its scope, which makes the walk several times slower.
+ */
+const body = { x: 0, y: 0 };
+const pull = { x: 0, y: 0 };
+
+function attractRow(other: { x: number[]; y: number[] }, row: number) {
+  const dx = other.x[row] - body.x;
+  const dy = other.y[row] - body.y;
+  const inverseDistance = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+  const force = inverseDistance * inverseDistance * inverseDistance;
+  pull.x += dx * force;
+  pull.y += dy * force;
+}
+
+function eachRow(world: World) {
+  const bodies = world.query(Position, Acceleration);
+  const sources = bodies.select(Position);
+  bodies.eachRow((position, acceleration, row) => {
+    body.x = position.x[row];
+    body.y = position.y[row];
+    pull.x = 0;
+    pull.y = 0;
+    sources.eachRow(attractRow);
+    acceleration.x[row] = pull.x;
+    acceleration.y[row] = pull.y;
+  });
 }

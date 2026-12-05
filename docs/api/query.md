@@ -87,9 +87,46 @@ const query = world.query(Position)
 query.entities.includes(entity) // This will always be false
 ```
 
+## Walking a query
+
+A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically. Structural changes such as add, remove and destroy are deferred to the end of the walk.
+
+```js
+// Records come in query order, then the entity and its index
+world.query(Position, Velocity).each((position, velocity, entity, index) => {
+  // onChange and Changed see this write
+  position.x += velocity.x
+})
+```
+
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+
+```js
+// Columns come in query order, then the row that indexes them all
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row]
+})
+
+// A tuple field is written in place, starting at the row times its length
+world.query(Transform).eachRow((transform, row) => {
+  transform.position[row * 3] += 1
+})
+
+// Any trait can still filter, select picks the columns
+world
+  .query(Position, Velocity)
+  .select(Position)
+  .eachRow((position, row) => {
+    // Only good inside the callback, so don't keep the columns or the row
+    position.x[row] = 0
+  })
+```
+
+`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](../advanced/performance.md#write-fast-walk-callbacks) to get the most out of either walk.
+
 ## Select traits on queries for updates
 
-Query filters entity results and `select` is used to choose what traits are fetched for `each` and `getPages`. This can be useful if your query is wider than the data you want to modify.
+Query filters entity results and `select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -130,7 +167,7 @@ world.query(Position, ChildOf(parent)).each((position, child) => {
 
 Arrays are read only and hold until the callback returns. A wildcard pair passes the relation's own list, so writing to it corrupts the relation. Copy with `contents.slice()` to keep one. Structural changes to any entity wait until the outermost walk ends.
 
-Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `getPages` keeps its trait only layout.
+Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record. `eachRow` keeps its trait only layout.
 
 ## Direct entity access
 
@@ -146,10 +183,6 @@ for (let i = 0, length = entities.length; i < length; i++) {
 ```
 
 Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
-
-## Direct page access
-
-Use `query.getPages()` to iterate cached page views and read or write trait arrays directly. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the page shape, iteration pattern, and change notification behavior.
 
 ## Ordered views
 
