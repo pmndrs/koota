@@ -124,3 +124,34 @@ Notes on the rows that are not wins:
 - **Tweens** undeclared pays about 90 ns for each start and finish, against 30 ns declared. Declared, it was 8.93 us while its walks tested all 512 rows to call back 64, and is 5.84 us with marks.
 - **Agent states** undeclared is 4.53 us where it was 4.15 us before every query went through marks. Its tags are table tags, so each change moves a row, and its third walk asks about a relation, which is therefore marked. A row move carries marks only when its archetype has some set. These archetypes do, since a few agents in each hold the relation. An archetype whose entities hold no marked trait pays nothing.
 - **N-body on canary** lands on one of two times from run to run, which is the scatter its walk by entity id is exposed to after churn. This tree measures 5.8 ms every time.
+
+## Walks against a loop written by hand
+
+Measured on 2026-12-04. Each walk is held against the same work written as a loop over plain arrays kept outside the world. Movement multiplies by the frame's step, as an app would.
+
+| Movement, ns per entity                                | 512 entities | 16,384 entities |
+| ------------------------------------------------------ | ------------ | --------------- |
+| Loop by hand                                           | 0.60         | 0.58            |
+| `eachRow`, step read from an object                    | 0.64         | 0.60            |
+| `each` with `R(Velocity, Global(Time))`                | 0.86         | 0.84            |
+| `each` with `Global(Time)`                             | 0.94         | 0.97            |
+| `each`, step in a `const` the callback closes over     | 2.74         | 2.83            |
+| `eachRow`, step in a `const` the callback closes over  | 2.83         | 2.86            |
+| `each` with `Global(Time)`, velocity has a change hook | 2.98         | 3.10            |
+| The same with `R(Velocity, Global(Time))`              | 0.90         | 0.86            |
+
+| N-body, ns per pair, measured on 2026-12-05                        | 2,000 bodies |
+| ------------------------------------------------------------------ | ------------ |
+| Loop by hand, sum kept in two locals                               | 0.97         |
+| `eachRow`, inner callback declared once, sum kept in an object     | 1.00         |
+| `each`, the same                                                   | 0.99         |
+| `eachRow`, inner callback made per body, sum added into the column | 1.22         |
+| `each`, inner callback made per body, sum added through the cursor | 1.44         |
+| `each`, inner callback made per body, sum kept in a `const` object | 3.1 to 3.6   |
+
+- **A nested walk is level with the loop by hand once its inner callback is declared once and its sum is kept in an object.** The outer callback hands the inner one its row through an object too. An inner callback made per row reads its row from its scope, and a sum kept in a variable it writes is boxed for every pair.
+- **`each` costs about 0.25 ns an entity more**, for the entity, the index and the place of each cursor.
+- **A callback that closes over a `const` takes close to five times as long as the loop by hand.** `Global` hands `each` the value as an argument instead. `eachRow` takes no `Global`, so its callback is declared once and reads the step from an object.
+- **A term that can be written is checked on every row once its trait has a change hook.** `R` leaves the check out.
+
+The scenarios mark what they only read with `R`. None of them had a change hook or a closed over constant, so their times moved by a few percent at most. N-body carries the loop by hand as its floor, and its frame went from 5.8 to 4.0 ms with `each` and from 5.1 to 4.2 ms with `eachRow` when its walks took this form.
