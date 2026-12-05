@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, relation, trait, type Entity } from 'koota';
+import { createWorld, relation, trait, type Entity, type World } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -91,61 +91,57 @@ group('world lifecycle @world', () => {
     );
     const tags = Array.from({ length: 30 }, () => trait());
     const Pose = trait({ p: [0, 0, 0], q: [0, 0, 0, 1], scale: 1 });
-    let posed = 0;
-
-    // The worlds are destroyed before the next run, so the bench times its own work.
-    const run = () => {
-      const start = performance.now();
-      const worlds = Array.from({ length: 10 }, () => {
-        const world = createWorld();
-        const entities = Array.from({ length: 43 }, () => world.spawn(Pose));
-        world.add(...tags);
-        for (let i = 0; i < traits.length; i++) {
-          entities[Math.floor((i * entities.length) / traits.length)].add(traits[i]);
-        }
-        return world;
-      });
-      const elapsed = performance.now() - start;
-      posed = 0;
-      for (const world of worlds) {
-        posed += world.query(Pose).length;
-        world.destroy();
-      }
-      return elapsed * 1e6;
-    };
+    let worlds: World[] = [];
 
     yield {
-      heap: false,
-      manual: run,
+      bench: () => {
+        worlds = Array.from({ length: 10 }, () => {
+          const world = createWorld();
+          const entities = Array.from({ length: 43 }, () => world.spawn(Pose));
+          world.add(...tags);
+          for (let i = 0; i < traits.length; i++) {
+            entities[Math.floor((i * entities.length) / traits.length)].add(traits[i]);
+          }
+          return world;
+        });
+      },
+      // The worlds are destroyed outside the timing.
+      after: () => {
+        for (const world of worlds) world.destroy();
+      },
       snapshot: () => {
+        let posed = 0;
+        for (const world of worlds) posed += world.query(Pose).length;
         assert.equal(posed, 430);
         return posed;
       },
     };
   });
 
-  bench('destroy a world of 32 entities', function* () {
+  bench('destroy 10 worlds of 32 entities', function* () {
     warmTraits();
     const Visible = trait();
     const ChildOf = relation({ exclusive: true, autoDestroy: 'source' });
-    let remaining = 0;
+    const build = () => {
+      const world = createWorld();
+      const parent = world.spawn(Position, Visible);
+      const child = ChildOf(parent);
+      for (let i = 1; i < 32; i++) world.spawn(Position, Visible, child);
+      world.query(ChildOf('*'));
+      return { world, visible: world.query(Position, Visible) };
+    };
+    let scenes: ReturnType<typeof build>[] = [];
 
     yield {
-      heap: false,
-      manual: () => {
-        const world = createWorld();
-        const parent = world.spawn(Position, Visible);
-        const child = ChildOf(parent);
-        for (let i = 1; i < 32; i++) world.spawn(Position, Visible, child);
-        const visible = world.query(Position, Visible);
-        world.query(ChildOf('*'));
-        const start = performance.now();
-        world.destroy();
-        const elapsed = performance.now() - start;
-        remaining = visible.length;
-        return elapsed * 1e6;
+      before: () => {
+        scenes = Array.from({ length: 10 }, build);
+      },
+      bench: () => {
+        for (let i = 0; i < scenes.length; i++) scenes[i].world.destroy();
       },
       snapshot: () => {
+        let remaining = 0;
+        for (const scene of scenes) remaining += scene.visible.length;
         assert.equal(remaining, 0);
         return remaining;
       },
