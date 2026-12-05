@@ -91,12 +91,14 @@ export function reconcileMove(
   added: TraitInstance[],
   removed: TraitInstance[]
 ): void {
-  if (
-    ctx.subscribedQueryCount !== 0 &&
-    ctx.queryRoot === undefined &&
-    settlesKeptQueries(added, removed)
-  ) {
-    return batchQueryUpdates(ctx, entity, reconcileMove, added, removed);
+  if (ctx.subscribedQueryCount !== 0 && ctx.queryRoot === undefined) {
+    // Most moves change no trait a subscriber reads, and this count is all they pay to say so.
+    let subscribed = 0;
+    for (let i = 0; i < added.length; i++) subscribed += added[i].subscribedQueryCount;
+    for (let i = 0; i < removed.length; i++) subscribed += removed[i].subscribedQueryCount;
+    if (subscribed !== 0 && hasKeptQueries(added, removed)) {
+      return batchQueryUpdates(ctx, entity, reconcileMove, added, removed);
+    }
   }
   reconcileMovedQueries(ctx, entity, added, removed);
   for (let i = 0; i < removed.length; i++) {
@@ -105,22 +107,22 @@ export function reconcileMove(
   for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add', 0);
 }
 
-/** Whether a subscribed query reads a trait of a move and a query that keeps entities reads one. */
-function settlesKeptQueries(added: TraitInstance[], removed: TraitInstance[]): boolean {
-  let subscribed = false;
-  let kept = false;
+/** Whether a query that keeps entities reads a trait of a move. */
+function hasKeptQueries(added: TraitInstance[], removed: TraitInstance[]): boolean {
   for (let n = 0; n < 2; n++) {
     const instances = n === 0 ? removed : added;
     for (let i = 0; i < instances.length; i++) {
       const instance = instances[i];
-      subscribed ||= instance.subscribedQueryCount !== 0;
-      kept ||=
+      if (
         instance.keptQueryCount !== 0 ||
         instance.trackingQueries.length !== 0 ||
-        instance.anchorRelations.length !== 0;
+        instance.anchorRelations.length !== 0
+      ) {
+        return true;
+      }
     }
   }
-  return subscribed && kept;
+  return false;
 }
 
 /**
@@ -145,11 +147,7 @@ function reconcileMovedQueries(
         const query = queries[q];
         if (query.listed) continue;
         if (flips === undefined) {
-          flips = clearFlips(ctx);
-          for (let j = 0; j < removed.length; j++) {
-            flips[removed[j].generationId] |= removed[j].bitflag;
-          }
-          for (let j = 0; j < added.length; j++) flips[added[j].generationId] |= added[j].bitflag;
+          flips = markMoveFlips(ctx, added, removed);
           id = ++ctx.moveId;
         }
         if (query.seenAt === id) continue;
@@ -158,6 +156,14 @@ function reconcileMovedQueries(
       }
     }
   }
+}
+
+/** The bits a move flipped, by mask generation. Only a move a watched query hears needs them. */
+function markMoveFlips(ctx: WorldContext, added: TraitInstance[], removed: TraitInstance[]) {
+  const flips = clearFlips(ctx);
+  for (let i = 0; i < removed.length; i++) flips[removed[i].generationId] |= removed[i].bitflag;
+  for (let i = 0; i < added.length; i++) flips[added[i].generationId] |= added[i].bitflag;
+  return flips;
 }
 
 /** The world's list of flipped bits by mask generation, emptied for the next change to fill. */
@@ -853,6 +859,7 @@ export function bindDirectTargetFilter(
   relation: TraitInstance,
   pair: ResolvedRelationFilter
 ) {
+  const inputs = query.inputs!;
   const matches = pair.targetQueryMatches!;
   const update = (
     _ctx: WorldContext,
@@ -864,9 +871,9 @@ export function bindDirectTargetFilter(
       const source = sources[i];
       const eid = getEntityId(source);
       if (
-        matchesQuery(ctx, query, source) &&
         (targetMatches ||
-          hasOtherMatchingTarget(relation.relationTargets?.[eid >>> 10]?.[eid & 1023], matches))
+          hasOtherMatchingTarget(relation.relationTargets?.[eid >>> 10]?.[eid & 1023], matches)) &&
+        matchesQuery(ctx, query, source)
       ) {
         addEntityToQuery(query, source);
       } else removeEntityFromQuery(query, source);
@@ -875,7 +882,7 @@ export function bindDirectTargetFilter(
   return (target: Entity) => {
     const sources = getRelationSources(ctx, pair.relation, target);
     if (ctx.queryRoot !== undefined && ctx.queryRoot !== target) {
-      for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, query.inputs!, sources[i]);
+      for (let i = 0; i < sources.length; i++) queueQueryRecheck(ctx, inputs, sources[i]);
     } else if (ctx.queryRoot === undefined && sources.length > 1 && hasQuerySubscriptions(query)) {
       batchQueryUpdates(ctx, null, update, sources, matches.has(target));
     } else update(ctx, null, sources, matches.has(target));
