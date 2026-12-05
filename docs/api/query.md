@@ -87,6 +87,41 @@ const query = world.query(Position)
 query.entities.includes(entity) // This will always be false
 ```
 
+## Walking with `each` and `eachRow`
+
+A query has two callback walks. `each` hands over a record per trait and detects writes. `eachRow` hands over the columns themselves, which is the fastest way to read and write them. Both hold adds, removes and destroys made in the callback until the walk ends.
+
+```js
+// each gets a record per trait, then the entity and its index
+// Writes are detected, so onChange and Changed see them
+world.query(Position, Velocity).each((position, velocity, entity, index) => {
+  position.x += velocity.x
+})
+
+// eachRow gets the columns of each trait, then the row that indexes them all
+// No entity is passed and writes tell no one
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row]
+})
+
+// A tuple field is written in place, starting at the row times its length
+world.query(Transform).eachRow((transform, row) => {
+  transform.position[row * 3] += 1
+})
+
+// eachRow reads one row across its columns, so the query must require each selected trait
+// Any trait can still filter, select picks the columns
+world
+  .query(Position, Velocity)
+  .select(Position)
+  .eachRow((position, row) => {
+    // Only good inside the callback, so don't keep the columns or the row
+    position.x[row] = 0
+  })
+```
+
+Use `each` by default and `eachRow` for hot loops that need no entity or change events. `eachRow` cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. A trait made from a callback hands over the list of its records. `eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](../advanced/performance.md#write-fast-walk-callbacks) to get the most out of either walk.
+
 ## Select traits on queries for updates
 
 Query filters entity results and `select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
@@ -146,10 +181,6 @@ for (let i = 0, length = entities.length; i < length; i++) {
 ```
 
 Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
-
-## Direct column access
-
-Use `query.eachRow()` to read or write native trait columns directly. The callback gets one column per selected trait, then a row that indexes every one of them. The query must require each selected trait. See [Modifying trait stores directly](../advanced/performance.md#modifying-trait-stores-directly) for the rules, tuple fields, and change notification behavior.
 
 ## Ordered views
 

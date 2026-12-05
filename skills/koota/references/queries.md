@@ -13,7 +13,7 @@ Complete guide to querying entities in Koota.
 - [Change detection](#change-detection) - automatic with each
 - [Query + select](#query--select) - Select subset of traits for updates
 - [Ordered views](#ordered-views) - Cached entity ordering
-- [Direct store access](#direct-store-access) - eachRow for performance
+- [Walking with each and eachRow](#walking-with-each-and-eachrow) - The two callback walks and when to use each
 - [Fast walk callbacks](#fast-walk-callbacks) - Callbacks created once, sums in objects, for...of to break early
 
 ## Basic queries
@@ -403,66 +403,48 @@ world
   })
 ```
 
-## Direct store access
+## Walking with `each` and `eachRow`
 
-Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
+A query has two callback walks. `each` hands over a record per trait and detects writes. `eachRow` hands over the columns themselves, which is the fastest way to read and write them. Both hold adds, removes and destroys made in the callback until the walk ends.
 
 ```ts
-const Position = trait({ x: 0 })
-const Velocity = trait({ x: 1 })
-
-world.query(Position, Velocity).eachRow((position, velocity, row) => {
-  position.x[row] += velocity.x[row] * delta
+// each gets a record per trait, then the entity and its index
+// Writes are detected, so onChange and Changed see them
+world.query(Position, Velocity).each((position, velocity, entity, index) => {
+  position.x += velocity.x
 })
-```
 
-No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
+// eachRow gets the columns of each trait, then the row that indexes them all
+// No entity is passed and writes tell no one
+world.query(Position, Velocity).eachRow((position, velocity, row) => {
+  position.x[row] += velocity.x[row]
+})
 
-The examples here read `delta` from outside for brevity. See [Fast walk callbacks](#fast-walk-callbacks) for the form that walks fastest.
+// A tuple field is written in place, starting at the row times its length
+world.query(Transform).eachRow((transform, row) => {
+  transform.position[row * 3] += 1
+})
 
-Every row needs a value in every column, so the query must require each selected trait. A trait under `Or`, `Not` or `Removed` cannot be selected, and neither can a `Global`. Any trait can still filter, so use `select()` to pick the columns.
-
-```ts
-// Velocity filters. Position is the only column.
+// eachRow reads one row across its columns, so the query must require each selected trait
+// Any trait can still filter, select picks the columns
 world
   .query(Position, Velocity)
   .select(Position)
   .eachRow((position, row) => {
+    // Only good inside the callback, so don't keep the columns or the row
     position.x[row] = 0
   })
 ```
 
-A trait made from a callback hands over the list of its records, read as `records[row]`.
-
-A tuple field's components start at the row times the tuple's length. Write them in place.
-
-```ts
-const Transform = trait({ position: [0, 0, 0] })
-const Velocity = trait({ value: [0, 0, 0] })
-
-world.query(Transform, Velocity).eachRow((transform, velocity, row) => {
-  const at = row * 3
-  transform.position[at] += velocity.value[at] * delta
-  transform.position[at + 1] += velocity.value[at + 1] * delta
-  transform.position[at + 2] += velocity.value[at + 2] * delta
-})
-```
-
-A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
-
-`eachRow()` promises no order and can visit entities in a different order than `.each()`. Use `sortBy`, `sort` or an ordered relation when order matters.
+Use `each` by default and `eachRow` for hot loops that need no entity or change events. `eachRow` cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. A trait made from a callback hands over the list of its records. `eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
 
 ## Fast walk callbacks
 
-These hold for `each` and `eachRow`.
-
-- **Create the callback once**, outside the system. An inline callback that reads a `const` or `let` from the code around it makes the walk several times slower.
-- **Hand `each` frame values as arguments** with [`Global`](#global). `eachRow` takes no `Global`, so keep them in an object the callback reads.
-- **Keep running sums in an object field or a typed array.** Adding into a number variable outside the callback allocates at every entity. A plain array does not allocate but is slower than either.
-- **In a nested walk, create the inner callback once.** It is otherwise created for every outer row. Keep the outer row's values in an object for it to read.
+Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
 
 ```ts
-// ❌ Created for each call, reads delta from outside and sums into a variable
+// ❌ An inline callback that reads a const from outside walks several times slower
+// and a sum kept in a variable outside it allocates at every entity
 function updateMovement(world) {
   const { delta } = world.get(Time)
   let distance = 0
@@ -473,9 +455,12 @@ function updateMovement(world) {
   return distance
 }
 
-// ✅ Created once, takes delta as an argument and sums into a field
+// ✅ Sum into an object field or a typed array
 const total = { distance: 0 }
 
+// ✅ Create the callback once
+// Global hands each the frame value as an argument
+// eachRow takes no Global, so it reads such values from an object like total
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step
@@ -489,13 +474,17 @@ function updateMovement(world) {
 }
 ```
 
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read.
+
 ### Use `for...of` to break early
 
-`each`, `eachRow` and `forEach` visit every entity. To stop at a match, loop with `for...of` and `break`.
+`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
 
 ```ts
 let target
 
+// A step costs far more than a step of each does, so walk with each
+// and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {
     target = entity
@@ -503,8 +492,6 @@ for (const entity of world.query(Position, IsEnemy)) {
   }
 }
 ```
-
-Each step costs far more than a step of `each` does. When the match is usually far into the query, a full `each` that records the match in an object is faster.
 
 ## Ordered views
 

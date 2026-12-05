@@ -6,73 +6,17 @@ nav: 11
 
 Performance, safety and readability are all tradeoffs. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips and patterns.
 
-- [Modifying trait stores directly](#modifying-trait-stores-directly)
-- [Query optimization](#query-optimization)
-
-## Modifying trait stores directly
-
-Use `eachRow()` to read or write native trait columns. The callback gets one column per trait in query or `select()` order, then a row that indexes every one of them. Tags and filters contribute no columns.
-
-```js
-const Position = trait({ x: 0 })
-const Velocity = trait({ x: 1 })
-
-world.query(Position, Velocity).eachRow((position, velocity, row) => {
-  position.x[row] += velocity.x[row] * delta
-})
-```
-
-No entity is passed and writes don't notify subscribers. Use `.each()` when you need either.
-
-The examples here read `delta` from outside for brevity. See [Write fast walk callbacks](#write-fast-walk-callbacks) for the form that walks fastest.
-
-Every row needs a value in every column, so the query must require each selected trait. A trait under `Or`, `Not` or `Removed` cannot be selected, and neither can a `Global`. Any trait can still filter, so use `select()` to pick the columns.
-
-```js
-// Velocity filters. Position is the only column.
-world
-  .query(Position, Velocity)
-  .select(Position)
-  .eachRow((position, row) => {
-    position.x[row] = 0
-  })
-```
-
-A trait made from a callback hands over the list of its records, read as `records[row]`.
-
-A tuple field's components start at the row times the tuple's length. Write them in place.
-
-```js
-const Transform = trait({ position: [0, 0, 0] })
-const Velocity = trait({ value: [0, 0, 0] })
-
-world.query(Transform, Velocity).eachRow((transform, velocity, row) => {
-  const at = row * 3
-  transform.position[at] += velocity.value[at] * delta
-  transform.position[at + 1] += velocity.value[at + 1] * delta
-  transform.position[at + 2] += velocity.value[at + 2] * delta
-})
-```
-
-A row is only good with the columns handed to the same call, so don't keep either past the callback. Adds, removes and destroys made in the callback wait until the walk ends, as they do in `.each()`.
-
-`eachRow()` promises no order and can visit entities in a different order than `.each()`. Use `sortBy`, `sort` or an ordered relation when order matters.
-
 ## Query optimization
 
 Consider these tips to optimize query performance.
 
 ### Write fast walk callbacks
 
-These hold for `each` and `eachRow`.
-
-- **Create the callback once**, outside the system. An inline callback that reads a `const` or `let` from the code around it makes the walk several times slower.
-- **Hand `each` frame values as arguments** with [`Global`](../api/query-modifiers.md#global). `eachRow` takes no `Global`, so keep them in an object the callback reads.
-- **Keep running sums in an object field or a typed array.** Adding into a number variable outside the callback allocates at every entity. A plain array does not allocate but is slower than either.
-- **In a nested walk, create the inner callback once.** It is otherwise created for every outer row. Keep the outer row's values in an object for it to read.
+Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
 
 ```js
-// ❌ Created for each call, reads delta from outside and sums into a variable
+// ❌ An inline callback that reads a const from outside walks several times slower
+// and a sum kept in a variable outside it allocates at every entity
 function updateMovement(world) {
   const { delta } = world.get(Time)
   let distance = 0
@@ -83,9 +27,12 @@ function updateMovement(world) {
   return distance
 }
 
-// ✅ Created once, takes delta as an argument and sums into a field
+// ✅ Sum into an object field or a typed array
 const total = { distance: 0 }
 
+// ✅ Create the callback once
+// Global hands each the frame value as an argument
+// eachRow takes no Global, so it reads such values from an object like total
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step
@@ -99,13 +46,17 @@ function updateMovement(world) {
 }
 ```
 
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read.
+
 ### Use `for...of` to break early
 
-`each`, `eachRow` and `forEach` visit every entity. To stop at a match, loop with `for...of` and `break`.
+`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
 
 ```js
 let target
 
+// A step costs far more than a step of each does, so walk with each
+// and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {
     target = entity
@@ -113,8 +64,6 @@ for (const entity of world.query(Position, IsEnemy)) {
   }
 }
 ```
-
-Each step costs far more than a step of `each` does. When the match is usually far into the query, a full `each` that records the match in an object is faster.
 
 ### Iterating entity handles
 
