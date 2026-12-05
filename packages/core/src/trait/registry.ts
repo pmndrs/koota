@@ -70,7 +70,11 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   return data;
 }
 
-/** Raw writes bypass accessors. Callers must preserve any trait-owned invariants. */
+/**
+ * The store of a trait. Raw writes bypass accessors and callers must preserve any trait-owned
+ * invariants.
+ * @deprecated Read and write columns through a query's eachRow.
+ */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C

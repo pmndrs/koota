@@ -1679,15 +1679,6 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
 })
 ```
 
-#### Accessing the store directly
-
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use [`eachRow`](#walking-a-query) instead.
-
-```js
-// Returns SoA or AoS depending on the trait
-const positions = getStore(world, Position)
-```
-
 ### Query
 
 A Koota query is a lot like a database query. Parameters define how to find entities and efficiently process them in batches. Queries are the primary way to update and transform your app state, similar to how you'd use SQL to filter and modify database records.

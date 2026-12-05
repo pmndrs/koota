@@ -12,7 +12,6 @@ Traits are self-contained slices of data you attach to an entity to define its s
 - [Array of Structures](#Array-of-Structures)
 - [Trait record](#Trait-record)
 - [Typing traits](#Typing-traits)
-- [Direct Access](#Accessing-the-store-directly)
 
 ## Basic Usage
 
@@ -259,13 +258,4 @@ const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
   stages: null,
   startedAt: null,
 })
-```
-
-## Accessing the store directly
-
-The store can be accessed with `getStore`, but this low-level access is risky as it bypasses Koota's guard rails. However, this can be useful for debugging where direct introspection of the store is needed. For direct store mutations, use [`eachRow`](query.md#walking-a-query) instead.
-
-```js
-// Returns SoA or AoS depending on the trait
-const positions = getStore(world, Position)
 ```
