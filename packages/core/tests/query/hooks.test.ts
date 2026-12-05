@@ -155,6 +155,20 @@ describe('query hooks', () => {
       expect(seen).toEqual([1, 2]);
     });
 
+    it('hands a hook the current entities of a query its write has yet to tell', () => {
+      const entity = world.spawn(Bar);
+      const seen: number[] = [];
+      world.onEnter([Foo], () => seen.push([...world.query(Foo, Bar)].length));
+      world.onExit([Foo], () => seen.push([...world.query(Foo, Bar)].length));
+      world.onEnter([Foo, Bar], () => {});
+      world.onExit([Foo, Bar], () => {});
+      expect([...world.query(Foo, Bar)]).toEqual([]);
+      entity.add(Foo);
+      expect([...world.query(Foo, Bar)]).toEqual([entity]);
+      entity.remove(Foo);
+      expect(seen).toEqual([1, 0]);
+    });
+
     it('lets go of a dying entity when a query starts to keep its list while the entity dies', () => {
       const Linked = relation();
       const target = world.spawn();
