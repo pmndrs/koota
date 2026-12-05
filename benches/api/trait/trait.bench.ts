@@ -136,5 +136,5 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
       },
     };
     world.destroy();
-  });
+  }).batch(true);
 });

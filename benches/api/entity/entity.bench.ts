@@ -210,7 +210,7 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
 
     world.destroy();
     return result;
-  });
+  }).batch(true);
 
   // A set with a value, with a callback, and with a subscriber told of each change.
   for (const mode of ['value', 'callback', 'subscribed'] as const) {
