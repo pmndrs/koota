@@ -22,7 +22,7 @@ Queries fetch entities that share specific traits (archetypes).
 
 `each` is a zero-copy interface for reading and writing trait data. It passes each trait as its own argument followed by the entity and index. To keep a copy, call `entity.get(Trait)` for a snapshot.
 
-A query result is a cached live view over the query's entities. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities.
+A query result is a cached live view over the query's entities. A query promises no order, and the order of a walk can change after any structural change. Sort the query or use an ordered relation when order matters. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities.
 
 Use `world.query(IsDead).destroyAll()` to destroy the current matches in one batch. It respects defer scopes and runs the usual removal hooks and relation cascades.
 
@@ -33,8 +33,6 @@ Structural changes made inside `each`, `forEach` or `map` are deferred until the
 const entities = world.query(Position, Velocity)
 entities.length
 entities.first
-// Negative indices count from the end
-entities.at(-1)
 
 // Changes in a for of loop apply at once
 for (const entity of entities) {
@@ -43,8 +41,7 @@ for (const entity of entities) {
 
 // world.defer holds them until the function returns
 world.defer(() => {
-  const dense = entities.entities
-  for (let i = 0; i < dense.length; i++) if (dense[i].has(IsDead)) dense[i].destroy()
+  for (const entity of entities) if (entity.has(IsDead)) entity.destroy()
 })
 
 // The view changes with the world, copy it to keep it
@@ -91,7 +88,7 @@ Adding `Hidden` makes an entity exit the visibility query, and removing it makes
 
 ## Iterating entities
 
-Use `for...of` to iterate entities directly. For the fastest possible iteration, index `query.entities`, with the same performance as a native array.
+Use `for...of` to iterate entities directly. A query hands out no array of its own, so call `toArray()` for a copy to index.
 
 ```typescript
 const query = world.query(Position)
@@ -100,13 +97,12 @@ for (const entity of query) {
   draw(entity)
 }
 
-const entities = query.entities
+// A copy you own
+const entities = query.toArray()
 for (let i = 0, length = entities.length; i < length; i++) {
   draw(entities[i])
 }
 ```
-
-Treat the backing array as read-only and finish using it before another query run or membership change.
 
 ## Query modifiers
 
@@ -156,10 +152,10 @@ The view updates when an entity crosses the threshold.
 ```js
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
-warnings.entities.includes(unit) // true
+warnings.length // 1
 
 unit.set(Health, { current: 80 })
-warnings.entities.includes(unit) // false
+warnings.length // 0
 ```
 
 The predicate must be pure. It returns a boolean for every value and reads only the value it is given and fixed inputs. If it throws on the first read of a query, that read throws and the next one starts over. If it throws during a write, the value is still written and the error is rethrown, but queries on that trait can be left out of step with their `onEnter` and `onExit` events, and `onChange` does not fire for that write.
@@ -438,7 +434,7 @@ world
   })
 ```
 
-`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
+Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Fast walk callbacks](#fast-walk-callbacks) to get the most out of either walk.
 
 ## Fast walk callbacks
 

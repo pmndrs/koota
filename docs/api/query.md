@@ -6,7 +6,7 @@ nav: 5
 
 A Koota query is a lot like a database query. Parameters define how to find entities and efficiently process them in batches. Queries are the primary way to update and transform your app state, similar to how you'd use SQL to filter and modify database records.
 
-Query results are live views of entity handles. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities. Callback walks, `each`, `forEach` and `map`, defer structural changes. Adds, removes, destroys and machine transitions made inside apply in call order when the outermost walk ends, so each row keeps its entity, traits and relation targets while it is visited. Reads inside the walk see the world as it was when the walk started plus any data writes and spawned entities, so `has` still reports a trait whose removal is pending and `isAlive` still reports an entity whose destroy is pending. Spawning is immediate and the new entity joins the next run. A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. A deferred call reads its arguments when it applies, so give each deferred `add` its own value object. A `for...of` loop is your own loop and defers nothing. Changes made in its body apply at once and the loop keeps the sequence it started with, so it can reach an entity destroyed earlier in the loop. Wrap a `for...of` or indexed loop in `world.defer` to defer its changes the way a walk does. Guard stale handles with `entity.isAlive()` when retaining a copy.
+Query results are live views of entity handles. A query promises no order, and the order of a walk can change after any structural change. Sort the query or use an ordered relation when order matters. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities. Callback walks, `each`, `forEach` and `map`, defer structural changes. Adds, removes, destroys and machine transitions made inside apply in call order when the outermost walk ends, so each row keeps its entity, traits and relation targets while it is visited. Reads inside the walk see the world as it was when the walk started plus any data writes and spawned entities, so `has` still reports a trait whose removal is pending and `isAlive` still reports an entity whose destroy is pending. Spawning is immediate and the new entity joins the next run. A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. A deferred call reads its arguments when it applies, so give each deferred `add` its own value object. A `for...of` loop is your own loop and defers nothing. Changes made in its body apply at once and the loop keeps the sequence it started with, so it can reach an entity destroyed earlier in the loop. Wrap a `for...of` or indexed loop in `world.defer` to defer its changes the way a walk does. Guard stale handles with `entity.isAlive()` when retaining a copy.
 
 `each` passes each selected trait as its own argument followed by the entity and index. On a schema trait, `Object.keys(value)` lists its fields and `{ ...value }` reads their current values. The record and its tuple arrays are borrowed for the callback. Use `entity.get(Trait)` to keep a snapshot with independent tuple arrays.
 
@@ -84,7 +84,7 @@ const entity = world.spawn(Position)
 entity.add(IsExcluded)
 
 const query = world.query(Position)
-query.entities.includes(entity) // This will always be false
+query.toArray().includes(entity) // This will always be false
 ```
 
 ## Walking a query
@@ -122,7 +122,7 @@ world
   })
 ```
 
-`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](../advanced/performance.md#write-fast-walk-callbacks) to get the most out of either walk.
+Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](../advanced/performance.md#write-fast-walk-callbacks) to get the most out of either walk.
 
 ## Select traits on queries for updates
 
@@ -171,18 +171,15 @@ Use `select` to skip reading targets, or `forEach` for entities only. Pairs with
 
 ## Direct entity access
 
-Read `query.entities` once to borrow the query's backing array without copying. Both indexed loops and `for...of` use native array traversal.
+A query hands out no array of its own. Visit its entities with `for...of` or a callback walk, or call `toArray()` for a copy to index.
 
 ```js
-const query = world.query(Position)
-const entities = query.entities
+const entities = world.query(Position).toArray()
 
 for (let i = 0, length = entities.length; i < length; i++) {
   draw(entities[i])
 }
 ```
-
-Treat the array as read-only. Finish the loop before running another query or changing membership. Use the view's traversal methods when the loop adds or removes entities or traits, or `toArray()` for an independent copy.
 
 ## Ordered views
 

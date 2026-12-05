@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { createWorld, trait, type Entity, type QueryView } from '../../src';
+import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
   const world = createWorld();
@@ -24,7 +25,20 @@ describe('Sorted query views', () => {
     expect(entities).toEqual([b, a]);
     expect(sorted.entities).toBe(entities);
     expect(sorted.select().entities).toBe(entities);
-    expect(query.entities).toEqual([a, b]);
+    expect(members(query)).toEqual(members([a, b]));
+  });
+
+  it('reads a place in the order with array at semantics', () => {
+    const a = world.spawn(Position({ x: 2 }));
+    const b = world.spawn(Position({ x: 1 }));
+    const sorted = world.query(Position).sort(ascending, [Position]);
+    const expected = [b, a];
+
+    for (const index of [0, 1, -1, 2]) expect(sorted.at(index)).toBe(expected.at(index));
+
+    a.destroy();
+    expect(sorted.at(-1)).toBe(b);
+    expect(sorted.at(1)).toBeUndefined();
   });
 
   it('refreshes the borrowed entity array after dependency and membership changes', () => {

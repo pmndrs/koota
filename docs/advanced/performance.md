@@ -75,17 +75,14 @@ for (const entity of world.query(Position)) {
 }
 ```
 
-Read `query.entities` once to borrow the backing array without copying. Both indexed loops and `for...of` on this array use native array traversal.
+A query hands out no array of its own. Call `toArray()` for a copy to index.
 
 ```js
-const query = world.query(Position)
-const entities = query.entities
+const entities = world.query(Position).toArray()
 
 for (let i = 0, length = entities.length; i < length; i++) {
   draw(entities[i])
 }
 ```
-
-Treat the array as read-only. Finish the loop before running another query or changing membership. Use `toArray()` for an independent copy.
 
 [Ordered views](../api/query.md#ordered-views) also expose `sorted.entities`. Reading it refreshes the order when needed, then returns the cached array. Read it once and finish the loop before another view access or changes to membership or sort data.

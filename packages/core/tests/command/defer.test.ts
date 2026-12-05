@@ -196,14 +196,14 @@ describe('deferred structural changes', () => {
   it('defers changes made inside world.defer, for...of included, and returns its result', () => {
     const world = createWorld();
     const entities = [world.spawn(Position), world.spawn(Position), world.spawn(Position)];
-    const dense = world.query(Position).entities;
+    const query = world.query(Position);
 
     const result = world.defer(() => {
       for (const entity of world.query(Position)) {
         entity.destroy();
         expect(entity.isAlive()).toBe(true);
       }
-      return dense.length;
+      return query.length;
     });
 
     expect(result).toBe(3);

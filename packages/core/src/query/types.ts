@@ -43,14 +43,12 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 export type QueryUnsubscriber = () => void;
 
 /**
- * Live view over the entities matching a query. A view returned by a world query reads the query's
- * own entity list, so it reflects later changes and allocates nothing per run. Read it before the
- * next run or structural change, and call toArray for a copy you own.
+ * Live view over the entities matching a query. It reflects later changes, allocates nothing per
+ * run and promises no order. Walk it with each, count it with length, or call toArray for a list
+ * you own. Sort it for an order.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
-  /** Zero-copy array. Do not mutate it. Finish reading before another query run or membership change. */
-  readonly entities: readonly Entity[];
-  /** Destroy the live entities in the current result, in view order, respecting defer scopes. */
+  /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
   /**
    * Walks the query row by row. The callback gets each selected trait's columns and the row,

@@ -92,9 +92,9 @@ const id = world.id()
 // Adds, removes, destroys and transitions apply in call order when it returns
 // Return the function's result
 const count = world.defer(() => {
-  const dense = world.query(IsDead).entities
-  for (let i = 0; i < dense.length; i++) dense[i].destroy()
-  return dense.length
+  const dead = world.query(IsDead)
+  for (const entity of dead) entity.destroy()
+  return dead.length
 })
 
 // Resets the world as if it were just created

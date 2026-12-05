@@ -11,8 +11,8 @@ export const actions = createActions((world) => ({
     world.spawn(Position(position), Velocity(velocity), Forces);
   },
   destroyRandomBoid: () => {
-    const entities = world.query(Position, Velocity);
-    entities.at(Math.floor(Math.random() * entities.length))?.destroy();
+    const entities = world.query(Position, Velocity).toArray();
+    entities[Math.floor(Math.random() * entities.length)]?.destroy();
   },
   destroyAllBoids: () => {
     for (const entity of world.query(Position, Velocity)) {

@@ -10,6 +10,7 @@ import {
   trait,
   type QueryView,
 } from '../../src';
+import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
 const IsActive = trait();
@@ -32,9 +33,7 @@ describe('Query modifiers', () => {
     expect(entities.length).toBe(0);
 
     entities = world.query(Not(Foo));
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityB);
-    expect(entities.at(2)).toBe(entityC);
+    expect(members(entities)).toEqual(members([entityA, entityB, entityC]));
 
     // Add
     entityA.add(Foo);
@@ -42,8 +41,7 @@ describe('Query modifiers', () => {
     entityC.add(Foo, Bar);
 
     entities = world.query(Foo);
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityC);
+    expect(members(entities)).toEqual(members([entityA, entityC]));
 
     entities = world.query(Foo, Bar);
     expect(entities.first!).toBe(entityC);
@@ -61,8 +59,7 @@ describe('Query modifiers', () => {
     expect(entities.first!).toBe(entityC);
 
     entities = world.query(Not(Foo));
-    expect(entities.first!).toBe(entityB);
-    expect(entities.at(1)).toBe(entityA);
+    expect(members(entities)).toEqual(members([entityA, entityB]));
 
     entities = world.query(Not(Foo), Not(Bar));
     expect(entities.first!).toBe(entityA);
@@ -155,8 +152,7 @@ describe('Query modifiers', () => {
 
     // And a static query should give both entities.
     entities = world.query(Foo);
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityB);
+    expect(members(entities)).toEqual(members([entityA, entityB]));
 
     // Should not be added to the query if the trait is removed before it is read.
     entityC.add(Foo);
@@ -216,8 +212,7 @@ describe('Query modifiers', () => {
     const entityB = world.spawn(Foo, Bar);
 
     let entities: any = world.query(Added(Foo));
-    expect(entities.first!).toBe(entityA);
-    expect(entities.at(1)).toBe(entityB);
+    expect(members(entities)).toEqual(members([entityA, entityB]));
 
     entities = world.query(Added(Foo, Bar));
     expect(entities.first!).toBe(entityB);

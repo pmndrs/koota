@@ -739,11 +739,11 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
-warnings.entities.includes(unit) // true
+warnings.length // 1
 
 // Writes through set, each or entity.changed update the matches
 unit.set(Health, { current: 80 })
-warnings.entities.includes(unit) // false
+warnings.length // 0
 ```
 
 `Where` works beside other parameters, inside `Or` and inside a relation filter.
@@ -1027,7 +1027,7 @@ world
   })
 ```
 
-`eachRow` promises no order and can differ from `each`, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
+Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
 
 ### Select traits on queries for updates
 
@@ -1146,7 +1146,7 @@ for (const entity of world.query(Position, IsEnemy)) {
 
 #### Query results are live views
 
-A query result is a cached live view over the query's entities. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities.
+A query result is a cached live view over the query's entities. A query promises no order, and the order of a walk can change after any structural change. Sort the query or use an ordered relation when order matters. Use `map((entity, index) => value)` to build a new array in view order, or `toArray()` to copy the entities.
 
 Structural changes made inside `each`, `forEach` or `map` are deferred until the walk ends, so every entity is visited with its traits intact. A `for...of` loop defers nothing and its changes apply at once. Wrap it in `world.defer` to defer them.
 
@@ -1155,8 +1155,6 @@ const entities = world.query(Position)
 
 entities.length
 entities.first
-// Negative indices count from the end
-entities.at(-1)
 
 // Changes in a for of loop apply at once
 for (const entity of entities) {
@@ -1165,8 +1163,7 @@ for (const entity of entities) {
 
 // world.defer holds them until the function returns
 world.defer(() => {
-  const dense = entities.entities
-  for (let i = 0; i < dense.length; i++) if (dense[i].has(IsDead)) dense[i].destroy()
+  for (const entity of entities) if (entity.has(IsDead)) entity.destroy()
 })
 
 // The view changes with the world, copy it to keep it
@@ -1175,7 +1172,7 @@ const kept = entities.toArray()
 
 #### Iterating entities
 
-Use `for...of` to iterate entities directly. For the fastest possible iteration, index `query.entities`, with the same performance as a native array.
+Use `for...of` to iterate entities directly. A query hands out no array of its own, so call `toArray()` for a copy to index.
 
 ```js
 const query = world.query(Position)
@@ -1184,13 +1181,12 @@ for (const entity of query) {
   draw(entity)
 }
 
-const entities = query.entities
+// A copy you own
+const entities = query.toArray()
 for (let i = 0, length = entities.length; i < length; i++) {
   draw(entities[i])
 }
 ```
-
-Treat the backing array as read-only and finish using it before another query run or membership change.
 
 ## APIs in detail until I make docs
 
@@ -1300,8 +1296,7 @@ const id = world.id
 // Adds, removes, destroys and transitions apply in call order when it returns
 // Return the function's result
 world.defer(() => {
-  const dense = world.query(IsDead).entities
-  for (let i = 0; i < dense.length; i++) dense[i].destroy()
+  for (const entity of world.query(IsDead)) entity.destroy()
 })
 
 // Resets the world as if it were just created
