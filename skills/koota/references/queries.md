@@ -83,7 +83,7 @@ stopEnter()
 stopExit()
 ```
 
-Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
+Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. A write made outside those scopes may deliver its events one at a time, where a callback that throws ends that write's delivery. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
 
 ## Iterating entities
 
