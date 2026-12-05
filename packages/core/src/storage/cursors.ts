@@ -154,7 +154,7 @@ function compileCursorSetClass(
 function compileCopyClass(keys: string[], strides: number[], prefix: string): new () => object {
   const fields = keys.map(
     (key, k) =>
-      `[${JSON.stringify(key)}]: { get: function () { return this.${prefix}v${k}; }, enumerable: true }`
+      `this[${JSON.stringify(key)}] = { get: function () { return this.${prefix}v${k}; }, enumerable: true };`
   );
   const slots = [0, 1, 2].map((pad) => hidden(`${prefix}pad${pad}`, '0'));
   strides.forEach((stride, k) =>
@@ -162,7 +162,8 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
   );
   return new Function(
     `'use strict';
-    var CopyFields = { ${fields.join(', ')} };
+    function CopyFieldSet() { ${fields.join(' ')} }
+    var CopyFields = new CopyFieldSet();
     function Copy() {
       ${slots.join(' ')}
       Object.defineProperties(this, CopyFields);
@@ -201,10 +202,10 @@ function createCursorClassSource(
       set = `var t = this.${prefix}t${k}; ${Array.from({ length: strides[k] }, (_, c) => `t[${c}] = v[${c}];`).join(' ')}`;
     }
     // A read cursor has no setter, so a write to one of its fields throws in strict code.
-    return `[${JSON.stringify(key)}]: {
+    return `this[${JSON.stringify(key)}] = {
       get: function () { ${get} },${kind === 'read' ? '' : `\n      set: function (v) { ${set} },`}
       enumerable: true,
-    }`;
+    };`;
   });
 
   // The slots a walk writes for every entity come second and third. A cursor's first slot sits
@@ -217,7 +218,10 @@ function createCursorClassSource(
     while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
     slots.push(hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
   } else slots.splice(1, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
-  return `var ${Cursor}Fields = { ${accessors.join(', ')} };
+  // The accessors are kept in an object with a constructor of its own. A literal with the schema's
+  // keys would share its shape with an app's own objects that have the same keys.
+  return `function ${Cursor}FieldSet() { ${accessors.join(' ')} }
+    var ${Cursor}Fields = new ${Cursor}FieldSet();
     function ${Cursor}() {
       ${slots.join(' ')}
       Object.defineProperties(this, ${Cursor}Fields);
