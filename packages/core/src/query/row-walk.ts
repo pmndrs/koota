@@ -61,8 +61,10 @@ function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
  * for a query whose entities have just changed. A row gives an entity, whose id names the page
  * and the row in it.
  *
- * A schema trait's columns of a page are an object, made once and kept by page. Any other trait
- * keeps its records by page already. The walk by page makes the object when it comes to a page.
+ * A schema trait's columns of a page are an object, made once and kept by page. It is made by a
+ * constructor of its own. An object literal would share its shape with any literal of the same
+ * field names in user code, and a number field of theirs would then be stored as an object. Any
+ * other trait keeps its records by page already. The walk by page makes the object when it comes to a page.
  * The walk by row changes page inside its loop, where a branch that makes one slows every row,
  * so the objects of the world's own pages with columns are made before it starts. A page of
  * another world is left out, since it may come to this one later with other columns.
@@ -80,7 +82,10 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
       return;
     }
     const keys = Object.keys(store).map((key) => JSON.stringify(key));
-    const columns = `{ ${keys.map((key) => `${key}: s${i}[${key}][page]`).join(', ')} }`;
+    const columns = `new K${i}(${keys.map((key) => `s${i}[${key}][page]`).join(', ')})`;
+    kept.push(
+      `function K${i}(${keys.map((_, k) => `k${k}`).join(', ')}) { ${keys.map((key, k) => `this[${key}] = k${k};`).join(' ')} }`
+    );
     kept.push(`var p${i} = [];`);
     take.push(`c${i} = p${i}[page];`);
     make.push(`if (c${i} === undefined) c${i} = p${i}[page] = ${columns};`);
