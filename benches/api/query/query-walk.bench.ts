@@ -1,18 +1,19 @@
-import { bench, group } from '@pmndrs/labs';
+import { assert, bench, group } from '@pmndrs/labs';
 import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
-import { warmWalks } from '../../warm-walks';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
+import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Velocity = trait({ x: 0, y: 0 });
 const Time = trait({ delta: 1 });
 const Dirty = trait();
 
-/** Walks 10k entities with the view iterator and with each. */
-group('entity walk 10k @query @query-walk', () => {
+/** Walks every entity with the view iterator and with each. */
+group(`entity walk ${COUNT} @query @query-walk`, () => {
   const setup = () => {
     const world = createWorld();
-    for (let i = 0; i < 10_000; i++) world.spawn(Position({ x: i }), Velocity);
+    for (let i = 0; i < COUNT; i++) world.spawn(Position({ x: i }), Velocity);
     const query = createQuery(Position, Velocity);
     return { world, query };
   };
@@ -33,7 +34,7 @@ group('entity walk 10k @query @query-walk', () => {
     const { world, query } = setup();
     // The walk records each entity by its place in the list. A total kept in a variable outside
     // the callback would make every step wait on the one before it and hide the walk.
-    const seen: number[] = Array.from({ length: 10_000 }, () => 0);
+    const seen: number[] = Array.from({ length: COUNT }, () => 0);
     yield () => {
       world.query(query).each((_position, _velocity, entity, i) => {
         seen[i] = entity;
@@ -44,17 +45,22 @@ group('entity walk 10k @query @query-walk', () => {
   });
 });
 
-/** Integrates velocity into position for 10k entities with each access style. */
-group('movement 10k @query @query-walk @movement', () => {
+/** Integrates velocity into position with each access style. */
+group(`movement ${COUNT} @query @query-walk @movement`, () => {
   const setup = () => {
     const world = createWorld();
-    for (let i = 0; i < 10_000; i++) world.spawn(Position({ x: i }), Velocity({ x: 1, y: 2 }));
+    // The steps are fractions so the columns hold floats, as an app's do. A column that only
+    // ever held integers is read another way.
+    for (let i = 0; i < COUNT; i++) {
+      world.spawn(Position({ x: i }), Velocity({ x: 0.5, y: 0.25 }));
+    }
     const query = createQuery(Position, Velocity);
-    // x advances by 1 and y by 2 per step, so x - y / 2 recovers the spawn index whatever the count.
+    // x advances by a half and y by a quarter per step, so x - 2y is the spawn index whatever
+    // the number of steps.
     const checksum = () => {
       let sum = 0;
       world.query(query).each((position) => {
-        sum = (sum + position.x - position.y / 2) | 0;
+        sum = (sum + position.x - 2 * position.y) | 0;
       });
       world.destroy();
       return sum;
@@ -100,11 +106,11 @@ group('movement 10k @query @query-walk @movement', () => {
     return checksum();
   });
 
-  bench('each with a read world trait', function* () {
+  bench('each with read terms', function* () {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
-    const query = createQuery(Position, Velocity, Read(Global(Time)));
+    const query = createQuery(Position, Read(Velocity, Global(Time)));
     yield () => {
       world.query(query).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
@@ -130,32 +136,77 @@ group('movement 10k @query @query-walk @movement', () => {
   });
 });
 
-/** Sheds a tag from every entity of the walked query, which defers each removal to the next run. */
-group('shed tag in each @query @query-walk @removal', () => {
-  for (const [count, walks] of [
-    [1, 1000],
-    [1000, 1],
-  ] as const) {
-    bench(`${count} per walk x${walks}`, function* () {
+/** Walks two traits while a subscriber watches one of them for changes. */
+group(`observed walk ${COUNT} @query @query-walk @observed`, () => {
+  for (const mode of ['read', 'update', 'read with Read'] as const) {
+    bench(`each ${mode}`, function* () {
       warmWalks();
-      warmTraits();
+      const A = trait({ value: 0 });
+      const B = trait({ value: 0 });
+      // The walk sums into this trait, as a system would. Every value is a fraction so the
+      // columns hold floats.
+      const Total = trait({ value: 0.5 });
       const world = createWorld();
-      const entities = Array.from({ length: count }, () => world.spawn(Position, Dirty));
-      const query = createQuery(Position, Dirty);
-      const shed = (_position: unknown, entity: Entity) => {
-        entity.remove(Dirty);
-      };
-      let left = 0;
-      yield () => {
-        for (let w = 0; w < walks; w++) {
-          world.query(query).each(shed);
-          // Reading the query commits the removals before the tag returns.
-          left += world.query(query).length;
-          for (let i = 0; i < count; i++) entities[i].add(Dirty);
-        }
+      const entities = Array.from({ length: COUNT }, (_, i) =>
+        world.spawn(A({ value: i + 0.5 }), B({ value: i + 0.5 }), Total)
+      );
+      let changes = 0;
+      world.onChange(A, () => changes++);
+      let frames = 0;
+      const walk =
+        mode === 'update'
+          ? () => {
+              frames++;
+              world.query(A, B, Total).each((a, b, total) => {
+                total.value += ++a.value + ++b.value;
+              });
+            }
+          : mode === 'read'
+            ? () => {
+                world.query(A, B, Total).each((a, b, total) => {
+                  total.value += a.value + b.value;
+                });
+              }
+            : () => {
+                // A Read term tells the walk the observed trait is not written.
+                world.query(Read(A, B), Total).each((a, b, total) => {
+                  total.value += a.value + b.value;
+                });
+              };
+
+      yield {
+        bench: walk,
+        snapshot: () => {
+          assert.equal(entities[COUNT - 1].get(A), { value: COUNT - 0.5 + frames });
+          assert.equal(entities[COUNT - 1].get(B), { value: COUNT - 0.5 + frames });
+          assert.equal(changes, frames * COUNT);
+          return COUNT;
+        },
       };
       world.destroy();
-      return left;
     });
   }
+});
+
+/** Sheds a tag from every entity of the walked query, which defers each removal to the next run. */
+group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
+  bench('shed a tag from every entity', function* () {
+    warmWalks();
+    warmTraits();
+    const world = createWorld();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Dirty));
+    const query = createQuery(Position, Dirty);
+    const shed = (_position: unknown, entity: Entity) => {
+      entity.remove(Dirty);
+    };
+    let left = 0;
+    yield () => {
+      world.query(query).each(shed);
+      // Reading the query commits the removals before the tag returns.
+      left += world.query(query).length;
+      for (let i = 0; i < COUNT; i++) entities[i].add(Dirty);
+    };
+    world.destroy();
+    return left;
+  });
 });

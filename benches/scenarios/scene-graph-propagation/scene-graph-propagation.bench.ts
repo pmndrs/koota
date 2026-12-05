@@ -1,4 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
+import { COUNT } from '../../size.ts';
 import { createSceneGraphContext } from './create-scene-graph-bench.ts';
 import { createSchedule } from './systems/schedule.ts';
 
@@ -11,7 +12,7 @@ import { createSchedule } from './systems/schedule.ts';
  *
  * Each variant runs in an isolated worker process.
  */
-group('scene graph propagation: ChildOf exclusive @scene @graph @relation @hot @steady', () => {
+group(`scene graph propagation ${COUNT} @scene @graph @relation @hot @steady`, () => {
   bench(function* () {
     const ctx = createSceneGraphContext('child-of-exclusive');
     const schedule = createSchedule(ctx);

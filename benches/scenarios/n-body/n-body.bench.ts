@@ -9,36 +9,38 @@
  * order and measured at once is the best case for a walk by entity id and tells nothing about
  * how data is laid out later.
  *
- * This is the scenario that breaks the assumptions on purpose. It holds 2,000 bodies and walks
- * four million pairs a frame, which is bulk numeric data of the kind an app usually keeps out of
- * the world. It is here to show what each design does when one does not.
+ * This is bulk numeric data of the kind an app usually keeps out of the world. The pairs grow
+ * with the square of the bodies, so a large run stops at 2,048 bodies, four million pairs a
+ * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
+import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Acceleration = trait({ x: 0, y: 0 });
+const BODIES = Math.min(COUNT, 2048);
 
 /**
- * Gives the world a past before the bodies arrive. It spawns 6,000 entities and destroys 4,000 of
- * them in no order, so the bodies that follow are given ids from all over the id space, as they
- * would be after a few seconds of play. The 2,000 that survive stay among them.
+ * Gives the world a past before the bodies arrive. It spawns three entities for every body and
+ * destroys two of them in no order, so the bodies that follow are given ids from all over the id
+ * space, as they would be after a few seconds of play. The others that survive stay among them.
  */
 function churn(world: World, random: ReturnType<typeof mulberry32.create>) {
   const others: Entity[] = [];
-  for (let i = 0; i < 6000; i++) others.push(world.spawn());
+  for (let i = 0; i < BODIES * 3; i++) others.push(world.spawn());
   for (let i = others.length - 1; i > 0; i--) {
     const j = Math.floor(mulberry32.sample(random) * (i + 1));
     const swap = others[i];
     others[i] = others[j];
     others[j] = swap;
   }
-  for (let i = 0; i < 4000; i++) others[i].destroy();
+  for (let i = 0; i < BODIES * 2; i++) others[i].destroy();
 }
 
-group('N-body 2k after churn @n-body @pages @large @hot @steady', () => {
+group(`N-body ${BODIES} after churn @n-body @pages @hot @steady`, () => {
   for (const run of [each, getPages]) {
     bench(run.name, function* () {
       warmWalks();
@@ -46,7 +48,7 @@ group('N-body 2k after churn @n-body @pages @large @hot @steady', () => {
       const random = mulberry32.create(42);
       churn(world, random);
       const bodies: Entity[] = [];
-      for (let i = 0; i < 2000; i++) {
+      for (let i = 0; i < BODIES; i++) {
         bodies.push(
           world.spawn(
             Position({ x: mulberry32.sample(random) * 1000, y: mulberry32.sample(random) * 1000 }),

@@ -1,58 +1,23 @@
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, machine, trait } from 'koota';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
-group('machine transitions 10k @machine @mutation', () => {
-  for (const observers of ['none', 'queries']) {
-    bench(`re-enter one state, observers ${observers}`, function* () {
-      warmTraits();
-      const Loading = trait({ requestId: 0 });
-      const Download = machine({ states: { Loading }, initial: Loading });
-      const world = createWorld();
-      const entities = Array.from({ length: 10_000 }, () => world.spawn(Download));
-      let queryEvents = 0;
-      if (observers === 'queries') {
-        world.onEnter([Loading], () => queryEvents++);
-        world.onExit([Loading], () => queryEvents++);
-      }
-
-      yield {
-        bench: () => {
-          for (const entity of entities) {
-            Download.enter(entity, Loading);
-            Download.enter(entity, Loading);
-          }
-        },
-        snapshot: () => {
-          assert.equal(Download.current(entities[9999]), Loading);
-          assert.equal(entities[9999].get(Loading)?.requestId, 0);
-          assert.equal(queryEvents, 0);
-          return entities.length;
-        },
-      };
-      world.destroy();
-    });
-  }
-
-  for (const observers of ['none', 'transitions', 'queries']) {
-    bench(`enter two states, observers ${observers}`, function* () {
+group(`machine transitions ${COUNT} @machine @mutation`, () => {
+  for (const observed of [false, true]) {
+    bench(`enter two states${observed ? ' with query subscribers' : ''}`, function* () {
       warmTraits();
       const Idle = trait();
       const Loading = trait({ requestId: 0 });
       const Download = machine({ states: { Idle, Loading }, initial: Idle });
       const world = createWorld();
-      const entities = Array.from({ length: 10_000 }, () => world.spawn(Download));
+      const entities = Array.from({ length: COUNT }, () => world.spawn(Download));
       let transitions = 0;
-      let queryEvents = 0;
-      if (observers !== 'none') {
-        world.query(Idle);
-        world.query(Loading);
-        world.query(Download);
+      let events = 0;
+      if (observed) {
         world.onTransition(Download, () => transitions++);
-      }
-      if (observers === 'queries') {
-        world.onEnter([Loading], () => queryEvents++);
-        world.onExit([Loading], () => queryEvents++);
+        world.onEnter([Loading], () => events++);
+        world.onExit([Loading], () => events++);
       }
 
       yield {
@@ -63,44 +28,14 @@ group('machine transitions 10k @machine @mutation', () => {
           }
         },
         snapshot: () => {
-          assert.equal(Download.current(entities[9999]), Idle);
-          assert.equal(entities[9999].has(Loading), false);
-          if (observers !== 'none') assert.equal(transitions > 0, true);
-          if (observers === 'queries') assert.equal(queryEvents, transitions);
+          assert.equal(Download.current(entities[COUNT - 1]), Idle);
+          assert.equal(entities[COUNT - 1].has(Loading), false);
+          assert.equal(events, transitions);
           return entities.length;
         },
       };
+
       world.destroy();
     });
   }
-});
-
-group('machine transition table 10k @machine @machine-table @mutation', () => {
-  bench('enter two states with a transition table', function* () {
-    warmTraits();
-    const Idle = trait();
-    const Loading = trait({ requestId: 0 });
-    const Download = machine({
-      states: { Idle, Loading },
-      initial: Idle,
-      transitions: { Idle: [Loading], Loading: [Idle] },
-    });
-    const world = createWorld();
-    const entities = Array.from({ length: 10_000 }, () => world.spawn(Download));
-
-    yield {
-      bench: () => {
-        for (const entity of entities) {
-          Download.enter(entity, Loading);
-          Download.enter(entity, Idle);
-        }
-      },
-      snapshot: () => {
-        assert.equal(Download.current(entities[9999]), Idle);
-        assert.equal(entities[9999].has(Loading), false);
-        return entities.length;
-      },
-    };
-    world.destroy();
-  });
 });

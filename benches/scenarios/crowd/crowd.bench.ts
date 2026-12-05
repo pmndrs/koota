@@ -3,9 +3,9 @@
  *
  * Every agent holds six data traits for life and is moved every frame. Each agent also holds one
  * of three states and may be selected, grounded, visible and under any of four status effects,
- * all as tags that change during play. There are 512 agents. A frame changes 16 states, 8
- * selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order unlike the
- * spawn order. It then moves every agent, copies the visible ones to a render buffer, tires the
+ * all as tags that change during play. At the app size there are 512 agents. A frame changes 16
+ * states, 8 selections, 8 grounded tags, 16 visible tags and 32 status effects, in an order
+ * unlike the spawn order. It then moves every agent, copies the visible ones to a render buffer, tires the
  * fleeing ones and makes the alert ones more aware, each result written to a trait of the agent.
  *
  * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
@@ -16,11 +16,11 @@
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, trait, type Entity } from 'koota';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
-// The size the common app has. Every count below is a share of it.
-const COUNT = 512;
+// Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
 type Vector = { x: number; y: number };
@@ -228,7 +228,7 @@ function createCrowd() {
   return { world, frame, changeFlags, moveAll, walkFlagged, check };
 }
 
-group('crowd 512 @crowd @fragmented', () => {
+group(`crowd ${COUNT} @crowd @fragmented`, () => {
   for (const [name, part] of [
     ['frame', 'frame'],
     ['flag changes', 'changeFlags'],

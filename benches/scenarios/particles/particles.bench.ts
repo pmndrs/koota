@@ -3,11 +3,12 @@
  *
  * Particles are born and die every frame while every live one moves. Some are set alight for a
  * few frames, which adds a data trait to a live entity and removes it again. A particle lives for
- * sixteen frames and 240 are alive. A frame spawns 16, destroys 16 and sets 8 of the newborn
- * alight.
+ * sixteen frames. At the app size 240 are alive, and a frame spawns 16, destroys 16 and sets 8 of
+ * the newborn alight.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, trait, type Entity, type World } from 'koota';
+import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 
@@ -45,12 +46,12 @@ function createParticles(world: World, born: number) {
   return { frame, Position, Velocity, Heat };
 }
 
-group('particles 240 @particles @hot @dynamic', () => {
+group(`particles ${(COUNT / 32) * 15} @particles @hot @dynamic`, () => {
   bench('frame', function* () {
     warmWalks();
     warmTraits();
     // The particles born each frame, which sets how many are alive.
-    const born = 16;
+    const born = COUNT / 32;
     const world = createWorld();
     const { frame, Position, Velocity, Heat } = createParticles(world, born);
     // Sixteen frames fill every age, and from then on each frame leaves the same population.
