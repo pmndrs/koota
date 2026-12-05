@@ -9,6 +9,7 @@ import type {
   QueryParameter,
   ReadModifier,
   ReadTerm,
+  RowWalks,
   UnwrapModifierData,
 } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
@@ -125,6 +126,12 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
+  /** The compiled walks of eachRow, made on first use. */
+  rowWalks: RowWalks | null;
+  /** The version of the query the last eachRow walk found. */
+  rowsWalkedAt: number;
+  /** Why eachRow refuses this selection, empty when it does not, null until it is first asked. */
+  rowRefusal: string | null;
 };
 
 /**

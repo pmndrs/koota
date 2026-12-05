@@ -24,6 +24,9 @@ const entityBinding: ViewBinding = {
   view: null,
   iterators: null,
   untracked: -1,
+  rowWalks: null,
+  rowsWalkedAt: -1,
+  rowRefusal: null,
 };
 
 /** A scope caches a binding for each distinct projection. A list binds without one. */
@@ -59,6 +62,9 @@ export function ensureViewBinding(
     view: null,
     iterators: null,
     untracked: -1,
+    rowWalks: null,
+    rowsWalkedAt: -1,
+    rowRefusal: null,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
