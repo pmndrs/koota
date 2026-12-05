@@ -7,8 +7,8 @@ settings:
 catalogs:
   default:
     '@pmndrs/labs':
-      specifier: ^0.13.3
-      version: 0.13.3
+      specifier: ^0.14.0
+      version: 0.14.0
     '@react-three/drei':
       specifier: ^10.7.9
       version: 10.7.9
@@ -111,7 +111,7 @@ importers:
     dependencies:
       '@pmndrs/labs':
         specifier: 'catalog:'
-        version: 0.13.3
+        version: 0.14.0
       directed:
         specifier: 'catalog:'
         version: 0.1.6(@types/react@19.3.0)(react@19.3.1)
@@ -434,7 +434,7 @@ importers:
     dependencies:
       '@pmndrs/labs':
         specifier: 'catalog:'
-        version: 0.13.3
+        version: 0.14.0
     devDependencies:
       '@config/oxlint':
         specifier: workspace:*
@@ -1041,8 +1041,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@pmndrs/labs@0.13.3':
-    resolution: {integrity: sha512-5bIgEE3+9Sii6bVfor8DEXZ4m7eQx7WX9GTf2+pbTaZqkke5p1JWZMj390R+N9L2N6XEMD8m2KMWh6qjKaBv0A==}
+  '@pmndrs/labs@0.14.0':
+    resolution: {integrity: sha512-tEBXdYlmWSgkI+Mo4ZYfDtNHd+RZgg/VLMCuZBtHR6jJJqubuAEp1TWrQ5hqNzbguUQ9DarIMFl9qaKYCnumxw==}
     engines: {node: '>=22.18.0'}
     hasBin: true
 
@@ -2904,7 +2904,7 @@ snapshots:
   '@oxlint/binding-win32-x64-msvc@1.89.0':
     optional: true
 
-  '@pmndrs/labs@0.13.3':
+  '@pmndrs/labs@0.14.0':
     dependencies:
       '@clack/prompts': 1.8.1
       '@noble/hashes': 2.4.0
