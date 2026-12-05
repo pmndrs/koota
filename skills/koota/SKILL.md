@@ -371,7 +371,7 @@ Define the `Where` predicate once and reuse it. A predicate written inline regis
 
 Prefer `each` over `for...of` + `entity.get()` for data-bearing queries. The entity follows the trait arguments.
 
-A query result is a live view. Regular query views expose a read-only, zero-copy array through `query.entities`. Finish using it before another query run or membership change. Use `at(index)` for random access and `toArray()` for an independent copy. React and Svelte `useQuery` return a plain array sorted by id.
+A query result is a live view that promises no order. It hands out no array of its own, so call `toArray()` for a copy to index, and sort the query or use an ordered relation when order matters. React and Svelte `useQuery` return a plain array sorted by id.
 
 `each` is zero-copy, the values it passes are only valid during the callback. Call `entity.get(Trait)` for a snapshot.
 
