@@ -4,21 +4,22 @@ import { Mass, Position } from '../traits';
 import { Time } from '../traits/Time';
 import { bodyTraits } from './setInitial';
 
-// The body being pulled. Its x and y, then the pull on it added up so far
-const pulled = new Float64Array(4);
+// The body being pulled and the pull on it added up so far
+const body = { x: 0, y: 0 };
+const pull = { x: 0, y: 0 };
 
-// Adds the pull of one source. It is defined once and reads the body from the array above. A
+// Adds the pull of one source. It is declared once and reads the body from the objects above. A
 // callback made for each body would read the body from its scope, and V8 then checks every
-// column again at every row, which makes the walk four times slower.
+// column again at every row, which makes the walk several times slower.
 function addPull(position: { x: number[]; y: number[] }, mass: { value: number[] }, row: number) {
-  const dx = position.x[row] - pulled[0];
-  const dy = position.y[row] - pulled[1];
+  const dx = position.x[row] - body.x;
+  const dy = position.y[row] - body.y;
   // A body is at no distance from itself, so its own pull comes to nothing
   const distanceSquared = Math.max(dx * dx + dy * dy, CONSTANTS.STICKY);
-  const pull = mass.value[row] / (distanceSquared * Math.sqrt(distanceSquared));
+  const strength = mass.value[row] / (distanceSquared * Math.sqrt(distanceSquared));
 
-  pulled[2] += dx * pull;
-  pulled[3] += dy * pull;
+  pull.x += dx * strength;
+  pull.y += dy * strength;
 }
 
 export const updateGravity = ({ world }: { world: World }) => {
@@ -27,17 +28,17 @@ export const updateGravity = ({ world }: { world: World }) => {
   const { delta } = world.get(Time)!;
 
   bodies.eachRow((position, velocity, _mass, _circle, acceleration, row) => {
-    pulled[0] = position.x[row];
-    pulled[1] = position.y[row];
-    pulled[2] = 0;
-    pulled[3] = 0;
+    body.x = position.x[row];
+    body.y = position.y[row];
+    pull.x = 0;
+    pull.y = 0;
 
     sources.eachRow(addPull);
 
     // The body's own mass cancels out of the force it feels, so the sum is its acceleration
-    acceleration.x[row] = pulled[2];
-    acceleration.y[row] = pulled[3];
-    velocity.x[row] += pulled[2] * delta;
-    velocity.y[row] += pulled[3] * delta;
+    acceleration.x[row] = pull.x;
+    acceleration.y[row] = pull.y;
+    velocity.x[row] += pull.x * delta;
+    velocity.y[row] += pull.y * delta;
   });
 };
