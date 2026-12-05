@@ -114,17 +114,13 @@ group('movement 10k @query @query-walk @movement', () => {
     return checksum();
   });
 
-  bench('getPages loop', function* () {
+  bench('eachRow', function* () {
     const { world, query, checksum } = setup();
     yield () => {
-      for (const { stores, indices } of world.query(query).getPages()) {
-        const [position, velocity] = stores;
-        for (let i = 0; i < indices.length; i++) {
-          const offset = indices[i];
-          position.x[offset] += velocity.x[offset];
-          position.y[offset] += velocity.y[offset];
-        }
-      }
+      world.query(query).eachRow((position, velocity, row) => {
+        position.x[row] += velocity.x[row];
+        position.y[row] += velocity.y[row];
+      });
     };
     return checksum();
   });
