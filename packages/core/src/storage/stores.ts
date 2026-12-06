@@ -1,4 +1,5 @@
 import { PAGE_SIZE } from '../entity/handle';
+import type { TraitInstance } from '../trait/types';
 import type { Schema, Store } from './types';
 
 /** The function that makes a store, per list of keys. */
@@ -39,6 +40,35 @@ export function createClearFunction(
       store[index >>> 10][index & 1023] = undefined;
     };
   }
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function(
+    'index',
+    'store',
+    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
+  ) as (index: number, store: any) => void;
+}
+
+/** The same cleanup for a row named by its page and offset, as a table row is. */
+export function createRowClearFunction(
+  schema: Schema
+): ((p: number, o: number, store: any) => void) | undefined {
+  if (typeof schema === 'function') {
+    return (p, o, store) => {
+      store[p][o] = undefined;
+    };
+  }
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function('p', 'o', 'store', writes.join(' ')) as (
+    p: number,
+    o: number,
+    store: any
+  ) => void;
+}
+
+/** One write of undefined for every element that can hold a reference, at page p and offset o. */
+function compileClearWrites(schema: Record<string, unknown>): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
@@ -53,12 +83,7 @@ export function createClearFunction(
       writes.push(`${column}[o] = undefined;`);
     }
   }
-  if (writes.length === 0) return;
-  return new Function(
-    'index',
-    'store',
-    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
-  ) as (index: number, store: any) => void;
+  return writes;
 }
 
 /** One filled page per default value, shared by creation and growth. */
@@ -92,8 +117,9 @@ export function createColumn(field: unknown, capacity = PAGE_SIZE): unknown[] {
 }
 
 /**
- * Extend existing columns to at most PAGE_SIZE entity slots, preserving their identity and values.
- * Every field must already have a column at pageId with the same entity capacity.
+ * Extend existing columns to a larger capacity, preserving their identity and values. Every
+ * field must already have a column at pageId with the same entity capacity. A page of rows by
+ * entity id stops at PAGE_SIZE. The column of an archetype has no such limit.
  */
 export function growColumns(
   schema: Record<string, unknown>,
@@ -105,7 +131,21 @@ export function growColumns(
     const field = schema[key];
     const page = store[key][pageId];
     const template = ensureColumnTemplate(field);
+    // The template holds one page of defaults in row order, so a longer column reads it again.
     const end = capacity * (Array.isArray(field) ? field.length : 1);
-    for (let i = page.length; i < end; i++) page.push(template[i]);
+    for (let i = page.length; i < end; i++) page.push(template[i % template.length]);
   }
+}
+
+/**
+ * The columns of one page of a trait's store, by field for a schema trait and the record list
+ * for any other. Missing columns are created so a later add can use the same page.
+ */
+export function getColumnPage(instance: TraitInstance, id: number) {
+  const store = instance.store;
+  if (Array.isArray(store)) return (store[id] ??= []);
+  const schema = instance.schema as Record<string, unknown>;
+  const page: Record<string, unknown[]> = {};
+  for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
+  return page;
 }

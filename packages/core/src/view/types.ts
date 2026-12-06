@@ -1,4 +1,5 @@
 import type { SparseSet } from '@koota/collections';
+import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
@@ -9,9 +10,9 @@ import type {
   QueryParameter,
   ReadModifier,
   ReadTerm,
-  RowWalks,
   UnwrapModifierData,
 } from '../query/types';
+import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
 import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
@@ -65,6 +66,7 @@ export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRec
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   readonly length: number;
   readonly first: Entity | undefined;
+  /** Walks the entities present when the loop starts. */
   [Symbol.iterator](): IterableIterator<Entity>;
   toArray(): Entity[];
   forEach(callback: (entity: Entity, index: number) => void): void;
@@ -85,8 +87,9 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-  /** Destroy the live entities in the current sorted order, respecting defer scopes. */
+  /** Destroys the entities in the current sorted order, respecting defer scopes. */
   destroyAll(): void;
+
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;
@@ -109,19 +112,30 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 
 /** Resolves selected parameters to the stores and relation targets a view reads, in callback order. */
 export type ViewBinding = {
-  /** Reusable buffers for simultaneous walks of this binding. */
-  iterationBuffers: IterationBuffers | undefined;
+  /** The storage epoch the binding was last checked in, with what it takes to make it again. */
+  epoch: number;
+  /** The storage epoch it was last made in. A check that finds none of its traits moved keeps it. */
+  built: number;
+  ctx: WorldContext | null;
+  scope: ViewScope | null;
+  /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
+  walkBuffers: IterationBuffers[];
+  walkDepth: number;
   params: QueryParameter[];
   traits: Trait[];
+  /** The world's instance of each trait, parallel to traits. */
+  instances: TraitInstance[];
   stores: Store<any>[];
-  /** The world's instance of each trait a walk may write, in trait order. Read traits are left out. */
+  /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
   /** Data traits, target projections and world traits in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
+  /** What the query last laid out for this selection, made on first use. */
+  layout: SelectionLayout | null;
   /** The live view a supplier keeps for this selection, created on first use. */
-  view: { source: EntitySource } | null;
+  view: LiveView | null;
   /**
    * The iterators its walks run. A cached binding compiles its own on first use, so its callback
    * site stays monomorphic. Any other shares the set for its projection.
@@ -129,12 +143,23 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
-  /** The compiled walks of eachRow, made on first use. */
-  rowWalks: RowWalks | null;
-  /** The version of the query the last eachRow walk found. */
-  rowsWalkedAt: number;
-  /** Why eachRow refuses this selection, empty when it does not, null until it is first asked. */
-  rowRefusal: string | null;
+  /**
+   * The scope's own walk goes through several lists in turn. Its iterators take the runs of each
+   * list from the buffers and continue the callback index from one list into the next.
+   */
+  chained: boolean;
+  /** The scope's row filter, which its walk of rows is compiled with. */
+  filter: MarkTest | null;
+};
+
+/** What a supplier's live view tells a walk of its sequence. */
+export type LiveView = {
+  source: EntitySource;
+  /**
+   * The runs of rows that hold the whole sequence, in the placement the selection reads. Each
+   * run is a storage page, its first row and the count of entities up to its end. Null when the
+   * rows are not consecutive, and then the walk goes entity by entity.
+   */
 };
 
 /**
@@ -146,6 +171,8 @@ export type ViewBinding = {
 export type TargetProjection = {
   instance: TraitInstance;
   mode: 'slot' | 'filter';
+  /** The storage the trait had when the entry was made. A trait that moves gets a new entry. */
+  storage: object;
 };
 
 /**
@@ -155,6 +182,7 @@ export type TargetProjection = {
 export type GlobalProjection = {
   instance: TraitInstance;
   mode: 'global';
+  storage: object;
 };
 
 /**
@@ -164,6 +192,7 @@ export type GlobalProjection = {
 export type ReadProjection = {
   instance: TraitInstance;
   mode: 'read' | 'globalRead';
+  storage: object;
 };
 
 /** A callback argument that is not a walked trait handed over for writing. */
@@ -178,15 +207,20 @@ export type TargetFilter = {
 };
 
 /**
- * What a supplier of entities offers beyond the sequence. Selections resolve against it, and a
- * derived order reads its version to tell when the sequence changed. A query is one. A list that
- * an ordered relation keeps has none.
+ * What a supplier of entities offers beyond the sequence. Selections resolve against it. A query
+ * is one. A list that an ordered relation keeps has none.
  */
 export type ViewScope = {
   /** Selections already resolved, so the same one is bound once. */
   viewBindings: ViewBinding[];
   filters: { pairs: readonly TargetFilter[] } | null;
-  version: number;
+  /** The lists the scope's sequence lies in, when it lies in more than its own. */
+  nodes: readonly unknown[] | null;
+  /**
+   * The marks a row must have and must lack to be in the sequence when the sequence is walked as
+   * rows. Null when every row is in.
+   */
+  rowFilter: MarkTest | null;
 };
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
@@ -212,32 +246,88 @@ export interface ViewIterator extends IterableIterator<Entity> {
   readonly length: number;
   readonly dense: readonly number[];
   readonly source: EntitySource;
-  readonly guard: { readers: number } | null;
+  readonly guard: { readers: number };
   readonly result: { value: Entity; done: boolean };
 }
 
 export type Iterate<R = void> = (
   ctx: WorldContext,
-  source: EntitySource,
+  entities: readonly Entity[],
   length: number,
   callback: Callback,
   buffers: IterationBuffers,
-  stores: Store<any>[]
+  stores: Store<any>[],
+  /** The index the callback receives for the first entity. */
+  base: number
 ) => R;
 
 export type ViewIterators = {
   /** Flushes borrowed tuples after each callback. */
   each: Iterate;
-  /** Also records changes to observed traits and returns the number of changes. */
-  track: Iterate<number>;
+  /**
+   * Also records changes to observed traits, after the ones already recorded, and returns the
+   * number of changes.
+   */
+  track: (...args: [...Parameters<Iterate>, changed: number]) => number;
+  /**
+   * Walks every list in the buffers in turn, each as its runs of rows when it has them. Only a
+   * scope with rows puts lists there, so any other set has none.
+   */
+  lists:
+    | ((
+        ctx: WorldContext,
+        count: number,
+        callback: Callback,
+        buffers: IterationBuffers,
+        stores: unknown[]
+      ) => void)
+    | undefined;
+  /** The same walk of every list with a change observer. Returns the number of changes. */
+  tracks:
+    | ((
+        ctx: WorldContext,
+        count: number,
+        callback: Callback,
+        buffers: IterationBuffers,
+        stores: unknown[]
+      ) => number)
+    | undefined;
+  /**
+   * Makes the walk of runs of rows for a set of buffers, which keep it. Undefined when the
+   * selection cannot be walked row by row.
+   */
+  bind: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
+  /** Whether the selection can be walked row by row, as runs of rows. */
+  ranged: boolean;
+  /**
+   * Makes the walk by page of entity ids for a set of buffers. Undefined unless every selected
+   * trait is stored by entity id.
+   */
+  bindPages: ((buffers: IterationBuffers, stores: unknown[]) => PagedWalk) | undefined;
 };
 
 export type IteratorCache = {
-  keys: WeakMap<Trait | Projection, IteratorCache>;
+  keys: WeakMap<object, IteratorCache>;
   iterators: ViewIterators | undefined;
 };
 
+export type PagedWalk = (
+  ctx: WorldContext,
+  callback: Callback,
+  pages: QueryLayoutCache,
+  base: number
+) => void;
+
+export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[], base: number) => R;
+
 export type IterationBuffers = {
+  /** The build of the binding the buffers were prepared for. */
+  built: number;
+  /** Counted walkers bound to the plain and change-detecting records owned by this checkout. */
+  dense: DenseWalk<void> | undefined;
+  denseTracked: DenseWalk<number> | undefined;
+  /** The walk by page of entity ids, bound like the counted walkers. */
+  paged: PagedWalk | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */
@@ -251,13 +341,28 @@ export type IterationBuffers = {
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
   changedEntities: Entity[];
-  /** Projection slots paired with changed entities. A missing trait is skipped at delivery. */
-  changedSlots: number[];
-  next: IterationBuffers | undefined;
+  changedTraits: Trait[];
   /** The pool the buffers were created for and return to. */
   pool: IterationBufferPool;
   /** The sequence guard of the walk in progress. */
   guard: WalkGuard | null;
+  /**
+   * The sequence a guarded walk reads and the array it had when the walk started. The walk counts
+   * as a reader of that array until it has read its last row.
+   */
+  source: EntitySource | null;
+  reading: readonly number[] | null;
+  /**
+   * A sequence that lies in several lists, put here by its supplier for one walk. Each list
+   * comes with the count of it to walk and its runs, if it lies in any.
+   */
+  lists: (readonly Entity[])[];
+  lengths: number[];
+  listRuns: (number[] | null)[];
 };
 
-export type IterationBufferPool = { iterationBuffers: IterationBuffers | undefined };
+/**
+ * Buffers for walks that nest. A walk takes the set at the current depth and gives it back by
+ * stepping the depth down, so a walk that does not nest uses the first set every time.
+ */
+export type IterationBufferPool = { walkBuffers: IterationBuffers[]; walkDepth: number };

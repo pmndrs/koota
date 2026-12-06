@@ -48,7 +48,7 @@ stopExit()
 
 Entry and exit describe query membership. Adding `Hidden` makes an entity exit `[Renderable, Not(Hidden)]`, and removing `Hidden` makes it enter. Trait changes, relation target changes and identifier changes can all affect membership.
 
-A write updates dependent query results before it delivers query callbacks. A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one of those scopes, a query callback included, `spawn`, `set` and `changed` still apply at once and update live views, and their query events are delivered with the deferred changes when the outermost scope ends. Structural changes such as `add`, `remove` and `destroy` are deferred as in any hook and apply at that same point. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown.
+A write updates dependent query results before it delivers query callbacks. A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one of those scopes, a query callback included, `spawn`, `set` and `changed` still apply at once and update live views, and their query events are delivered with the deferred changes when the outermost scope ends. Structural changes such as `add`, `remove` and `destroy` are deferred as in any hook and apply at that same point. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown. A write made outside those scopes may deliver its events one at a time, and there a callback that throws ends that write's delivery.
 
 Trait `onAdd` and `onRemove` hooks retain their own lifecycle timing.
 
@@ -66,9 +66,9 @@ This differs from `world.entities` which includes all entities, even system ones
 
 ## Destroying query matches
 
-`world.query(IsDead).destroyAll()` destroys the live entities in the current result. It captures the handles once, in view order. A removal hook can spawn another match without extending that list. Relation cascades still run and can destroy dependents outside the query.
+`world.query(IsDead).destroyAll()` destroys the live entities in the current result. It captures the handles once. A removal hook can spawn another match without extending that list. Relation cascades still run and can destroy dependents outside the query.
 
-Inside a walk, a hook, or `world.defer`, destruction is queued at the point of the call. Selected and sorted views use their current sequence. Tracking views use their exposed batch. Handles that have already died are skipped. If a removal hook throws, the remaining handles and queued work run before the first error is rethrown.
+Inside a walk, a hook, or `world.defer`, destruction is queued at the point of the call. A sorted view destroys in its order. Handles that have already died are skipped. If a removal hook throws, the remaining handles and queued work run before the first error is rethrown.
 
 Ordinary hooks run as each entity is destroyed and can observe earlier removals. Use `whenSettled(fn)` to coalesce notifications and read the world after pending changes finish.
 
@@ -99,7 +99,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](trait.md#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all

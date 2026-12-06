@@ -1,3 +1,4 @@
+import { clearEntityOps, storeByEntity } from '../trait/trait';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
 import { assertEntityAlive } from '../entity/entity-index';
@@ -27,6 +28,10 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
       throw new Error(
         'Koota: [MACHINE_REGISTERED] Declare machines before registering their states.'
       );
+    // A state comes and goes on an entity by design, so it is kept out of the tables.
+    if (!storeByEntity(member)) {
+      throw new Error('Koota: Table storage for machine states is unsupported.');
+    }
     if (context.kind !== 'trait' || isOrderedTrait(member)) {
       throw new Error('Koota: [MACHINE_STATES] States must be ordinary traits.');
     }
@@ -47,7 +52,8 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
       transitions.set(states[key], new Set(targets));
     }
   }
-  const marker = trait();
+  // The marker follows its states, which are kept by entity id.
+  const marker = trait().setStorage('sparse');
   const context: MachineContext = {
     trait: marker,
     members,
@@ -87,9 +93,11 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
   marker[$internal].onRegister = registerMachine;
   marker[$internal].machine = context;
   marker[$internal].kind = 'machine';
+  clearEntityOps(marker);
   for (const member of members) {
     member[$internal].machine = context;
     member[$internal].kind = 'machine';
+    clearEntityOps(member);
   }
   return result;
 }

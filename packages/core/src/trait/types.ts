@@ -1,12 +1,12 @@
+import type { RowMarks } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type {
-  EventType,
   GlobalModifier,
-  ReadModifier,
   QueryInstance,
+  ReadModifier,
   ValuePredicate,
   WhereModifier,
 } from '../query/types';
@@ -20,10 +20,14 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  MovedAccess,
   RequiredField,
+  RowAccessors,
   Schema,
   Store,
   StoreType,
+  TraitStorage,
+  ColumnCarry,
 } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
@@ -85,7 +89,7 @@ export type TraitAccessors<S extends Schema = any> = {
   add(this: void, ctx: WorldContext, index: number, store: Store<S>, value?: TraitValue<S>): void;
   /** Runs only for members. Commit the value and return whether this call changed it. */
   set(this: void, ctx: WorldContext, index: number, store: Store<S>, value: TraitValue<S>): boolean;
-  /** Runs only for members. Read without side effects. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
+  /** Read without side effects. A table trait answers undefined for an entity that lacks it, any other runs only for members. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
   get(this: void, ctx: WorldContext, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
   getInto(
@@ -107,12 +111,46 @@ export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> & {
   readonly id: number;
   readonly sharedMask: SharedMaskSlot;
+  /**
+   * For a trait stored by entity id, the one store every world that shares entity ids uses.
+   * Undefined until such a world registers the trait, and for a table trait.
+   */
+  readonly sharedStore: Store<S> | undefined;
   readonly createStore: () => Store<S>;
-  /** Drop stored references when a destroyed entity is evicted. */
+  /** Drops the references stored by entity id for a trait an entity no longer holds. */
   readonly clear: ((index: number, store: any) => void) | undefined;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
+  /** It decides the accessor set together with the type. */
+  readonly storage: TraitStorage;
+  /** Whether setStorage declared the storage, which is then final. Otherwise the world decides. */
+  readonly pinned: boolean;
+  /**
+   * The whole add and the whole remove of the trait for an entity, written for the storage the
+   * trait is in. An entity method calls them with nothing decided before, so the code that runs
+   * for a trait stored by entity id is never the code that ran for a table trait. Undefined for a
+   * trait that brings accessors of its own.
+   */
+  readonly attach: ((entity: Entity, config: ConfigurableTrait) => void) | undefined;
+  readonly detach: ((entity: Entity, trait: Trait) => void) | undefined;
+  /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
+  readonly storageKey: object;
+  /** Where the trait's first reader and writer by entity id go once it has left the tables. */
+  readonly moved: MovedAccess | undefined;
+  /**
+   * The worlds that have registered the trait, which a change of storage has to reach. Held
+   * weakly, since a world with ids of its own is collected once it is dropped.
+   */
+  readonly worlds: WeakRef<WorldContext>[];
+  /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
+  readonly rowAccessors: RowAccessors | undefined;
+  /**
+   * Whether a value that is absent or an object can be stored as it is, by the trait's schema.
+   * Then storing it runs no user code and cannot fail, so a new entity can be given the trait
+   * with nothing prepared first.
+   */
+  readonly direct: boolean;
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
@@ -129,6 +167,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   kind: TraitKind;
   /** The trait tracks identifier presence. Keys live in the world-local identifier index. */
   identifier: Identifier | undefined;
+  /** The trait that holds what an entity lost of this one. Made the first time it is needed. */
+  remnant: Trait | undefined;
+  /** For a remnant, the trait whose lost values it holds. */
+  remnantOf: Trait | undefined;
 };
 
 export type Trait<TSchema extends Schema = any> = {
@@ -136,6 +178,15 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
+  /** Where the trait's records live. A plain trait starts in the tables unless declared otherwise. */
+  readonly storage: TraitStorage;
+  /**
+   * Sets where the trait's records live and returns the trait. In a table a record sits in the
+   * entity's row, packed with those of the entities that hold the same traits. With sparse
+   * storage it is kept by entity id and adding or removing the trait moves nothing. Call it
+   * before a world uses the trait. It throws after that.
+   */
+  setStorage<T>(this: T, storage: TraitStorage): T;
   /**
    * Create a record of the schema defaults, such as a scratch record for get to fill.
    * A required value has no default, so it has no record.
@@ -208,26 +259,69 @@ export type IsTag<T extends Trait> = ExtractIsTag<T>;
 export interface TraitInstance<T extends Trait = Trait, S extends Schema = ExtractSchema<T>> {
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
+  /**
+   * How often a living entity has lost the trait while it was stored in tables, and the count at
+   * which its storage is next reviewed. A steady trait is never removed, so it is never reviewed.
+   */
+  removes: number;
+  reviewAt: number;
+  /** The stamps of a trait some tracking query names, or null while none does. */
+  stamps: Stamps | null;
   generationId: number;
+  /** Its edge in the archetype graph. */
+  edge: number;
+  /**
+   * Whether the trait is stored in tables, where holding it decides an entity's archetype. This
+   * is where code that has a world asks. It follows the definition's storage, which is what code
+   * that compiles for a trait before any world asks.
+   */
+  splits: boolean;
+  /**
+   * For a table trait, whether each archetype holds it, by archetype id. An archetype keeps its
+   * traits for good, so an entry never changes. An entity holds the trait when the archetype of
+   * its row does.
+   */
+  inArchetype: boolean[];
   /** The mask table of this generation, held here so a membership read skips ctx.entityMasks. */
   masks: Uint32Array[];
+  /**
+   * For a trait stored by entity id, advances when an entity gains or loses it. A query that
+   * tests the trait reads it to tell whether its entities may have changed.
+   */
+  membership: number;
+  /**
+   * For a trait stored by entity id that a walk of rows tests, where its holders are marked row
+   * by row. Null for a trait no such walk tests.
+   */
+  marks: RowMarks | null;
   bitflag: number;
   trait: T;
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
-  /** Selected when the queries that depend on trait membership change. */
-  reconcileMembership:
-    ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;
-  /** Non-tracking queries that include this trait */
+  /**
+   * The static queries told when an entity gains or loses the trait: those that keep a list and
+   * those a subscriber watches.
+   */
   queries: QueryInstance[];
+  /**
+   * How many of them keep entities of their own, in a list or in the list of a query that
+   * follows them. Any other is read from where the traits are stored and is never out of date.
+   */
+  keptQueryCount: number;
   /** Tracking queries (Added/Removed/Changed) that include this trait */
   trackingQueries: QueryInstance[];
-  /** Queries that recheck membership on a write to this trait. */
+  /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
+  changeWatchers: QueryInstance[];
+  /** The queries that test this trait's value. A write has each of them test the entity again. */
   valueQueries: QueryInstance[] | null;
-  /** Bound when queries register so ordinary writes can skip query reconciliation in one check. */
-  reconcileWrite:
-    ((ctx: WorldContext, entity: Entity, data: TraitInstance, target?: Entity) => void) | undefined;
+  /**
+   * While a Removed reader names the trait, the remnant an entity that loses it gains in its place,
+   * which holds the value it lost. Null otherwise.
+   */
+  remnant: TraitInstance | null;
+  /** For a remnant, the entities that gained it and have not let it go, oldest first. */
+  remnantLog: RemnantLog | null;
   /** Queries that filter by this relation (only for relation traits) */
   relationQueries: QueryInstance[];
   /** Required identifier keys narrow the static queries that read this relation. */
@@ -337,6 +431,37 @@ export type TraitHook<P extends unknown[] = []> = {
 
 export type TraitInstanceArray = (TraitInstance | undefined)[];
 
+/**
+ * The entities that gained a remnant and still hold it, in order, each with the read count it
+ * gained it at. An entry is let go once the Removed readers of the remnant are done with it.
+ */
+export type RemnantLog = {
+  /** The trait whose lost values the remnant holds. */
+  source: TraitInstance;
+  entities: Entity[];
+  stamps: number[];
+  /** A record of the trait's fields that its lost value is read into, for a schema trait. */
+  scratch: Record<string, unknown> | undefined;
+  /**
+   * For a table trait, the copy of its value from the row an entity leaves into the remnant's
+   * column of the row it takes, compiled for the store it was made for. Remade if the trait's
+   * store changes.
+   */
+  carries: ColumnCarry[];
+  carried: unknown;
+  carriedTo: unknown;
+};
+
+/**
+ * For each entity, by entity page, the world's read count when it last gained a trait or a pair,
+ * when that was last gained or written, and when the entity last lost it. Zero means never.
+ */
+export type Stamps = {
+  added: Float64Array[];
+  changed: Float64Array[];
+  lost: Float64Array[];
+};
+
 /** Work held for later. It takes the world and the entity ahead of its own inputs. */
 export type HeldCall = (
   ctx: WorldContext,
@@ -354,13 +479,29 @@ export type HeldCall = (
  * the add that is still publishing.
  */
 export type AddBatch = {
-  /** The plain traits gained that a query reads. They settle together. */
+  /**
+   * The traits gained: the plain ones, and the trait a pair or an identifier brought with it.
+   * They settle together, so a query that reads several of them hears of the add once.
+   */
   gained: TraitInstance[];
   gainedCount: number;
+  /**
+   * The traits a machine gave and took. The machine settles its own queries that keep a list.
+   * Those that keep none hear of these with the traits gained.
+   */
+  flipped: TraitInstance[];
+  flippedCount: number;
   /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
   updates: unknown[];
   updateCount: number;
   /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
   hooks: unknown[];
   hookCount: number;
+  /**
+   * The list an add gathers its plain traits in, and the list of the values given for them. An
+   * add borrows both and hands them back, so they are made once. While they are out, an add that
+   * starts inside that one makes its own.
+   */
+  traits: TraitInstance[] | undefined;
+  values: unknown[] | undefined;
 };

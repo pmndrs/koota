@@ -55,7 +55,7 @@ In a nested walk the inner callback is the one to create once, with the outer ro
 ```js
 let target
 
-// A step costs far more than a step of each does, so walk with each
+// A step costs several times what a step of each does, so walk with each
 // and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {

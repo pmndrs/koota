@@ -383,8 +383,6 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-`Removed` queries can still read [relations on destroyed entities](docs/api/query-modifiers.md#destroyed-entities).
-
 #### Exclusive relations
 
 Exclusive relations ensure each entity can only have one target.
@@ -566,7 +564,7 @@ const orphaned = world.query(Removed(ChildOf))
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it, including when the entity or the target is destroyed. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written. A query that names an entity ends when that entity is destroyed, so use `Removed(ChildOf)` to find the entities a destroyed target leaves without a pair.
 
 ```js
 const parent = world.spawn()
@@ -798,7 +796,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 #### Added
 
@@ -828,9 +826,11 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 #### Removed
 
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including destroyed entities. A new instance of the modifier must be created for tracking to be unique.
+The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now. An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
 
-Removed data stays available through `.each()` so you can clean up resources. See the [query modifier API](docs/api/query-modifiers.md#destroyed-entities) for retention limits.
+For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends, or for lists until the next structural change, and are released then. A destroyed entity's id is not reused until every `Removed` reader of its traits has read it.
+
+For relations, identifiers and machine states, `Removed` reports live entities only and hands no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -1004,7 +1004,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1134,7 +1134,7 @@ In a nested walk the inner callback is the one to create once, with the outer ro
 ```js
 let target
 
-// A step costs far more than a step of each does, so walk with each
+// A step costs several times what a step of each does, so walk with each
 // and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {
@@ -1198,15 +1198,10 @@ This is where all data is stored. We have methods on entities but this is a bit 
 
 Worlds can have traits, which is our version of a singleton. Use these for global resources like a clock. Each world gets its own entity used for world traits. This entity is not queryable but will show up in the list of active entities making the only way to retrieve a world trait with its API.
 
-The optional `retain` cap must be a non-negative safe integer.
-
 ```js
-// Set the retention cap at creation (default 1024)
-const world = createWorld({ retain: 1024 })
+const world = createWorld()
 // Add singleton traits separately
 world.add(Time, Config)
-
-world.retain // 1024, read-only and preserved by reset
 
 // Spawns an entity
 // Can pass any number of traits
@@ -1591,6 +1586,24 @@ const store = [
 // Similarly, this will create a new instance of Mesh in each index
 const Mesh = trait(() => new THREE.Mesh())
 ```
+
+#### Storage
+
+A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+
+`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+
+```js
+const IsHovered = trait().setStorage('sparse')
+
+IsHovered.storage // 'sparse'
+```
+
+Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
+
+A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
+
+Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
 
 #### Trait record
 

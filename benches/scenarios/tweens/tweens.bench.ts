@@ -7,10 +7,14 @@
  * app size there are 512 elements. A frame starts 8 tweens of each kind, advances the 64 of each kind that are
  * running, removes the 8 of each that finish and draws every element.
  *
- * The kinds are independent, so an element passes through any of sixteen sets of traits. The
- * data is short lived, few entities hold it at a time and the entities that do carry eleven
- * other values.
+ * The kinds are independent, so an element passes through any of sixteen sets of traits. This is
+ * the shape that favours storing data by entity id: the data is short lived, few entities hold
+ * it at a time and the entities that do carry eleven other values.
  *
+ * The first group declares no storage, as an app would write it. Every start and every finish
+ * then moves a row of eleven values and the draw goes through sixteen archetypes. The second
+ * group stores the tweens by entity id. The elements then share one archetype, a start or a
+ * finish moves nothing and a walk over a tween and the trait it drives finds the tween by entity.
  * The benches split the frame into its tweens and its draw.
  */
 import { assert, bench, group } from '@pmndrs/labs';
@@ -29,7 +33,7 @@ const STRIDES = [1171, 1877, 2583, 3289];
 type Vector = { x: number; y: number };
 type Extent = { w: number; h: number };
 
-function createTweens() {
+function createTweens(tweensByEntity: boolean) {
   const Position = trait({ x: 0, y: 0 });
   const Size = trait({ w: 8, h: 4 });
   const Opacity = trait({ value: 1 });
@@ -37,10 +41,12 @@ function createTweens() {
   const Color = trait({ r: 1, g: 1, b: 1 });
   const Depth = trait({ z: 0 });
 
-  const Slide = trait({ dx: 0, dy: 0, left: 0 });
-  const Fade = trait({ step: 0, left: 0 });
-  const Grow = trait({ dw: 0, dh: 0, left: 0 });
-  const Spin = trait({ step: 0, left: 0 });
+  const stored = <T extends { setStorage(storage: 'sparse'): T }>(tween: T) =>
+    tweensByEntity ? tween.setStorage('sparse') : tween;
+  const Slide = stored(trait({ dx: 0, dy: 0, left: 0 }));
+  const Fade = stored(trait({ step: 0, left: 0 }));
+  const Grow = stored(trait({ dw: 0, dh: 0, left: 0 }));
+  const Spin = stored(trait({ step: 0, left: 0 }));
   const kinds = [Slide, Fade, Grow, Spin];
 
   const world = createWorld();
@@ -175,21 +181,26 @@ function createTweens() {
   return { world, frame, tweens, drawAll, check };
 }
 
-group(`tweens ${COUNT} @tweens @dynamic`, () => {
-  for (const [name, part] of [
-    ['frame', 'frame'],
-    ['start and advance tweens', 'tweens'],
-    ['draw all', 'drawAll'],
-  ] as const) {
-    bench(name, function* () {
-      warmWalks();
-      warmTraits();
-      const scene = createTweens();
-      // Enough frames for every element to have run each kind of tween at least once.
-      for (let i = 0; i < 96; i++) scene.frame();
+for (const [title, tweensByEntity] of [
+  [`tweens ${COUNT} @tweens @dynamic`, false],
+  [`tweens ${COUNT}, tweens by entity id @tweens @declared`, true],
+] as const) {
+  group(title, () => {
+    for (const [name, part] of [
+      ['frame', 'frame'],
+      ['start and advance tweens', 'tweens'],
+      ['draw all', 'drawAll'],
+    ] as const) {
+      bench(name, function* () {
+        warmWalks();
+        warmTraits();
+        const scene = createTweens(tweensByEntity);
+        // Enough frames for every element to have run each kind of tween at least once.
+        for (let i = 0; i < 96; i++) scene.frame();
 
-      yield { bench: scene[part], snapshot: scene.check };
-      scene.world.destroy();
-    });
-  }
-});
+        yield { bench: scene[part], snapshot: scene.check };
+        scene.world.destroy();
+      });
+    }
+  });
+}

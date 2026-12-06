@@ -89,6 +89,19 @@ For detailed patterns and monorepo structures, see [references/architecture.md](
 
 `required<T>()` marks a whole trait value or a single schema field (`trait({ object: required<Mesh>(), visible: true })`) that has no default. The trait must then be added with its value, `entity.add(Ref(div))`. Adding it bare is a type error and fails an assertion in development builds. Never use `trait(() => null! as T)`.
 
+## Trait storage
+
+Plain traits start in `'table'` storage. Entities with the same table traits share packed rows, so walks are fast and adding or removing the trait moves the row. `'sparse'` storage keeps records by entity id, so adding or removing moves nothing.
+
+```ts
+const IsHovered = trait().setStorage('sparse') // declare on the definition
+```
+
+- Declare `'sparse'` for flags that toggle often. Leave other traits undeclared.
+- `setStorage` throws once any world has used the trait. A declared storage is final.
+- The world may move an undeclared trait to sparse at runtime when its entities gain and lose it often. Declare `'table'` to prevent that.
+- Machine states are always sparse and refuse `setStorage`.
+
 ## Trait naming conventions
 
 | Type          | Pattern         | Examples                         |
@@ -211,11 +224,9 @@ world.query(Position, Velocity).each((pos, vel) => {
 `createWorld(options?: WorldOptions)` sets policy once. Add singleton traits on the next line:
 
 ```typescript
-const world = createWorld({ retain: 1024 })
+const world = createWorld()
 world.add(Time, Config)
 ```
-
-`retain` is an optional non-negative safe integer, defaulting to 1024. `world.retain` is read-only and preserved by reset. The world keeps its newest `retain` destroyed entities. Overflow evicts the oldest even if a `Removed` reader has not consumed it. Zero disables destroyed-entity retention. Readers consume independent batches within the cap, and late readers can see retained history.
 
 Structural changes made inside a callback walk such as `each`, a hook or `world.defer(fn)` are deferred. `add`, `remove`, `destroy` and machine `enter` apply in call order when the outermost scope ends, while `spawn`, `set` and `changed` apply at once and their query events wait for the scope to end. Inside the scope, `has` and `isAlive` still report the state the scope started with. Wrap `for...of` and indexed loops in `world.defer`. `world.reset` and `world.destroy` cannot run inside a scope.
 

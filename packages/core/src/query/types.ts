@@ -3,13 +3,16 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
   ExtractStore,
   IsTag,
+  Stamps,
   Trait,
   TraitInput,
   TraitInstance,
   TraitRecord,
+  RemnantLog,
 } from '../trait/types';
 import type {
   EntityComparator,
@@ -43,19 +46,19 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 export type QueryUnsubscriber = () => void;
 
 /**
- * Live view over the entities matching a query. It reflects later changes, allocates nothing per
- * run and promises no order. Walk it with each, count it with length, or call toArray for a list
- * you own. Sort it for an order.
+ * Live view over the entities matching a query. It reflects later changes and holds no list of
+ * its own. Walk it with each, count it with length, or call toArray for a list you own.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
   /**
-   * Walks the query row by row. The callback gets each selected trait's columns and the row,
-   * which indexes them all. The query must require each selected trait. Writes to a column tell
-   * no one.
+   * Walks the query row by row. The callback is handed the columns of each selected trait and
+   * the row, which indexes them all. The selected traits must share one storage and the query
+   * must require each of them. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
+
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
   sort(compare: EntityComparator, deps?: readonly Trait[]): OrderedView<T>;
@@ -93,8 +96,45 @@ export type ResolvedRelationFilter = RelationPair & {
   term: 1 | 2 | 3 | 4 | 5;
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
   targetQueryMatches: SparseSet | undefined;
+  /**
+   * The stamps of a pair a tracking modifier names. A target entering or leaving the pair's
+   * target query counts as the pair being gained or lost. Null for any other pair.
+   */
+  stamps: Stamps | null;
 };
 
+/**
+ * A tracking query as a reader of stamps. It was created at the read count born, and seen holds,
+ * by entity page, the count at which it last reported each entity.
+ */
+export type TrackingReader = {
+  born: number;
+  /** The count of its last run. Zero before the first. */
+  last: number;
+  /**
+   * The count of the last run whose batch the reader is done with: walked to the end, or replaced
+   * by a later run. A remnant the reader reported is let go once it is done with it.
+   */
+  done: number;
+  /**
+   * For a batch with remnant values that is still being read, the row revision it was read at. The
+   * reader is done with it once rows change. -1 once its walk has ended.
+   */
+  readAt: number;
+  seen: Float64Array[];
+  /**
+   * The plain query of the terms every reported entity passes, whose entities a run tests. Null
+   * when the tracking terms give none, and a run then tests every entity.
+   */
+  candidates: QueryInstance | null;
+  /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
+  only: Float64Array[] | null;
+  /**
+   * For a reader that requires a remnant, the remnant's log, which lists every entity that holds it
+   * and has not let it go. A run tests those entities alone.
+   */
+  log: RemnantLog | null;
+};
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
   type: TType;
@@ -156,29 +196,26 @@ type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [infer First
       : []
   : [];
 
-/**
- * Unified tracking group that supports both AND and OR logic.
- * Replaces the old separate tracking arrays and OrTrackingGroup.
- */
+/** The traits one tracking modifier watches, which must all match or any of which may. */
 export type TrackingGroup = {
   /** Whether all traits must match (and) or any trait can match (or) */
   logic: 'and' | 'or';
   /** The type of tracking event */
   type: EventType;
-  /** Tracking modifier ID for snapshot/mask lookups */
+  /** The id of the tracking modifier, by which a query tells its groups apart. */
   id: number;
-  /** Bitmasks indexed by generationId */
+  /** The traits the group tracks, as bits by mask generation. */
   bitmasks: (number | undefined)[];
-  /** Per-entity tracker state indexed by [generationId][pageId][offset] */
-  trackers: Uint32Array[][];
-  /** The group tracks one trait, so a hit on it satisfies the group. */
-  single: boolean;
   /**
-   * A group tracks trait bits or relation pairs, never both. A pair group lists its pairs here
-   * and gives each one bit by position, kept under generation 0 of bitmasks and trackers. Code
-   * that reads bitmasks as trait bits skips pair groups.
+   * A group tracks traits or relation pairs, never both. A pair group lists its pairs here and
+   * has no trait bits.
    */
   pairs: ResolvedRelationFilter[] | null;
+  /**
+   * Whether the group stands for a Removed term through the remnants of its traits. It tracks the
+   * remnants being gained and offers no history from before its reader existed.
+   */
+  remnant: boolean;
 };
 
 export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
@@ -187,23 +224,18 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   parameters: T;
   /** The candidate entity must own the key in every identifier term. */
   identifierFilters: IdentifierPair[] | undefined;
-  /**
-   * An event can reach the query for an entity it already holds, through an or term, a relation
-   * filter or an identifier. A query of plain traits is only reached when one of its bits flips.
-   */
-  rechecks: boolean;
-  /** The multi-trait add that last settled the query, so one add matches it once. */
-  settled: number;
   hash: QueryHash;
   queryId: number;
-  traits: Trait[];
   /** Every trait instance the query joins, deduplicated when registering its list slots. */
   traitInstances: TraitInstance[];
   /** Four entries per mask generation the query reads: generation id, required, forbidden and or bits. */
   masks: number[];
   /** Unified tracking groups with explicit AND/OR logic */
   trackingGroups: TrackingGroup[];
-  /** Entities matching the query. A tracking query accumulates its next batch here. */
+  /**
+   * The entities of a query that keeps a list. A tracking query accumulates its next batch here.
+   * Empty for a query that keeps none.
+   */
   entities: SparseSet;
   /** The set results read. Aliases entities for plain queries, swaps with it for tracking ones. */
   exposed: SparseSet;
@@ -212,17 +244,10 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Active readers of the exposed array. A removal detaches it while nonzero. */
   readers: number;
   isTracking: boolean;
-  /**
-   * Holds a Removed term. Its other terms read the traits a dead entity died with, and its
-   * pending and exposed batches are trimmed when the retention cap evicts an entity.
-   */
-  retains: boolean;
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];
-    /** Reconciles a write against one value predicate and plain trait requirements. */
-    reconcileWrite: ((ctx: WorldContext, entity: Entity) => void) | null;
-    valueRevision: number;
+    /** The value tests an entity must pass, and those that each satisfy the query's Or term. */
     requiredValues: ValueFilter[] | null;
     orValues: ValueFilter[] | null;
     /** Null without a static or term, otherwise positive and single absent alternatives. */
@@ -232,8 +257,10 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
     /** Null without tracked alternatives, 'and' with outer trackers, 'or' with alternatives only. */
     tracking: 'or' | 'and' | null;
   } | null;
-  /** Changed terms indexed by mask generation, for direct write dispatch. */
-  changedMasks: number[];
+  /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
+  reader: TrackingReader | null;
+  /** The remnants the query's Removed terms read, whose entries its runs let go. Null for none. */
+  remnants: TraitInstance[] | null;
   /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
   notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
@@ -251,8 +278,133 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   addSubscriptions: QuerySubscriptions | null;
   removeSubscriptions: QuerySubscriptions | null;
   layoutCache: QueryLayoutCache | null;
+  /**
+   * The query keeps a list of its entities. One with a tracking, relation or key term does,
+   * since more than the traits an entity holds decides it. Every other query keeps none. Its
+   * entities are found where they are stored each time they are read.
+   */
+  listed: boolean;
+  /**
+   * The archetypes that pass the query's terms on table traits, for a query without a list.
+   * Every match is one of their rows. Null for a query that keeps a list.
+   */
+  nodes: Archetype[] | null;
+  /**
+   * The query's terms on table traits, laid out like masks. An archetype is tested against them
+   * as a whole.
+   */
+  rowMasks: number[];
+  /**
+   * The marks a row must have, must lack and must have one of to match, for a query with rows
+   * that also tests traits stored by entity id. Every reader takes the rows that pass. Null when
+   * the rows are all matches.
+   */
+  rowFilter: MarkTest | null;
+  /** The count, list and first entity of the rows that pass the test, compiled when first read. */
+  rowReaders: MarkReaders | null;
+  /**
+   * The traits stored by entity id the query tests. Their membership counts are part of the
+   * stamp that tells when the query's entities may have changed.
+   */
+  sparseTerms: TraitInstance[];
+  /**
+   * A subscriber follows the query, so it has joined the query lists of its traits and every
+   * change to one of them tells it which entities entered or left. Its version then advances
+   * with those events. Unwatched, it advances when a reader finds the entities changed.
+   */
+  watched: boolean;
+  /** Set when the world drops the query, so whoever still holds it can tell. */
+  dropped: boolean;
+  /** The move and the destroy that last reached the query, so each reaches it once. */
+  seenAt: number;
+  exitedAt: number;
+  /** The stamp the version of a query without a list or a hook was last moved at. */
+  stamp: number;
+  /**
+   * The query's entities as a kept sequence, for for...of and other readers that want one. It is
+   * a view that owns its list and is made the first time one of them asks.
+   */
+  sequence: OrderedView<any> | null;
+  /**
+   * The number of entities last counted, and what it was counted at: the graph revision for rows
+   * that are all matches, the stamp for marked rows.
+   */
+  counted: number;
+  /** How many walks of rows the query has served, for the review of a trait's storage. */
+  walks: number;
+  countedAt: number;
+  /** Matches entities without traits, which spawn and destroy tell it about. */
+  traitless: boolean;
   viewBindings: ViewBinding[];
 };
+
+/**
+ * What was last laid out for one selection of a query, with the stamps and row versions it was
+ * found at, and the walks compiled for it.
+ */
+export type SelectionLayout = {
+  /** Where the selected traits live: all by entity id, all in tables, or some of each. */
+  storage: 'sparse' | 'table' | 'mixed';
+  /** The query requires every selected trait, so each entity it takes holds them all. */
+  required: boolean;
+  /** The selection hands over a trait of the world, which has no column. */
+  global: boolean;
+  /**
+   * The same of a query whose entities are rows of its archetypes, so the selection can be
+   * walked row by row. A table trait is read from its column in the row's archetype and a trait
+   * stored by entity id from the row's entity.
+   */
+  packed: boolean;
+  /** The graph revision the runs of rows are of. */
+  rows: number;
+  /** The runs of rows the selection is walked as, and how many rows that is. */
+  runs: number[] | null;
+  count: number;
+  /** The list the runs are written into, kept so that writing them again allocates nothing. */
+  runBuffer: number[];
+  /**
+   * The query's entities as a list, for a selection that cannot be walked as rows, with the
+   * stamp it was gathered at. A new list is gathered when the stamp moves, so a walk that still
+   * reads the old one is left alone.
+   */
+  list: Entity[] | null;
+  listedAt: number;
+  /** The columns of each archetype, by archetype id, for eachRow over table traits. */
+  stores: (unknown[] | undefined)[];
+  /**
+   * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
+   * stamp and the graph revision they were gathered at.
+   */
+  rowGroups: RowGroup[] | null;
+  rowGroupsAt: number;
+  rowGroupsRows: number;
+  /** The compiled walks of eachRow, over the runs of the query's archetypes and over gathered rows. */
+  rowWalk: RowWalk | null;
+  groupWalk: GroupWalk | null;
+  /** The membership stamp the last each walk of traits stored by entity id found. */
+  walkedAt: number;
+  /** The compiled walks of eachRow over traits stored by entity id. */
+  idWalks: IdWalks | null;
+};
+
+export type RowCallback = (...args: any[]) => void;
+export type RowWalk = (
+  ctx: WorldContext,
+  callback: RowCallback,
+  runs: number[],
+  stores: unknown[]
+) => void;
+/** The walks of traits stored by entity id: by page of ids, and by the rows of archetypes. */
+export type IdWalks = {
+  byPage: (ctx: WorldContext, callback: RowCallback, sparse: QueryLayoutCache) => void;
+  byRow: (ctx: WorldContext, callback: RowCallback, runs: number[]) => void;
+};
+export type GroupWalk = (
+  ctx: WorldContext,
+  callback: RowCallback,
+  groups: RowGroup[],
+  stores: unknown[]
+) => void;
 
 export type EventType = 'add' | 'remove' | 'change';
 
@@ -261,30 +413,18 @@ export type ModifierInput = TraitInput | RelationPair | Modifier;
 /** Modifiers shared by every call with the same inputs, listed under their first input. */
 export type ModifierCache = WeakMap<object, Modifier[]>;
 
-/** A query's entities by page of ids. Each page has a run of offsets, the ids' places in it. */
 export type QueryLayout = {
   pageCount: number;
   pageIds: Uint32Array;
   pageStarts: Uint32Array;
   pageCounts: Uint16Array;
-  /** The first offset of a page whose ids follow one another in the list, and -1 for any other. */
+  /** The first slot of a page whose ids follow one another in the list, and -1 for any other. */
   pageFirsts: Int32Array;
   offsets: Uint16Array;
+  entities: readonly Entity[];
 };
 
 export type QueryLayoutCache = QueryLayout & { version: number };
-
-export type RowCallback = (...args: any[]) => void;
-/** The walks of eachRow: by page of ids, and through the query's own list of entities. */
-export type RowWalks = {
-  byPage: (callback: RowCallback, layout: QueryLayout) => void;
-  byList: (
-    callback: RowCallback,
-    entities: readonly number[],
-    length: number,
-    ownedPages: number[]
-  ) => void;
-};
 
 export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
   ? [
@@ -303,7 +443,9 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
               : []),
       ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
     ]
-  : [];
+  : number extends T['length']
+    ? (unknown[][] | Record<string, unknown[][]>)[]
+    : [];
 
 /** The columns eachRow hands out for one trait: a list per field, or the list of records. */
 type StorePage<S> = S extends unknown[][]
@@ -315,15 +457,6 @@ export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> 
 export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
   StoresFromParameters<T>
 >;
-
-/** Actions follow the trait's query list in order. An index adds and its bitwise complement removes. */
-export type Transition = { everHeld: number; actions: number[] };
-
-export type TransitionCache = {
-  generation: number;
-  mask: number;
-  byWord: Map<number, Transition> | null;
-};
 
 /**
  * A step in the tree of resolved inline parameter lists. The list ending here holds its query. A

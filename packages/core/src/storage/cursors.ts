@@ -11,7 +11,7 @@ import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
  * scattered lists cheap. The index is kept an integer so stepping it needs no overflow check.
  * The source walks `entities` up to `length`, which must be at least one.
  */
-export function compilePageLoop(bind: string, step: string): string {
+export function compileSparseLoop(bind: string, step: string): string {
   return `
     var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
     walk: for (;;) {
@@ -24,6 +24,14 @@ export function compilePageLoop(bind: string, step: string): string {
         entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
       } while (eid >>> 10 === pg);
     }`;
+}
+
+/** Source that reads a stored record from its page inside the sparse loop. */
+export function compileSparseRecord(index: number, store: string, record: string) {
+  return {
+    bind: `var records${index} = ${store}[pg];`,
+    read: `var ${record} = records${index}[off];`,
+  };
 }
 
 export function createCursorCompiler(schema: Schema): CursorCompiler {
@@ -54,15 +62,15 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       Copy ??= compileCopyClass(keys, strides, prefix);
       return new Copy();
     },
-    compileCopy(copy, store) {
+    compileCopy(copy, store, page, offset) {
       return keys
         .map((key, k) => {
-          const page = `${store}[${JSON.stringify(key)}][pg]`;
+          const column = `${store}[${JSON.stringify(key)}][${page}]`;
           const stride = strides[k];
-          if (stride === 0) return `${copy}.${prefix}v${k} = ${page}[off];`;
+          if (stride === 0) return `${copy}.${prefix}v${k} = ${column}[${offset}];`;
           return Array.from(
             { length: stride },
-            (_, c) => `${copy}.${prefix}v${k}[${c}] = ${page}[off * ${stride} + ${c}];`
+            (_, c) => `${copy}.${prefix}v${k}[${c}] = ${column}[${offset} * ${stride} + ${c}];`
           ).join(' ');
         })
         .join(' ');
@@ -78,23 +86,37 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
               var length = entities.length;
               if (length === 0) return;
               ${source.init}
-              ${compilePageLoop(source.bind, `${source.seek.plain} visit(record, i);`)}
+              ${compileSparseLoop(source.bind, `${source.seek.plain} visit(record, i);`)}
             };
           };`)() as CursorCompiler['createReader'];
       }
       return reader(store, visit);
     },
-    compile(cursor, store) {
+    compilePool(cursor, store, pool) {
+      const stored: string[] = [];
+      const locals: string[] = [];
+      keys.forEach((key, k) => {
+        const column = `${store}[${JSON.stringify(key)}][pg]`;
+        if (strides[k] === 0) stored.push(`${cursor}.${prefix}${k} = ${column};`);
+        else
+          locals.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k}, ${cursor}p${k} = ${column};`);
+      });
+      if (stored.length === 0) return;
+      // A cursor's columns start out null, so the first one says whether its page was ever met.
+      const unbound = `${cursor}.${prefix}${strides.indexOf(0)} === null`;
+      return `${cursor} = ${pool}[pg]; if (${unbound}) { ${stored.join(' ')} } ${locals.join(' ')}`;
+    },
+    compile(cursor, store, page = 'pg', offset = 'off') {
       const init: string[] = [];
       const bind: string[] = [];
       const seek: string[] = [];
       const plain: string[] = [];
       const write: string[] = [];
       const changed = `${cursor}.${prefix}changed`;
-      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = off;`);
+      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
 
       keys.forEach((key, k) => {
-        const column = `${store}[${JSON.stringify(key)}][pg]`;
+        const column = `${store}[${JSON.stringify(key)}][${page}]`;
         const stride = strides[k];
         if (stride === 0) {
           bind.push(`${cursor}.${prefix}${k} = ${column};`);
@@ -103,7 +125,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
         // Tuple copies keep their identity throughout the walk, including tuple assignments.
         init.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k};`);
         bind.push(`var ${cursor}p${k} = ${column};`);
-        seek.push(`var ${cursor}b${k} = off * ${stride};`);
+        seek.push(`var ${cursor}b${k} = ${offset} * ${stride};`);
         for (let c = 0; c < stride; c++) {
           const stored = `${cursor}p${k}[${cursor}b${k}${c ? ` + ${c}` : ''}]`;
           const copy = `${cursor}t${k}[${c}]`;

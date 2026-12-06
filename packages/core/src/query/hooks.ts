@@ -3,9 +3,8 @@ import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
-import { refreshMembershipHandler } from './reconciliation';
 import { isQuery } from './query';
-import { ensureInlineQuery, ensureQueryInstance } from './registry';
+import { ensureInlineQuery, ensureQueryInstance, watchQuery } from './registry';
 import type {
   Query,
   QueryInstance,
@@ -25,15 +24,14 @@ function countSubscribedQuery(query: QueryInstance, delta: 1 | -1) {
       inputs.add(getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait)!);
     }
   }
-  for (const instance of inputs) {
-    instance.subscribedQueryCount += delta;
-    refreshMembershipHandler(ctx, instance);
-  }
+  for (const instance of inputs) instance.subscribedQueryCount += delta;
 }
 
 function ensureQuerySubscriptions(query: QueryInstance, added: boolean): QuerySubscriptions {
   const key = added ? 'addSubscriptions' : 'removeSubscriptions';
   if (query[key]) return query[key];
+  // A query without a list starts to work out who enters and leaves it.
+  watchQuery(query.ctx, query);
   const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QuerySubscription>(), {
     dependents: undefined,
     delivery: undefined,

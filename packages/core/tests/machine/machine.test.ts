@@ -11,6 +11,7 @@ import {
   relation,
   required,
 } from '../../src';
+import { members } from '../utils/members';
 
 function download() {
   const Wanted = trait();
@@ -65,9 +66,10 @@ describe('machines', () => {
     expect(Download.current(first)).toBe(Wanted);
     expect(second.get(Loading)).toEqual({ requestId: 7, attempts: 0 });
     expect(third.get(Loading)?.requestId).toBe(8);
-    expect(world.query(Download).toArray()).toEqual([first, second, third]);
+    // A query promises no order.
+    expect(new Set(world.query(Download).toArray())).toEqual(new Set([first, second, third]));
     expect(first.get(Tile)).toEqual({ id: 0 });
-    expect(world.query(Loading).toArray()).toEqual([second, third]);
+    expect(members(world.query(Loading).toArray())).toEqual(members([second, third]));
     expect(world.query(Not(Download)).toArray()).toEqual([tile]);
     expect(entered.mock.calls.map((call) => call.slice(1, 3))).toEqual([
       [undefined, Wanted],
@@ -339,7 +341,7 @@ describe('machines', () => {
     world.destroy();
   });
 
-  it('removes machines once on destruction and retains state data across mask words', () => {
+  it('reports a machine once on destruction with its state data across mask words', () => {
     const A = trait({ value: 7 }),
       B = trait();
     const State = machine({ states: { A, B }, initial: A });
@@ -347,15 +349,10 @@ describe('machines', () => {
     world.query(A);
     for (let i = 0; i < 35; i++) world.query(trait());
     const entity = world.spawn(State);
-    const Removed = createRemoved();
-    world.query(Removed(A), State);
     const events = vi.fn();
     world.onTransition(State, events);
     entity.destroy();
     expect(events).toHaveBeenCalledExactlyOnceWith(entity, A, undefined, { value: 7 });
-    const values: unknown[] = [];
-    world.query(Removed(A), State).each((value) => values.push({ value: value.value }));
-    expect(values).toEqual([{ value: 7 }]);
     world.destroy();
   });
 

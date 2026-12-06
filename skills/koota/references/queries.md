@@ -84,7 +84,7 @@ stopEnter()
 stopExit()
 ```
 
-Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
+Adding `Hidden` makes an entity exit the visibility query, and removing it makes the entity enter. Relations and identifiers use the same lifecycle. A write updates dependent query results before it delivers query callbacks. Inside a walk, hook, callback or `world.defer`, `spawn`, `set` and `changed` apply at once and their query events are delivered when the outermost scope ends, together with the deferred structural changes. A callback that throws does not cancel the events still waiting, and the first error is rethrown after they are delivered. A write made outside those scopes may deliver its events one at a time, where a callback that throws ends that write's delivery. Trait `onAdd` and `onRemove` hooks retain their lifecycle timing. Tracking queries retain their tracking semantics.
 
 ## Iterating entities
 
@@ -212,7 +212,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ## Tracking modifiers
 
-Track structural and data changes. Create a separate modifier for each independent reader. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Track structural and data changes. Create a separate modifier for each independent reader. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
 
 ```typescript
 import { createAdded, createRemoved, createChanged } from 'koota'
@@ -235,13 +235,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query, including entities destroyed while holding it. Removed data stays available through `each` arguments so you can clean up resources, until the trait is added back or the entity is evicted. Custom `remove` accessors may clear retained data. Other terms match a destroyed entity on the traits it died with, and `isAlive` distinguishes a destroy from a live removal.
-
-The world defers cleanup of existing data for its newest `retain` destroyed entities, fixed by `createWorld({ retain })` and defaulting to 1024. Each destroy that exceeds the cap evicts the oldest, even if unread. Eviction invalidates the handle, removes pending and exposed query entries, releases stored values and relations, and makes the id reusable. Slow readers can miss evicted entities. Zero cleans up destroyed entities immediately, while live trait removals still work.
-
-Readers consume independent batches within the cap. A run exposes its pending batch and the next run replaces it. Reading does not clean up retained data, so late queries can still seed retained destroys in destroy order. The cap bounds entity count, not bytes, and allocated pages remain available for reuse. Mutations that overflow the cap also invalidate evicted entries in existing views and snapshots.
-
-Ordinary entity reads and writes require liveness, even inside `Removed` callbacks. A live entity's `get` returns `undefined` after the trait is removed. Retained relation pairs still match query filters, including children destroyed with their parent:
+**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` hands the value each entity lost. Values stay readable until the walk that reads them ends, or for lists until the next structural change, then they are released. A destroyed entity's id is not reused until every reader has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
 
 ```typescript
 const stoppedEntities = world.query(Removed(Velocity))
@@ -249,15 +243,8 @@ const stoppedEntities = world.query(Removed(Velocity))
 // Track orphaned entities
 const orphaned = world.query(Removed(ChildOf))
 
-// Track entities that lost one pair, also when the entity or the target is destroyed
+// Track entities that lost one pair. A query that names an entity ends when it is destroyed
 const lostChildren = world.query(Removed(ChildOf(parent)))
-
-// Register after destruction and still read retained data
-const entity = world.spawn(ServerSync)
-entity.destroy()
-const RemovedSync = createRemoved()
-world.query(RemovedSync(ServerSync)).each((serverSync) => serverSync.disconnect())
-world.query(Removed(ChildOf), ChildOf(parent)).forEach((child) => detach(child, parent))
 ```
 
 **Changed** - Entities whose traits were added or written since the last query. The first run includes all current matches. `onChange` reports the same additions and writes, but callbacks only observe future events:
@@ -316,7 +303,7 @@ Static and tracking branches can share an `Or`. For `Or(Changed(Position), IsVis
 - Create instances at module scope, not inside functions
 - Tracking resets after each query execution
 - Changed tracks trait additions, `set()` calls, `entity.changed()` signals, and changes detected by `each`
-- Removed needs no warm up, a reader created after a removal sees it on its first run while the trait stays removed and the entity has not been evicted
+- Removed reports removals made after its query first ran, so run the query once to start it
 
 ## Caching queries
 
@@ -411,7 +398,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](../SKILL.md#trait-storage). Structural changes are deferred as in `each`.
 
 ```ts
 // Columns come in query order, then the row that indexes them all
@@ -481,7 +468,7 @@ In a nested walk the inner callback is the one to create once, with the outer ro
 ```ts
 let target
 
-// A step costs far more than a step of each does, so walk with each
+// A step costs several times what a step of each does, so walk with each
 // and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {

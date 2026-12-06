@@ -14,6 +14,7 @@ import {
   type Entity,
   type World,
 } from '../../src';
+import { members } from '../utils/members';
 
 describe('Identifiers', () => {
   const Name = identifier();
@@ -100,12 +101,12 @@ describe('Identifiers', () => {
       expect(world.queryFirst(...terms)).toBeUndefined();
       expect(world.query(createQuery(...terms))).toHaveLength(0);
     }
-    expect(world.query(Name, WireId).toArray()).toEqual([first, second]);
+    expect(new Set(world.query(Name, WireId))).toEqual(new Set([first, second]));
     expect(world.queryFirst(Name('first'), Position)).toBe(first);
     expect(world.query(Name('second'), Position)).toHaveLength(0);
     expect(world.query(Name('second'), Not(Position)).toArray()).toEqual([second]);
     expect(world.query(Not(Name))).toHaveLength(0);
-    expect(world.query(Or(Name, WireId)).toArray()).toEqual([first, second]);
+    expect(new Set(world.query(Or(Name, WireId)))).toEqual(new Set([first, second]));
   });
 
   it.each([
@@ -122,8 +123,10 @@ describe('Identifiers', () => {
         order === 'first' ? [Name('late'), Changed(Position)] : [Changed(Position), Name('late')];
       expect(world.query(...terms)).toHaveLength(0);
 
+      // A change made before the entity had the key is reported once it has it.
       const player = world.spawn(Position);
       player.add(Name('late'));
+      expect(world.query(...terms).toArray()).toEqual([player]);
       expect(world.query(...terms)).toHaveLength(0);
 
       player.set(Position, { x: 1 });
@@ -177,9 +180,8 @@ describe('Identifiers', () => {
   });
 
   it('removes only matching terms and frees keys through destruction and reset', () => {
-    // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const query = createQuery(Name('kris'), WireId(1));
     const player = world.spawn(Name('kris'), WireId(1));
     player.remove(WireId(2));
@@ -248,7 +250,7 @@ describe('Identifiers', () => {
     const query = createQuery(Position, ChildOf(Name('kris'), WireId(1)));
     const shared = createQuery(ChildOf(DisplayName('kris')));
     expect(world.query(query).toArray()).toEqual([firstChild]);
-    expect(world.query(shared).toArray()).toEqual([firstChild, secondChild]);
+    expect(members(world.query(shared).toArray())).toEqual(members([firstChild, secondChild]));
     first.remove(Name, WireId);
     second.add(Name('kris'), WireId(1));
     expect(world.query(query).toArray()).toEqual([secondChild]);
@@ -320,9 +322,7 @@ describe('Identifiers', () => {
     expect(world.query(removed).toArray()).toEqual([player]);
   });
 
-  it('frees a key when its owner is destroyed while the entity is still retained', () => {
-    const Removed = createRemoved();
-    world.query(Removed(Name));
+  it('frees a key when its owner is destroyed', () => {
     const query = createQuery(Name('kris'));
     const removed = vi.fn();
     world.onRemove(Name, removed);
@@ -331,15 +331,12 @@ describe('Identifiers', () => {
     expect(removed.mock.calls).toEqual([[player, 'kris']]);
     expect(world.lookup(Name('kris'))).toBeUndefined();
     const replacement = world.spawn(Name('kris'));
-    expect(replacement.id()).not.toBe(player.id());
     expect(world.query(query).toArray()).toEqual([replacement]);
-    expect(world.query(Removed(Name)).toArray()).toEqual([player]);
   });
 
   it('does not carry tracked events over to an entity that reuses the id', () => {
-    // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const Added = createAdded();
     const query = createQuery(Added(Position), Name('kris'));
     world.query(query);
@@ -405,9 +402,8 @@ describe('Identifiers', () => {
   });
 
   it('releases ownership when removal callbacks assign to an entity being destroyed', () => {
-    // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const player = world.spawn(WireId(1));
     player.onRemove(WireId(1), () => player.add(WireId(2)));
     player.destroy();
@@ -437,7 +433,7 @@ describe('Identifiers', () => {
       expect(world.queryFirst(DisplayName('kris'))).toBe(first);
       expect(world.query(DisplayName('kris')).toArray()).toEqual([first]);
       const second = world.spawn(DisplayName('kris'));
-      expect(world.query(DisplayName('kris')).toArray()).toEqual([first, second]);
+      expect(members(world.query(DisplayName('kris')).toArray())).toEqual(members([first, second]));
       const matches = world.lookupAll(DisplayName('kris'));
       expectTypeOf(matches).toEqualTypeOf<Entity[]>();
       expectTypeOf(second.targetFor(DisplayName)).toEqualTypeOf<string | undefined>();
@@ -470,8 +466,10 @@ describe('Identifiers', () => {
         [DisplayName('kris'), Team('red')],
         [Team('red'), DisplayName('kris')],
       ]) {
-        expect(world.query(...terms).toArray()).toEqual([first, third]);
-        expect(world.query(createQuery(...terms)).toArray()).toEqual([first, third]);
+        expect(members(world.query(...terms).toArray())).toEqual(members([first, third]));
+        expect(members(world.query(createQuery(...terms)).toArray())).toEqual(
+          members([first, third])
+        );
         expect(world.query(...terms, Position).toArray()).toEqual([first]);
       }
       for (const terms of [
@@ -502,7 +500,7 @@ describe('Identifiers', () => {
       const first = world.spawn(DisplayName('kris'), Position);
       const second = world.spawn(DisplayName('kris'));
       second.add(Position);
-      expect(world.query(query).toArray()).toEqual([first, second]);
+      expect(members(world.query(query).toArray())).toEqual(members([first, second]));
       first.add(DisplayName('sam'));
       expect(world.query(query).toArray()).toEqual([second]);
       second.remove(DisplayName('sam'));
