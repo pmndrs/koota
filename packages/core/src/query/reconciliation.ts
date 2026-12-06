@@ -441,16 +441,32 @@ export function reconcilePairQueries(
     reconcileAnchoredQueries(ctx, entity, instance, false);
   }
   const queries = instance.relationQueries;
+  const traitId = instance.trait.id;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
+    if (!hasPairFilter(query, traitId, target)) continue;
     if (query.isTracking) {
-      recordQueryTrackingPair(query, entity, instance.trait.id, target, eventType);
+      recordQueryTrackingPair(query, entity, traitId, target, eventType);
     } else if (trackingOnly) continue;
     queueQueryRecheck(ctx, query.inputs!, entity, query.isTracking);
   }
   if (!trackingOnly && instance.relationQueryIdentifiers !== undefined) {
     reconcileIdentifiedRelationQueries(ctx, instance, entity);
   }
+}
+
+/**
+ * A pair event can change a query only through a filter on that relation that names the target.
+ * A filter with a target query is counted for any target, since the target may be leaving it.
+ */
+function hasPairFilter(query: QueryInstance, traitId: number, target: Entity): boolean {
+  const pairs = query.filters!.pairs;
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i];
+    if (pair.target !== target && pair.targetQueryMatches === undefined) continue;
+    if (pair.relation[$internal].trait.id === traitId) return true;
+  }
+  return false;
 }
 
 /** A required local key rules out relation queries for every other name. */
@@ -596,18 +612,72 @@ export function reconcileTrackingQueries(
 ) {
   // The entity may now pass a static term that deferred its writes.
   if (ctx.defersChanges) clearPendingChanges(ctx, getEntityId(entity));
+  if (instance.relationTargets !== undefined) {
+    reconcileRelationTracking(ctx, entity, instance, eventType);
+    return;
+  }
+  const trackingQueries = instance.trackingQueries;
+  for (let i = 0; i < trackingQueries.length; i++) {
+    settleTrackingQuery(ctx, trackingQueries[i], entity, instance, eventType);
+  }
+}
+
+/** A query that reads a relation only through pairs hears of it from the pair events. */
+function reconcileRelationTracking(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
   const { trackingQueries, generationId, bitflag } = instance;
   for (let i = 0; i < trackingQueries.length; i++) {
     const query = trackingQueries[i];
-    const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
-    if (query.inputs && ctx.queryRoot !== undefined) {
-      queueQueryRecheck(ctx, query.inputs, entity, tracksTrait(query, generationId, bitflag));
-    } else if (!match) removeEntityFromQuery(query, entity);
-    // An event on a static term lets the entity in but does not repeat an entry it already has.
-    else if (!query.entities.has(entity) || tracksTrait(query, generationId, bitflag)) {
-      addEntityToQuery(query, entity);
+    if (!readsPairsOnly(query, generationId, bitflag)) {
+      settleTrackingQuery(ctx, query, entity, instance, eventType);
     }
   }
+}
+
+function settleTrackingQuery(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  instance: TraitInstance,
+  eventType: EventType
+) {
+  const { generationId, bitflag } = instance;
+  const match = checkQueryTracking(ctx, query, entity, eventType, generationId, bitflag);
+  if (query.inputs && ctx.queryRoot !== undefined) {
+    queueQueryRecheck(ctx, query.inputs, entity, tracksTrait(query, generationId, bitflag));
+  } else if (!match) removeEntityFromQuery(query, entity);
+  // An event on a static term lets the entity in but does not repeat an entry it already has.
+  else if (!query.entities.has(entity) || tracksTrait(query, generationId, bitflag)) {
+    addEntityToQuery(query, entity);
+  }
+}
+
+/** The trait is in none of the query's masks and none of its tracked trait terms. */
+function readsPairsOnly(query: QueryInstance, generationId: number, bitflag: number) {
+  if (tracksTrait(query, generationId, bitflag) || hasMaskBit(query.masks, generationId, bitflag)) {
+    return false;
+  }
+  const filters = query.filters;
+  if (filters === null) return true;
+  if (filters.requiredValues !== null || filters.orValues !== null) return false;
+  if (filters.orMasks !== null && hasMaskBit(filters.orMasks, generationId, bitflag)) return false;
+  for (let i = 0; i < filters.not.length; i++) {
+    if (hasMaskBit(filters.not[i].masks, generationId, bitflag)) return false;
+  }
+  return true;
+}
+
+function hasMaskBit(masks: number[], generationId: number, bitflag: number) {
+  for (let i = 0; i < masks.length; i += 4) {
+    if (masks[i] === generationId && ((masks[i + 1] | masks[i + 2] | masks[i + 3]) & bitflag) !== 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function tracksTrait(query: QueryInstance, generationId: number, bitflag: number) {
