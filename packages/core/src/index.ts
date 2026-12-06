@@ -1,6 +1,3 @@
-import { createQuery } from './query/query';
-import type { TraitInstance } from './trait/types';
-
 export { $internal } from './internal';
 export { machine } from './machine/machine';
 export type {
@@ -94,15 +91,3 @@ export { whenSettled } from './command/settled';
 
 /** @deprecated Use $query instead. */
 export { $query as $queryRef } from './query/query';
-
-/** @deprecated Use createQuery instead */
-export const cacheQuery = createQuery;
-
-/** @deprecated Use TraitInstance instead */
-export type TraitData = TraitInstance;
-
-/** @deprecated Will remove this internal type entirely. */
-export type { TraitInstance } from './trait/types';
-
-/** @deprecated Will remove this internal type entirely. */
-export type { QueryInstance } from './query/types';
