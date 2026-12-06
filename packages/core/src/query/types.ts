@@ -129,6 +129,8 @@ export type TrackingReader = {
    * and has not let it go. A run tests those entities alone.
    */
   log: RemnantLog | null;
+  /** A target the query names has died. Its next run reports what that took and drops it. */
+  ending: boolean;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;

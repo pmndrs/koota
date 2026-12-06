@@ -519,19 +519,20 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
 /**
  * Drop the cached queries that name the entity as a relation target. A query that needs the pair
  * to match cannot match once its target dies. Any other is built again if it is queried later, so
- * it goes too unless it has subscribers.
+ * it goes too unless it has subscribers. A tracking query first reports the pairs the destroy
+ * took, at its next run, unless it reads a remnant whose values its batch would have to keep.
  */
 export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstance[], entity: Entity) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
-    const disposable = !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
-      const pair = filters[k];
-      if (pair.target === entity && (disposable || needsPair(query, pair))) {
-        dropQuery(ctx, query);
-        break;
-      }
+      if (filters[k].target !== entity) continue;
+      if (needsPair(query, filters[k])) dropQuery(ctx, query);
+      else if (hasQuerySubscriptions(query)) break;
+      else if (query.isTracking && query.remnants === null) query.reader!.ending = true;
+      else dropQuery(ctx, query);
+      break;
     }
   }
 }

@@ -27,7 +27,7 @@ import {
 import { detachWalkedSet, exposeQuerySet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
-import { ensureInlineQuery } from './registry';
+import { dropQuery, ensureInlineQuery } from './registry';
 import { readQueryEntities } from './sources';
 import type { EventType, QueryInstance, QueryParameter, TrackingReader } from './types';
 
@@ -72,6 +72,7 @@ export function createTrackingReader(
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     only: findOnlyTerm(ctx, query, plain),
     log: findRemnantLog(ctx, query),
+    ending: false,
   };
   const groups = query.trackingGroups;
   // Added and Changed offer what entities held before the reader existed. Removed offers nothing.
@@ -581,6 +582,8 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
+  // Dropped first, the query keeps the batch this run reads and nothing else.
+  if (query.reader!.ending) dropQuery(query.ctx, query);
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;

@@ -292,9 +292,6 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
         releaseEntity(ctx.entityIndex, entity);
       } else keepRow(ctx, entity, eid, plan);
 
-      const targetQueries = ctx.targetQueries[pageId]?.[offset];
-      if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
-
       if (ctx.notQueries.length !== 0) exitTraitlessQueries(ctx, entity);
 
       if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
@@ -355,8 +352,6 @@ function releaseDyingEntity(ctx: WorldContext, entity: Entity) {
   const traitless = ctx.notQueries;
   for (let i = 0; i < traitless.length; i++) evictEntityFromQuery(traitless[i], entity);
   releaseEntity(ctx.entityIndex, entity);
-  const targetQueries = ctx.targetQueries[pageId]?.[eid & 1023];
-  if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, false);
   if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
   evictEntity(ctx, entity);
 }
@@ -436,5 +431,5 @@ function evictEntity(ctx: WorldContext, entity: Entity, kept = false) {
     for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
   }
   const targetQueries = ctx.targetQueries[pageId]?.[eid & 1023];
-  if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, true);
+  if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
 }
