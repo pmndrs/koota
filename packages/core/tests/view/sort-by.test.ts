@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, trait, type Entity, type OrderedView, type SortKeySelector } from '../../src';
+import {
+  createWorld,
+  trait,
+  type Entity,
+  type WalkRecord,
+  type OrderedView,
+  type SortKeySelector,
+} from '../../src';
 
 describe('Query sortBy', () => {
   const world = createWorld();
@@ -31,7 +38,7 @@ describe('Query sortBy', () => {
     const values: number[] = [];
     sorted.select(Rank).each((rank) => values.push(rank.value));
     expect(values).toEqual([2, 1]);
-    sorted.each((position) => expectTypeOf(position).toEqualTypeOf<{ x: number }>());
+    sorted.each((position) => expectTypeOf(position).toEqualTypeOf<WalkRecord<typeof Position>>());
   });
 
   it('refreshes after key writes, membership changes, and emptying and refilling the query', () => {

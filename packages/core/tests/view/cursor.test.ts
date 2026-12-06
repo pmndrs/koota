@@ -70,4 +70,27 @@ describe('Trait cursor', () => {
     expect(() => positions.at(bare)).toThrow(/TRAIT_PRESENT/);
     expect(() => world.query(IsActive).cursor(IsActive)).toThrow(/tag has no data/);
   });
+  it('reads another entity through the walk record without moving it', () => {
+    const Transform = trait({ position: [0, 0, 0] as [number, number, number] });
+    const Link = trait({ to: 0 });
+    const entities = Array.from({ length: 2100 }, (_, i) =>
+      world.spawn(
+        Position({ x: i, y: -i }),
+        Transform({ position: [i, i, i] }),
+        Link({ to: 2099 - i })
+      )
+    );
+
+    let checked = 0;
+    world.query(Position, Transform, Link).each((position, transform, link) => {
+      const other = position.at(entities[link.to]);
+      const otherTransform = transform.at(entities[link.to]);
+
+      expect(other.x).toBe(link.to);
+      expect(otherTransform.position[0]).toBe(link.to);
+      expect(position.x).toBe(2099 - link.to);
+      checked++;
+    });
+    expect(checked).toBe(2100);
+  });
 });

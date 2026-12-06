@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, Global, R, Read, trait } from '../../src';
+import { createWorld, Global, R, Read, trait, type WalkRecord } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ x: 1 });
@@ -24,7 +24,7 @@ describe('Read', () => {
     expect(query).toHaveLength(1);
 
     query.each((position, velocity) => {
-      expectTypeOf(velocity).toEqualTypeOf<Readonly<{ x: number }>>();
+      expectTypeOf(velocity).toEqualTypeOf<Readonly<WalkRecord<typeof Velocity>>>();
       position.x += velocity.x;
     });
     expect(moving.get(Position)!.x).toBe(3);
@@ -51,9 +51,9 @@ describe('Read', () => {
     expect(query).toHaveLength(1);
 
     query.each((position, time, velocity, entity) => {
-      expectTypeOf(position).toEqualTypeOf<Readonly<{ x: number }>>();
+      expectTypeOf(position).toEqualTypeOf<Readonly<WalkRecord<typeof Position>>>();
       expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
-      expectTypeOf(velocity).toEqualTypeOf<Readonly<{ x: number }>>();
+      expectTypeOf(velocity).toEqualTypeOf<Readonly<WalkRecord<typeof Velocity>>>();
       seen.push(position.x, time.delta, velocity.x, entity);
     });
 

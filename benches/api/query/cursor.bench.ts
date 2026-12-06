@@ -51,4 +51,18 @@ group(`read linked entity ${COUNT} @query @query-walk @cursor`, () => {
     world.destroy();
     return sums.x;
   });
+  bench('each + position.at', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      world.query(query).each((position, link) => {
+        const other = position.at(entities[link.to]);
+        sums.x += other.x + other.y;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
 });

@@ -10,6 +10,7 @@ import {
   relation,
   trait,
   type Entity,
+  type WalkRecord,
   type World,
 } from '../../src';
 
@@ -209,7 +210,7 @@ describe('Scoped identifiers', () => {
     // Required relation filters pass their target before the trait records.
     world.query(query).each((parent, position, entity) => {
       expectTypeOf(parent).toEqualTypeOf<Entity>();
-      expectTypeOf(position).toEqualTypeOf<{ x: number }>();
+      expectTypeOf(position).toEqualTypeOf<WalkRecord<typeof Position>>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
       expect(parent).toBe(arm);
       position.x = 7;

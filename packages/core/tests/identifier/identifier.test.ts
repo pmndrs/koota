@@ -12,6 +12,7 @@ import {
   relation,
   trait,
   type Entity,
+  type WalkRecord,
   type World,
 } from '../../src';
 
@@ -43,7 +44,7 @@ describe('Identifiers', () => {
     expectTypeOf(player.targetFor(WireId)).toEqualTypeOf<number | undefined>();
     expectTypeOf(world.lookup(WireId(123))).toEqualTypeOf<Entity | undefined>();
     world.query(Name('kris'), WireId(123), Position).each((position, entity) => {
-      expectTypeOf(position).toEqualTypeOf<{ x: number }>();
+      expectTypeOf(position).toEqualTypeOf<WalkRecord<typeof Position>>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
       position.x = 7;
     });
@@ -485,7 +486,7 @@ describe('Identifiers', () => {
       expect(world.query(DisplayName('kris'), DisplayName('sam'))).toHaveLength(0);
       expect(world.query(DisplayName('kris'), Not(Position)).toArray()).toEqual([third]);
       world.query(DisplayName('kris'), Position).each((position, entity) => {
-        expectTypeOf(position).toEqualTypeOf<{ x: number }>();
+        expectTypeOf(position).toEqualTypeOf<WalkRecord<typeof Position>>();
         expectTypeOf(entity).toEqualTypeOf<Entity>();
         position.x = 7;
       });

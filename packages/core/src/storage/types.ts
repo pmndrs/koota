@@ -167,4 +167,7 @@ export type CursorKind = 'write' | 'plain';
  * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
  * setters and nothing of it is stored back.
  */
-export type CursorSet = Record<CursorKind | 'read', object>;
+export type CursorSet = Record<CursorKind | 'read', object> & {
+  /** Hands each cursor the store its at reads. */
+  attach(store: Store<any>): void;
+};

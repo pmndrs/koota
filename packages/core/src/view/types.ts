@@ -27,18 +27,19 @@ type RelationInstances<
 export type InstancesFromParameters<
   T extends QueryParameter[],
   Targets extends boolean = true,
+  Rows extends boolean = true,
 > = T extends [infer First, ...infer Rest]
   ? [
       ...(First extends Trait
         ? IsTag<First> extends false
           ? ExtractSchema<First> extends AoSFactory
             ? [ReturnType<ExtractSchema<First>>]
-            : [TraitRecord<First>]
+            : [Rows extends true ? WalkRecord<First> : TraitRecord<First>]
           : []
         : First extends ReadModifier<infer R extends ReadTerm[]>
           ? ReadonlyInstances<InstancesFromParameters<R, false>>
           : First extends GlobalModifier<infer G>
-            ? InstancesFromParameters<[G], false>
+            ? InstancesFromParameters<[G], false, false>
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
@@ -51,9 +52,17 @@ export type InstancesFromParameters<
                     >
                   : []
                 : []),
-      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
+      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets, Rows> : []),
     ]
   : [];
+
+/**
+ * The record a walk hands over for a schema trait. Its at moves a companion record to another
+ * entity and returns it, leaving this one on its own row.
+ */
+export type WalkRecord<T extends Trait> = TraitRecord<T> & {
+  at(entity: Entity): Readonly<TraitRecord<T>>;
+};
 
 /** Read terms hand over values a callback may not write. */
 type ReadonlyInstances<T extends unknown[]> = { [K in keyof T]: Readonly<T[K]> };

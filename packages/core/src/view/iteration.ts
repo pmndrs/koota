@@ -7,7 +7,7 @@ import { sameParams } from '../query/query';
 import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
-import type { CursorKind, CursorSource } from '../storage/types';
+import type { CursorKind, CursorSet, CursorSource } from '../storage/types';
 import { emit, hasSubscribers, notifyTraitChanged } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
 import type { Trait, TraitInstance } from '../trait/types';
@@ -534,6 +534,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {
+    attachStores(cursors, binding);
     buffers.binding = binding;
     return;
   }
@@ -543,6 +544,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     cursors[i] = trait[$internal].cursor?.create();
   }
   cursors.length = traits.length;
+  attachStores(cursors, binding);
   buffers.globals.length = 0;
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
@@ -556,6 +558,11 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   }
   buffers.binding = binding;
   buffers.iterators = binding.iterators ??= compileViewIterators(traits, projection);
+}
+
+/** Points each cursor's at at the store of this binding's world. */
+function attachStores(cursors: (CursorSet | undefined)[], binding: ViewBinding) {
+  for (let i = 0; i < cursors.length; i++) cursors[i]?.attach(binding.stores[i]);
 }
 
 /** Only tracked walks take atomic snapshots, so only they drop the user objects held in them. */

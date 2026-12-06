@@ -158,9 +158,38 @@ function compileCursorSetClass(
     ${createCursorClassSource('Write', keys, strides, prefix, 'write')}
     ${createCursorClassSource('Plain', keys, strides, prefix, 'plain')}
     ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+    ${['Write', 'Plain', 'Read'].map((Cursor) => createAtMethodSource(Cursor, keys, strides, prefix)).join('\n')}
     function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
+    Cursors.prototype.attach = function (store) {
+      this.write.${prefix}store = store; this.plain.${prefix}store = store; this.read.${prefix}store = store;
+    };
     return Cursors;`
   )();
+}
+
+/**
+ * Each cursor class gets its own at, so the load of its slots sees one shape. At moves a
+ * companion read cursor to any entity's row and returns it, leaving the cursor itself on its own
+ * row. The companion is made on first use and reads the store the walk attached.
+ */
+function createAtMethodSource(Cursor: string, keys: string[], strides: number[], prefix: string) {
+  const moves = keys.map((key, k) => {
+    const column = `store[${JSON.stringify(key)}][pg]`;
+    const stride = strides[k];
+    if (stride === 0) return `peer.${prefix}${k} = ${column};`;
+    return `var p${k} = ${column}, b${k} = off * ${stride}, t${k} = peer.${prefix}t${k}; ${Array.from(
+      { length: stride },
+      (_, c) => `t${k}[${c}] = p${k}[b${k} + ${c}];`
+    ).join(' ')}`;
+  });
+  return `${Cursor}.prototype.at = function at(entity) {
+      var peer = this.${prefix}peer;
+      if (peer === null) peer = this.${prefix}peer = new Read();
+      var store = this.${prefix}store, eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
+      ${moves.join(' ')}
+      peer.${prefix}o = off;
+      return peer;
+    };`;
 }
 
 /**
@@ -235,7 +264,11 @@ function createCursorClassSource(
   if (fixed) {
     while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
     slots.push(hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
-  } else slots.splice(1, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+  } else {
+    slots.splice(1, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+    // The companion at moves and the store it reads, last so no walk slot moves
+    slots.push(hidden(`${prefix}peer`, 'null'), hidden(`${prefix}store`, 'null'));
+  }
   // The accessors are kept in an object with a constructor of its own. A literal with the schema's
   // keys would share its shape with an app's own objects that have the same keys.
   return `function ${Cursor}FieldSet() { ${accessors.join(' ')} }
