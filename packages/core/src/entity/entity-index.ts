@@ -10,7 +10,6 @@ export const createEntityIndex = (
 ): EntityIndex => ({
   aliveCount: 0,
   freeCount: 0,
-  releases: 0,
   dense: [],
   sparse: allocator.sparse,
   ownedPages: [],
@@ -62,12 +61,11 @@ function leaseNextPage(index: EntityIndex) {
   index.ownedPages.push(pid);
 }
 
-/** Move the entity after the reusable region, keeping it readable until eviction. */
+/** Move the entity after the reusable region. It stays readable there until it is evicted. */
 export const freeEntity = (index: EntityIndex, entity: Entity): void => {
   const entityId = getEntityId(entity);
   const denseIdx = index.sparse[entityId];
   if (denseIdx === undefined || denseIdx >= index.aliveCount) return;
-  index.releases++;
   const lastIdx = index.aliveCount - 1;
   const lastEntity = index.dense[lastIdx];
   index.sparse[getEntityId(lastEntity)] = denseIdx;

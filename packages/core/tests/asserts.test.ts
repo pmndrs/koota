@@ -9,15 +9,15 @@ describe('Assertions', () => {
   const Name = identifier();
 
   beforeEach(() => {
-    // Disable destroyed-entity retention so ids can be reused on the next spawn.
-    world = createWorld({ retain: 0 });
+    world = createWorld();
   });
   afterEach(() => {
     world.destroy();
   });
 
-  it('rejects retained handles even inside a Removed callback', () => {
-    world = createWorld({ retain: 2 });
+  it('rejects a destroyed handle even inside a Removed callback', () => {
+    const Removed = createRemoved();
+    world.query(Removed(Position));
     const target = world.spawn();
     const entity = world.spawn(Position({ x: 7 }), Link(target), Name('entity'));
     const reads = [
@@ -40,7 +40,6 @@ describe('Assertions', () => {
     expect(() => entity.remove(Position)).toThrow(/\[ENTITY_ALIVE\]/);
     expect(() => entity.destroy()).toThrow(/\[ENTITY_ALIVE\]/);
 
-    const Removed = createRemoved();
     const values: number[] = [];
     world.query(Removed(Position)).each((position, removed) => {
       expect(removed).toBe(entity);

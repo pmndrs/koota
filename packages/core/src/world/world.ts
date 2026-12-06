@@ -49,7 +49,7 @@ import {
 } from '../trait/ops';
 import { clearTraitInstances } from '../trait/registry';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
-import type { World, WorldContext, WorldOptions } from './types';
+import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
 
@@ -58,9 +58,9 @@ let nextWorldId = 0;
  * at hand. Worlds created here share one id space, which is how a method finds the world that
  * owns its entity. That table holds a world until it is destroyed.
  */
-export function createWorld(options?: WorldOptions): World {
+export function createWorld(): World {
   installEntityMethods();
-  return createWorldWithAllocator(sharedAllocator, options);
+  return createWorldWithAllocator(sharedAllocator);
 }
 
 /**
@@ -69,37 +69,30 @@ export function createWorld(options?: WorldOptions): World {
  * world. A program must not mix these with worlds from createWorld, since an entity method
  * cannot tell the two apart and reaches whichever shared world holds that id.
  */
-export function createIsolatedWorld(options?: WorldOptions): World {
-  return createWorldWithAllocator(createPageAllocator([]), options);
+export function createIsolatedWorld(): World {
+  return createWorldWithAllocator(createPageAllocator([]));
 }
 
 /** The allocator decides where entity ids come from, shared between worlds or owned by this one. */
-function createWorldWithAllocator(allocator: PageAllocator, options?: WorldOptions): World {
-  const ctx = createWorldContext(allocator, options);
+function createWorldWithAllocator(allocator: PageAllocator): World {
+  const ctx = createWorldContext(allocator);
   const id = nextWorldId++;
   // Every world has the same properties in the same order, so all worlds share one hidden class.
   return Object.create(worldMethods, {
     [$internal]: { value: ctx },
     id: { value: id, enumerable: true },
-    retain: { value: ctx.retain, enumerable: true },
     traits: { value: ctx.traits, enumerable: true },
     entities: { get: getEntities, enumerable: true },
   }) as World;
 }
 
-function createWorldContext(allocator: PageAllocator, options?: WorldOptions): WorldContext {
-  const retain = options?.retain ?? 1024;
-  if (!Number.isSafeInteger(retain) || retain < 0) {
-    throw new RangeError('Koota: retain must be a non-negative safe integer.');
-  }
-
+function createWorldContext(allocator: PageAllocator): WorldContext {
   const ctx = {
     entityIndex: null! as ReturnType<typeof createEntityIndex>,
     entityMasks: [],
     pageLimit: 0,
-    retain,
-    tombstones: { ids: [], head: 0 },
-    pairRemovals: { entries: [], head: 0 },
+    removedQueries: [],
+    finishedDead: [],
     traitInstances: [],
     traitsByBit: [],
     traits: new Set<Trait>(),
@@ -347,13 +340,13 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
-    if (!canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) {
+    if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
       for (const entity of getAliveEntities(ctx.entityIndex)) {
         applyDestroyEntity(ctx, entity);
         if (checkSettled && ctx.settledCount !== 0) {
           checkSettled = false;
-          if (canBatchDestroy(ctx, ctx.entityIndex.aliveCount)) break;
+          if (canBatchDestroy(ctx)) break;
         }
       }
     }
@@ -398,10 +391,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.queryEventCount = 0;
     ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
-    ctx.tombstones.head = 0;
-    ctx.tombstones.ids.length = 0;
-    ctx.pairRemovals.head = 0;
-    ctx.pairRemovals.entries.length = 0;
+    ctx.removedQueries.length = 0;
+    ctx.finishedDead = [];
     ctx.iterationBuffers = undefined;
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;

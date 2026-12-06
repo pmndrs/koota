@@ -110,7 +110,6 @@ export function replaceExclusiveTarget(
     syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false, batch);
   }
   instance.version++;
-  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
   try {
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
@@ -433,7 +432,6 @@ function commitScopedRelationTarget(
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
     if (target === undefined) clearPairRecords(data, eid, true);
-    if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, previous);
   }
   page[eid & 1023] = target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
@@ -519,36 +517,10 @@ function finishPairRemoval(
   target: Entity
 ): void {
   data.version++;
-  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
   if (data.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
   }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
-}
-
-/**
- * Remember a pair a live entity lost. A pair has no bit in the removed mask, so the world keeps
- * its newest removals in a ring under the same cap as destroyed entities.
- */
-export function recordPairRemoval(
-  ctx: WorldContext,
-  entity: Entity,
-  traitId: number,
-  target: Entity
-) {
-  const ring = ctx.pairRemovals;
-  const entries = ring.entries;
-  const releases = ctx.entityIndex.releases;
-  if (entries.length < ctx.retain * 4) {
-    entries.push(entity, traitId, target, releases);
-    return;
-  }
-  const head = ring.head;
-  entries[head] = entity;
-  entries[head + 1] = traitId;
-  entries[head + 2] = target;
-  entries[head + 3] = releases;
-  ring.head = head + 4 === entries.length ? 0 : head + 4;
 }
 
 export function removeAllRelationTargets(
@@ -574,7 +546,7 @@ export function removeAllRelationTargets(
   }
 }
 
-/** Eviction releases the targets and records a destroyed source kept for removal queries. */
+/** Release the targets and records a destroyed source still holds. */
 export function clearRetainedPairs(instance: TraitInstance, eid: number) {
   const exclusive = instance.trait[$internal].relation![$internal].exclusive;
   if (clearRetainedTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);

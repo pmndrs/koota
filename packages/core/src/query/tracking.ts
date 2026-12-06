@@ -1,10 +1,9 @@
-import { isEntityAlive, isEntityReadable } from '../entity/entity-index';
-import { GENERATION_MASK, getEntityId, PAGE_SIZE } from '../entity/handle';
+import { releaseDestroyedEntities } from '../entity/entity';
+import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { hasRelationToTarget } from '../relation/targets';
-import { PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
+import { PENDING_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
@@ -25,12 +24,18 @@ import type { EventType, QueryInputs, QueryInstance, ResolvedRelationFilter } fr
 
 /**
  * Exposes the batch accumulated since the previous run and starts collecting the next one in the
- * set that run exposed. A run nested inside a walk of the batch keeps it as it is. For Removed
- * queries, both batches can read destroyed entities until the world's retention cap evicts them.
+ * set that run exposed. A run nested inside a walk of the batch keeps it as it is. A Removed
+ * query lets go of the destroyed entities of the batch it exposed before.
  * Static alternatives in a mixed or query carry their live matches into the next batch.
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
+  if (query.exposedDead) {
+    query.exposedDead = false;
+    releaseDestroyedEntities(query.ctx, query, query.exposed);
+  }
+  query.exposedDead = query.pendingDead;
+  query.pendingDead = false;
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;
@@ -157,10 +162,7 @@ export function checkQueryTracking(
   );
 }
 
-/**
- * Seed Added and Changed from current membership. Removed reads losses the entity has not
- * undone, including every trait it held when destroyed.
- */
+/** Seed Added and Changed from current membership. Removed starts empty. */
 export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, entity: Entity) {
   if (query.traitInstances.length === 0) return false;
   const eid = getEntityId(entity);
@@ -179,20 +181,17 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
   for (let i = 0; i < trackingGroups.length; i++) {
     const group = trackingGroups[i];
     const bitmasks = group.bitmasks;
-    const removed = group.type === 'remove';
-
     const pairs = group.pairs;
-    if (pairs === null) {
+    if (group.type === 'remove') {
+      // A reader sees the removals made after it exists.
+    } else if (pairs === null) {
       for (let genId = 0; genId < bitmasks.length; genId++) {
         const mask = bitmasks[genId];
         if (!mask) continue;
-        const page = entityMasks[genId][pageId];
-        const held = page[slot];
-        const hits = (removed ? page[slot + REMOVED_WORD] & ~held : held) & mask;
+        const hits = entityMasks[genId][pageId][slot] & mask;
         if (hits !== 0) recordTrackerHit(group.trackers, genId, eid, hits);
       }
-    } else if (removed !== isEntityAlive(ctx.entityIndex, entity)) {
-      // Removed seeds from the pairs a dead entity kept. Pairs lost alive come from the world's ring.
+    } else {
       for (let p = 0; p < pairs.length; p++) {
         if (hasFilterPair(ctx, entity, pairs[p])) recordTrackerHit(group.trackers, 0, eid, 1 << p);
       }
@@ -248,36 +247,28 @@ function recordChangeAndMatch(
 }
 
 /**
- * Seeds Removed pair terms from the pairs live entities lost before the query existed. An entry
- * counts while its entity is still readable, has not taken the pair back and passes the static
- * terms, as a trait seed does.
+ * A relation, identifier or machine state ends with its entity, so a destroyed entity is not
+ * reported for losing one. Takes back what the Removed terms of the trait recorded for it.
  */
-export function seedPairRemovals(ctx: WorldContext, query: QueryInstance) {
-  const groups = query.trackingGroups;
-  const entries = ctx.pairRemovals.entries;
-  // An id is destroyed at most once per retain destroys, so its generation cannot wrap sooner.
-  const oldest = ctx.entityIndex.releases - (GENERATION_MASK + 1) * ctx.retain;
-
-  for (let g = 0; g < groups.length; g++) {
-    const group = groups[g];
-    const pairs = group.pairs;
-    if (pairs === null || group.type !== 'remove') continue;
-
-    for (let i = 0; i < entries.length; i += 4) {
-      if (entries[i + 3] <= oldest) continue;
-      const entity = entries[i] as Entity;
-      const target = entries[i + 2] as Entity;
-      const eid = getEntityId(entity);
-
-      for (let p = 0; p < pairs.length; p++) {
-        const pair = pairs[p];
-        if (
-          coversPair(pair, entries[i + 1], target) &&
-          isEntityReadable(ctx.entityIndex, entity) &&
-          !hasRelationToTarget(ctx, pair.relation, entity, target) &&
-          matchesStaticBitmasks(query.masks, ctx.entityMasks, eid >>> 10, (eid & 1023) << 2, true)
-        ) {
-          recordTrackerHit(group.trackers, 0, eid, 1 << p);
+export function clearEndedRemovals(instance: TraitInstance, eid: number) {
+  const { trackingQueries, generationId, bitflag, trait } = instance;
+  for (let i = 0; i < trackingQueries.length; i++) {
+    const query = trackingQueries[i];
+    if (!query.retains) continue;
+    const groups = query.trackingGroups;
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g];
+      if (group.type !== 'remove') continue;
+      const pairs = group.pairs;
+      if (pairs === null) {
+        if ((group.bitmasks[generationId]! & bitflag) !== 0) {
+          clearTrackerHit(group.trackers, generationId, eid, bitflag);
+        }
+      } else {
+        for (let p = 0; p < pairs.length; p++) {
+          if (pairs[p].relation[$internal].trait === trait) {
+            clearTrackerHit(group.trackers, 0, eid, 1 << p);
+          }
         }
       }
     }

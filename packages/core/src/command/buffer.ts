@@ -1,5 +1,5 @@
 import { tryDestroyBatch } from '../entity/destroy-batch';
-import { applyDestroyEntity } from '../entity/entity';
+import { applyDestroyEntity, releaseFinishedReads } from '../entity/entity';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -168,6 +168,7 @@ export function settleWorld(ctx: WorldContext) {
     ctx.unsettled = false;
     ctx.deferDepth--;
   }
+  if (ctx.finishedDead.length !== 0 && ctx.deferDepth === 0) releaseFinishedReads(ctx);
   if (failure) throw failure.error;
 }
 

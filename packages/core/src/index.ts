@@ -85,7 +85,7 @@ export type {
 } from './trait/types';
 export type { AoSFactory, Norm, RequiredField, Schema, Store, StoreType } from './storage/types';
 export type { TraitType } from './trait/types';
-export type { World, WorldOptions } from './world/types';
+export type { World } from './world/types';
 export { createWorld } from './world/world';
 export { whenSettled } from './command/settled';
 

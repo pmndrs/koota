@@ -35,7 +35,7 @@ export /* @inline @pure */ function matchesMaskWord(
   );
 }
 
-/** All required bits, no forbidden bits, and any Or bit across generations. Retained rows include the traits held at destruction. */
+/** All required bits, no forbidden bits, and any Or bit across generations. A Removed query also reads the plain traits a destroyed entity died with. */
 export /* @inline @pure */ function matchesStaticMasks(
   masks: number[],
   entityMasks: Uint32Array[][],

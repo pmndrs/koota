@@ -1,4 +1,5 @@
 import { destroyEntities } from '../entity/destroy-batch';
+import { finishRemovedRead } from '../entity/entity';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -90,11 +91,43 @@ class View implements QueryView<any> {
 // Share traversal methods without a second constructor on the query allocation path.
 Object.setPrototypeOf(View.prototype, EntityView.prototype);
 
+/**
+ * The view of a query with a Removed term. The values a destroyed entity lost are promised until
+ * the walk that reads them ends, so each callback walk tells the query when it is done.
+ */
+class RemovedView extends View {
+  each(callback: Parameters<EntityView['each']>[0]) {
+    try {
+      EntityView.prototype.each.call(this, callback);
+    } finally {
+      finishRemovedRead(this.ctx, this.query);
+    }
+    return this;
+  }
+
+  forEach(callback: (entity: Entity, index: number) => void) {
+    try {
+      EntityView.prototype.forEach.call(this, callback);
+    } finally {
+      finishRemovedRead(this.ctx, this.query);
+    }
+  }
+
+  eachRow(callback: RowCallback) {
+    try {
+      walkQueryRows(this.ctx, this.query, this.binding, this.source, callback);
+    } finally {
+      finishRemovedRead(this.ctx, this.query);
+    }
+    return this;
+  }
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
   let view = binding.view as View | null;
   if (view === null) {
-    view = new View(ctx, query, binding);
+    view = query.retains ? new RemovedView(ctx, query, binding) : new View(ctx, query, binding);
     binding.view = view;
   }
   return view;
