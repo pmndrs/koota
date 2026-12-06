@@ -805,8 +805,9 @@ describe('Query modifiers', () => {
     stays.add(ChildOf(red));
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
 
-    // A query that names an entity ends with that entity.
+    // Destroying the target takes the pair from the entities that outlive it.
     red.destroy();
+    expect(world.query(Removed(ChildOf(red))).toArray()).toEqual([stays]);
     expect(world.query(Removed(ChildOf(red)))).toHaveLength(0);
   });
 

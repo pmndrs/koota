@@ -66,6 +66,7 @@ export function registerQuery<T extends QueryParameter[]>(
     pendingDead: false,
     exposedDead: false,
     lastDead: 0 as Entity,
+    ending: false,
     filters: null,
     changedMasks: [],
     notIndex: -1,
@@ -467,6 +468,17 @@ function getRelationSlot(query: QueryInstance, instance: TraitInstance): number 
 
 /** Remove a cached query and its subscriptions when its relation target is destroyed. */
 export function dropQuery(ctx: WorldContext, query: QueryInstance) {
+  forgetQuery(ctx, query);
+  if (query.retains) {
+    // The last reader of a destroyed entity lets it go.
+    if (query.exposed !== null) releaseDestroyedEntities(ctx, query, query.exposed);
+    if (query.entities !== query.exposed) releaseDestroyedEntities(ctx, query, query.entities);
+  }
+  clearQueryResults(query);
+}
+
+/** Takes a query out of the world and leaves its results as they are. */
+export function forgetQuery(ctx: WorldContext, query: QueryInstance) {
   if (query.retains) {
     const readers = ctx.removedQueries;
     const index = readers.indexOf(query);
@@ -474,11 +486,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
       const last = readers.pop()!;
       if (index < readers.length) readers[index] = last;
     }
-    // The last reader of a destroyed entity lets it go.
-    if (query.exposed !== null) releaseDestroyedEntities(ctx, query, query.exposed);
-    if (query.entities !== query.exposed) releaseDestroyedEntities(ctx, query, query.entities);
   }
-  clearQueryResults(query);
   if (query.inlineNodes !== null) {
     for (let node of query.inlineNodes) {
       node.query = null;
@@ -551,21 +559,32 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
 /**
  * Drop the cached queries that name the entity as a relation target. A query that needs the pair
  * to match cannot match once its target dies. Any other is built again if it is queried later, so
- * it goes too unless it has subscribers.
+ * it goes too unless it has subscribers. A tracking query first reports the pairs the destroy
+ * took, at its next run, unless it reads plain trait removals whose destroyed entities its batch
+ * would have to keep.
  */
 export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstance[], entity: Entity) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
-    const disposable = !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
-      const pair = filters[k];
-      if (pair.target === entity && (disposable || needsPair(query, pair))) {
-        dropQuery(ctx, query);
-        break;
-      }
+      if (filters[k].target !== entity) continue;
+      if (needsPair(query, filters[k])) dropQuery(ctx, query);
+      else if (hasQuerySubscriptions(query)) break;
+      else if (query.isTracking && !readsTraitRemovals(query)) query.ending = true;
+      else dropQuery(ctx, query);
+      break;
     }
   }
+}
+
+/** The query has a Removed term on a trait, which can report destroyed entities. */
+function readsTraitRemovals(query: QueryInstance): boolean {
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i].type === 'remove' && groups[i].pairs === null) return true;
+  }
+  return false;
 }
 
 /** The query matches only entities that hold the pair, or that added or changed it. */

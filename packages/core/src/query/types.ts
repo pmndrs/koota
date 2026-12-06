@@ -223,6 +223,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   exposedDead: boolean;
   /** The destroyed entity last settled against this query, so one destroy visits it once. */
   lastDead: Entity;
+  /** A target the query names has died. Its next run reports what that took and drops it. */
+  ending: boolean;
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];

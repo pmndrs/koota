@@ -300,7 +300,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 >
 > - A pair added and removed again between two runs is reported by neither `Added` nor `Removed`.
 > - `Removed` reports the live entities that lost a pair, not the destroyed ones.
-> - A query that names an entity as a target ends when that entity is destroyed. Use `Removed(ChildOf)` to find the entities a destroyed parent leaves without a pair, or `onRemove(ChildOf)` to hear of each pair as it goes.
+> - When the parent is destroyed, `Removed(ChildOf(parent))` reports the children that outlive it once more, and the query then ends. Use `onRemove(ChildOf)` to hear of each pair as it goes, with its target.
 > - A pair with a relation filter is tracked while its target matches the filter, and a destroyed target no longer matches.
 
 ## Destroyed entities

@@ -6,6 +6,7 @@ import { $internal } from '../internal';
 import { PENDING_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { forgetQuery } from './registry';
 import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
@@ -62,6 +63,8 @@ export function consumeTrackingBatch(query: QueryInstance) {
       if (matches(query.ctx, query, entity)) next.add(entity);
     }
   }
+  // The query keeps the batch this run exposed and nothing else.
+  if (query.ending) forgetQuery(query.ctx, query);
 }
 
 export function resetQueryTrackingBitmasks(query: QueryInstance, eid: number) {

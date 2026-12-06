@@ -243,7 +243,7 @@ const stoppedEntities = world.query(Removed(Velocity))
 // Track orphaned entities
 const orphaned = world.query(Removed(ChildOf))
 
-// Track living entities that lost one pair. The query ends when the parent is destroyed
+// Track living entities that lost one pair, including when the parent is destroyed
 const lostChildren = world.query(Removed(ChildOf(parent)))
 
 // Read what destroyed entities lost. Run the query once first so it starts tracking
