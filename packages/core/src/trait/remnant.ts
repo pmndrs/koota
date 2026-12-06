@@ -61,6 +61,9 @@ export function ensureRemnant(ctx: WorldContext, instance: TraitInstance): Trait
     carries: [],
     carried: undefined,
     carriedTo: undefined,
+    pinned: 0,
+    pinner: null,
+    pinnedAt: 0,
   };
   instance.remnant = remnant;
   ctx.remnantTraits.push(instance);

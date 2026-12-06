@@ -73,7 +73,7 @@ export type WorldContext = {
   stamped: TraitInstance[];
   /** The traits that have a remnant in this world, which a destroy reads the lost values of. */
   remnantTraits: TraitInstance[];
-  /** Removed readers whose batch holds remnant values that are still being read. */
+  /** Removed readers whose walk ended inside a defer scope, which let go once the world is at rest. */
   remnantReads: QueryInstance[];
   /**
    * Lets go of what the readers of these remnants are done with. A read only knows which readers

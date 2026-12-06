@@ -235,7 +235,7 @@ const newChildren = world.query(Added(ChildOf))
 const newChildrenOfParent = world.query(Added(ChildOf(parent)))
 ```
 
-**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` hands the value each entity lost. Values stay readable until the walk that reads them ends, or for lists until the next structural change, then they are released. A destroyed entity's id is not reused until every reader has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
+**Removed** - Entities that removed a trait since the last query and do not hold it now. An entity that adds the trait back before the query runs is not reported. For a plain trait, destroyed entities are reported too, tested as they were when they died, and `each` hands the value each entity lost. Values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, then they are released. A result that a callback has walked is empty afterwards. A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it. For relations, identifiers and machine states `Removed` reports live entities only and hands no value, so use `onRemove` to read what they lost.
 
 ```typescript
 const stoppedEntities = world.query(Removed(Velocity))
