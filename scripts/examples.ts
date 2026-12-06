@@ -3,16 +3,17 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
-const unknownOption = args.find((arg) => arg.startsWith('--') && arg !== '--headless');
+const headlessOptions = ['-h', '--headless'];
+const unknownOption = args.find((arg) => arg.startsWith('-') && !headlessOptions.includes(arg));
 
 if (unknownOption) {
   console.error(`Unknown option: ${unknownOption}`);
   process.exit(1);
 }
 
-const example = args.find((arg) => !arg.startsWith('--'));
+const example = args.find((arg) => !arg.startsWith('-'));
 if (!example) {
-  console.error('Usage: pnpm examples <name> [--headless]');
+  console.error('Usage: pnpm examples <name> [-h|--headless]');
   process.exit(1);
 }
 
@@ -23,7 +24,7 @@ if (!entries.some((entry) => entry.name === example && entry.isDirectory())) {
   process.exit(1);
 }
 
-const script = args.includes('--headless') ? 'headless' : 'dev';
+const script = headlessOptions.some((option) => args.includes(option)) ? 'headless' : 'dev';
 execSync(`pnpm run ${script}`, {
   cwd: join(examplesDir, example),
   stdio: 'inherit',
