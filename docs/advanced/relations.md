@@ -1,12 +1,14 @@
 ---
 title: Relations
 description: Using relational data
-nav: 7
+nav: 6
 ---
 
 Koota supports relations between entities using the `relation` function. Relations allow you to build graphs by creating connections between entities with efficient queries.
 
 ## Relations basics
+
+A relation is defined once and then called with a target to make a pair. Add the pair to an entity like any trait.
 
 ```js
 const ChildOf = relation()
@@ -58,7 +60,7 @@ inventory.upsert(Contains(gold), { amount: 20 })
 const data = inventory.get(Contains(gold)) // { amount: 20 }
 ```
 
-The values passed with a pair are typed by the store. A store field can be [required](trait.md#required-fields), and the pair must then carry it when it is added. Reads and queries still name the pair without values.
+The values passed with a pair are typed by the store. A store field can be [required](../trait/introduction.md#required-fields), and the pair must then carry it when it is added. Reads and queries still name the pair without values.
 
 ```ts
 const Holds = relation({ store: { item: required<Item>(), count: 1 } })
@@ -92,7 +94,8 @@ parent.destroy()
 world.has(child) // False, the child and grandchild are destroyed too
 ```
 
-A source is always destroyed before its target, so a child's `onRemove` hook can still read its parent. Siblings are destroyed newest first, and each is followed by its own children.
+> [!NOTE]
+> A source is always destroyed before its target, so a child's `onRemove` hook can still read its parent.
 
 ### Destroy targets
 
@@ -111,7 +114,7 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-Retained relation pairs still match `Removed` query filters until eviction. Ordinary entity methods require a live entity. See [Destroyed entities](query-modifiers.md#destroyed-entities).
+A `Removed` query can still read the pairs of entities destroyed this way. See [destroyed entities](query-modifiers.md#destroyed-entities).
 
 ## Exclusive relations
 
@@ -167,7 +170,7 @@ childB.add(ChildOf(parent)) // Appends childB
 children.moveTo(childB, 0) // Order: childB, childA
 ```
 
-The view and relation stay in sync. Adding the same child twice has no effect. Edits notify the parent's ordered trait.
+The list and the relation stay in sync, so either one can be used to add or remove a child.
 
 Iterate and update traits in child order. Each child must have the traits passed to `select`.
 
@@ -180,7 +183,7 @@ children.select(Position).each((position, child, index) => {
 })
 ```
 
-Edit membership and order through the view:
+Edit membership and order through the list.
 
 ```js
 children.insert(childA, 0) // Moves an existing child to index 0
@@ -190,15 +193,16 @@ children.remove(childA) // Removes ChildOf(parent)
 children.clear() // Removes all ChildOf(parent) pairs
 ```
 
-Adding the ordered trait collects existing children. Removing it leaves their relations intact. Each walk keeps the sequence it started with.
+For order derived from trait values, use a [sorted query](../query/introduction.md#ordered-views) instead.
 
-Inside a walk, hook or `world.defer`, all view edits apply in call order when the scope ends, including `moveTo`, `sort` and `reverse`. Membership is checked when an edit applies. `remove(child)` returns whether the child is present at call time, but still queues the removal when it returns false, so a queued `add(child)` followed by `remove(child)` leaves the child absent. Edits to a view detached before they apply are dropped.
-
-Ordering work happens when children are added, removed, or reordered. For order derived from trait values, use a [sorted query](query.md#ordered-views).
+> [!NOTE]
+>
+> - Adding the ordered trait to a parent collects the children it already has. Removing it leaves their relations intact.
+> - Edits made inside a walk, hook or `world.defer` are deferred like any structural change and apply in call order when it ends.
 
 ## Querying relations
 
-Relations can be queried with specific targets and wildcard targets using `*`.
+Relations can be queried with specific targets and wildcard targets using `*`. Use `targetsFor` to read the targets of one entity.
 
 ```js
 const gold = world.spawn()
@@ -226,6 +230,8 @@ const containsRareItems = world.query(Contains(IsRare))
 const equippedOnAngryGoblin = world.query(EquippedOn(Goblin, IsAngry))
 ```
 
+A walk with `each` can hand you the targets it finds. See [relation targets in each](../query/introduction.md#relation-targets-in-each).
+
 ## Removing relations
 
 A relation targets a specific entity, so we need to likewise remove relations with specific entities.
@@ -242,7 +248,7 @@ player.has(Likes(apple)) // false
 player.has(Likes(banana)) // true
 ```
 
-However, a wildcard can be used to remove all relations of a kind — for all targets — from an entity.
+However, a wildcard can be used to remove all relations of a kind, for all targets, from an entity.
 
 ```js
 player.add(Likes(apple))
@@ -292,7 +298,7 @@ const updatedChildren = world.query(Changed(ChildOf(parent)))
 const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 ```
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > `Changed(ChildOf), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
 
 ## Relation events

@@ -58,6 +58,9 @@ pnpm bench compare "Name"
 # Run at the size of a large app
 pnpm bench --size large "@query-walk"
 
+# Benches build Koota with assertions off, turn them on to measure their cost
+pnpm bench --asserts on "@accessor" -n "accessors-on"
+
 # Compare against another checkout, interleaved in one session so clock drift cancels out
 git worktree add ../koota-base canary
 pnpm bench --against ../koota-base "@entity" -n "Name"

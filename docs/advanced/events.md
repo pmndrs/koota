@@ -1,0 +1,150 @@
+---
+title: Events
+description: Reacting to changes in the world
+nav: 9
+---
+
+Koota allows you to subscribe to add, remove, and change events for specific traits. Use them to keep things outside the world, such as a view, in step with it.
+
+## Add, remove and change events
+
+- `onAdd` triggers when a trait is added, after its initial value has been set.
+- `onRemove` triggers when a trait is removed, but before any data has been removed.
+- `onChange` triggers after a trait is added, written with `set` or `upsert`, or flagged with `changed`. It also reports writes detected by `each`.
+
+Each subscription returns a function that unsubscribes. Subscriptions only report future events.
+
+```js
+// Subscribe to Position changes
+const unsub = world.onChange(Position, (entity) => {
+  console.log(`Entity ${entity} changed position`)
+})
+
+// Subscribe to Position additions
+world.onAdd(Position, (entity) => {
+  console.log(`Entity ${entity} added position`)
+})
+
+// Subscribe to Position removals
+world.onRemove(Position, (entity) => {
+  // The data is still there to read
+  console.log(`Entity ${entity} removed position`, entity.get(Position))
+})
+
+// Trigger events
+const entity = world.spawn(Position)
+entity.set(Position, { x: 10, y: 20 })
+entity.remove(Position)
+
+// Stop listening
+unsub()
+```
+
+## Per-entity events
+
+The same hooks exist on entities and subscribe to only that entity's events.
+
+```js
+const entity = world.spawn(Position)
+
+const unsub = entity.onChange(Position, (entity) => {
+  console.log(`Position changed to ${entity.get(Position).x}`)
+})
+
+entity.onAdd(Position, (entity) => {})
+entity.onRemove(Position, (entity) => {})
+```
+
+## Relation and identifier events
+
+When subscribing to a relation, callbacks receive `(entity, target)` so you know which pair changed. For an identifier they receive `(entity, key)`.
+
+```js
+const Likes = relation()
+
+world.onAdd(Likes, (entity, target) => {
+  console.log(`Entity ${entity} likes ${target}`)
+})
+
+// Only pairs with this target
+world.onAdd(Likes(apple), (entity, target) => {})
+```
+
+See [relation events](relations.md#relation-events) and [identifiers](identifiers.md#events) for more.
+
+## Other events
+
+- [Query lifecycle](../query/introduction.md#query-lifecycle) reports entities entering and exiting a query with `onEnter` and `onExit`.
+- [Transition callbacks](machines.md#transition-callbacks) report every change of state in a machine.
+
+## Change detection
+
+`set` always triggers a change event. A walk with `each` triggers one for each entity whose values it changed.
+
+```js
+world.onChange(Position, (entity) => {})
+
+// Entities whose position changed are reported when the walk ends
+world.query(Position, Velocity).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+Values are compared shallowly, just like React. Tuples are compared per element, so mutating one in place is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
+
+```js
+const Inventory = trait({ items: () => [] })
+
+// ❌ This change will not be detected since the array is mutated and will pass the comparison
+world.query(Inventory).each((inventory) => {
+  inventory.items.push(item)
+})
+
+// ✅ This change will be detected since a new array is created and the comparison will fail
+world.query(Inventory).each((inventory) => {
+  inventory.items = [...inventory.items, item]
+})
+
+// ✅ This change is manually flagged and we still get to mutate for performance
+world.query(Inventory).each((inventory, entity) => {
+  inventory.items.push(item)
+  entity.changed(Inventory)
+})
+```
+
+> [!NOTE]
+>
+> - `each` only compares traits that something observes with `onChange`, `Changed` or `Where`. Walks over traits that nothing tracks skip the work.
+> - `eachRow` writes straight to the columns and detects nothing. Call `entity.changed(Trait)` if something needs to know.
+> - Wrap a trait in [`Read`](query-modifiers.md#read) to tell `each` it is only read.
+> - An error thrown from an `each` callback aborts the walk. Earlier writes stay, and their change events are not guaranteed.
+
+## Changing the world from a callback
+
+A callback runs inside the operation that caused it. Structural changes it makes, such as adding or removing a trait, are deferred and apply once that operation completes. Data writes with `set` apply at once.
+
+```js
+// Removing Link(a) runs the hook, which queues the removal of Link(b)
+// Link(b) leaves after Link(a) has fully left, and the hook runs again for it
+world.onRemove(Link, (entity, target) => {
+  if (target === a) entity.remove(Link(b))
+})
+```
+
+## Reading the result with whenSettled
+
+A callback sees the world in the middle of an operation. Wrap it with `whenSettled` to run it after pending structural changes finish instead. The callback receives no arguments.
+
+```js
+import { whenSettled } from 'koota'
+
+// Runs once after the child's parent has finished changing
+const refresh = whenSettled(() => renderParent(child.targetFor(ChildOf)))
+
+// Reuse the same wrapper to combine several subscriptions into one call
+child.onAdd(ChildOf, refresh)
+child.onRemove(ChildOf, refresh)
+```
+
+> [!NOTE]
+> The callback runs synchronously, before the outermost operation returns. Outside of any walk, hook or `world.defer` it runs immediately. Unsubscribing withdraws a call that is still pending.

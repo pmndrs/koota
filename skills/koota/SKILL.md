@@ -143,7 +143,7 @@ AssetMachine.current(entity) // undefined
 - Transitions inside `each` apply when the outermost scope ends. Borrowed state values remain valid for the callback and writes land before the transition.
 - Transitions and destroys requested by machine callbacks are deferred until the current operation completes, including requests for the same entity.
 
-Keep guards, clocks and effects in systems or actions. See [machine lifecycle and errors](../../docs/api/machines.md).
+Keep guards, clocks and effects in systems or actions. See [machine lifecycle and errors](../../docs/advanced/machines.md).
 
 ## Relations
 
@@ -326,9 +326,9 @@ type PositionRecord = TraitRecord<typeof Position>
 
 **Assertions**
 
-Development builds assert entity lifetime, trait membership for `set` and `changed`, live relation targets in the same world, existing pairs before setting, required values on add, and relation index consistency. Missing-trait reads, duplicate adds and absent-trait removals stay valid. Walks check nothing, so a callback must keep the traits it writes, and `eachRow` writes are raw. Assertions are on unless `NODE_ENV` is `'production'`. Define `__KOOTA_ASSERTS__` as `true` or `false` to keep or remove them in any build. See [assertion configuration](../../docs/api/asserts.md).
+Development builds assert entity lifetime, trait membership for `set` and `changed`, live relation targets in the same world, existing pairs before setting, required values on add, and relation index consistency. Missing-trait reads, duplicate adds and absent-trait removals stay valid. Walks check nothing, so a callback must keep the traits it writes, and `eachRow` writes are raw. Assertions are on unless `NODE_ENV` is `'production'`. Define `__KOOTA_ASSERTS__` as `true` or `false` to keep or remove them in any build. See [assertion configuration](../../docs/advanced/asserts.md).
 
-Development builds also warn about valid but slow patterns, such as a tuple that mixes numbers with other values. Warnings use their own flag, `__KOOTA_WARNINGS__`, with the same `NODE_ENV` default. See [warning configuration](../../docs/api/warnings.md).
+Development builds also warn about valid but slow patterns, such as a tuple that mixes numbers with other values. Warnings use their own flag, `__KOOTA_WARNINGS__`, with the same `NODE_ENV` default. See [warning configuration](../../docs/advanced/asserts.md#warnings).
 
 ## Queries
 
@@ -408,13 +408,13 @@ For query lifecycle, tracking changes, caching queries, and advanced patterns, s
 
 **Change detection:** `entity.set()` and `world.set()` trigger change events that cause hooks like `useTrait` to rerender. For AoS traits where you mutate objects directly, manually signal with `entity.changed(Trait)`.
 
-`useMachine(entity, Machine)` observes the current state of a machine and rerenders on transitions. See the [React API documentation](../../docs/react/api.md#usemachine) for a component example.
+`useMachine(entity, Machine)` observes the current state of a machine and rerenders on transitions. See the [React API documentation](../../docs/frameworks/react.md#usemachine) for a component example.
 
 For React hooks and actions, see [references/react-hooks.md](references/react-hooks.md).
 
 For component patterns (App, Startup, Renderer, view sync, input), see [references/react-patterns.md](references/react-patterns.md).
 
-For the public integration API, see the [React API documentation](../../docs/react/api.md).
+For the public integration API, see the [React API documentation](../../docs/frameworks/react.md).
 
 ## Svelte integration
 
@@ -439,7 +439,7 @@ For an ordered relation trait, `useTrait(() => parent, OrderedChildren).current`
 </script>
 ```
 
-For the public integration API, see the [Svelte API documentation](../../docs/svelte/api.md).
+For the public integration API, see the [Svelte API documentation](../../docs/frameworks/svelte.md).
 
 ## Runtime
 

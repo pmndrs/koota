@@ -10,7 +10,7 @@
   "arrowParens": "always",
   "overrides": [
     {
-      "files": ["*.md", "**/*.md"],
+      "files": ["*.md", "**/*.md", "*.mdx", "**/*.mdx"],
       "options": {
         "semi": false
       }

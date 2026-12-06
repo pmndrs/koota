@@ -29,7 +29,6 @@ const Position = trait({ x: 0, y: 0 })
 const Velocity = trait({ x: 0, y: 0 })
 
 // Trait with a callback for initial value
-// ⚠️ Must be an object
 const Mesh = trait(() => new THREE.Mesh())
 
 // Tag trait (no data)
@@ -96,14 +95,14 @@ function RocketView({ entity }) {
     // Observes this entity's position trait and reactively updates when it changes
     const position = useTrait(entity, Position)
     return (
-        <div style={{ position: 'absolute', left: position.x ?? 0, top: position.y ?? 0 }}>
+        <div style={{ position: 'absolute', left: position?.x ?? 0, top: position?.y ?? 0 }}>
           🚀
         </div>
     )
 }
 ```
 
-See the [React API](docs/react/api.md) for all hooks and components.
+See the [React API](docs/frameworks/react.md) for all hooks and components.
 
 </details>
 
@@ -132,7 +131,7 @@ See the [React API](docs/react/api.md) for all hooks and components.
 {/each}
 ```
 
-See the [Svelte API](docs/svelte/api.md) for all bindings.
+See the [Svelte API](docs/frameworks/svelte.md) for all bindings.
 
 </details>
 
@@ -178,7 +177,7 @@ const world = useWorld()
 useEffect(() => {
   const entity = world.spawn(Velocity, Position)
   return () => entity.destroy()
-})
+}, [world])
 ```
 
 </details>
@@ -383,7 +382,7 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-`Removed` queries can still read [relations on destroyed entities](docs/api/query-modifiers.md#destroyed-entities).
+`Removed` queries can still read [relations on destroyed entities](docs/advanced/query-modifiers.md#destroyed-entities).
 
 #### Exclusive relations
 
@@ -466,7 +465,7 @@ Adding the ordered trait collects existing children. Removing it leaves their re
 
 Inside a walk, hook or `world.defer`, all view edits apply in call order when the scope ends, including `moveTo`, `sort` and `reverse`. Membership is checked when an edit applies. `remove(child)` returns whether the child is present at call time, but still queues the removal when it returns false, so a queued `add(child)` followed by `remove(child)` leaves the child absent. Edits to a view detached before they apply are dropped.
 
-Ordering work happens when children are added, removed, or reordered. For order derived from trait values, use a [sorted query](docs/api/query.md#ordered-views).
+Ordering work happens when children are added, removed, or reordered. For order derived from trait values, use a [sorted query](docs/query/introduction.md#ordered-views).
 
 #### Querying relations
 
@@ -499,7 +498,7 @@ world.query(Contains('*')).each((contents, inventory) => {
 })
 ```
 
-Use `select` to skip reading targets. See [relation targets in each](docs/api/query.md#relation-targets-in-each) for more examples.
+Use `select` to skip reading targets. See [relation targets in each](docs/query/introduction.md#relation-targets-in-each) for more examples.
 
 #### Relation filters
 
@@ -660,7 +659,7 @@ world.lookupAll(DisplayName('kris')) // [first]
 
 `lookupAll` returns a snapshot array, or `[]` if there are no matches. `lookup` returns one current owner, or `undefined`. Both include excluded entities, while queries follow the normal exclusion rules. Each entity still has only one key per namespace.
 
-Removing the identifier or destroying the entity frees its key. See [identifiers](docs/api/identifiers.md) for events, tracking and React hooks.
+Removing the identifier or destroying the entity frees its key. See [identifiers](docs/advanced/identifiers.md) for events, tracking and React hooks.
 
 #### Scoped identifiers
 
@@ -681,7 +680,7 @@ world.lookup(Name('motor')) // undefined, only the root scope is searched
 world.query(Name('motor'), ChildOf(arm)) // Local names query across scopes, filter by parent
 ```
 
-Scoping changes nothing about the relation. Reparenting moves names with the entity and refuses sibling collisions. Destroying a parent follows the relation's `autoDestroy`, so the subtree is destroyed here, while without it children move to the root scope. See [scoped identifiers](docs/api/identifiers.md#scoped-identifiers) for path queries and collision rules.
+Scoping changes nothing about the relation. Reparenting moves names with the entity and refuses sibling collisions. Destroying a parent follows the relation's `autoDestroy`, so the subtree is destroyed here, while without it children move to the root scope. See [scoped identifiers](docs/advanced/identifiers.md#scoped-identifiers) for path queries and collision rules.
 
 ### Query modifiers
 
@@ -756,7 +755,7 @@ const fragile = world.query(Or(LowHealth, IsShielded))
 const atRisk = world.query(ChildOf(LowHealth))
 ```
 
-Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/api/query-modifiers.md#where) for the predicate rules.
+Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/advanced/query-modifiers.md#where) for the predicate rules.
 
 #### Global
 
@@ -773,7 +772,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
+The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 
@@ -794,7 +793,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 })
 ```
 
-`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
+`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/advanced/query-modifiers.md#read) for the details.
 
 ### Tracking modifiers
 
@@ -830,7 +829,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including destroyed entities. A new instance of the modifier must be created for tracking to be unique.
 
-Removed data stays available through `.each()` so you can clean up resources. See the [query modifier API](docs/api/query-modifiers.md#destroyed-entities) for retention limits.
+Removed data stays available through `.each()` so you can clean up resources. See the [query modifier API](docs/advanced/query-modifiers.md#destroyed-entities) for retention limits.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -901,7 +900,7 @@ stopEnter()
 stopExit()
 ```
 
-Adding `Hidden` causes an exit, and removing it causes an entry. The same lifecycle applies to ordinary traits, relations and identifiers. See [query lifecycle](docs/api/query.md#query-lifecycle) for details.
+Adding `Hidden` causes an exit, and removing it causes an entry. The same lifecycle applies to ordinary traits, relations and identifiers. See [query lifecycle](docs/query/introduction.md#query-lifecycle) for details.
 
 ### Add, remove and change events
 
@@ -1631,7 +1630,7 @@ Note: A record from an earlier `get` works too!
 Use `TraitRecord` to type this state.
 
 ```ts
-const PositionRecord = TraitRecord<typeof Position>
+type PositionRecord = TraitRecord<typeof Position>
 ```
 
 #### Typing traits
@@ -1733,8 +1732,8 @@ entities.includes(entity) // This will always be false
 
 ## React
 
-See the [React API documentation](docs/react/api.md).
+See the [React API documentation](docs/frameworks/react.md).
 
 ## Svelte
 
-See the [Svelte API documentation](docs/svelte/api.md).
+See the [Svelte API documentation](docs/frameworks/svelte.md).

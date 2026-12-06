@@ -1,12 +1,83 @@
 ---
-title: API
-description: React integration API
-nav: 9
+title: React
+description: Using Koota with React
+nav: 11
 ---
 
-Import React hooks and components from `koota/react`. Every hook reads a world from context, including hooks whose target is a `World`, so render them under a `WorldProvider`.
+Koota comes with React hooks and components in `koota/react`. Components read the world through hooks and rerender when what they read changes.
 
-The examples below assume application traits such as `Position`, `Velocity`, and `IsPlayer`, and relations such as `ChildOf` and `Contains`, are defined in framework-agnostic modules.
+## Use Koota in your React components
+
+Provide a world, query for entities and observe their traits.
+
+```jsx
+import { WorldProvider, useQuery, useTrait } from 'koota/react'
+
+// Wrap your app in WorldProvider
+createRoot(document.getElementById('root')).render(
+  <WorldProvider world={world}>
+    <App />
+  </WorldProvider>
+)
+
+function RocketRenderer() {
+  // Reactively update whenever the query updates with new entities
+  const rockets = useQuery(Position, Velocity)
+  return rockets.map((entity) => <RocketView key={entity} entity={entity} />)
+}
+
+function RocketView({ entity }) {
+  // Observes this entity's position trait and reactively updates when it changes
+  const position = useTrait(entity, Position)
+  return <div style={{ position: 'absolute', left: position?.x ?? 0, top: position?.y ?? 0 }}>🚀</div>
+}
+```
+
+## Mutate the world with actions
+
+Use actions to safely modify Koota from inside of React in either effects or events.
+
+```jsx
+import { createActions } from 'koota'
+import { useActions } from 'koota/react'
+
+const actions = createActions((world) => ({
+  spawnShip: (position) => world.spawn(Position(position), Velocity),
+  destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
+}))
+
+function DoomButton() {
+  const { spawnShip, destroyAllShips } = useActions(actions)
+
+  // Spawn three ships on mount
+  useEffect(() => {
+    spawnShip({ x: 0, y: 1 })
+    spawnShip({ x: 1, y: 0 })
+    spawnShip({ x: 1, y: 1 })
+
+    // Destroy all ships during cleanup
+    return () => destroyAllShips()
+  }, [])
+
+  // And destroy all ships on click!
+  return <button onClick={destroyAllShips}>Boom!</button>
+}
+```
+
+Or access the world directly and use it.
+
+```jsx
+import { useWorld } from 'koota/react'
+
+const world = useWorld()
+
+useEffect(() => {
+  const entity = world.spawn(Velocity, Position)
+  return () => entity.destroy()
+}, [world])
+```
+
+The rest of this page covers each hook and component in turn. Every hook reads a world from context, so render them under a `WorldProvider`.
 
 ## `WorldProvider`
 
@@ -53,9 +124,11 @@ export function Game({ children }) {
 }
 ```
 
-React runs the cleanup on unmount, when Strict Mode replays effects and when an `<Activity>` hides the subtree. The effect then makes a new world, which starts empty. Destroying a world is final, so the cleared state is what keeps children from running against the destroyed world until the next one exists. For the same reason, never destroy a world in the cleanup of an effect that did not create it.
-
-Children can still clean up after the world is gone. `world.destroy(entity)` and `world.remove(entity, Trait)` do nothing on a destroyed world, and neither do `entity.destroy()` and `entity.remove(Trait)`. Prefer the world forms in cleanups. An entity method finds its world through the entity id, so once a newer world reuses that id the old entity reads as a stale handle and the call throws.
+> [!NOTE]
+>
+> - React runs the cleanup on unmount, when Strict Mode replays effects and when an `<Activity>` hides the subtree. The effect then makes a new world, which starts empty.
+> - Destroying a world is final, so clearing the state is what keeps children from using the destroyed world. For the same reason, never destroy a world in the cleanup of an effect that did not create it.
+> - Children can still clean up after the world is gone. Prefer the world forms in cleanups, such as `world.destroy(entity)` and `world.remove(entity, Trait)`, which do nothing on a destroyed world.
 
 ## `useWorld`
 
@@ -108,12 +181,6 @@ function PlayerView() {
 
 Observes a trait on an entity or world. It returns the current trait record and rerenders when the trait is added, removed, or changed. The result is `undefined` when the target is nullish or does not have the trait.
 
-Requires a `WorldProvider`. The target must belong to the world returned by `useWorld()`.
-
-Relation pairs are supported for relations with store data. Tags and relations without a store have no record, so the result is always `undefined`. Use `useTag` or `useHas` to observe presence.
-
-For an ordered relation trait, `useTrait(parent, OrderedChildren)` returns a `readonly Entity[]` in relation order. The hook reuses the array while the sequence is the same. Add, remove, or reorder children through `parent.get(OrderedChildren)` in an action or event handler.
-
 ```jsx
 import { useTrait } from 'koota/react'
 
@@ -130,7 +197,13 @@ function PositionView({ entity, parent }) {
 }
 ```
 
-A nullish target is useful when combining `useTrait` with `useQueryFirst` without calling hooks conditionally:
+> [!NOTE]
+>
+> - Relation pairs are supported for relations with store data.
+> - Tags and relations without a store have no record, so the result is always `undefined`. Use `useTag` or `useHas` to observe presence.
+> - For an [ordered relation](../advanced/relations.md#ordered-relations), `useTrait(parent, OrderedChildren)` returns a `readonly Entity[]` in relation order.
+
+A nullish target is useful when combining `useTrait` with `useQueryFirst` without calling hooks conditionally.
 
 ```jsx
 const entity = useQueryFirst(Position, Velocity)
@@ -184,7 +257,7 @@ const isPlayer = useHas(entity, WireId(123))
 
 ## `useMachine`
 
-Returns the current member of a [state machine](../api/machines.md), or `undefined` when absent. Updates on entry, self-entry, removal and destruction. Accepts an entity, a world singleton, `null` or `undefined`.
+Returns the current state of a [state machine](../advanced/machines.md), or `undefined` when the target has none. It rerenders on every transition. The target can be an entity, a world, `null` or `undefined`.
 
 ```jsx
 import { useMachine } from 'koota/react'
@@ -203,7 +276,7 @@ function AssetStatus({ entity }) {
 
 Runs a callback with the current trait value when the effect starts and again whenever the trait is added, removed, or changed. A missing or removed trait produces `undefined`. Use it to synchronize imperative objects without rerendering the component for each change.
 
-Unlike `useTrait`, the target must be an entity or world; it cannot be `null` or `undefined`.
+Unlike `useTrait`, the target must be an entity or world. It cannot be `null` or `undefined`.
 
 ```jsx
 import { useTraitEffect } from 'koota/react'

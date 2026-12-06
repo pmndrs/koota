@@ -4,20 +4,72 @@ description: Welcome to Koota
 nav: 0
 ---
 
-<div className="flex justify-center mb-4">
-  <img src="../logo.svg" alt="Logo Koota" />
-</div>
-
 [![Github Shield](https://img.shields.io/badge/github-repo-blue?logo=github)](https://github.com/pmndrs/koota)
 [![Discord Shield](https://img.shields.io/discord/740090768164651008?style=flat&colorA=000000&colorB=000000&label=&logo=discord&logoColor=ffffff)](https://discord.gg/poimandres)
 
 Welcome to **Koota**, an ECS optimized for real-time apps, games, and XR experiences. Use as much or as little as you need.
+
+In an ECS, state lives in **entities** made of small pieces of data called **traits**, and behavior lives in functions that **query** for the entities they care about. Data and behavior stay separate, so both are easy to compose.
 
 ## Installation
 
 ```bash
 npm i koota
 ```
+
+## Define traits
+
+Traits are the building blocks of your state. They represent slices of data with specific meanings.
+
+```js
+import { trait } from 'koota'
+
+// Basic trait with default values
+const Position = trait({ x: 0, y: 0 })
+const Velocity = trait({ x: 0, y: 0 })
+
+// Trait with a callback for initial value
+const Mesh = trait(() => new THREE.Mesh())
+
+// Tag trait (no data)
+const IsActive = trait()
+```
+
+## Spawn entities
+
+Entities are spawned in a world. By adding traits to an entity they gain content.
+
+```js
+import { createWorld } from 'koota'
+
+const world = createWorld()
+
+const player = world.spawn(Position, Velocity)
+// Initial values can be passed in to the trait by using it as a function
+const goblin = world.spawn(Position({ x: 10, y: 10 }), Velocity, Mesh)
+```
+
+## Query and update data
+
+Queries fetch entities sharing traits. Use them to batch update entities efficiently.
+
+```js
+// A system is a function that queries the world and updates what it finds
+function updateMovement(world, delta) {
+  // each passes each trait as its own argument, then the entity and index
+  world.query(Position, Velocity).each((position, velocity) => {
+    position.x += velocity.x * delta
+    position.y += velocity.y * delta
+  })
+}
+```
+
+## Where to go next
+
+- The API pages cover each piece in turn, starting with the [world](../world/introduction.md).
+- [React](../frameworks/react.md) and [Svelte](../frameworks/svelte.md) show how to read the world from components.
+
+If you prefer to jump into an example over reading docs, check out [Revade](https://github.com/pmndrs/koota/tree/main/examples/revade) and our other [examples](https://github.com/pmndrs/koota/tree/main/examples).
 
 ## AI Agent Skill
 
@@ -26,6 +78,3 @@ The official AI agent skill can be installed from this repo. [Read more about sk
 ```bash
 npx skills add pmndrs/koota
 ```
-
-If you prefer to jump into an example over reading docs,
-check out [Revade](https://github.com/pmndrs/koota/tree/main/examples/revade) and our other [examples](https://github.com/pmndrs/koota/tree/main/examples).

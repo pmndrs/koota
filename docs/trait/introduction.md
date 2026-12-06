@@ -1,19 +1,12 @@
 ---
 title: Trait
 description: Trait API
-nav: 4
+nav: 3
 ---
 
 Traits are self-contained slices of data you attach to an entity to define its state. They serve the same purpose as components in a traditional ECS. We call them traits to avoid confusion with React or web components.
 
-- [Basic Usage](#Basic-Usage)
-- [Tuples](#Tuples)
-- [Structure of Arrays](#Structure-of-Arrays)
-- [Array of Structures](#Array-of-Structures)
-- [Trait record](#Trait-record)
-- [Typing traits](#Typing-traits)
-
-## Basic Usage
+## Basic usage
 
 A trait can be created with a schema that describes the kind of data it will hold.
 
@@ -21,7 +14,7 @@ A trait can be created with a schema that describes the kind of data it will hol
 const Position = trait({ x: 0, y: 0, z: 0 })
 ```
 
-A schema supports primitive values and [tuples](#Tuples) with **no** nested objects or other arrays. In cases where the data needs to initialized for each instance of the trait, or complex structures are required, a callback initializer can be used.
+A schema supports primitive values and [tuples](#tuples) with **no** nested objects or other arrays. In cases where the data needs to initialized for each instance of the trait, or complex structures are required, a callback initializer can be used.
 
 > [!TIP]
 > Take note of the difference between schema-based and
@@ -55,12 +48,16 @@ const Velocity = trait(() => new THREE.Vector3())
 const velocity = entity.get(Velocity)
 ```
 
-Both schema-based and callback-based traits are used similarly, but they have different performance implications due to how their data is stored internally:
+A trait with no schema at all is a tag. It holds no data and marks an entity as being something.
 
-1. Schema-based traits use a Structure of Arrays (SoA) storage.
-2. Callback-based traits use an Array of Structures (AoS) storage.
+```js
+const IsPlayer = trait()
 
-[Learn more about AoS and SoA here](https://en.wikipedia.org/wiki/AoS_and_SoA).
+const player = world.spawn(IsPlayer)
+player.has(IsPlayer) // true
+```
+
+Schema-based and callback-based traits are used similarly, but their data is stored differently. See [how traits are stored](#how-traits-are-stored).
 
 ## Required fields
 
@@ -81,7 +78,7 @@ entity.add(View({ object: mesh }))
 const view = entity.get(View) // { object: THREE.Object3D, visible: boolean }
 ```
 
-Adding the trait without its required values is a type error. With [assertions](asserts.md) enabled it also throws, and without them the value is left `undefined`.
+Adding the trait without its required values is a type error. With [assertions](../advanced/asserts.md) enabled it also throws, and without them the value is left `undefined`.
 
 ```ts
 // ❌ Both are type errors
@@ -89,15 +86,8 @@ entity.add(Ref)
 entity.add(View({ visible: false }))
 ```
 
-`Trait.record()` builds a record from the schema defaults and a required value has none. `View` returns a record with the required value `undefined` so that `get` out can fill it. However, `Ref` is nothing but its required value so no record can be built for it.
-
-```ts
-const view = View.record() // { object: undefined, visible: true }
-entity.get(View, view) // { object: mesh, visible: true }
-
-// ❌ A type error, and throws
-Ref.record()
-```
+> [!NOTE]
+> [`Trait.record()`](#trait-record) builds a record from the schema defaults, and a required value has none. `View.record()` leaves the required value `undefined` for `get` to fill. `Ref` is nothing but its required value, so `Ref.record()` is a type error and throws.
 
 ## Tuples
 
@@ -126,11 +116,14 @@ world.query(Transform, Velocity).each((transform, velocity) => {
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 
-A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Its pages then store values generically, so every number written to them allocates. This is fine for data read and set through entities, but slow in tight loops with `eachRow`. Development builds [warn](warnings.md) when a trait has a mixed tuple. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
+> [!NOTE]
+> A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Every number written to a mixed tuple allocates, which is fine for data read and set through entities but slow in tight loops. Development builds [warn](../advanced/asserts.md#warnings) about it. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
 
-## Structure of Arrays
+## How traits are stored
 
-Structure of Arrays (SoA) are schema-based traits.
+Schema-based traits use Structure of Arrays (SoA) storage and callback-based traits use Array of Structures (AoS) storage. [Learn more about AoS and SoA here](https://en.wikipedia.org/wiki/AoS_and_SoA).
+
+### Structure of Arrays
 
 When using a schema, each property is stored in its own array. This can lead to better cache locality when accessing a single property across many entities. This is always the fastest option for data that has intensive operations.
 
@@ -157,11 +150,9 @@ const store = {
 };
 ```
 
-## Array of Structures
+### Array of Structures
 
-Array of Structures (AoS) are callback-based traits.
-
-When using a callback, each entity's trait data is stored as a single value in an array. This is useful for compatibility with third party libraries like Three and class instances. Put primitive data in a schema field. For unique lookup keys, define an [identifier](identifiers.md).
+When using a callback, each entity's trait data is stored as a single value in an array. This is useful for compatibility with third party libraries like Three and class instances. Put primitive data in a schema field. For unique lookup keys, define an [identifier](../advanced/identifiers.md).
 
 ```js
 const Velocity = trait(() => ({ x: 0, y: 0, z: 0 }))
@@ -212,12 +203,12 @@ for (const entity of world.query(Transform)) {
 }
 ```
 
-Note: A record from an earlier `get` works too!
+A record from an earlier `get` works too.
 
 Use `TraitRecord` to type this state.
 
 ```ts
-const PositionRecord = TraitRecord<typeof Position>
+type PositionRecord = TraitRecord<typeof Position>
 ```
 
 ## Typing traits
