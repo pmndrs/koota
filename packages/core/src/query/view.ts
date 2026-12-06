@@ -210,12 +210,42 @@ class RowView extends View {
 
 /**
  * The view of a query with Removed terms, whose walk reads the values entities lost. Once the walk
- * ends, what every reader has read is let go.
+ * ends, the view is empty and what every reader has read is let go. The walk is counted here as
+ * well, since a walk of rows takes no guard.
  */
 class RemovedView extends View {
   each(callback: Callback) {
-    super.each(callback);
-    finishRemnantRead(this.ctx, this.query);
+    const query = this.query;
+    query.iterating++;
+    try {
+      super.each(callback);
+    } finally {
+      query.iterating--;
+      finishRemnantRead(this.ctx, query);
+    }
+    return this;
+  }
+
+  forEach(callback: (entity: Entity, index: number) => void) {
+    const query = this.query;
+    query.iterating++;
+    try {
+      super.forEach(callback);
+    } finally {
+      query.iterating--;
+      finishRemnantRead(this.ctx, query);
+    }
+  }
+
+  eachRow(callback: RowCallback) {
+    const query = this.query;
+    query.iterating++;
+    try {
+      super.eachRow(callback);
+    } finally {
+      query.iterating--;
+      finishRemnantRead(this.ctx, query);
+    }
     return this;
   }
 }

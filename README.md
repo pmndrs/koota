@@ -822,7 +822,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now. An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
 
-For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends, or for lists until the next structural change, and are released then. A destroyed entity's id is not reused until every `Removed` reader of its traits has read it.
+For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, and are released then. A result that a callback has walked is empty afterwards. A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it.
 
 For relations, identifiers and machine states, `Removed` reports live entities only and hands no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
 

@@ -218,7 +218,7 @@ world.query(Position, Velocity).each((pos, vel) => {
 
 ## Worlds
 
-`createWorld(options?: WorldOptions)` sets policy once. Add singleton traits on the next line:
+`createWorld()` takes no options. Add singleton traits on the next line:
 
 ```typescript
 const world = createWorld()

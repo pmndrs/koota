@@ -1,5 +1,6 @@
 import type { SparseSet } from '@koota/collections';
 import { getMatchWords } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { isEntityAlive, isKept } from '../entity/entity-index';
 import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
@@ -67,7 +68,6 @@ export function createTrackingReader(
     born,
     last: 0,
     done: 0,
-    readAt: 0,
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     only: findOnlyTerm(ctx, query, plain),
@@ -191,14 +191,7 @@ function testRemnantLog(ctx: WorldContext, query: QueryInstance, log: RemnantLog
   const { born, seen } = query.reader!;
   const { entities } = log;
   const index = ctx.entityIndex;
-  const remnants = query.remnants!;
-  const remnant =
-    remnants.length === 1 &&
-    query.trackingGroups.length === 1 &&
-    query.filters === null &&
-    query.identifierFilters === undefined
-      ? remnants[0]
-      : null;
+  const remnant = readsOneRemnant(query) ? query.remnants![0] : null;
   for (let i = 0; i < entities.length; i++) {
     const entity = entities[i];
     if (!isEntityAlive(index, entity) && !isKept(index, entity)) continue;
@@ -215,6 +208,132 @@ function testRemnantLog(ctx: WorldContext, query: QueryInstance, log: RemnantLog
       into.add(entity);
     }
   }
+}
+
+/** Adds the destroyed entities a reader would report, from the logs of the remnants it reads. */
+function testKeptEntities(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
+  const { born, seen } = query.reader!;
+  const index = ctx.entityIndex;
+  const remnants = query.remnants!;
+  for (let r = 0; r < remnants.length; r++) {
+    const entities = remnants[r].remnantLog!.entities;
+    for (let i = 0; i < entities.length; i++) {
+      const entity = entities[i];
+      if (!isKept(index, entity)) continue;
+      const eid = getEntityId(entity);
+      const reported = readStamp(seen, eid);
+      if (matchesTerms(ctx, query, entity, eid, reported > born ? reported : born)) into.add(entity);
+    }
+  }
+}
+
+/** Whether a reader tests nothing beyond one remnant and its plain traits. */
+function readsOneRemnant(query: QueryInstance): boolean {
+  return (
+    query.remnants!.length === 1 &&
+    query.trackingGroups.length === 1 &&
+    query.filters === null &&
+    query.identifierFilters === undefined
+  );
+}
+
+/**
+ * Whether a reader of remnants would report an entity that dies in an archetype, as far as the
+ * archetype can say: 0 when it never would, 2 when it will and 1 when the entity decides. The
+ * entity decides what it holds by entity id, a filter and a tracking term on anything but a
+ * remnant. It also decides a remnant it held before it died, which the reader may have reported
+ * already or may hold in a batch it has not finished.
+ */
+export function testDyingArchetype(
+  ctx: WorldContext,
+  query: QueryInstance,
+  archetype: Archetype
+): number {
+  let sure = query.filters === null && query.identifierFilters === undefined;
+  const { id, words } = archetype;
+  const groups = query.trackingGroups;
+  let hasOr = false;
+  let anyOr = false;
+  let fails = false;
+  for (let i = 0; i < groups.length; i++) {
+    const { bitmasks, logic, remnant } = groups[i];
+    let all = true;
+    let any = !remnant;
+    if (!remnant) sure = false;
+    for (let g = 0; remnant && g < bitmasks.length; g++) {
+      for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
+        const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
+        const source = instance.remnantLog!.source;
+        if (!instance.splits || instance.inArchetype[id] === true) return 1;
+        // An entity that holds the trait in its row gains the remnant as it dies.
+        if (!source.splits) sure = false;
+        else if (source.inArchetype[id] !== true) all = false;
+        if (!source.splits || source.inArchetype[id] === true) any = true;
+      }
+    }
+    if (logic === 'or') {
+      hasOr = true;
+      if (any) anyOr = true;
+    } else if (!all) fails = true;
+  }
+  if (fails || (hasOr && !anyOr && !query.filters?.tracking)) return 0;
+  const masks = query.masks;
+  hasOr = false;
+  anyOr = false;
+  for (let i = 0; i < masks.length; i += 4) {
+    const generation = masks[i];
+    const word = generation < words.length ? words[generation] : 0;
+    const or = masks[i + 3];
+    const byId = findIdBits(ctx, generation, masks[i + 1] | masks[i + 2] | or);
+    if (byId !== 0) sure = false;
+    if ((masks[i + 2] & ~byId & word) !== 0 || (masks[i + 1] & ~byId & ~word) !== 0) return 0;
+    if (or !== 0) {
+      hasOr = true;
+      if ((or & (word | byId)) !== 0) anyOr = true;
+    }
+  }
+  if (hasOr && !anyOr) return 0;
+  return sure ? 2 : 1;
+}
+
+/**
+ * Whether a reader would report an entity that is about to die, read while it still holds what
+ * it dies with, for an archetype that could not say: 0 when it never would, 2 when it will and 1
+ * when that is only known once the entity is kept.
+ */
+export function testDyingEntity(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  eid: number,
+  words: number[]
+): number {
+  if (!readsOneRemnant(query)) return 1;
+  const remnant = query.remnants![0];
+  if (holdsTrait(ctx, eid, remnant.remnantLog!.source)) {
+    const held = matchesStaticMasks(
+      query.masks,
+      ctx.entityMasks,
+      words,
+      eid >>> 10,
+      (eid & 1023) << 2
+    );
+    return held ? 2 : 0;
+  }
+  if (!holdsTrait(ctx, eid, remnant)) return 0;
+  const stamp = readStamp(remnant.stamps!.added, eid);
+  return awaitsRemnant(ctx, query, entity, eid, stamp, false) ? 2 : 0;
+}
+
+/** The bits of one mask generation whose traits are stored by entity id. */
+function findIdBits(ctx: WorldContext, generation: number, bits: number): number {
+  const traits = ctx.traitsByBit[generation];
+  let found = 0;
+  for (let rest = bits; rest !== 0; rest &= rest - 1) {
+    const low = rest & -rest;
+    if (!traits[31 - Math.clz32(low)].splits) found |= low;
+  }
+  return found;
 }
 
 /** Whether one tracking term holds, given whether the entity holds what the term names. */
@@ -445,13 +564,15 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       testCandidates(ctx, query, dense, length, into);
     }
   }
+  // The lists hold the living. A reader that requires no one remnant, as under Or, finds its
+  // destroyed entities in the logs.
+  if (reader.log === null && query.remnants !== null) testKeptEntities(ctx, query, into);
   const now = ctx.reads;
   const seen = reader.seen;
   const batch = into.dense;
   for (let i = 0; i < into.length; i++) setStamp(seen, getEntityId(batch[i] as Entity), now);
   reader.last = now;
   ctx.reads = now + 1;
-  if (query.remnants !== null) startRemnantRead(ctx, query);
 }
 
 /**
@@ -544,77 +665,71 @@ export function hasChangedQuery(instance: TraitInstance) {
 }
 
 /**
- * A run hands out a batch whose values are read after it, by a walk or through pages. The values
- * stay readable for as long as they are promised: to the end of the walk that reads them, or for
- * pages and lists until rows next change, as every page is. The reader is done with the batch
- * at that point and what every reader is done with is let go then. A scope end tells the world
- * to check, so the read is noted and the world told it has something to settle.
+ * A run hands out a batch whose values are read after it. They stay readable until the walk that
+ * reads them ends or the reader runs again, whatever changes in between. The reader is done with
+ * the batch then, and what every reader is done with is let go. Inside a scope that waits for
+ * the world to be at rest.
+ *
+ * The walk has read the batch, so its views are empty from here on and never hand out a value
+ * that was let go. A walk nested in another of the same batch leaves all of this to the outer one.
  */
-export function startRemnantRead(ctx: WorldContext, query: QueryInstance) {
-  query.reader!.readAt = ctx.archetypes.revision;
-  if (!ctx.remnantReads.includes(query)) ctx.remnantReads.push(query);
-  runAtRest(ctx, settleRemnantReads);
-}
-
-/** The walk of a Removed reader's batch has ended. Inside a scope it is let go when that ends. */
 export function finishRemnantRead(ctx: WorldContext, query: QueryInstance) {
-  query.reader!.readAt = -1;
-  if (ctx.deferDepth === 0) settleRemnantReads(ctx);
-  else ctx.unsettled = true;
+  if (query.iterating !== 0) return;
+  query.exposed.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.version++;
+  if (ctx.deferDepth === 0) {
+    const reader = query.reader!;
+    reader.done = reader.last;
+    ctx.releaseRemnants(ctx, query.remnants!);
+  } else {
+    if (!ctx.remnantReads.includes(query)) ctx.remnantReads.push(query);
+    runAtRest(ctx, settleRemnantReads);
+  }
 }
 
-/**
- * Runs when the world is at rest. A reader whose walk has ended, or whose rows have changed since
- * it read, is done with its batch, and the world lets go of the remnants it read. True says some
- * reader still holds its batch, so this runs again at the next rest.
- */
-export function settleRemnantReads(ctx: WorldContext): boolean {
+/** Runs when the world is at rest, for the readers whose walks ended inside a scope. */
+export function settleRemnantReads(ctx: WorldContext) {
   const reads = ctx.remnantReads;
-  const revision = ctx.archetypes.revision;
   let done: TraitInstance[] | undefined;
-  let kept = 0;
   for (let i = 0; i < reads.length; i++) {
     const query = reads[i];
-    const reader = query.reader!;
-    if (reader.readAt !== -1 && reader.readAt === revision) {
-      reads[kept++] = query;
-      continue;
-    }
-    reader.done = reader.last;
-    const remnants = query.remnants!;
+    // A reader dropped since has no remnants left to let go.
+    if (query.remnants === null || query.reader === null) continue;
+    query.reader.done = query.reader.last;
+    const remnants = query.remnants;
     for (let s = 0; s < remnants.length; s++) {
       if (!(done ??= []).includes(remnants[s])) done.push(remnants[s]);
     }
   }
-  reads.length = kept;
+  reads.length = 0;
   if (done !== undefined) ctx.releaseRemnants(ctx, done);
-  return kept !== 0;
 }
 
 /**
- * The earliest count every reader is done with a batch at, counting a reader from when it was
- * made. Infinite with no reader.
+ * Whether a reader still waits on an entity that gained a remnant at the count. A reader made
+ * since never does. One that reported the entity since waits until it is done with that batch.
+ * One that has not waits while the entity lives, since a living entity may come to match the rest
+ * of its query. A destroyed entity no longer changes, so the reader waits only when it would
+ * report the entity now.
  */
-export function findLastRun(readers: QueryInstance[]): number {
-  let ran = Infinity;
-  for (let i = 0; i < readers.length; i++) {
-    const { born, done } = readers[i].reader!;
-    const read = done > born ? done : born;
-    if (read < ran) ran = read;
+export function awaitsRemnant(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  eid: number,
+  stamp: number,
+  alive: boolean
+): boolean {
+  const { born, done, seen } = query.reader!;
+  if (born >= stamp) return false;
+  const reported = readStamp(seen, eid);
+  if (reported >= stamp) return reported > done;
+  if (alive) return true;
+  if (!readsOneRemnant(query)) {
+    return matchesTerms(ctx, query, entity, eid, reported > born ? reported : born);
   }
-  return ran;
-}
-
-/**
- * Whether every reader has reported the entity since the count and is done with that batch, or
- * was made after it.
- */
-export function isReported(readers: QueryInstance[], eid: number, stamp: number): boolean {
-  for (let i = 0; i < readers.length; i++) {
-    const { born, seen, done } = readers[i].reader!;
-    if (born >= stamp) continue;
-    const reported = readStamp(seen, eid);
-    if (reported < stamp || reported > done) return false;
-  }
-  return true;
+  // The entity holds the one remnant, gained since the reader last reported it.
+  const words = getMatchWords(ctx.archetypes, eid);
+  return matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2);
 }
