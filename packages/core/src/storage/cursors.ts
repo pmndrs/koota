@@ -38,7 +38,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
-  let at: ((store: Store<any>) => (entity: Entity) => object) | undefined;
+  let at: ((store: Store<any>, record: object) => (entity: Entity) => object) | undefined;
   return {
     create() {
       Cursors ??= compileCursorSetClass(keys, strides, prefix);
@@ -90,18 +90,17 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       if (at === undefined) {
         const source = this.compile('record', 'store');
         at = new Function(`'use strict';
-          ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
-          return function (store) {
-            var record = new Read();
+          return function (store, record) {
             ${source.init}
             return function at(entity) {
               var eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
               ${source.bind} ${source.seek.plain}
               return record;
             };
-          };`)() as (store: Store<any>) => (entity: Entity) => object;
+          };`)() as (store: Store<any>, record: object) => (entity: Entity) => object;
       }
-      return at(store);
+      // The read cursor walks use, so both share one class and its getters
+      return at(store, this.create().read);
     },
     compile(cursor, store) {
       const init: string[] = [];
