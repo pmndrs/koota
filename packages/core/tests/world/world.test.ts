@@ -111,7 +111,7 @@ describe('World', () => {
   });
 
   it.each(['reset', 'destroy'] as const)(
-    '%s invalidates live and retained handles before their page is reused',
+    '%s invalidates live and destroyed handles before their page is reused',
     (operation) => {
       const Value = trait({ value: 0 });
       const world = createWorld();

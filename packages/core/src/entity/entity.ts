@@ -1,9 +1,10 @@
+import type { SparseSet } from '@koota/collections';
 import { assertsEnabled } from '../build-flags';
 import { beginDefer, beginRootDefer, deferCommand, endDefer, endRootDefer } from '../command/buffer';
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
-import { evictEntityFromQuery } from '../query/membership';
+import { detachWalkedSet, evictEntityFromQuery } from '../query/membership';
 import {
   enterTraitlessQueries,
   exitTraitlessQueries,
@@ -11,6 +12,9 @@ import {
 } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
+import { clearEndedRemovals } from '../query/tracking';
+import type { QueryInstance } from '../query/types';
+import { recheckQuery } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
 import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
@@ -25,6 +29,7 @@ import {
   assertAliveOrWorldDestroyed,
   freeEntity,
   isEntityAlive,
+  isEntityReadable,
   releaseRetainedEntity,
 } from './entity-index';
 import { getEntityId } from './handle';
@@ -122,11 +127,10 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         }
       }
 
-      // Keep the data and id for Removed queries until eviction.
       freeEntity(ctx.entityIndex, entity);
 
       const targetQueries = ctx.targetQueries[pageId]?.[offset];
-      if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, false);
+      if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
 
       if (ctx.notQueries.length !== 0) exitTraitlessQueries(ctx, entity);
 
@@ -138,7 +142,10 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         if (page === EMPTY_MASK_PAGE) continue;
         page[slot] = 0;
       }
-      retainDestroyedEntity(ctx, entity);
+      // The values and the id stay only while a Removed query has the entity to report.
+      if (ctx.removedQueries.length === 0 || !settleDestroyedEntity(ctx, entity)) {
+        evictEntity(ctx, entity);
+      }
     }
   } finally {
     ctx.destroying = undefined;
@@ -159,8 +166,8 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * A dying entity leaves its queries and tells its subscribers. Data and outgoing relation
- * targets stay readable until eviction. Reverse relation indexes let go of it immediately.
+ * A dying entity leaves its queries and tells its subscribers. Its data stays until it is
+ * evicted. Reverse relation indexes let go of it immediately.
  */
 function removeTraitFromDyingEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const traitCtx = instance.trait[$internal];
@@ -210,25 +217,145 @@ function finishDyingTraitRemoval(
   }
 }
 
-/** Keep the newest retain destroyed entities. Overflow evicts the oldest, including unread data. */
-export function retainDestroyedEntity(ctx: WorldContext, entity: Entity) {
-  if (ctx.retain === 0) {
-    evictEntity(ctx, entity);
-    return;
+/**
+ * Decides what a destroyed entity leaves behind. Relations, identifiers and machine states end
+ * with the entity, so it is tested as it died without them and is not reported for losing one.
+ * Each Removed query that reads a trait the entity held or lost is then matched once. Returns
+ * whether one of them has the entity to report, which keeps its values and its id.
+ */
+export function settleDestroyedEntity(ctx: WorldContext, entity: Entity): boolean {
+  const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const page = entityMasks[g][pageId];
+    if (page === EMPTY_MASK_PAGE) continue;
+    const traits = ctx.traitsByBit[g];
+    let word = page[slot + REMOVED_WORD] | page[slot + DESTROYED_WORD];
+    while (word !== 0) {
+      const low = word & -word;
+      const instance = traits[31 - Math.clz32(low)];
+      if (instance.trait[$internal].kind !== 'trait') {
+        page[slot + DESTROYED_WORD] &= ~low;
+        if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
+        clearEndedRemovals(instance, eid);
+      }
+      word &= ~low;
+    }
   }
-  const ring = ctx.tombstones;
-  if (ring.ids.length === ctx.retain) {
-    const oldest = ring.ids[ring.head];
-    ring.ids[ring.head] = entity;
-    if (++ring.head === ctx.retain) ring.head = 0;
-    evictEntity(ctx, oldest);
-  } else {
-    ring.ids.push(entity);
+
+  let kept = false;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const page = entityMasks[g][pageId];
+    if (page === EMPTY_MASK_PAGE) continue;
+    const traits = ctx.traitsByBit[g];
+    let word = page[slot + REMOVED_WORD] | page[slot + DESTROYED_WORD];
+    while (word !== 0) {
+      const low = word & -word;
+      const queries = traits[31 - Math.clz32(low)].trackingQueries;
+      for (let i = 0; i < queries.length; i++) {
+        const query = queries[i];
+        if (!query.retains || query.lastDead === entity) continue;
+        query.lastDead = entity;
+        recheckQuery(query, entity, false);
+        if (query.entities.has(entity)) {
+          query.pendingDead = true;
+          kept = true;
+        } else if (query.exposed.has(entity)) {
+          // A removal the query has exposed and may not have walked yet.
+          query.exposedDead = true;
+          kept = true;
+        }
+      }
+      word &= ~low;
+    }
+  }
+  return kept;
+}
+
+/**
+ * A Removed query is done with a batch. Each destroyed entity leaves it, and one that no other
+ * Removed query still has to report is evicted.
+ */
+export function releaseDestroyedEntities(ctx: WorldContext, query: QueryInstance, batch: SparseSet) {
+  const index = ctx.entityIndex;
+  // Leaving moves the last entry into the place of the one that left.
+  for (let i = batch.length - 1; i >= 0; i--) {
+    const entity = batch.dense[i] as Entity;
+    if (isEntityAlive(index, entity) || !isEntityReadable(index, entity)) continue;
+    evictEntityFromQuery(query, entity);
+    if (!isReported(ctx, entity, query)) evictEntity(ctx, entity);
+  }
+}
+
+/** Another Removed query holds the destroyed entity in the batch it collects or the one it exposes. */
+function isReported(ctx: WorldContext, entity: Entity, reader: QueryInstance | null): boolean {
+  const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const page = entityMasks[g][pageId];
+    if (page === EMPTY_MASK_PAGE) continue;
+    const traits = ctx.traitsByBit[g];
+    let word = page[slot + REMOVED_WORD] | page[slot + DESTROYED_WORD];
+    while (word !== 0) {
+      const low = word & -word;
+      const queries = traits[31 - Math.clz32(low)].trackingQueries;
+      for (let i = 0; i < queries.length; i++) {
+        const query = queries[i];
+        if (query === reader || !query.retains) continue;
+        if (query.entities.has(entity) || query.exposed.has(entity)) return true;
+      }
+      word &= ~low;
+    }
+  }
+  return false;
+}
+
+/**
+ * The walk of a Removed query ended, so the values of its batch are no longer promised. The walk
+ * has read the batch, which is empty from here on and never hands out a value that was let go.
+ * Its destroyed entities go now, or when the outermost defer scope ends. A walk nested in another
+ * of the same batch leaves all of this to the outer one.
+ */
+export function finishRemovedRead(ctx: WorldContext, query: QueryInstance) {
+  if (query.iterating !== 0) return;
+  const batch = query.exposed;
+  if (query.exposedDead) {
+    query.exposedDead = false;
+    if (ctx.deferDepth === 0) releaseDestroyedEntities(ctx, query, batch);
+    else {
+      const index = ctx.entityIndex;
+      for (let i = 0; i < batch.length; i++) {
+        const entity = batch.dense[i] as Entity;
+        if (!isEntityAlive(index, entity) && isEntityReadable(index, entity)) {
+          ctx.finishedDead.push(entity);
+        }
+      }
+      ctx.unsettled = true;
+    }
+  }
+  batch.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.version++;
+}
+
+/**
+ * Lets go of the destroyed entities of the batches whose walks ended inside the defer scope that
+ * just closed. One that another Removed query still has to report stays for it.
+ */
+export function releaseFinishedReads(ctx: WorldContext) {
+  const index = ctx.entityIndex;
+  const dead = ctx.finishedDead;
+  for (let entity = dead.pop(); entity !== undefined; entity = dead.pop()) {
+    if (isEntityReadable(index, entity) && !isReported(ctx, entity, null)) evictEntity(ctx, entity);
   }
 }
 
 /** Release stored values and query entries before the slot becomes reusable. */
-function evictEntity(ctx: WorldContext, entity: Entity) {
+export function evictEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
@@ -250,7 +377,5 @@ function evictEntity(ctx: WorldContext, entity: Entity) {
     page[slot + REMOVED_WORD] = 0;
     page[slot + DESTROYED_WORD] = 0;
   }
-  const targetQueries = ctx.targetQueries[pageId]?.[eid & 1023];
-  if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, true);
   releaseRetainedEntity(ctx.entityIndex, entity);
 }

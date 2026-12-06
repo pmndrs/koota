@@ -213,10 +213,16 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   readers: number;
   isTracking: boolean;
   /**
-   * Holds a Removed term. Its other terms read the traits a dead entity died with, and its
-   * pending and exposed batches are trimmed when the retention cap evicts an entity.
+   * Holds a Removed term. Its other terms read the plain traits a dead entity died with, and a
+   * destroyed entity it has to report is kept until it has read it.
    */
   retains: boolean;
+  /** The batch being collected holds a destroyed entity. Removed queries only. */
+  pendingDead: boolean;
+  /** The exposed batch holds a destroyed entity that waits for this query to finish reading. */
+  exposedDead: boolean;
+  /** The destroyed entity last settled against this query, so one destroy visits it once. */
+  lastDead: Entity;
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];

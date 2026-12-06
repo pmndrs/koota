@@ -1,5 +1,6 @@
 import { SparseSet } from '@koota/collections';
 import { warningsEnabled } from '../build-flags';
+import { releaseDestroyedEntities } from '../entity/entity';
 import { getEntityId, packEntity, PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -30,12 +31,7 @@ import {
   refreshWriteHandler,
 } from './reconciliation';
 import { compileQueryTerms, hasPositiveMask } from './terms';
-import {
-  checkQueryTrackingSeed,
-  clearPendingChanges,
-  consumeTrackingBatch,
-  seedPairRemovals,
-} from './tracking';
+import { checkQueryTrackingSeed, clearPendingChanges, consumeTrackingBatch } from './tracking';
 import type {
   InlineQueryNode,
   Query,
@@ -67,6 +63,9 @@ export function registerQuery<T extends QueryParameter[]>(
     readers: 0,
     isTracking: false,
     retains: false,
+    pendingDead: false,
+    exposedDead: false,
+    lastDead: 0 as Entity,
     filters: null,
     changedMasks: [],
     notIndex: -1,
@@ -88,6 +87,7 @@ export function registerQuery<T extends QueryParameter[]>(
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;
   ctx.queriesHashMap.set(query.hash, query);
+  if (query.retains) ctx.removedQueries.push(query);
   try {
     const targetCandidates = registerQueryDependencies(ctx, query, checksTraitless);
     seedQuery(ctx, query, targetCandidates);
@@ -364,21 +364,11 @@ function seedQuery(
   }
 
   if (query.trackingGroups.length > 0) {
-    // Seed from current membership and retained removals. Alive entities come first,
-    // then retained entities in destroy order, which only Removed terms can match.
-    if (query.retains && hasFilters) seedPairRemovals(ctx, query);
-    const seed = (entity: Entity) => {
-      if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) return;
-      if (!checkQueryTrackingSeed(ctx, query, entity)) return;
-      addEntityToQuery(query, entity);
-    };
-    for (let i = 0; i < candidateCount; i++) seed(candidates[i]);
-    // A destroyed entity owns no key, so an identifier query has no retained entity to seed.
-    if (query.retains && query.identifierFilters === undefined) {
-      const tombstones = ctx.tombstones;
-      for (let k = 0; k < tombstones.ids.length; k++) {
-        seed(tombstones.ids[(tombstones.head + k) % tombstones.ids.length]);
-      }
+    // Seed from current membership. A Removed term starts with nothing to report.
+    for (let i = 0; i < candidateCount; i++) {
+      const entity = candidates[i];
+      if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) continue;
+      if (checkQueryTrackingSeed(ctx, query, entity)) addEntityToQuery(query, entity);
     }
   } else if (candidates === index.dense && !hasFilters && hasPositiveMask(masks)) {
     scanMaskPages(ctx, query);
@@ -477,6 +467,17 @@ function getRelationSlot(query: QueryInstance, instance: TraitInstance): number 
 
 /** Remove a cached query and its subscriptions when its relation target is destroyed. */
 export function dropQuery(ctx: WorldContext, query: QueryInstance) {
+  if (query.retains) {
+    const readers = ctx.removedQueries;
+    const index = readers.indexOf(query);
+    if (index !== -1) {
+      const last = readers.pop()!;
+      if (index < readers.length) readers[index] = last;
+    }
+    // The last reader of a destroyed entity lets it go.
+    if (query.exposed !== null) releaseDestroyedEntities(ctx, query, query.exposed);
+    if (query.entities !== query.exposed) releaseDestroyedEntities(ctx, query, query.entities);
+  }
   clearQueryResults(query);
   if (query.inlineNodes !== null) {
     for (let node of query.inlineNodes) {
@@ -550,18 +551,12 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
 /**
  * Drop the cached queries that name the entity as a relation target. A query that needs the pair
  * to match cannot match once its target dies. Any other is built again if it is queried later, so
- * it goes too unless it has subscribers. A tracking query waits for the eviction of its target,
- * since it may still hold the removals the destroy caused.
+ * it goes too unless it has subscribers.
  */
-export function dropTargetQueries(
-  ctx: WorldContext,
-  targetQueries: QueryInstance[],
-  entity: Entity,
-  evicted: boolean
-) {
+export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstance[], entity: Entity) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
-    const disposable = (evicted || !query.isTracking) && !hasQuerySubscriptions(query);
+    const disposable = !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
       const pair = filters[k];

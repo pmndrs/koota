@@ -179,7 +179,7 @@ describe('Identifiers', () => {
   it('removes only matching terms and frees keys through destruction and reset', () => {
     // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const query = createQuery(Name('kris'), WireId(1));
     const player = world.spawn(Name('kris'), WireId(1));
     player.remove(WireId(2));
@@ -320,9 +320,7 @@ describe('Identifiers', () => {
     expect(world.query(removed).toArray()).toEqual([player]);
   });
 
-  it('frees a key when its owner is destroyed while the entity is still retained', () => {
-    const Removed = createRemoved();
-    world.query(Removed(Name));
+  it('frees a key when its owner is destroyed', () => {
     const query = createQuery(Name('kris'));
     const removed = vi.fn();
     world.onRemove(Name, removed);
@@ -331,15 +329,13 @@ describe('Identifiers', () => {
     expect(removed.mock.calls).toEqual([[player, 'kris']]);
     expect(world.lookup(Name('kris'))).toBeUndefined();
     const replacement = world.spawn(Name('kris'));
-    expect(replacement.id()).not.toBe(player.id());
     expect(world.query(query).toArray()).toEqual([replacement]);
-    expect(world.query(Removed(Name)).toArray()).toEqual([player]);
   });
 
   it('does not carry tracked events over to an entity that reuses the id', () => {
     // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const Added = createAdded();
     const query = createQuery(Added(Position), Name('kris'));
     world.query(query);
@@ -407,7 +403,7 @@ describe('Identifiers', () => {
   it('releases ownership when removal callbacks assign to an entity being destroyed', () => {
     // Disable destroyed-entity retention so the id is reused on the next spawn.
     world.destroy();
-    world = createWorld({ retain: 0 });
+    world = createWorld();
     const player = world.spawn(WireId(1));
     player.onRemove(WireId(1), () => player.add(WireId(2)));
     player.destroy();

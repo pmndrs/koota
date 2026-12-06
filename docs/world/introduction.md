@@ -133,20 +133,6 @@ world.destroy()
 > [!NOTE]
 > Destroying a world is final. A destroyed world has no entities, its queries are empty, and `spawn` and `reset` throw. Removing a trait from or destroying one of its entities does nothing, so cleanup code is safe to run after the world is gone.
 
-## Options
-
-`createWorld` takes options that set policy for the life of the world.
-
-```js
-// Keep the newest 256 destroyed entities for Removed queries to read
-// Defaults to 1024, and 0 keeps none
-const world = createWorld({ retain: 256 })
-
-world.retain // 256
-```
-
-See [destroyed entities](../advanced/query-modifiers.md#destroyed-entities) for what retention is for.
-
 ## Inspecting a world
 
 ```js

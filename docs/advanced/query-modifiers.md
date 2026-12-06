@@ -181,7 +181,7 @@ world.query(Added(Position)).length // 1
 world.query(Added(Position)).length // 0
 ```
 
-On their first run, `Added` and `Changed` report every current match and `Removed` reports the removals the world still [retains](#destroyed-entities).
+On their first run, `Added` and `Changed` report every current match. `Removed` starts empty and reports the removals made after its query first ran.
 
 ### Added
 
@@ -211,7 +211,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 ### Removed
 
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including [destroyed entities](#destroyed-entities). A new instance of the modifier must be created for tracking to be unique.
+The `Removed` modifier tracks entities that removed the specified traits or relations since the last query. An entity that adds the trait back before the query runs is not reported. For a plain trait it also reports [destroyed entities](#destroyed-entities). A new instance of the modifier must be created for tracking to be unique.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -299,42 +299,45 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 > [!NOTE]
 >
 > - A pair added and removed again between two runs is reported by neither `Added` nor `Removed`.
-> - `Removed(ChildOf(parent))` also reports when the entity or the parent is destroyed.
-> - A pair with a relation filter is tracked while its target matches the filter, and a destroyed target no longer matches. Use the concrete target when you need the pairs lost with a destroyed parent.
+> - `Removed` reports the live entities that lost a pair, not the destroyed ones.
+> - A query that names an entity as a target ends when that entity is destroyed. Use `Removed(ChildOf)` to find the entities a destroyed parent leaves without a pair, or `onRemove(ChildOf)` to hear of each pair as it goes.
+> - A pair with a relation filter is tracked while its target matches the filter, and a destroyed target no longer matches.
 
 ## Destroyed entities
 
-A destroyed entity counts as having removed every trait it held. The world retains its data for a while so that `Removed` queries can still read it.
+A destroyed entity counts as having removed every plain trait it held. A `Removed` query reports it, tested as it was when it died, and `each` hands the value it lost.
 
 ```js
+const Removed = createRemoved()
+
+// Removed starts empty, so run the query once to start tracking
+world.query(Removed(ServerSync))
+
 const destroyed = world.spawn(ServerSync)
 const live = world.spawn(ServerSync)
 destroyed.destroy()
 live.remove(ServerSync)
 
-// Both values are available, even though the query is first run afterward
-const Removed = createRemoved()
+// Both values are handed out
 world.query(Removed(ServerSync)).each((serverSync) => {
   serverSync.disconnect()
 })
 ```
 
-Relation pairs are retained too, so a `Removed` query can still filter by the parent an entity had when it was destroyed.
+The other terms of the query are tested against what the entity held when it died.
 
 ```js
-const RemovedChild = createRemoved()
-
-// Children destroyed while attached to the parent, with it or on their own
-world.query(RemovedChild(ChildOf), ChildOf(parent)).forEach((child) => {
-  detach(child, parent)
+// Enemies that were destroyed or lost their mesh
+world.query(Removed(Mesh), IsEnemy).each((mesh) => {
+  mesh.dispose()
 })
 ```
 
-The world keeps its newest 1024 destroyed entities. Change the cap with `createWorld({ retain })`.
-
 > [!NOTE]
 >
-> - Retained values are read through the `each` arguments of a `Removed` query. Ordinary `get`, `has`, `targetFor` and `targetsFor` require a live entity, even inside those walks.
+> - The values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, and are released then.
+> - A result that a callback has walked with `each`, `forEach` or `eachRow` is empty afterwards. `for...of`, `toArray` and `length` leave it as it is.
+> - A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it.
+> - The lost value is read through the `each` arguments. Ordinary `get`, `has`, `targetFor` and `targetsFor` require a live entity, even inside those walks.
 > - A destroyed entity is dead for every other purpose. It is in no other query, `world.entities` does not list it, and `isAlive` tells a destroy from a live removal.
-> - Each destroy past the cap evicts the oldest retained entity, even if no reader has seen it, so a slow reader can miss entities. Eviction releases the stored values and makes the id reusable.
-> - `retain: 0` keeps no destroyed entities. Removals from live entities are still reported.
+> - For relations, identifiers and machine states, `Removed` reports live entities only. Use `onRemove`, which runs before the data is gone, to read what they lost.

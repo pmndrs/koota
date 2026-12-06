@@ -114,8 +114,6 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-A `Removed` query can still read the pairs of entities destroyed this way. See [destroyed entities](query-modifiers.md#destroyed-entities).
-
 ## Exclusive relations
 
 Exclusive relations ensure each entity can only have one target.
@@ -284,7 +282,7 @@ const orphaned = world.query(Removed(ChildOf))
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it, including when the entity or the target is destroyed. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` the live entities that lost it. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
