@@ -29,8 +29,8 @@ entity.get(Position, position)
 entity.set(Position, { x: 10, y: 10 })
 // Can take a callback with the previous state passed in
 entity.set(Position, (prev) => ({
-  x: prev + 1,
-  y: prev + 1,
+  x: prev.x + 1,
+  y: prev.y + 1,
 }))
 
 // Sets the value if the entity has the trait, or adds the trait with the value if it does not
