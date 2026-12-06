@@ -1,23 +1,24 @@
-import type { World } from 'koota';
-import { Position, Velocity, type VectorColumns } from '../bodies/traits';
+import type { Entity, World } from 'koota';
+import { Position, Velocity } from '../bodies/traits';
 import { Time } from '../shared';
+import { BUCKETS, bucketAt, bucketOf, start } from './cells';
 import { COOLING, PRESSURE, SMOOTHING } from './config';
-import { addToGrid, beginGrid, bucketOf, endGrid, grid } from './grid';
 import { Gas } from './traits';
 
-const step = { delta: 0 };
+type Vector = { x: number; y: number; z: number };
+
+const byCell = (position: Readonly<Vector>) =>
+  bucketAt(position.x, position.y, position.z, SMOOTHING);
+
+const step = { delta: 0, entities: [] as readonly Entity[] };
+// A neighbor's position and velocity, read into records kept for it
+const other = Position.record();
+const otherVelocity = Velocity.record();
 // The buckets one particle has read, so two cells that share a bucket are read once
 const visited = new Int32Array(27);
 
-function collect(position: VectorColumns, velocity: VectorColumns, row: number) {
-  addToGrid(
-    position.x[row],
-    position.y[row],
-    position.z[row],
-    velocity.x[row],
-    velocity.y[row],
-    velocity.z[row]
-  );
+function count(position: Vector) {
+  start[bucketAt(position.x, position.y, position.z, SMOOTHING)]++;
 }
 
 /**
@@ -26,15 +27,8 @@ function collect(position: VectorColumns, velocity: VectorColumns, row: number) 
  * velocity toward the mean flow. That takes away random motion but keeps the flow and its spin,
  * so cooled gas settles into a turning disk. Pressure pushes close particles apart.
  */
-function interact(
-  position: VectorColumns,
-  velocity: VectorColumns,
-  gas: { density: number[]; heat: number[] },
-  row: number
-) {
-  const x = position.x[row];
-  const y = position.y[row];
-  const z = position.z[row];
+function interact(position: Vector, velocity: Vector, gas: { density: number; heat: number }) {
+  const { x, y, z } = position;
   const h2 = SMOOTHING * SMOOTHING;
   const cellX = Math.floor(x / SMOOTHING);
   const cellY = Math.floor(y / SMOOTHING);
@@ -59,18 +53,19 @@ function interact(
         if (seen) continue;
         visited[read++] = bucket;
 
-        for (let n = grid.start[bucket], end = grid.start[bucket + 1]; n < end; n++) {
-          const dx = grid.x[n] - x;
-          const dy = grid.y[n] - y;
-          const dz = grid.z[n] - z;
+        for (let n = start[bucket], end = start[bucket + 1]; n < end; n++) {
+          const neighbor = step.entities[n];
+          neighbor.get(Position, other);
+          const dx = other.x - x;
+          const dy = other.y - y;
+          const dz = other.z - z;
           const r2 = dx * dx + dy * dy + dz * dz;
           if (r2 >= h2) continue;
 
+          neighbor.get(Velocity, otherVelocity);
+          const { x: vx, y: vy, z: vz } = otherVelocity;
           const closeness = 1 - r2 / h2;
           const w = closeness * closeness;
-          const vx = grid.vx[n];
-          const vy = grid.vy[n];
-          const vz = grid.vz[n];
           weight += w;
           flowX += w * vx;
           flowY += w * vy;
@@ -94,25 +89,40 @@ function interact(
   flowY /= weight;
   flowZ /= weight;
   const spread2 = speed2 / weight - (flowX * flowX + flowY * flowY + flowZ * flowZ);
-  gas.density[row] = weight;
-  gas.heat[row] = Math.sqrt(Math.max(spread2, 0));
+  gas.density = weight;
+  gas.heat = Math.sqrt(Math.max(spread2, 0));
 
   // Denser gas radiates faster
   const cooling = Math.min(1, step.delta * COOLING * weight);
   const pressure = PRESSURE * step.delta;
-  velocity.x[row] += (flowX - velocity.x[row]) * cooling + pushX * pressure;
-  velocity.y[row] += (flowY - velocity.y[row]) * cooling + pushY * pressure;
-  velocity.z[row] += (flowZ - velocity.z[row]) * cooling + pushZ * pressure;
+  velocity.x += (flowX - velocity.x) * cooling + pushX * pressure;
+  velocity.y += (flowY - velocity.y) * cooling + pushY * pressure;
+  velocity.z += (flowZ - velocity.z) * cooling + pushZ * pressure;
 }
 
+/**
+ * Gas is sorted by cell so each cell's particles sit together in the order, then each particle
+ * reads its neighbors where they live. A particle sees the neighbors before it already updated
+ * this step, which the fixed order keeps the same from run to run.
+ */
 export function updateGas(world: World) {
   const gas = world.query(Position, Velocity, Gas);
   if (gas.length === 0) return;
 
-  beginGrid(SMOOTHING, gas.length);
-  gas.select(Position, Velocity).eachRow(collect);
-  endGrid();
-
+  // Positions move in row walks, which report no change, so the order is refreshed by hand
+  const sorted = gas.sortBy(Position, byCell);
+  sorted.invalidate();
+  step.entities = sorted.entities;
   step.delta = world.get(Time)!.delta;
-  gas.eachRow(interact);
+
+  start.fill(0);
+  sorted.select(Position).each(count);
+  // Each bucket's count becomes where it starts
+  for (let b = 0, at = 0; b <= BUCKETS; b++) {
+    const size = start[b];
+    start[b] = at;
+    at += size;
+  }
+
+  sorted.each(interact);
 }
