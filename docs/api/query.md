@@ -143,14 +143,14 @@ world
 
 ## Relation targets in each
 
-`each` passes targets discovered by wildcard and target-query pairs in query order, alongside trait records and before the source entity and index. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array. Concrete `R(entity)` pairs only filter and contribute no callback argument.
+`each` passes targets discovered by wildcard and target-query pairs in query order, alongside trait records and before the source entity and index. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array. Concrete `Relation(entity)` pairs only filter and contribute no callback argument.
 
-| Pair                          | Exclusive | Non-exclusive                           |
-| ----------------------------- | --------- | --------------------------------------- |
-| `R('*')`                      | `Entity`  | `readonly Entity[]`                     |
-| `R(Trait, ...)` or `R(query)` | `Entity`  | `readonly Entity[]` of matching targets |
-| `R(entity)`                   | none      | none                                    |
-| Pair inside a modifier        | none      | none                                    |
+| Pair                                        | Exclusive | Non-exclusive                           |
+| ------------------------------------------- | --------- | --------------------------------------- |
+| `Relation('*')`                             | `Entity`  | `readonly Entity[]`                     |
+| `Relation(Trait, ...)` or `Relation(query)` | `Entity`  | `readonly Entity[]` of matching targets |
+| `Relation(entity)`                          | none      | none                                    |
+| Pair inside a modifier                      | none      | none                                    |
 
 ```ts
 const ChildOf = relation({ exclusive: true })

@@ -238,8 +238,8 @@ player.add(Likes(banana))
 // Remove that same relation
 player.remove(Likes(apple))
 
-player.has(apple) // false
-player.has(banana) // true
+player.has(Likes(apple)) // false
+player.has(Likes(banana)) // true
 ```
 
 However, a wildcard can be used to remove all relations of a kind — for all targets — from an entity.
@@ -251,8 +251,8 @@ player.add(Likes(banana))
 // Remove all Likes relations
 player.remove(Likes('*'))
 
-player.has(apple) // false
-player.has(banana) // false
+player.has(Likes(apple)) // false
+player.has(Likes(banana)) // false
 ```
 
 ## Tracking relation changes

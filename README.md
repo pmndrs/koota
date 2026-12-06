@@ -485,7 +485,7 @@ const containsSilver = world.query(Contains(silver)) // Returns [inventory]
 const containsAnything = world.query(Contains('*')) // Returns [inventory, chest]
 ```
 
-`each` passes targets discovered by `R('*')` and `R(query)` in query order before the source entity. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array of the matching targets. Concrete `R(entity)` pairs only filter and contribute no callback argument.
+`each` passes targets discovered by `Relation('*')` and `Relation(query)` in query order before the source entity. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array of the matching targets. Concrete `Relation(entity)` pairs only filter and contribute no callback argument.
 
 ```js
 world.query(Targeting('*')).each((target, entity) => {
@@ -526,8 +526,8 @@ player.add(Likes(banana))
 // Remove that same relation
 player.remove(Likes(apple))
 
-player.has(apple) // false
-player.has(banana) // true
+player.has(Likes(apple)) // false
+player.has(Likes(banana)) // true
 ```
 
 However, a wildcard can be used to remove all relations of a kind — for all targets — from an entity.
@@ -539,8 +539,8 @@ player.add(Likes(banana))
 // Remove all Likes relations
 player.remove(Likes('*'))
 
-player.has(apple) // false
-player.has(banana) // false
+player.has(Likes(apple)) // false
+player.has(Likes(banana)) // false
 ```
 
 #### Tracking relation changes
@@ -1338,8 +1338,8 @@ entity.get(Position, position)
 entity.set(Position, { x: 10, y: 10 })
 // Can take a callback with the previous state passed in
 entity.set(Position, (prev) => ({
-  x: prev + 1,
-  y: prev + 1,
+  x: prev.x + 1,
+  y: prev.y + 1,
 }))
 
 // Sets the value if the entity has the trait, or adds the trait with the value if it does not

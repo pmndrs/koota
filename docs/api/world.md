@@ -86,7 +86,7 @@ world.entities
 
 // Returns the world's unique ID
 // Return number
-const id = world.id()
+const id = world.id
 
 // Run a function with structural changes deferred, as a walk does
 // Adds, removes, destroys and transitions apply in call order when it returns
