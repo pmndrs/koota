@@ -1,7 +1,9 @@
 import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
+import type { Trait } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { finishUntrackedWalk, takeIterationBuffers, walkDetecting } from './iteration';
+import { createTraitCursor } from './trait-cursor';
 import type {
   Callback,
   EntitySource,
@@ -42,6 +44,10 @@ export class EntityView {
 
   getSource(): EntitySource {
     return this.source;
+  }
+
+  cursor<C extends Trait>(trait: C) {
+    return createTraitCursor(this.ctx, trait);
   }
 
   get length() {

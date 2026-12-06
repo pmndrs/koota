@@ -62,6 +62,15 @@ export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
 export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
 
+/** Reads one trait of any entity that holds it, without allocating. */
+export type TraitCursor<T extends Trait = Trait> = {
+  /**
+   * Moves the cursor to the entity and returns its record, which reads that entity's data until
+   * the next move. The entity must hold the trait. The record is read only.
+   */
+  at(entity: Entity): Readonly<TraitRecord<T>>;
+};
+
 /** An entity sequence with borrowed access to its trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   readonly length: number;
@@ -78,6 +87,11 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   each(callback: (...args: [...InstancesFromParameters<T>, Entity, number]) => void): this;
   /** Selects accessors without filtering. Every entity must carry the selected traits. */
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
+  /**
+   * A cursor that reads a trait of any entity, such as a neighbor or a relation target found
+   * during a walk. Make it once and move it with at.
+   */
+  cursor<C extends Trait>(trait: C): TraitCursor<C>;
 }
 
 /** A query's derived order, shared by its selections. */
