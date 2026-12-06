@@ -1178,7 +1178,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [n-body example](examples/n-body/src/sim/systems/updateGravity.ts) shows one.
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [Galaxy example](examples/galaxy/src/bodies/gravity.ts) shows one.
 
 #### Use `for...of` to break early
 

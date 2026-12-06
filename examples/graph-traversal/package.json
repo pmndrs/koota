@@ -7,7 +7,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "dev": "tsx src/main.ts",
-    "sim": "tsx src/main.ts"
+    "headless": "tsx src/main.ts"
   },
   "dependencies": {
     "@examples/bench-tools": "workspace:*",

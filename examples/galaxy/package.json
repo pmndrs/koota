@@ -1,0 +1,28 @@
+{
+  "name": "@examples/galaxy",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts",
+    "./view/pointer": "./src/view/pointer.ts",
+    "./view/schedule": "./src/view/schedule.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "headless": "tsx src/headless.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@examples/app-tools": "workspace:*",
+    "@examples/bench-tools": "workspace:*",
+    "koota": "workspace:*",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/three": "catalog:",
+    "vite": "catalog:"
+  }
+}

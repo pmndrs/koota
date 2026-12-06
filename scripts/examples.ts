@@ -1,42 +1,30 @@
 import { execSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Parse the command-line arguments
 const args = process.argv.slice(2);
+const unknownOption = args.find((arg) => arg.startsWith('--') && arg !== '--headless');
 
-// Find the suite name (first arg that doesn't start with --)
-const suiteName = args.find((arg) => !arg.startsWith('--'));
-const isSim = args.includes('--sim');
-
-const executeExample = (directoryPath: string) => {
-  // EXACT match to how app.ts handled execution
-  process.chdir(directoryPath);
-
-  if (isSim) {
-    // Delegates entirely to your package.json "sim" command (e.g., tsx src/sim/main.ts)
-    execSync(`pnpm run sim`, { stdio: 'inherit' });
-  } else {
-    // Delegates entirely to your package.json "dev" command (e.g., vite)
-    execSync(`pnpm run dev`, { stdio: 'inherit' });
-  }
-};
-
-const runSuites = (example: string) => {
-  const rootPath = process.cwd();
-  const baseDir = join(rootPath, 'examples');
-  const exampleDir = join(baseDir, example);
-
-  if (existsSync(exampleDir) && readdirSync(baseDir).includes(example)) {
-    executeExample(exampleDir);
-  } else {
-    console.error(`Example not found: ${example}`);
-  }
-};
-
-if (!suiteName) {
-  console.error('Please provide an example name as an argument.');
+if (unknownOption) {
+  console.error(`Unknown option: ${unknownOption}`);
   process.exit(1);
 }
 
-runSuites(suiteName);
+const example = args.find((arg) => !arg.startsWith('--'));
+if (!example) {
+  console.error('Usage: pnpm examples <name> [--headless]');
+  process.exit(1);
+}
+
+const examplesDir = join(process.cwd(), 'examples');
+const entries = readdirSync(examplesDir, { withFileTypes: true });
+if (!entries.some((entry) => entry.name === example && entry.isDirectory())) {
+  console.error(`Example not found: ${example}`);
+  process.exit(1);
+}
+
+const script = args.includes('--headless') ? 'headless' : 'dev';
+execSync(`pnpm run ${script}`, {
+  cwd: join(examplesDir, example),
+  stdio: 'inherit',
+});
