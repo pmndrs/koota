@@ -1,0 +1,25 @@
+{
+  "name": "@examples/galaxy-formation",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "headless": "tsx src/headless.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@examples/bench-tools": "workspace:*",
+    "koota": "workspace:*",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/three": "catalog:",
+    "vite": "catalog:"
+  }
+}
