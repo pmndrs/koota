@@ -1,6 +1,8 @@
+import type { Archetype } from '../archetype/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { ColumnCarry } from '../storage/types';
 import type {
   ConfigurableTrait,
   ExtractSchema,
@@ -140,6 +142,14 @@ export type KeepPlan = {
   values: unknown[];
   /** How many remnants it held already, from removals before it died. */
   held: number;
+  /** Whether a reader is sure to report the entity. Otherwise that is tested once it is kept. */
+  sure: boolean;
   /** What it held by entity id, as mask words, held again once the destroy is done. */
   words: number[] | undefined;
+  /**
+   * The archetype its row moves to and the copies of its lost values into that row, when its
+   * archetype answers for both. Left out, they are worked out for the entity.
+   */
+  to: Archetype | undefined;
+  carries: readonly ColumnCarry[];
 };

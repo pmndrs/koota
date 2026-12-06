@@ -116,11 +116,6 @@ export type TrackingReader = {
    * by a later run. A remnant the reader reported is let go once it is done with it.
    */
   done: number;
-  /**
-   * For a batch with remnant values that is still being read, the row revision it was read at. The
-   * reader is done with it once rows change. -1 once its walk has ended.
-   */
-  readAt: number;
   seen: Float64Array[];
   /**
    * The plain query of the terms every reported entity passes, whose entities a run tests. Null

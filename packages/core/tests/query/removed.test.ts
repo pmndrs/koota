@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createRemoved, createWorld, Not, relation, trait, type Entity } from '../../src';
+import { createRemoved, createWorld, Not, Or, relation, trait, type Entity } from '../../src';
 
 describe('Removed', () => {
   let world: ReturnType<typeof createWorld>;
@@ -97,6 +97,60 @@ describe('Removed', () => {
       expect(ids).toEqual([2]);
     }
   );
+
+  it('keeps what a run reported readable when the world changes before the walk', () => {
+    const Mesh = trait({ id: 0 });
+    const Removed = createRemoved();
+    world.query(Removed(Mesh));
+    const removed = world.spawn(Mesh({ id: 1 }));
+    const destroyed = world.spawn(Mesh({ id: 2 }));
+    removed.remove(Mesh);
+    destroyed.destroy();
+
+    const lost = world.query(Removed(Mesh));
+    for (let i = 0; i < 4; i++) world.spawn(Mesh({ id: 9 }));
+    const ids: number[] = [];
+    lost.each((mesh) => ids.push(mesh.id));
+    expect(ids.sort((a, b) => a - b)).toEqual([1, 2]);
+  });
+
+  it('leaves a result empty once a walk of it has ended', () => {
+    const Mesh = trait({ id: 0 });
+    const Removed = createRemoved();
+    world.query(Removed(Mesh));
+    const removed = world.spawn(Mesh({ id: 1 }));
+    const destroyed = world.spawn(Mesh({ id: 2 }));
+    removed.remove(Mesh);
+    destroyed.destroy();
+
+    const lost = world.query(Removed(Mesh));
+    expect(lost).toHaveLength(2);
+    const ids: number[] = [];
+    lost.each((mesh) => ids.push(mesh.id));
+    expect(ids.sort((a, b) => a - b)).toEqual([1, 2]);
+
+    // The walk read the values, which are let go, so the same result has nothing left to hand out.
+    expect(lost).toHaveLength(0);
+    lost.each((mesh) => ids.push(mesh.id));
+    expect(ids).toHaveLength(2);
+  });
+
+  it('reports destroyed entities under Or as each term does alone', () => {
+    const Mesh = trait({ id: 0 });
+    const Body = trait({ mass: 0 });
+    const Removed = createRemoved();
+    world.query(Or(Removed(Mesh), Removed(Body)));
+    const removed = world.spawn(Mesh);
+    const mesh = world.spawn(Mesh);
+    const body = world.spawn(Body);
+    removed.remove(Mesh);
+    mesh.destroy();
+    body.destroy();
+
+    const lost = world.query(Or(Removed(Mesh), Removed(Body))).toArray();
+    expect(lost).toEqual(expect.arrayContaining([removed, mesh, body]));
+    expect(lost).toHaveLength(3);
+  });
 
   it('gives each reader its own batch and starts a new reader empty', () => {
     const Mesh = trait({ id: 0 });
@@ -211,5 +265,50 @@ describe('Removed', () => {
     expect(world.query(Removed(Mesh)).toArray()).toEqual([dead]);
     world.query(Removed(Mesh));
     expect(ids()).toContain(dead.id());
+  });
+
+  it.each(['table', 'sparse'] as const)(
+    'keeps a destroyed entity only for the queries that report it, with a %s term',
+    (storage) => {
+      const Mesh = trait({ id: 0 });
+      const IsEnemy = trait().setStorage(storage);
+      const IsProp = trait().setStorage(storage);
+      const Enemies = createRemoved();
+      const Props = createRemoved();
+      world.query(Enemies(Mesh), IsEnemy);
+      world.query(Props(Mesh), IsProp);
+      const ids = () => Array.from({ length: 4 }, () => world.spawn().id());
+
+      // Neither query reports an entity that is no enemy and no prop, so nothing waits for it.
+      const other = world.spawn(Mesh({ id: 1 }));
+      other.destroy();
+      expect(ids()).toContain(other.id());
+
+      // An enemy waits for the query that reports it and not for the one that never will.
+      const enemy = world.spawn(Mesh({ id: 2 }), IsEnemy);
+      enemy.destroy();
+      expect(ids()).not.toContain(enemy.id());
+      const lost: number[] = [];
+      world.query(Enemies(Mesh), IsEnemy).each((mesh) => lost.push(mesh.id));
+      expect(lost).toEqual([2]);
+      expect(ids()).toContain(enemy.id());
+    }
+  );
+
+  it('reports an entity that came to match after it lost the trait and was then destroyed', () => {
+    const Mesh = trait({ id: 0 });
+    const IsEnemy = trait();
+    const Removed = createRemoved();
+    world.query(Removed(Mesh), IsEnemy);
+    const entity = world.spawn(Mesh({ id: 1 }));
+    entity.remove(Mesh);
+    // It is no enemy yet, so this read holds the removal back.
+    expect(world.query(Removed(Mesh), IsEnemy)).toHaveLength(0);
+    entity.add(IsEnemy);
+    entity.destroy();
+
+    const lost: number[] = [];
+    world.query(Removed(Mesh), IsEnemy).each((mesh) => lost.push(mesh.id));
+    expect(lost).toEqual([1]);
   });
 });

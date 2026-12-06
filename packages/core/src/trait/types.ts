@@ -446,6 +446,13 @@ export type RemnantLog = {
   carries: ColumnCarry[];
   carried: unknown;
   carriedTo: unknown;
+  /**
+   * How many of the first entries wait on one reader, the one that ran longest ago, as of the
+   * progress of that reader beside it. A pass steps over them until that reader runs again.
+   */
+  pinned: number;
+  pinner: QueryInstance | null;
+  pinnedAt: number;
 };
 
 /**

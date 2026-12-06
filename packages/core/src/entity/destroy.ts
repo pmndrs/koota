@@ -237,7 +237,8 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       // cascade into others, so the word is read again after each one.
       const entityMasks = ctx.entityMasks;
       // The table traits the entity holds, which its row keeps saying until it is released.
-      const words = getArchetype(ctx.archetypes, entity).words;
+      const archetype = getArchetype(ctx.archetypes, entity);
+      const words = archetype.words;
       // What the entity holds now is what it leaves. A query without a list reads this to tell
       // whether the entity was in it, once the traits have started to go.
       ctx.destroyId++;
@@ -266,7 +267,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
         else deferForget = true;
       }
       // What Removed readers need of the entity is read now, while it still holds everything.
-      const plan = ctx.remnantTraits.length === 0 ? undefined : planKeep(ctx, eid);
+      const plan = ctx.remnantTraits.length === 0 ? undefined : planKeep(ctx, entity, eid, archetype);
       if (plan !== undefined) plan.words = readHeldWords(ctx, eid);
       // The archetype stops listing the entity, and each plain trait then leaves and its queries
       // let go. The row stays until they have, so their hooks can still read it, and walks step
