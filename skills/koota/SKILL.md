@@ -61,7 +61,7 @@ actions(world).spawnPlayer()
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
 - `view.get(entity)` borrows the selected trait data until the next `get` on that view. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
-- A view member can lack a selected trait, for example with `Or`. Reading a missing trait with `view.get` throws `[TRAIT_PRESENT]` in every build. A `Removed` query can read retained values.
+- With `Or`, `view.has(entity)` can be true while `view.get(entity)` throws `[TRAIT_PRESENT]` for a missing selected trait in any build. `world.query(Removed(Position)).get(entity)` reads the retained position.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.

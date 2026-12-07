@@ -83,8 +83,6 @@ world
 
 Use `get` on any view to read another entity's row during a walk, such as a neighbor or a relation target. It reads in place and returns the same records as `each`, a record for one trait and a tuple for several. Records are read only and borrowed until the next `get` on that view. The entity must be in the view, so check with `has` when it may not be.
 
-For `query(Or(Position, Velocity)).select(Position)`, an entity with only `Velocity` matches the query, but `get(entity)` throws `[TRAIT_PRESENT]` because it lacks `Position`. A query that requires `Position` can read it directly. A `Removed(Position)` query can read its retained value.
-
 ```js
 const Follows = relation({ exclusive: true })
 const positions = world.query(Position)
@@ -94,8 +92,17 @@ world.query(Position, Follows('*')).each((position, target) => {
   position.x += (other.x - position.x) * 0.1
 })
 
-// Several traits read as a tuple
+const entity = world.spawn(Position({ x: 3 }), Velocity)
+// Both traits are required, so get returns both records
 const [position, velocity] = world.query(Position, Velocity).get(entity)
+
+const Removed = createRemoved()
+entity.remove(Position)
+world.query(Removed(Position)).get(entity).x // 3, the value before removal
+
+const selected = world.query(Or(Position, Velocity)).select(Position)
+selected.has(entity) // true because the entity still has Velocity
+selected.get(entity) // Throws [TRAIT_PRESENT] because Position is missing
 ```
 
 ## Changing the world inside a walk
