@@ -1,12 +1,12 @@
 import { initStats } from '@examples/app-tools';
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
-import { BODY_COUNT, createNBodyWorld, MAX_RADIUS, stepNBody } from '../index';
-import { createRepulsorInput } from './pointer';
+import { BODY_COUNT, createNBodyWorld, MAX_RADIUS, stepNBody } from '../../index';
+import { frontendActions } from '../actions';
+import { syncInstances } from '../systems';
 import { createScene } from './scene';
-import { initializeInstances, stepNBodyView } from './schedule';
-import './styles.css';
 
 const world = createNBodyWorld();
+const { setInstanceMesh, spawnAtPointer } = frontendActions(world);
 const frustumSize = 8000;
 const { renderer, camera, scene } = createScene(frustumSize);
 document.getElementById('app')!.appendChild(renderer.domElement);
@@ -16,22 +16,21 @@ const mesh = new InstancedMesh(
   new MeshBasicMaterial(),
   BODY_COUNT + 200
 );
-initializeInstances(mesh);
+setInstanceMesh(mesh);
 scene.add(mesh);
 renderer.compile(scene, camera);
 
 const { updateStats, measure, create } = initStats({ Bodies: () => BODY_COUNT });
 create();
 
-const spawnAtPointer = createRepulsorInput(world, frustumSize);
 let isPointerDown = false;
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
   isPointerDown = true;
-  spawnAtPointer(event);
+  spawnAtPointer(event, frustumSize);
 });
 renderer.domElement.addEventListener('pointermove', (event) => {
-  if (isPointerDown) spawnAtPointer(event);
+  if (isPointerDown) spawnAtPointer(event, frustumSize);
 });
 renderer.domElement.addEventListener('pointerup', () => {
   isPointerDown = false;
@@ -48,7 +47,7 @@ async function frame(now: number) {
 
   await measure(() => {
     stepNBody(world, delta);
-    stepNBodyView(world, mesh);
+    syncInstances(world);
     renderer.render(scene, camera);
     updateStats();
   });

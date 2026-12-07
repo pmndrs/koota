@@ -1,18 +1,16 @@
-import { BODY_COUNT, MAX_RADIUS, stepNBody } from '@examples/n-body';
-import { createRepulsorInput } from '@examples/n-body/view/pointer';
-import { initializeInstances, stepNBodyView } from '@examples/n-body/view/schedule';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { useWorld } from 'koota/react';
-import { useCallback, useMemo, useRef } from 'react';
-import type { InstancedMesh } from 'three';
+import { useActions, useWorld } from 'koota/react';
+import { useRef } from 'react';
+import { BODY_COUNT, MAX_RADIUS, stepNBody } from '../../index';
+import { frontendActions } from '../actions';
+import { syncInstances } from '../systems';
 import { useStats } from './use-stats';
 
 export function NBody() {
-  const world = useWorld();
+  const { spawnAtPointer } = useActions(frontendActions);
   const frustumSize = 7000;
   const aspect = window.innerWidth / window.innerHeight;
   const isPointerDown = useRef(false);
-  const spawnAtPointer = useMemo(() => createRepulsorInput(world, frustumSize), [world, frustumSize]);
 
   return (
     <Canvas
@@ -28,10 +26,10 @@ export function NBody() {
       }}
       onPointerDown={(event) => {
         isPointerDown.current = true;
-        spawnAtPointer(event);
+        spawnAtPointer(event, frustumSize);
       }}
       onPointerMove={(event) => {
-        if (isPointerDown.current) spawnAtPointer(event);
+        if (isPointerDown.current) spawnAtPointer(event, frustumSize);
       }}
       onPointerUp={() => {
         isPointerDown.current = false;
@@ -47,24 +45,19 @@ export function NBody() {
 
 function Bodies() {
   const world = useWorld();
-  const mesh = useRef<InstancedMesh | null>(null);
+  const { setInstanceMesh } = useActions(frontendActions);
   const stats = useStats({ Bodies: () => BODY_COUNT });
-
-  const attachMesh = useCallback((node: InstancedMesh | null) => {
-    mesh.current = node;
-    if (node) initializeInstances(node);
-  }, []);
 
   useFrame((_, delta) => {
     void stats.measure(() => {
       stepNBody(world, delta);
-      if (mesh.current) stepNBodyView(world, mesh.current);
+      syncInstances(world);
     });
     stats.updateStats();
   });
 
   return (
-    <instancedMesh ref={attachMesh} args={[undefined, undefined, BODY_COUNT + 500]}>
+    <instancedMesh ref={setInstanceMesh} args={[undefined, undefined, BODY_COUNT + 500]}>
       <circleGeometry args={[MAX_RADIUS / 1.5, 12]} />
       <meshBasicMaterial />
     </instancedMesh>

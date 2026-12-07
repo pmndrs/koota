@@ -1,9 +1,8 @@
-import { createNBodyWorld } from '@examples/n-body';
 import { WorldProvider } from 'koota/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createNBodyWorld } from '../../index';
 import { NBody } from './n-body';
-import './index.css';
 
 const world = createNBodyWorld();
 

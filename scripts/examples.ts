@@ -1,31 +1,63 @@
-import { execSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
-const args = process.argv.slice(2);
-const headlessOptions = ['-h', '--headless'];
-const unknownOption = args.find((arg) => arg.startsWith('-') && !headlessOptions.includes(arg));
+function runExample() {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      frontend: { type: 'string' },
+      headless: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (positionals.length !== 1) {
+    throw new Error('Usage: pnpm examples <name> [--frontend <name>|-h|--headless]');
+  }
+  if (values.headless && values.frontend !== undefined && values.frontend !== 'none') {
+    throw new Error('--headless requires --frontend none when both are supplied.');
+  }
 
-if (unknownOption) {
-  console.error(`Unknown option: ${unknownOption}`);
-  process.exit(1);
+  const [example] = positionals;
+  const examplesDir = join(process.cwd(), 'examples');
+  const cwd = join(examplesDir, example);
+  const manifest = join(cwd, 'package.json');
+  if (!readdirSync(examplesDir).includes(example) || !existsSync(manifest)) {
+    throw new Error(`Example not found: ${example}`);
+  }
+
+  const { scripts } = JSON.parse(readFileSync(manifest, 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  const frontend = values.headless ? 'none' : values.frontend;
+  let script = 'dev';
+  if (frontend !== undefined) {
+    script = frontend === 'none' ? 'headless' : `dev:${frontend}`;
+    if (!Object.hasOwn(scripts, script)) {
+      const choices = Object.keys(scripts)
+        .filter((name) => name.startsWith('dev:'))
+        .map((name) => name.slice(4));
+      if (scripts.headless) choices.push('none');
+      throw new Error(
+        choices.length
+          ? `Unknown frontend "${frontend}" for ${example}. Choose ${choices.join(', ')}.`
+          : `${example} has no selectable frontends. Run pnpm examples ${example}.`
+      );
+    }
+  }
+
+  const result = spawnSync('pnpm', ['run', script], {
+    cwd,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
 }
 
-const example = args.find((arg) => !arg.startsWith('-'));
-if (!example) {
-  console.error('Usage: pnpm examples <name> [-h|--headless]');
-  process.exit(1);
+try {
+  runExample();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
 }
-
-const examplesDir = join(process.cwd(), 'examples');
-const entries = readdirSync(examplesDir, { withFileTypes: true });
-if (!entries.some((entry) => entry.name === example && entry.isDirectory())) {
-  console.error(`Example not found: ${example}`);
-  process.exit(1);
-}
-
-const script = headlessOptions.some((option) => args.includes(option)) ? 'headless' : 'dev';
-execSync(`pnpm run ${script}`, {
-  cwd: join(examplesDir, example),
-  stdio: 'inherit',
-});

@@ -3,13 +3,11 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./view/pointer": "./src/view/pointer.ts",
-    "./view/schedule": "./src/view/schedule.ts"
-  },
+  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
+    "dev:three": "vite --open /",
+    "dev:react": "vite --open /react/",
     "headless": "tsx src/headless.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
@@ -17,12 +15,18 @@
   "dependencies": {
     "@examples/app-tools": "workspace:*",
     "@examples/bench-tools": "workspace:*",
+    "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "three": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@types/three": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
     "vite": "catalog:"
   }
 }
