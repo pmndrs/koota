@@ -1047,31 +1047,43 @@ world
 
 ### Fast random access to entity data
 
-`view.get(entity)` reads a member's selected traits directly by entity handle. You can read members in any order, for example when each follower looks up its target's position. Check `view.has(entity)` if membership is uncertain. If the view projects relation targets or world traits, select the entity data you want first, for example `view.select(Position).get(entity)`.
-
-One selected trait returns a read-only record. Several return a read-only tuple. Use the result before the next `get` on the same view and only while the entity's selected data is still readable.
+A view lets you read its members in any order by entity handle. For example, a follower can look up its target's position directly.
 
 ```js
 const Follows = relation({ exclusive: true })
+const leader = world.spawn(Position({ x: 3 }), Velocity)
+const follower = world.spawn(Position, Follows(leader))
+
 const positions = world.query(Position)
+const followers = world.query(Position, Follows('*'))
 
-world.query(Position, Follows('*')).each((position, target) => {
-  if (!positions.has(target)) return
-  const other = positions.get(target)
-  position.x += (other.x - position.x) * 0.1
+followers.each((position, target) => {
+  if (!positions.has(target)) return // Some targets may have no position
+  const targetPosition = positions.get(target)
+  position.x += (targetPosition.x - position.x) * 0.1
 })
+```
 
-const entity = world.spawn(Position({ x: 3 }), Velocity)
-// Both traits are required, so get returns both records
-const [position, velocity] = world.query(Position, Velocity).get(entity)
+The result is read-only. Use it before the next lookup on the same view and while the selected data is still available.
 
+```js
+// When a view includes relation targets or world traits, select the entity traits to read
+const position = followers.select(Position).get(follower)
+
+// One trait returns a record. Several return a tuple of records
+const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
+```
+
+A removal query can read the last value of a removed trait.
+
+```js
 const Removed = createRemoved()
-entity.remove(Position)
-world.query(Removed(Position)).get(entity).x // 3, the value before removal
+leader.remove(Position)
+world.query(Removed(Position)).get(leader).x // 3, the retained position
 
 const selected = world.query(Or(Position, Velocity)).select(Position)
-selected.has(entity) // true because the entity still has Velocity
-selected.get(entity) // Throws [TRAIT_PRESENT] because Position is missing
+selected.has(leader) // true because the leader still has Velocity
+selected.get(leader) // Throws [TRAIT_PRESENT] because Position is missing
 ```
 
 ### Ordered query views

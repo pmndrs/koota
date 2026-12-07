@@ -32,6 +32,7 @@ const player = world.spawn(Position({ x: 10 }), Velocity, IsPlayer)
 const pet = world.spawn(Position, ChildOf(player))
 
 player.get(Position) // { x: 10, y: 0 }, a snapshot
+world.query(Position).get(player).x // Read a view member directly by handle
 player.set(Position, { x: 20 }) // Partial write, raises a change event
 player.add(Velocity({ x: 1 }))
 player.remove(Velocity)
@@ -60,8 +61,8 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- Use `view.get(entity)` to read entities out of order. For repeated reads of required traits, it is faster than `entity.get(Trait)` and `world.get(entity, Trait)`. Use the borrowed result before the next `get` on that view and only while the entity’s selected data is still readable. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
-- For views that project relation targets or world traits, select row data with `view.select(Position).get(entity)`. With `Or`, `view.has(entity)` can be true while `view.get(entity)` throws `[TRAIT_PRESENT]` for a missing selected trait in any build. `world.query(Removed(Position)).get(entity)` reads the retained position.
+- For repeated out-of-order reads of required traits, `view.get` is faster than `entity.get` and `world.get`. Use the borrowed result before the next lookup on the same view and while the selected data is available. Check membership with `has` if uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
+- Select entity traits before reading from a view that also projects relation targets or world traits. A member matched through `Or` can lack a selected trait, which throws `[TRAIT_PRESENT]` in any build. A `Removed` query can read the retained value.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
