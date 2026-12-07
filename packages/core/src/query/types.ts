@@ -52,11 +52,13 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
   /**
-   * Reads the row of any entity in the query, such as a neighbor found during a walk. One trait
-   * reads as its record, several as a tuple. Returns undefined when the entity is not in the
-   * query. The result is read only and borrowed until the next get on this view.
+   * Reads the row of an entity in the query, such as a neighbor found during a walk. One trait
+   * reads as its record, several as a tuple. The entity must be in the query, so check with has
+   * when it may not be. The result is read only and borrowed until the next get on this view.
    */
-  get(entity: Entity): RowFromParameters<T> | undefined;
+  get(entity: Entity): RowFromParameters<T>;
+  /** Whether the entity is in the query. */
+  has(entity: Entity): boolean;
   /**
    * Walks the query row by row. The callback gets each selected trait's columns and the row,
    * which indexes them all. The query must require each selected trait. Writes to a column tell

@@ -23,7 +23,7 @@ describe('Query get', () => {
 
     let checked = 0;
     world.query(Position, Link).each((position, link) => {
-      const other = positions.get(entities[link.to])!;
+      const other = positions.get(entities[link.to]);
       expect(other.x).toBe(link.to);
       expect(other.y).toBe(-link.to);
       expect(position.x).toBe(2099 - link.to);
@@ -37,7 +37,7 @@ describe('Query get', () => {
     const b = world.spawn(Position({ x: 2 }));
     const positions = world.query(Position);
 
-    const first = positions.get(a)!;
+    const first = positions.get(a);
     a.set(Position, { x: 5 });
     expect(first.x).toBe(5);
     expect(positions.get(b)).toBe(first);
@@ -50,7 +50,7 @@ describe('Query get', () => {
     const ref = { value: 7 };
     const entity = world.spawn(Position({ x: 3 }), Transform({ position: [1, 2, 3] }), Ref(ref));
 
-    const row = world.query(Position, Transform, Ref).get(entity)!;
+    const row = world.query(Position, Transform, Ref).get(entity);
     expectTypeOf(row).toEqualTypeOf<
       [
         Readonly<{ x: number; y: number }>,
@@ -64,7 +64,7 @@ describe('Query get', () => {
     expect(value).toBe(ref);
   });
 
-  it('returns undefined for entities outside the query', () => {
+  it('asserts membership and leaves misses to has', () => {
     const IsFrozen = trait();
     const moving = world.spawn(Position);
     const frozen = world.spawn(Position, IsFrozen);
@@ -73,10 +73,12 @@ describe('Query get', () => {
     gone.destroy();
     const positions = world.query(Position, Not(IsFrozen));
 
-    expect(positions.get(moving)).toBeDefined();
-    expect(positions.get(frozen)).toBeUndefined();
-    expect(positions.get(bare)).toBeUndefined();
-    expect(positions.get(gone)).toBeUndefined();
+    expect(positions.get(moving).x).toBe(0);
+    for (const entity of [frozen, bare, gone]) {
+      expect(positions.has(entity)).toBe(false);
+      expect(() => positions.get(entity)).toThrow(/QUERY_MEMBER/);
+    }
+    expect(positions.has(moving)).toBe(true);
   });
 
   it('is read only and refuses selections without row traits', () => {

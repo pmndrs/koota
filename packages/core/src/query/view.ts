@@ -62,6 +62,10 @@ class View implements QueryView<any> {
     return this.source.length;
   }
 
+  has(entity: Entity) {
+    return this.query.exposed.has(entity);
+  }
+
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
     return sortView(this, compare, deps, this.query);
   }

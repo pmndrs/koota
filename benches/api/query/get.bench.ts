@@ -61,7 +61,7 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
       sums.x = 0;
       const others = world.query(positions);
       world.query(query).each((_position, link) => {
-        const other = others.get(entities[link.to])!;
+        const other = others.get(entities[link.to]);
         sums.x += other.x + other.y;
       });
     };
