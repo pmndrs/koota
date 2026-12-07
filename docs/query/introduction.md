@@ -79,9 +79,9 @@ world
   })
 ```
 
-## Read other entities in a walk
+## Fast random access to entity data
 
-Use `view.get(entity)` to read a neighbor or relation target during a walk. The entity must belong to the view. Check `view.has(entity)` if membership is uncertain. If the view projects relation targets or world traits, select the entity data you want first, for example `view.select(Position).get(entity)`.
+`view.get(entity)` reads a member's selected traits directly by entity handle. You can read members in any order, for example when each follower looks up its target's position. Check `view.has(entity)` if membership is uncertain. If the view projects relation targets or world traits, select the entity data you want first, for example `view.select(Position).get(entity)`.
 
 One selected trait returns a read-only record. Several return a read-only tuple. Use the result before the next `get` on the same view and only while the entity's selected data is still readable.
 

@@ -60,7 +60,7 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- For repeated per-entity reads of required traits, `view.get(entity)` is faster than `entity.get(Trait)` and `world.get(entity, Trait)`. Use the borrowed result before the next `get` on that view and only while the entity’s selected data is still readable. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
+- Use `view.get(entity)` to read entities out of order. For repeated reads of required traits, it is faster than `entity.get(Trait)` and `world.get(entity, Trait)`. Use the borrowed result before the next `get` on that view and only while the entity’s selected data is still readable. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
 - For views that project relation targets or world traits, select row data with `view.select(Position).get(entity)`. With `Or`, `view.has(entity)` can be true while `view.get(entity)` throws `[TRAIT_PRESENT]` for a missing selected trait in any build. `world.query(Removed(Position)).get(entity)` reads the retained position.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
