@@ -14,31 +14,14 @@
  * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, trait, type Entity, type World } from 'koota';
+import { createWorld, R, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
+import { churn } from '../../churn';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
+import { Acceleration, Position } from './traits';
 
-const Position = trait({ x: 0, y: 0 });
-const Acceleration = trait({ x: 0, y: 0 });
 const BODIES = Math.min(COUNT, 2048);
-
-/**
- * Gives the world a past before the bodies arrive. It spawns three entities for every body and
- * destroys two of them in no order, so the bodies that follow are given ids from all over the id
- * space, as they would be after a few seconds of play. The others that survive stay among them.
- */
-function churn(world: World, random: ReturnType<typeof mulberry32.create>) {
-  const others: Entity[] = [];
-  for (let i = 0; i < BODIES * 3; i++) others.push(world.spawn());
-  for (let i = others.length - 1; i > 0; i--) {
-    const j = Math.floor(mulberry32.sample(random) * (i + 1));
-    const swap = others[i];
-    others[i] = others[j];
-    others[j] = swap;
-  }
-  for (let i = 0; i < BODIES * 2; i++) others[i].destroy();
-}
 
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
   for (const run of [each, eachRow]) {
@@ -46,7 +29,7 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
       warmWalks();
       const world = createWorld();
       const random = mulberry32.create(42);
-      churn(world, random);
+      churn(world, BODIES, random);
       const bodies: Entity[] = [];
       for (let i = 0; i < BODIES; i++) {
         bodies.push(
