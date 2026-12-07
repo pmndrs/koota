@@ -1074,8 +1074,6 @@ Active view walks keep their starting order. Re-enter the view after they finish
 
 `sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 
-If you select the sort key as a writable trait, the view sorts again the next time you access it, even if the callback only reads the key.
-
 ```js
 sorted.eachRow((position, row) => {
   position.x[row] += 1
