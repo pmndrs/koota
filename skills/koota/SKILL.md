@@ -32,6 +32,7 @@ const player = world.spawn(Position({ x: 10 }), Velocity, IsPlayer)
 const pet = world.spawn(Position, ChildOf(player))
 
 player.get(Position) // { x: 10, y: 0 }, a snapshot
+world.query(Position).get(player).x // Read a view member directly by handle
 player.set(Position, { x: 20 }) // Partial write, raises a change event
 player.add(Velocity({ x: 1 }))
 player.remove(Velocity)
@@ -60,11 +61,13 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- For repeated reads of required traits out of walk order, `view.get` is faster than `entity.get` and `world.get`. Schema traits return snapshots and factory traits return their stored values. Pass a schema record or a previous result tuple as the output to reuse it. Check membership with `has` if uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
+- Select entity traits before reading from a view that also projects relation targets or world traits. A member matched through `Or` can lack a selected trait, which throws `[TRAIT_PRESENT]` in any build. A `Removed` query can read the retained value.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
-- A query promises no order. Use `sortBy`, `sort` or an ordered relation when order matters.
+- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object.
@@ -84,7 +87,7 @@ actions(world).spawnPlayer()
 
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
-- Match any target with `ChildOf('*')`. A bare `world.query(ChildOf)` throws.
+- Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
 **Relations**
 

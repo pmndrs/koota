@@ -1045,6 +1045,52 @@ world
   })
 ```
 
+### Fast random access to entity data
+
+A view lets you efficiently read entity data out of walk order. For example, a follower can look up its target's position directly.
+
+```js
+const Follows = relation({ exclusive: true })
+const leader = world.spawn(Position({ x: 3 }), Velocity)
+const follower = world.spawn(Position, Follows(leader))
+
+const positions = world.query(Position)
+// Match followers whose target also has Position
+const followers = world.query(Position, Follows(Position))
+
+followers.each((position, target) => {
+  const targetPosition = positions.get(target)
+  position.x += (targetPosition.x - position.x) * 0.1
+})
+```
+
+Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record or a result tuple, pass it as the output.
+
+```js
+// When a view includes relation targets or world traits, select the entity traits to read
+const position = followers.select(Position).get(follower)
+
+// Several traits return a tuple in selection order
+const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
+
+// Reuse one record across lookups
+const out = Position.record()
+positions.get(leader, out)
+positions.get(follower, out)
+```
+
+A removal query can read the last value of a removed trait.
+
+```js
+const Removed = createRemoved()
+leader.remove(Position)
+world.query(Removed(Position)).get(leader).x // 3, the retained position
+
+const selected = world.query(Or(Position, Velocity)).select(Position)
+selected.has(leader) // true because the leader still has Velocity
+selected.get(leader) // Throws [TRAIT_PRESENT] because Position is missing
+```
+
 ### Ordered query views
 
 Use `sortBy` for ascending numeric keys. It reads each key once per refresh and tracks the key trait automatically.
@@ -1070,7 +1116,7 @@ sorted.each((position) => {
 
 Pass the traits read by the comparator in the dependency array. The order refreshes on the next access after membership changes or writes to those traits. Omit the array or pass `[]` to sort on every access.
 
-Active view walks keep their starting order. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
+Active view walks keep their starting order. During a walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
 `sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 

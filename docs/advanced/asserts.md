@@ -14,12 +14,13 @@ entity.destroy()
 entity.set(Position, { x: 10 })
 ```
 
-Every error has a stable code such as `[ENTITY_ALIVE]`, `[TRAIT_PRESENT]` or `[RELATION_PRESENT]`, along with the entity, target or trait involved.
+Every error has a stable code such as `[ENTITY_ALIVE]`, `[TRAIT_PRESENT]`, `[VIEW_MEMBER]` or `[RELATION_PRESENT]`, along with the entity, target or trait involved.
 
 ## What is checked
 
 - **Entity lifetime:** entity methods require a live entity. A stale handle cannot reach the entity that reused its id.
 - **Trait membership:** `set` and `changed` require the entity to have the trait.
+- **View membership:** `get` on a view requires the entity to be in the view.
 - **Relation validity:** adding a pair requires a live target in the same world. Setting a pair requires it to exist.
 - **Required values:** adding a trait or pair requires every [required](../trait/introduction.md#required-fields) value.
 - **Identifier uniqueness:** assigning a key requires that no other entity holds it.

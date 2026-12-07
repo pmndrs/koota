@@ -6,16 +6,24 @@ import type {
   IsNotModifier,
   Modifier,
   PageStoresFromParameters,
-  Query,
+  QueryInstance,
   QueryParameter,
   ReadModifier,
   ReadTerm,
+  RowTraitsFromParameters,
   RowWalks,
   UnwrapModifierData,
 } from '../query/types';
-import type { Relation, RelationPair, RelationTarget } from '../relation/types';
+import type { RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
-import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
+import type {
+  ExtractSchema,
+  IsTag,
+  Trait,
+  TraitInstance,
+  TraitOut,
+  TraitRecord,
+} from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -56,13 +64,51 @@ export type InstancesFromParameters<
   : [];
 
 /** Read terms hand over values a callback may not write. */
-type ReadonlyInstances<T extends unknown[]> = { [K in keyof T]: Readonly<T[K]> };
+type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
 export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
 
-/** An entity sequence with borrowed access to its trait data. */
+/** World traits and projected relation targets come from outside the entity's row. */
+type NonRowProjection<P> =
+  P extends ReadModifier<infer R>
+    ? Extract<R[number], GlobalModifier>
+    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
+
+type SelectedRowTraits<T extends QueryParameter[]> = QueryParameter[] extends T
+  ? Trait[]
+  : NonRowProjection<T[number]> extends never
+    ? number extends T['length']
+      ? Trait[]
+      : RowTraitsFromParameters<T>
+    : never;
+
+type RowValue<T extends Trait[]> = number extends T['length']
+  ? unknown
+  : [] extends T
+    ? never
+    : T extends [infer Only extends Trait]
+      ? TraitRecord<Only>
+      : { [K in keyof T]: TraitRecord<T[K]> };
+
+/** One selected trait returns its record. Several return a tuple in selection order. */
+export type RowFromParameters<T extends QueryParameter[]> = RowValue<SelectedRowTraits<T>>;
+
+type GetRow<T extends Trait[]> =
+  RowValue<T> extends never
+    ? never
+    : [T] extends [[infer Only extends Trait]]
+      ? {
+          (entity: Entity): TraitRecord<Only>;
+          <O extends TraitOut<Only>>(entity: Entity, out: O): O;
+        }
+      : (entity: Entity, out?: RowValue<T>) => RowValue<T>;
+
+/** Implementation signature behind each view's typed getter. */
+export type RowGet = (entity: Entity, out?: unknown) => unknown;
+
+/** An entity sequence with access to its selected trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   readonly length: number;
   readonly first: Entity | undefined;
@@ -78,9 +124,20 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   each(callback: (...args: [...InstancesFromParameters<T>, Entity, number]) => void): this;
   /** Selects accessors without filtering. Every entity must carry the selected traits. */
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
+  /** Whether the entity is in the view. */
+  has(entity: Entity): boolean;
+  /**
+   * Reads the row of an entity in the view, such as a neighbor found during a walk. One trait
+   * reads as its record, several as a tuple. The entity must be in the view, so check with has
+   * when it may not be. A missing selected trait throws. Removed queries can read retained values.
+   * Select entity data traits to read a view that projects a relation target or a world trait.
+   * Schema traits return snapshots and factory traits return their stored values.
+   * Pass a schema record or a previous result tuple as out to reuse it.
+   */
+  readonly get: GetRow<SelectedRowTraits<T>>;
 }
 
-/** A query's derived order, shared by its selections. */
+/** A walk keeps its starting order. Membership follows the base query, including during a walk. */
 export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];
@@ -103,7 +160,6 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
 export interface MutableOrderedView<T extends QueryParameter[] = []> extends EntityView<T> {
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-  has(entity: Entity): boolean;
   indexOf(entity: Entity): number;
   add(entity: Entity): this;
   insert(entity: Entity, index: number): this;
@@ -116,6 +172,7 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 
 /** Resolves selected parameters to the stores and relation targets a view reads, in callback order. */
 export type ViewBinding = {
+  scope: ViewScope | null;
   /** Reusable buffers for simultaneous walks of this binding. */
   iterationBuffers: IterationBuffers | undefined;
   params: QueryParameter[];
@@ -176,25 +233,15 @@ export type ReadProjection = {
 /** A callback argument that is not a walked trait handed over for writing. */
 export type Projection = TargetProjection | GlobalProjection | ReadProjection;
 
-/** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
-export type TargetFilter = {
-  relation: Relation<any>;
-  targetQuery?: readonly unknown[];
-  resolvedTargetQuery: Query<QueryParameter[]> | undefined;
-  targetQueryMatches: SparseSet | undefined;
-};
-
 /**
  * What a supplier of entities offers beyond the sequence. Selections resolve against it, and a
  * derived order reads its version to tell when the sequence changed. A query is one. A list that
  * an ordered relation keeps has none.
  */
-export type ViewScope = {
-  /** Selections already resolved, so the same one is bound once. */
-  viewBindings: ViewBinding[];
-  filters: { pairs: readonly TargetFilter[] } | null;
-  version: number;
-};
+export type ViewScope = Pick<
+  QueryInstance,
+  'viewBindings' | 'filters' | 'version' | 'masks' | 'isTracking' | 'retains' | 'trackingGroups'
+>;
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {

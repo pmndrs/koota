@@ -1,11 +1,13 @@
 import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
+import { lazyRowGet } from './row-get';
 import { finishUntrackedWalk, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
   Callback,
   EntitySource,
   IterationBufferPool,
+  RowGet,
   ViewBinding,
   ViewIterator,
   WalkGuard,
@@ -25,6 +27,8 @@ export class EntityView {
   guard: WalkGuard | null;
   /** Where walks of this view check out their buffers. */
   pool: IterationBufferPool;
+  /** Reads a row by entity. Compiled on first use and kept, see lazyRowGet. */
+  get: RowGet;
 
   constructor(
     ctx: WorldContext,
@@ -38,6 +42,14 @@ export class EntityView {
     this.source = source;
     this.guard = guard;
     this.pool = pool;
+    this.get = lazyRowGet(this);
+  }
+
+  /** Whether the entity is in the view. */
+  has(entity: Entity): boolean {
+    const { dense, length } = this.getSource();
+    const index = dense.indexOf(entity);
+    return index !== -1 && index < length;
   }
 
   getSource(): EntitySource {

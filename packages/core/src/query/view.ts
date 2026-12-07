@@ -11,11 +11,13 @@ import { hasTraitMembership } from '../trait/membership';
 import type { Trait } from '../trait/types';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
+import { lazyRowGet } from '../view/row-get';
 import { sortByView, sortView } from '../view/ordered-view';
 import type {
   EntityComparator,
   EntitySource,
   IterationBufferPool,
+  RowGet,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
@@ -43,6 +45,7 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
+  get: RowGet;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -52,10 +55,15 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
+    this.get = lazyRowGet(this as EntityView);
   }
 
   get length() {
     return this.source.length;
+  }
+
+  has(entity: Entity) {
+    return this.query.exposed.has(entity);
   }
 
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
@@ -115,8 +123,8 @@ export function bindQueryView(
 
 function runQueryInstance<T extends QueryParameter[]>(
   ctx: WorldContext,
-  query: QueryInstance<T>,
-  params: QueryParameter[]
+  query: QueryInstance,
+  params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
   return bindQueryView(ctx, query, params) as QueryView<T>;
@@ -135,7 +143,7 @@ export function runQuery<T extends QueryParameter[]>(
   query: Query<T>
 ): QueryView<T> {
   const instance = ctx.queryInstances[query.id] ?? ensureQueryInstance(ctx, query);
-  return runQueryInstance(ctx, instance, query.parameters) as QueryView<T>;
+  return runQueryInstance(ctx, instance, query.parameters);
 }
 
 /** Inline and compiled queries share the live view for their membership and projection. */

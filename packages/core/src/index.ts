@@ -57,6 +57,7 @@ export type {
   OrderedView,
   MutableOrderedView,
   SortKeySelector,
+  RowFromParameters,
 } from './view/types';
 export type {
   OrderedRelation as OrderedTrait,

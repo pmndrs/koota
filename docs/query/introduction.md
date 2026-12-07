@@ -79,6 +79,52 @@ world
   })
 ```
 
+## Fast random access to entity data
+
+A view lets you efficiently read entity data out of walk order. For example, a follower can look up its target's position directly.
+
+```js
+const Follows = relation({ exclusive: true })
+const leader = world.spawn(Position({ x: 3 }), Velocity)
+const follower = world.spawn(Position, Follows(leader))
+
+const positions = world.query(Position)
+// Match followers whose target also has Position
+const followers = world.query(Position, Follows(Position))
+
+followers.each((position, target) => {
+  const targetPosition = positions.get(target)
+  position.x += (targetPosition.x - position.x) * 0.1
+})
+```
+
+Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record or a result tuple, pass it as the output.
+
+```js
+// When a view includes relation targets or world traits, select the entity traits to read
+const position = followers.select(Position).get(follower)
+
+// Several traits return a tuple in selection order
+const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
+
+// Reuse one record across lookups
+const out = Position.record()
+positions.get(leader, out)
+positions.get(follower, out)
+```
+
+A removal query can read the last value of a removed trait.
+
+```js
+const Removed = createRemoved()
+leader.remove(Position)
+world.query(Removed(Position)).get(leader).x // 3, the retained position
+
+const selected = world.query(Or(Position, Velocity)).select(Position)
+selected.has(leader) // true because the leader still has Velocity
+selected.get(leader) // Throws [TRAIT_PRESENT] because Position is missing
+```
+
 ## Changing the world inside a walk
 
 Structural changes made inside a walk are deferred until the walk ends. Adds, removes and destroys apply in call order once every entity has been visited, so each one is visited with its traits intact.
@@ -253,7 +299,7 @@ sorted.each((position) => {
 ```
 
 > [!NOTE]
-> Omit the dependency array or pass `[]` to sort on every access. A walk that is already running keeps the order it started with.
+> Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
 An ordered view walks rows with `eachRow` too, in its order. It needs every selected trait on every entity, as on a query.
 
