@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Not, relation, trait, type Entity } from '../../src';
+import { createWorld, Not, ordered, relation, trait, type Entity } from '../../src';
 
 describe('Query get', () => {
   let world: ReturnType<typeof createWorld>;
@@ -76,9 +76,39 @@ describe('Query get', () => {
     expect(positions.get(moving).x).toBe(0);
     for (const entity of [frozen, bare, gone]) {
       expect(positions.has(entity)).toBe(false);
-      expect(() => positions.get(entity)).toThrow(/QUERY_MEMBER/);
+      expect(() => positions.get(entity)).toThrow(/VIEW_MEMBER/);
     }
     expect(positions.has(moving)).toBe(true);
+  });
+
+  it('reads by entity through sorted views', () => {
+    const IsFrozen = trait();
+    const a = world.spawn(Position({ x: 2 }));
+    const b = world.spawn(Position({ x: 1 }));
+    const frozen = world.spawn(Position, IsFrozen);
+    const sorted = world.query(Position, Not(IsFrozen)).sortBy(Position, (p) => p.x);
+
+    expect(sorted.entities).toEqual([b, a]);
+    expect(sorted.get(a).x).toBe(2);
+    expect(sorted.has(frozen)).toBe(false);
+    expect(() => sorted.get(frozen)).toThrow(/VIEW_MEMBER/);
+  });
+
+  it('reads by entity through relation lists and checks their traits', () => {
+    const ChildOf = relation();
+    const Children = ordered(ChildOf);
+    const parent = world.spawn(Children);
+    const placed = world.spawn(Position({ x: 4 }));
+    const bare = world.spawn();
+    const children = parent.get(Children)!;
+    children.add(placed);
+    children.add(bare);
+    const positions = children.select(Position);
+
+    expect(positions.get(placed).x).toBe(4);
+    expect(positions.has(bare)).toBe(true);
+    expect(() => positions.get(bare)).toThrow(/TRAIT_PRESENT/);
+    expect(() => positions.get(world.spawn(Position))).toThrow(/VIEW_MEMBER/);
   });
 
   it('is read only and refuses selections without row traits', () => {

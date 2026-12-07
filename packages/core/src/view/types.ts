@@ -84,6 +84,14 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   each(callback: (...args: [...InstancesFromParameters<T>, Entity, number]) => void): this;
   /** Selects accessors without filtering. Every entity must carry the selected traits. */
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
+  /** Whether the entity is in the view. */
+  has(entity: Entity): boolean;
+  /**
+   * Reads the row of an entity in the view, such as a neighbor found during a walk. One trait
+   * reads as its record, several as a tuple. The entity must be in the view, so check with has
+   * when it may not be. The result is read only and borrowed until the next get on this view.
+   */
+  get(entity: Entity): RowFromParameters<T>;
 }
 
 /** A query's derived order, shared by its selections. */
@@ -109,7 +117,6 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
 export interface MutableOrderedView<T extends QueryParameter[] = []> extends EntityView<T> {
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-  has(entity: Entity): boolean;
   indexOf(entity: Entity): number;
   add(entity: Entity): this;
   insert(entity: Entity, index: number): this;

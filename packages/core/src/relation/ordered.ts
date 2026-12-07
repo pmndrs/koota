@@ -153,10 +153,6 @@ export class RelationView extends ListView implements MutableOrderedView<any> {
     this.trait = trait;
   }
 
-  has(entity: Entity) {
-    return this.getSource().dense.includes(entity);
-  }
-
   indexOf(entity: Entity) {
     return this.getSource().dense.indexOf(entity);
   }

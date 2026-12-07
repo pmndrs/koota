@@ -2,18 +2,25 @@ import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import type { ViewBinding } from '../view/types';
-import type { QueryInstance } from './types';
+import { ensureTraitInstance } from '../trait/registry';
+import type { EntityView } from './entity-view';
 
 type RowGet = (entity: Entity) => unknown;
+
+/** A get that compiles on first use and replaces itself, so each call site sees one getter. */
+export function lazyRowGet(view: EntityView): RowGet {
+  return (entity) => (view.get = createRowGet(view))(entity);
+}
 
 /**
  * Compiles the get of a view. Each schema trait moves a read record of its own onto the entity's
  * row, so a get costs a page lookup per field. Other traits hand out their stored value. Several
- * traits share one tuple, so a get allocates nothing. The entity must be in the query, which
- * development builds check by wrapping the read once here, so production reads carry no branch.
+ * traits share one tuple, so a get allocates nothing. The entity must be in the view and hold its
+ * traits. Development builds check both by wrapping the read once here, so production reads carry
+ * no branch.
  */
-export function createRowGet(query: QueryInstance, binding: ViewBinding): RowGet {
+export function createRowGet(view: EntityView): RowGet {
+  const { ctx, binding } = view;
   const { traits, stores, projection } = binding;
   if (traits.length !== projection.length || traits.length === 0) {
     throw new Error(
@@ -48,11 +55,21 @@ export function createRowGet(query: QueryInstance, binding: ViewBinding): RowGet
 
   if (assertsEnabled) {
     const read = get;
+    // A list may hold entities without the selected traits, so membership alone is not enough.
+    const instances = traits.map((trait) => ensureTraitInstance(ctx, trait));
     get = (entity) => {
-      if (!query.exposed.has(entity)) {
+      if (!view.has(entity)) {
         throw new Error(
-          `Koota: [QUERY_MEMBER] get reads only entities in its query. Check with has first. Entity ${entity}, query ${query.hash}.`
+          `Koota: [VIEW_MEMBER] get reads only entities in its view. Check with has first. Entity ${entity}.`
         );
+      }
+      const eid = getEntityId(entity);
+      for (let i = 0; i < instances.length; i++) {
+        if ((instances[i].masks[eid >>> 10][(eid & 1023) << 2] & instances[i].bitflag) === 0) {
+          throw new Error(
+            `Koota: [TRAIT_PRESENT] get reads only selected traits the entity holds. Entity ${entity}, trait ${traits[i].id}.`
+          );
+        }
       }
       return read(entity);
     };

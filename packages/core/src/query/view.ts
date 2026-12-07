@@ -11,6 +11,7 @@ import { hasTraitMembership } from '../trait/membership';
 import type { Trait } from '../trait/types';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
+import { lazyRowGet } from '../view/row-get';
 import { sortByView, sortView } from '../view/ordered-view';
 import type {
   EntityComparator,
@@ -28,7 +29,6 @@ import {
   findInlineQuery,
   rememberInlineQuery,
 } from './registry';
-import { createRowGet } from './row-get';
 import { walkQueryRows } from './row-walk';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
@@ -44,7 +44,6 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
-  /** Compiled on first use and kept on the view, so each call site sees one getter. */
   get: (entity: Entity) => any;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
@@ -55,7 +54,7 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
-    this.get = (entity) => (this.get = createRowGet(query, binding))(entity);
+    this.get = lazyRowGet(this as EntityView);
   }
 
   get length() {

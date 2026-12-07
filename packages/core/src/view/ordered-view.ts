@@ -177,6 +177,11 @@ class SortedView extends ListView implements OrderedView<any> {
   invalidate() {
     this.source.dirty = true;
   }
+
+  /** A sorted view holds the entities of the view it sorts. */
+  override has(entity: Entity) {
+    return this.source.base.has(entity);
+  }
 }
 
 class SortedSource extends OrderedSource {
