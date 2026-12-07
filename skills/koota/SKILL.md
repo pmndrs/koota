@@ -60,6 +60,7 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- `view.get(entity)` borrows the selected trait data until the next `get` on that view. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
