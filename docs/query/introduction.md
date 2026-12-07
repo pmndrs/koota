@@ -255,6 +255,14 @@ sorted.each((position) => {
 > [!NOTE]
 > Omit the dependency array or pass `[]` to sort on every access. A walk that is already running keeps the order it started with.
 
+An ordered view walks rows with `eachRow` too, in its order. It needs every selected trait on every entity, as on a query.
+
+```js
+sorted.eachRow((position, row) => {
+  position.x[row] += 1
+})
+```
+
 An ordered view has an order, so it can hand out its entities as an array. `sorted.entities` refreshes the order when needed, then returns the cached array without a copy.
 
 ```js
@@ -271,7 +279,7 @@ sorted.at(0)
 
 Treat the array as read only, and finish reading it before accessing the view again. Call `toArray()` for a copy you own.
 
-Call `invalidate()` after changing external data the order depends on, or after writing to a trait with `eachRow`. The order refreshes on the next access.
+Call `invalidate()` after changing external data the order depends on. The order refreshes on the next access.
 
 ```js
 sorted.invalidate()

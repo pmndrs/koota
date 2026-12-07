@@ -2,7 +2,7 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { compilePageLoop } from '../storage/cursors';
 import type { Store } from '../storage/types';
 import { getTraitInstance } from '../trait/registry';
-import type { EntitySource, ViewBinding } from '../view/types';
+import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { ensureQueryLayout } from './layout';
 import type { QueryInstance, RowCallback, RowWalks } from './types';
@@ -163,9 +163,41 @@ export function walkQueryRows(
 }
 
 /**
+ * Walks an ordered view row by row in its order, for a view the query sorts. The walk goes
+ * through the view's list, running each stretch of entities on one page in an inner loop, so
+ * entities next to each other in the order and in storage cost the least. The view guards its own
+ * list, which keeps its order while the walk runs. The query still decides what may be selected.
+ */
+export function walkOrderedRows(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  source: EntitySource & WalkGuard,
+  callback: RowCallback
+) {
+  const refusal = (binding.rowRefusal ??= refuseRows(ctx, query, binding));
+  if (refusal !== '') throw new Error(refusal);
+  const { dense, length } = source;
+  if (length === 0) return;
+  const walks = (binding.rowWalks ??= compileRowWalks(binding.stores));
+  guardRowWalk(
+    walks.byList,
+    ctx,
+    source,
+    binding,
+    source,
+    callback,
+    dense,
+    length,
+    ctx.entityIndex.ownedPages
+  );
+}
+
+/**
  * Runs a walk inside a defer scope and closes the scope when the callback throws. A nested run
  * of a tracking query keeps this batch while the walk counts as iterating, and a removal leaves
- * the walked array alone while it counts as a reader.
+ * the walked array alone while it counts as a reader. The guard is the query for a query walk
+ * and the ordered list for a walk in order.
  *
  * The walk has to stay a call from here: a loop that V8 inlines under a try keeps its checks and
  * loads inside the loop. V8 inlines a call only while it has seen a single target there, and the
@@ -174,7 +206,7 @@ export function walkQueryRows(
 function guardRowWalk<A, B, C>(
   walk: (callback: RowCallback, a: A, b: B, c: C) => void,
   ctx: WorldContext,
-  query: QueryInstance,
+  guard: WalkGuard,
   binding: ViewBinding,
   source: EntitySource,
   callback: RowCallback,
@@ -183,26 +215,26 @@ function guardRowWalk<A, B, C>(
   c: C
 ) {
   const entities = source.dense;
-  query.readers++;
-  query.iterating++;
+  guard.readers++;
+  guard.iterating++;
   beginDefer(ctx);
   try {
     walk(callback, a, b, c);
   } finally {
-    endRowWalk(ctx, query, binding, source, entities);
+    endRowWalk(ctx, guard, binding, source, entities);
   }
 }
 
 /** Marks the walked traits as possibly written, since a column write tells no one. */
 function endRowWalk(
   ctx: WorldContext,
-  query: QueryInstance,
+  guard: WalkGuard,
   binding: ViewBinding,
   source: EntitySource,
   entities: readonly number[]
 ) {
-  query.iterating--;
-  if (source.dense === entities) query.readers--;
+  guard.iterating--;
+  if (source.dense === entities) guard.readers--;
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
   endDefer(ctx);
@@ -210,11 +242,11 @@ function endRowWalk(
 
 {
   const ctx = { deferDepth: 0 } as WorldContext;
-  const query = { readers: 0, iterating: 0 } as QueryInstance;
+  const guard: WalkGuard = { readers: 0, iterating: 0 };
   const binding = { written: [] } as unknown as ViewBinding;
   const source: EntitySource = { dense: [], length: 0 };
   for (let i = 0; i < 32; i++) {
     const walk = i & 1 ? function first() {} : function second() {};
-    guardRowWalk(walk, ctx, query, binding, source, undefined!, undefined, undefined, undefined);
+    guardRowWalk(walk, ctx, guard, binding, source, undefined!, undefined, undefined, undefined);
   }
 }

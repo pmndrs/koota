@@ -5,6 +5,7 @@ import type {
   GlobalModifier,
   IsNotModifier,
   Modifier,
+  PageStoresFromParameters,
   Query,
   QueryParameter,
   ReadModifier,
@@ -87,6 +88,12 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   at(index: number): Entity | undefined;
   /** Destroy the live entities in the current sorted order, respecting defer scopes. */
   destroyAll(): void;
+  /**
+   * Walks the rows in the sorted order. The callback gets each selected trait's columns and the
+   * row, which indexes them all. The query must require each selected trait. Writes to a column
+   * tell no one.
+   */
+  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;
