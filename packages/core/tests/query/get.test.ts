@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Not, ordered, relation, trait, type Entity } from '../../src';
+import { createRemoved, createWorld, Not, ordered, relation, trait, type Entity } from '../../src';
 
 describe('Query get', () => {
   let world: ReturnType<typeof createWorld>;
@@ -81,6 +81,22 @@ describe('Query get', () => {
     expect(positions.has(moving)).toBe(true);
   });
 
+  it('reads removed values and traits held at destruction from a Removed batch', () => {
+    const Removed = createRemoved();
+    const live = world.spawn(Position({ x: 3 }), Link({ to: 1 }));
+    const dead = world.spawn(Position({ x: 5 }), Link({ to: 2 }));
+    world.query(Removed(Position));
+    live.remove(Link);
+    live.remove(Position);
+    dead.destroy();
+
+    const removed = world.query(Removed(Position));
+    expect(removed.get(live).x).toBe(3);
+    expect(removed.get(dead).x).toBe(5);
+    expect(removed.select(Link).get(dead).to).toBe(2);
+    expect(() => removed.select(Link).get(live)).toThrow(/TRAIT_PRESENT/);
+  });
+
   it('reads by entity through sorted views', () => {
     const IsFrozen = trait();
     const a = world.spawn(Position({ x: 2 }));
@@ -109,6 +125,20 @@ describe('Query get', () => {
     expect(positions.has(bare)).toBe(true);
     expect(() => positions.get(bare)).toThrow(/TRAIT_PRESENT/);
     expect(() => positions.get(world.spawn(Position))).toThrow(/VIEW_MEMBER/);
+  });
+
+  it('rejects recycled entity handles on a detached relation list', () => {
+    world.destroy();
+    world = createWorld({ retain: 0 });
+    const ChildOf = relation();
+    const Children = ordered(ChildOf);
+    const parent = world.spawn(Children);
+    const child = world.spawn(ChildOf(parent), Position);
+    const positions = world.get(parent, Children)!.select(Position);
+    world.remove(parent, Children);
+    world.destroy(child);
+    world.spawn(Position({ x: 99 }));
+    expect(() => positions.get(child)).toThrow(/ENTITY_ALIVE/);
   });
 
   it('is read only and refuses selections without row traits', () => {

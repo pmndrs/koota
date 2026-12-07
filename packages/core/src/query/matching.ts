@@ -5,6 +5,7 @@ import { hasIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
 import { DESTROYED_WORD } from '../trait/mask-table';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance, ResolvedRelationFilter, ValueFilter } from './types';
 
@@ -21,6 +22,14 @@ export function matchesQuery(ctx: WorldContext, query: QueryInstance, entity: En
 export function matchesQueryMasks(masks: number[], entityMasks: Uint32Array[][], eid: number) {
   if (masks.length === 0) return false;
   return matchesStaticMasks(masks, entityMasks, eid >>> 10, (eid & 1023) << 2, false);
+}
+
+/** Whether the query requires this trait on every matching row. */
+export function requiresTrait(masks: number[], instance: TraitInstance): boolean {
+  for (let i = 0; i < masks.length; i += 4) {
+    if (masks[i] === instance.generationId && (masks[i + 1] & instance.bitflag) !== 0) return true;
+  }
+  return false;
 }
 
 /** Tests the required, forbidden and alternative bits in a single membership word. */

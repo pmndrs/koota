@@ -6,14 +6,14 @@ import type {
   IsNotModifier,
   Modifier,
   PageStoresFromParameters,
-  Query,
+  QueryInstance,
   QueryParameter,
   ReadModifier,
   ReadTerm,
   RowWalks,
   UnwrapModifierData,
 } from '../query/types';
-import type { Relation, RelationPair, RelationTarget } from '../relation/types';
+import type { RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
 import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -89,7 +89,8 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   /**
    * Reads the row of an entity in the view, such as a neighbor found during a walk. One trait
    * reads as its record, several as a tuple. The entity must be in the view, so check with has
-   * when it may not be. The result is read only and borrowed until the next get on this view.
+   * when it may not be. A missing selected trait throws. Removed queries can read retained values.
+   * The result is read only and borrowed until the next get on this view.
    */
   get(entity: Entity): RowFromParameters<T>;
 }
@@ -129,6 +130,7 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 
 /** Resolves selected parameters to the stores and relation targets a view reads, in callback order. */
 export type ViewBinding = {
+  scope: ViewScope | null;
   /** Reusable buffers for simultaneous walks of this binding. */
   iterationBuffers: IterationBuffers | undefined;
   params: QueryParameter[];
@@ -189,25 +191,15 @@ export type ReadProjection = {
 /** A callback argument that is not a walked trait handed over for writing. */
 export type Projection = TargetProjection | GlobalProjection | ReadProjection;
 
-/** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
-export type TargetFilter = {
-  relation: Relation<any>;
-  targetQuery?: readonly unknown[];
-  resolvedTargetQuery: Query<QueryParameter[]> | undefined;
-  targetQueryMatches: SparseSet | undefined;
-};
-
 /**
  * What a supplier of entities offers beyond the sequence. Selections resolve against it, and a
  * derived order reads its version to tell when the sequence changed. A query is one. A list that
  * an ordered relation keeps has none.
  */
-export type ViewScope = {
-  /** Selections already resolved, so the same one is bound once. */
-  viewBindings: ViewBinding[];
-  filters: { pairs: readonly TargetFilter[] } | null;
-  version: number;
-};
+export type ViewScope = Pick<
+  QueryInstance,
+  'viewBindings' | 'filters' | 'version' | 'masks' | 'isTracking' | 'retains' | 'trackingGroups'
+>;
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {

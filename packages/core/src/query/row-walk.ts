@@ -5,6 +5,7 @@ import { getTraitInstance } from '../trait/registry';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { ensureQueryLayout } from './layout';
+import { requiresTrait } from './matching';
 import type { QueryInstance, RowCallback, RowWalks } from './types';
 
 let walkSerial = 0;
@@ -97,14 +98,9 @@ function refuseRows(ctx: WorldContext, query: QueryInstance, binding: ViewBindin
     }
   }
   // Every entity the query takes holds each trait it requires, so every row has a value.
-  const masks = query.masks;
   for (let t = 0; t < traits.length; t++) {
     const instance = getTraitInstance(ctx.traitInstances, traits[t])!;
-    let required = false;
-    for (let m = 0; m < masks.length; m += 4) {
-      if (masks[m] === instance.generationId) required = (masks[m + 1] & instance.bitflag) !== 0;
-    }
-    if (!required) {
+    if (!requiresTrait(query.masks, instance)) {
       return 'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().';
     }
   }

@@ -14,6 +14,7 @@ import type { Projection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
+  scope: null,
   iterationBuffers: undefined,
   params: [],
   traits: [],
@@ -52,6 +53,7 @@ export function ensureViewBinding(
     }
   }
   const binding: ViewBinding = {
+    scope,
     iterationBuffers: undefined,
     params,
     traits: [],
