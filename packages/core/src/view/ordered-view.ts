@@ -4,7 +4,8 @@ import { destroyEntities } from '../entity/destroy-batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import type { QueryParameter } from '../query/types';
+import { walkOrderedRows } from '../query/row-walk';
+import type { QueryInstance, QueryParameter, RowCallback } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -164,6 +165,13 @@ class SortedView extends ListView implements OrderedView<any> {
   override getSource() {
     this.source.ensure();
     return this.source;
+  }
+
+  /** Walks the rows in the sorted order. Only a query sorts, so the query vets the selection. */
+  eachRow(callback: RowCallback) {
+    const source = this.getSource();
+    walkOrderedRows(this.ctx, source.scope as QueryInstance, this.binding, source, callback);
+    return this;
   }
 
   invalidate() {

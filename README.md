@@ -1072,6 +1072,14 @@ Pass the traits read by the comparator in the dependency array. The order refres
 
 Active view walks keep their starting order. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
+`sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
+
+```js
+sorted.eachRow((position, row) => {
+  position.x[row] += 1
+})
+```
+
 `sorted.entities` checks whether the order needs refreshing, then returns the cached array without an extra copy. Read it once before the loop:
 
 ```js
