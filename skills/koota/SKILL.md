@@ -87,7 +87,7 @@ actions(world).spawnPlayer()
 
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
-- Match any target with `ChildOf('*')`. A bare `world.query(ChildOf)` throws.
+- Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
 **Relations**
 

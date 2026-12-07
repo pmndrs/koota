@@ -89,10 +89,10 @@ const leader = world.spawn(Position({ x: 3 }), Velocity)
 const follower = world.spawn(Position, Follows(leader))
 
 const positions = world.query(Position)
-const followers = world.query(Position, Follows('*'))
+// Match followers whose target also has Position
+const followers = world.query(Position, Follows(Position))
 
 followers.each((position, target) => {
-  if (!positions.has(target)) return // Some targets may have no position
   const targetPosition = positions.get(target)
   position.x += (targetPosition.x - position.x) * 0.1
 })
