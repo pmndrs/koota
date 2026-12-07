@@ -100,6 +100,41 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
     return sums.x;
   });
 
+  bench('each + query.get reused output', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const out = Position.record();
+    const positions = createQuery(Position);
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const others = world.query(positions);
+      world.query(query).each((_position, link) => {
+        const other = others.get(entities[link.to], out);
+        sums.x += other.x + other.y;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+  bench('each + query.get of two traits reused output', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const rows = createQuery(Position, Link);
+    const out = world.query(rows).get(entities[0]);
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const others = world.query(rows);
+      world.query(query).each((_position, link) => {
+        const [other, otherLink] = others.get(entities[link.to], out);
+        sums.x += other.x + other.y + otherLink.to;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
   bench('each + query.get from two views', function* () {
     warmWalks();
     const { world, query, entities } = setup();

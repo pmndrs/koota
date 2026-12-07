@@ -1,7 +1,6 @@
 import { ENTITY_ID_MASK } from '../entity/handle';
-import type { Entity } from '../entity/types';
 import { getStride } from './schema';
-import type { CursorCompiler, CursorKind, CursorSet, Schema, Store } from './types';
+import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
 /**
  * Source for the loop over sparse pages, which belongs to this storage along with the cursors it
@@ -38,7 +37,6 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
-  let at: ((store: Store<any>, record: object) => (entity: Entity) => object) | undefined;
   return {
     create() {
       Cursors ??= compileCursorSetClass(keys, strides, prefix);
@@ -85,21 +83,6 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
           };`)() as CursorCompiler['createReader'];
       }
       return reader(store, visit);
-    },
-    createAt(store, record) {
-      if (at === undefined) {
-        const source = this.compile('record', 'store');
-        at = new Function(`'use strict';
-          return function (store, record) {
-            ${source.init}
-            return function at(entity) {
-              var eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
-              ${source.bind} ${source.seek.plain}
-              return record;
-            };
-          };`)() as (store: Store<any>, record: object) => (entity: Entity) => object;
-      }
-      return at(store, record);
     },
     compile(cursor, store) {
       const init: string[] = [];

@@ -17,6 +17,7 @@ import type {
   EntityComparator,
   EntitySource,
   IterationBufferPool,
+  RowGet,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
@@ -44,7 +45,7 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
-  get: (entity: Entity) => any;
+  get: RowGet;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {

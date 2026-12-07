@@ -43,39 +43,60 @@ describe('Query get', () => {
     expect(checked).toBe(2100);
   });
 
-  it('reads live values and borrows its result until the next get', () => {
+  it('returns independent snapshots and fills a caller-owned record', () => {
     const a = world.spawn(Position({ x: 1 }));
     const b = world.spawn(Position({ x: 2 }));
-    const positions = world.query(Position);
-
+    const positions = world.query(Read(Position));
     const { get } = positions;
-    const first = get(a);
+    const snapshot = get(a);
+    const compiled = positions.get;
     a.set(Position, { x: 5 });
-    expect(first.x).toBe(5);
-    expect(positions.get(b)).toBe(first);
-    expect(first.x).toBe(2);
-    expect(get(a)).toBe(first);
-    expect(first.x).toBe(5);
+    expect(snapshot.x).toBe(1);
+    snapshot.x = 8;
+    expect(get(a).x).toBe(5);
+
+    const out = { ...Position.record(), label: 'target' };
+    const result = get(b, out);
+    expectTypeOf(result).toEqualTypeOf<typeof out>();
+    expect(result).toBe(out);
+    expect(out.x).toBe(2);
+    expect(positions.get(a, out)).toBe(out);
+    expect(out.x).toBe(5);
+    expect(snapshot.x).toBe(8);
+    expect(positions.get).toBe(compiled);
   });
 
-  it('reads several traits as a tuple', () => {
+  it('reuses tuple slots for schema records and updates factory references', () => {
     const Transform = trait({ position: [0, 0, 0] as [number, number, number] });
     const Ref = trait(() => ({ value: 1 }));
-    const ref = { value: 7 };
-    const entity = world.spawn(Position({ x: 3 }), Transform({ position: [1, 2, 3] }), Ref(ref));
+    const firstRef = { value: 7 };
+    const nextRef = { value: 9 };
+    const a = world.spawn(Transform({ position: [1, 2, 3] }), Ref(firstRef));
+    const b = world.spawn(Transform({ position: [4, 5, 6] }), Ref(nextRef));
+    const rows = world.query(Transform, Ref);
 
-    const row = world.query(Position, Transform, Ref).get(entity);
-    expectTypeOf(row).toEqualTypeOf<
-      readonly [
-        Readonly<{ x: number; y: number }>,
-        Readonly<{ position: [number, number, number] }>,
-        Readonly<{ value: number }>,
-      ]
-    >();
-    const [position, transform, value] = row;
-    expect(position.x).toBe(3);
-    expect([...transform.position]).toEqual([1, 2, 3]);
-    expect(value).toBe(ref);
+    const row = rows.get(a);
+    expectTypeOf(row).toEqualTypeOf<[{ position: [number, number, number] }, { value: number }]>();
+    const [transform, ref] = row;
+    const coords = transform.position;
+    expect(ref).toBe(firstRef);
+    const fresh = rows.get(b);
+    expect(fresh).not.toBe(row);
+    expect(fresh[0].position).not.toBe(coords);
+    expect(coords).toEqual([1, 2, 3]);
+
+    expect(rows.get(b, row)).toBe(row);
+    expect(row[0]).toBe(transform);
+    expect(row[0].position).toBe(coords);
+    expect(coords).toEqual([4, 5, 6]);
+    expect(row[1]).toBe(nextRef);
+    coords[0] = 99;
+    expect(b.get(Transform)!.position[0]).toBe(4);
+
+    const refs = world.query(Ref);
+    expect(refs.get(a)).toBe(firstRef);
+    // @ts-expect-error Factory traits return the stored value and take no output record.
+    refs.get(a, firstRef);
   });
 
   it('asserts membership and leaves misses to has', () => {
@@ -105,7 +126,9 @@ describe('Query get', () => {
     dead.destroy();
 
     const removed = world.query(Removed(Position));
-    expect(removed.get(live).x).toBe(3);
+    const out = Position.record();
+    expect(removed.get(live, out)).toBe(out);
+    expect(out.x).toBe(3);
     expect(removed.get(dead).x).toBe(5);
     expect(removed.select(Link).get(dead).to).toBe(2);
     expect(() => removed.select(Link).get(live)).toThrow(/TRAIT_PRESENT/);
@@ -173,14 +196,6 @@ describe('Query get', () => {
     world.destroy(child);
     world.spawn(Position({ x: 99 }));
     expect(() => positions.get(child)).toThrow(/ENTITY_ALIVE/);
-  });
-
-  it('returns read-only schema records', () => {
-    const entity = world.spawn(Position);
-
-    expect(() => {
-      (world.query(Position).get(entity) as { x: number }).x = 1;
-    }).toThrow(TypeError);
   });
 
   it('requires a row selection for projected targets, world traits and empty rows', () => {

@@ -1,7 +1,6 @@
 import type { SparseSet } from '@koota/collections';
 import { assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
-import type { Entity } from '../entity/types';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { requiresTrait } from '../query/matching';
@@ -15,7 +14,7 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { ensureViewIterators } from './iteration';
-import type { Projection, ViewBinding, ViewScope } from './types';
+import type { Projection, RowGet, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
@@ -207,11 +206,7 @@ function fillViewBinding(
 }
 
 /** A live query guarantees its required traits. Other selections check the row when read. */
-export function bindRowGet(
-  ctx: WorldContext,
-  { scope, traits }: ViewBinding,
-  read: (entity: Entity) => unknown
-): (entity: Entity) => unknown {
+export function bindRowGet(ctx: WorldContext, { scope, traits }: ViewBinding, read: RowGet): RowGet {
   const checks: { instance: TraitInstance; historyWord: number }[] = [];
   for (const trait of traits) {
     const instance = ensureTraitInstance(ctx, trait);
@@ -231,7 +226,7 @@ export function bindRowGet(
     checks.push({ instance, historyWord });
   }
   if (checks.length === 0) return read;
-  return (entity) => {
+  return (entity, out) => {
     // A detached relation list can still contain a handle whose slot has been reused.
     if (scope === null) assertEntityAlive(ctx, entity);
     const eid = getEntityId(entity);
@@ -245,7 +240,7 @@ export function bindRowGet(
         `Koota: [TRAIT_PRESENT] No readable value for trait ${instance.trait.id} on entity ${entity}.`
       );
     }
-    return read(entity);
+    return read(entity, out);
   };
 }
 

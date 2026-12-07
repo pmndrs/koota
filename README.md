@@ -1064,14 +1064,19 @@ followers.each((position, target) => {
 })
 ```
 
-The result is read-only. Use it before the next lookup on the same view and while the selected data is still available.
+Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record or a result tuple, pass it as the output.
 
 ```js
 // When a view includes relation targets or world traits, select the entity traits to read
 const position = followers.select(Position).get(follower)
 
-// One trait returns a record. Several return a tuple of records
+// Several traits return a tuple in selection order
 const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
+
+// Reuse one record across lookups
+const out = Position.record()
+positions.get(leader, out)
+positions.get(follower, out)
 ```
 
 A removal query can read the last value of a removed trait.

@@ -286,24 +286,30 @@ export type RowWalks = {
   ) => void;
 };
 
-export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
+export type RowTraitsFromParameters<T extends QueryParameter[]> = T extends [
+  infer First,
+  ...infer Rest,
+]
   ? [
       ...(First extends Trait
         ? IsTag<First> extends true
           ? []
-          : [ExtractStore<First>]
+          : [First]
         : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? StoresFromParameters<R>
+          ? RowTraitsFromParameters<R>
           : First extends GlobalModifier
             ? []
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
-                : StoresFromParameters<UnwrapModifierData<First>>
+                : RowTraitsFromParameters<UnwrapModifierData<First>>
               : []),
-      ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
+      ...(Rest extends QueryParameter[] ? RowTraitsFromParameters<Rest> : []),
     ]
   : [];
+
+type StoresOf<T extends Trait[]> = { [K in keyof T]: ExtractStore<T[K]> };
+export type StoresFromParameters<T extends QueryParameter[]> = StoresOf<RowTraitsFromParameters<T>>;
 
 /** The columns eachRow hands out for one trait: a list per field, or the list of records. */
 type StorePage<S> = S extends unknown[][]

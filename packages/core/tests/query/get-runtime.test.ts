@@ -22,11 +22,14 @@ it('checks optional row traits with assertions disabled', () => {
       .sortBy(Position, (p) => p.x)
       .select(Link);
 
-    expect(either.get(entity)[1].to).toBe(7);
+    const out = either.get(entity);
+    expect(out[1].to).toBe(7);
+    out[0].x = -1;
     entity.remove(Link);
     expect(either.has(entity)).toBe(true);
     expect(either.select(Position).get(entity).x).toBe(4);
-    expect(() => either.get(entity)).toThrow(/TRAIT_PRESENT/);
+    expect(() => either.get(entity, out)).toThrow(/TRAIT_PRESENT/);
+    expect(out[0].x).toBe(-1);
     expect(() => links.get(entity)).toThrow(/TRAIT_PRESENT/);
     expect(changed.has(entity)).toBe(true);
     expect(() => changed.get(entity)).toThrow(/TRAIT_PRESENT/);

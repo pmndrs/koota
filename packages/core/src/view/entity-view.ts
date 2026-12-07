@@ -7,6 +7,7 @@ import type {
   Callback,
   EntitySource,
   IterationBufferPool,
+  RowGet,
   ViewBinding,
   ViewIterator,
   WalkGuard,
@@ -27,7 +28,7 @@ export class EntityView {
   /** Where walks of this view check out their buffers. */
   pool: IterationBufferPool;
   /** Reads a row by entity. Compiled on first use and kept, see lazyRowGet. */
-  get: (entity: Entity) => any;
+  get: RowGet;
 
   constructor(
     ctx: WorldContext,
