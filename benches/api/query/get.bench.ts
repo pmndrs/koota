@@ -20,6 +20,21 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
     return { world, query, entities };
   };
 
+  bench('each + entity.get(Position)', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      world.query(query).each((_position, link) => {
+        const other = entities[link.to].get(Position)!;
+        sums.x += other.x + other.y;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
   bench('each + entity.get(out)', function* () {
     warmWalks();
     const { world, query, entities } = setup();
