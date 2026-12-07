@@ -1,6 +1,7 @@
-import type { World } from 'koota';
-import { Time } from '../shared';
-import { bodyTraits, Mass, Position } from './traits';
+import { Global, R, type World } from 'koota';
+import { Time } from '../time/traits';
+import { SPEED } from './config';
+import { bodyTraits, Mass, Position, Velocity } from './traits';
 
 // The body being pulled and the pull on it added up so far
 const body = { x: 0, y: 0 };
@@ -38,5 +39,12 @@ export function updateGravity(world: World) {
     acceleration.y[row] = pull.y;
     velocity.x[row] += pull.x * delta;
     velocity.y[row] += pull.y * delta;
+  });
+}
+
+export function moveBodies(world: World) {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
+    position.x += SPEED * velocity.x * delta;
+    position.y += SPEED * velocity.y * delta;
   });
 }

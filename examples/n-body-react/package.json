@@ -1,5 +1,5 @@
 {
-  "name": "@examples/galaxy-react",
+  "name": "@examples/n-body-react",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@examples/app-tools": "workspace:*",
-    "@examples/galaxy": "workspace:*",
+    "@examples/n-body": "workspace:*",
     "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
     "react": "catalog:",

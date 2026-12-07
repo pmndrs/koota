@@ -12,7 +12,7 @@ export function initializeInstances(mesh: InstancedMesh) {
   mesh.setColorAt(0, color.setRGB(1, 1, 1));
 }
 
-export function stepGalaxyView(world: World, mesh: InstancedMesh) {
+export function stepNBodyView(world: World, mesh: InstancedMesh) {
   let index = 0;
   world.query(R(Position, Circle, Velocity)).each((position, circle, velocity, entity) => {
     if (index === mesh.instanceMatrix.count) return;

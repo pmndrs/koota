@@ -1,10 +1,10 @@
 {
-  "name": "@examples/galaxy",
+  "name": "@examples/n-body",
   "private": true,
   "version": "0.0.1",
   "type": "module",
   "exports": {
-    ".": "./src/main.ts",
+    ".": "./src/index.ts",
     "./view/pointer": "./src/view/pointer.ts",
     "./view/schedule": "./src/view/schedule.ts"
   },

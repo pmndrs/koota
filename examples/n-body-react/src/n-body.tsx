@@ -1,13 +1,13 @@
-import { BODY_COUNT, MAX_RADIUS, stepGalaxy } from '@examples/galaxy';
-import { createRepulsorInput } from '@examples/galaxy/view/pointer';
-import { initializeInstances, stepGalaxyView } from '@examples/galaxy/view/schedule';
+import { BODY_COUNT, MAX_RADIUS, stepNBody } from '@examples/n-body';
+import { createRepulsorInput } from '@examples/n-body/view/pointer';
+import { initializeInstances, stepNBodyView } from '@examples/n-body/view/schedule';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useWorld } from 'koota/react';
 import { useCallback, useMemo, useRef } from 'react';
 import type { InstancedMesh } from 'three';
 import { useStats } from './use-stats';
 
-export function Galaxy() {
+export function NBody() {
   const world = useWorld();
   const frustumSize = 7000;
   const aspect = window.innerWidth / window.innerHeight;
@@ -57,8 +57,8 @@ function Bodies() {
 
   useFrame((_, delta) => {
     void stats.measure(() => {
-      stepGalaxy(world, delta);
-      if (mesh.current) stepGalaxyView(world, mesh.current);
+      stepNBody(world, delta);
+      if (mesh.current) stepNBodyView(world, mesh.current);
     });
     stats.updateStats();
   });

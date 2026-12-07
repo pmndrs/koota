@@ -1,6 +1,6 @@
 import { Global, R, type World } from 'koota';
 import { Circle, Mass, Position, Velocity } from '../bodies/traits';
-import { Time } from '../shared';
+import { Time } from '../time/traits';
 import { Repulse } from './traits';
 
 export function handleRepulse(world: World) {

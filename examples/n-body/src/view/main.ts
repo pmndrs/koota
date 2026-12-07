@@ -1,12 +1,12 @@
 import { initStats } from '@examples/app-tools';
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
-import { BODY_COUNT, createGalaxyWorld, MAX_RADIUS, stepGalaxy } from '../main';
+import { BODY_COUNT, createNBodyWorld, MAX_RADIUS, stepNBody } from '../index';
 import { createRepulsorInput } from './pointer';
 import { createScene } from './scene';
-import { initializeInstances, stepGalaxyView } from './schedule';
+import { initializeInstances, stepNBodyView } from './schedule';
 import './styles.css';
 
-const world = createGalaxyWorld();
+const world = createNBodyWorld();
 const frustumSize = 8000;
 const { renderer, camera, scene } = createScene(frustumSize);
 document.getElementById('app')!.appendChild(renderer.domElement);
@@ -47,8 +47,8 @@ async function frame(now: number) {
   last = now;
 
   await measure(() => {
-    stepGalaxy(world, delta);
-    stepGalaxyView(world, mesh);
+    stepNBody(world, delta);
+    stepNBodyView(world, mesh);
     renderer.render(scene, camera);
     updateStats();
   });
