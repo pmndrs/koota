@@ -58,7 +58,6 @@ export type {
   MutableOrderedView,
   SortKeySelector,
   TraitCursor,
-  WalkRecord,
 } from './view/types';
 export type {
   OrderedRelation as OrderedTrait,
