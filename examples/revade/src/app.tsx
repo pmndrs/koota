@@ -1,6 +1,5 @@
 // Based on work by Hendrik Mans: https://github.com/hmans/miniplex/tree/main/apps/demo
 
-import { PerspectiveCamera } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Not, type Entity } from 'koota';
 import { useQuery, useQueryFirst, useTrait, useTraitEffect } from 'koota/react';
@@ -13,12 +12,10 @@ import { Bullet, Explosion, Input, IsEnemy, IsPlayer, IsShieldVisible, Transform
 export function App() {
   return (
     <>
-      <Canvas>
+      <Canvas camera={{ position: [0, 0, 50], fov: 50, far: 2000 }}>
         <color attach="background" args={['#111']} />
         <ambientLight intensity={0.2} />
         <directionalLight position={[10, 10, 10]} intensity={0.4} />
-
-        <PerspectiveCamera position={[0, 0, 50]} makeDefault />
 
         <PlayerRenderer />
         <EnemyRenderer />

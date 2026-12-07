@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:three": "vite --open",
     "headless": "tsx src/sim/main.ts",
     "build": "tsc && vite build",
     "preview": "vite preview"
@@ -12,7 +13,6 @@
   "dependencies": {
     "koota": "workspace:*",
     "@examples/bench-tools": "workspace:*",
-    "@examples/app-tools": "workspace:*",
     "three": "catalog:",
     "directed": "catalog:"
   },

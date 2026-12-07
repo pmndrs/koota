@@ -1,5 +1,5 @@
-import { initStats } from '@examples/app-tools';
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
+import Stats from 'three/addons/libs/stats.module.js';
 import { BODY_COUNT, bodyActions, createWorld, MAX_RADIUS, runSchedule } from '../../index';
 import { frontendActions } from '../actions';
 import { syncInstances } from '../systems';
@@ -22,8 +22,9 @@ setMesh(mesh);
 scene.add(mesh);
 renderer.compile(scene, camera);
 
-const { updateStats, measure, create } = initStats({ Bodies: () => BODY_COUNT });
-create();
+const fps = new Stats();
+fps.dom.style.pointerEvents = 'none';
+document.body.appendChild(fps.dom);
 
 let isPointerDown = false;
 
@@ -41,13 +42,11 @@ renderer.domElement.addEventListener('pointerout', () => {
   isPointerDown = false;
 });
 
-async function frame() {
-  await measure(() => {
-    runSchedule(world);
-    syncInstances(world);
-    renderer.render(scene, camera);
-    updateStats();
-  });
+function frame() {
+  runSchedule(world);
+  syncInstances(world);
+  renderer.render(scene, camera);
+  fps.update();
   requestAnimationFrame(frame);
 }
 

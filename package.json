@@ -18,6 +18,7 @@
     "typecheck": "pnpm -r --filter './packages/*' --filter './benches' --filter '!./packages/publish' exec tsc --noEmit"
   },
   "devDependencies": {
+    "@clack/prompts": "^1.8.1",
     "@types/node": "^24.19.2",
     "oxlint": "^1.89.0",
     "oxlint-tsgolint": "^7.0.2005",

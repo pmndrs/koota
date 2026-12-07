@@ -1,7 +1,7 @@
-import { initStats } from '@examples/app-tools';
 import { actions, CONFIG, schedule, world } from '../sim';
 import { trait } from 'koota';
 import * as THREE from 'three';
+import Stats from 'three/addons/libs/stats.module.js';
 import { scene } from './scene';
 import './styles.css';
 import { init } from './systems/init';
@@ -51,10 +51,6 @@ schedule.build();
 export const Three = trait(() => ({ renderer, camera, scene }));
 world.add(Three);
 
-// Init stats
-const { updateStats, measure, create } = initStats({ Boids: () => CONFIG.initialCount });
-create();
-
 // Init the scene
 init({ world });
 
@@ -64,13 +60,15 @@ for (let i = 0; i < CONFIG.initialCount; i++) {
   spawnBoid();
 }
 
+const fps = new Stats();
+fps.dom.style.pointerEvents = 'none';
+document.body.appendChild(fps.dom);
+
 // Run the simulation
 const main = async () => {
-  await measure(async () => {
-    await schedule.run({ world });
-    render({ world });
-    updateStats();
-  });
+  await schedule.run({ world });
+  render({ world });
+  fps.update();
   requestAnimationFrame(main);
 };
 

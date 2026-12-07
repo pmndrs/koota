@@ -1,6 +1,6 @@
-import { initStats } from '@examples/app-tools';
 import { CONSTANTS, schedule, world } from '../sim';
 import * as THREE from 'three';
+import Stats from 'three/addons/libs/stats.module.js';
 import { scene } from './scene';
 import './styles.css';
 import { init } from './systems/init';
@@ -51,21 +51,15 @@ schedule.add(init, { tag: 'init' });
 schedule.add(syncThreeObjects, { after: 'update' });
 schedule.build();
 
-// Init stats
-const { updateStats, measure, create } = initStats({
-  Bodies: () => CONSTANTS.BODIES,
-  'Max comps per entity': () => CONSTANTS.MAX_COMPS_PER_ENTITY,
-  Drain: () => CONSTANTS.DRAIN,
-});
-create();
+const fps = new Stats();
+fps.dom.style.pointerEvents = 'none';
+document.body.appendChild(fps.dom);
 
 // Run the simulation
 const main = async () => {
-  await measure(async () => {
-    await schedule.run({ world });
-    renderer.render(scene, camera);
-    updateStats();
-  });
+  await schedule.run({ world });
+  renderer.render(scene, camera);
+  fps.update();
   requestAnimationFrame(main);
 };
 

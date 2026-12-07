@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:react": "vite --open",
     "build": "tsc && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@react-three/drei": "catalog:",
     "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
     "react": "catalog:",

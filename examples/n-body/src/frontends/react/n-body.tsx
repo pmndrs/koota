@@ -1,16 +1,27 @@
-import { Canvas, useFrame } from '@react-three/fiber';
+import { addAfterEffect, Canvas, useFrame } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import Stats from 'three/addons/libs/stats.module.js';
 import { BODY_COUNT, MAX_RADIUS, runSchedule } from '../../index';
 import { frontendActions } from '../actions';
 import { syncInstances } from '../systems';
-import { useStats } from './use-stats';
 
 export function NBody() {
   const { spawnAtPointer } = useActions(frontendActions);
   const frustumSize = 7000;
   const aspect = window.innerWidth / window.innerHeight;
   const isPointerDown = useRef(false);
+
+  useEffect(() => {
+    const fps = new Stats();
+    fps.dom.style.pointerEvents = 'none';
+    document.body.appendChild(fps.dom);
+    const unsubscribe = addAfterEffect(() => fps.update());
+    return () => {
+      unsubscribe();
+      fps.dom.remove();
+    };
+  }, []);
 
   return (
     <Canvas
@@ -46,14 +57,10 @@ export function NBody() {
 function Bodies() {
   const world = useWorld();
   const { setMesh } = useActions(frontendActions);
-  const stats = useStats({ Bodies: () => BODY_COUNT });
 
   useFrame(() => {
-    void stats.measure(() => {
-      runSchedule(world);
-      syncInstances(world);
-    });
-    stats.updateStats();
+    runSchedule(world);
+    syncInstances(world);
   });
 
   return (
