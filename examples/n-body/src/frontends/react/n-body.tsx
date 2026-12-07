@@ -1,15 +1,23 @@
-import { addAfterEffect, Canvas, useFrame } from '@react-three/fiber';
+import { addAfterEffect, Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import Stats from 'three/addons/libs/stats.module.js';
 import { BODY_COUNT, MAX_RADIUS, runSchedule } from '../../index';
 import { frontendActions } from '../actions';
+import { getMaxPixelRatio } from '../rendering';
 import { syncInstances } from '../systems';
+
+function onWindowResize(notify: () => void) {
+  window.addEventListener('resize', notify);
+  return () => window.removeEventListener('resize', notify);
+}
 
 export function NBody() {
   const { spawnAtPointer } = useActions(frontendActions);
   const frustumSize = 7000;
-  const aspect = window.innerWidth / window.innerHeight;
+  const maxDpr = useSyncExternalStore(onWindowResize, () =>
+    getMaxPixelRatio(window.innerWidth, window.innerHeight)
+  );
   const isPointerDown = useRef(false);
 
   useEffect(() => {
@@ -26,11 +34,9 @@ export function NBody() {
   return (
     <Canvas
       orthographic
+      gl={{ depth: false }}
+      dpr={[Math.min(1, maxDpr), Math.min(2, maxDpr)]}
       camera={{
-        left: (-frustumSize * aspect) / 2,
-        right: (frustumSize * aspect) / 2,
-        top: frustumSize / 2,
-        bottom: -frustumSize / 2,
         near: 0.1,
         far: 500,
         position: [0, 0, 100],
@@ -49,9 +55,20 @@ export function NBody() {
         isPointerDown.current = false;
       }}
     >
+      <CameraZoom frustumSize={frustumSize} />
       <Bodies />
     </Canvas>
   );
+}
+
+function CameraZoom({ frustumSize }: { frustumSize: number }) {
+  const camera = useThree((state) => state.camera);
+  const height = useThree((state) => state.size.height);
+  useLayoutEffect(() => {
+    camera.zoom = height / frustumSize;
+    camera.updateProjectionMatrix();
+  }, [camera, height, frustumSize]);
+  return null;
 }
 
 function Bodies() {

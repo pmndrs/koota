@@ -1,8 +1,10 @@
 import { Color, OrthographicCamera, Scene, WebGLRenderer } from 'three';
+import { getMaxPixelRatio } from '../rendering';
 
 export function createScene(frustumSize: number) {
   const renderer = new WebGLRenderer({
     antialias: true,
+    depth: false,
     powerPreference: 'high-performance',
   });
   const scene = new Scene();
@@ -13,11 +15,12 @@ export function createScene(frustumSize: number) {
   camera.lookAt(0, 0, 0);
 
   function resize() {
-    const aspect = window.innerWidth / window.innerHeight;
+    const { innerWidth: width, innerHeight: height } = window;
+    const aspect = width / height;
     camera.left = (-frustumSize * aspect) / 2;
     camera.right = (frustumSize * aspect) / 2;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setDrawingBufferSize(width, height, Math.min(1, getMaxPixelRatio(width, height)));
   }
 
   resize();
