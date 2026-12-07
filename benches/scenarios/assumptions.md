@@ -35,4 +35,6 @@ N-body is bulk numeric data of the kind an app usually keeps out of the world. I
 
 Neighbors is the gas of a particle simulation. Each particle reads about 50 others through `get`, scattered by id but close in time, and writes its own state. Its rows compare `entity.get`, `world.get` and `view.get` with a reused record.
 
+A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
+
 Run a scenario by its own tag, such as `pnpm bench "@crowd"`.

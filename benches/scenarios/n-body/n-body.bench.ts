@@ -14,14 +14,13 @@
  * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, trait, type Entity, type World } from 'koota';
+import { createWorld, R, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
+import { Acceleration, Position } from './traits';
 
-const Position = trait({ x: 0, y: 0 });
-const Acceleration = trait({ x: 0, y: 0 });
 const BODIES = Math.min(COUNT, 2048);
 
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
