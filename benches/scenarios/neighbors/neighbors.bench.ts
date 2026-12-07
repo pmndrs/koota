@@ -343,7 +343,7 @@ const runs = [
   { name: 'view.get', frame: frameViewGet },
 ];
 
-group(`Neighbor reads ${COUNT} after churn @neighbors @get @hot @steady`, () => {
+group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, () => {
   for (const { name, frame } of runs) {
     bench(name, function* () {
       warmWalks();
