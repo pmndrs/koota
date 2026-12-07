@@ -1072,7 +1072,9 @@ Pass the traits read by the comparator in the dependency array. The order refres
 
 Active view walks keep their starting order. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
-An ordered view also walks rows with `eachRow`, in its order. As on a query, the query must require each selected trait and the writes tell no one. A row walk that selects the key trait counts as a possible write, so the order refreshes on the next access.
+`sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
+
+If you select the sort key as a writable trait, the view sorts again the next time you access it, even if the callback only reads the key.
 
 ```js
 sorted.eachRow((position, row) => {

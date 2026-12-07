@@ -65,7 +65,7 @@ actions(world).spawnPlayer()
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - A query promises no order. Use `sortBy`, `sort` or an ordered relation when order matters.
-- On a sorted view, `eachRow` visits rows in order. Selecting the sort key counts as a possible write, so the view refreshes on the next access.
+- Column writes in `sorted.eachRow` update traits in place without emitting change events. If the sort key is selected as writable, the view sorts again on the next access even if the callback only reads it.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object.
 
