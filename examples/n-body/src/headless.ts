@@ -2,15 +2,13 @@
 // https://github.com/SanderMertens/ecs_nbody
 
 import { measure, requestAnimationFrame } from '@examples/bench-tools';
-import { createNBodyWorld, stepNBody } from './index';
+import { bodyActions, createWorld, runSchedule } from './index';
 
-const world = createNBodyWorld();
-let last: number | undefined;
+const world = createWorld();
+bodyActions(world).initialize();
 
-async function frame(now: number) {
-  const delta = (now - (last ?? now)) / 1000;
-  last = now;
-  await measure(() => stepNBody(world, delta));
+async function frame() {
+  await measure(() => runSchedule(world));
   requestAnimationFrame(frame);
 }
 

@@ -1,10 +1,11 @@
 import { WorldProvider } from 'koota/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createNBodyWorld } from '../../index';
+import { bodyActions, createWorld } from '../../index';
 import { NBody } from './n-body';
 
-const world = createNBodyWorld();
+const world = createWorld();
+bodyActions(world).initialize();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

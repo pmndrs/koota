@@ -1,7 +1,7 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
 import { useRef } from 'react';
-import { BODY_COUNT, MAX_RADIUS, stepNBody } from '../../index';
+import { BODY_COUNT, MAX_RADIUS, runSchedule } from '../../index';
 import { frontendActions } from '../actions';
 import { syncInstances } from '../systems';
 import { useStats } from './use-stats';
@@ -45,19 +45,19 @@ export function NBody() {
 
 function Bodies() {
   const world = useWorld();
-  const { setInstanceMesh } = useActions(frontendActions);
+  const { setMesh } = useActions(frontendActions);
   const stats = useStats({ Bodies: () => BODY_COUNT });
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     void stats.measure(() => {
-      stepNBody(world, delta);
+      runSchedule(world);
       syncInstances(world);
     });
     stats.updateStats();
   });
 
   return (
-    <instancedMesh ref={setInstanceMesh} args={[undefined, undefined, BODY_COUNT + 500]}>
+    <instancedMesh ref={setMesh} args={[undefined, undefined, BODY_COUNT + 500]}>
       <circleGeometry args={[MAX_RADIUS / 1.5, 12]} />
       <meshBasicMaterial />
     </instancedMesh>

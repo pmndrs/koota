@@ -9,7 +9,7 @@ const dummy = new Object3D();
 const color = new Color();
 
 export function syncInstances(world: World) {
-  const mesh = world.get(InstancedMesh)?.object;
+  const mesh = world.get(InstancedMesh);
   if (!mesh) return;
 
   let index = 0;

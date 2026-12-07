@@ -3,7 +3,7 @@ import { Acceleration, Circle, Mass, Position, Velocity } from '../bodies/traits
 import { Repulse } from './traits';
 
 export const repulsorActions = createActions((world) => ({
-  spawnRepulsor: (position: TraitRecord<typeof Position>) =>
+  spawn: (position: TraitRecord<typeof Position>) =>
     world.spawn(
       Position(position),
       Circle({ radius: 160 }),

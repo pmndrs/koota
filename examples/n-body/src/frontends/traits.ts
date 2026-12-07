@@ -1,4 +1,4 @@
 import { required, trait } from 'koota';
 import type * as THREE from 'three';
 
-export const InstancedMesh = trait({ object: required<THREE.InstancedMesh>() });
+export const InstancedMesh = trait(required<THREE.InstancedMesh>());

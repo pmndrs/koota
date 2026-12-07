@@ -1,24 +1,30 @@
-import { createActions } from 'koota';
+import { createActions, Not } from 'koota';
 import { BODY_COUNT, MAX_RADIUS, SPEED } from './config';
-import { bodyTraits, IsCentralMass } from './traits';
+import { Acceleration, bodyTraits, Circle, IsCentralMass, Mass, Position, Velocity } from './traits';
 
 function randInRange(min: number, max: number) {
   return min + Math.random() * (max - min);
 }
 
 export const bodyActions = createActions((world) => ({
-  initializeBodies: () => {
-    world.spawn(...bodyTraits).add(IsCentralMass);
+  initialize: () => {
+    world.spawn(
+      Position,
+      Velocity,
+      Mass({ value: 12000 }),
+      Circle({ radius: MAX_RADIUS / 1.5 }),
+      Acceleration,
+      IsCentralMass
+    );
     for (let i = 1; i < BODY_COUNT; i++) {
       world.spawn(...bodyTraits);
     }
 
-    const bodies = world.query(...bodyTraits);
-    const centralMasses = world.query(...bodyTraits, IsCentralMass);
+    const orbiters = world.query(...bodyTraits, Not(IsCentralMass));
 
     const baseMass = 0.1;
     const massVariation = 0.8;
-    bodies.each((position, velocity, mass, circle) => {
+    orbiters.each((position, velocity, mass, circle) => {
       // Random positions
       position.x = randInRange(-4000, 4000);
       position.y = randInRange(-100, 100);
@@ -41,19 +47,6 @@ export const bodyActions = createActions((world) => ({
 
       // Set circle radius based on mass
       circle.radius = MAX_RADIUS * (mass.value / (baseMass + massVariation)) + 1;
-    });
-
-    // Set the central mass properties.
-    centralMasses.each((position, velocity, mass, circle) => {
-      position.x = 0;
-      position.y = 0;
-
-      velocity.x = 0;
-      velocity.y = 0;
-
-      mass.value = 12000;
-
-      circle.radius = MAX_RADIUS / 1.5;
     });
   },
 }));

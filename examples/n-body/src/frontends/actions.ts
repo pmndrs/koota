@@ -4,18 +4,18 @@ import { repulsorActions } from '../repulsors/actions';
 import { InstancedMesh } from './traits';
 
 export const frontendActions = createActions((world) => {
-  const { spawnRepulsor } = repulsorActions(world);
+  const repulsors = repulsorActions(world);
   let lastSpawnTime = 0;
 
   return {
-    setInstanceMesh: (mesh: ThreeInstancedMesh | null) => {
+    setMesh: (mesh: ThreeInstancedMesh | null) => {
       if (!mesh) {
         world.remove(InstancedMesh);
         return;
       }
       mesh.count = 0;
       mesh.setColorAt(0, new Color(1, 1, 1));
-      world.upsert(InstancedMesh, { object: mesh });
+      world.upsert(InstancedMesh, mesh);
     },
 
     spawnAtPointer: (
@@ -29,7 +29,7 @@ export const frontendActions = createActions((world) => {
       const { innerWidth: width, innerHeight: height } = window;
       const x = (clientX / width - 0.5) * frustumSize * (width / height);
       const y = (0.5 - clientY / height) * frustumSize;
-      spawnRepulsor({ x, y });
+      repulsors.spawn({ x, y });
     },
   };
 });

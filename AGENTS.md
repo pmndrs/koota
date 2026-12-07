@@ -33,38 +33,31 @@ This monorepo uses `pnpm`.
 
 The `skills/koota` directory contains a skill with reference documentation for the koota project. When updating the README, the skill should be updated as well to keep documentation in sync. Follow best practices for agent skills.
 
+## Koota app conventions
+
+### Domains
+
+- Organize an app's source by domain. Introduce a domain when you can name the concept it owns, state its responsibility in one sentence, and explain what other domains can rely on. For example, `time` owns how elapsed time becomes a simulation delta.
+- Express the contract in code. Traits describe state, actions expose commands, and systems expose work the schedule can order. Document assumptions such as units or update order where callers need them.
+- Compose complex domains from simpler ones. Dependencies point toward the simpler domain. For example, motion reads the clock, and the clock works independently of motion. Coordinate peer systems in the app's schedule.
+- Let the file structure reflect the complexity. A small domain can fit in one file. Use `traits.ts`, `actions.ts`, and `systems.ts` as needed. Give a nested concept its own named file when it becomes substantial, and a subdirectory when it has supporting pieces of its own.
+- Define actions with `createActions`. Let the group supply the noun and the method describe the operation, as in `bodyActions(world).initialize()` or `repulsorActions(world).spawn(position)`. Call an action directly when a wrapper would only forward the call.
+
+### Setup and execution
+
+- Define `createWorld()` in the app's root `src/world.ts`. It creates the world with its initial singleton traits. Domains that need initialization run it during setup.
+- Keep `src/index.ts` for public exports. Define `runSchedule(world)` in `src/schedule.ts` and list systems in execution order. In a frame-driven simulation, update the clock before systems that consume its delta.
+- Keep rendering and input in `frontends/`. Place shared view logic alongside renderer-specific directories. Browser and headless entry points run the same simulation schedule.
+
 ## Commit Messages
 
 Follow the Gitmoji specification.
 
 ## Benchmarks
 
-Benchmarks live in `benches/`. Benches should be run only for the relevant set using the tags or names and then compared to look for regressions or to optimize code.
+Run the relevant benchmarks by tag or name (for example, `pnpm bench "@entity"`) and compare results before and after a performance change. See `pnpm bench --help` for options.
 
-The set covers the common operations and the app sized scenarios in `benches/scenarios/assumptions.md`. A bench earns its place by catching a regression in something most apps do. Parameter sweeps and benches written for one investigation are not checked in.
-
-Every bench builds its world from `COUNT` in `benches/size.ts`, 512 entities by default, and states its other counts as shares of it. `--size large` runs the same benches at 16,384.
-
-```sh
-# Run suites using tags or by name and name with -n
-pnpm bench "@relation @graph" -n "Name"
-
-# Set baseline
-pnpm bench baseline "Name"
-
-# Compare baseline to a test by name
-pnpm bench compare "Name"
-
-# Run at the size of a large app
-pnpm bench --size large "@query-walk"
-
-# Benches build Koota with assertions off, turn them on to measure their cost
-pnpm bench --asserts on "@accessor" -n "accessors-on"
-
-# Compare against another checkout, interleaved in one session so clock drift cancels out
-git worktree add ../koota-base canary
-pnpm bench --against ../koota-base "@entity" -n "Name"
-```
+Keep benchmarks in `benches/` focused on common app workloads. Size them from `COUNT` in `benches/size.ts` and keep one-off experiments local.
 
 ## Testing Principles
 
@@ -78,17 +71,3 @@ Comments are documentation. Keep them concise and explain the algorithm or featu
 # Const Policy
 
 We want reduce top level const and inline anything that is an explicit hook we need tweak often. Always ask yourself if a const needs to exist before making it. Prefer to inline.
-
-# Inlining and the V8 Budget
-
-The publish build runs `unplugin-inline-functions`, which splices `@inline` functions into their callers and measures the result against V8's inlining limit. These rules keep the hot paths in the shape TurboFan can still optimize.
-
-- A function TurboFan inlines must be at most 460 bytes of bytecode. Every byte of a callee, cold branches included, is also charged against a 920 byte pool per optimized caller, so a hot function with a large rare region costs the callers that inline it.
-- Annotate `@inline` by hotness, not size. Helpers on the set, get, has, add, remove, spawn and destroy paths qualify. Registration and setup code does not, remove the flag there.
-- Mark rare branches of hot functions `@cold`: relation pair dispatch, subscription loops, assertions that do more than throw. Throw only branches are outlined automatically. A cold branch may not write enclosing locals or `continue` out of a loop, restructure to if/else first.
-- When a function is over budget for structural reasons, keep the hot body and move the rest into an exported helper. A check that is usually false stays inline, the work it guards goes out of line, see `emit`.
-- `@pure` only on read only helpers whose unused call is safe to drop. Never on assertions.
-- Cross module inlining needs every free binding of the callee exported and no default or rest parameters. The plugin refuses silently otherwise.
-- Inline an entry function into the entity methods only if the callees under it stay small. If the method's tree exceeds the pool, make the next level a call again.
-- Declare every field of a hot object in its literal so instances share one hidden class.
-- Never lower the global budget. Fix the function the log names.
