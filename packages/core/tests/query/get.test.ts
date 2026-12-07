@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
+import { createWorld, Not, relation, trait, type Entity } from '../../src';
+
+describe('Query get', () => {
+  let world: ReturnType<typeof createWorld>;
+  const Position = trait({ x: 0, y: 0 });
+  const Link = trait({ to: 0 });
+
+  beforeEach(() => {
+    world = createWorld();
+  });
+
+  afterEach(() => {
+    world.destroy();
+  });
+
+  it('reads the row of a linked entity from inside a walk', () => {
+    const entities: Entity[] = [];
+    for (let i = 0; i < 2100; i++) {
+      entities.push(world.spawn(Position({ x: i, y: -i }), Link({ to: 2099 - i })));
+    }
+    const positions = world.query(Position);
+
+    let checked = 0;
+    world.query(Position, Link).each((position, link) => {
+      const other = positions.get(entities[link.to])!;
+      expect(other.x).toBe(link.to);
+      expect(other.y).toBe(-link.to);
+      expect(position.x).toBe(2099 - link.to);
+      checked++;
+    });
+    expect(checked).toBe(2100);
+  });
+
+  it('reads live values and borrows its result until the next get', () => {
+    const a = world.spawn(Position({ x: 1 }));
+    const b = world.spawn(Position({ x: 2 }));
+    const positions = world.query(Position);
+
+    const first = positions.get(a)!;
+    a.set(Position, { x: 5 });
+    expect(first.x).toBe(5);
+    expect(positions.get(b)).toBe(first);
+    expect(first.x).toBe(2);
+  });
+
+  it('reads several traits as a tuple', () => {
+    const Transform = trait({ position: [0, 0, 0] as [number, number, number] });
+    const Ref = trait(() => ({ value: 1 }));
+    const ref = { value: 7 };
+    const entity = world.spawn(Position({ x: 3 }), Transform({ position: [1, 2, 3] }), Ref(ref));
+
+    const row = world.query(Position, Transform, Ref).get(entity)!;
+    expectTypeOf(row).toEqualTypeOf<
+      [
+        Readonly<{ x: number; y: number }>,
+        Readonly<{ position: [number, number, number] }>,
+        Readonly<{ value: number }>,
+      ]
+    >();
+    const [position, transform, value] = row;
+    expect(position.x).toBe(3);
+    expect([...transform.position]).toEqual([1, 2, 3]);
+    expect(value).toBe(ref);
+  });
+
+  it('returns undefined for entities outside the query', () => {
+    const IsFrozen = trait();
+    const moving = world.spawn(Position);
+    const frozen = world.spawn(Position, IsFrozen);
+    const bare = world.spawn();
+    const gone = world.spawn(Position);
+    gone.destroy();
+    const positions = world.query(Position, Not(IsFrozen));
+
+    expect(positions.get(moving)).toBeDefined();
+    expect(positions.get(frozen)).toBeUndefined();
+    expect(positions.get(bare)).toBeUndefined();
+    expect(positions.get(gone)).toBeUndefined();
+  });
+
+  it('is read only and refuses selections without row traits', () => {
+    const ChildOf = relation({ exclusive: true });
+    const entity = world.spawn(Position);
+
+    expect(() => {
+      (world.query(Position).get(entity) as { x: number }).x = 1;
+    }).toThrow(TypeError);
+    expect(() => world.query(Position, ChildOf('*')).get(entity)).toThrow(/traits of a row/);
+  });
+});

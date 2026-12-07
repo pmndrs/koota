@@ -28,6 +28,7 @@ import {
   findInlineQuery,
   rememberInlineQuery,
 } from './registry';
+import { createRowGet } from './row-get';
 import { walkQueryRows } from './row-walk';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
@@ -43,6 +44,8 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
+  /** Compiled on first use and kept on the view, so each call site sees one getter. */
+  get: (entity: Entity) => any;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -52,6 +55,7 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
+    this.get = (entity) => (this.get = createRowGet(query, binding))(entity);
   }
 
   get length() {

@@ -15,6 +15,7 @@ import type {
   EntityComparator,
   EntityView,
   OrderedView,
+  RowFromParameters,
   SortKeySelector,
   ViewBinding,
 } from '../view/types';
@@ -50,6 +51,12 @@ export type QueryUnsubscriber = () => void;
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
+  /**
+   * Reads the row of any entity in the query, such as a neighbor found during a walk. One trait
+   * reads as its record, several as a tuple. Returns undefined when the entity is not in the
+   * query. The result is read only and borrowed until the next get on this view.
+   */
+  get(entity: Entity): RowFromParameters<T> | undefined;
   /**
    * Walks the query row by row. The callback gets each selected trait's columns and the row,
    * which indexes them all. The query must require each selected trait. Writes to a column tell

@@ -7,7 +7,7 @@ const Position = trait({ x: 0, y: 0 });
 const Link = trait({ to: 0 });
 
 /** Each entity reads the position of another it links to, as a child reads its parent's. */
-group(`read linked entity ${COUNT} @query @query-walk @cursor`, () => {
+group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
   const setup = () => {
     const world = createWorld();
     const entities: Entity[] = [];
@@ -36,15 +36,32 @@ group(`read linked entity ${COUNT} @query @query-walk @cursor`, () => {
     return sums.x;
   });
 
-  bench('each + cursor.at', function* () {
+  bench('each + world.get(out)', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const positions = world.query(query).cursor(Position);
+    const other = Position.record();
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
       world.query(query).each((_position, link) => {
-        const other = positions.at(entities[link.to]);
+        world.get(entities[link.to], Position, other);
+        sums.x += other.x + other.y;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
+  bench('each + query.get', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const positions = createQuery(Position);
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const others = world.query(positions);
+      world.query(query).each((_position, link) => {
+        const other = others.get(entities[link.to])!;
         sums.x += other.x + other.y;
       });
     };
