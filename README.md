@@ -1047,7 +1047,7 @@ world
 
 ### Fast random access to entity data
 
-A view lets you read its members in any order by entity handle. For example, a follower can look up its target's position directly.
+A view lets you efficiently read entity data out of walk order. For example, a follower can look up its target's position directly.
 
 ```js
 const Follows = relation({ exclusive: true })
