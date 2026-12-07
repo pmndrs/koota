@@ -106,18 +106,10 @@ export class OrderedSource implements EntitySource {
 /** The same walker serves sorted queries and the sequence held by an ordered trait. */
 export class ListView extends EntityView {
   declare source: OrderedSource;
-  /** What selections of this view resolve against. Null for a list no query supplies. */
-  scope: ViewScope | null;
 
-  constructor(
-    ctx: WorldContext,
-    source: OrderedSource,
-    binding: ViewBinding,
-    scope: ViewScope | null = null
-  ) {
-    // The sequence guards its own walks. A scoped binding keeps its buffers, any other borrows the world's.
-    super(ctx, binding, source, source, scope === null ? ctx : binding);
-    this.scope = scope;
+  constructor(ctx: WorldContext, source: OrderedSource, binding: ViewBinding) {
+    // A scoped binding keeps its walk buffers. A relation list borrows the world's.
+    super(ctx, binding, source, source, binding.scope === null ? ctx : binding);
   }
 
   override getSource(): OrderedSource {
@@ -139,13 +131,14 @@ export class ListView extends EntityView {
   select(this: SortedView, ...params: QueryParameter[]): SortedView;
   select(...params: QueryParameter[]): ListView;
   select(...params: QueryParameter[]): ListView {
-    const { ctx, source, scope } = this;
+    const { ctx, source } = this;
+    const { scope } = this.binding;
     for (const view of source.views) {
       if (matchesViewBinding(ctx, scope, params, view.binding)) return view;
     }
     // A selection shares the sequence. Only the relation owner can edit it.
     const View = source instanceof SortedSource ? SortedView : ListView;
-    const view = new View(ctx, source, ensureViewBinding(ctx, scope, params), scope);
+    const view = new View(ctx, source, ensureViewBinding(ctx, scope, params));
     source.views.push(view);
     return view;
   }
@@ -342,7 +335,7 @@ export function createKeyedView<C extends Trait>(
   let views = cache.get(trait);
   if (!views) cache.set(trait, (views = new WeakMap()));
   const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait], scope);
-  const view = new SortedView(base.ctx, source, base.binding, scope);
+  const view = new SortedView(base.ctx, source, base.binding);
   source.views.push(view);
   views.set(selector, view);
   return view;
@@ -367,12 +360,7 @@ export function sortView(
     )
       return view;
   }
-  const view = new SortedView(
-    base.ctx,
-    new SortedSource(base, compare, traits, scope),
-    base.binding,
-    scope
-  );
+  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits, scope), base.binding);
   view.source.views.push(view);
   views.push(view);
   return view;

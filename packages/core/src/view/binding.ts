@@ -1,11 +1,16 @@
 import type { SparseSet } from '@koota/collections';
+import { assertEntityAlive } from '../entity/entity-index';
+import { getEntityId } from '../entity/handle';
+import type { Entity } from '../entity/types';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
+import { requiresTrait } from '../query/matching';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
 import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import { DESTROYED_WORD, REMOVED_WORD } from '../trait/mask-table';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -199,6 +204,49 @@ function fillViewBinding(
       stores.push(instance.store);
     }
   }
+}
+
+/** A live query guarantees its required traits. Other selections check the row when read. */
+export function bindRowGet(
+  ctx: WorldContext,
+  { scope, traits }: ViewBinding,
+  read: (entity: Entity) => unknown
+): (entity: Entity) => unknown {
+  const checks: { instance: TraitInstance; historyWord: number }[] = [];
+  for (const trait of traits) {
+    const instance = ensureTraitInstance(ctx, trait);
+    // An exposed tracking batch can outlive changes to the entity's current traits.
+    if (scope && !scope.isTracking && requiresTrait(scope.masks, instance)) continue;
+    let historyWord = 0;
+    if (scope?.retains) {
+      // Removed terms keep their last value. Other traits may be read if held at destruction.
+      const tracksRemoval = scope.trackingGroups.some(
+        (group) =>
+          group.type === 'remove' &&
+          group.pairs === null &&
+          ((group.bitmasks[instance.generationId] ?? 0) & instance.bitflag) !== 0
+      );
+      historyWord = tracksRemoval ? REMOVED_WORD : DESTROYED_WORD;
+    }
+    checks.push({ instance, historyWord });
+  }
+  if (checks.length === 0) return read;
+  return (entity) => {
+    // A detached relation list can still contain a handle whose slot has been reused.
+    if (scope === null) assertEntityAlive(ctx, entity);
+    const eid = getEntityId(entity);
+    const pageId = eid >>> 10;
+    const slot = (eid & 1023) << 2;
+    for (const { instance, historyWord } of checks) {
+      const page = instance.masks[pageId];
+      if ((page[slot] & instance.bitflag) !== 0) continue;
+      if (historyWord !== 0 && (page[slot + historyWord] & instance.bitflag) !== 0) continue;
+      throw new Error(
+        `Koota: [TRAIT_PRESENT] No readable value for trait ${instance.trait.id} on entity ${entity}.`
+      );
+    }
+    return read(entity);
+  };
 }
 
 /** Registers relation storage and resolves its target query once when a binding is created. */

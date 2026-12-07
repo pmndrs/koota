@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createRemoved, createWorld, Not, ordered, relation, trait, type Entity } from '../../src';
+import {
+  createRemoved,
+  createWorld,
+  Global,
+  Not,
+  ordered,
+  Read,
+  relation,
+  trait,
+  Where,
+  type Entity,
+} from '../../src';
 
 describe('Query get', () => {
   let world: ReturnType<typeof createWorld>;
@@ -37,11 +48,14 @@ describe('Query get', () => {
     const b = world.spawn(Position({ x: 2 }));
     const positions = world.query(Position);
 
-    const first = positions.get(a);
+    const { get } = positions;
+    const first = get(a);
     a.set(Position, { x: 5 });
     expect(first.x).toBe(5);
     expect(positions.get(b)).toBe(first);
     expect(first.x).toBe(2);
+    expect(get(a)).toBe(first);
+    expect(first.x).toBe(5);
   });
 
   it('reads several traits as a tuple', () => {
@@ -52,7 +66,7 @@ describe('Query get', () => {
 
     const row = world.query(Position, Transform, Ref).get(entity);
     expectTypeOf(row).toEqualTypeOf<
-      [
+      readonly [
         Readonly<{ x: number; y: number }>,
         Readonly<{ position: [number, number, number] }>,
         Readonly<{ value: number }>,
@@ -110,6 +124,26 @@ describe('Query get', () => {
     expect(() => sorted.get(frozen)).toThrow(/VIEW_MEMBER/);
   });
 
+  it('keeps the starting order while has follows the base query', () => {
+    const a = world.spawn(Position({ x: 1 }));
+    const b = world.spawn(Position({ x: 2 }));
+    const positive = world.query(
+      Position,
+      Where(Position, (p) => p.x > 0)
+    );
+    const sorted = positive.sortBy(Position, (p) => p.x);
+
+    const visited = sorted.map((entity) => {
+      if (entity === a) b.set(Position, { x: -1 });
+      expect(sorted.has(b)).toBe(false);
+      expect(() => sorted.get(b)).toThrow(/VIEW_MEMBER/);
+      return entity;
+    });
+
+    expect(visited).toEqual([a, b]);
+    expect(sorted.entities).toEqual([a]);
+  });
+
   it('reads by entity through relation lists and checks their traits', () => {
     const ChildOf = relation();
     const Children = ordered(ChildOf);
@@ -141,13 +175,33 @@ describe('Query get', () => {
     expect(() => positions.get(child)).toThrow(/ENTITY_ALIVE/);
   });
 
-  it('is read only and refuses selections without row traits', () => {
-    const ChildOf = relation({ exclusive: true });
+  it('returns read-only schema records', () => {
     const entity = world.spawn(Position);
 
     expect(() => {
       (world.query(Position).get(entity) as { x: number }).x = 1;
     }).toThrow(TypeError);
-    expect(() => world.query(Position, ChildOf('*')).get(entity)).toThrow(/traits of a row/);
+  });
+
+  it('requires a row selection for projected targets, world traits and empty rows', () => {
+    const ChildOf = relation({ exclusive: true });
+    const Marker = trait();
+    const parent = world.spawn(Marker);
+    const child = world.spawn(Position({ x: 3 }), ChildOf(parent));
+    const family = world.query(Position, ChildOf('*'));
+
+    expect(() => {
+      // @ts-expect-error A wildcard projects the target alongside Position.
+      family.get(child);
+    }).toThrow(/traits of a row/);
+    expect(family.select(Position).get(child).x).toBe(3);
+    expect(world.query(Position, ChildOf(parent)).get(child).x).toBe(3);
+
+    expectTypeOf(world.query(Position, ChildOf(Marker)).get).toBeNever();
+    expectTypeOf(world.query(Position, Global(Link)).get).toBeNever();
+    const terms = [Position, Global(Link)];
+    expectTypeOf(world.query(...terms).get).toBeNever();
+    expectTypeOf(world.query(Position, Read(Global(Marker))).get).toBeNever();
+    expectTypeOf(world.query(Marker).get).toBeNever();
   });
 });

@@ -56,17 +56,32 @@ export type InstancesFromParameters<
   : [];
 
 /** Read terms hand over values a callback may not write. */
-type ReadonlyInstances<T extends unknown[]> = { [K in keyof T]: Readonly<T[K]> };
+type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
 export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
 
-/** A row read by entity. One trait reads as its record, several as a tuple of records. */
-export type RowFromParameters<T extends QueryParameter[]> =
-  InstancesFromParameters<T, false> extends [infer Only]
+/** World traits and projected relation targets come from outside the entity's row. */
+type NonRowProjection<P> =
+  P extends ReadModifier<infer R>
+    ? Extract<R[number], GlobalModifier>
+    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
+
+type BorrowedRow<Values extends unknown[]> = [] extends Values
+  ? never
+  : Values extends [infer Only]
     ? Readonly<Only>
-    : ReadonlyInstances<InstancesFromParameters<T, false>>;
+    : ReadonlyInstances<Values>;
+
+/** One entity data trait reads as its record, several as a read-only tuple of records. */
+export type RowFromParameters<T extends QueryParameter[]> = QueryParameter[] extends T
+  ? unknown
+  : NonRowProjection<T[number]> extends never
+    ? number extends T['length']
+      ? unknown
+      : BorrowedRow<InstancesFromParameters<T, false>>
+    : never;
 
 /** An entity sequence with borrowed access to its trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
@@ -90,12 +105,13 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
    * Reads the row of an entity in the view, such as a neighbor found during a walk. One trait
    * reads as its record, several as a tuple. The entity must be in the view, so check with has
    * when it may not be. A missing selected trait throws. Removed queries can read retained values.
-   * The result is read only and borrowed until the next get on this view.
+   * Select entity data traits to read a view that projects a relation target or a world trait.
+   * The read-only borrow ends at the next get on this view or when the selected data becomes unreadable.
    */
-  get(entity: Entity): RowFromParameters<T>;
+  readonly get: RowFromParameters<T> extends never ? never : (entity: Entity) => RowFromParameters<T>;
 }
 
-/** A query's derived order, shared by its selections. */
+/** A walk keeps its starting order. Membership follows the base query, including during a walk. */
 export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];

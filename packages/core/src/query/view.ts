@@ -122,8 +122,8 @@ export function bindQueryView(
 
 function runQueryInstance<T extends QueryParameter[]>(
   ctx: WorldContext,
-  query: QueryInstance<T>,
-  params: QueryParameter[]
+  query: QueryInstance,
+  params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
   return bindQueryView(ctx, query, params) as QueryView<T>;
@@ -142,7 +142,7 @@ export function runQuery<T extends QueryParameter[]>(
   query: Query<T>
 ): QueryView<T> {
   const instance = ctx.queryInstances[query.id] ?? ensureQueryInstance(ctx, query);
-  return runQueryInstance(ctx, instance, query.parameters) as QueryView<T>;
+  return runQueryInstance(ctx, instance, query.parameters);
 }
 
 /** Inline and compiled queries share the live view for their membership and projection. */

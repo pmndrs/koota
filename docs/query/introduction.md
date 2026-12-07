@@ -81,13 +81,16 @@ world
 
 ## Read other entities in a walk
 
-Use `get` on any view to read another entity's row during a walk, such as a neighbor or a relation target. It reads in place and returns the same records as `each`, a record for one trait and a tuple for several. Records are read only and borrowed until the next `get` on that view. The entity must be in the view, so check with `has` when it may not be.
+Use `view.get(entity)` to read a neighbor or relation target during a walk. The entity must belong to the view. Check `view.has(entity)` if membership is uncertain. If the view projects relation targets or world traits, select the entity data you want first, for example `view.select(Position).get(entity)`.
+
+One selected trait returns a read-only record. Several return a read-only tuple. Use the result before the next `get` on the same view and only while the entity's selected data is still readable.
 
 ```js
 const Follows = relation({ exclusive: true })
 const positions = world.query(Position)
 
 world.query(Position, Follows('*')).each((position, target) => {
+  if (!positions.has(target)) return
   const other = positions.get(target)
   position.x += (other.x - position.x) * 0.1
 })
@@ -279,7 +282,7 @@ sorted.each((position) => {
 ```
 
 > [!NOTE]
-> Omit the dependency array or pass `[]` to sort on every access. A walk that is already running keeps the order it started with.
+> Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
 An ordered view walks rows with `eachRow` too, in its order. It needs every selected trait on every entity, as on a query.
 

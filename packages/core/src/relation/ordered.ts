@@ -132,7 +132,8 @@ function applyReverse(_ctx: WorldContext, _parent: Entity, view: RelationView) {
 }
 
 /** Membership edits update relation pairs. Reordering only changes the owned sequence. */
-export class RelationView extends ListView implements MutableOrderedView<any> {
+export class RelationView extends ListView implements MutableOrderedView {
+  declare get: MutableOrderedView['get'];
   parent: Entity;
   relation: Relation;
   trait: Trait;

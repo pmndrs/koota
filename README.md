@@ -1047,13 +1047,16 @@ world
 
 ### Read other entities in a walk
 
-Use `get` on any view to read another entity's row during a walk, such as a neighbor or a relation target. It reads in place and returns the same records as `each`, a record for one trait and a tuple for several. Records are read only and borrowed until the next `get` on that view. The entity must be in the view, so check with `has` when it may not be.
+Use `view.get(entity)` to read a neighbor or relation target during a walk. The entity must belong to the view. Check `view.has(entity)` if membership is uncertain. If the view projects relation targets or world traits, select the entity data you want first, for example `view.select(Position).get(entity)`.
+
+One selected trait returns a read-only record. Several return a read-only tuple. Use the result before the next `get` on the same view and only while the entity's selected data is still readable.
 
 ```js
 const Follows = relation({ exclusive: true })
 const positions = world.query(Position)
 
 world.query(Position, Follows('*')).each((position, target) => {
+  if (!positions.has(target)) return
   const other = positions.get(target)
   position.x += (other.x - position.x) * 0.1
 })
@@ -1096,7 +1099,7 @@ sorted.each((position) => {
 
 Pass the traits read by the comparator in the dependency array. The order refreshes on the next access after membership changes or writes to those traits. Omit the array or pass `[]` to sort on every access.
 
-Active view walks keep their starting order. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
+Active view walks keep their starting order. During a walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
 `sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 

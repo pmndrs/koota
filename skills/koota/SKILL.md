@@ -60,13 +60,13 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- For repeated per-entity reads of required traits, `view.get(entity)` is faster than `entity.get(Trait)` and `world.get(entity, Trait)`. The result is borrowed until the next `get` on that view. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
-- With `Or`, `view.has(entity)` can be true while `view.get(entity)` throws `[TRAIT_PRESENT]` for a missing selected trait in any build. `world.query(Removed(Position)).get(entity)` reads the retained position.
+- For repeated per-entity reads of required traits, `view.get(entity)` is faster than `entity.get(Trait)` and `world.get(entity, Trait)`. Use the borrowed result before the next `get` on that view and only while the entity’s selected data is still readable. Check `view.has(entity)` if membership is uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
+- For views that project relation targets or world traits, select row data with `view.select(Position).get(entity)`. With `Or`, `view.has(entity)` can be true while `view.get(entity)` throws `[TRAIT_PRESENT]` for a missing selected trait in any build. `world.query(Removed(Position)).get(entity)` reads the retained position.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
-- A query promises no order. Use `sortBy`, `sort` or an ordered relation when order matters.
+- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object.
