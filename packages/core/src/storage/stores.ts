@@ -64,23 +64,15 @@ export function createClearFunction(
 /** One filled page per default value, shared by creation and growth. */
 const columnTemplates = new Map<unknown, unknown[]>();
 
-/**
- * The template for a default, built on first use. Array.of gives each template its own elements
- * kind instead of sharing a literal site. Factory defaults all start undefined and share one
- * template, since keying by the factory would keep whatever it closes over alive, such as a world.
- */
 function ensureColumnTemplate(field: unknown): unknown[] {
+  // Factory defaults share one template so the cache never retains a factory's closure.
   const key = typeof field === 'function' ? undefined : field;
   let template = columnTemplates.get(key);
   if (template === undefined) {
-    template = Array.of<unknown>();
-    if (Array.isArray(key)) {
-      for (let i = 0; i < PAGE_SIZE; i++) {
-        for (let c = 0; c < key.length; c++) template.push(key[c]);
-      }
-    } else {
-      for (let i = 0; i < PAGE_SIZE; i++) template.push(key);
-    }
+    const values = Array.isArray(key) ? key : [key];
+    // Array.from lets V8 specialize each template. Growing a shared array literal here can
+    // make later numeric columns box every float after a boolean template uses the same site.
+    template = Array.from({ length: PAGE_SIZE * values.length }, (_, i) => values[i % values.length]);
     columnTemplates.set(key, template);
   }
   return template;
