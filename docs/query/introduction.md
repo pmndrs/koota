@@ -81,14 +81,15 @@ world
 
 ## Read other entities in a walk
 
-Use `get` on any view to read another entity's row during a walk, such as a neighbor or a target. It reads in place and returns the same records as `each`, a record for one trait and a tuple for several. Records are read only and borrowed until the next `get` on that view. The entity must be in the view, so check with `has` when it may not be.
+Use `get` on any view to read another entity's row during a walk, such as a neighbor or a relation target. It reads in place and returns the same records as `each`, a record for one trait and a tuple for several. Records are read only and borrowed until the next `get` on that view. The entity must be in the view, so check with `has` when it may not be.
 
 ```js
+const Follows = relation({ exclusive: true })
 const positions = world.query(Position)
 
-world.query(Position, Follows).each((position, follows) => {
-  const target = positions.get(follows.target)
-  position.x += (target.x - position.x) * 0.1
+world.query(Position, Follows('*')).each((position, target) => {
+  const other = positions.get(target)
+  position.x += (other.x - position.x) * 0.1
 })
 
 // Several traits read as a tuple
