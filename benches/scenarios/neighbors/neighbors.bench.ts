@@ -12,18 +12,18 @@
  *
  * Positions and velocities stay fixed while measured and each frame overwrites what it writes.
  * The world is churned first, as in the N-body scenario, so particle ids are spread out.
+ *
+ * The traits live in their own module, as in an app. V8 treats a trait declared in the module
+ * that reads it as a constant and can inline the read through it, which imported traits never
+ * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity, type World } from 'koota';
+import { createWorld, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
-
-const Position = trait({ x: 0, y: 0, z: 0 });
-const Velocity = trait({ x: 0, y: 0, z: 0 });
-const Acceleration = trait({ x: 0, y: 0, z: 0 });
-const Gas = trait({ density: 0, heat: 0 });
+import { Acceleration, Gas, Position, Velocity } from './traits';
 
 // The hash table has four buckets per particle, a power of two since the count is one.
 const BUCKETS = COUNT * 4;
