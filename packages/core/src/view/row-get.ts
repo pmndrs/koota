@@ -28,29 +28,40 @@ export function createRowGet(view: EntityView): RowGet {
     );
   }
 
+  // A schema trait reads through a record of its own that get moves, so the row holds the same
+  // records on every call and is filled once. Any other trait hands out its stored value.
   const reads: RowGet[] = [];
+  const row: unknown[] = [];
   for (let i = 0; i < traits.length; i++) {
     const cursor = traits[i][$internal].cursor;
     const store = stores[i] as unknown[][];
-    reads.push(
-      cursor !== undefined
-        ? cursor.createAt(store)
-        : (entity) => {
-            const eid = getEntityId(entity);
-            return store[eid >>> 10][eid & 1023];
-          }
-    );
+    if (cursor !== undefined) {
+      const record = cursor.create().read;
+      reads.push(cursor.createAt(store, record));
+      row.push(record);
+    } else {
+      reads.push((entity) => {
+        const eid = getEntityId(entity);
+        return store[eid >>> 10][eid & 1023];
+      });
+      row.push(undefined);
+    }
   }
 
   let get: RowGet;
   if (reads.length === 1) {
     get = reads[0];
   } else {
-    const row: unknown[] = new Array(reads.length);
-    get = (entity) => {
-      for (let i = 0; i < reads.length; i++) row[i] = reads[i](entity);
-      return row;
-    };
+    // Compiled per view, so each read call site sees one trait and inlines
+    const names = reads.map((_, i) => `r${i}`);
+    const moves = names.map((r, i) =>
+      row[i] === undefined ? `row[${i}] = ${r}(entity);` : `${r}(entity);`
+    );
+    get = new Function(
+      ...names,
+      'row',
+      `return function get(entity) { ${moves.join(' ')} return row; };`
+    )(...reads, row) as RowGet;
   }
 
   if (assertsEnabled) {

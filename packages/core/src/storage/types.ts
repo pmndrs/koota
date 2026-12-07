@@ -147,10 +147,11 @@ export type CursorCompiler = {
     visit: (record: object, index: number) => void
   ): (entities: readonly Entity[]) => void;
   /**
-   * A read cursor of its own and a function that moves it to an entity and returns it. Moving
-   * binds the entity's page and offset, so nothing is copied but tuple fields.
+   * A function that moves a record to an entity and returns it. Moving binds the entity's page
+   * and offset, so nothing is copied but tuple fields. Pass the read cursor of a set from create,
+   * the class walks use, so both share its getters.
    */
-  createAt(store: Store<any>): (entity: Entity) => object;
+  createAt(store: Store<any>, record: object): (entity: Entity) => object;
   compile(cursor: string, store: string): CursorSource;
   /** A read only copy of one row, which holds the values themselves. */
   createCopy(): object;

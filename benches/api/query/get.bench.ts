@@ -68,4 +68,40 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
     world.destroy();
     return sums.x;
   });
+  bench('each + query.get of two traits', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const rows = createQuery(Position, Link);
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const others = world.query(rows);
+      world.query(query).each((_position, link) => {
+        const [other, otherLink] = others.get(entities[link.to]);
+        sums.x += other.x + other.y + otherLink.to;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
+  bench('each + query.get from two views', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const positions = createQuery(Position);
+    const links = createQuery(Link);
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const otherPositions = world.query(positions);
+      const otherLinks = world.query(links);
+      world.query(query).each((_position, link) => {
+        const entity = entities[link.to];
+        const other = otherPositions.get(entity);
+        sums.x += other.x + other.y + otherLinks.get(entity).to;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
 });

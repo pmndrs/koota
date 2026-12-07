@@ -86,7 +86,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       }
       return reader(store, visit);
     },
-    createAt(store) {
+    createAt(store, record) {
       if (at === undefined) {
         const source = this.compile('record', 'store');
         at = new Function(`'use strict';
@@ -99,8 +99,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
             };
           };`)() as (store: Store<any>, record: object) => (entity: Entity) => object;
       }
-      // The read cursor walks use, so both share one class and its getters
-      return at(store, this.create().read);
+      return at(store, record);
     },
     compile(cursor, store) {
       const init: string[] = [];
