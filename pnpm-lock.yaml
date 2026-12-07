@@ -261,43 +261,9 @@ importers:
       '@examples/bench-tools':
         specifier: workspace:*
         version: link:../tools/bench-tools
-      directed:
-        specifier: 'catalog:'
-        version: 0.1.6(@types/react@19.3.0)(react@19.3.1)
-      koota:
-        specifier: workspace:*
-        version: link:../../packages/publish
-      three:
-        specifier: 'catalog:'
-        version: 0.186.1
-    devDependencies:
-      '@config/typescript':
-        specifier: workspace:*
-        version: link:../../.config/typescript
-      '@types/three':
-        specifier: 'catalog:'
-        version: 0.186.0
-      vite:
-        specifier: 'catalog:'
-        version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)
-
-  examples/n-body-react:
-    dependencies:
-      '@examples/app-tools':
-        specifier: workspace:*
-        version: link:../tools/app-tools
-      '@examples/bench-tools':
-        specifier: workspace:*
-        version: link:../tools/bench-tools
-      '@examples/n-body':
-        specifier: workspace:*
-        version: link:../n-body
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.186.1)
-      directed:
-        specifier: 'catalog:'
-        version: 0.1.6(@types/react@19.3.0)(react@19.3.1)
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -326,9 +292,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
-      '@vitejs/plugin-react-swc':
-        specifier: 'catalog:'
-        version: 4.3.3(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
       vite:
         specifier: 'catalog:'
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)

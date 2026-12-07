@@ -70,7 +70,7 @@ actions(world).spawnPlayer()
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
-- In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object.
+- In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object. The [N-body gravity system](../../examples/n-body/src/bodies/systems.ts) shows the pattern.
 
 **Reading and writing**
 
