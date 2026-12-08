@@ -18,6 +18,7 @@ catalog:
   '@types/three': ^0.187.0
   '@vitejs/plugin-react': ^6.3.1
   '@vitejs/plugin-react-swc': ^4.3.3
+  '@webgpu/types': ^0.1.74
   directed: ^0.1.6
   jsdom: ^31.1.0
   math: 0.0.0-canary-20261203-14f51529

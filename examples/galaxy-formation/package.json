@@ -15,11 +15,11 @@
   "dependencies": {
     "@examples/bench-tools": "workspace:*",
     "koota": "workspace:*",
-    "three": "catalog:"
+    "math": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
-    "@types/three": "catalog:",
+    "@webgpu/types": "catalog:",
     "vite": "catalog:"
   }
 }
