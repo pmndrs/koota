@@ -76,7 +76,13 @@ await test('a crowded flock selects the first neighbors in range up to the cap',
   const world = createWorld();
   t.after(() => world.destroy());
   const { spawn } = boidActions(world);
-  for (let i = 0; i < 50; i++) spawn([(i % 5) * 19 - 41, Math.floor(i / 5), 0]);
+  // Each flock straddles cell boundaries, with open space between the two flocks.
+  for (let i = 0; i < 50; i++) {
+    const x = (i % 5) * 19 - 41;
+    const y = Math.floor(i / 5) - 5;
+    spawn([x, y, 0]);
+    spawn([x + 320, y - 320, 0]);
+  }
   updateNeighbors(world);
 
   const boids = world.query(Position, Velocity).map((entity) => ({

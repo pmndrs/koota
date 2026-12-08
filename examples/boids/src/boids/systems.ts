@@ -6,26 +6,40 @@ import { Acceleration, FlockBounds, NeighborOf, Position, Velocity } from './tra
 
 export function updateNeighbors(world: World) {
   const { neighborRadius, maxNeighbors } = flockSettings;
+
   const positions = world.query(Position, Velocity).select(Position);
+  const cellSize = neighborRadius || 1;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
   const boids = positions.map((entity) => {
     const { value: position } = positions.get(entity);
-    return { entity, position, band: Math.floor(position[0] / (neighborRadius || 1)) };
+    const cellX = Math.floor(position[0] / cellSize);
+    const cellY = Math.floor(position[1] / cellSize);
+    minX = Math.min(minX, cellX);
+    maxX = Math.max(maxX, cellX);
+    minY = Math.min(minY, cellY);
+    return { entity, position, cellX, cellY };
   });
 
-  // A boid can reach only its own X band and the two beside it. Keep candidates in query order.
-  const candidatesByBand = new Map<number, typeof boids>();
+  // Leave a one-cell border so each boid can reach the eight adjacent XY cells.
+  const width = maxX - minX + 3;
+  const cellIndex = (x: number, y: number) => (y - minY + 1) * width + (x - minX + 1);
+  const grid: (typeof boids)[] = [];
+  // Fill each bucket in query order so the neighbor limit preserves that order.
   for (const boid of boids) {
-    for (const band of new Set([boid.band - 1, boid.band, boid.band + 1])) {
-      const candidates = candidatesByBand.get(band);
-      if (candidates) candidates.push(boid);
-      else candidatesByBand.set(band, [boid]);
+    const center = cellIndex(boid.cellX, boid.cellY);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        (grid[center + dy * width + dx] ??= []).push(boid);
+      }
     }
   }
 
   const next: Entity[] = [];
   for (const boid of boids) {
     next.length = 0;
-    for (const other of candidatesByBand.get(boid.band)!) {
+    for (const other of grid[cellIndex(boid.cellX, boid.cellY)]) {
       if (next.length >= maxNeighbors) break;
       if (boid === other) continue;
       if (vec3.squaredDistance(boid.position, other.position) >= neighborRadius ** 2) continue;
