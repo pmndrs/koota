@@ -171,6 +171,9 @@ importers:
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
+      math:
+        specifier: 'catalog:'
+        version: 0.0.0-canary-20261203-14f51529
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -190,6 +193,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
       vite:
         specifier: 'catalog:'
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)
