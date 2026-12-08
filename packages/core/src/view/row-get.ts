@@ -6,21 +6,14 @@ import { bindRowGet } from './binding';
 import type { EntityView } from './entity-view';
 import type { RowGet, ViewBinding } from './types';
 
-/** A get that compiles on first use and replaces itself, so each call site sees one getter. */
-export function lazyRowGet(view: EntityView): RowGet {
-  return function get(entity, out) {
-    if (view.get === get) view.get = createRowGet(view);
-    return view.get(entity, out);
-  };
-}
-
-/** Bind the trait accessors and row checks once so production reads of required traits go straight to storage. */
-function createRowGet(view: EntityView): RowGet {
+/**
+ * Compiled when the view is made, so every call site of the view's get sees one function and V8
+ * can inline the read. Production reads of required traits go straight to storage.
+ */
+export function createRowGet(view: EntityView): RowGet {
   const { ctx, binding } = view;
   const { traits, stores, projection } = binding;
-  if (traits.length !== projection.length || traits.length === 0) {
-    throw new Error('Koota: get reads the traits of a row. Select one or more entity data traits.');
-  }
+  if (traits.length !== projection.length || traits.length === 0) return unreadable;
 
   let get: RowGet;
   if (traits.length === 1) {
@@ -47,6 +40,10 @@ function createRowGet(view: EntityView): RowGet {
     };
   }
   return get;
+}
+
+function unreadable(): never {
+  throw new Error('Koota: get reads the traits of a row. Select one or more entity data traits.');
 }
 
 /** Give each trait a fixed call site. Schema records fill in place and reference slots take the stored value. */

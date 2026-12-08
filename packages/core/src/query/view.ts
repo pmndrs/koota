@@ -11,7 +11,7 @@ import { hasTraitMembership } from '../trait/membership';
 import type { Trait } from '../trait/types';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { lazyRowGet } from '../view/row-get';
+import { createRowGet } from '../view/row-get';
 import { sortByView, sortView } from '../view/ordered-view';
 import type {
   EntityComparator,
@@ -55,7 +55,7 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
-    this.get = lazyRowGet(this as EntityView);
+    this.get = createRowGet(this as EntityView);
   }
 
   get length() {
