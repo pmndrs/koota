@@ -1,0 +1,8 @@
+{
+  "extends": "@config/typescript/react.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "tests"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
