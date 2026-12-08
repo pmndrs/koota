@@ -5,6 +5,7 @@ import {
   createWorld,
   Not,
   Or,
+  record,
   relation,
   required,
   trait,
@@ -293,7 +294,7 @@ describe('Relation', () => {
     // Presence is answered by has, so a pair without data reads like a missing one.
     expect(child.has(ChildOf(parent))).toBe(true);
     expect(child.get(ChildOf(parent))).toBeUndefined();
-    expect(ChildOf.record()).toBeUndefined();
+    expect(record(ChildOf)).toBeUndefined();
   });
 
   it('should query all relations with a wildcard', () => {

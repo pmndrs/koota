@@ -84,7 +84,7 @@ world
 `access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.
 
 ```js
-import { access } from 'koota'
+import { access, record } from 'koota'
 
 const positions = access(Position)
 
@@ -92,7 +92,7 @@ const positions = access(Position)
 const position = positions.read(world, entity)
 
 // Fill a record you own without allocating
-const out = Position.record()
+const out = record(Position)
 positions.readInto(world, entity, out)
 
 // Write a value and emit a change event, as set does

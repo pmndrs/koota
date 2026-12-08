@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { access, createQuery, createWorld, trait, type Entity } from 'koota';
+import { access, createQuery, createWorld, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
@@ -40,7 +40,7 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
   bench('each + entity.get(out)', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const other = Position.record();
+    const other = record(Position);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
@@ -56,7 +56,7 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
   bench('each + world.get(out)', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const other = Position.record();
+    const other = record(Position);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
@@ -87,7 +87,7 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
   bench('each + access.readInto', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const out = Position.record();
+    const out = record(Position);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;

@@ -1,4 +1,4 @@
-import { access, Global, R, type World } from 'koota';
+import { access, Global, R, record, type World } from 'koota';
 import { vec3 } from 'math';
 import { Pointer } from '../input/traits';
 import { NeighborOf } from '../neighbors/traits';
@@ -16,7 +16,7 @@ export function applyCohesion(world: World) {
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors) => {
       vec3.zero(center);
-      const neighborPosition = Position.record();
+      const neighborPosition = record(Position);
       for (const neighbor of neighbors) {
         vec3.add(center, center, positions.readInto(world, neighbor, neighborPosition).value);
       }
@@ -33,7 +33,7 @@ export function applySeparation(world: World) {
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
-      const neighborPosition = Position.record();
+      const neighborPosition = record(Position);
       for (const neighbor of neighbors) {
         vec3.subtract(offset, position, positions.readInto(world, neighbor, neighborPosition).value);
         const distance = vec3.length(offset);
@@ -56,7 +56,7 @@ export function applyAlignment(world: World) {
     .query(Acceleration, R(Velocity), NeighborOf('*'))
     .each(({ value: acceleration }, { value: velocity }, neighbors) => {
       vec3.zero(mean);
-      const neighborVelocity = Velocity.record();
+      const neighborVelocity = record(Velocity);
       for (const neighbor of neighbors) {
         vec3.add(mean, mean, velocities.readInto(world, neighbor, neighborVelocity).value);
       }

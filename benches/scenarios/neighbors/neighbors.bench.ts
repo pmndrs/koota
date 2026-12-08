@@ -18,7 +18,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { access, createWorld, type Entity, type World } from 'koota';
+import { access, createWorld, record, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -104,11 +104,11 @@ function settle(
 }
 
 // Records each row reads into
-const own = Position.record();
-const ownVelocity = Velocity.record();
-const other = Position.record();
-const otherVelocity = Velocity.record();
-const gas = Gas.record();
+const own = record(Position);
+const ownVelocity = record(Velocity);
+const other = record(Position);
+const otherVelocity = record(Velocity);
+const gas = record(Gas);
 
 // A system declares the access it reads and writes through once, beside its records.
 const positions = access(Position);

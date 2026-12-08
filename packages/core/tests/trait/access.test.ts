@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { access, createChanged, createWorld, trait, type Entity } from '../../src';
+import { access, createChanged, createWorld, record, trait, type Entity } from '../../src';
 import { createWorld as createIsolatedWorld } from '../../src/isolated';
 
 const Position = trait({ x: 0, y: 0 });
@@ -41,7 +41,7 @@ describe('access', () => {
     a.set(Position, { x: 5 });
     expect(snapshot.x).toBe(1);
 
-    const out = { ...Position.record(), label: 'target' };
+    const out = { ...record(Position), label: 'target' };
     const result = positions.readInto(world, b, out);
     expectTypeOf(result).toEqualTypeOf<typeof out>();
     expect(result).toBe(out);

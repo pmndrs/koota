@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, relation, required, trait, type Trait } from '../../src';
+import { createChanged, createWorld, record, relation, required, trait, type Trait } from '../../src';
 
 class TestClass {
   public name: string;
@@ -423,8 +423,8 @@ describe('Trait', () => {
 
     it('creates records of the schema defaults to fill', () => {
       const Transform = trait({ position: [0, 0, 0], mass: 1, tags: () => ['static'] });
-      const a = Transform.record();
-      const b = Transform.record();
+      const a = record(Transform);
+      const b = record(Transform);
 
       expect(a).toEqual({ position: [0, 0, 0], mass: 1, tags: ['static'] });
       // Every record owns its tuples and factory values, so filling one leaves the rest alone.
@@ -438,23 +438,23 @@ describe('Trait', () => {
 
       const Attached = relation({ store: { offset: [0, 0, 0] } });
       const child = world.spawn(Attached(entity, { offset: [4, 5, 6] }));
-      const attached = Attached.record();
+      const attached = record(Attached);
       expect(child.get(Attached(entity), attached)).toEqual({ offset: [4, 5, 6] });
 
       const Mesh = trait(() => ({ visible: true }));
-      expect(Mesh.record()).toEqual({ visible: true });
-      expect(Mesh.record()).not.toBe(Mesh.record());
+      expect(record(Mesh)).toEqual({ visible: true });
+      expect(record(Mesh)).not.toBe(record(Mesh));
 
       // A tag has no data, so like get it has no record.
-      expect(trait().record()).toBeUndefined();
+      expect(record(trait())).toBeUndefined();
 
       // A required value has no default, so asking for its record is a mistake.
       const MeshRef = trait(required<{ visible: boolean }>());
       const Owns = relation({ store: required<{ visible: boolean }>() });
       // @ts-expect-error - a required trait value has no record
-      expect(() => MeshRef.record()).toThrow('[NO_RECORD]');
+      expect(() => record(MeshRef)).toThrow('[NO_RECORD]');
       // @ts-expect-error - nor does a relation with a required store
-      expect(() => Owns.record()).toThrow('[NO_RECORD]');
+      expect(() => record(Owns)).toThrow('[NO_RECORD]');
     });
 
     it.each([false, true])(
