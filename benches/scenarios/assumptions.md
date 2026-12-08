@@ -33,7 +33,7 @@ Each scenario has the size of the common app and runs as an app would write it. 
 
 N-body is bulk numeric data of the kind an app usually keeps out of the world. Its large run stops at 2,048 bodies, since the pairs grow with the square, and is the case where layout matters.
 
-Neighbors is the gas of a particle simulation. Each particle reads about 50 others through `get`, scattered by id but close in time, and writes its own state. Its rows compare `entity.get`, `world.get` and `view.get` with a reused record.
+Neighbors is the gas of a particle simulation. Each particle reads about 50 others by entity, scattered by id but close in time, and writes its own state. Its rows compare `entity.get`, `world.get` and `access` with a reused record.
 
 A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
 

@@ -1,14 +1,12 @@
 import type { Entity, World } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../boids/config';
-import { Position, Velocity } from '../boids/traits';
 import { neighborActions } from './actions';
 import { buildNeighborGrid } from './grid';
 import { NeighborGrid } from './traits';
 
 export function rebuildNeighborGrid(world: World) {
-  const positions = world.query(Position, Velocity).select(Position);
-  world.set(NeighborGrid, buildNeighborGrid(positions, flockSettings.neighborRadius));
+  world.set(NeighborGrid, buildNeighborGrid(world, flockSettings.neighborRadius));
 }
 
 export function updateNeighbors(world: World) {

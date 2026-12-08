@@ -18,7 +18,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, type Entity, type World } from 'koota';
+import { access, createWorld, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -109,6 +109,12 @@ const ownVelocity = Velocity.record();
 const other = Position.record();
 const otherVelocity = Velocity.record();
 const gas = Gas.record();
+
+// A system declares the access it reads and writes through once, beside its records.
+const positions = access(Position);
+const velocities = access(Velocity);
+const gases = access(Gas);
+const accelerations = access(Acceleration);
 
 function frameEntityGet(world: World, particles: Entity[]) {
   groupByCell(world);
@@ -260,15 +266,13 @@ function frameWorldGet(world: World, particles: Entity[]) {
   return stars;
 }
 
-function frameViewGet(world: World, particles: Entity[]) {
+function frameAccess(world: World, particles: Entity[]) {
   groupByCell(world);
   const { start, order, visited } = grid;
-  const positions = world.query(Position);
-  const velocities = world.query(Velocity);
 
   for (let p = 0; p < COUNT; p++) {
     const particle = order[p];
-    positions.get(particle, own);
+    positions.readInto(world, particle, own);
     const { x, y, z } = own;
     const cellX = Math.floor(x);
     const cellY = Math.floor(y);
@@ -294,14 +298,14 @@ function frameViewGet(world: World, particles: Entity[]) {
 
           for (let n = start[bucket], end = start[bucket + 1]; n < end; n++) {
             const neighbor = order[n];
-            positions.get(neighbor, other);
+            positions.readInto(world, neighbor, other);
             const dx = other.x - x;
             const dy = other.y - y;
             const dz = other.z - z;
             const r2 = dx * dx + dy * dy + dz * dz;
             if (r2 >= 1) continue;
 
-            velocities.get(neighbor, otherVelocity);
+            velocities.readInto(world, neighbor, otherVelocity);
             const { x: vx, y: vy, z: vz } = otherVelocity;
             const closeness = 1 - r2;
             const w = closeness * closeness;
@@ -322,16 +326,15 @@ function frameViewGet(world: World, particles: Entity[]) {
       }
     }
 
-    velocities.get(particle, ownVelocity);
+    velocities.readInto(world, particle, ownVelocity);
     settle(weight, flowX, flowY, flowZ, speed2, pushX, pushY, pushZ, ownVelocity);
-    particle.set(Gas, gasOut);
-    particle.set(Acceleration, accelerationOut);
+    gases.write(world, particle, gasOut);
+    accelerations.write(world, particle, accelerationOut);
   }
 
-  const gasView = world.query(Gas);
   let stars = 0;
   for (let p = 0; p < COUNT; p += 8) {
-    gasView.get(particles[p], gas);
+    gases.readInto(world, particles[p], gas);
     if (gas.density > 3) stars++;
   }
   return stars;
@@ -340,7 +343,7 @@ function frameViewGet(world: World, particles: Entity[]) {
 const runs = [
   { name: 'entity.get', frame: frameEntityGet },
   { name: 'world.get', frame: frameWorldGet },
-  { name: 'view.get', frame: frameViewGet },
+  { name: 'access', frame: frameAccess },
 ];
 
 group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, () => {

@@ -25,7 +25,8 @@ await test('balls spawn inside the viewport, including their radius', (t) => {
   const balls = world.query(Ball, Position);
   assert.equal(balls.length, 1000);
   for (const entity of balls) {
-    const [{ radius }, { x, y }] = balls.get(entity);
+    const { radius } = entity.get(Ball)!;
+    const { x, y } = entity.get(Position)!;
     assert.ok(x >= radius && x <= 375 - radius);
     assert.ok(y >= radius && y <= 667 - radius);
   }

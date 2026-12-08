@@ -32,7 +32,6 @@ const player = world.spawn(Position({ x: 10 }), Velocity, IsPlayer)
 const pet = world.spawn(Position, ChildOf(player))
 
 player.get(Position) // { x: 10, y: 0 }, a snapshot
-world.query(Position).get(player).x // Read a view member directly by handle
 player.set(Position, { x: 20 }) // Partial write, raises a change event
 player.add(Velocity({ x: 1 }))
 player.remove(Velocity)
@@ -61,8 +60,7 @@ actions(world).spawnPlayer()
 **Walks**
 
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- For repeated reads of required traits out of walk order, `view.get` is faster than `entity.get` and `world.get`. Schema traits return snapshots and factory traits return their stored values. Pass a schema record or a previous result tuple as the output to reuse it. Check membership with `has` if uncertain. Development builds throw `[VIEW_MEMBER]` for a nonmember.
-- Select entity traits before reading from a view that also projects relation targets or world traits. A member matched through `Or` can lack a selected trait, which throws `[TRAIT_PRESENT]` in any build. A `Removed` query can read the retained value.
+- For repeated reads by entity out of walk order, such as a relation target or a neighbor, make `const positions = access(Position)` once at module level and call `positions.read(world, entity)` or `positions.write(world, entity, value)`. It is faster than `entity.get` and `world.get`. Schema traits return snapshots and factory traits return their stored values. `positions.readInto(world, entity, out)` fills a schema record you reuse. The entity must hold the trait: development builds throw `[TRAIT_PRESENT]` and production builds do not check, so call `positions.has(world, entity)` first when it may be missing.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
@@ -98,7 +96,7 @@ actions(world).spawnPlayer()
 
 The project's own conventions come first. Without any, use these.
 
-- **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`).
+- **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`). An access takes the lowercase plural of its trait (`positions`).
 - **Systems.** A system takes `world: World` and does one job. Run systems from a frame loop or an event handler.
 - **Actions and systems.** An action is a command on the world, either a mutation or a structural change, and can be called from anywhere. "When X happens, do Y" is a system.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.

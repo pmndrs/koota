@@ -9,6 +9,9 @@ import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './t
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
+  traitCtx.instanceCount++;
+  // An access that took its one world as given compares worlds from here on.
+  if (traitCtx.accessCache?.settled) traitCtx.accessCache.settled = false;
 
   let slot: number;
   let generationId: number;
@@ -127,8 +130,17 @@ export /* @inline @pure */ function hasTraitInstance(
 }
 
 /**
- * Clear all trait data
+ * Drops the world's trait instances. A reset or destroy replaces their stores, so an access that
+ * remembers one lets go of it and looks again.
  */
-export function clearTraitInstances(traitData: TraitInstanceArray): void {
-  traitData.length = 0;
+export function clearTraitInstances(ctx: WorldContext): void {
+  for (const trait of ctx.traits) {
+    const traitCtx = trait[$internal];
+    traitCtx.instanceCount--;
+    const cache = traitCtx.accessCache;
+    if (cache === undefined || cache.ctx !== ctx) continue;
+    cache.world = cache.ctx = cache.instance = cache.store = undefined;
+    if (cache.settled) cache.settled = false;
+  }
+  ctx.traitInstances.length = 0;
 }

@@ -81,48 +81,41 @@ world
 
 ## Fast random access to entity data
 
-A view lets you efficiently read entity data out of walk order. For example, a follower can look up its target's position directly.
+`access` reads and writes one trait of any entity by its handle, faster than `entity.get` or `world.get`. Make it once at module level and pass the world on each call. For example, a follower can look up its target's position directly.
 
 ```js
+const positions = access(Position)
+
 const Follows = relation({ exclusive: true })
 const leader = world.spawn(Position({ x: 3 }), Velocity)
 const follower = world.spawn(Position, Follows(leader))
 
-const positions = world.query(Position)
 // Match followers whose target also has Position
-const followers = world.query(Position, Follows(Position))
-
-followers.each((position, target) => {
-  const targetPosition = positions.get(target)
+world.query(Position, Follows(Position)).each((position, target) => {
+  const targetPosition = positions.read(world, target)
   position.x += (targetPosition.x - position.x) * 0.1
 })
 ```
 
-Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record or a result tuple, pass it as the output.
+Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record, fill it with `readInto`. A write reports the change, as `set` does.
 
 ```js
-// When a view includes relation targets or world traits, select the entity traits to read
-const position = followers.select(Position).get(follower)
-
-// Several traits return a tuple in selection order
-const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
-
-// Reuse one record across lookups
+// Reuse one record across reads
 const out = Position.record()
-positions.get(leader, out)
-positions.get(follower, out)
+positions.readInto(world, leader, out)
+positions.readInto(world, follower, out)
+
+// Replace the value and raise a change event
+positions.write(world, leader, { x: 4, y: 0 })
+
+// One access serves every world
+positions.read(otherWorld, entity)
 ```
 
-A removal query can read the last value of a removed trait.
+The entity must hold the trait. Development builds throw `[TRAIT_PRESENT]` when it does not and production builds skip the check. When the trait may be missing, ask `has` first.
 
 ```js
-const Removed = createRemoved()
-leader.remove(Position)
-world.query(Removed(Position)).get(leader).x // 3, the retained position
-
-const selected = world.query(Or(Position, Velocity)).select(Position)
-selected.has(leader) // true because the leader still has Velocity
-selected.get(leader) // Throws [TRAIT_PRESENT] because Position is missing
+if (positions.has(world, entity)) positions.readInto(world, entity, out)
 ```
 
 ## Changing the world inside a walk

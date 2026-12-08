@@ -11,13 +11,11 @@ import { hasTraitMembership } from '../trait/membership';
 import type { Trait } from '../trait/types';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { createRowGet } from '../view/row-get';
 import { sortByView, sortView } from '../view/ordered-view';
 import type {
   EntityComparator,
   EntitySource,
   IterationBufferPool,
-  RowGet,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
@@ -45,7 +43,6 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
-  get: RowGet;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -55,7 +52,6 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
-    this.get = createRowGet(this as EntityView);
   }
 
   get length() {

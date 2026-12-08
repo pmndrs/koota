@@ -1,10 +1,12 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, trait, type Entity } from 'koota';
+import { access, createQuery, createWorld, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Link = trait({ to: 0 });
+const positions = access(Position);
+const links = access(Link);
 
 /** Each entity reads the position of another it links to, as a child reads its parent's. */
 group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
@@ -67,88 +69,47 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
     return sums.x;
   });
 
-  bench('each + query.get', function* () {
+  bench('each + access.read', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const positions = createQuery(Position);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
-      const others = world.query(positions);
       world.query(query).each((_position, link) => {
-        const other = others.get(entities[link.to]);
+        const other = positions.read(world, entities[link.to]);
         sums.x += other.x + other.y;
       });
     };
     world.destroy();
     return sums.x;
   });
-  bench('each + query.get of two traits', function* () {
-    warmWalks();
-    const { world, query, entities } = setup();
-    const rows = createQuery(Position, Link);
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      const others = world.query(rows);
-      world.query(query).each((_position, link) => {
-        const [other, otherLink] = others.get(entities[link.to]);
-        sums.x += other.x + other.y + otherLink.to;
-      });
-    };
-    world.destroy();
-    return sums.x;
-  });
 
-  bench('each + query.get reused output', function* () {
+  bench('each + access.readInto', function* () {
     warmWalks();
     const { world, query, entities } = setup();
     const out = Position.record();
-    const positions = createQuery(Position);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
-      const others = world.query(positions);
       world.query(query).each((_position, link) => {
-        const other = others.get(entities[link.to], out);
+        const other = positions.readInto(world, entities[link.to], out);
         sums.x += other.x + other.y;
       });
     };
     world.destroy();
     return sums.x;
   });
-  bench('each + query.get of two traits reused output', function* () {
-    warmWalks();
-    const { world, query, entities } = setup();
-    const rows = createQuery(Position, Link);
-    const out = world.query(rows).get(entities[0]);
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      const others = world.query(rows);
-      world.query(query).each((_position, link) => {
-        const [other, otherLink] = others.get(entities[link.to], out);
-        sums.x += other.x + other.y + otherLink.to;
-      });
-    };
-    world.destroy();
-    return sums.x;
-  });
 
-  bench('each + query.get from two views', function* () {
+  bench('each + access.read of two traits', function* () {
     warmWalks();
     const { world, query, entities } = setup();
-    const positions = createQuery(Position);
-    const links = createQuery(Link);
     const sums = { x: 0 };
     yield () => {
       sums.x = 0;
-      const otherPositions = world.query(positions);
-      const otherLinks = world.query(links);
       world.query(query).each((_position, link) => {
         const entity = entities[link.to];
-        const other = otherPositions.get(entity);
-        sums.x += other.x + other.y + otherLinks.get(entity).to;
+        const other = positions.read(world, entity);
+        sums.x += other.x + other.y + links.read(world, entity).to;
       });
     };
     world.destroy();
