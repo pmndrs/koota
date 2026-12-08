@@ -8,7 +8,8 @@ export function syncInstances(world: World) {
   const boids = world.query(R(Position));
   if (boids.length > mesh.instanceMatrix.count) {
     const capacity = Math.max(boids.length, mesh.instanceMatrix.count * 2);
-    mesh.instanceMatrix.dispose();
+    // WebGL releases the old instance buffer when the mesh is disposed.
+    mesh.dispose();
     mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(capacity * 16), 16).setUsage(
       DynamicDrawUsage
     );

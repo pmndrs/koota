@@ -16,6 +16,19 @@ export const boidActions = createActions((world) => {
 
   return {
     spawn,
+    setCount: (count: number) => {
+      if (!Number.isSafeInteger(count) || count < 0) {
+        throw new RangeError('Boid count must be a non-negative integer');
+      }
+      const boids = world.query(Position, Velocity);
+      if (count < boids.length) {
+        boids.forEach((entity, index) => {
+          if (index >= count) entity.destroy();
+        });
+      } else {
+        for (let i = boids.length; i < count; i++) spawn();
+      }
+    },
     initialize() {
       for (let i = 0; i < BOID_COUNT; i++) spawn();
     },

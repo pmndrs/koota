@@ -12,7 +12,7 @@ boidActions(world).initialize();
 
 const app = document.getElementById('app')!;
 app.append(view.renderer.domElement);
-const fps = mountUI(app);
+const fps = mountUI(world, app);
 
 function frame() {
   for (const system of schedule) system(world);

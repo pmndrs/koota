@@ -8,6 +8,7 @@
     "dev": "vite",
     "dev:three": "vite --open /",
     "headless": "tsx src/frontends/headless/main.ts",
+    "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

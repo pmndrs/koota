@@ -1,5 +1,5 @@
 {
   "extends": "@config/typescript/base.json",
-  "include": ["src"],
+  "include": ["src", "tests"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

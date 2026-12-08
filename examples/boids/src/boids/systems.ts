@@ -16,11 +16,11 @@ export function updateNeighbors(world: World) {
     boid.entity.remove(NeighborOf('*'));
     let count = 0;
     for (const other of boids) {
+      if (count >= maxNeighbors) break;
       if (boid === other) continue;
       if (vec3.squaredDistance(boid.position, other.position) >= neighborRadius ** 2) continue;
       boid.entity.add(NeighborOf(other.entity));
       count++;
-      if (count >= maxNeighbors) break;
     }
   }
 }
@@ -46,12 +46,15 @@ export function applySeparation(world: World) {
   const neighborPosition = Position.record();
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
-    .each(({ value: acceleration }, { value: position }, neighbors) => {
+    .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
       const strength = flockSettings.separation / neighbors.length;
       for (const neighbor of neighbors) {
         vec3.subtract(offset, position, neighbor.get(Position, neighborPosition)!.value);
         const distanceSquared = vec3.squaredLength(offset);
-        if (distanceSquared > 0) {
+        if (distanceSquared === 0) {
+          // Coincident neighbors have no direction between them. Give the pair opposite nudges.
+          acceleration[0] += entity < neighbor ? -strength : strength;
+        } else {
           vec3.scaleAndAdd(acceleration, acceleration, offset, strength / distanceSquared);
         }
       }
@@ -96,6 +99,8 @@ export function moveBoids(world: World) {
       if (speed > 0) {
         const clampedSpeed = Math.min(maxSpeed, Math.max(minSpeed, speed));
         vec3.scale(velocity, velocity, clampedSpeed / speed);
+      } else {
+        velocity[0] = minSpeed;
       }
       vec3.scaleAndAdd(position, position, velocity, delta);
     });
