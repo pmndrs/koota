@@ -1,8 +1,8 @@
 import { createActions } from 'koota';
 import { vec3 } from 'math';
 import { random } from 'math/random';
-import { BOID_COUNT } from './config';
-import { Acceleration, Position, Velocity } from './traits';
+import { BOID_COUNT, flockSettings } from './config';
+import { Acceleration, FlockBounds, Position, Velocity } from './traits';
 
 function randomDirection(magnitude: number) {
   const direction = random.vec3(vec3.create(), Math.random);
@@ -10,7 +10,12 @@ function randomDirection(magnitude: number) {
 }
 
 export const boidActions = createActions((world) => {
-  function spawn(position = randomDirection(Math.random() * 100), velocity = randomDirection(5)) {
+  function spawn(
+    position = randomDirection(
+      Math.cbrt(Math.random()) * Math.min(100, world.get(FlockBounds)!.radius * 0.85)
+    ),
+    velocity = randomDirection(flockSettings.minSpeed)
+  ) {
     return world.spawn(Position({ value: position }), Velocity({ value: velocity }), Acceleration);
   }
 

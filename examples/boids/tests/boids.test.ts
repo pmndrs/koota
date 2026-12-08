@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { Entity } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../src/boids/config';
+import { avoidEdges, moveBoids } from '../src/boids/systems';
+import { FlockBounds } from '../src/boids/traits';
 import { rebuildNeighborGrid, updateNeighbors } from '../src/neighbors/systems';
 import {
   boidActions,
@@ -27,7 +29,7 @@ await test('coincident boids separate and an isolated stationary boid reaches cr
   runSchedule(world);
 
   assert.ok(vec3.distance(a.get(Position)!.value, b.get(Position)!.value) > 0);
-  assert.equal(vec3.length(lone.get(Velocity)!.value), flockSettings.minSpeed);
+  assert.ok(Math.abs(vec3.length(lone.get(Velocity)!.value) - flockSettings.minSpeed) < 1e-9);
 });
 
 await test('a zero neighbor limit clears existing relations', (t) => {
@@ -54,10 +56,11 @@ await test('neighbor relations change only when a boid enters or leaves range', 
   const world = createWorld();
   t.after(() => world.destroy());
   const { spawn } = boidActions(world);
+  const radius = flockSettings.neighborRadius;
   const source = spawn([-1, 0, 0]);
-  const stays = spawn([-40, 0, 0]);
-  const leaves = spawn([38, 0, 0]);
-  const enters = spawn([-1, 0, 40]);
+  const stays = spawn([-radius, 0, 0]);
+  const leaves = spawn([radius - 2, 0, 0]);
+  const enters = spawn([-1, 0, radius]);
   rebuildNeighborGrid(world);
   updateNeighbors(world);
   assert.deepEqual(new Set(source.targetsFor(NeighborOf)), new Set([stays, leaves]));
@@ -72,8 +75,8 @@ await test('neighbor relations change only when a boid enters or leaves range', 
   updateNeighbors(world);
   assert.deepEqual(changes, []);
 
-  leaves.set(Position, { value: [40, 0, 0] });
-  enters.set(Position, { value: [-1, 0, 39] });
+  leaves.set(Position, { value: [radius, 0, 0] });
+  enters.set(Position, { value: [-1, 0, radius - 1] });
   rebuildNeighborGrid(world);
   updateNeighbors(world);
   assert.deepEqual(changes, [
@@ -83,16 +86,17 @@ await test('neighbor relations change only when a boid enters or leaves range', 
   assert.deepEqual(new Set(source.targetsFor(NeighborOf)), new Set([stays, enters]));
 });
 
-await test('a crowded flock selects the first neighbors in range up to the cap', (t) => {
+await test('a crowded flock follows the closest birds in range up to the cap', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const { spawn } = boidActions(world);
   // Each flock straddles cell boundaries, with open space between the two flocks.
   for (let i = 0; i < 50; i++) {
-    const x = (i % 5) * 19 - 41;
+    const x = (i % 5) * 7 - 17;
     const y = Math.floor(i / 5) - 5;
-    spawn([x, y, 0]);
-    spawn([x + 320, y - 320, 0]);
+    const z = ((i % 3) - 1) * 3;
+    spawn([x, y, z]);
+    spawn([x + 320, y - 320, z]);
   }
   rebuildNeighborGrid(world);
   updateNeighbors(world);
@@ -108,10 +112,31 @@ await test('a crowded flock selects the first neighbors in range up to the cap',
           other !== boid &&
           vec3.distance(other.position, boid.position) < flockSettings.neighborRadius
       )
+      .sort(
+        (a, b) =>
+          vec3.squaredDistance(boid.position, a.position) -
+          vec3.squaredDistance(boid.position, b.position)
+      )
       .slice(0, flockSettings.maxNeighbors)
       .map((other) => other.entity);
     assert.deepEqual(new Set(boid.entity.targetsFor(NeighborOf)), new Set(expected));
   }
+});
+
+await test('a bird flying straight toward the boundary turns before reaching it', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.set(FlockBounds, { radius: 60 });
+  world.set(Time, { delta: 1 / 60 });
+  const bird = boidActions(world).spawn([48, 0, 0], [16, 0, 0]);
+  let furthest = 0;
+  for (let frame = 0; frame < 120; frame++) {
+    avoidEdges(world);
+    moveBoids(world);
+    furthest = Math.max(furthest, vec3.length(bird.get(Position)!.value));
+  }
+  assert.ok(furthest < 61);
+  assert.ok(bird.get(Velocity)!.value[0] < 0);
 });
 
 await test('changing flock size preserves survivors and can repopulate an empty flock', (t) => {

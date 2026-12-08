@@ -4,6 +4,8 @@ import {
   applyCohesion,
   applySeparation,
   avoidEdges,
+  avoidPointer,
+  followAirCurrents,
   moveBoids,
 } from '../../boids/systems';
 import { rebuildNeighborGrid, updateNeighbors } from '../../neighbors/systems';
@@ -16,7 +18,9 @@ export const schedule = [
   applyCohesion,
   applySeparation,
   applyAlignment,
+  followAirCurrents,
   avoidEdges,
+  avoidPointer,
   moveBoids,
 ];
 

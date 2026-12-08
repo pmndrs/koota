@@ -2,8 +2,9 @@ import type { Entity, World } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../boids/config';
 import { Position, Velocity } from '../boids/traits';
+import { neighborActions } from './actions';
 import { buildNeighborGrid } from './grid';
-import { NeighborGrid, NeighborOf } from './traits';
+import { NeighborGrid } from './traits';
 
 export function rebuildNeighborGrid(world: World) {
   const positions = world.query(Position, Velocity).select(Position);
@@ -12,23 +13,33 @@ export function rebuildNeighborGrid(world: World) {
 
 export function updateNeighbors(world: World) {
   const { boids, cells, radius } = world.get(NeighborGrid)!;
-  const { maxNeighbors } = flockSettings;
+  const maxNeighbors = Math.floor(flockSettings.maxNeighbors);
+  const neighbors = neighborActions(world);
+
   const next: Entity[] = [];
+  const distances: number[] = [];
   for (const boid of boids) {
     next.length = 0;
+    distances.length = 0;
+    let cutoff = radius * radius;
     for (const other of cells[boid.cell]) {
-      if (next.length >= maxNeighbors) break;
+      if (maxNeighbors <= 0) break;
       if (boid === other) continue;
-      if (vec3.squaredDistance(boid.position, other.position) >= radius ** 2) continue;
-      next.push(other.entity);
+      const distance = vec3.squaredDistance(boid.position, other.position);
+      if (distance >= cutoff) continue;
+
+      // Insert by distance, dropping the farthest bird once the list fills.
+      let i = Math.min(next.length, maxNeighbors - 1);
+      while (i > 0 && distance < distances[i - 1]) {
+        next[i] = next[i - 1];
+        distances[i] = distances[i - 1];
+        i--;
+      }
+      next[i] = other.entity;
+      distances[i] = distance;
+      if (next.length === maxNeighbors) cutoff = distances[maxNeighbors - 1];
     }
 
-    const previous = boid.entity.targetsFor(NeighborOf);
-    for (const target of previous) {
-      if (!next.includes(target)) boid.entity.remove(NeighborOf(target));
-    }
-    for (const target of next) {
-      if (!previous.includes(target)) boid.entity.add(NeighborOf(target));
-    }
+    neighbors.set(boid.entity, next);
   }
 }

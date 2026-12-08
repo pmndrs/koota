@@ -7,11 +7,12 @@ body,
 }
 
 body {
-  background: #000;
+  background-color: #70486d;
 }
 
 #app > canvas {
   display: block;
+  touch-action: none;
   width: 100%;
   height: 100%;
 }
