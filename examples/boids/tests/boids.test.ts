@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Entity } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../src/boids/config';
-import { updateNeighbors } from '../src/boids/systems';
+import { updateNeighbors } from '../src/neighbors/systems';
 import { boidActions, createWorld, NeighborOf, Position, runSchedule, Velocity } from '../src';
 import { Time } from '../src/time/traits';
 

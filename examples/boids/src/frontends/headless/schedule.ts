@@ -5,8 +5,8 @@ import {
   applySeparation,
   avoidEdges,
   moveBoids,
-  updateNeighbors,
 } from '../../boids/systems';
+import { updateNeighbors } from '../../neighbors/systems';
 import { updateTime } from '../../time/systems';
 
 export const schedule = [
