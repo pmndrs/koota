@@ -11,9 +11,7 @@ body {
   position: absolute;
   left: 0;
   top: 0;
-  width: 100px;
-  height: 100px;
-  background-color: red;
+  touch-action: none;
   border-radius: 50%;
   overflow: hidden;
   will-change: transform;
