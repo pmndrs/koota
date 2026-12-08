@@ -6,11 +6,12 @@ import {
   avoidEdges,
   moveBoids,
 } from '../../boids/systems';
-import { updateNeighbors } from '../../neighbors/systems';
+import { rebuildNeighborGrid, updateNeighbors } from '../../neighbors/systems';
 import { updateTime } from '../../time/systems';
 
 export const schedule = [
   updateTime,
+  rebuildNeighborGrid,
   updateNeighbors,
   applyCohesion,
   applySeparation,

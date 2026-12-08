@@ -3,8 +3,16 @@ import { test } from 'node:test';
 import type { Entity } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../src/boids/config';
-import { updateNeighbors } from '../src/neighbors/systems';
-import { boidActions, createWorld, NeighborOf, Position, runSchedule, Velocity } from '../src';
+import { rebuildNeighborGrid, updateNeighbors } from '../src/neighbors/systems';
+import {
+  boidActions,
+  createWorld,
+  NeighborGrid,
+  NeighborOf,
+  Position,
+  runSchedule,
+  Velocity,
+} from '../src';
 import { Time } from '../src/time/traits';
 
 await test('coincident boids separate and an isolated stationary boid reaches cruising speed', (t) => {
@@ -32,6 +40,7 @@ await test('a zero neighbor limit clears existing relations', (t) => {
   const { spawn } = boidActions(world);
   const a = spawn([0, 0, 0]);
   const b = spawn([1, 0, 0]);
+  rebuildNeighborGrid(world);
   updateNeighbors(world);
   assert.deepEqual(a.targetsFor(NeighborOf), [b]);
 
@@ -49,6 +58,7 @@ await test('neighbor relations change only when a boid enters or leaves range', 
   const stays = spawn([-40, 0, 0]);
   const leaves = spawn([38, 0, 0]);
   const enters = spawn([-1, 0, 40]);
+  rebuildNeighborGrid(world);
   updateNeighbors(world);
   assert.deepEqual(new Set(source.targetsFor(NeighborOf)), new Set([stays, leaves]));
 
@@ -64,6 +74,7 @@ await test('neighbor relations change only when a boid enters or leaves range', 
 
   leaves.set(Position, { value: [40, 0, 0] });
   enters.set(Position, { value: [-1, 0, 39] });
+  rebuildNeighborGrid(world);
   updateNeighbors(world);
   assert.deepEqual(changes, [
     ['remove', leaves],
@@ -83,6 +94,7 @@ await test('a crowded flock selects the first neighbors in range up to the cap',
     spawn([x, y, 0]);
     spawn([x + 320, y - 320, 0]);
   }
+  rebuildNeighborGrid(world);
   updateNeighbors(world);
 
   const boids = world.query(Position, Velocity).map((entity) => ({
@@ -116,10 +128,17 @@ await test('changing flock size preserves survivors and can repopulate an empty 
   const survivors = world.query(Position, Velocity).toArray();
   assert.equal(survivors.length, 1);
   assert.ok(flock.includes(survivors[0]));
+  runSchedule(world);
+  assert.deepEqual(
+    world.get(NeighborGrid)!.boids.map((boid) => boid.entity),
+    survivors
+  );
   setCount(0);
   runSchedule(world);
   assert.equal(world.query(Position, Velocity).length, 0);
+  assert.deepEqual(world.get(NeighborGrid)!.boids, []);
   setCount(3);
   runSchedule(world);
   assert.equal(world.query(Position, Velocity).length, 3);
+  assert.equal(world.get(NeighborGrid)!.boids.length, 3);
 });
