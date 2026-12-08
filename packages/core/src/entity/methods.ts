@@ -6,14 +6,15 @@ import { $internal } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
+import { getRelationPairRecord } from '../relation/pairs';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import { subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
+import { getTraitInstance } from '../trait/registry';
 import {
   addTrait,
   hasEntityRelationPair,
   getTraitTargets,
-  getTrait,
   removeTrait,
   setTraitChanged,
   setTrait,
@@ -83,7 +84,18 @@ export function installEntityMethods() {
     },
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
-      return getTrait(getEntityContext(this), this, trait, out);
+      const ctx = getEntityContext(this);
+      if (assertsEnabled) assertEntityAlive(ctx, this);
+      if (typeof trait !== 'function') return getRelationPairRecord(ctx, this, trait, out);
+      // The entity's own world holds every trait set in its shared mask.
+      const eid = getEntityId(this);
+      const traitCtx = trait[$internal];
+      const mask = traitCtx.sharedMask;
+      if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return undefined;
+      const store = getTraitInstance(ctx.traitInstances, trait)!.store;
+      return out === undefined
+        ? traitCtx.get(ctx, eid, store)
+        : traitCtx.getInto(ctx, eid, store, out);
     },
 
     set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
