@@ -1,7 +1,0 @@
-{
-  "extends": "@config/typescript/node.json",
-  "compilerOptions": {
-    "lib": ["DOM", "WebWorker", "ESNext"]
-  },
-  "include": ["src"]
-}

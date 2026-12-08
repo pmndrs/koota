@@ -14,7 +14,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@examples/bench-tools": "workspace:*",
     "koota": "workspace:*",
     "math": "catalog:",
     "three": "catalog:"

@@ -14,7 +14,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@examples/bench-tools": "workspace:*",
     "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
     "react": "catalog:",

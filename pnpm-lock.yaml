@@ -146,9 +146,6 @@ importers:
 
   examples/boids:
     dependencies:
-      '@examples/bench-tools':
-        specifier: workspace:*
-        version: link:../tools/bench-tools
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -197,30 +194,8 @@ importers:
         specifier: 'catalog:'
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)
 
-  examples/graph-traversal:
-    dependencies:
-      '@examples/bench-tools':
-        specifier: workspace:*
-        version: link:../tools/bench-tools
-      directed:
-        specifier: 'catalog:'
-        version: 0.1.6(@types/react@19.3.0)(react@19.3.1)
-      koota:
-        specifier: workspace:*
-        version: link:../../packages/publish
-    devDependencies:
-      '@config/oxlint':
-        specifier: workspace:*
-        version: link:../../.config/oxlint
-      '@config/typescript':
-        specifier: workspace:*
-        version: link:../../.config/typescript
-
   examples/n-body:
     dependencies:
-      '@examples/bench-tools':
-        specifier: workspace:*
-        version: link:../tools/bench-tools
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
@@ -261,9 +236,6 @@ importers:
 
   examples/party-particles:
     dependencies:
-      '@examples/bench-tools':
-        specifier: workspace:*
-        version: link:../tools/bench-tools
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -360,19 +332,6 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15)
-
-  examples/tools/bench-tools:
-    dependencies:
-      web-worker:
-        specifier: ^1.5.0
-        version: 1.5.0
-    devDependencies:
-      '@config/oxlint':
-        specifier: workspace:*
-        version: link:../../../.config/oxlint
-      '@config/typescript':
-        specifier: workspace:*
-        version: link:../../../.config/typescript
 
   packages/collections:
     dependencies:
@@ -2301,9 +2260,6 @@ packages:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  web-worker@1.5.0:
-    resolution: {integrity: sha512-RiMReJrTAiA+mBjGONMnjVDP2u3p9R1vkcGz6gDIrOMT3oGuYwX2WRMYI9ipkphSuE5XKEhydbhNEJh4NY9mlw==}
-
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
@@ -3710,8 +3666,6 @@ snapshots:
   w3c-xmlserializer@6.0.0:
     dependencies:
       xml-name-validator: 5.0.0
-
-  web-worker@1.5.0: {}
 
   webidl-conversions@8.0.1: {}
 
