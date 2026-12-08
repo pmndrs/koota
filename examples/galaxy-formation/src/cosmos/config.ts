@@ -1,13 +1,25 @@
-export const DARK_MATTER_COUNT = 4000;
-export const GAS_COUNT = 4000;
+import { G, KM_PER_S } from '../units';
 
-// The starting cloud, in units where G is 1 and its dynamical time is 1
-export const CLOUD_RADIUS = 100;
-export const CLOUD_MASS = 1_000_000;
-// About 85 percent of matter is dark
-export const DARK_MATTER_SHARE = 0.85;
+export const DARK_MATTER_COUNT = 12_000;
+export const GAS_COUNT = 12_000;
 
-// The outward flow at the edge, as a share of the speed that escapes the cloud
-export const EXPANSION = 0.5;
-// The spin at the edge, as a share of the speed of a circular orbit there
-export const SPIN = 0.25;
+// A halo the mass of the Milky Way's, in solar masses. Its mean density is 200 times the critical
+// density of the universe
+export const HALO_MASS = 1e12;
+
+// Planck 2018 cosmology: the Hubble constant in km/s/Mpc and the share of matter in baryons
+export const HUBBLE = 67.66;
+export const BARYON_FRACTION = 0.02242 / (HUBBLE / 100) ** 2 / 0.3111;
+
+// The median spin of halos, Bullock et al. 2001
+export const SPIN = 0.035;
+
+const hubbleRate = (HUBBLE * KM_PER_S) / 1000;
+const criticalDensity = (3 * hubbleRate ** 2) / (8 * Math.PI * G);
+// The radius inside which the halo's mean density is 200 times critical, and the speed of a
+// circular orbit there
+export const VIRIAL_RADIUS = Math.cbrt((3 * HALO_MASS) / (4 * Math.PI * 200 * criticalDensity));
+export const VIRIAL_SPEED = Math.sqrt((G * HALO_MASS) / VIRIAL_RADIUS);
+
+// How centrally concentrated a halo of this mass is in Planck cosmology, Dutton & Macciò 2014
+export const CONCENTRATION = 10 ** (0.905 - 0.101 * Math.log10((HALO_MASS * HUBBLE) / 100 / 1e12));
