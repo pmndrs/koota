@@ -59,11 +59,11 @@ export function updateNeighbors(world: World) {
 export function applyCohesion(world: World) {
   const positions = world.query(Position);
   const center = vec3.create();
-  const neighborPosition = Position.record();
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors) => {
       vec3.zero(center);
+      const neighborPosition = Position.record();
       for (const neighbor of neighbors) {
         vec3.add(center, center, positions.get(neighbor, neighborPosition).value);
       }
@@ -76,11 +76,11 @@ export function applyCohesion(world: World) {
 export function applySeparation(world: World) {
   const positions = world.query(Position);
   const offset = vec3.create();
-  const neighborPosition = Position.record();
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
       const strength = flockSettings.separation / neighbors.length;
+      const neighborPosition = Position.record();
       for (const neighbor of neighbors) {
         vec3.subtract(offset, position, positions.get(neighbor, neighborPosition).value);
         const distanceSquared = vec3.squaredLength(offset);
@@ -97,11 +97,11 @@ export function applySeparation(world: World) {
 export function applyAlignment(world: World) {
   const velocities = world.query(Velocity);
   const mean = vec3.create();
-  const neighborVelocity = Velocity.record();
   world
     .query(Acceleration, R(Velocity), NeighborOf('*'))
     .each(({ value: acceleration }, { value: velocity }, neighbors) => {
       vec3.zero(mean);
+      const neighborVelocity = Velocity.record();
       for (const neighbor of neighbors) {
         vec3.add(mean, mean, velocities.get(neighbor, neighborVelocity).value);
       }
