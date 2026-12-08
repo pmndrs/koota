@@ -7,7 +7,7 @@
     "@pmndrs/labs": "catalog:",
     "directed": "catalog:",
     "koota": "workspace:*",
-    "math": "1.0.0-canary-37519dcd-20260903"
+    "math": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",

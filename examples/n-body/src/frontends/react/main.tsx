@@ -1,7 +1,8 @@
 import { WorldProvider } from 'koota/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { bodyActions, createWorld } from '../../index';
+import { bodyActions } from '../../bodies/actions';
+import { createWorld } from '../../world';
 import { NBody } from './n-body';
 
 const world = createWorld();

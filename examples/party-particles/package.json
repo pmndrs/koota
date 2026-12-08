@@ -1,0 +1,29 @@
+{
+  "name": "@examples/party-particles",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Stress test that repeatedly spawns and destroys short-lived particles",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "dev": "vite",
+    "dev:three": "vite --open /",
+    "dev:webgpu": "vite --open /webgpu/",
+    "headless": "tsx src/frontends/headless/main.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@examples/bench-tools": "workspace:*",
+    "koota": "workspace:*",
+    "math": "catalog:",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@config/oxlint": "workspace:*",
+    "@config/typescript": "workspace:*",
+    "@types/three": "catalog:",
+    "@webgpu/types": "0.1.74",
+    "vite": "catalog:"
+  }
+}

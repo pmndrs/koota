@@ -16,6 +16,18 @@ body {
   background-color: #000;
 }
 
+#app > p {
+  padding: 1rem;
+  color: #ededed;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+
+#app > p a {
+  color: inherit;
+}
+
 #app > canvas {
   display: block;
   width: 100%;

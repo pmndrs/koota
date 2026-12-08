@@ -39,15 +39,17 @@ The `skills/koota` directory contains a skill with reference documentation for t
 
 - Organize an app's source by domain. Introduce a domain when you can name the concept it owns, state its responsibility in one sentence, and explain what other domains can rely on. For example, `time` owns how elapsed time becomes a simulation delta.
 - Express the contract in code. Traits describe state, actions expose commands, and systems expose work the schedule can order. Document assumptions such as units or update order where callers need them.
-- Compose complex domains from simpler ones. Dependencies point toward the simpler domain. For example, motion reads the clock, and the clock works independently of motion. Coordinate peer systems in the app's schedule.
-- Let the file structure reflect the complexity. A small domain can fit in one file. Use `traits.ts`, `actions.ts`, and `systems.ts` as needed. Give a nested concept its own named file when it becomes substantial, and a subdirectory when it has supporting pieces of its own.
+- Compose complex domains from simpler ones. Dependencies point toward the simpler domain. For example, motion reads the clock, and the clock works independently of motion. Coordinate peer systems in the schedule that runs them.
+- Reserve `traits.ts` for imports and trait definitions. When a domain owns both state and scheduled work, put them in `traits.ts` and `systems.ts`, even if each file is short. Inline simple one-use setup, such as allocating a buffer, where its inputs are known.
+- Give a nested concept its own named file when it becomes substantial, and a subdirectory when it has supporting pieces of its own.
 - Define actions with `createActions`. Let the group supply the noun and the method describe the operation, as in `bodyActions(world).initialize()` or `repulsorActions(world).spawn(position)`. Call an action directly when a wrapper would only forward the call.
 
-### Setup and execution
+### Frontends and schedules
 
-- Define `createWorld()` in the app's root `src/world.ts`. It creates the world with its initial singleton traits. Domains that need initialization run it during setup.
-- Keep `src/index.ts` for public exports. Define `runSchedule(world)` in `src/schedule.ts` and list systems in execution order. In a frame-driven simulation, update the clock before systems that consume its delta.
-- Keep rendering and input in `frontends/`. Place shared view logic alongside renderer-specific directories. Browser and headless entry points run the same simulation schedule.
+- Define `createWorld()` with initial singleton traits in `src/world.ts`. Initialize domains during setup. Keep public exports in `src/index.ts`.
+- In multi-frontend examples, put each entry (including headless) under `src/frontends/<name>/`, with `main.ts` or `main.tsx` beside `schedule.ts`.
+- Each frontend runs its own schedule of shared and frontend-specific systems. Update the clock before systems that read its delta. See the [N-body Three schedule](examples/n-body/src/frontends/three/schedule.ts).
+- Keep renderer setup, uploads, and draw calls in the frontend. Keep shared logic in its domain under `src/`.
 
 ## Commit Messages
 

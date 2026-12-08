@@ -1,11 +1,12 @@
 import { addAfterEffect, Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import Stats from 'three/addons/libs/stats.module.js';
-import { BODY_COUNT, MAX_RADIUS, runSchedule } from '../../index';
-import { frontendActions } from '../actions';
-import { getMaxPixelRatio } from '../rendering';
-import { syncInstances } from '../systems';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
+import { attachPointer } from '../../input/pointer';
+import { meshActions } from '../three/actions';
+import { mountUI } from '../../ui';
+import { getMaxPixelRatio } from '../../viewport';
+import { schedule } from './schedule';
 
 function onWindowResize(notify: () => void) {
   window.addEventListener('resize', notify);
@@ -13,17 +14,13 @@ function onWindowResize(notify: () => void) {
 }
 
 export function NBody() {
-  const { spawnAtPointer } = useActions(frontendActions);
   const frustumSize = 7000;
   const maxDpr = useSyncExternalStore(onWindowResize, () =>
     getMaxPixelRatio(window.innerWidth, window.innerHeight)
   );
-  const isPointerDown = useRef(false);
 
   useEffect(() => {
-    const fps = new Stats();
-    fps.dom.style.pointerEvents = 'none';
-    document.body.appendChild(fps.dom);
+    const fps = mountUI(document.body);
     const unsubscribe = addAfterEffect(() => fps.update());
     return () => {
       unsubscribe();
@@ -41,21 +38,9 @@ export function NBody() {
         far: 500,
         position: [0, 0, 100],
       }}
-      onPointerDown={(event) => {
-        isPointerDown.current = true;
-        spawnAtPointer(event, frustumSize);
-      }}
-      onPointerMove={(event) => {
-        if (isPointerDown.current) spawnAtPointer(event, frustumSize);
-      }}
-      onPointerUp={() => {
-        isPointerDown.current = false;
-      }}
-      onPointerOut={() => {
-        isPointerDown.current = false;
-      }}
     >
       <CameraZoom frustumSize={frustumSize} />
+      <PointerInput frustumSize={frustumSize} />
       <Bodies />
     </Canvas>
   );
@@ -71,13 +56,19 @@ function CameraZoom({ frustumSize }: { frustumSize: number }) {
   return null;
 }
 
+function PointerInput({ frustumSize }: { frustumSize: number }) {
+  const world = useWorld();
+  const canvas = useThree((state) => state.gl.domElement);
+  useEffect(() => attachPointer(world, canvas, frustumSize), [world, canvas, frustumSize]);
+  return null;
+}
+
 function Bodies() {
   const world = useWorld();
-  const { setMesh } = useActions(frontendActions);
+  const { setMesh } = useActions(meshActions);
 
   useFrame(() => {
-    runSchedule(world);
-    syncInstances(world);
+    for (const system of schedule) system(world);
   });
 
   return (

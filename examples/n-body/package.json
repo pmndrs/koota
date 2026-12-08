@@ -8,7 +8,8 @@
     "dev": "vite",
     "dev:three": "vite --open /",
     "dev:react": "vite --open /react/",
-    "headless": "tsx src/headless.ts",
+    "dev:webgpu": "vite --open /webgpu/",
+    "headless": "tsx src/frontends/headless/main.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
@@ -25,6 +26,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@types/three": "catalog:",
+    "@webgpu/types": "0.1.74",
     "@vitejs/plugin-react": "catalog:",
     "vite": "catalog:"
   }

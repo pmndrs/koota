@@ -1,6 +1,6 @@
 import { createActions, Not } from 'koota';
 import { BODY_COUNT, MAX_RADIUS, SPEED } from './config';
-import { Acceleration, bodyTraits, Circle, IsCentralMass, Mass, Position, Velocity } from './traits';
+import { Acceleration, Circle, IsCentralMass, Mass, Position, Velocity } from './traits';
 
 function randInRange(min: number, max: number) {
   return min + Math.random() * (max - min);
@@ -17,10 +17,10 @@ export const bodyActions = createActions((world) => ({
       IsCentralMass
     );
     for (let i = 1; i < BODY_COUNT; i++) {
-      world.spawn(...bodyTraits);
+      world.spawn(Position, Velocity, Mass, Circle, Acceleration);
     }
 
-    const orbiters = world.query(...bodyTraits, Not(IsCentralMass));
+    const orbiters = world.query(Position, Velocity, Mass, Circle, Acceleration, Not(IsCentralMass));
 
     const baseMass = 0.1;
     const massVariation = 0.8;

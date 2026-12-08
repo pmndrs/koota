@@ -1,51 +1,36 @@
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
-import Stats from 'three/addons/libs/stats.module.js';
-import { BODY_COUNT, bodyActions, createWorld, MAX_RADIUS, runSchedule } from '../../index';
-import { frontendActions } from '../actions';
-import { syncInstances } from '../systems';
+import { bodyActions } from '../../bodies/actions';
+import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
+import { attachPointer } from '../../input/pointer';
+import { mountUI } from '../../ui';
+import { viewHeight } from '../../viewport';
+import { createWorld } from '../../world';
+import { meshActions } from './actions';
 import { createScene } from './scene';
+import { schedule } from './schedule';
+import { ThreeScene } from './traits';
 
 const world = createWorld();
+const view = createScene(viewHeight);
+world.add(ThreeScene(view));
 bodyActions(world).initialize();
-
-const { setMesh, spawnAtPointer } = frontendActions(world);
-const frustumSize = 8000;
-const { renderer, camera, scene } = createScene(frustumSize);
-document.getElementById('app')!.appendChild(renderer.domElement);
 
 const mesh = new InstancedMesh(
   new CircleGeometry(MAX_RADIUS / 1.5, 12),
   new MeshBasicMaterial(),
   BODY_COUNT + 200
 );
-setMesh(mesh);
-scene.add(mesh);
-renderer.compile(scene, camera);
+meshActions(world).setMesh(mesh);
+view.scene.add(mesh);
+view.renderer.compile(view.scene, view.camera);
 
-const fps = new Stats();
-fps.dom.style.pointerEvents = 'none';
-document.body.appendChild(fps.dom);
-
-let isPointerDown = false;
-
-renderer.domElement.addEventListener('pointerdown', (event) => {
-  isPointerDown = true;
-  spawnAtPointer(event, frustumSize);
-});
-renderer.domElement.addEventListener('pointermove', (event) => {
-  if (isPointerDown) spawnAtPointer(event, frustumSize);
-});
-renderer.domElement.addEventListener('pointerup', () => {
-  isPointerDown = false;
-});
-renderer.domElement.addEventListener('pointerout', () => {
-  isPointerDown = false;
-});
+const app = document.getElementById('app')!;
+app.append(view.renderer.domElement);
+attachPointer(world, view.renderer.domElement, viewHeight);
+const fps = mountUI(app);
 
 function frame() {
-  runSchedule(world);
-  syncInstances(world);
-  renderer.render(scene, camera);
+  for (const system of schedule) system(world);
   fps.update();
   requestAnimationFrame(frame);
 }
