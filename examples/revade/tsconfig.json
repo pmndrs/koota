@@ -1,5 +1,6 @@
 {
   "extends": "@config/typescript/react.json",
-  "include": ["src", ".triplex/provider.tsx"],
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src", "tests"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -307,6 +307,9 @@ importers:
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
+      math:
+        specifier: 'catalog:'
+        version: 0.0.0-canary-20261203-14f51529
       react:
         specifier: 'catalog:'
         version: 19.3.1

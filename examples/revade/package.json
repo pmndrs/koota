@@ -1,18 +1,22 @@
 {
-  "name": "@app/revade",
+  "name": "@examples/revade",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
     "dev:react": "vite --open",
-    "build": "tsc && vite build",
+    "headless": "tsx src/frontends/headless/main.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "tsc --noEmit && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
     "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
+    "math": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "three": "catalog:"
