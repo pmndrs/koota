@@ -1,6 +1,12 @@
 import type { World } from 'koota';
-import { applyAlignment, applyCohesion, applySeparation, avoidEdges } from '../../boids/steering';
-import { moveBoids, updateNeighbors } from '../../boids/systems';
+import {
+  applyAlignment,
+  applyCohesion,
+  applySeparation,
+  avoidEdges,
+  moveBoids,
+  updateNeighbors,
+} from '../../boids/systems';
 import { updateTime } from '../../time/systems';
 
 export const schedule = [
