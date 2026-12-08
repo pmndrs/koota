@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { vec3 } from 'math';
 import { Time } from '../time/traits';
 import { flockSettings } from './config';
@@ -6,9 +6,10 @@ import { Acceleration, FlockBounds, NeighborOf, Position, Velocity } from './tra
 
 export function updateNeighbors(world: World) {
   const { neighborRadius, maxNeighbors } = flockSettings;
-  const boids = world.query(Position, Velocity).map((entity) => ({
+  const positions = world.query(Position, Velocity).select(Position);
+  const boids = positions.map((entity) => ({
     entity,
-    position: entity.get(Position)!.value,
+    position: positions.get(entity).value,
   }));
 
   // Rebuild the relations each step so flocking exercises relation creation and removal.
@@ -26,6 +27,7 @@ export function updateNeighbors(world: World) {
 }
 
 export function applyCohesion(world: World) {
+  const positions = world.query(Position);
   const center = vec3.create();
   const neighborPosition = Position.record();
   world
@@ -33,7 +35,7 @@ export function applyCohesion(world: World) {
     .each(({ value: acceleration }, { value: position }, neighbors) => {
       vec3.zero(center);
       for (const neighbor of neighbors) {
-        vec3.add(center, center, neighbor.get(Position, neighborPosition)!.value);
+        vec3.add(center, center, positions.get(neighbor, neighborPosition).value);
       }
       vec3.scale(center, center, 1 / neighbors.length);
       vec3.subtract(center, center, position);
@@ -42,6 +44,7 @@ export function applyCohesion(world: World) {
 }
 
 export function applySeparation(world: World) {
+  const positions = world.query(Position);
   const offset = vec3.create();
   const neighborPosition = Position.record();
   world
@@ -49,7 +52,7 @@ export function applySeparation(world: World) {
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
       const strength = flockSettings.separation / neighbors.length;
       for (const neighbor of neighbors) {
-        vec3.subtract(offset, position, neighbor.get(Position, neighborPosition)!.value);
+        vec3.subtract(offset, position, positions.get(neighbor, neighborPosition).value);
         const distanceSquared = vec3.squaredLength(offset);
         if (distanceSquared === 0) {
           // Coincident neighbors have no direction between them. Give the pair opposite nudges.
@@ -62,6 +65,7 @@ export function applySeparation(world: World) {
 }
 
 export function applyAlignment(world: World) {
+  const velocities = world.query(Velocity);
   const mean = vec3.create();
   const neighborVelocity = Velocity.record();
   world
@@ -69,7 +73,7 @@ export function applyAlignment(world: World) {
     .each(({ value: acceleration }, { value: velocity }, neighbors) => {
       vec3.zero(mean);
       for (const neighbor of neighbors) {
-        vec3.add(mean, mean, neighbor.get(Velocity, neighborVelocity)!.value);
+        vec3.add(mean, mean, velocities.get(neighbor, neighborVelocity).value);
       }
       vec3.scale(mean, mean, 1 / neighbors.length);
       vec3.subtract(mean, mean, velocity);
@@ -78,21 +82,21 @@ export function applyAlignment(world: World) {
 }
 
 export function avoidEdges(world: World) {
-  const { radius } = world.get(FlockBounds)!;
-  world.query(Acceleration, R(Position)).each(({ value: acceleration }, { value: position }) => {
-    const distance = vec3.length(position);
-    if (distance <= radius) return;
-    const strength = flockSettings.edgeStrength * (1 + (distance - radius) * 0.5);
-    vec3.scaleAndAdd(acceleration, acceleration, position, -strength / distance);
-  });
+  world
+    .query(Acceleration, R(Position, Global(FlockBounds)))
+    .each(({ value: acceleration }, { value: position }, { radius }) => {
+      const distance = vec3.length(position);
+      if (distance <= radius) return;
+      const strength = flockSettings.edgeStrength * (1 + (distance - radius) * 0.5);
+      vec3.scaleAndAdd(acceleration, acceleration, position, -strength / distance);
+    });
 }
 
 export function moveBoids(world: World) {
-  const { delta } = world.get(Time)!;
   const { minSpeed, maxSpeed } = flockSettings;
   world
-    .query(Position, Velocity, Acceleration)
-    .each(({ value: position }, { value: velocity }, { value: acceleration }) => {
+    .query(Position, Velocity, Acceleration, R(Global(Time)))
+    .each(({ value: position }, { value: velocity }, { value: acceleration }, { delta }) => {
       vec3.scaleAndAdd(velocity, velocity, acceleration, delta);
       vec3.zero(acceleration);
       const speed = vec3.length(velocity);
