@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, type Entity, type World } from 'koota';
 import { vec3 } from 'math';
 import { Time } from '../time/traits';
 import { flockSettings } from './config';
@@ -7,21 +7,37 @@ import { Acceleration, FlockBounds, NeighborOf, Position, Velocity } from './tra
 export function updateNeighbors(world: World) {
   const { neighborRadius, maxNeighbors } = flockSettings;
   const positions = world.query(Position, Velocity).select(Position);
-  const boids = positions.map((entity) => ({
-    entity,
-    position: positions.get(entity).value,
-  }));
+  const boids = positions.map((entity) => {
+    const { value: position } = positions.get(entity);
+    return { entity, position, band: Math.floor(position[0] / (neighborRadius || 1)) };
+  });
 
-  // Rebuild the relations each step so flocking exercises relation creation and removal.
+  // A boid can reach only its own X band and the two beside it. Keep candidates in query order.
+  const candidatesByBand = new Map<number, typeof boids>();
   for (const boid of boids) {
-    boid.entity.remove(NeighborOf('*'));
-    let count = 0;
-    for (const other of boids) {
-      if (count >= maxNeighbors) break;
+    for (const band of new Set([boid.band - 1, boid.band, boid.band + 1])) {
+      const candidates = candidatesByBand.get(band);
+      if (candidates) candidates.push(boid);
+      else candidatesByBand.set(band, [boid]);
+    }
+  }
+
+  const next: Entity[] = [];
+  for (const boid of boids) {
+    next.length = 0;
+    for (const other of candidatesByBand.get(boid.band)!) {
+      if (next.length >= maxNeighbors) break;
       if (boid === other) continue;
       if (vec3.squaredDistance(boid.position, other.position) >= neighborRadius ** 2) continue;
-      boid.entity.add(NeighborOf(other.entity));
-      count++;
+      next.push(other.entity);
+    }
+
+    const previous = boid.entity.targetsFor(NeighborOf);
+    for (const target of previous) {
+      if (!next.includes(target)) boid.entity.remove(NeighborOf(target));
+    }
+    for (const target of next) {
+      if (!previous.includes(target)) boid.entity.add(NeighborOf(target));
     }
   }
 }

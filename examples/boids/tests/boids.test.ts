@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Entity } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../src/boids/config';
 import { updateNeighbors } from '../src/boids/systems';
@@ -38,6 +39,61 @@ await test('a zero neighbor limit clears existing relations', (t) => {
   updateNeighbors(world);
   assert.deepEqual(a.targetsFor(NeighborOf), []);
   assert.deepEqual(b.targetsFor(NeighborOf), []);
+});
+
+await test('neighbor relations change only when a boid enters or leaves range', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const { spawn } = boidActions(world);
+  const source = spawn([-1, 0, 0]);
+  const stays = spawn([-40, 0, 0]);
+  const leaves = spawn([38, 0, 0]);
+  const enters = spawn([-1, 0, 40]);
+  updateNeighbors(world);
+  assert.deepEqual(new Set(source.targetsFor(NeighborOf)), new Set([stays, leaves]));
+
+  const changes: Array<[string, Entity | undefined]> = [];
+  world.onAdd(NeighborOf, (entity, target) => {
+    if (entity === source) changes.push(['add', target]);
+  });
+  world.onRemove(NeighborOf, (entity, target) => {
+    if (entity === source) changes.push(['remove', target]);
+  });
+  updateNeighbors(world);
+  assert.deepEqual(changes, []);
+
+  leaves.set(Position, { value: [40, 0, 0] });
+  enters.set(Position, { value: [-1, 0, 39] });
+  updateNeighbors(world);
+  assert.deepEqual(changes, [
+    ['remove', leaves],
+    ['add', enters],
+  ]);
+  assert.deepEqual(new Set(source.targetsFor(NeighborOf)), new Set([stays, enters]));
+});
+
+await test('a crowded flock selects the first neighbors in range up to the cap', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const { spawn } = boidActions(world);
+  for (let i = 0; i < 50; i++) spawn([(i % 5) * 19 - 41, Math.floor(i / 5), 0]);
+  updateNeighbors(world);
+
+  const boids = world.query(Position, Velocity).map((entity) => ({
+    entity,
+    position: entity.get(Position)!.value,
+  }));
+  for (const boid of boids) {
+    const expected = boids
+      .filter(
+        (other) =>
+          other !== boid &&
+          vec3.distance(other.position, boid.position) < flockSettings.neighborRadius
+      )
+      .slice(0, flockSettings.maxNeighbors)
+      .map((other) => other.entity);
+    assert.deepEqual(new Set(boid.entity.targetsFor(NeighborOf)), new Set(expected));
+  }
 });
 
 await test('changing flock size preserves survivors and can repopulate an empty flock', (t) => {
