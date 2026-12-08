@@ -17,12 +17,14 @@
     "koota": "workspace:*",
     "math": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "stats.js": "0.17.0"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/stats.js": "0.17.4",
     "@vitejs/plugin-react": "catalog:",
     "@webgpu/types": "0.1.74",
     "vite": "catalog:"

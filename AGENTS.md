@@ -47,6 +47,7 @@ The `skills/koota` directory contains a skill with reference documentation for t
 ### Frontends and schedules
 
 - Define `createWorld()` with initial singleton traits in `src/world.ts`. Initialize domains during setup. Keep public exports in `src/index.ts`.
+- In React frontends, create the world at module scope. Mount `Startup` inside `WorldProvider` to create the initial state in an effect and clean up what it creates on unmount.
 - In multi-frontend examples, put each entry (including headless) under `src/frontends/<name>/`, with `main.ts` or `main.tsx` beside `schedule.ts`.
 - Each frontend runs its own schedule of shared and frontend-specific systems. Update the clock before systems that read its delta. See the [N-body Three schedule](examples/n-body/src/frontends/three/schedule.ts).
 - Keep renderer setup, uploads, and draw calls in the frontend. Keep shared logic in its domain under `src/`.

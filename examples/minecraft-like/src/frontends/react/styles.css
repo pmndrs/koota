@@ -24,6 +24,10 @@ body {
   overflow: hidden;
 }
 
+.fps-stats {
+  pointer-events: none;
+}
+
 #root {
   width: 100%;
   height: 100%;

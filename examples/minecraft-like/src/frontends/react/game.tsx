@@ -1,3 +1,4 @@
+import { Stats } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useWorld, useQueryFirst, useTrait } from 'koota/react';
 import { useMemo, useRef } from 'react';
@@ -34,7 +35,7 @@ export function Game() {
           return renderer;
         }}
       >
-        <GameLoop />
+        <Frameloop />
         <Sky />
         <ambientLight intensity={0.3 * Math.PI} />
         <Sun />
@@ -45,6 +46,7 @@ export function Game() {
         <CameraRenderer />
         <FirstPersonView />
       </Canvas>
+      <Stats className="fps-stats" />
       {new URLSearchParams(window.location.search).has('debug') && (
         <>
           <Clock />
@@ -55,7 +57,7 @@ export function Game() {
   );
 }
 
-function GameLoop() {
+function Frameloop() {
   const world = useWorld();
   useKeyboard(world);
   usePointer(world);
@@ -124,7 +126,7 @@ function Clock() {
   if (!time) return null;
 
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, color: 'white' }}>
+    <div style={{ position: 'absolute', top: 0, right: 0, color: 'white' }}>
       <div>Current Time: {(time.current / 1000).toFixed(2)} s</div>
       <div>Delta Time: {(time.delta * 1000).toFixed(4)} ms</div>
     </div>
@@ -138,7 +140,7 @@ function KeysView() {
   if (!keys) return null;
 
   return (
-    <div style={{ position: 'absolute', top: 50, left: 0, color: 'white' }}>
+    <div style={{ position: 'absolute', top: 50, right: 0, color: 'white' }}>
       <div>Pressed Keys: {Array.from(keys).join(', ')}</div>
     </div>
   );

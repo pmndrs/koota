@@ -24,6 +24,7 @@ export const ballActions = createActions((world) => {
     spawn,
     initialize() {
       const start = performance.now();
+      const balls: Entity[] = [];
       for (let i = 0; i < 1_000; i++) {
         const ball = spawn(4 + Math.random() * 16);
         ball.set(Ball, {
@@ -38,7 +39,9 @@ export const ballActions = createActions((world) => {
           WobblesOnHover({ strength: 2 }),
           WobblesOnIdle({ startsAt: start + i * 300, strength: 5 })
         );
+        balls.push(ball);
       }
+      return balls;
     },
     hover: (entity: Entity) => {
       const hover = entity.get(WobblesOnHover);

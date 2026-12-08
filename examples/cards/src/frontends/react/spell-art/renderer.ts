@@ -2,11 +2,17 @@ import type { World } from 'koota';
 import { SpellRenderer } from '../traits';
 import shader from './spell.wgsl?raw';
 
-export async function initializeSpellRenderer(world: World) {
+export async function initializeSpellRenderer(world: World, signal: AbortSignal) {
   const adapter = await navigator.gpu?.requestAdapter();
-  if (!adapter) return;
+  if (!adapter || signal.aborted) return;
   const device = await adapter.requestDevice();
+  const dispose = () => {
+    if (world.get(SpellRenderer)?.device === device) world.remove(SpellRenderer);
+    device.destroy();
+  };
   try {
+    if (signal.aborted) return;
+    signal.addEventListener('abort', dispose, { once: true });
     const format = navigator.gpu.getPreferredCanvasFormat();
     const module = device.createShaderModule({ code: shader });
     const pipeline = await device.createRenderPipelineAsync({
@@ -14,6 +20,7 @@ export async function initializeSpellRenderer(world: World) {
       vertex: { module, entryPoint: 'vertex' },
       fragment: { module, entryPoint: 'fragment', targets: [{ format }] },
     });
+    if (signal.aborted) return;
     world.add(
       SpellRenderer({
         device,
@@ -22,8 +29,8 @@ export async function initializeSpellRenderer(world: World) {
       })
     );
     await device.lost;
-    world.remove(SpellRenderer);
   } finally {
-    device.destroy();
+    signal.removeEventListener('abort', dispose);
+    dispose();
   }
 }

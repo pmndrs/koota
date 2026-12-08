@@ -1,9 +1,10 @@
 // Based on Hendrik Mans's Miniplex demo: https://github.com/hmans/miniplex/tree/main/apps/demo
-import { Canvas, useFrame } from '@react-three/fiber';
+import { addAfterEffect, Canvas, useFrame } from '@react-three/fiber';
 import type { Entity } from 'koota';
 import { useHas, useQuery, useQueryFirst, useTrait, useWorld } from 'koota/react';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { Group, Mesh } from 'three';
+import Stats from 'three/addons/libs/stats.module.js';
 import { Bullet } from '../../bullets/traits';
 import { Explosion, IsShieldVisible } from '../../combat/traits';
 import { IsEnemy } from '../../enemies/traits';
@@ -18,12 +19,23 @@ import { syncTransform } from './systems';
 import { SceneObject } from './traits';
 
 export function Revade() {
+  useEffect(() => {
+    const fps = new Stats();
+    fps.dom.style.pointerEvents = 'none';
+    document.body.append(fps.dom);
+    const unsubscribe = addAfterEffect(() => fps.update());
+    return () => {
+      unsubscribe();
+      fps.dom.remove();
+    };
+  }, []);
+
   return (
     <Canvas camera={{ position: [0, 0, 50], fov: 50, far: 2000 }}>
       <color attach="background" args={['#111']} />
       <ambientLight intensity={0.2} />
       <directionalLight position={[10, 10, 10]} intensity={0.4} />
-      <GameLoop />
+      <Frameloop />
       <PlayerShip />
       <Enemies />
       <Bullets />
@@ -32,7 +44,7 @@ export function Revade() {
   );
 }
 
-function GameLoop() {
+function Frameloop() {
   const world = useWorld();
   useEffect(() => attachKeyboard(world, window), [world]);
   useEffect(() => {

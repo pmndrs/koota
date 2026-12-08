@@ -180,6 +180,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      stats.js:
+        specifier: 0.17.0
+        version: 0.17.0
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -190,6 +193,9 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
+      '@types/stats.js':
+        specifier: 0.17.4
+        version: 0.17.4
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
@@ -322,6 +328,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      stats.js:
+        specifier: 0.17.0
+        version: 0.17.0
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -332,6 +341,9 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
+      '@types/stats.js':
+        specifier: 0.17.4
+        version: 0.17.4
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))

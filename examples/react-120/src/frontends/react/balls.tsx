@@ -1,6 +1,7 @@
 import type { Entity } from 'koota';
 import { useActions, useQuery, useTrait, useWorld } from 'koota/react';
 import { useCallback, useEffect } from 'react';
+import Stats from 'stats.js';
 import { ballActions } from '../../balls/actions';
 import { Ball, Bounds, Position } from '../../balls/traits';
 import { inputActions } from '../../input/actions';
@@ -12,20 +13,24 @@ export function Balls() {
   const balls = useQuery(Ball, Position);
 
   useEffect(() => {
+    const fps = new Stats();
+    fps.dom.style.pointerEvents = 'none';
+    document.body.append(fps.dom);
     const { cancel } = inputActions(world);
     function resize() {
       world.set(Bounds, { width: window.innerWidth, height: window.innerHeight });
     }
     function frame() {
       for (const system of schedule) system(world);
+      fps.update();
       frameId = requestAnimationFrame(frame);
     }
-    resize();
     window.addEventListener('resize', resize);
     window.addEventListener('blur', cancel);
     let frameId = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(frameId);
+      fps.dom.remove();
       window.removeEventListener('resize', resize);
       window.removeEventListener('blur', cancel);
       cancel();

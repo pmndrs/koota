@@ -1,6 +1,7 @@
 import type { Entity } from 'koota';
 import { useHas, useQueryFirst, useTrait, useWorld } from 'koota/react';
 import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import Stats from 'stats.js';
 import { cardSize } from '../../cards/size';
 import { Card } from '../../cards/traits';
 import { Hand, OrderedCards } from '../../hands/traits';
@@ -19,6 +20,9 @@ export function Cards() {
   const cards = useTrait(hand, OrderedCards);
 
   useEffect(() => {
+    const fps = new Stats();
+    fps.dom.style.pointerEvents = 'none';
+    document.body.append(fps.dom);
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     function syncMotion() {
       if (motion.matches) world.add(ReducedMotion);
@@ -29,6 +33,7 @@ export function Cards() {
     }
     function frame() {
       for (const system of schedule) system(world);
+      fps.update();
       frameId = requestAnimationFrame(frame);
     }
 
@@ -40,6 +45,7 @@ export function Cards() {
     let frameId = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(frameId);
+      fps.dom.remove();
       motion.removeEventListener('change', syncMotion);
       window.removeEventListener('resize', resize);
       detachInput();

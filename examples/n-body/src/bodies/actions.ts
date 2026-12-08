@@ -8,7 +8,7 @@ function randInRange(min: number, max: number) {
 
 export const bodyActions = createActions((world) => ({
   initialize: () => {
-    world.spawn(
+    const center = world.spawn(
       Position,
       Velocity,
       Mass({ value: 12000 }),
@@ -16,8 +16,9 @@ export const bodyActions = createActions((world) => ({
       Acceleration,
       IsCentralMass
     );
+    const bodies = [center];
     for (let i = 1; i < BODY_COUNT; i++) {
-      world.spawn(Position, Velocity, Mass, Circle, Acceleration);
+      bodies.push(world.spawn(Position, Velocity, Mass, Circle, Acceleration));
     }
 
     const orbiters = world.query(Position, Velocity, Mass, Circle, Acceleration, Not(IsCentralMass));
@@ -48,5 +49,6 @@ export const bodyActions = createActions((world) => ({
       // Set circle radius based on mass
       circle.radius = MAX_RADIUS * (mass.value / (baseMass + massVariation)) + 1;
     });
+    return bodies;
   },
 }));
