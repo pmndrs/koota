@@ -3,6 +3,7 @@ import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../comman
 import { canBatchDestroy } from '../entity/destroy-batch';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
+  assertEntityAlive,
   createEntityIndex,
   createEntityNotAliveError,
   getAliveEntities,
@@ -47,6 +48,7 @@ import {
   setTrait,
   upsertTrait,
 } from '../trait/ops';
+import { hasTraitMembership } from '../trait/membership';
 import { clearTraitInstances } from '../trait/registry';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext, WorldOptions } from './types';
@@ -150,6 +152,22 @@ function getEntities(this: World): Entity[] {
   return getAliveEntities(this[$internal].entityIndex);
 }
 
+/** The forms of world.has other than an entity and a trait. */
+function hasOtherForm(
+  ctx: WorldContext,
+  target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
+  trait: Trait | RelationPair | Identifier | IdentifierPair | undefined,
+  count: number
+): boolean {
+  if (typeof target !== 'number') return hasWorldTrait(ctx, target);
+  // A lone entity is a liveness check. Assertions count the arguments, so a trait that is
+  // undefined by mistake reaches the trait check and throws.
+  if (trait === undefined && (!assertsEnabled || count === 1)) {
+    return isEntityAlive(ctx.entityIndex, target);
+  }
+  return hasTrait(ctx, target, trait!);
+}
+
 /**
  * The methods of every world. They are one set of functions that find the context through the
  * world they are called on, so a call site that serves several worlds still sees one function.
@@ -195,15 +213,13 @@ const worldMethods: ThisType<World> = {
     trait?: Trait | RelationPair | Identifier | IdentifierPair
   ): boolean {
     const ctx = this[$internal];
-    if (typeof target === 'number') {
-      // A lone entity is a liveness check. Assertions count the arguments, so a trait that is
-      // undefined by mistake reaches the trait check and throws.
-      if (trait === undefined && (!assertsEnabled || arguments.length === 1)) {
-        return isEntityAlive(ctx.entityIndex, target);
-      }
-      return hasTrait(ctx, target, trait!);
+    // An entity and a trait is the common form, so it is settled here and the rest is kept out
+    // of this function to leave its callers room to inline it.
+    if (typeof target === 'number' && typeof trait === 'function') {
+      if (assertsEnabled) assertEntityAlive(ctx, target);
+      return hasTraitMembership(ctx, target, trait as Trait);
     }
-    return hasWorldTrait(ctx, target);
+    return hasOtherForm(ctx, target, trait, assertsEnabled ? arguments.length : 1);
   },
 
   add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {
