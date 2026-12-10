@@ -9,11 +9,12 @@
     "dev:three": "vite --open /",
     "dev:react": "vite --open /react/",
     "dev:webgpu": "vite --open /webgpu/",
-    "headless": "tsx src/frontends/headless/main.ts",
+    "headless": "tsx src/headless.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@examples/fps": "workspace:*",
     "@react-three/fiber": "catalog:",
     "koota": "workspace:*",
     "react": "catalog:",

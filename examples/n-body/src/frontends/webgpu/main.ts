@@ -1,10 +1,10 @@
+import { fpsActions } from '@examples/fps';
 import { bodyActions } from '../../bodies/actions';
 import { BODY_COUNT } from '../../bodies/config';
 import { BodyBuffer } from '../../graphics/traits';
-import { attachPointer } from '../../input/pointer';
-import { mountUI } from '../../ui';
-import { viewHeight } from '../../viewport';
 import { createWorld } from '../../world';
+import { attachPointer } from '../pointer';
+import { viewHeight } from '../viewport';
 import { createRenderer } from './renderer';
 import { schedule } from './schedule';
 import { WebGPURenderer } from './traits';
@@ -30,11 +30,10 @@ async function main() {
   const app = document.getElementById('app')!;
   app.append(canvas);
   const detachPointer = attachPointer(world, canvas, viewHeight);
-  const fps = mountUI(app);
+  fpsActions(world).mount(app);
 
-  function frame() {
-    for (const system of schedule) system(world);
-    fps.update();
+  function frame(now: number) {
+    for (const system of schedule) system(world, now);
     frameId = requestAnimationFrame(frame);
   }
 

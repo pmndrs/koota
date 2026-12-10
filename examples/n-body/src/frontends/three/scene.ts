@@ -1,5 +1,5 @@
 import { Color, OrthographicCamera, Scene, WebGLRenderer } from 'three';
-import { getMaxPixelRatio } from '../../viewport';
+import { getMaxPixelRatio } from '../viewport';
 
 export function createScene(frustumSize: number) {
   const renderer = new WebGLRenderer({

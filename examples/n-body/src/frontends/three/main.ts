@@ -1,10 +1,10 @@
+import { fpsActions } from '@examples/fps';
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
 import { bodyActions } from '../../bodies/actions';
 import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
-import { attachPointer } from '../../input/pointer';
-import { mountUI } from '../../ui';
-import { viewHeight } from '../../viewport';
 import { createWorld } from '../../world';
+import { attachPointer } from '../pointer';
+import { viewHeight } from '../viewport';
 import { meshActions } from './actions';
 import { createScene } from './scene';
 import { schedule } from './schedule';
@@ -27,11 +27,10 @@ view.renderer.compile(view.scene, view.camera);
 const app = document.getElementById('app')!;
 app.append(view.renderer.domElement);
 attachPointer(world, view.renderer.domElement, viewHeight);
-const fps = mountUI(app);
+fpsActions(world).mount(app);
 
-function frame() {
-  for (const system of schedule) system(world);
-  fps.update();
+function frame(now: number) {
+  for (const system of schedule) system(world, now);
   requestAnimationFrame(frame);
 }
 

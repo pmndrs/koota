@@ -1,11 +1,11 @@
-import { addAfterEffect, Canvas, useFrame, useThree } from '@react-three/fiber';
+import { fpsActions } from '@examples/fps';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
 import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
-import { attachPointer } from '../../input/pointer';
+import { attachPointer } from '../pointer';
+import { getMaxPixelRatio } from '../viewport';
 import { meshActions } from '../three/actions';
-import { mountUI } from '../../ui';
-import { getMaxPixelRatio } from '../../viewport';
 import { schedule } from './schedule';
 
 function onWindowResize(notify: () => void) {
@@ -15,18 +15,15 @@ function onWindowResize(notify: () => void) {
 
 export function NBody() {
   const frustumSize = 7000;
+  const fps = useActions(fpsActions);
   const maxDpr = useSyncExternalStore(onWindowResize, () =>
     getMaxPixelRatio(window.innerWidth, window.innerHeight)
   );
 
   useEffect(() => {
-    const fps = mountUI(document.body);
-    const unsubscribe = addAfterEffect(() => fps.update());
-    return () => {
-      unsubscribe();
-      fps.dom.remove();
-    };
-  }, []);
+    fps.mount(document.body);
+    return () => fps.unmount();
+  }, [fps]);
 
   return (
     <Canvas
@@ -68,7 +65,8 @@ function Bodies() {
   const { setMesh } = useActions(meshActions);
 
   useFrame(() => {
-    for (const system of schedule) system(world);
+    const now = performance.now();
+    for (const system of schedule) system(world, now);
   });
 
   return (

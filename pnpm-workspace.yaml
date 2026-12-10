@@ -3,6 +3,7 @@ manage-package-manager-versions: false
 packages:
   - packages/*
   - examples/*
+  - examples/modules/*
   - benches
   - .config/*
 

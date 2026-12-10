@@ -1,5 +1,5 @@
 import { MAX_RADIUS } from '../../bodies/config';
-import { getMaxPixelRatio, viewHeight } from '../../viewport';
+import { getMaxPixelRatio, viewHeight } from '../viewport';
 import shader from './bodies.wgsl?raw';
 
 export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevice, capacity: number) {
