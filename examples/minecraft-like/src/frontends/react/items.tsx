@@ -4,7 +4,7 @@ import type { Entity } from 'koota';
 import { useQueryFirst, useTrait } from 'koota/react';
 import { useMemo, useRef } from 'react';
 import { type Group, MathUtils, Mesh, Quaternion, Vector3 } from 'three';
-import hammerUrl from './assets/hammer.glb?url';
+import hammerUrl from '../../../assets/hammer.glb?url';
 import { FirstPersonBlock, ThirdPersonBlock } from './blocks/blocks';
 import { Camera, Follows, IsFirstPerson } from '../../camera/traits';
 import { IsGrounded, Velocity } from '../../physics/traits';

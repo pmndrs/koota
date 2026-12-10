@@ -14,4 +14,4 @@ You start on a grass plane with one block. Press **G** to grow a landscape aroun
 | R                            | Spawn a pig nearby                         |
 | E                            | Mount a nearby pig or dismount             |
 
-Ported from the [Minecraft-like workshop](https://github.com/krispya/minecraft-like/tree/ec8be60160c780ceba1c8b2a5fc89832fe77ebd7). The hammer is adapted from [Minecraft Diamond Axe by Blender3D](https://sketchfab.com/models/0d62f4d3676545c88ec8523213c055dd), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Minetest block textures retain their [original credits and license](src/frontends/react/assets/blocks/license.txt).
+Ported from the [Minecraft-like workshop](https://github.com/krispya/minecraft-like/tree/ec8be60160c780ceba1c8b2a5fc89832fe77ebd7). The hammer is adapted from [Minecraft Diamond Axe by Blender3D](https://sketchfab.com/models/0d62f4d3676545c88ec8523213c055dd), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Minetest block textures retain their [original credits and license](assets/blocks/license.txt).

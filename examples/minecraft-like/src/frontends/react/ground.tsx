@@ -3,7 +3,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import type { Entity } from 'koota';
 import { useActions, useQueryFirst } from 'koota/react';
 import { RepeatWrapping } from 'three';
-import grassImg from './assets/grass.jpg';
+import grassImg from '../../../assets/grass.jpg';
 import { itemActions } from '../../items/actions';
 import { Position } from '../../transform';
 import { captureRef } from './capture-ref';

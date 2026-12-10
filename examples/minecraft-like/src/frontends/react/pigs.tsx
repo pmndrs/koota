@@ -5,7 +5,7 @@ import { useQuery, useTag, useTrait } from 'koota/react';
 import { useEffect, useMemo } from 'react';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Box3, Mesh, Vector3 } from 'three';
-import pigUrl from './assets/pig.gltf?url';
+import pigUrl from '../../../assets/pig.glb?url';
 import { BoxColliderDebug } from './collider-debug';
 import { BoxCollider, Velocity } from '../../physics/traits';
 import { Position } from '../../transform';

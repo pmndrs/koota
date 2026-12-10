@@ -8,15 +8,15 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three';
-import leavesImg from '../assets/blocks/leaves.png';
-import logSideImg from '../assets/blocks/log-side.png';
-import logTopImg from '../assets/blocks/log-top.png';
-import sandImg from '../assets/blocks/sand.png';
-import snowImg from '../assets/blocks/snow-top.png';
-import stoneImg from '../assets/blocks/stone.png';
-import waterImg from '../assets/blocks/water.png';
-import dirtImg from '../assets/dirt.jpg';
-import grassImg from '../assets/grass.jpg';
+import leavesImg from '../../../../assets/blocks/leaves.png';
+import logSideImg from '../../../../assets/blocks/log-side.png';
+import logTopImg from '../../../../assets/blocks/log-top.png';
+import sandImg from '../../../../assets/blocks/sand.png';
+import snowImg from '../../../../assets/blocks/snow-top.png';
+import stoneImg from '../../../../assets/blocks/stone.png';
+import waterImg from '../../../../assets/blocks/water.png';
+import dirtImg from '../../../../assets/dirt.jpg';
+import grassImg from '../../../../assets/grass.jpg';
 import type { BlockKindName } from '../../../blocks/kinds';
 
 const TEXTURE_URLS = {

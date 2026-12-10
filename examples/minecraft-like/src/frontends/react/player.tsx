@@ -5,7 +5,7 @@ import { useQuery, useQueryFirst, useTrait, useWorld } from 'koota/react';
 import { useEffect, useMemo } from 'react';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AnimationClip, AnimationUtils, Box3, LoopOnce, Mesh, Object3D, Vector3 } from 'three';
-import minecraftCharacterUrl from './assets/player.gltf?url';
+import minecraftCharacterUrl from '../../../assets/player.glb?url';
 import { Camera, Follows, IsFirstPerson } from '../../camera/traits';
 import { ItemView } from './items';
 import { HeldBy, Item, ToolSwing } from '../../items/traits';
