@@ -1,0 +1,7 @@
+{
+  "extends": "@config/typescript/base.json",
+  "compilerOptions": {
+    "types": ["node", "@webgpu/types"]
+  },
+  "include": ["src"]
+}

@@ -5,7 +5,7 @@ export default defineConfig({
   appType: 'mpa',
   plugins: [react()],
   build: {
-    rolldownOptions: { input: ['index.html', 'react/index.html'] },
+    rolldownOptions: { input: ['index.html', 'react/index.html', 'webgpu/index.html'] },
   },
   server: {
     headers: {

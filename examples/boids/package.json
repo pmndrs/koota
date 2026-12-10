@@ -3,24 +3,24 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
+  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
-    "dev:three": "vite --open",
-    "headless": "tsx src/sim/main.ts",
-    "build": "tsc && vite build",
+    "dev:three": "vite --open /",
+    "headless": "tsx src/headless.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@examples/bench-tools": "workspace:*",
-    "directed": "catalog:",
+    "@examples/fps": "workspace:*",
     "koota": "workspace:*",
+    "math": "catalog:",
     "three": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@types/three": "catalog:",
-    "@vitejs/plugin-react": "catalog:",
-    "@vitejs/plugin-react-swc": "catalog:",
     "vite": "catalog:"
   }
 }

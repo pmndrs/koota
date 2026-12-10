@@ -1,0 +1,79 @@
+import { Global, R, type World } from 'koota';
+import { vec3 } from 'math';
+import { random } from 'math/random';
+import { Bullet } from '../bullets/traits';
+import { IsEnemy } from '../enemies/traits';
+import { Movement, Transform } from '../motion/traits';
+import { IsPlayer } from '../player/traits';
+import { SpatialIndex } from '../spatial/traits';
+import { Time } from '../time/traits';
+import { Explosion, IsDying, IsShieldVisible, Shield } from './traits';
+
+export function pushEnemies(world: World) {
+  const index = world.get(SpatialIndex)!;
+  const direction = vec3.create();
+  world.query(IsPlayer, R(Transform, Movement)).each(({ position }, { velocity }, player) => {
+    const nearby = index.getNearbyEntities(...position, 2);
+    let hit = false;
+    for (const enemy of nearby) {
+      if (!enemy.has(IsEnemy)) continue;
+      const other = enemy.get(Transform)!.position;
+      if (vec3.distance(other, position) > 2) continue;
+      hit = true;
+      const movement = enemy.get(Movement);
+      if (!movement) continue;
+      vec3.subtract(direction, other, position);
+      vec3.normalize(direction, direction);
+      vec3.scaleAndAdd(movement.force, movement.force, direction, vec3.length(velocity) * 0.1);
+      enemy.set(Movement, { force: movement.force });
+    }
+    if (hit) player.upsert(Shield, { age: 0 });
+  });
+}
+
+export function hitEnemies(world: World) {
+  const index = world.get(SpatialIndex)!;
+  world
+    .query(Bullet, Transform)
+    .select(R(Transform))
+    .each(({ position }, bullet) => {
+      const nearby = index.getNearbyEntities(...position, 2);
+      const enemy = nearby.find(
+        (entity) =>
+          entity.has(IsEnemy) && vec3.distance(entity.get(Transform)!.position, position) < 1
+      );
+      if (enemy !== undefined) {
+        enemy.add(IsDying);
+        bullet.add(IsDying);
+      }
+    });
+}
+
+export function explodeDyingEnemies(world: World) {
+  world.query(IsDying, IsEnemy, R(Transform)).each(({ position }) => {
+    world.spawn(
+      Explosion({ count: random.int(Math.random, 12, 19) }),
+      Transform({ position: vec3.clone(position) })
+    );
+  });
+}
+
+export function destroyDying(world: World) {
+  world.query(IsDying).destroyAll();
+}
+
+export function tickShields(world: World) {
+  world.query(Shield, R(Global(Time))).each((shield, { delta }, entity) => {
+    shield.age += delta;
+    if (shield.age >= shield.duration) entity.remove(Shield, IsShieldVisible);
+    else if (Math.sin(shield.age * 8 * Math.PI) > 0) entity.add(IsShieldVisible);
+    else entity.remove(IsShieldVisible);
+  });
+}
+
+export function tickExplosions(world: World) {
+  world.query(Explosion, R(Global(Time))).each((explosion, { delta }, entity) => {
+    explosion.age += delta;
+    if (explosion.age >= explosion.duration) entity.destroy();
+  });
+}

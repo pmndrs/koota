@@ -1,7 +1,7 @@
 import { Global, R, type World } from 'koota';
 import { Time } from '../time/traits';
 import { SPEED } from './config';
-import { bodyTraits, Mass, Position, Velocity } from './traits';
+import { Acceleration, Circle, Mass, Position, Velocity } from './traits';
 
 // The body being pulled and the pull on it added up so far
 const body = { x: 0, y: 0 };
@@ -22,7 +22,7 @@ function addPull(position: { x: number[]; y: number[] }, mass: { value: number[]
 }
 
 export function updateGravity(world: World) {
-  const bodies = world.query(...bodyTraits);
+  const bodies = world.query(Position, Velocity, Mass, Circle, Acceleration);
   const sources = bodies.select(Position, Mass);
   const { delta } = world.get(Time)!;
 

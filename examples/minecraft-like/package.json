@@ -1,0 +1,33 @@
+{
+  "name": "@examples/minecraft-like",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "dev": "vite",
+    "dev:react": "vite --open",
+    "headless": "tsx src/headless.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@examples/fps": "workspace:*",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "catalog:",
+    "koota": "workspace:*",
+    "math": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "three": "catalog:"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/three": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "vite": "catalog:"
+  }
+}

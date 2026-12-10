@@ -1,15 +1,11 @@
 // Based on Sander Mertens' ECS N-Body simulation for Flecs
 // https://github.com/SanderMertens/ecs_nbody
 
-import { measure, requestAnimationFrame } from '@examples/bench-tools';
-import { bodyActions, createWorld, runSchedule } from './index';
+import { bodyActions } from './bodies/actions';
+import { runSchedule } from './schedule';
+import { createWorld } from './world';
 
 const world = createWorld();
 bodyActions(world).initialize();
 
-async function frame() {
-  await measure(() => runSchedule(world));
-  requestAnimationFrame(frame);
-}
-
-requestAnimationFrame(frame);
+setInterval(() => runSchedule(world, performance.now()), 1000 / 60);

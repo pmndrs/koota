@@ -1,0 +1,74 @@
+.particle-control {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: min(268px, calc(100% - 24px));
+  padding: 0 12px;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #0a0a0a;
+  color: #b3b3b3;
+  font:
+    500 12px/1.4 Geist,
+    Inter,
+    system-ui,
+    sans-serif;
+  color-scheme: dark;
+}
+
+.particle-control output {
+  min-width: 7ch;
+  color: #ededed;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  text-align: right;
+}
+
+.particle-control input {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.particle-control input:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+
+@media (forced-colors: none) {
+  .particle-control input {
+    appearance: none;
+    background: linear-gradient(#525252, #525252) center / 100% 2px no-repeat;
+  }
+
+  .particle-control input::-webkit-slider-thumb {
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ededed;
+  }
+
+  .particle-control input::-moz-range-track {
+    background: transparent;
+  }
+
+  .particle-control input::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border: 0;
+    border-radius: 50%;
+    background: #ededed;
+  }
+}
+
+@media (max-width: 380px) {
+  .particle-control {
+    top: auto;
+    bottom: 12px;
+  }
+}
