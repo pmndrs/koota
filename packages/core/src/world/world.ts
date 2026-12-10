@@ -10,7 +10,6 @@ import {
   isEntityAlive,
   releaseOwnedPages,
 } from '../entity/entity-index';
-import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
@@ -49,6 +48,7 @@ import {
   setTrait,
   upsertTrait,
 } from '../trait/ops';
+import { hasTraitMembership } from '../trait/membership';
 import { clearTraitInstances } from '../trait/registry';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext, WorldOptions } from './types';
@@ -79,9 +79,8 @@ export function createIsolatedWorld(options?: WorldOptions): World {
 function createWorldWithAllocator(allocator: PageAllocator, options?: WorldOptions): World {
   const ctx = createWorldContext(allocator, options);
   const id = nextWorldId++;
-  // Worlds have the same properties in the same order, so those of one kind share a hidden class.
-  // The kind picks the methods, which lets has read the right masks without a check per call.
-  return Object.create(allocator === sharedAllocator ? worldMethods : isolatedWorldMethods, {
+  // Every world has the same properties in the same order, so all worlds share one hidden class.
+  return Object.create(worldMethods, {
     [$internal]: { value: ctx },
     id: { value: id, enumerable: true },
     retain: { value: ctx.retain, enumerable: true },
@@ -153,23 +152,6 @@ function getEntities(this: World): Entity[] {
   return getAliveEntities(this[$internal].entityIndex);
 }
 
-/** An isolated world keeps its own masks, so its has reads the world's instance of the trait. */
-function hasIsolated(
-  this: World,
-  target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-  trait?: Trait | RelationPair | Identifier | IdentifierPair
-): boolean {
-  const ctx = this[$internal];
-  if (typeof target === 'number' && typeof trait === 'function') {
-    if (assertsEnabled) assertEntityAlive(ctx, target);
-    const instance = ctx.traitInstances[trait.id];
-    if (instance === undefined) return false;
-    const eid = getEntityId(target);
-    return (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0;
-  }
-  return hasOtherForm(ctx, target, trait, assertsEnabled ? arguments.length : 1);
-}
-
 /** The forms of world.has other than an entity and a trait. */
 function hasOtherForm(
   ctx: WorldContext,
@@ -189,7 +171,6 @@ function hasOtherForm(
 /**
  * The methods of every world. They are one set of functions that find the context through the
  * world they are called on, so a call site that serves several worlds still sees one function.
- * Only has differs for an isolated world, which reads its own masks.
  * A method must be called on its world and does not work once detached from it. Every entity
  * operation takes the entity first. Without one it applies to the world itself.
  */
@@ -231,16 +212,14 @@ const worldMethods: ThisType<World> = {
     target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
     trait?: Trait | RelationPair | Identifier | IdentifierPair
   ): boolean {
+    const ctx = this[$internal];
     // An entity and a trait is the common form, so it is settled here and the rest is kept out
     // of this function to leave its callers room to inline it.
     if (typeof target === 'number' && typeof trait === 'function') {
-      if (assertsEnabled) assertEntityAlive(this[$internal], target);
-      const eid = getEntityId(target);
-      // Worlds that share entity ids keep a trait's bit in one slot, which entity.has reads too.
-      const mask = trait[$internal].sharedMask;
-      return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;
+      if (assertsEnabled) assertEntityAlive(ctx, target);
+      return hasTraitMembership(ctx, target, trait as Trait);
     }
-    return hasOtherForm(this[$internal], target, trait, assertsEnabled ? arguments.length : 1);
+    return hasOtherForm(ctx, target, trait, assertsEnabled ? arguments.length : 1);
   },
 
   add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {
@@ -308,8 +287,6 @@ const worldMethods: ThisType<World> = {
     if (ctx.destroyed) return;
     assertOutsideDefer(ctx, 'world.destroy');
     clearWorld(ctx, false);
-    // Its ids are free for other worlds now, so has answers from its own emptied instances.
-    Object.setPrototypeOf(this, isolatedWorldMethods);
   },
 
   reset() {
@@ -381,9 +358,6 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
   growMaskTables(ctx, pageLimit);
   growTrackerTables(ctx, pageLimit);
 }
-
-/** The methods of a world that reads its own masks. Only has differs from a shared world's. */
-const isolatedWorldMethods = { ...worldMethods, has: hasIsolated };
 
 /** Drops every entity, trait instance and query. Reset then starts over with a new world entity. */
 function clearWorld(ctx: WorldContext, recreate: boolean) {

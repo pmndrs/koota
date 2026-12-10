@@ -84,13 +84,9 @@ export /* @inline @pure */ function hasTraitMembership(
   trait: Trait
 ): boolean {
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (!instance) return false;
-
-  const { masks, bitflag } = instance;
+  if (instance === undefined) return false;
   const eid = getEntityId(entity);
-  const mask = masks[eid >>> 10][(eid & 1023) << 2];
-
-  return (mask & bitflag) === bitflag;
+  return (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0;
 }
 
 /** Flip the membership bit and reconcile every query that includes the trait. */
