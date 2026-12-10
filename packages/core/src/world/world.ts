@@ -3,12 +3,14 @@ import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../comman
 import { canBatchDestroy } from '../entity/destroy-batch';
 import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
 import {
+  assertEntityAlive,
   createEntityIndex,
   createEntityNotAliveError,
   getAliveEntities,
   isEntityAlive,
   releaseOwnedPages,
 } from '../entity/entity-index';
+import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
@@ -128,6 +130,7 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
+    sharesIds: allocator === sharedAllocator,
     addBatch: createAddBatch(),
     settledCallbacks: undefined,
     settledQueue: [],
@@ -196,6 +199,19 @@ const worldMethods: ThisType<World> = {
   ): boolean {
     const ctx = this[$internal];
     if (typeof target === 'number') {
+      // A trait is the common second argument, so it is settled before the other forms.
+      if (typeof trait === 'function') {
+        if (assertsEnabled) assertEntityAlive(ctx, target);
+        const eid = getEntityId(target);
+        // Worlds that share entity ids keep a trait's bit in one slot, which entity.has reads too.
+        if (ctx.sharesIds) {
+          const mask = trait[$internal].sharedMask;
+          return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;
+        }
+        const instance = ctx.traitInstances[trait.id];
+        if (instance === undefined) return false;
+        return (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0;
+      }
       // A lone entity is a liveness check. Assertions count the arguments, so a trait that is
       // undefined by mistake reaches the trait check and throws.
       if (trait === undefined && (!assertsEnabled || arguments.length === 1)) {
@@ -377,6 +393,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       ctx,
       growPageTables
     );
+    // A destroyed world has let go of its ids, so has answers from its emptied instances.
+    if (!recreate) ctx.sharesIds = false;
 
     ctx.defersChanges = false;
 

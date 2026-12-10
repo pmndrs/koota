@@ -98,6 +98,8 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
+  /** The world leases ids from the shared allocator, so a trait's shared mask answers for it. */
+  sharesIds: boolean;
   /** What multi-trait adds hold for their settle and notify phases. */
   addBatch: AddBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
