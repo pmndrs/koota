@@ -1,6 +1,6 @@
 import type { World } from 'koota';
 import { inputActions } from '../../input/actions';
-import { runSchedule as advanceSimulation } from '../headless/schedule';
+import { runSchedule } from '../../schedule';
 
 export function attachKeyboard(world: World, target: Window) {
   const keys = new Set<string>();
@@ -8,7 +8,7 @@ export function attachKeyboard(world: World, target: Window) {
 
   function publish(now: number) {
     // Finish ticks under the old controls so a short tap between frames still moves the ship.
-    if (!target.document.hidden) advanceSimulation(world, now);
+    if (!target.document.hidden) runSchedule(world, now);
     controls.set({
       x:
         Number(keys.has('arrowright') || keys.has('d')) -

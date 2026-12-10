@@ -1,13 +1,7 @@
 import type { World } from 'koota';
-import { Pointer, Wheel } from './traits';
+import { Look } from './traits';
 
-// Clear deltas after all consumers run.
-export function resetInputDelta(world: World) {
-  const pointer = world.get(Pointer)!;
-  pointer.delta.set(0, 0);
-  world.set(Pointer, pointer);
-
-  const wheel = world.get(Wheel)!;
-  wheel.delta = 0;
-  world.set(Wheel, wheel);
+// Run after every system that reads the camera motion.
+export function resetLook(world: World) {
+  world.set(Look, { yaw: 0, pitch: 0, zoom: 0 });
 }

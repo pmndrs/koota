@@ -37,7 +37,7 @@ await test('a ball stays centered along an axis too narrow for its diameter', (t
   const ball = ballActions(world).spawn();
   assert.equal(ball.get(Position)!.x, 4);
   world.set(Bounds, { width: 6, height: 4 });
-  runSchedule(world);
+  runSchedule(world, 0);
   assert.deepEqual(ball.get(Position), { x: 3, y: 2 });
 });
 
@@ -53,9 +53,9 @@ await test('the shared schedule separates overlapping balls and bounces a ball o
   b.set(Ball, { radius: 20 });
   edge.set(Position, { x: 4, y: 260 });
   edge.set(Velocity, { x: -5 });
-  world.set(Time, { current: performance.now() - 16 });
+  world.set(Time, { current: 0 });
 
-  runSchedule(world);
+  runSchedule(world, 16);
 
   const small = a.get(Velocity)!;
   const large = b.get(Velocity)!;
@@ -82,7 +82,7 @@ await test('a scaled ball can reach past a smaller ball to hit another', (t) => 
   assert.deepEqual(clear.get(Velocity), { x: 0, y: 0 });
 });
 
-await test('only the grabbing pointer can steer a ball or release it with momentum', (t) => {
+await test('one ball can be held at a time and it keeps its momentum on release', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const { grab, move, release } = inputActions(world);
@@ -91,25 +91,21 @@ await test('only the grabbing pointer can steer a ball or release it with moment
   const other = spawn();
   ball.set(Position, { x: 120, y: 100 });
   other.set(Position, { x: 500, y: 500 });
-  const touch = { pointerId: 1, clientX: 124, clientY: 98 };
-  const secondTouch = { pointerId: 2, clientX: 500, clientY: 500 };
-  assert.ok(grab(ball, touch, ball.get(Position)!));
-  assert.equal(grab(other, secondTouch, other.get(Position)!), false);
-  move(ball, { ...touch, clientX: 144, clientY: 108 });
-  move(ball, secondTouch);
-  release(ball, secondTouch.pointerId);
-  release(other, touch.pointerId);
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  assert.ok(grab(ball, { x: 124, y: 98 }, ball.get(Position)!));
+  assert.equal(grab(other, { x: 500, y: 500 }, other.get(Position)!), false);
+  move(ball, { x: 144, y: 108 });
+  move(other, { x: 0, y: 0 });
+  release(other);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 16);
   assert.deepEqual(ball.get(Position), { x: 140, y: 110 });
   assert.deepEqual(other.get(Position), { x: 500, y: 500 });
 
-  release(ball, touch.pointerId);
-  assert.ok(grab(other, secondTouch, other.get(Position)!));
-  release(ball, touch.pointerId);
+  release(ball);
+  assert.ok(grab(other, { x: 500, y: 500 }, other.get(Position)!));
+  release(ball);
   assert.ok(other.has(Dragging));
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  runSchedule(world, 32);
   assert.ok(ball.get(Position)!.x > 140);
   assert.ok(ball.get(Position)!.y > 110);
 });
@@ -119,8 +115,8 @@ await test('the spring eases from the scale set by its caller', (t) => {
   t.after(() => world.destroy());
   const ball = ballActions(world).spawn();
   ball.set(Scale, { value: 1.5 });
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 16);
   const scale = ball.get(Scale)!.value;
   assert.ok(scale > 1 && scale < 1.5);
 });
@@ -131,24 +127,24 @@ await test('an idle ball wobbles when its stagger starts and waits for its coold
   const ball = ballActions(world).spawn();
   ball.set(Position, { x: 80, y: 80 });
   ball.add(WobblesOnIdle({ startsAt: Infinity }));
-  runSchedule(world);
+  runSchedule(world, 0);
   assert.equal(ball.get(Scale)!.value, 1);
   assert.equal(ball.has(WobbleCooldown), false);
 
   ball.set(WobblesOnIdle, { startsAt: 0 });
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 16);
   assert.ok(ball.get(Scale)!.value > 1);
   assert.equal(ball.get(WobbleCooldown)!.remaining, 4);
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 16);
   assert.ok(ball.get(WobbleCooldown)!.remaining < 4);
 
   ball.set(WobbleCooldown, { remaining: 0.001 });
   ball.set(Scale, { value: 1 });
   ball.set(ScaleSpring, { velocity: 0 });
-  world.set(Time, { current: performance.now() - 16 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 16);
   assert.ok(ball.get(Scale)!.value > 1);
   assert.equal(ball.get(WobbleCooldown)!.remaining, 4);
 });

@@ -1,12 +1,13 @@
+import { drawFps, updateFps } from '@examples/fps';
 import { packParticles } from '../../graphics/systems';
-import { particleSystems } from '../../particles/systems';
-import { updateTime } from '../../time/systems';
+import { schedule as appSchedule } from '../../schedule';
 import { renderParticles, uploadParticles } from './systems';
 
 export const schedule = [
-  updateTime,
-  ...particleSystems,
+  ...appSchedule,
   packParticles,
   uploadParticles,
   renderParticles,
+  updateFps,
+  drawFps,
 ];

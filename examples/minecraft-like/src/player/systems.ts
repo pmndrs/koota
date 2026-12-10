@@ -2,7 +2,7 @@ import type { World } from 'koota';
 import { Vector3 } from 'three';
 import { Camera, Follows } from '../camera/traits';
 import { Input } from '../characters/traits';
-import { Keys } from '../input/traits';
+import { Controls } from '../input/traits';
 import { Rotation } from '../transform';
 import { Player } from './traits';
 
@@ -11,21 +11,9 @@ const cameraForward = new Vector3();
 const cameraRight = new Vector3();
 
 export function updatePlayerInput(world: World) {
-  const keys = world.get(Keys)!;
+  const { x, y, jump } = world.get(Controls)!;
 
   world.query(Player, Input).each((input, entity) => {
-    const right = keys.has('arrowright') || keys.has('d');
-    const left = keys.has('arrowleft') || keys.has('a');
-    const up = keys.has('arrowup') || keys.has('w');
-    const down = keys.has('arrowdown') || keys.has('s');
-
-    // Prevent faster diagonal movement.
-    const x = Number(right) - Number(left);
-    const y = Number(up) - Number(down);
-    const length = Math.hypot(x, y) || 1;
-
-    const localX = x / length;
-    const localY = y / length;
     const cameraRotation = world.queryFirst(Camera, Follows(entity), Rotation)?.get(Rotation);
 
     if (cameraRotation) {
@@ -35,17 +23,17 @@ export function updatePlayerInput(world: World) {
       if (cameraForward.lengthSq() > 0) {
         cameraForward.normalize();
         cameraRight.crossVectors(cameraForward, UP);
-        input.x = cameraRight.x * localX + cameraForward.x * localY;
-        input.y = -(cameraRight.z * localX + cameraForward.z * localY);
+        input.x = cameraRight.x * x + cameraForward.x * y;
+        input.y = -(cameraRight.z * x + cameraForward.z * y);
       } else {
-        input.x = localX;
-        input.y = localY;
+        input.x = x;
+        input.y = y;
       }
     } else {
-      input.x = localX;
-      input.y = localY;
+      input.x = x;
+      input.y = y;
     }
 
-    input.jump = keys.has(' ');
+    input.jump = jump;
   });
 }

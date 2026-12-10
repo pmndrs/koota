@@ -1,5 +1,6 @@
-import { schedule as simulation } from '../headless/schedule';
+import { drawFps, updateFps } from '@examples/fps';
+import { schedule as appSchedule } from '../../schedule';
 import { drawSpellArt } from './spell-art/systems';
 import { syncToDOM } from './systems';
 
-export const schedule = [...simulation, syncToDOM, drawSpellArt];
+export const schedule = [...appSchedule, syncToDOM, drawSpellArt, updateFps, drawFps];

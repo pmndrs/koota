@@ -1,26 +1,8 @@
 import type { World } from 'koota';
-import { Pointer } from '../input/traits';
 import { Time } from '../time/traits';
 import { Position } from '../transform';
 import { itemActions } from './actions';
 import { Mining, ToolSwing } from './traits';
-
-// The primary button swings on press, like Minecraft's attack key, and lets go of any mined block
-// on release.
-export function subscribeToolSwing(world: World) {
-  const { swingTool, stopMining } = itemActions(world);
-  let heldButtons = 0;
-
-  return world.onChange(Pointer, () => {
-    const { buttons } = world.get(Pointer)!;
-    const pressedButtons = buttons & ~heldButtons;
-    const releasedButtons = heldButtons & ~buttons;
-    heldButtons = buttons;
-
-    if (pressedButtons & 1) swingTool();
-    if (releasedButtons & 1) stopMining();
-  });
-}
 
 export function updateToolSwing(world: World) {
   const { delta } = world.get(Time)!;

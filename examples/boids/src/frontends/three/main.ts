@@ -1,6 +1,7 @@
+import { fpsActions } from '@examples/fps';
 import { boidActions } from '../../boids/actions';
-import { mountUI } from '../../ui';
 import { createWorld } from '../../world';
+import { mountControls } from '../controls';
 import { attachPointer } from '../pointer';
 import { createScene } from './scene';
 import { schedule } from './schedule';
@@ -14,11 +15,11 @@ boidActions(world).initialize();
 const app = document.getElementById('app')!;
 app.append(view.renderer.domElement);
 attachPointer(world, view.renderer.domElement, view.viewHeight);
-const fps = mountUI(world, app);
+mountControls(world, app);
+fpsActions(world).mount(app);
 
-function frame() {
-  for (const system of schedule) system(world);
-  fps.update();
+function frame(now: number) {
+  for (const system of schedule) system(world, now);
   requestAnimationFrame(frame);
 }
 

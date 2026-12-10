@@ -1,5 +1,5 @@
 import type { World } from 'koota';
-import { updateBullets } from '../../bullets/systems';
+import { updateBullets } from './bullets/systems';
 import {
   destroyDying,
   explodeDyingEnemies,
@@ -7,12 +7,12 @@ import {
   pushEnemies,
   tickExplosions,
   tickShields,
-} from '../../combat/systems';
-import { avoidNeighbors, followTargets, spawnEnemies } from '../../enemies/systems';
-import { updateAutoRotate, updateMovement } from '../../motion/systems';
-import { firePlayerGun, steerPlayer } from '../../player/systems';
-import { updateSpatialIndex } from '../../spatial/systems';
-import { updateTime } from '../../time/systems';
+} from './combat/systems';
+import { avoidNeighbors, followTargets, spawnEnemies } from './enemies/systems';
+import { updateAutoRotate, updateMovement } from './motion/systems';
+import { firePlayerGun, steerPlayer } from './player/systems';
+import { updateSpatialIndex } from './spatial/systems';
+import { updateTime } from './time/systems';
 
 export const schedule = [
   spawnEnemies,
@@ -33,8 +33,9 @@ export const schedule = [
   tickExplosions,
 ];
 
-// The first timestamp starts the clock. Pass monotonic milliseconds to drive it manually.
-export function runSchedule(world: World, now?: number) {
+// Takes the current time in milliseconds from any clock that only moves forward and runs every
+// tick that has passed. The first time starts the clock.
+export function runSchedule(world: World, now: number) {
   const ticks = updateTime(world, now);
   for (let i = 0; i < ticks; i++) {
     for (const system of schedule) system(world);

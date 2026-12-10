@@ -1,12 +1,12 @@
-import { Stats } from '@react-three/drei';
+import { fpsActions } from '@examples/fps';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { useWorld, useQueryFirst, useTrait } from 'koota/react';
-import { useMemo, useRef } from 'react';
+import { useActions, useWorld, useQueryFirst, useTrait } from 'koota/react';
+import { useEffect, useMemo, useRef } from 'react';
 import { type DirectionalLight, Vector3 } from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { output, vec4 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { Keys } from '../../input/traits';
+import { Controls } from '../../input/traits';
 import { Player } from '../../player/traits';
 import { Time } from '../../time/traits';
 import { Position } from '../../transform';
@@ -20,6 +20,12 @@ import { PlayerRenderer } from './player';
 import { schedule } from './schedule';
 
 export function Game() {
+  const fps = useActions(fpsActions);
+  useEffect(() => {
+    fps.mount(document.body);
+    return () => fps.unmount();
+  }, [fps]);
+
   return (
     <>
       <Canvas
@@ -46,11 +52,10 @@ export function Game() {
         <CameraRenderer />
         <FirstPersonView />
       </Canvas>
-      <Stats className="fps-stats" />
       {new URLSearchParams(window.location.search).has('debug') && (
         <>
           <Clock />
-          <KeysView />
+          <ControlsView />
         </>
       )}
     </>
@@ -63,7 +68,8 @@ function Frameloop() {
   usePointer(world);
   useWheel(world);
   useFrame(() => {
-    for (const system of schedule) system(world);
+    const now = performance.now();
+    for (const system of schedule) system(world, now);
   }, -2);
   return null;
 }
@@ -133,15 +139,18 @@ function Clock() {
   );
 }
 
-function KeysView() {
+function ControlsView() {
   const world = useWorld();
-  const keys = useTrait(world, Keys);
+  const controls = useTrait(world, Controls);
 
-  if (!keys) return null;
+  if (!controls) return null;
 
   return (
     <div style={{ position: 'absolute', top: 50, right: 0, color: 'white' }}>
-      <div>Pressed Keys: {Array.from(keys).join(', ')}</div>
+      <div>
+        Move: {controls.x.toFixed(2)}, {controls.y.toFixed(2)}
+      </div>
+      <div>Jump: {controls.jump ? 'yes' : 'no'}</div>
     </div>
   );
 }

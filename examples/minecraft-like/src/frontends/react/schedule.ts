@@ -1,3 +1,5 @@
-import { schedule as simulation } from '../headless/schedule';
+import { drawFps, updateFps } from '@examples/fps';
+import { schedule as appSchedule } from '../../schedule';
 import { syncRisingBlocks, syncTransforms } from './systems';
-export const schedule = [...simulation, syncTransforms, syncRisingBlocks];
+
+export const schedule = [...appSchedule, syncTransforms, syncRisingBlocks, updateFps, drawFps];

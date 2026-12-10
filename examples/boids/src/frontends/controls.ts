@@ -1,10 +1,9 @@
 import type { World } from 'koota';
-import Stats from 'three/addons/libs/stats.module.js';
 import { boidActions } from '../boids/actions';
 import { Position, Velocity } from '../boids/traits';
-import './styles.css';
+import './controls.css';
 
-export function mountUI(world: World, parent: HTMLElement) {
+export function mountControls(world: World, parent: HTMLElement) {
   const panel = document.createElement('div');
   panel.className = 'boid-control';
   panel.innerHTML = `
@@ -24,8 +23,5 @@ export function mountUI(world: World, parent: HTMLElement) {
     output.value = input.valueAsNumber.toLocaleString();
   });
 
-  const fps = new Stats();
-  fps.dom.style.pointerEvents = 'none';
-  parent.append(panel, fps.dom);
-  return fps;
+  parent.append(panel);
 }

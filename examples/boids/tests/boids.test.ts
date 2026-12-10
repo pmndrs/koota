@@ -25,8 +25,8 @@ await test('coincident boids separate and an isolated stationary boid reaches cr
   const b = spawn([0, 0, 0], [0, 12, 0]);
   const lone = spawn([100, 0, 0], [0, 0, 0]);
 
-  world.set(Time, { current: performance.now() - 40 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 40);
 
   assert.ok(vec3.distance(a.get(Position)!.value, b.get(Position)!.value) > 0);
   assert.ok(Math.abs(vec3.length(lone.get(Velocity)!.value) - flockSettings.minSpeed) < 1e-9);
@@ -153,17 +153,17 @@ await test('changing flock size preserves survivors and can repopulate an empty 
   const survivors = world.query(Position, Velocity).toArray();
   assert.equal(survivors.length, 1);
   assert.ok(flock.includes(survivors[0]));
-  runSchedule(world);
+  runSchedule(world, 0);
   assert.deepEqual(
     world.get(NeighborGrid)!.boids.map((boid) => boid.entity),
     survivors
   );
   setCount(0);
-  runSchedule(world);
+  runSchedule(world, 16);
   assert.equal(world.query(Position, Velocity).length, 0);
   assert.deepEqual(world.get(NeighborGrid)!.boids, []);
   setCount(3);
-  runSchedule(world);
+  runSchedule(world, 32);
   assert.equal(world.query(Position, Velocity).length, 3);
   assert.equal(world.get(NeighborGrid)!.boids.length, 3);
 });

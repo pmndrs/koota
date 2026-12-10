@@ -1,5 +1,5 @@
 import { Color, OrthographicCamera, Scene, WebGLRenderer } from 'three';
-import { getViewport, viewHeight } from '../../viewport';
+import { getViewport, viewHeight } from '../viewport';
 import { createPoints } from './points';
 
 export function createScene() {

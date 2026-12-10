@@ -7,12 +7,13 @@
   "scripts": {
     "dev": "vite",
     "dev:three": "vite --open /",
-    "headless": "tsx src/frontends/headless/main.ts",
+    "headless": "tsx src/headless.ts",
     "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@examples/fps": "workspace:*",
     "koota": "workspace:*",
     "math": "catalog:",
     "three": "catalog:"

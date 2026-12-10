@@ -6,7 +6,14 @@ export function attachPointer(world: World, canvas: HTMLCanvasElement, viewHeigh
   let pointer: PointerEvent | undefined;
 
   function project() {
-    if (pointer) actions.move(pointer, canvas.getBoundingClientRect(), viewHeight);
+    if (!pointer) return;
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const unitsPerPixel = viewHeight / height;
+    actions.move({
+      x: (pointer.clientX - left - width / 2) * unitsPerPixel,
+      y: (top + height / 2 - pointer.clientY) * unitsPerPixel,
+      radius: 48 * unitsPerPixel,
+    });
   }
 
   function track(event: PointerEvent) {

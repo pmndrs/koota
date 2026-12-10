@@ -1,6 +1,6 @@
 import { R, type World } from 'koota';
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
-import { Pointer, Wheel } from '../input/traits';
+import { Look } from '../input/traits';
 import { Time } from '../time/traits';
 import { Position, Rotation } from '../transform';
 import {
@@ -46,14 +46,13 @@ export function subscribeCameraControllerSwap(world: World) {
 const euler = new Euler(0, 0, 0, 'YXZ');
 
 export function updateFirstPersonController(world: World) {
-  const pointer = world.get(Pointer)!;
+  const look = world.get(Look)!;
+  if (look.yaw === 0 && look.pitch === 0) return;
 
   world.query(Camera, IsFirstPerson, FirstPersonController).each((controller, entity) => {
-    if (pointer.buttons === 0) return;
-
-    controller.yaw -= pointer.delta.x * Math.PI * controller.rotateSpeed;
+    controller.yaw += look.yaw * controller.rotateSpeed;
     controller.pitch = MathUtils.clamp(
-      controller.pitch + pointer.delta.y * Math.PI * controller.rotateSpeed,
+      controller.pitch + look.pitch * controller.rotateSpeed,
       -Math.PI / 2 + 0.01,
       Math.PI / 2 - 0.01
     );
@@ -83,20 +82,17 @@ const UP = new Vector3(0, 1, 0);
 const matrix = new Matrix4();
 
 export function updateOrbitController(world: World) {
-  const pointer = world.get(Pointer)!;
-  const wheel = world.get(Wheel)!;
+  const look = world.get(Look)!;
 
   world.query(IsThirdPerson, OrbitController).each((controller) => {
     const { velocity, rotateSpeed, zoomSpeed, damping } = controller;
 
     // Damping-scaled impulses preserve travel while changing coast time.
-    if (pointer.buttons !== 0) {
-      velocity.theta -= pointer.delta.x * Math.PI * rotateSpeed * damping;
-      velocity.phi += pointer.delta.y * Math.PI * rotateSpeed * damping;
-    }
+    velocity.theta += look.yaw * rotateSpeed * damping;
+    velocity.phi += look.pitch * rotateSpeed * damping;
 
     // Log-space zoom scales evenly at every distance.
-    velocity.radius += Math.log(1.1) * wheel.delta * zoomSpeed * damping;
+    velocity.radius += Math.log(1.1) * look.zoom * zoomSpeed * damping;
   });
 }
 

@@ -1,5 +1,5 @@
 import { PARTICLE_COUNT } from '../../particles/config';
-import { getViewport, viewHeight } from '../../viewport';
+import { getViewport, viewHeight } from '../viewport';
 import shader from './confetti.wgsl?raw';
 
 export function createVertexBuffers(device: GPUDevice, capacity: number) {

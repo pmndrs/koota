@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Acceleration, boidActions, createWorld, Pointer, pointerActions } from '../src';
 import { avoidPointer } from '../src/boids/systems';
 
-await test('birds on either side of the pointer turn apart within its visible radius', (t) => {
+await test('birds on either side of the pointer turn apart within its radius', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const { spawn } = boidActions(world);
@@ -15,8 +15,7 @@ await test('birds on either side of the pointer turn apart within its visible ra
   assert.deepEqual(above.get(Acceleration)!.value, [0, 0, 0]);
 
   const pointer = pointerActions(world);
-  pointer.move({ clientX: 170, clientY: 46 }, { left: 20, top: 10, width: 240, height: 120 }, 20);
-  assert.deepEqual(world.get(Pointer), { x: 5, y: 4, unitsPerPixel: 1 / 6 });
+  pointer.move({ x: 5, y: 4, radius: 8 });
   avoidPointer(world);
   assert.ok(above.get(Acceleration)!.value[1] > 0);
   assert.ok(below.get(Acceleration)!.value[1] < 0);

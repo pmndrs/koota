@@ -1,8 +1,9 @@
+import { fpsActions } from '@examples/fps';
 import { ParticleBuffer } from '../../graphics/traits';
 import { particleActions } from '../../particles/actions';
-import { mountUI } from '../../ui';
-import { floor } from '../../viewport';
 import { createWorld } from '../../world';
+import { mountControls } from '../controls';
+import { floor } from '../viewport';
 import { createScene } from './scene';
 import { schedule } from './schedule';
 import { ThreeScene } from './traits';
@@ -14,11 +15,11 @@ particleActions(world).initialize();
 
 const app = document.getElementById('app')!;
 app.append(scene.renderer.domElement);
-const fps = mountUI(world, app);
+mountControls(world, app);
+fpsActions(world).mount(app);
 
-function frame() {
-  for (const system of schedule) system(world);
-  fps.update();
+function frame(now: number) {
+  for (const system of schedule) system(world, now);
   requestAnimationFrame(frame);
 }
 

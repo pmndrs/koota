@@ -21,7 +21,7 @@ await test('quick drops commit in gesture order and only one card owns the point
   t.after(() => world.destroy());
   world.set(Viewport, { width: 1000, height: 720 });
   const cards = handActions(world).initialize().get(OrderedCards)!;
-  runSchedule(world);
+  runSchedule(world, 0);
   const [first, second, ...rest] = Array.from(cards);
   const drag = dragActions(world);
   const origin = first.get(Position)!;
@@ -35,7 +35,7 @@ await test('quick drops commit in gesture order and only one card owns the point
   assert.ok(drag.start(second, second.get(Position)!, second.get(Position)!));
   drag.end(second, { x: 990, y: 300 });
   world.set(Pointer, { x: 0, y: 0 });
-  runSchedule(world);
+  runSchedule(world, 16);
 
   assert.deepEqual(Array.from(cards), [...rest, first, second]);
   assert.equal(world.queryFirst(Dragging), undefined);
@@ -48,18 +48,18 @@ await test('a loose card follows its grab offset and cancellation ignores later 
   const drag = dragActions(world);
   drag.start(card, { x: 120, y: 80 }, { x: 100, y: 100 });
   drag.move(card, { x: 220, y: 180 });
-  runSchedule(world);
+  runSchedule(world, 0);
   assert.deepEqual(card.get(Position), { x: 200, y: 200, z: 50 });
 
   drag.move(card, { x: 400, y: 400 });
   drag.cancel(card);
-  runSchedule(world);
+  runSchedule(world, 16);
   assert.deepEqual(card.get(Position), { x: 200, y: 200, z: 0 });
 
   drag.start(card, { x: 210, y: 190 }, { x: 200, y: 200 });
   drag.end(card, { x: 310, y: 290 });
   world.set(Pointer, { x: 0, y: 0 });
-  runSchedule(world);
+  runSchedule(world, 32);
   assert.deepEqual(card.get(Position), { x: 300, y: 300, z: 0 });
 });
 
@@ -95,7 +95,7 @@ await test('dropping a card over a fan slot uses the same position as the hand l
     { name: 'Right', cost: 3, description: '' },
   ]);
   const cards = hand.get(OrderedCards)!;
-  runSchedule(world);
+  runSchedule(world, 0);
   const [left, middle, right] = Array.from(cards);
   const origin = left.get(Position)!;
   const target = middle.get(Position)!;
@@ -104,7 +104,7 @@ await test('dropping a card over a fan slot uses the same position as the hand l
   const drag = dragActions(world);
   drag.start(left, origin, origin);
   drag.end(left, target);
-  runSchedule(world);
+  runSchedule(world, 16);
   assert.deepEqual(Array.from(cards), [middle, left, right]);
   assert.deepEqual(left.get(Position), target);
 });
@@ -128,8 +128,8 @@ await test('card motion leaves other draggable entities free to use the same tra
   const drag = dragActions(world);
   drag.start(sprite, position, position);
   drag.end(sprite, { x: 500, y: 400 });
-  world.set(Time, { current: performance.now() - 40 });
-  runSchedule(world);
+  world.set(Time, { current: 0 });
+  runSchedule(world, 40);
 
   assert.deepEqual(sprite.get(Position), position);
   assert.deepEqual(sprite.get(Velocity), velocity);

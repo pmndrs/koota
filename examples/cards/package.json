@@ -7,24 +7,23 @@
   "scripts": {
     "dev": "vite",
     "dev:react": "vite --open",
-    "headless": "tsx src/frontends/headless/main.ts",
+    "headless": "tsx src/headless.ts",
     "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@examples/fps": "workspace:*",
     "koota": "workspace:*",
     "math": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:",
-    "stats.js": "0.17.0"
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@types/stats.js": "0.17.4",
     "@vitejs/plugin-react": "catalog:",
     "@webgpu/types": "0.1.74",
     "vite": "catalog:"

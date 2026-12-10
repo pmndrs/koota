@@ -1,6 +1,7 @@
 import { createActions, type Entity } from 'koota';
 import { springActions } from '../springs/actions';
 import { Scale, ScaleSpring } from '../springs/traits';
+import { Time } from '../time/traits';
 import { Ball, Bounds, Position, Velocity, WobblesOnHover, WobblesOnIdle } from './traits';
 
 function randomCoordinate(size: number, radius: number) {
@@ -23,7 +24,7 @@ export const ballActions = createActions((world) => {
   return {
     spawn,
     initialize() {
-      const start = performance.now();
+      const start = world.get(Time)!.current;
       const balls: Entity[] = [];
       for (let i = 0; i < 1_000; i++) {
         const ball = spawn(4 + Math.random() * 16);

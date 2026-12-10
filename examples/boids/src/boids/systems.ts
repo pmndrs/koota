@@ -108,8 +108,7 @@ export function avoidEdges(world: World) {
 export function avoidPointer(world: World) {
   const pointer = world.get(Pointer);
   if (!pointer) return;
-  const { x, y, unitsPerPixel } = pointer;
-  const radius = 48 * unitsPerPixel;
+  const { x, y, radius } = pointer;
 
   world
     .query(Acceleration, R(Position, Velocity))

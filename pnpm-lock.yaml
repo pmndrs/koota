@@ -146,6 +146,9 @@ importers:
 
   examples/boids:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -168,6 +171,9 @@ importers:
 
   examples/cards:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -180,9 +186,6 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
-      stats.js:
-        specifier: 0.17.0
-        version: 0.17.0
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -193,9 +196,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
-      '@types/stats.js':
-        specifier: 0.17.4
-        version: 0.17.4
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
@@ -208,6 +208,9 @@ importers:
 
   examples/minecraft-like:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       '@react-three/drei':
         specifier: ^10.7.9
         version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0))(@types/react@19.3.0)(@types/three@0.187.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
@@ -304,6 +307,9 @@ importers:
 
   examples/party-particles:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -332,6 +338,9 @@ importers:
 
   examples/react-120:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -341,9 +350,6 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
-      stats.js:
-        specifier: 0.17.0
-        version: 0.17.0
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -354,9 +360,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
-      '@types/stats.js':
-        specifier: 0.17.4
-        version: 0.17.4
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(tsx@4.23.15))
@@ -369,6 +372,9 @@ importers:
 
   examples/revade:
     dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)

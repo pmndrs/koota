@@ -9,7 +9,7 @@ export {
   WobblesOnHover,
   WobblesOnIdle,
 } from './balls/traits';
-export { runSchedule } from './frontends/headless/schedule';
+export { runSchedule } from './schedule';
 export { inputActions } from './input/actions';
 export { Dragging } from './input/traits';
 export { springActions } from './springs/actions';

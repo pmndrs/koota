@@ -1,14 +1,6 @@
 import { trait } from 'koota';
-import { Vector2 } from 'three';
 
-export const Keys = trait(() => new Set<string>());
-export const Pointer = trait({
-  // Normalized device coordinates.
-  position: () => new Vector2(),
-  // Accumulated since the last frame.
-  delta: () => new Vector2(),
-  // Held buttons bitmask, like MouseEvent.buttons.
-  buttons: 0,
-});
-// Positive when scrolling down.
-export const Wheel = trait({ delta: 0 });
+// Movement is a direction with a maximum length of one.
+export const Controls = trait({ x: 0, y: 0, jump: false });
+// Camera motion since the last tick. Turns are in radians and a positive zoom moves away.
+export const Look = trait({ yaw: 0, pitch: 0, zoom: 0 });

@@ -52,11 +52,3 @@ export function refillParticles(world: World) {
   const batch = Math.max(limit * 0.01, count * 0.5);
   particleActions(world).spawn(Math.min(Math.ceil(batch), limit - count));
 }
-
-export const particleSystems = [
-  applyGravity,
-  moveParticles,
-  markExpiredParticles,
-  recycleParticles,
-  refillParticles,
-] as const;

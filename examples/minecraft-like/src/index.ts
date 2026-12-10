@@ -1,7 +1,8 @@
 export { createWorld } from './world';
-export { runSchedule } from './frontends/headless/schedule';
+export { runSchedule } from './schedule';
 export { blockActions } from './blocks/actions';
 export { cameraActions } from './camera/actions';
+export { inputActions } from './input/actions';
 export { itemActions } from './items/actions';
 export { pigActions } from './pigs/actions';
 export { ridingActions } from './riding/actions';

@@ -1,6 +1,6 @@
 export { cardActions } from './cards/actions';
 export { Card } from './cards/traits';
-export { runSchedule } from './frontends/headless/schedule';
+export { runSchedule } from './schedule';
 export { handActions } from './hands/actions';
 export { Hand, HeldBy, OrderedCards } from './hands/traits';
 export { dragActions } from './input/actions';

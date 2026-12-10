@@ -8,9 +8,9 @@ import {
   updateDragging,
   updateIdleStatus,
   updateIdleWobble,
-} from '../../balls/systems';
-import { updateScaleSpring } from '../../springs/systems';
-import { updateTime } from '../../time/systems';
+} from './balls/systems';
+import { updateScaleSpring } from './springs/systems';
+import { updateTime } from './time/systems';
 
 export const schedule = [
   updateTime,
@@ -25,6 +25,7 @@ export const schedule = [
   updateScaleSpring,
 ];
 
-export function runSchedule(world: World) {
-  for (const system of schedule) system(world);
+// Takes the current time in milliseconds from any clock that only moves forward.
+export function runSchedule(world: World, now: number) {
+  for (const system of schedule) system(world, now);
 }

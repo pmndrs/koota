@@ -1,3 +1,4 @@
 import { trait } from 'koota';
 
-export const Time = trait({ delta: 0, current: 0 });
+// Delta is in seconds. Current is in milliseconds and negative until the first update.
+export const Time = trait({ delta: 0, current: -1 });

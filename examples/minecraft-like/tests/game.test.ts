@@ -6,6 +6,7 @@ import {
   blockActions,
   cameraActions,
   createWorld,
+  inputActions,
   itemActions,
   pigActions,
   ridingActions,
@@ -15,7 +16,6 @@ import {
 import { Block, BlockDamage, Blocks } from '../src/blocks/traits';
 import { Camera, Follows, IsFirstPerson } from '../src/camera/traits';
 import { IsAirborne, IsRiding, IsWalking } from '../src/characters/traits';
-import { Keys, Pointer } from '../src/input/traits';
 import { HeldBy, Item, Mining } from '../src/items/traits';
 import { IsGrounded, Velocity } from '../src/physics/traits';
 import { Player } from '../src/player/traits';
@@ -26,8 +26,9 @@ import { Position, Rotation } from '../src/transform';
 
 function advance(world: World, frames: number) {
   for (let frame = 0; frame < frames; frame++) {
-    world.set(Time, { current: performance.now() - 1000 / 60 });
-    runSchedule(world);
+    // Keep the last time and step one frame past it.
+    const { current } = world.get(Time)!;
+    runSchedule(world, current < 0 ? 0 : current + 1000 / 60);
   }
 }
 
@@ -41,13 +42,13 @@ await test('the player lands, walks relative to the camera and jumps in first pe
   assert.equal(player.get(Position)!.y, 1);
   assert.ok(player.has(IsGrounded));
 
-  world.set(Keys, new Set(['w']));
+  inputActions(world).set({ x: 0, y: 1, jump: false });
   advance(world, 12);
   assert.ok(player.get(Position)!.z < -0.3);
   assert.ok(player.has(IsWalking));
 
   cameraActions(world).togglePerspective();
-  world.set(Keys, new Set([' ']));
+  inputActions(world).set({ x: 0, y: 0, jump: true });
   advance(world, 4);
   assert.ok(player.has(IsAirborne));
   assert.ok(player.get(Position)!.y > 1);
@@ -78,15 +79,15 @@ await test('the hotbar places blocks within reach and holding the hammer mines t
   assert.deepEqual(hit.normal.toArray(), [0, 0, 1]);
 
   items.selectForPlayer('hammer');
-  world.set(Pointer, { buttons: 1 });
+  items.swingTool();
   items.interactWith(block, { point: block.get(Position)!, normal });
   assert.equal(player.targetFor(Mining), block);
   assert.equal(block.get(BlockDamage)!.hits, 1);
-  world.set(Pointer, { buttons: 0 });
+  items.stopMining();
   advance(world, 25);
   assert.equal(block.get(BlockDamage)!.hits, 1);
 
-  world.set(Pointer, { buttons: 1 });
+  items.swingTool();
   items.interactWith(block, { point: block.get(Position)!, normal });
   advance(world, 24);
   assert.equal(world.has(block), false);
@@ -112,7 +113,7 @@ await test('the player can ride, steer and jump off a pig', (t) => {
   assert.ok(player.get(Position)!.distanceTo(seat) < 1e-8);
 
   const z = pig.get(Position)!.z;
-  world.set(Keys, new Set(['w']));
+  inputActions(world).set({ x: 0, y: 1, jump: false });
   advance(world, 24);
   assert.ok(pig.get(Position)!.z < z - 0.5);
   ridingActions(world).requestToggle();

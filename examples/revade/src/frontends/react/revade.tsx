@@ -1,10 +1,10 @@
 // Based on Hendrik Mans's Miniplex demo: https://github.com/hmans/miniplex/tree/main/apps/demo
-import { addAfterEffect, Canvas, useFrame } from '@react-three/fiber';
+import { fpsActions } from '@examples/fps';
+import { Canvas, useFrame } from '@react-three/fiber';
 import type { Entity } from 'koota';
-import { useHas, useQuery, useQueryFirst, useTrait, useWorld } from 'koota/react';
+import { useActions, useHas, useQuery, useQueryFirst, useTrait, useWorld } from 'koota/react';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { Group, Mesh } from 'three';
-import Stats from 'three/addons/libs/stats.module.js';
 import { Bullet } from '../../bullets/traits';
 import { Explosion, IsShieldVisible } from '../../combat/traits';
 import { IsEnemy } from '../../enemies/traits';
@@ -19,16 +19,11 @@ import { syncTransform } from './systems';
 import { SceneObject } from './traits';
 
 export function Revade() {
+  const fps = useActions(fpsActions);
   useEffect(() => {
-    const fps = new Stats();
-    fps.dom.style.pointerEvents = 'none';
-    document.body.append(fps.dom);
-    const unsubscribe = addAfterEffect(() => fps.update());
-    return () => {
-      unsubscribe();
-      fps.dom.remove();
-    };
-  }, []);
+    fps.mount(document.body);
+    return () => fps.unmount();
+  }, [fps]);
 
   return (
     <Canvas camera={{ position: [0, 0, 50], fov: 50, far: 2000 }}>
@@ -50,7 +45,7 @@ function Frameloop() {
   useEffect(() => {
     // Start from the current tick when the tab becomes visible again.
     const resume = () => {
-      if (!document.hidden) updateTime(world);
+      if (!document.hidden) updateTime(world, performance.now());
     };
     resume();
     document.addEventListener('visibilitychange', resume);
@@ -58,7 +53,8 @@ function Frameloop() {
   }, [world]);
   useFrame(() => {
     if (document.hidden) return;
-    for (const system of schedule) system(world);
+    const now = performance.now();
+    for (const system of schedule) system(world, now);
   }, -1);
   return null;
 }
