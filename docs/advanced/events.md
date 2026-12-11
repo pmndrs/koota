@@ -74,6 +74,7 @@ function disposeMeshes(world) {
 >
 > - Copy what you need inside the hook. The entity can be gone by the time the list is read.
 > - Each world has its own list. `world.reset()` drops the list and the hook, so set both up again after a reset.
+> - Every `onRemove` runs before anything is removed. When `entity.remove(A, B)` or `entity.destroy()` takes several traits, each hook can still read all of them.
 > - A relation's `onRemove` also receives the target, `(entity, target)`.
 > - To key outside data by entity, such as a slot in a render buffer, store the key in a trait and free it in `onRemove`. An entity id is reused as soon as its entity is destroyed.
 

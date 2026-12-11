@@ -294,6 +294,12 @@ function subscribeTrait(
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
   if (event === 'changeSubscriptions') ctx.trackingRevision++;
+  else if (event === 'removeSubscriptions') {
+    // A removal only looks for subscribers among the traits marked here.
+    const observed = ctx.observedRemovals;
+    while (observed.length <= instance.generationId) observed.push(0);
+    observed[instance.generationId] |= instance.bitflag;
+  }
   return subscribeHook(ctx, callback, (listener) => {
     const resolved = resolveHookCallback(ctx, input, listener);
     const unsubscribe =

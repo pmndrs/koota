@@ -91,6 +91,7 @@ actions(world).spawnPlayer()
 
 - There is no `Removed` query. A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing.
 - Read the value in `world.onRemove(Trait, callback)`, which runs for both `remove` and `destroy` while the data is still there.
+- Every `onRemove` runs before anything is removed, so a hook can also read the other traits leaving in the same `remove(A, B)` or `destroy`.
 - To handle removals in a batch, push what you need onto a list held in a world trait and read it in a system. `world.reset()` drops the list and the hook, so set both up again.
 - Do not key outside data by `entity.id()`. An id is reused as soon as its entity is destroyed. Store the key in a trait and free it in `onRemove`.
 

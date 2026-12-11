@@ -44,6 +44,8 @@ export type WorldContext = {
   traitInstances: (TraitInstance | undefined)[];
   /** Trait instances by mask generation and bit index, so a mask word can be walked back to its traits. */
   traitsByBit: TraitInstance[][];
+  /** By mask group, the bits of the traits that have had a remove subscriber. Empty until the first one. */
+  observedRemovals: number[];
   traits: Set<Trait>;
   relations: Relation<Trait>[];
   queriesHashMap: Map<string, QueryInstance>;

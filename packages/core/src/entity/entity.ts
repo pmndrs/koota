@@ -14,10 +14,10 @@ import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, releaseDependents } from '../relation/cascade';
 import { removeDyingPairs } from '../relation/pairs';
 import { noop } from '../storage/accessors';
-import { clearEntitySubscriptions, emit } from '../trait/hooks';
+import { clearEntitySubscriptions } from '../trait/hooks';
 import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { hasTraitMembership } from '../trait/membership';
-import { applyAddBatch, applyAddOne } from '../trait/ops';
+import { applyAddBatch, applyAddOne, emitTraitRemoval } from '../trait/ops';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
@@ -100,6 +100,8 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
 /**
  * The destroy as a command. Destroys the entity and everything its relations cascade to. A source
  * is destroyed before its target, so its hooks never see a pair that points at a dead entity.
+ * Each entity notifies, writes then settles. The notify phase covers every trait it holds before
+ * the first one leaves, so each hook sees the entity whole.
  * Same-world destroys from hooks are deferred, so each world walks one cascade at a time even
  * when hooks enter another world. The loop body is written in place on purpose. It keeps this
  * function above the 460 bytes TurboFan inlines, so it compiles on its own and trait removal gets
@@ -127,12 +129,21 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
       if (ctx.entityDestroySubscriptions.size > 0 && entity !== ctx.worldEntity) {
         emitEntityDestroy(ctx, entity);
       }
-      // Remove every trait the masks still hold. A removal may cascade into others, so the word
-      // is read again after each one.
       const pageId = eid >>> 10;
       const offset = eid & 1023;
       const slot = offset << 2;
       const entityMasks = ctx.entityMasks;
+      // The notify phase. Only a trait that has had a remove subscriber is looked at, so a world
+      // without one skips it. Hooks run under the defer scope, so the masks hold still through it.
+      const observed = ctx.observedRemovals;
+      for (let g = 0; g < observed.length; g++) {
+        const traitsByBit = ctx.traitsByBit[g];
+        for (let word = entityMasks[g][pageId][slot] & observed[g]; word !== 0; word &= word - 1) {
+          emitTraitRemoval(ctx, entity, traitsByBit[31 - Math.clz32(word & -word)]);
+        }
+      }
+      // The write and settle phases. Remove every trait the masks still hold. A removal may
+      // cascade into others, so the word is read again after each one.
       for (let g = 0; g < entityMasks.length; g++) {
         const page = entityMasks[g][pageId];
         if (page === EMPTY_MASK_PAGE) continue;
@@ -176,7 +187,7 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
   for (const sub of ctx.entityDestroySubscriptions) sub(entity);
 }
 
-/** A dying entity tells its subscribers while the value can still be read, then leaves its queries. */
+/** A dying entity lets go of the value and leaves the queries of the trait. */
 function removeTraitFromDyingEntity(
   ctx: WorldContext,
   entity: Entity,
@@ -190,7 +201,6 @@ function removeTraitFromDyingEntity(
     removeSpecialDyingTrait(ctx, entity, instance);
     return;
   }
-  emit(instance.removeSubscriptions, entity);
   if (traitCtx.remove !== noop) traitCtx.remove(ctx, eid, instance.store);
   page[slot] &= ~instance.bitflag;
   page[slot + REMOVED_WORD] |= instance.bitflag;

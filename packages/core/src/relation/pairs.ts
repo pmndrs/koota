@@ -3,7 +3,11 @@ import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { batchQueryUpdates } from '../query/updates';
-import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
+import {
+  moveScopedIdentifiers,
+  releaseConflictingRootKeys,
+  validateScopeMove,
+} from '../identifier/scope';
 import { $internal } from '../internal';
 import {
   reconcileDyingTraitQueries,
@@ -155,12 +159,15 @@ export function setScopedRelationPair(
     if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
     if (target !== undefined) syncOrderedViews(ctx, ordered, entity, target, true, batch);
   }
-  if (previous !== undefined) notifyReplacedTarget(entity, batch, instance, previous);
+  // A removal was told by its caller before the edge left.
+  if (previous !== undefined && target !== undefined) {
+    notifyReplacedTarget(entity, batch, instance, previous);
+  }
   if (target !== undefined) notifyTraitAdded(entity, batch, instance, target);
   return true;
 }
 
-/** Tell the pair subscribers and drop every target before a relation trait leaves an entity. */
+/** Drop every target as a relation trait leaves an entity. The caller has told the pair subscribers. */
 export function releaseRelationTargets(
   ctx: WorldContext,
   entity: Entity,
@@ -173,7 +180,6 @@ export function releaseRelationTargets(
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (!instance) return;
-  emitPairRemovals(instance, entity);
   detachPair(ctx, entity, instance, relation);
 }
 
@@ -187,7 +193,42 @@ export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
   }
 }
 
+/** Remove one pair, or every pair of the relation for a wildcard. Its three phases run in a row. */
 export /* @inline */ function removeRelationPair(
+  ctx: WorldContext,
+  entity: Entity,
+  pair: RelationPair
+) {
+  emitPairRemoval(ctx, entity, pair);
+  releaseRelationPair(ctx, entity, pair);
+}
+
+/**
+ * The notify phase of removing a pair. Tells the subscribers of each pair it names that the
+ * entity holds, while the target and record can still be read. A scope edge that cannot leave
+ * tells no one.
+ */
+export function emitPairRemoval(ctx: WorldContext, entity: Entity, pair: RelationPair) {
+  const relation = pair.relation;
+  const target = pair.target;
+  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
+  if (!instance || !hasSubscribers(instance.removeSubscriptions)) return;
+  if (!hasTraitMembership(ctx, entity, instance.trait)) return;
+  if (target !== '*') {
+    if (typeof target !== 'number' || !hasRelationToTarget(ctx, relation, entity, target)) return;
+  }
+  if (
+    relation[$internal].scopedIdentifiers !== undefined &&
+    !validateScopeMove(ctx, relation, entity, undefined)
+  ) {
+    return;
+  }
+  if (target === '*') emitPairRemovals(instance, entity);
+  else emitSubscribers(instance.removeSubscriptions, entity, target);
+}
+
+/** The write and settle phases of removing a pair. The caller has told the subscribers. */
+export /* @inline */ function releaseRelationPair(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair
@@ -205,21 +246,8 @@ export /* @inline */ function removeRelationPair(
   const instance = getTraitInstance(ctx.traitInstances, relationTrait);
 
   if (!instance) return;
-  if (target === '*') {
-    emitPairRemovals(instance, entity);
-    detachPair(ctx, entity, instance, relation);
-    return;
-  }
-
-  if (typeof target === 'number') {
-    if (hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
-      if (hasRelationToTarget(ctx, relation, entity, target)) {
-        emitSubscribers(instance.removeSubscriptions, entity, target);
-      }
-    }
-
-    detachPair(ctx, entity, instance, relation, target);
-  }
+  if (target === '*') detachPair(ctx, entity, instance, relation);
+  else if (typeof target === 'number') detachPair(ctx, entity, instance, relation, target);
 }
 
 /** A concrete removal only changes scope when it names the current parent. */
@@ -235,16 +263,14 @@ export function cleanupRelationTarget(
   entity: Entity,
   target: Entity
 ): void {
+  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
+  if (!instance) return;
+  emit(instance.removeSubscriptions, entity, target);
   if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
     releaseConflictingRootKeys(ctx, relation, entity);
     setScopedRelationPair(ctx, entity, relation, undefined, undefined, undefined);
     return;
   }
-  const relationTrait = relation[$internal].trait;
-
-  const instance = getTraitInstance(ctx.traitInstances, relationTrait);
-  if (!instance) return;
-  emit(instance.removeSubscriptions, entity, target);
 
   detachPair(ctx, entity, instance, relation, target);
 }
@@ -559,14 +585,13 @@ export function removeAllRelationTargets(
 }
 
 /**
- * Remove every pair of a relation from a source that is being destroyed. Each pair is reported
- * while its target and record can still be read. Then the source leaves the queries of the
- * relation, the targets it owns are queued to die after it, and its targets and records are let go.
+ * Remove every pair of a relation from a source that is being destroyed. The caller has told the
+ * subscribers of each pair. The source leaves the queries of the relation, the targets it owns are
+ * queued to die after it, and its targets and records are let go.
  */
 export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const relationCtx = instance.trait[$internal].relation![$internal];
   const targets = getStoredRelationTargets(instance, entity);
-  for (const target of targets) emit(instance.removeSubscriptions, entity, target);
   detachRelationTargets(instance, entity);
   const ordered = instance.orderedTraits;
   if (ordered)

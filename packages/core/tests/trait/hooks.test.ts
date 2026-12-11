@@ -52,6 +52,26 @@ describe('trait hooks', () => {
 
       expect(lost).toEqual([1, 2]);
     });
+
+    it.each(['remove', 'destroy'] as const)(
+      'lets every onRemove hook see the whole entity when several traits leave by %s',
+      (operation) => {
+        const ChildOf = relation();
+        const parent = world.spawn();
+        const entity = world.spawn(Position({ x: 1, y: 2 }), Name({ name: 'a' }), ChildOf(parent));
+        const seen: unknown[] = [];
+        const read = () =>
+          seen.push([entity.get(Position)?.x, entity.get(Name)?.name, entity.targetFor(ChildOf)]);
+        world.onRemove(Position, read);
+        world.onRemove(Name, read);
+        world.onRemove(ChildOf, read);
+
+        if (operation === 'remove') entity.remove(Name, ChildOf('*'), Position);
+        else entity.destroy();
+
+        expect(seen).toEqual(Array(3).fill([1, 'a', parent]));
+      }
+    );
   });
 
   describe('onChange', () => {

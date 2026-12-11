@@ -8,6 +8,7 @@ import { hasTraitMembership } from '../trait/membership';
 import type { WorldContext } from '../world/types';
 import {
   addSharedIdentifierOwner,
+  emitIdentifierRemoval,
   getIdentifierOwners,
   lookupIdentifier,
   lookupScopedIdentifier,
@@ -109,6 +110,7 @@ export function releaseConflictingRootKeys(ctx: WorldContext, relation: Relation
     if (key === undefined) continue;
     const owner = index.owners.get(key);
     if (owner !== undefined && owner !== entity && hasTraitMembership(ctx, entity, instance.trait)) {
+      emitIdentifierRemoval(instance, entity);
       releaseIdentifierTrait(ctx, entity, instance);
     }
   }

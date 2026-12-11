@@ -106,6 +106,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     pageLimit: 0,
     traitInstances: [],
     traitsByBit: [],
+    observedRemovals: [],
     traits: new Set<Trait>(),
     relations: [],
     queriesHashMap: new Map(),
@@ -462,6 +463,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
+    ctx.observedRemovals = [];
 
     ctx.entityIndex.aliveCount = 0;
     releaseOwnedPages(ctx.entityIndex);

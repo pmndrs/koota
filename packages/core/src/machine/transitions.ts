@@ -81,6 +81,20 @@ export function addMachineTrait(
   changeMachine(ctx, entity, machine, member, params, false, false, batch);
 }
 
+/**
+ * The notify phase of leaving the machine. Tells the subscribers of the current state and of the
+ * machine while both are still held. Only the machine itself can be removed, so a state tells no one.
+ */
+export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Trait) {
+  const machine = member[$internal].machine!;
+  if (member !== machine.trait) return;
+  const state = getCurrentState(ctx, entity, machine);
+  if (state === undefined) return;
+  emit(ctx.traitInstances[state.id]!.removeSubscriptions, entity);
+  emit(ctx.traitInstances[member.id]!.removeSubscriptions, entity);
+}
+
+/** Leave the machine. The caller has told the subscribers of the state and of the machine. */
 export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Trait, dying = false) {
   const machine = member[$internal].machine!;
   if (!dying && member !== machine.trait) {
@@ -177,8 +191,6 @@ function changeMachinePresence(
     setTraitMembership(ctx, entity, after);
     setTraitMembership(ctx, entity, marker);
   } else if (before) {
-    emit(before.removeSubscriptions, entity);
-    emit(marker.removeSubscriptions, entity);
     before.trait[$internal].remove(ctx, eid, before.store);
     clearTraitMembership(ctx, entity, before);
     clearTraitMembership(ctx, entity, marker);
