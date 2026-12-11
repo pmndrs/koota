@@ -99,6 +99,7 @@ const BUDGET = 12;
  */
 function frame(now: number) {
   const seconds = Math.min((now - pace.last) / 1000, 0.1);
+  const rate = speeds[Number(slider.value)];
   pace.last = now;
 
   present(snapshot);
@@ -108,8 +109,8 @@ function frame(now: number) {
   vec3.copy(camera.target, focus);
   vec3.copy(renderer.origin, focus);
   drawFlashes(renderer, seconds);
-  drawBlackHoles(renderer, snapshot.holes, camera.orbit[0]);
   updateCamera(camera, seconds, canvas.width / canvas.height);
+  drawBlackHoles(renderer, snapshot.holes, camera.orbit[0], rate > 0 ? seconds : 0);
   // Exposure adapts to the galaxy over about a second, as an eye or a camera does, so an old galaxy
   // hundreds of times fainter than a young one still shows. It never drops below the exposure that
   // shows the first halo of gas, so it only opens up once the galaxy fades below that
@@ -122,7 +123,7 @@ function frame(now: number) {
   // Time the machine cannot keep up with is let go, and the pace kept is the pace asked for less
   // the time let go
   const start = world.get(Time)!.elapsed;
-  const asked = speeds[Number(slider.value)] * seconds;
+  const asked = rate * seconds;
   pace.owed += asked;
   while (world.get(Time)!.elapsed - start < pace.owed && performance.now() - now < BUDGET) {
     stepFormation(world);

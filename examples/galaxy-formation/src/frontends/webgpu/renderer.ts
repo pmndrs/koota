@@ -1,5 +1,6 @@
 import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
 import { type LayerData, STRIDE } from '../snapshot';
+import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 
 // What every shader sees each frame: the camera's matrices, the canvas size in pixels, how many
@@ -7,7 +8,7 @@ import type { Camera } from './camera';
 // many pixels make one of the page's, so pixel sizes look the same on any screen. Then the black
 // hole: its direction from the camera, its mass as the length GM / c² in kiloparsecs, zero when
 // nothing bends light, and its distance. Then how much the light is scaled before it is mapped to
-// the screen, and how far the camera is from what it looks at
+// the screen, how far the camera is from what it looks at, and the disk's heat and time in seconds
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -23,6 +24,8 @@ const frameCode = /* wgsl */ `
     lensDepth: f32,
     exposure: f32,
     distance: f32,
+    heat: f32,
+    diskTime: f32,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -252,36 +255,48 @@ const toneCode = /* wgsl */ `
     return min(wrapped, 2.0 * size - wrapped);
   }
 
+  // The sky and disk share the same light rays, sampled at different resolutions. From a camera
+  // x away, a ray at θ to the black hole passes at b = x sin θ / √(1 - 2 / x) in units of GM / c².
+  const shadowRadius = 5.196;
+  struct LensRay { hole: vec3f, along: f32, side: vec3f, b: f32 };
+
+  fn lensRay(pixel: vec2f, x: f32) -> LensRay {
+    let offset = (pixel - frame.viewport * 0.5) * vec2f(1.0, -1.0);
+    let d = normalize(vec3f(offset, -frame.scale));
+    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ);
+    let along = dot(d, hole);
+    let side = d - hole * along;
+    return LensRay(hole, along, side, x * length(side) / sqrt(1.0 - 2.0 / x));
+  }
+
+  ${diskCode}
+
   // The pixel a pixel's light came from past the black hole, and one when any light came, zero
-  // when the black hole swallowed it. Lengths are in units of GM / c². A ray passing b from a black
+  // when the black hole swallowed it. A ray passing b from a black
   // hole is bent by about 4 / b + 15π / 4b² + 128 / 3b³ far out, and near the light ring at
   // b = 3√3 by -ln(b / 3√3 - 1) - 0.40, Bozza 2002, so it is taken as the larger. A ray aimed
-  // nearer than the light ring falls in, which shows as a shadow. From a camera x away a ray at θ
-  // to the black hole passes at b = x sin θ / √(1 - 2 / x), and only the share (1 + cos θ) / 2 of
-  // its bending lies ahead of the camera. Light from off the screen is taken from the screen
-  // mirrored at its edges, a stand in for the sky out of view
+  // nearer than the light ring falls in, which shows as a shadow. Only the share (1 + cos θ) / 2
+  // of its bending lies ahead of the camera. The screen mirrored at its edges stands in for the
+  // sky out of view
   fn bend(pixel: vec2f) -> vec3f {
     if (frame.lensMass <= 0.0) {
       return vec3f(pixel, 1.0);
     }
     let x = frame.lensDepth / frame.lensMass;
-    if (x <= 2.0) {
+    // Inside the photon sphere every inward ray falls in
+    if (x <= 3.0) {
       return vec3f(pixel, 0.0);
     }
-    let middle = frame.viewport * 0.5;
-    let d = normalize(vec3f((pixel.x - middle.x) / frame.scale, (middle.y - pixel.y) / frame.scale, -1.0));
-    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ);
-    let along = dot(d, hole);
-    let off = length(d - hole * along);
-    let b = x * off / sqrt(1.0 - 2.0 / x);
-    if (b <= 5.196) {
+    let ray = lensRay(pixel, x);
+    let b = ray.b;
+    if (b <= shadowRadius) {
       return vec3f(pixel, 0.0);
     }
     let weak = 4.0 / b + 11.781 / (b * b) + 42.667 / (b * b * b);
-    let strong = -log(b / 5.196 - 1.0) - 0.4002;
-    let seen = atan2(off, along) - max(weak, strong) * (1.0 + along) * 0.5;
-    let source = hole * cos(seen) + (d - hole * along) / off * sin(seen);
-    let at = middle + vec2f(source.x, -source.y) / max(abs(source.z), 1e-6) * frame.scale;
+    let strong = -log(b / shadowRadius - 1.0) - 0.4002;
+    let seen = atan2(length(ray.side), ray.along) - max(weak, strong) * (1.0 + ray.along) * 0.5;
+    let source = ray.hole * cos(seen) + normalize(ray.side) * sin(seen);
+    let at = frame.viewport * 0.5 + vec2f(source.x, -source.y) / max(abs(source.z), 1e-6) * frame.scale;
     return vec3f(mirror(at, frame.viewport - 1.0), 1.0);
   }
 
@@ -308,10 +323,13 @@ const toneCode = /* wgsl */ `
     // Each block of two by two of the page's pixels rounds up or down by its place in a 4 by 4
     // Bayer matrix
     let bayer = array(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    let block = vec2u(position.xy / (2.0 * frame.pixel)) % 4u;
+    let size = 2.0 * frame.pixel;
+    let cell = floor(position.xy / size);
+    let block = vec2u(cell) % 4u;
     let threshold = (bayer[block.y * 4u + block.x] + 0.5) / 16.0;
     let stepped = floor(brightness * steps + threshold) / steps;
-    return vec4f(min(color * stepped / max(brightness, 1e-4), vec3f(1.0)), 1.0);
+    let sky = min(color * stepped / max(brightness, 1e-4), vec3f(1.0));
+    return vec4f(accretionDisk((cell + 0.5) * size, threshold, sky), 1.0);
   }
 `;
 
@@ -340,8 +358,10 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   context.configure({ device, format: screen, alphaMode: 'opaque' });
   const format = 'rgba16float';
 
+  // The uniform struct ends on a 16 byte boundary
+  const frameData = new Float32Array(48);
   const frameBuffer = device.createBuffer({
-    size: 176,
+    size: frameData.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const frameLayout = device.createBindGroupLayout({
@@ -448,7 +468,7 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
     context,
     frameBuffer,
     frameGroup,
-    frameData: new Float32Array(44),
+    frameData,
     pointPipeline,
     layers: {
       darkMatter: createLayer(1.5, 2, true),
@@ -486,7 +506,7 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
     exposure: 1 / 0.6,
     // Where the black hole that bends light is, and its mass as GM / c² in kiloparsecs, zero to
     // bend nothing
-    lens: { x: 0, y: 0, z: 0, mass: 0 },
+    lens: { x: 0, y: 0, z: 0, mass: 0, heat: 0, time: 0 },
     // What the camera looks at, which sprites are placed from
     origin: [0, 0, 0] as [number, number, number],
     glows: spriteBatch(),
@@ -572,6 +592,8 @@ export function draw(renderer: Renderer, camera: Camera) {
   placeLens(renderer, camera);
   frameData[42] = renderer.exposure;
   frameData[43] = camera.orbit[0];
+  frameData[44] = renderer.lens.heat;
+  frameData[45] = renderer.lens.time;
   device.queue.writeBuffer(renderer.frameBuffer, 0, frameData);
   if (renderer.glows.count > 0) {
     const { glows } = renderer;
