@@ -14,6 +14,7 @@ import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
 import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
 import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
+import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
 import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
@@ -30,23 +31,51 @@ import {
 import { getEntityId } from './handle';
 import type { Entity } from './types';
 
-export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): Entity {
+function emitEntitySpawn(ctx: WorldContext, entity: Entity) {
+  if (!hasTraitMembership(ctx, entity, IsExcluded)) {
+    for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
+  }
+}
+
+export function createEmptyEntity(ctx: WorldContext): Entity {
+  const entity = allocateEntity(ctx.entityIndex);
+  if (ctx.notQueries.length === 0 && ctx.entitySpawnSubscriptions.size === 0) return entity;
+
+  beginDefer(ctx);
+  try {
+    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
+    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
+  } finally {
+    endDefer(ctx);
+  }
+
+  return entity;
+}
+
+export function createEntityWithOne(ctx: WorldContext, config: ConfigurableTrait): Entity {
   const entity = allocateEntity(ctx.entityIndex);
 
   beginDefer(ctx);
   try {
     if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
+    applyAddOne(ctx, entity, config);
+    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
+  } finally {
+    endDefer(ctx);
+  }
 
-    // Spawn is create then add. A trait that throws leaves the earlier ones in place.
-    if (traits.length > 1) applyAddBatch(ctx, entity, traits);
-    else if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
+  return entity;
+}
 
-    /* @cold */ if (
-      ctx.entitySpawnSubscriptions.size > 0 &&
-      !hasTraitMembership(ctx, entity, IsExcluded)
-    ) {
-      for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
-    }
+/** Spawns an entity with several traits. The rest parameter keeps the caller's array local. */
+export function createEntityRest(ctx: WorldContext, ...traits: ConfigurableTrait[]): Entity {
+  const entity = allocateEntity(ctx.entityIndex);
+
+  beginDefer(ctx);
+  try {
+    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
+    applyAddBatch(ctx, entity, traits);
+    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
   } finally {
     endDefer(ctx);
   }
@@ -116,7 +145,7 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         while (word !== 0) {
           const low = word & -word;
           const instance = traitsByBit[31 - Math.clz32(low)];
-          removeTraitFromDyingEntity(ctx, entity, instance);
+          removeTraitFromDyingEntity(ctx, entity, eid, page, slot, instance);
           // Clear the bit by hand in case removal declined, so the walk always ends.
           word = page[slot] & ~low;
         }
@@ -162,15 +191,27 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
  * A dying entity leaves its queries and tells its subscribers. Data and outgoing relation
  * targets stay readable until eviction. Reverse relation indexes let go of it immediately.
  */
-function removeTraitFromDyingEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+function removeTraitFromDyingEntity(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  page: Uint32Array,
+  slot: number,
+  instance: TraitInstance
+) {
   const traitCtx = instance.trait[$internal];
   if (traitCtx.kind !== 'trait') /* @cold */ {
     removeSpecialDyingTrait(ctx, entity, instance);
     return;
   }
   emit(instance.removeSubscriptions, entity);
-  traitCtx.remove(ctx, getEntityId(entity), instance.store);
-  finishDyingTraitRemoval(ctx, entity, instance, undefined);
+  if (traitCtx.remove !== noop) traitCtx.remove(ctx, eid, instance.store);
+  page[slot] &= ~instance.bitflag;
+  page[slot + REMOVED_WORD] |= instance.bitflag;
+  instance.version++;
+  if (instance.reconcileMembership !== undefined) {
+    reconcileDyingTraitQueries(ctx, entity, instance, undefined);
+  }
 }
 
 /** Release auxiliary membership before recording a dying trait's removal. */

@@ -1,4 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
+import { runCommand } from '../command/buffer';
 import { isIdentifier } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
@@ -11,21 +12,28 @@ import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import {
   notifyChangeSubscribers,
+  notifyTraitChanged,
   subscribeAdd,
   subscribeChange,
   subscribeRemove,
 } from '../trait/hooks';
 import {
   addTrait,
+  applyUpsertTrait,
   assertSetTrait,
   hasEntityRelationPair,
   getTraitTargets,
   removeTrait,
   resolveSetTraitCallback,
   setTraitChanged,
-  upsertTrait,
 } from '../trait/ops';
-import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
+import type {
+  ConfigurableTrait,
+  Subscriber,
+  Trait,
+  TraitHookInput,
+  TraitInstance,
+} from '../trait/types';
 import { destroyEntity } from './entity';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
@@ -69,13 +77,28 @@ export function installEntityMethods() {
     },
 
     upsert(this: Entity, trait: Trait | RelationPair, value: any) {
-      upsertTrait(getEntityContext(this), this, trait, value);
+      const eid = getEntityId(this);
+      const page = eid >>> 10;
+      const ctx = sharedPageOwners[page]!;
+      /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, this);
+      let instance: TraitInstance | undefined;
+      if (
+        ctx.deferDepth === 0 &&
+        typeof trait === 'function' &&
+        (instance = ctx.traitInstances[trait.id]) !== undefined &&
+        instance.masks[page][(eid & 1023) << 2] & instance.bitflag
+      ) {
+        trait[$internal].set(eid, instance.store, value);
+        notifyTraitChanged(ctx, this, instance);
+      } else /* @cold */ {
+        runCommand(ctx, applyUpsertTrait, this, trait, value);
+      }
     },
 
     remove(this: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
       const ctx = sharedPageOwners[getEntityId(this) >>> 10];
       // A released page has no owner. Its world was destroyed, so nothing is left to remove.
-      if (ctx !== null) removeTrait(ctx, this, ...traits);
+      if (ctx !== null) removeTrait(ctx, this, traits);
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
