@@ -1045,44 +1045,33 @@ world
   })
 ```
 
-### Fast random access to entity data
+### Fast per-entity data access
 
-`access` reads and writes one trait of any entity by its handle, faster than `entity.get` or `world.get`. Make it once at module level and pass the world on each call. For example, a follower can look up its target's position directly.
+`access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.
 
 ```js
+import { access } from 'koota'
+
 const positions = access(Position)
 
-const Follows = relation({ exclusive: true })
-const leader = world.spawn(Position({ x: 3 }), Velocity)
-const follower = world.spawn(Position, Follows(leader))
+// Read a snapshot for schema traits, or the stored value for factory traits
+const position = positions.read(world, entity)
 
-// Match followers whose target also has Position
-world.query(Position, Follows(Position)).each((position, target) => {
-  const targetPosition = positions.read(world, target)
-  position.x += (targetPosition.x - position.x) * 0.1
-})
-```
-
-Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record, fill it with `readInto`. A write reports the change, as `set` does.
-
-```js
-// Reuse one record across reads
+// Fill a record you own without allocating
 const out = Position.record()
-positions.readInto(world, leader, out)
-positions.readInto(world, follower, out)
+positions.readInto(world, entity, out)
 
-// Replace the value and raise a change event
-positions.write(world, leader, { x: 4, y: 0 })
+// Write a value and emit a change event, as set does
+positions.write(world, entity, { x: 4, y: 0 })
 
-// One access serves every world
-positions.read(otherWorld, entity)
-```
-
-The entity must hold the trait. Development builds throw `[TRAIT_PRESENT]` when it does not and production builds skip the check. When the trait may be missing, ask `has` first.
-
-```js
+// Check membership when the trait may be missing
 if (positions.has(world, entity)) positions.readInto(world, entity, out)
 ```
+
+`read`, `readInto` and `write` assume the entity holds the trait. Development builds throw `[TRAIT_PRESENT]` when it does not and production builds skip the check.
+
+> 👉 **Note**<br>
+> In the future, Koota will auto-optimize `entity` and `world` calls like `get`, `set` and `has` by inlining them with `access`. Until then, reach for `access` directly in hot paths.
 
 ### Ordered query views
 
