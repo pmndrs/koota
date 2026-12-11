@@ -1,4 +1,7 @@
 {
   "extends": "@config/typescript/base.json",
+  "contentMappers": [
+    { "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*", "tests/**/*"] }
+  ],
   "include": ["src/**/*", "tests"]
 }

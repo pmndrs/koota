@@ -15,14 +15,14 @@
     "test:build": "pnpm build && pnpm -F koota generate-tests && pnpm -F koota test run",
     "lint": "oxlint .",
     "format": "prettier --config .config/prettier/base.json --ignore-path .config/prettier/prettierignore --write .",
-    "typecheck": "pnpm -r --filter './packages/*' --filter './benches' --filter '!./packages/publish' exec tsc --noEmit"
+    "typecheck": "pnpm -r --filter './packages/*' --filter './benches' --filter '!./packages/publish' exec tsc --noEmit --runExternalCode"
   },
   "devDependencies": {
-    "@clack/prompts": "^1.8.1",
-    "@types/node": "^24.19.2",
-    "oxlint": "^1.89.0",
-    "oxlint-tsgolint": "^7.0.2005",
-    "prettier": "3.9.10",
+    "@clack/prompts": "^1.9.0",
+    "@types/node": "^24.19.5",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "prettier": "3.10.2",
     "tsx": "4.23.15",
     "typescript": "catalog:"
   },

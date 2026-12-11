@@ -59,9 +59,10 @@ async function bundleDeclarations() {
     entry: [entry],
     outDir: OUT_DIR,
     format: ['esm'],
+    fixedExtension: false,
     clean: false,
     deps: { neverBundle: [CORE_SPECIFIER] },
-    dts: { dtsInput: true, emitDtsOnly: true, generator: 'oxc' },
+    dts: { dtsOnly: true, generator: 'oxc' },
     report: false,
   });
 
@@ -106,10 +107,11 @@ async function verifyOutput() {
         continue;
       }
 
+      const target = file.endsWith('.d.ts') ? specifier.replace(/\.js$/, '.d.ts') : specifier;
       try {
-        await access(join(dirname(file), specifier));
+        await access(join(dirname(file), target));
       } catch {
-        problems.push(`${name}: '${specifier}' does not exist`);
+        problems.push(`${name}: '${target}' does not exist`);
       }
     }
   }

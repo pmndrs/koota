@@ -97,8 +97,8 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "svelte": "catalog:",
-    "tsdown": "^0.23.2",
-    "typescript": "catalog:typescript6",
+    "tsdown": "^0.23.10",
+    "typescript": "catalog:",
     "unplugin-inline-functions": "catalog:",
     "vitest": "catalog:"
   },

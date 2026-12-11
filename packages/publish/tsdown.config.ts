@@ -21,6 +21,6 @@ export default defineConfig((options) => ({
       groups: [{ name: 'core', test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<!\.d)\.ts$/ }],
     },
   },
-  dts: { tsc: { eager: true }, entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'] },
+  dts: { entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'] },
   plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
 }));
