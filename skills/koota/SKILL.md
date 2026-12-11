@@ -79,7 +79,7 @@ actions(world).spawnPlayer()
 - For the fastest low-level per-entity reads and writes, create `const positions = access(Position)` once at module level and call `positions.read(world, entity)`, `positions.readInto(world, entity, out)` or `positions.write(world, entity, value)`. It assumes the entity holds the trait: development builds throw `[TRAIT_PRESENT]` and production builds skip the check, so call `positions.has(world, entity)` first when it may be missing.
 - A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
-- `world.destroy()` is final. Use `world.reset()` to empty a world and keep it.
+- `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
 
 **Queries**
 
