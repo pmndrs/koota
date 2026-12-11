@@ -30,7 +30,8 @@ import type {
   TraitStorage,
   ColumnCarry,
 } from '../storage/types';
-import type { WorldContext } from '../world/types';
+import type { World, WorldContext } from '../world/types';
+import type { AccessCache } from './access';
 import type { SharedMaskSlot } from './mask-table';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
@@ -93,9 +94,15 @@ export type TraitAccessors<S extends Schema = any> = {
   /** Read without side effects. A table trait answers undefined for an entity that lacks it, any other runs only for members. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
   get(this: void, ctx: WorldContext, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
-  getInto(this: void, index: number, store: Store<S>, out: TraitRecord<S>): TraitRecord<S>;
-  /** Release the references the value holds and any auxiliary state before membership is removed. Cleanup must not throw. */
-  remove(this: void, index: number, store: Store<S>): void;
+  getInto(
+    this: void,
+    ctx: WorldContext,
+    index: number,
+    store: Store<S>,
+    out: TraitRecord<S>
+  ): TraitRecord<S>;
+  /** Release auxiliary state before membership is removed. Cleanup must not throw. */
+  remove(this: void, ctx: WorldContext, index: number, store: Store<S>): void;
   /** Compiles cursor construction and iteration for SoA storage. */
   cursor: CursorCompiler | undefined;
 };
@@ -147,8 +154,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    */
   readonly direct: boolean;
   registered: boolean;
-  /** How many worlds hold an instance of the trait. */
-  instanceCount: number;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */

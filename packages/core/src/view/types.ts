@@ -6,6 +6,7 @@ import type {
   GlobalModifier,
   IsNotModifier,
   Modifier,
+  PageStoresFromParameters,
   Query,
   QueryParameter,
   ReadModifier,
@@ -91,7 +92,12 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   at(index: number): Entity | undefined;
   /** Destroys the entities in the current sorted order, respecting defer scopes. */
   destroyAll(): void;
-
+  /**
+   * Walks the rows in the sorted order. The callback gets each selected trait's columns and the
+   * row, which indexes them all. The query must require each selected trait. Writes to a column
+   * tell no one.
+   */
+  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;
@@ -198,6 +204,14 @@ export type ReadProjection = {
 
 /** A callback argument that is not a walked trait handed over for writing. */
 export type Projection = TargetProjection | GlobalProjection | ReadProjection;
+
+/** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
+export type TargetFilter = {
+  relation: Relation<any>;
+  targetQuery?: readonly unknown[];
+  resolvedTargetQuery: Query<QueryParameter[]> | undefined;
+  targetQueryMatches: SparseSet | undefined;
+};
 
 /**
  * What a supplier of entities offers beyond the sequence. Selections resolve against it. A query

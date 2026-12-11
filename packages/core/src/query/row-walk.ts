@@ -1,11 +1,12 @@
 import { compileMarkedRows } from '../archetype/marks';
+import { compileRowLookup, readArchetypeId } from '../archetype/row-pages';
 import { getArchetypeColumns, groupRows } from '../archetype/rows';
 import type { MarkTest } from '../archetype/types';
-import { ENTITY_ID_MASK } from '../entity/handle';
+import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import type { ViewBinding } from '../view/types';
+import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
 import { readQueryEntities, stampMembership } from './sources';
@@ -13,6 +14,7 @@ import { layoutQueryTables } from './table-layout';
 import type {
   GroupWalk,
   IdWalks,
+  ListWalk,
   QueryInstance,
   RowCallback,
   RowWalk,
@@ -139,6 +141,14 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
         first = end;
       }
     },
+    byList: function rowsInOrder(ctx, callback, list) {
+      var dense = list.dense, previous = -1, ${names.join(', ')};
+      for (var i = 0, length = list.length; i < length; i = (i + 1) | 0) {
+        var eid = dense[i] & ${ENTITY_ID_MASK}, page = eid >>> 10;
+        if (page !== previous) { previous = page; ${take.join(' ')} ${make.join(' ')} }
+        callback(${[...names, 'eid & 1023'].join(', ')});
+      }
+    },
   };`
   )(...instances.map((instance) => instance.store)) as IdWalks;
 }
@@ -157,6 +167,43 @@ function compileGroupWalk(columns: number): GroupWalk {
       }
     }
   }`)() as GroupWalk;
+}
+
+/**
+ * The same callback over the entities of a list in its order. Each entity's row is found in the
+ * row pages, and the columns change only when the archetype does.
+ */
+function compileListWalk(columns: number): ListWalk {
+  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
+  return new Function(`'use strict';
+  // list walk ${walkSerial++}
+  return function rowsInOrder(ctx, callback, list, stores) {
+    var dense = list.dense, rows = ctx.archetypes.rows, previous = -1, ${names.join(', ')};
+    for (var i = 0, length = list.length; i < length; i = (i + 1) | 0) {
+      var index = dense[i] & ${ENTITY_ID_MASK};
+      ${compileRowLookup('rows')}
+      if (p !== previous) {
+        previous = p;
+        var columns = stores[p];
+        ${names.map((name, i) => `${name} = columns[${i}];`).join(' ')}
+      }
+      callback(${[...names, 'o'].join(', ')});
+    }
+  }`)() as ListWalk;
+}
+
+/** Why a selection cannot be walked as rows, or an empty string when it can. */
+function refuseRows(layout: SelectionLayout): string {
+  if (layout.storage === 'mixed') {
+    return 'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().';
+  }
+  if (!layout.required) {
+    return 'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().';
+  }
+  if (layout.global) {
+    return 'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().';
+  }
+  return '';
 }
 
 /**
@@ -179,21 +226,8 @@ export function walkQueryRows(
   callback: RowCallback
 ) {
   const layout = ensureSelectionLayout(query, binding);
-  if (layout.storage === 'mixed') {
-    throw new Error(
-      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
-    );
-  }
-  if (!layout.required) {
-    throw new Error(
-      'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
-    );
-  }
-  if (layout.global) {
-    throw new Error(
-      'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
-    );
-  }
+  const refusal = refuseRows(layout);
+  if (refusal !== '') throw new Error(refusal);
   const instances = binding.instances;
   const columns = instances.length;
   if (columns !== 0 && layout.storage === 'sparse') {
@@ -225,6 +259,47 @@ export function walkQueryRows(
   }
   const walk = (layout.rowWalk ??= compileRowWalk(columns, query.rowFilter));
   guardRowWalk(walk, ctx, binding, callback, runs, stores);
+}
+
+/**
+ * Walks a sorted view of a query row by row in its order, with the same rules as a walk of the
+ * query. Each entity's row is found as the walk reaches it, so entities next to each other in
+ * the order and in storage cost the least. The view's list is guarded for the walk, so it keeps
+ * its order while the callback runs.
+ */
+export function walkOrderedRows(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  source: EntitySource & WalkGuard,
+  callback: RowCallback
+) {
+  const layout = ensureSelectionLayout(query, binding);
+  const refusal = refuseRows(layout);
+  if (refusal !== '') throw new Error(refusal);
+  const { dense, length } = source;
+  const instances = binding.instances;
+  if (length === 0 || instances.length === 0) return;
+  source.readers++;
+  source.iterating++;
+  try {
+    if (layout.storage === 'sparse') {
+      const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
+      guardRowWalk(walks.byList, ctx, binding, callback, source, undefined);
+      return;
+    }
+    const stores = layout.stores;
+    const rows = ctx.archetypes.rows;
+    for (let i = 0; i < length; i++) {
+      const id = readArchetypeId(rows, getEntityId(dense[i] as Entity));
+      stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
+    }
+    const walk = (layout.listWalk ??= compileListWalk(instances.length));
+    guardRowWalk(walk, ctx, binding, callback, source, stores);
+  } finally {
+    source.iterating--;
+    if (source.dense === dense) source.readers--;
+  }
 }
 
 /**

@@ -6,13 +6,10 @@
  * gives or takes a shield from 1.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait } from 'koota';
+import { createWorld } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
-
-const Stats = trait({ attack: 0, defense: 0 });
-const Health = trait({ value: 100 });
-const Shield = trait({ block: 2 });
+import { Health, Shield, Stats } from './traits';
 
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;

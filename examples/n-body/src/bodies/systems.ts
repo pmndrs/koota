@@ -14,7 +14,7 @@ function addPull(position: { x: number[]; y: number[] }, mass: { value: number[]
   const dx = position.x[row] - body.x;
   const dy = position.y[row] - body.y;
   // A body is at no distance from itself, so its own pull comes to nothing
-  const distanceSquared = Math.max(dx * dx + dy * dy, CONSTANTS.STICKY);
+  const distanceSquared = Math.max(dx * dx + dy * dy, 10000);
   const strength = mass.value[row] / (distanceSquared * Math.sqrt(distanceSquared));
 
   pull.x += dx * strength;
@@ -40,4 +40,11 @@ export function updateGravity(world: World) {
     velocity.x[row] += pull.x * delta;
     velocity.y[row] += pull.y * delta;
   });
-};
+}
+
+export function moveBodies(world: World) {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
+    position.x += SPEED * velocity.x * delta;
+    position.y += SPEED * velocity.y * delta;
+  });
+}

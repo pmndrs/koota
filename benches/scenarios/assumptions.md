@@ -58,17 +58,22 @@ So the numbers are a floor on app size. Assumption 5 is set above the survey's m
 
 Each scenario has the size of the common app, except one that breaks the assumptions on purpose. Every scenario runs as an app would write it, with no storage declared, as assumption 10 says. Four of them have a second group that declares storage for the traits that come and go, to show what the declaration buys or fails to buy. Those groups carry the `@declared` tag.
 
-| Scenario     | Size         | What a frame does                                                                              |
-| ------------ | ------------ | ---------------------------------------------------------------------------------------------- |
-| Crowd        | 512 agents   | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
-| Agent states | 512 agents   | State tags, a selection tag and a relation change, then walks count who is in which state      |
-| Particles    | 240 alive    | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
-| Tweens       | 512 elements | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
-| Unit lookup  | 512 units    | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
-| Scene graph  | 512 nodes    | A few nodes change and their totals pass down a hierarchy                                      |
-| N-body       | 2,000 bodies | Every body reads every other body, four million pairs, in a world churned beforehand           |
+| Scenario     | Size          | What a frame does                                                                              |
+| ------------ | ------------- | ---------------------------------------------------------------------------------------------- |
+| Crowd        | 512 agents    | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
+| Agent states | 512 agents    | State tags, a selection tag and a relation change, then walks count who is in which state      |
+| Particles    | 240 alive     | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
+| Tweens       | 512 elements  | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
+| Unit lookup  | 512 units     | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
+| Scene graph  | 512 nodes     | A few nodes change and their totals pass down a hierarchy                                      |
+| N-body       | 2,000 bodies  | Every body reads every other body, four million pairs, in a world churned beforehand           |
+| Neighbors    | 512 particles | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
 
 N-body is the large one. It is bulk numeric data of the kind an app usually keeps out of the world, and it is here to show what each design does when one does not. Its group carries the `@large` tag. Read its result as the case where layout matters, and do not take it as the common one. Its world is churned before the bodies are spawned: 6,000 entities are spawned and 4,000 of them destroyed in no order. A steady scenario should be steady after the app has run for a while. Spawned in id order and measured at once, every design reads its data front to back and the layouts cannot be told apart.
+
+Neighbors is the gas of a particle simulation. Each particle reads about 50 others by entity, scattered by id but close in time, and writes its own state. Its rows compare `entity.get`, `world.get` and `access` with a reused record.
+
+A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
 
 ## What each storage is expected to do
 

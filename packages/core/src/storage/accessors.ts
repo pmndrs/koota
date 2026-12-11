@@ -38,7 +38,7 @@ function compileSoASet(schema: Schema, locate: string): string {
     .join('\n    ');
 
   return `${locate}
-        var changed = false;
+        var changed = false, c, v${hasTuple ? ', b' : ''};
         ${writes}
         return changed;`;
 }
@@ -245,6 +245,7 @@ function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
 /** Kept apart from get so snapshot reads stay as small as possible. */
 function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccessor {
   return new Function(
+    'ctx',
     'index',
     'store',
     'out',
@@ -275,7 +276,7 @@ function createSoARecordFunction(schema: Schema): () => any {
 }
 
 function createAoSSetFunction(_schema: Schema): SetAccessor {
-  return (index, store, value) => {
+  return (_ctx, index, store, value) => {
     const page = store[index >>> 10],
       o = index & 1023;
     if (value === page[o]) return false;

@@ -148,6 +148,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     walkedAt: -1,
     idWalks: null,
     groupWalk: null,
+    listWalk: null,
   };
   return (binding.layout = layout);
 }

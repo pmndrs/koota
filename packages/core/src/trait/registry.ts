@@ -3,7 +3,8 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
-import { createHook } from '../hook/hook';
+import { releaseAccessCache } from './access';
+import { createSubscriptions } from './hooks';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
@@ -12,6 +13,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
   traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
+  // An access that took its one world as given compares worlds from here on.
+  if (traitCtx.accessCache?.settled) traitCtx.accessCache.settled = false;
 
   let slot: number;
   let generationId: number;
@@ -154,17 +157,17 @@ export /* @inline @pure */ function hasTraitInstance(
 }
 
 /**
- * Drops the world's trait instances. A reset or destroy replaces their stores, so an access that
- * remembers one lets go of it and looks again.
+ * Drops the world's trait instances and takes the world off each trait's list of worlds. A reset
+ * or destroy replaces their stores, so an access that remembers one lets go of it and looks again.
  */
 export function clearTraitInstances(ctx: WorldContext): void {
   for (const trait of ctx.traits) {
     const traitCtx = trait[$internal];
-    traitCtx.instanceCount--;
+    const worlds = traitCtx.worlds;
+    const at = worlds.indexOf(ctx.ref!);
+    if (at !== -1) worlds.splice(at, 1);
     const cache = traitCtx.accessCache;
-    if (cache === undefined || cache.ctx !== ctx) continue;
-    cache.world = cache.ctx = cache.instance = cache.store = cache.masks = undefined;
-    if (cache.settled) cache.settled = false;
+    if (cache !== undefined && cache.ctx === ctx) releaseAccessCache(cache);
   }
   ctx.traitInstances.length = 0;
 }

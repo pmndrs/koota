@@ -14,9 +14,11 @@ import {
   addTrait,
   hasEntityRelationPair,
   getTraitTargets,
+  getTrait,
   removeTrait,
-  resolveSetTraitCallback,
   setTraitChanged,
+  setTrait,
+  upsertTrait,
 } from '../trait/ops';
 import type {
   ConfigurableTrait,
@@ -64,15 +66,6 @@ function setWithWorld(
   triggerChanged: boolean
 ) {
   setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
-}
-
-// Keep relation pair reads and writes out of entity.get and entity.set so plain traits stay small.
-function getPair(entity: Entity, pair: RelationPair, out: Record<string, unknown> | undefined) {
-  return getRelationPairRecord(getEntityContext(entity), entity, pair, out);
-}
-
-function setPair(entity: Entity, pair: RelationPair, value: any, triggerChanged?: boolean) {
-  return setRelationPairRecord(getEntityContext(entity), entity, pair, value, triggerChanged);
 }
 
 /**
@@ -134,7 +127,7 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      /* @cold */ if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
       const eid = getEntityId(this);
       // A table trait is held when the archetype of the entity's row holds it. The space every

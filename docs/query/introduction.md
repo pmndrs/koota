@@ -58,7 +58,7 @@ world.query(Transform).eachRow((transform, row) => {
 ```
 
 > [!NOTE]
-> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, or a `Global`. The columns and the row are only good inside the callback.
+> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](../trait/introduction.md#storage). The columns and the row are only good inside the callback.
 
 Neither walk promises an order. Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 
@@ -246,7 +246,7 @@ stopExit()
 Entry and exit describe query membership. Adding `Hidden` makes an entity exit `[Renderable, Not(Hidden)]`, and removing `Hidden` makes it enter. Trait changes, relation target changes and identifier changes can all affect membership.
 
 > [!NOTE]
-> A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one, the events are delivered when the outermost scope ends. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown.
+> A write made outside any walk, hook or `world.defer` delivers its query events before it returns. Inside one, the events are delivered when the outermost scope ends. A callback that throws does not cancel the events still waiting. They are delivered and the first error is rethrown. A write made outside those scopes may deliver its events one at a time, and there a callback that throws ends that write's delivery.
 
 ## Ordered views
 
@@ -283,7 +283,7 @@ sorted.each((position) => {
 > [!NOTE]
 > Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
-An ordered view walks rows with `eachRow` too, in its order. It needs every selected trait on every entity, as on a query.
+An ordered view walks rows with `eachRow` too, in its order. It has the same needs as a query's `eachRow`.
 
 ```js
 sorted.eachRow((position, row) => {

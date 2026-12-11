@@ -41,6 +41,7 @@ import {
 import {
   countMarkedRows,
   gatherQuery,
+  holdsEntity,
   readMarkedRows,
   readQueryEntities,
   readQueryVersion,
@@ -79,12 +80,16 @@ class View implements QueryView<any> {
     return this.query.version;
   }
 
+  has(entity: Entity) {
+    return this.query.exposed.has(entity);
+  }
+
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
-    return sortView(this, compare, deps, this.query);
+    return sortView(this, compare, deps);
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
-    return sortByView(this, trait, selector, this.query);
+    return sortByView(this, trait, selector);
   }
 
   eachRow(callback: RowCallback) {
@@ -132,6 +137,10 @@ class RowView extends View {
     return readQueryVersion(this.query);
   }
 
+  has(entity: Entity) {
+    return holdsEntity(this.ctx, this.query, entity);
+  }
+
   get first(): Entity | undefined {
     return runQueryFirst(this.query);
   }
@@ -145,7 +154,7 @@ class RowView extends View {
    * loop with no change since the last one gathers nothing.
    */
   sequence(): OrderedView<any> {
-    return (this.query.sequence ??= sequenceView(this, this.query));
+    return (this.query.sequence ??= sequenceView(this));
   }
 
   [Symbol.iterator](): IterableIterator<Entity> {
