@@ -73,6 +73,8 @@ actions(world).spawnPlayer()
 
 - `set` and `changed` throw in development when the entity lacks the trait.
 - Every call on a destroyed entity throws in development except `isAlive()`. Check it in code that can outlive the entity, such as ref cleanups, timers and promises.
+- A removed trait's value is gone once the removal completes. Read it in `world.onRemove(Trait, callback)`, which runs for `remove` and `destroy` before anything is removed, so the hook can read every trait that is leaving.
+- An entity id is reused as soon as its entity is destroyed, so do not key outside data by `entity.id()`.
 - `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`.
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
@@ -86,27 +88,6 @@ actions(world).spawnPlayer()
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
-
-**Removed data**
-
-- There is no `Removed` query. A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing.
-- Read the value in `world.onRemove(Trait, callback)`, which runs for both `remove` and `destroy` while the data is still there.
-- Every `onRemove` runs before anything is removed, so a hook can also read the other traits leaving in the same `remove(A, B)` or `destroy`.
-- To handle removals in a batch, push what you need onto a list held in a world trait and read it in a system. `world.reset()` drops the list and the hook, so set both up again.
-- Do not key outside data by `entity.id()`. An id is reused as soon as its entity is destroyed. Store the key in a trait and free it in `onRemove`.
-
-```ts
-const LostMeshes = trait(() => [] as THREE.Mesh[])
-
-world.add(LostMeshes)
-world.onRemove(Mesh, (entity) => world.get(LostMeshes)!.push(entity.get(Mesh)!))
-
-export function disposeMeshes(world: World) {
-  const lost = world.get(LostMeshes)!
-  for (const mesh of lost) mesh.geometry.dispose()
-  lost.length = 0
-}
-```
 
 **Relations**
 
