@@ -19,8 +19,8 @@ export function clearQueryResults(query: QueryInstance) {
   query.version++;
 }
 
-/** Expired history leaves both batches without emitting a second removal event. */
-export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
+/** A destroyed entity leaves both batches without emitting a second removal event. */
+export function dropEntityFromBatches(query: QueryInstance, entity: Entity) {
   // Tracking queries reset on spawn. Identifier queries are outside that list.
   if (query.identifierFilters !== undefined) {
     resetQueryTrackingBitmasks(query, getEntityId(entity));

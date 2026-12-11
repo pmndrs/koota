@@ -3,7 +3,6 @@ import {
   createAdded,
   createChanged,
   createQuery,
-  createRemoved,
   createWorld,
   machine,
   Not,
@@ -454,15 +453,12 @@ describe('Where', () => {
     }
   );
 
-  it('filters changed and removed entities by value', () => {
+  it('filters changed entities by value', () => {
     const unit = world.spawn(Health, Position);
     const changed = createQuery(createChanged()(Health), LowHealth);
-    const removed = createQuery(createRemoved()(Position), LowHealth);
     expect(world.query(changed)).toHaveLength(0);
     unit.set(Health, { current: 10 });
     expect(world.query(changed).first).toBe(unit);
     expect(world.query(changed)).toHaveLength(0);
-    unit.destroy();
-    expect(world.query(removed).first).toBe(unit);
   });
 });

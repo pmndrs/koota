@@ -6,7 +6,6 @@ import { resolveTrait } from '../trait/trait';
 import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
-  EventType,
   GlobalModifier,
   Modifier,
   ModifierCache,
@@ -106,17 +105,16 @@ function createModifier<TType extends string>(
   };
 }
 
-/** Check if a modifier is a tracking modifier (added, removed or changed) */
+/** Check if a modifier is a tracking modifier (added or changed) */
 export function isTrackingModifier(modifier: Modifier): boolean {
   const { type } = modifier;
-  return type.includes('added') || type.includes('removed') || type.includes('changed');
+  return type.includes('added') || type.includes('changed');
 }
 
 /** Get the tracking type from a modifier */
-export function getTrackingType(modifier: Modifier): EventType | null {
+export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   const { type } = modifier;
   if (type.includes('added')) return 'add';
-  if (type.includes('removed')) return 'remove';
   if (type.includes('changed')) return 'change';
   return null;
 }
@@ -286,21 +284,6 @@ function createRead(terms: ReadTerm[]): ReadModifier {
 
 export function isReadModifier(modifier: Modifier): modifier is ReadModifier {
   return modifier.type === 'read';
-}
-
-export function createRemoved() {
-  const id = createTrackingId();
-  const type = `removed-${id}` as const;
-  const cache: ModifierCache = new WeakMap();
-
-  return <T extends (TraitInput | RelationPair)[]>(
-    ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `removed-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<
-      ExtractModifierTraits<T>,
-      `removed-${number}`
-    >;
-  };
 }
 
 // Tracking reader ids follow has, not and or.

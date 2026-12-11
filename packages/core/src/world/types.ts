@@ -83,15 +83,6 @@ export type WorldContext = {
   targetFlags: (Uint8Array | undefined)[];
   /** The entity being destroyed cannot accept new scope children from an immediate spawn. */
   destroying: Entity | undefined;
-  /** Maximum destroyed entities whose data and query history remain readable. */
-  readonly retain: number;
-  /** Retained destroyed entities in destroy order. Overflow evicts the oldest. */
-  tombstones: { ids: Entity[]; head: number };
-  /**
-   * Pairs that live entities lost, newest retain entries, as entity, relation trait id, target and
-   * the release count at the time. A Removed query created later seeds its pair terms from them.
-   */
-  pairRemovals: { entries: number[]; head: number };
   /** The entity that carries the world's own traits. Null once the world is destroyed. */
   worldEntity: Entity | null;
   destroyed: boolean;
@@ -112,21 +103,10 @@ export type WorldContext = {
   traitRegisteredSubscriptions: Set<(trait: Trait) => void>;
 };
 
-export type WorldOptions = {
-  /**
-   * Maximum retained destroyed entities. Defaults to 1024. Overflow evicts the oldest even if
-   * a Removed reader has not consumed it. Zero disables destroyed-entity retention.
-   * Must be a non-negative safe integer.
-   */
-  retain?: number;
-};
-
 /** A trait event subscription. With an entity first it only fires for that entity. */
 type WorldHook = TraitHook & TraitHook<[entity: Entity]>;
 
 export type World = {
-  /** The retention cap set at creation. Read-only and preserved by reset. */
-  readonly retain: number;
   readonly id: number;
   readonly entities: Entity[];
   readonly traits: Set<Trait>;

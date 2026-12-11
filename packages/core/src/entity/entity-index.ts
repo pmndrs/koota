@@ -9,8 +9,6 @@ export const createEntityIndex = (
   growTables: (owner: WorldContext, pageLimit: number) => void
 ): EntityIndex => ({
   aliveCount: 0,
-  freeCount: 0,
-  releases: 0,
   dense: [],
   sparse: allocator.sparse,
   ownedPages: [],
@@ -19,21 +17,6 @@ export const createEntityIndex = (
   growTables,
 });
 
-/** Place a fresh entity at the alive boundary, moving any retained entry there to the end. */
-function enterAlive(index: EntityIndex, entity: Entity, entityId: number) {
-  const denseIdx = index.aliveCount;
-  if (denseIdx < index.dense.length) {
-    const displaced = index.dense[denseIdx];
-    index.dense.push(displaced);
-    index.sparse[getEntityId(displaced)] = index.dense.length - 1;
-    index.dense[denseIdx] = entity;
-  } else {
-    index.dense.push(entity);
-  }
-  index.sparse[entityId] = denseIdx;
-  index.aliveCount++;
-}
-
 /** Each fresh id appends one dense slot. Recycling a slot leaves the page offset unchanged. */
 const allocateFreshEntity = (index: EntityIndex): Entity => {
   const offset = index.dense.length & (PAGE_SIZE - 1);
@@ -41,13 +24,14 @@ const allocateFreshEntity = (index: EntityIndex): Entity => {
   const pageId = index.ownedPages[index.ownedPages.length - 1];
   const entityId = pageId * PAGE_SIZE + offset;
   const entity = packEntity(index.allocator.generations[pageId][offset], entityId);
-  enterAlive(index, entity, entityId);
+  index.sparse[entityId] = index.aliveCount++;
+  index.dense.push(entity);
   return entity;
 };
 
+/** A freed id waits past the alive entities as its next handle, so reuse reads it back. */
 export const allocateEntity = (index: EntityIndex): Entity => {
-  if (index.freeCount === 0) return allocateFreshEntity(index);
-  index.freeCount--;
+  if (index.aliveCount === index.dense.length) return allocateFreshEntity(index);
   return index.dense[index.aliveCount++];
 };
 
@@ -62,50 +46,21 @@ function leaseNextPage(index: EntityIndex) {
   index.ownedPages.push(pid);
 }
 
-/** Move the entity after the reusable region, keeping it readable until eviction. */
+/** Swap the entity out of the alive entities and leave the id's next handle in its place. */
 export const freeEntity = (index: EntityIndex, entity: Entity): void => {
   const entityId = getEntityId(entity);
   const denseIdx = index.sparse[entityId];
   if (denseIdx === undefined || denseIdx >= index.aliveCount) return;
-  index.releases++;
-  const lastIdx = index.aliveCount - 1;
+  const lastIdx = --index.aliveCount;
   const lastEntity = index.dense[lastIdx];
   index.sparse[getEntityId(lastEntity)] = denseIdx;
   index.dense[denseIdx] = lastEntity;
-  const retainedIdx = lastIdx + index.freeCount;
-  if (retainedIdx !== lastIdx) {
-    const displaced = index.dense[retainedIdx];
-    index.dense[lastIdx] = displaced;
-    index.sparse[getEntityId(displaced)] = lastIdx;
-  }
-  index.sparse[entityId] = retainedIdx;
-  index.dense[retainedIdx] = entity;
-  index.aliveCount--;
-};
 
-/** Invalidate an evicted handle and put its slot at the end of the reusable region. */
-export const releaseRetainedEntity = (index: EntityIndex, entity: Entity): void => {
-  const entityId = getEntityId(entity);
-  const denseIdx = index.sparse[entityId];
-  const firstIdx = index.aliveCount + index.freeCount;
-  const first = index.dense[firstIdx];
-  index.sparse[getEntityId(first)] = denseIdx;
-  index.dense[denseIdx] = first;
-
+  // The generation is stored too, so the id stays invalid for old handles if its page is leased again.
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
   index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
-  const fresh = packEntity(nextGen, entityId);
-  index.dense[firstIdx] = fresh;
-  index.sparse[entityId] = firstIdx;
-  index.freeCount++;
-};
-
-export const isEntityReadable = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
-  const position = index.sparse[getEntityId(entity)];
-  return (
-    index.dense[position] === entity &&
-    (position < index.aliveCount || position >= index.aliveCount + index.freeCount)
-  );
+  index.sparse[entityId] = lastIdx;
+  index.dense[lastIdx] = packEntity(nextGen, entityId);
 };
 
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {

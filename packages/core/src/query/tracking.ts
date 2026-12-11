@@ -1,10 +1,8 @@
-import { isEntityAlive, isEntityReadable } from '../entity/entity-index';
-import { GENERATION_MASK, getEntityId, PAGE_SIZE } from '../entity/handle';
+import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { hasRelationToTarget } from '../relation/targets';
-import { PENDING_WORD, REMOVED_WORD } from '../trait/mask-table';
+import { PENDING_WORD } from '../trait/mask-table';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
@@ -25,9 +23,8 @@ import type { EventType, QueryInputs, QueryInstance, ResolvedRelationFilter } fr
 
 /**
  * Exposes the batch accumulated since the previous run and starts collecting the next one in the
- * set that run exposed. A run nested inside a walk of the batch keeps it as it is. For Removed
- * queries, both batches can read destroyed entities until the world's retention cap evicts them.
- * Static alternatives in a mixed or query carry their live matches into the next batch.
+ * set that run exposed. A run nested inside a walk of the batch keeps it as it is. Static
+ * alternatives in a mixed or query carry their live matches into the next batch.
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
@@ -113,13 +110,9 @@ export function checkQueryTracking(
     const groupBitmask = groupBitmasks[eventGenerationId];
 
     if (groupBitmask && groupBitmask & eventBitflag && group.pairs === null) {
-      // The event undoes this group's term, so the recorded hit is taken back and a later recheck
+      // A removal undoes this group's term, so the recorded hit is taken back and a later recheck
       // cannot report it. Later groups still need to record the event.
-      if (
-        eventType === 'remove'
-          ? groupType !== 'remove'
-          : eventType === 'add' && groupType === 'remove'
-      ) {
+      if (eventType === 'remove') {
         clearTrackerHit(group.trackers, eventGenerationId, eid, eventBitflag);
         // An and group cannot match without the event. An or group may still hold another term.
         if (groupLogic === 'and') {
@@ -152,24 +145,19 @@ export function checkQueryTracking(
   }
 
   return (
-    matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains) &&
+    matchesStaticBitmasks(query.masks, entityMasks, pageId, slot) &&
     (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched))
   );
 }
 
-/**
- * Seed Added and Changed from current membership. Removed reads losses the entity has not
- * undone, including every trait it held when destroyed.
- */
+/** Seed Added and Changed from current membership. */
 export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, entity: Entity) {
   if (query.traitInstances.length === 0) return false;
   const eid = getEntityId(entity);
   const entityMasks = ctx.entityMasks;
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains)) {
-    return false;
-  }
+  if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot)) return false;
 
   const trackingGroups = query.trackingGroups;
   let hasOrGroup = false;
@@ -179,20 +167,16 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
   for (let i = 0; i < trackingGroups.length; i++) {
     const group = trackingGroups[i];
     const bitmasks = group.bitmasks;
-    const removed = group.type === 'remove';
 
     const pairs = group.pairs;
     if (pairs === null) {
       for (let genId = 0; genId < bitmasks.length; genId++) {
         const mask = bitmasks[genId];
         if (!mask) continue;
-        const page = entityMasks[genId][pageId];
-        const held = page[slot];
-        const hits = (removed ? page[slot + REMOVED_WORD] & ~held : held) & mask;
+        const hits = entityMasks[genId][pageId][slot] & mask;
         if (hits !== 0) recordTrackerHit(group.trackers, genId, eid, hits);
       }
-    } else if (removed !== isEntityAlive(ctx.entityIndex, entity)) {
-      // Removed seeds from the pairs a dead entity kept. Pairs lost alive come from the world's ring.
+    } else {
       for (let p = 0; p < pairs.length; p++) {
         if (hasFilterPair(ctx, entity, pairs[p])) recordTrackerHit(group.trackers, 0, eid, 1 << p);
       }
@@ -245,43 +229,6 @@ function recordChangeAndMatch(
     }
   }
   return matched && (!hasOrGroup || anyOrMatched);
-}
-
-/**
- * Seeds Removed pair terms from the pairs live entities lost before the query existed. An entry
- * counts while its entity is still readable, has not taken the pair back and passes the static
- * terms, as a trait seed does.
- */
-export function seedPairRemovals(ctx: WorldContext, query: QueryInstance) {
-  const groups = query.trackingGroups;
-  const entries = ctx.pairRemovals.entries;
-  // An id is destroyed at most once per retain destroys, so its generation cannot wrap sooner.
-  const oldest = ctx.entityIndex.releases - (GENERATION_MASK + 1) * ctx.retain;
-
-  for (let g = 0; g < groups.length; g++) {
-    const group = groups[g];
-    const pairs = group.pairs;
-    if (pairs === null || group.type !== 'remove') continue;
-
-    for (let i = 0; i < entries.length; i += 4) {
-      if (entries[i + 3] <= oldest) continue;
-      const entity = entries[i] as Entity;
-      const target = entries[i + 2] as Entity;
-      const eid = getEntityId(entity);
-
-      for (let p = 0; p < pairs.length; p++) {
-        const pair = pairs[p];
-        if (
-          coversPair(pair, entries[i + 1], target) &&
-          isEntityReadable(ctx.entityIndex, entity) &&
-          !hasRelationToTarget(ctx, pair.relation, entity, target) &&
-          matchesStaticBitmasks(query.masks, ctx.entityMasks, eid >>> 10, (eid & 1023) << 2, true)
-        ) {
-          recordTrackerHit(group.trackers, 0, eid, 1 << p);
-        }
-      }
-    }
-  }
 }
 
 /** Record the pair event on each matching term. An opposite event clears its previous hit. */
@@ -378,10 +325,9 @@ function matchesStaticBitmasks(
   masks: number[],
   entityMasks: Uint32Array[][],
   pageId: number,
-  slot: number,
-  retained: boolean
+  slot: number
 ): boolean {
-  return matchesStaticMasks(masks, entityMasks, pageId, slot, retained);
+  return matchesStaticMasks(masks, entityMasks, pageId, slot);
 }
 
 function clearTrackerHit(
@@ -470,7 +416,7 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
     }
 
     // A rejected entity left the batch when it lost the static terms, so only the write is kept.
-    if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot, query.retains)) {
+    if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot)) {
       recordChange(query, generationId, eid, bitflag);
       continue;
     }

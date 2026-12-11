@@ -87,6 +87,26 @@ actions(world).spawnPlayer()
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
+**Removed data**
+
+- There is no `Removed` query. A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing.
+- Read the value in `world.onRemove(Trait, callback)`, which runs for both `remove` and `destroy` while the data is still there.
+- To handle removals in a batch, push what you need onto a list held in a world trait and read it in a system. `world.reset()` drops the list and the hook, so set both up again.
+- Do not key outside data by `entity.id()`. An id is reused as soon as its entity is destroyed. Store the key in a trait and free it in `onRemove`.
+
+```ts
+const LostMeshes = trait(() => [] as THREE.Mesh[])
+
+world.add(LostMeshes)
+world.onRemove(Mesh, (entity) => world.get(LostMeshes)!.push(entity.get(Mesh)!))
+
+export function disposeMeshes(world: World) {
+  const lost = world.get(LostMeshes)!
+  for (const mesh of lost) mesh.geometry.dispose()
+  lost.length = 0
+}
+```
+
 **Relations**
 
 - The source owns the pair, `child.add(ChildOf(parent))`. Do not store a parent entity or an array of children in a trait.

@@ -3,7 +3,7 @@ import { beginDefer, beginRootDefer, deferCommand, endDefer, endRootDefer } from
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
-import { evictEntityFromQuery } from '../query/membership';
+import { dropEntityFromBatches } from '../query/membership';
 import {
   enterTraitlessQueries,
   exitTraitlessQueries,
@@ -11,11 +11,10 @@ import {
 } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { IsExcluded } from '../query/terms';
-import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { clearRetainedPairs, syncOrderedViews } from '../relation/pairs';
-import { detachRelationTargets, getStoredRelationTargets } from '../relation/targets';
+import { AWAITING_BIT, releaseDependents } from '../relation/cascade';
+import { removeDyingPairs } from '../relation/pairs';
 import { clearEntitySubscriptions, emit } from '../trait/hooks';
-import { DESTROYED_WORD, EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
+import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import { clearDyingTraitMembership, hasTraitMembership } from '../trait/membership';
 import { applyAddBatch, applyAddOne } from '../trait/ops';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
@@ -25,7 +24,6 @@ import {
   assertAliveOrWorldDestroyed,
   freeEntity,
   isEntityAlive,
-  releaseRetainedEntity,
 } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
@@ -75,8 +73,8 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
  * is destroyed before its target, so its hooks never see a pair that points at a dead entity.
  * Same-world destroys from hooks are deferred, so each world walks one cascade at a time even
  * when hooks enter another world. The loop body is written in place on purpose. It keeps this
- * function above the 460 bytes TurboFan inlines, so it compiles on its own and trait removal and
- * eviction get an inlining budget that the caller's loop does not share.
+ * function above the 460 bytes TurboFan inlines, so it compiles on its own and trait removal gets
+ * an inlining budget that the caller's loop does not share.
  */
 export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
   const entityQueue = ctx.destroyQueue;
@@ -101,8 +99,7 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         emitEntityDestroy(ctx, entity);
       }
       // Remove every trait the masks still hold. A removal may cascade into others, so the word
-      // is read again after each one. Record the held word first so Removed query filters
-      // match the traits the entity held at destruction.
+      // is read again after each one.
       const pageId = eid >>> 10;
       const offset = eid & 1023;
       const slot = offset << 2;
@@ -112,7 +109,6 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         if (page === EMPTY_MASK_PAGE) continue;
         const traitsByBit = ctx.traitsByBit[g];
         let word = page[slot];
-        page[slot + DESTROYED_WORD] |= word;
         while (word !== 0) {
           const low = word & -word;
           const instance = traitsByBit[31 - Math.clz32(low)];
@@ -122,23 +118,16 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
         }
       }
 
-      // Keep the data and id for Removed queries until eviction.
       freeEntity(ctx.entityIndex, entity);
 
       const targetQueries = ctx.targetQueries[pageId]?.[offset];
-      if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, false);
+      if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
 
       if (ctx.notQueries.length !== 0) exitTraitlessQueries(ctx, entity);
 
       if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
 
-      // A removal that declined leaves its bit held. Clear what remains, keeping history.
-      for (let i = 0; i < entityMasks.length; i++) {
-        const page = entityMasks[i][pageId];
-        if (page === EMPTY_MASK_PAGE) continue;
-        page[slot] = 0;
-      }
-      retainDestroyedEntity(ctx, entity);
+      forgetEntity(ctx, entity);
     }
   } finally {
     ctx.destroying = undefined;
@@ -158,10 +147,7 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
   for (const sub of ctx.entityDestroySubscriptions) sub(entity);
 }
 
-/**
- * A dying entity leaves its queries and tells its subscribers. Data and outgoing relation
- * targets stay readable until eviction. Reverse relation indexes let go of it immediately.
- */
+/** A dying entity tells its subscribers while the value can still be read, then leaves its queries. */
 function removeTraitFromDyingEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const traitCtx = instance.trait[$internal];
   if (traitCtx.kind !== 'trait') /* @cold */ {
@@ -170,65 +156,26 @@ function removeTraitFromDyingEntity(ctx: WorldContext, entity: Entity, instance:
   }
   emit(instance.removeSubscriptions, entity);
   traitCtx.remove(ctx, getEntityId(entity), instance.store);
-  finishDyingTraitRemoval(ctx, entity, instance, undefined);
-}
-
-/** Release auxiliary membership before recording a dying trait's removal. */
-function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  const context = instance.trait[$internal];
-  if (context.kind === 'machine') {
-    removeMachineTrait(ctx, entity, instance.trait, true);
-  } else if (context.kind === 'identifier') {
-    releaseIdentifierTrait(ctx, entity, instance);
-  } else {
-    const targets = getStoredRelationTargets(instance, entity);
-    for (const target of targets) emit(instance.removeSubscriptions, entity, target);
-    detachRelationTargets(instance, entity);
-    const ordered = instance.orderedTraits;
-    if (ordered)
-      for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false, undefined);
-    finishDyingTraitRemoval(ctx, entity, instance, targets);
-    if (context.relation![$internal].autoDestroy === 'target') queueOwnedTargets(ctx, targets);
-  }
-}
-
-/** @inline */
-function finishDyingTraitRemoval(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  targets: readonly Entity[] | undefined
-) {
   clearDyingTraitMembership(ctx, entity, instance);
-
   // Most traits have no query to leave, so the check stays here and the work is a call.
-  if (
-    instance.reconcileMembership !== undefined ||
-    (targets !== undefined && instance.relationQueries.length !== 0)
-  ) {
-    reconcileDyingTraitQueries(ctx, entity, instance, targets);
+  if (instance.reconcileMembership !== undefined) {
+    reconcileDyingTraitQueries(ctx, entity, instance, undefined);
   }
 }
 
-/** Keep the newest retain destroyed entities. Overflow evicts the oldest, including unread data. */
-export function retainDestroyedEntity(ctx: WorldContext, entity: Entity) {
-  if (ctx.retain === 0) {
-    evictEntity(ctx, entity);
-    return;
-  }
-  const ring = ctx.tombstones;
-  if (ring.ids.length === ctx.retain) {
-    const oldest = ring.ids[ring.head];
-    ring.ids[ring.head] = entity;
-    if (++ring.head === ctx.retain) ring.head = 0;
-    evictEntity(ctx, oldest);
-  } else {
-    ring.ids.push(entity);
-  }
+/** A machine, an identifier and a relation each remove their own trait from a dying entity. */
+function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const kind = instance.trait[$internal].kind;
+  if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true);
+  else if (kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance);
+  else removeDyingPairs(ctx, entity, instance);
 }
 
-/** Release stored values and query entries before the slot becomes reusable. */
-function evictEntity(ctx: WorldContext, entity: Entity) {
+/**
+ * Clear what the masks record of a destroyed entity so its id starts clean. A tracking batch can
+ * still list the entity under a trait it has held, so those queries let go of it here.
+ */
+function forgetEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
@@ -236,21 +183,16 @@ function evictEntity(ctx: WorldContext, entity: Entity) {
   for (let g = 0; g < entityMasks.length; g++) {
     const page = entityMasks[g][pageId];
     if (page === EMPTY_MASK_PAGE) continue;
-    let word = page[slot + REMOVED_WORD] | page[slot + DESTROYED_WORD];
+    // A removal that declined leaves its bit held.
+    let word = page[slot] | page[slot + REMOVED_WORD];
     const traits = ctx.traitsByBit[g];
     while (word !== 0) {
       const low = word & -word;
-      const instance = traits[31 - Math.clz32(low)];
-      const queries = instance.trackingQueries;
-      for (let i = 0; i < queries.length; i++) evictEntityFromQuery(queries[i], entity);
-      if (instance.relationTargets !== undefined) clearRetainedPairs(instance, eid);
-      else instance.trait[$internal].clear?.(eid, instance.store);
+      const queries = traits[31 - Math.clz32(low)].trackingQueries;
+      for (let i = 0; i < queries.length; i++) dropEntityFromBatches(queries[i], entity);
       word &= ~low;
     }
+    page[slot] = 0;
     page[slot + REMOVED_WORD] = 0;
-    page[slot + DESTROYED_WORD] = 0;
   }
-  const targetQueries = ctx.targetQueries[pageId]?.[eid & 1023];
-  if (targetQueries) dropTargetQueries(ctx, targetQueries, entity, true);
-  releaseRetainedEntity(ctx.entityIndex, entity);
 }

@@ -90,7 +90,7 @@ export type TraitAccessors<S extends Schema = any> = {
   get(this: void, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
   getInto(this: void, index: number, store: Store<S>, out: TraitRecord<S>): TraitRecord<S>;
-  /** Release auxiliary state before membership is removed. Cleanup must not throw. */
+  /** Release the references the value holds and any auxiliary state before membership is removed. Cleanup must not throw. */
   remove(this: void, ctx: WorldContext, index: number, store: Store<S>): void;
   /** Compiles cursor construction and iteration for SoA storage. */
   cursor: CursorCompiler | undefined;
@@ -103,8 +103,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly id: number;
   readonly sharedMask: SharedMaskSlot;
   readonly createStore: () => Store<S>;
-  /** Drop stored references when a destroyed entity is evicted. */
-  readonly clear: ((index: number, store: any) => void) | undefined;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
@@ -234,7 +232,7 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
     ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;
   /** Non-tracking queries that include this trait */
   queries: QueryInstance[];
-  /** Tracking queries (Added/Removed/Changed) that include this trait */
+  /** Tracking queries (Added/Changed) that include this trait */
   trackingQueries: QueryInstance[];
   /** Queries that recheck membership on a write to this trait. */
   valueQueries: QueryInstance[] | null;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createRemoved, createWorld, relation, trait, type Entity } from '../../src';
+import { createWorld, relation, trait, type Entity } from '../../src';
 
 describe('destroyAll', () => {
   it('destroys only the matches and updates overlapping views without disturbing an open iterator', () => {
-    const world = createWorld({ retain: 2 });
+    const world = createWorld();
     const Expired = trait();
     const Visible = trait();
     const expired = world.query(Expired);
@@ -22,7 +22,6 @@ describe('destroyAll', () => {
     expect(expired).toHaveLength(0);
     expect(visible.toArray()).toEqual([first, second]);
     expect([...iterator]).toEqual([matches[1], matches[0], first, matches[2], second]);
-    expect(world.query(createRemoved()(Expired)).toArray()).toEqual(matches.slice(-2));
     world.destroy();
   });
 

@@ -154,3 +154,9 @@ function publishQueryEvents(ctx: WorldContext) {
   ctx.queryEventCount = 0;
   if (failure) throw failure.error;
 }
+
+/** Forget the waiting events. A reset uses this, since their entities and subscriptions are gone. */
+export function dropQueryEvents(ctx: WorldContext) {
+  ctx.queryEvents.length = 0;
+  ctx.queryEventCount = 0;
+}

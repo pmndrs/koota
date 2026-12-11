@@ -382,8 +382,6 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-`Removed` queries can still read [relations on destroyed entities](docs/advanced/query-modifiers.md#destroyed-entities).
-
 #### Exclusive relations
 
 Exclusive relations ensure each entity can only have one target.
@@ -544,13 +542,12 @@ player.has(Likes(banana)) // false
 
 #### Tracking relation changes
 
-Relations work with tracking modifiers to detect when entities gain, lose, or update relations. Use a relation store to track data writes.
+Relations work with tracking modifiers to detect when entities gain or update relations. Use a relation store to track data writes. To react to a relation being removed, subscribe to its [events](#relation-events).
 
 ```js
-import { createAdded, createRemoved, createChanged } from 'koota'
+import { createAdded, createChanged } from 'koota'
 
 const Added = createAdded()
-const Removed = createRemoved()
 const Changed = createChanged()
 
 const ChildOf = relation({ store: { priority: 0 } })
@@ -558,21 +555,17 @@ const ChildOf = relation({ store: { priority: 0 } })
 // Track when any entity adds the ChildOf relation
 const newChildren = world.query(Added(ChildOf))
 
-// Track when any entity removes the ChildOf relation
-const orphaned = world.query(Removed(ChildOf))
-
 // Track relation additions and data writes
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it, including when the entity or the target is destroyed. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
 
 // Track one pair
 const newChildren = world.query(Added(ChildOf(parent)))
-const lostChildren = world.query(Removed(ChildOf(parent)))
 const updatedChildren = world.query(Changed(ChildOf(parent)))
 
 // Track pairs by the target's traits
@@ -587,7 +580,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer)))
 Relations emit events per **pair**. This makes it easy to know exactly which target was involved.
 
 - `onAdd(Relation, (entity, target) => {})` triggers when `entity.add(Relation(target))` is called.
-- `onRemove(Relation, (entity, target) => {})` triggers when `entity.remove(Relation(target))` is called.
+- `onRemove(Relation, (entity, target) => {})` triggers when `entity.remove(Relation(target))` is called, or when the entity or its target is destroyed.
 - `onChange(Relation, (entity, target) => {})` triggers when a pair is added or its store data is written. Pair additions also fire for relations without a store.
 
 ```js
@@ -797,7 +790,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts with retained removals.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. A query only returns what an entity has now, so removals are read from [`onRemove`](#reading-removed-data) instead.
 
 #### Added
 
@@ -823,34 +816,6 @@ const fullyAdded = world.query(Added(Position, Velocity))
 const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 // After running the query, the Added modifier is reset
-```
-
-#### Removed
-
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query, including destroyed entities. A new instance of the modifier must be created for tracking to be unique.
-
-Removed data stays available through `.each()` so you can clean up resources. See the [query modifier API](docs/advanced/query-modifiers.md#destroyed-entities) for retention limits.
-
-When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
-
-```js
-import { createRemoved } from 'koota'
-
-const Removed = createRemoved()
-
-// Track entities that removed the Velocity trait
-const stoppedEntities = world.query(Removed(Velocity))
-
-// Track entities that removed a ChildOf relation
-const orphaned = world.query(Removed(ChildOf))
-
-// Track entities where BOTH Position AND Velocity were removed
-const fullyRemoved = world.query(Removed(Position, Velocity))
-
-// Track entities where EITHER Position OR Velocity was removed
-const eitherRemoved = world.query(Or(Removed(Position), Removed(Velocity)))
-
-// After running the query, the Removed modifier is reset
 ```
 
 #### Changed
@@ -907,7 +872,7 @@ Adding `Hidden` causes an exit, and removing it causes an entry. The same lifecy
 Koota allows you to subscribe to add, remove, and change events for specific traits.
 
 - `onAdd` triggers when `entity.add()` is called after the initial value has been set on the trait.
-- `onRemove` triggers when `entity.remove()` is called, but before any data has been removed.
+- `onRemove` triggers when `entity.remove()` is called or the entity is destroyed, but before any data has been removed.
 - `onChange` triggers after a trait is added (including spawn), written with `entity.set()` or `entity.upsert()`, or flagged with `entity.changed()`. It also reports writes detected by `.each()`.
 
 Subscriptions only report future events. `Changed` queries also include current matches on their first run.
@@ -991,6 +956,43 @@ const time = world.get(Time)
 world.set(Time, { current: performance.now() })
 ```
 
+### Reading removed data
+
+A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before that, for both `entity.remove()` and `entity.destroy()`, so it is where the value is read one last time.
+
+```js
+// Clean up as it happens
+world.onRemove(Mesh, (entity) => {
+  scene.remove(entity.get(Mesh))
+})
+```
+
+To handle removals in a batch, collect them in a world trait and read the list in a system.
+
+```js
+const LostMeshes = trait(() => [])
+
+// The world holds the list, and the hook fills it
+world.add(LostMeshes)
+world.onRemove(Mesh, (entity) => {
+  world.get(LostMeshes).push(entity.get(Mesh))
+})
+
+// A system reads the list and empties it
+function disposeMeshes(world) {
+  const lost = world.get(LostMeshes)
+  for (const mesh of lost) mesh.dispose()
+  lost.length = 0
+}
+```
+
+> 👉 **Note**<br>
+>
+> - Copy what you need inside the hook. The entity can be gone by the time the list is read.
+> - Each world has its own list. `world.reset()` drops the list and the hook, so set both up again after a reset.
+> - A relation's `onRemove` also receives the target, `(entity, target)`.
+> - To key outside data by entity, such as a slot in a render buffer, store the key in a trait and free it in `onRemove`. An entity id is reused as soon as its entity is destroyed.
+
 ### Walking a query
 
 A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically. Structural changes such as add, remove and destroy are deferred to the end of the walk.
@@ -1003,7 +1005,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, or a `Global`. Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1233,15 +1235,10 @@ This is where all data is stored. We have methods on entities but this is a bit 
 
 Worlds can have traits, which is our version of a singleton. Use these for global resources like a clock. Each world gets its own entity used for world traits. This entity is not queryable but will show up in the list of active entities making the only way to retrieve a world trait with its API.
 
-The optional `retain` cap must be a non-negative safe integer.
-
 ```js
-// Set the retention cap at creation (default 1024)
-const world = createWorld({ retain: 1024 })
+const world = createWorld()
 // Add singleton traits separately
 world.add(Time, Config)
-
-world.retain // 1024, read-only and preserved by reset
 
 // Spawns an entity
 // Can pass any number of traits
@@ -1335,11 +1332,12 @@ world.defer(() => {
 })
 
 // Resets the world as if it were just created
+// Every entity is destroyed first, so onRemove hooks run and can still read world traits
 // The world reference is preserved
 // Cannot run inside a walk, a hook or world.defer
 world.reset()
 
-// Destroys the world and everything in it
+// Destroys the world and everything in it, with the same hooks as a reset
 // The world cannot be used again
 world.destroy()
 ```

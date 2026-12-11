@@ -30,12 +30,15 @@ export function createStoreFactory(schema: Schema): () => unknown {
   return factory;
 }
 
-/** Compile reference cleanup once. Numeric and boolean columns need no eviction work. */
-export function createClearFunction(
+/**
+ * Compile the release of the references a removed value holds. Numeric and boolean columns hold
+ * none, so a schema of only those has nothing to release.
+ */
+export function createReleaseFunction(
   schema: Schema
-): ((index: number, store: any) => void) | undefined {
+): ((ctx: unknown, index: number, store: any) => void) | undefined {
   if (typeof schema === 'function') {
-    return (index, store) => {
+    return (_ctx, index, store) => {
       store[index >>> 10][index & 1023] = undefined;
     };
   }
@@ -55,10 +58,11 @@ export function createClearFunction(
   }
   if (writes.length === 0) return;
   return new Function(
+    'ctx',
     'index',
     'store',
     `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
-  ) as (index: number, store: any) => void;
+  ) as (ctx: unknown, index: number, store: any) => void;
 }
 
 /** One filled page per default value, shared by creation and growth. */

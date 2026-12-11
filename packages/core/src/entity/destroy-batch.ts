@@ -4,9 +4,9 @@ import { $internal } from '../internal';
 import { clearQueryResults, detachWalkedSet } from '../query/membership';
 import type { QueryInstance, QuerySubscriptions } from '../query/types';
 import { noop } from '../storage/accessors';
-import { DESTROYED_WORD, REMOVED_WORD } from '../trait/mask-table';
+import { REMOVED_WORD } from '../trait/mask-table';
 import type { WorldContext } from '../world/types';
-import { applyDestroyEntity, retainDestroyedEntity } from './entity';
+import { applyDestroyEntity } from './entity';
 import { freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
@@ -22,8 +22,8 @@ export function destroyEntities(ctx: WorldContext, entities: readonly Entity[]) 
   if (ctx.deferDepth === 0) settleWorld(ctx);
 }
 
-/** Check for observable removals, trait-owned cleanup and eviction of borrowed references. */
-export function canBatchDestroy(ctx: WorldContext, count: number): boolean {
+/** Check for observable removals and trait-owned cleanup, which includes releasing references. */
+export function canBatchDestroy(ctx: WorldContext): boolean {
   if (
     ctx.entitySubscribedInstances.size !== 0 ||
     (ctx.entityDestroySubscriptions.size !== 0 && needsNotification(ctx.entityDestroySubscriptions))
@@ -39,7 +39,6 @@ export function canBatchDestroy(ctx: WorldContext, count: number): boolean {
       return false;
     }
   }
-  const evicts = count + ctx.tombstones.ids.length > ctx.retain;
   for (const trait of ctx.traits) {
     const definition = trait[$internal];
     const subscribers = ctx.traitInstances[trait.id]!.removeSubscriptions;
@@ -47,8 +46,6 @@ export function canBatchDestroy(ctx: WorldContext, count: number): boolean {
     if (definition.kind === 'relation') {
       if (definition.type !== 'tag') return false;
     } else if (definition.kind !== 'trait' || definition.remove !== noop) return false;
-    // Eviction clears reference slots even in stores a caller still holds.
-    if (evicts && definition.clear !== undefined) return false;
   }
   return true;
 }
@@ -59,7 +56,7 @@ function observesEach(subs: QuerySubscriptions | null): boolean {
   return !!subs.dependents?.length || needsNotification(subs.keys());
 }
 
-/** Clear plain membership by mask word while keeping destroy order and normal retention. */
+/** Clear plain membership by mask word while keeping destroy order. */
 export function tryDestroyBatch(
   ctx: WorldContext,
   entities: readonly Entity[],
@@ -69,7 +66,7 @@ export function tryDestroyBatch(
   if (
     ctx.relations.length !== 0 ||
     entities.length - start < ctx.traits.size + ctx.queriesHashMap.size ||
-    !canBatchDestroy(ctx, entities.length - start)
+    !canBatchDestroy(ctx)
   )
     return false;
 
@@ -97,11 +94,11 @@ function destroyLiveRange(
       const eid = getEntityId(entities[i]);
       const page = pages[eid >>> 10];
       const slot = (eid & 1023) << 2;
+      // No tracking query exists here, so the lost word has no batch to find and is cleared too.
       const word = page[slot];
+      page[slot + REMOVED_WORD] = 0;
       if (word === 0) continue;
       changed |= word;
-      page[slot + REMOVED_WORD] |= word;
-      page[slot + DESTROYED_WORD] |= word;
       page[slot] = 0;
     }
     // No callback can observe the batch between trait revisions.
@@ -110,16 +107,11 @@ function destroyLiveRange(
       changed &= changed - 1;
     }
   }
-  for (let i = start; i < end; i++) {
-    const entity = entities[i];
-    freeEntity(ctx.entityIndex, entity);
-    retainDestroyedEntity(ctx, entity);
-  }
+  for (let i = start; i < end; i++) freeEntity(ctx.entityIndex, entities[i]);
 }
 
 /** Use the shorter sequence to find removals and preserve swap-removal order in each query. */
 function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], start: number) {
-  let order: number[] | undefined;
   let removed: Entity[] | undefined;
   const index = ctx.entityIndex;
   const alive = index.aliveCount;
@@ -163,20 +155,8 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
       }
       if (query.readers !== 0) detachWalkedSet(query);
       if (removed.length > 1) {
-        // With no reusable slots, freeEntity placed the handles in descending dense order.
-        // Eviction can move those slots, so index the captured order once for all sparse queries.
-        if (index.freeCount !== 0 && order === undefined) {
-          order = new Array<number>(count);
-          for (let i = start; i < entities.length; i++) {
-            const slot = index.sparse[getEntityId(entities[i])] - alive;
-            if (slot >= 0) order[slot] = i;
-          }
-        }
-        removed.sort((a, b) => {
-          const left = index.sparse[getEntityId(a)] - alive;
-          const right = index.sparse[getEntityId(b)] - alive;
-          return order === undefined ? right - left : order[left] - order[right];
-        });
+        // Each freed id took the last alive slot, so destroy order is descending dense order.
+        removed.sort((a, b) => index.sparse[getEntityId(b)] - index.sparse[getEntityId(a)]);
       }
       for (const entity of removed) members.remove(entity);
       removed.length = 0;

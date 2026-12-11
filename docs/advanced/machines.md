@@ -108,7 +108,7 @@ world.onExit([Loading], (entity) => cancelRequest(entity))
 ```
 
 > [!NOTE]
-> These observe what an entity has, not how it got there. Entering and leaving a state between two reads is reported by neither `Added` nor `Removed`, and entering a state again while it is current causes no enter or exit. Use transition callbacks to observe every transition.
+> These observe what an entity has, not how it got there. Entering and leaving a state between two reads is not reported by `Added`, and entering a state again while it is current causes no enter or exit. Use transition callbacks to observe every transition.
 
 ## Transition callbacks
 
