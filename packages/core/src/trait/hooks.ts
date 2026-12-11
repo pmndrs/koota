@@ -13,7 +13,7 @@ import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { holdHook, holdTraitAdded } from './add-batch';
-import { getTraitInstance, hasTraitInstance, registerTrait } from './registry';
+import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type {
   AddBatch,
@@ -295,10 +295,15 @@ function subscribeTrait(
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
   if (event === 'changeSubscriptions') ctx.trackingRevision++;
   else if (event === 'removeSubscriptions') {
-    // A removal only looks for subscribers among the traits marked here.
+    // A removal only looks for subscribers among the traits marked here. Leaving a machine
+    // notifies through its marker, so observing a state marks the marker.
     const observed = ctx.observedRemovals;
-    while (observed.length <= instance.generationId) observed.push(0);
-    observed[instance.generationId] |= instance.bitflag;
+    const target =
+      trait[$internal].kind === 'machine'
+        ? ensureTraitInstance(ctx, trait[$internal].machine!.trait)
+        : instance;
+    while (observed.length <= target.generationId) observed.push(0);
+    observed[target.generationId] |= target.bitflag;
   }
   return subscribeHook(ctx, callback, (listener) => {
     const resolved = resolveHookCallback(ctx, input, listener);

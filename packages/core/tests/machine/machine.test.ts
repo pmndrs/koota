@@ -457,4 +457,21 @@ describe('machine self transitions', () => {
     expect(entity.get(Loading)).toEqual({ requestId: 3, attempts: 0, last: 7 });
     world.destroy();
   });
+
+  it('notifies state onRemove hooks on destroy even without a marker hook', () => {
+    const { Wanted, Loading, Download } = download();
+    const world = createWorld();
+    const seen: [number, boolean, boolean][] = [];
+    world.onRemove(Loading, (entity) => {
+      seen.push([entity.get(Loading)!.requestId, entity.has(Loading), entity.has(Download)]);
+    });
+
+    const entity = world.spawn(Loading({ requestId: 42 }));
+    const idle = world.spawn(Wanted);
+    entity.destroy();
+    idle.destroy();
+
+    expect(seen).toEqual([[42, true, true]]);
+    world.destroy();
+  });
 });
