@@ -11,13 +11,8 @@ import {
 import { refreshTrackingQuery } from '../query/tracking';
 import { batchQueryUpdates } from '../query/updates';
 import { getExclusiveTarget } from '../relation/targets';
-import { settleWrite } from '../trait/add-batch';
-import {
-  emitSubscribers,
-  hasSubscribers,
-  notifyReplacedTarget,
-  notifyTraitAdded,
-} from '../trait/hooks';
+import { reconcileWrite } from '../trait/add-batch';
+import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
 import { revokeTraitMembership } from '../archetype/move';
 import { holdTraitMembership, writeStamp } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
@@ -71,13 +66,13 @@ export function addIdentifierPair(
   page[eid & 1023] = pair.target;
   let joins = previous === undefined;
   if (joins) holdTraitMembership(eid, data);
-  // The identifier's trait settles with the other traits of a batch.
+  // The identifier's trait reconciles with the other traits of a batch.
   if (batch !== undefined && joins) {
     batch.gained[batch.gainedCount++] = data;
     joins = false;
   }
 
-  settleWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
   if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
   notifyTraitAdded(entity, batch, data, pair.target);
 }

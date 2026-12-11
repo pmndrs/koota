@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
-import { destroyEntities } from '../entity/entity';
+import { destroyEntities } from '../entity/destroy';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';

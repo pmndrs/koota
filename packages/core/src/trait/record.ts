@@ -8,8 +8,8 @@ import type { Relation, RelationPair } from '../relation/types';
 import { createRecordFunction } from '../storage/accessors';
 import type { RequiredField } from '../storage/types';
 import type { WorldContext } from '../world/types';
-import { notifyChanged, notifyChangeSubscribers } from './hooks';
-import { assertTraitMembership, createTraitMembershipError } from './membership';
+import { notifyChanged, notifyTraitChanged } from './hooks';
+import { assertTraitMembership, createTraitMembershipError, holdsTrait } from './membership';
 import { getTraitInstance } from './registry';
 import { resolveTrait } from './trait';
 import type { ExtractSchema, Trait, TraitInstance, TraitRecord } from './types';
@@ -34,8 +34,7 @@ export function record<T extends Trait | Relation<Trait>>(
 export function assertSetTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
   assertEntityAlive(ctx, entity);
   const data = getTraitInstance(ctx.traitInstances, trait);
-  const eid = getEntityId(entity);
-  if (data === undefined || !(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) {
+  if (data === undefined || !holdsTrait(ctx, getEntityId(entity), data)) {
     throw createTraitMembershipError(entity, trait, true);
   }
 }
@@ -75,9 +74,14 @@ export /* @inline */ function getTraitRecord(
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return undefined;
   const eid = getEntityId(entity);
-  if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) return undefined;
+  // A table trait's accessor finds the row and answers undefined when the entity lacks the trait.
+  if (!data.splits && !(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) {
+    return undefined;
+  }
   const traitCtx = trait[$internal];
-  return out === undefined ? traitCtx.get(eid, data.store) : traitCtx.getInto(eid, data.store, out);
+  return out === undefined
+    ? traitCtx.get(ctx, eid, data.store)
+    : traitCtx.getInto(ctx, eid, data.store, out);
 }
 
 export /* @inline */ function setTraitRecord(
@@ -93,11 +97,9 @@ export /* @inline */ function setTraitRecord(
   if (typeof value === 'function') {
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
-  trait[$internal].set(eid, data.store, value);
-  data.version++;
-  if (triggerChanged !== false && (data.reconcileWrite !== undefined || data.changeHook.count)) {
-    notifyChangeSubscribers(ctx, entity, data);
-  }
+  trait[$internal].set(ctx, eid, data.store, value);
+  if (triggerChanged !== false) notifyTraitChanged(ctx, entity, data);
+  else data.version++;
 }
 
 /**
@@ -113,11 +115,11 @@ export function resolveSetTraitCallback(
   data: TraitInstance,
   index: number
 ) {
-  const value = callback(trait[$internal].get(index, data.store));
+  const value = callback(trait[$internal].get(ctx, index, data.store));
   if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
-    // Trait removal retains the instance, so membership is read from the mask.
-    if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) {
+    // Trait removal retains the instance, so membership is read again.
+    if (!holdsTrait(ctx, index, data)) {
       throw new Error(
         `Koota: [TRAIT_PRESENT] The trait was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, trait ${trait.id}.`
       );

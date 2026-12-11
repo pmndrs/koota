@@ -1,5 +1,5 @@
 import { runAtRest } from '../command/buffer';
-import { listeners } from '../trait/hooks';
+import { listeners } from '../hook/hook';
 import { SparseSet } from '@koota/collections';
 import { warningsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
@@ -315,7 +315,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
       const inputs = query.inputs!;
       inputs.depth = Math.max(inputs.depth, (targetQuery.inputs?.depth ?? 0) + 1);
       const cleanup = (query.cleanup ??= []);
-      // The targets are kept here, so the traits that decide them have a kept query to settle.
+      // The targets are kept here, so the traits that decide them have a kept query to reconcile.
       const deciding = new Set(targetQuery.traitInstances);
       for (const instance of deciding) instance.keptQueryCount++;
       cleanup.push(() => {

@@ -3,7 +3,7 @@ import { growRowPages } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
-import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
+import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import {
   assertEntityAlive,
   createEntityIndex,
@@ -16,7 +16,7 @@ import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
-import { createEmptyEntity, createEntityRest, createEntityWithOne } from '../entity/spawn';
+import { createEntity } from '../entity/spawn';
 import type { Entity, PageAllocator } from '../entity/types';
 import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
@@ -28,7 +28,6 @@ import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
-
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
@@ -47,20 +46,8 @@ import { createAddBatch } from '../trait/add-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import { releaseSharedRecords } from '../trait/shared-records';
-import {
-  addTrait,
-  getTraitRecord,
-  hasTrait,
-  getTraitTarget,
-  getTraitTargets,
-  getTrait,
-  removeTrait,
-  setTraitChanged,
-  setTrait,
-  setTraitRecord,
-  upsertTrait,
-} from '../trait/ops';
 import { holdsTrait } from '../trait/membership';
+import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
 import { clearTraitInstances } from '../trait/registry';
 import { removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';

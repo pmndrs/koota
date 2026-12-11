@@ -1,9 +1,10 @@
 import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
-import { emit, emitTraitAdded } from '../trait/hooks';
+import { emitTraitAdded } from '../trait/hooks';
 import {
   dropEntityMembership,
   dropTableMembership,
@@ -50,7 +51,7 @@ export function moveEntity(
   const eid = getEntityId(entity);
   const graph = ctx.archetypes;
 
-  for (let i = 0; i < removed.length; i++) emit(removed[i].removeSubscriptions, entity);
+  for (let i = 0; i < removed.length; i++) emit(removed[i].removeHook, entity);
 
   const before = getArchetype(graph, entity);
   const after = findMoveTarget(graph, before, added, removed);
@@ -61,7 +62,7 @@ export function moveEntity(
     for (let i = 0; i < added.length; i++) added[i].version++;
     return;
   }
-  settleMove(ctx, entity, eid, added, removed);
+  finishMove(ctx, entity, eid, added, removed);
 }
 
 /**
@@ -83,7 +84,7 @@ export function placeTraits(
 }
 
 /** Steps 3 to 5 of a move that somebody listens to or that changes a trait stored by entity id. */
-function settleMove(
+function finishMove(
   ctx: WorldContext,
   entity: Entity,
   eid: number,
@@ -326,7 +327,7 @@ export function addEntityTrait(
  * first, while the entity still holds the trait, and then each storage has its own steps.
  */
 export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  emit(instance.removeSubscriptions, entity);
+  emit(instance.removeHook, entity);
   if (instance.splits) removeTableTrait(ctx, entity, instance);
   else removeEntityTrait(ctx, entity, instance);
 }

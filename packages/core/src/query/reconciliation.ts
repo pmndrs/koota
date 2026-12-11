@@ -83,7 +83,7 @@ function notifyTransition(query: QueryInstance, entity: Entity, entered: boolean
 /**
  * Tells the queries of a move that changed several traits at once. A query without a list hears
  * of the whole move once and the others hear of it trait by trait. When a subscriber hears and
- * some query keeps entities, they all settle before any event is delivered.
+ * some query keeps entities, they all reconcile before any event is delivered.
  */
 export function reconcileMove(
   ctx: WorldContext,
@@ -411,7 +411,7 @@ export function reconcileBatchedMachine(
   reconcileMachineQueries(ctx, entity, before, after, marker, false, true);
 }
 
-/** Some query reads the trait, so a change of it has membership to settle. */
+/** Some query reads the trait, so a change of it has membership to reconcile. */
 function isQueried(instance: TraitInstance | undefined) {
   return (
     instance !== undefined &&
@@ -678,8 +678,8 @@ export function hasQuerySubscriptions(query: QueryInstance) {
 
 /**
  * Re-evaluate the queries that include a trait after an entity gained or lost it alone. When one
- * of several has a subscriber, those that keep entities settle before any event is delivered.
- * Queries that keep none are settled by the move itself, so their events are delivered in turn.
+ * of several has a subscriber, those that keep entities reconcile before any event is delivered.
+ * Queries that keep none are reconciled by the move itself, so their events are delivered in turn.
  */
 export function reconcileTraitQueries(
   ctx: WorldContext,
@@ -754,7 +754,7 @@ export function reconcileTrackingQueries(
 }
 
 /**
- * Settles the queries of the traits an entity gained in one add. Membership is final. A query
+ * Reconciles the queries of the traits an entity gained in one add. Membership is final. A query
  * without a list hears of the whole add once, as a move tells it, and compares the entity before
  * the add with the entity after it. One that keeps a list is matched once as well.
  */
@@ -805,7 +805,7 @@ export function reconcileGainedTraits(
  * A target entering or leaving its filter can change the membership of each source. A source
  * holds the filtered pair while its target matches, so for a tracked pair the target entering or
  * leaving is the pair's add or remove event. For any other term it only changes whether the
- * source passes. Several sources settle before a subscriber of the query hears of any.
+ * source passes. Several sources reconcile before a subscriber of the query hears of any.
  */
 export function bindTargetFilter(
   ctx: WorldContext,

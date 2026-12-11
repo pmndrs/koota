@@ -2,6 +2,7 @@ import type { WorldContext } from '../world/types';
 import type { SettledCallback } from './types';
 
 const $whenSettled = Symbol.for('koota.whenSettled');
+const settledListeners = new WeakMap<object, { settled: SettledCallback; version: number }>();
 
 /**
  * Wrap a hook callback to read the world once its pending structural changes have applied.
@@ -27,25 +28,20 @@ export function createSettledListener(ctx: WorldContext, callback: object): (() 
     settled = { update, version: 0, pending: 0, round: -1 };
     callbacks.set(callback as () => void, settled);
   }
-  // Each subscription can contribute and withdraw one notification per delivery.
-  let pendingVersion = -1;
-  const unsubscribe = subscribe(() => {
+  // Each listener can contribute and withdraw one notification per delivery.
+  const entry = { settled, version: -1 };
+  const listener = () => {
     if (ctx.deferDepth === 0) return update();
-    if (pendingVersion === settled.version) return;
-    pendingVersion = settled.version;
+    if (entry.version === settled.version) return;
+    entry.version = settled.version;
     if (settled.pending++ === 0 && settled.round !== ctx.settledRound) {
       settled.round = ctx.settledRound;
       ctx.settledQueue[ctx.settledCount++] = settled;
       ctx.unsettled = true;
     }
-  });
-  return () => {
-    unsubscribe();
-    if (pendingVersion === settled.version) {
-      settled.pending--;
-      pendingVersion = -1;
-    }
   };
+  settledListeners.set(listener, entry);
+  return listener;
 }
 
 /** Takes back the notification a listener has pending, as its subscription ends. */

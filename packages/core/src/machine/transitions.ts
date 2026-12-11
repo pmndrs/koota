@@ -5,7 +5,7 @@ import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileBatchedMachine, reconcileMachine } from '../query/reconciliation';
 import { holdQueryUpdate, notifyWrite } from '../trait/add-batch';
-import { emit, notifyTraitAdded } from '../trait/hooks';
+import { notifyTraitAdded } from '../trait/hooks';
 import { swapTraitMembership } from '../archetype/move';
 import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
@@ -164,20 +164,20 @@ function switchMachineState(
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
   // Removal hooks see the old state. No membership or query changes have happened yet.
-  emit(before.removeSubscriptions, entity);
+  emit(before.removeHook, entity);
   before.trait[$internal].remove(eid, before.store);
   if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
   swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
-  settleMachine(ctx, entity, batch, before, after, undefined, false);
+  reconcileTransition(ctx, entity, batch, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
 }
 
 /**
- * The settle phase of a transition. Part of a batch, it waits, and the traits it gave and took
+ * The reconcile phase of a transition. Part of a batch, it waits, and the traits it gave and took
  * are told to the queries without a list along with the rest of the add.
  */
-function settleMachine(
+function reconcileTransition(
   ctx: WorldContext,
   entity: Entity,
   batch: AddBatch | undefined,
@@ -222,7 +222,7 @@ function changeMachinePresence(
     swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);
-  settleMachine(ctx, entity, batch, before, after, marker, dying);
+  reconcileTransition(ctx, entity, batch, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

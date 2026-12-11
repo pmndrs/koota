@@ -1,4 +1,3 @@
-import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { beginDefer, endDefer } from '../command/buffer';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -6,7 +5,6 @@ import type { Entity } from '../entity/types';
 import {
   createHook,
   emit,
-  emitSubscribers,
   hasSubscribers,
   subscribeAll,
   subscribeEntity,
@@ -28,152 +26,10 @@ import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { holdHook, holdTraitAdded } from './add-batch';
+import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type {
-  AddBatch,
-  RelationFilterHooks,
-  Slot,
-  Subscriber,
-  Subscriptions,
-  Trait,
-  TraitHookInput,
-  TraitInstance,
-} from './types';
-
-/**
- * Advances whenever a trait gains or loses a subscriber, a query or a tracker, in any world. An
- * archetype remembers whether anything listens to its traits and asks again when this has moved.
- */
-export const listeners = { revision: 0 };
-
-export function createSubscriptions(): Subscriptions {
-  return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
-}
-
-/** @inline @pure */
-export function hasSubscribers(subs: Subscriptions): boolean {
-  return subs.count !== 0;
-}
-
-/** Registers a world subscriber and returns the function that removes it. */
-export function subscribeAll(subs: Subscriptions, callback: Subscriber<any>): () => void {
-  if (!subs.all.has(callback)) {
-    subs.all.add(callback);
-    subs.count++;
-    listeners.revision++;
-  }
-  return () => {
-    if (subs.all.delete(callback)) {
-      subs.count--;
-      listeners.revision++;
-    }
-  };
-}
-
-/**
- * Registers a subscriber for one entity. The index is the world's own, which tells the returned
- * function whether the entity still lives.
- */
-export function subscribeEntity(
-  subs: Subscriptions,
-  index: EntityIndex,
-  entity: Entity,
-  callback: Subscriber<any>
-): () => void {
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const offset = eid & 1023;
-
-  let page = subs.byEntity[pageId];
-  if (!page) page = subs.byEntity[pageId] = [];
-
-  const slot = page[offset];
-  if (slot === undefined) {
-    page[offset] = callback;
-    subs.entityCount++;
-    subs.count++;
-    listeners.revision++;
-  } else if (typeof slot === 'function') {
-    if (slot !== callback) {
-      page[offset] = new Set([slot, callback]);
-    }
-  } else {
-    slot.add(callback);
-  }
-
-  return () => {
-    // A dead entity was cleared on destroy and its id may now belong to another entity.
-    if (!isEntityAlive(index, entity)) return;
-    const current = page[offset];
-    if (current === undefined) return;
-    if (current === callback) {
-      page[offset] = undefined;
-      subs.entityCount--;
-      subs.count--;
-      listeners.revision++;
-    } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
-      page[offset] = undefined;
-      subs.entityCount--;
-      subs.count--;
-      listeners.revision++;
-    }
-  };
-}
-
-/** Drop every entity subscriber for an entity so a recycled id never inherits them. */
-function clearEntity(subs: Subscriptions, entity: Entity) {
-  if (subs.entityCount === 0) return;
-  const eid = getEntityId(entity);
-  const page = subs.byEntity[eid >>> 10];
-  if (!page) return;
-  const slot = page[eid & 1023];
-  if (slot === undefined) return;
-  page[eid & 1023] = undefined;
-  subs.entityCount--;
-  subs.count--;
-  listeners.revision++;
-}
-
-/**
- * Invoke world subscribers then entity subscribers. The entity slot is read
- * after the world subscribers run so one of them can unsubscribe it. Plain
- * traits call with the entity alone so callbacks keep their one argument arity.
- */
-/** @inline */
-export function emit(subs: Subscriptions, entity: Entity, target?: string | number) {
-  if (hasSubscribers(subs)) emitSubscribers(subs, entity, target);
-}
-
-/**
- * Exported so the inline guard in emit can expand in other modules. Callers hold a defer scope,
- * the operation's own for add, remove and destroy hooks and one opened around change hooks, so
- * structural changes a hook makes apply once the operation that reached it ends.
- */
-export function emitSubscribers(subs: Subscriptions, entity: Entity, target?: string | number) {
-  if (target === undefined) {
-    for (const sub of subs.all) sub(entity);
-    const slot = getSlot(subs, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity);
-    else for (const sub of slot) sub(entity);
-  } else {
-    for (const sub of subs.all) sub(entity, target);
-    const slot = getSlot(subs, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity, target);
-    else for (const sub of slot) sub(entity, target);
-  }
-}
-
-/** A destroy made by a subscriber is deferred, so the entity still owns its slot here. */
-/** @inline @pure */
-function getSlot(subs: Subscriptions, entity: Entity): Slot | undefined {
-  if (subs.entityCount === 0) return undefined;
-  const eid = getEntityId(entity);
-  const page = subs.byEntity[eid >>> 10];
-  return page && page[eid & 1023];
-}
+import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -215,9 +71,7 @@ function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
 /** Whether anyone hears of a write to the trait when it happens. */
 /* @inline @pure */ function hearsWrites(data: TraitInstance): boolean {
   return (
-    hasSubscribers(data.changeSubscriptions) ||
-    data.changeWatchers.length !== 0 ||
-    data.valueQueries !== null
+    hasSubscribers(data.changeHook) || data.changeWatchers.length !== 0 || data.valueQueries !== null
   );
 }
 
@@ -271,7 +125,7 @@ export function notifyWalkChanges(
   if (heard !== 0) publishWalkChanges(ctx, entities, traits, heard);
 }
 
-/** The Changed queries with listeners settle on every write before a change subscriber runs. */
+/** The Changed queries with listeners reconcile on every write before a change subscriber runs. */
 function publishWalkChanges(ctx: WorldContext, entities: Entity[], traits: Trait[], count: number) {
   beginDefer(ctx);
   try {
@@ -283,7 +137,7 @@ function publishWalkChanges(ctx: WorldContext, entities: Entity[], traits: Trait
         trait = traits[i];
         data = getTraitInstance(ctx.traitInstances, trait);
       }
-      emit(data!.changeSubscriptions, entities[i]);
+      emit(data!.changeHook, entities[i]);
     }
   } finally {
     endDefer(ctx);
@@ -315,7 +169,7 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.stamps !== null || hasSubscribers(data.changeSubscriptions)) {
+  if (data.stamps !== null || hasSubscribers(data.changeHook)) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
@@ -348,7 +202,7 @@ export function notifyChangeSubscribers(
         batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
       } else reconcileChangedTracking(ctx, entity, data, target);
     }
-    emit(data.changeSubscriptions, entity, target);
+    emit(data.changeHook, entity, target);
   } finally {
     endDefer(ctx);
   }
@@ -360,7 +214,7 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   const index = getEntityId(entity);
   if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
   data.version++;
-  if (data.trackingQueries.length !== 0 || hasSubscribers(data.changeSubscriptions)) {
+  if (data.trackingQueries.length !== 0 || hasSubscribers(data.changeHook)) {
     notifyChangeSubscribers(ctx, entity, data, target);
   }
 }

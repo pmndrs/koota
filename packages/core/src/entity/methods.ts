@@ -1,6 +1,9 @@
+import { readArchetypeId } from '../archetype/row-pages';
+import { sharedRows } from '../archetype/space';
 import { assertsEnabled, warningsEnabled } from '../build-flags';
+import type { Subscriber } from '../hook/types';
 import { isIdentifier } from '../identifier/identifier';
-import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
+import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $held, $internal, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
@@ -9,23 +12,15 @@ import { isRelationPair } from '../relation/relation';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import type { EntityAccess } from '../storage/types';
+import { addTrait, upsertTrait } from '../trait/add';
+import { getTraitTargets, hasEntityRelationPair } from '../trait/has';
 import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
-import {
-  addTrait,
-  hasEntityRelationPair,
-  getTraitTargets,
-  getTrait,
-  removeTrait,
-  setTraitChanged,
-  setTrait,
-  upsertTrait,
-} from '../trait/ops';
-import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
-import { destroyEntity } from './entity';
+import { getTrait, setTrait, setTraitChanged } from '../trait/record';
+import { removeTrait } from '../trait/remove';
+import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
+import { destroyEntity } from './destroy';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
-import { readArchetypeId } from '../archetype/row-pages';
-import { sharedRows } from '../archetype/space';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
 

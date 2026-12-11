@@ -1,26 +1,13 @@
 import { isArchetypeQuiet } from '../archetype/graph';
-import { getArchetype, holdDyingRow, placeEntity, placeRow, releaseRow } from '../archetype/rows';
-import { placeWithTraits } from '../archetype/move';
+import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
-import {
-  beginDefer,
-  beginRootDefer,
-  deferCommand,
-  endDefer,
-  endRootDefer,
-  settleWorld,
-} from '../command/buffer';
+import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
 import { evictEntityFromQuery } from '../query/membership';
-import {
-  enterTraitlessQueries,
-  exitTraitlessQueries,
-  reconcileDyingTraitQueries,
-} from '../query/reconciliation';
+import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
-import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, releaseDependents } from '../relation/cascade';
 import { removeDyingPairs } from '../relation/pairs';
 import { noop } from '../storage/accessors';
@@ -30,78 +17,38 @@ import {
   clearDyingTraitMembership,
   dropDeclinedMembership,
   dropQuietMembership,
-  hasTraitMembership,
   holdsQuietMembership,
 } from '../trait/membership';
-import { applyAddTrait, emitTraitRemoval } from '../trait/ops';
-import type { ConfigurableTrait, TraitInstance } from '../trait/types';
+import { emitTraitRemoval } from '../trait/remove';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import {
-  allocateEntity,
-  assertAliveOrWorldDestroyed,
-  freeEntity,
-  isEntityAlive,
-} from './entity-index';
+import { assertAliveOrWorldDestroyed, freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
-
-export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-  const graph = ctx.archetypes;
-  placeEntity(graph, entity);
-  // Most entities are born with nobody listening, which takes one step. One with no traits goes
-  // to the first archetype and one with traits straight to its own. A world with something to
-  // settle takes the full path that does.
-  if (
-    !ctx.unsettled &&
-    ctx.notQueries.length === 0 &&
-    ctx.entitySpawnSubscriptions.size === 0 &&
-    placeWithTraits(ctx, entity, traits)
-  ) {
-    return entity;
-  }
-
-  return finishEntity(ctx, entity, traits);
-}
-
-/**
- * The rest of a spawn that somebody listens to, or whose traits the short way cannot place. Kept
- * out of createEntity so the common spawn stays small enough to inline.
- */
-export function finishEntity(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]): Entity {
-  // Every entity has a row. One without a table trait waits in the first archetype.
-  placeRow(ctx.archetypes, ctx.archetypes.root, entity, getEntityId(entity));
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-
-    // Spawn is create then add. Plain traits that follow one another arrive in one move.
-    if (traits.length !== 0) applyAddTrait(ctx, entity, traits);
-
-    /* @cold */ if (
-      ctx.entitySpawnSubscriptions.size > 0 &&
-      !hasTraitMembership(ctx, entity, IsExcluded)
-    ) {
-      for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
-    }
-  } finally {
-    endDefer(ctx);
-  }
-
-  return entity;
-}
 
 /** Destroys a list the caller owns, in its order. The list waits as one command. */
 export function destroyEntities(ctx: WorldContext, entities: Entity[]) {
   if (entities.length === 0) return;
-  deferCommand(
-    ctx,
-    applyDestroyEntity,
-    entities.length === 1 ? entities[0] : entities,
-    undefined,
-    undefined
-  );
+  if (entities.length === 1) deferCommand(ctx, applyDestroyEntity, entities[0], undefined, undefined);
+  else deferCommand(ctx, applyDestroyEntities, ctx.worldEntity!, entities, undefined);
   if (ctx.deferDepth === 0) settleWorld(ctx);
+}
+
+/**
+ * The destroy of a list as a command. It names the world entity, which lives as long as the
+ * world. The entities are destroyed in order. One that throws does not stop the rest and the
+ * first error is rethrown at the end.
+ */
+function applyDestroyEntities(ctx: WorldContext, _world: Entity, entities: Entity[]) {
+  let failure: { error: unknown } | undefined;
+  for (let i = 0; i < entities.length; i++) {
+    try {
+      applyDestroyEntity(ctx, entities[i]);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 export function destroyEntity(ctx: WorldContext, entity: Entity) {
@@ -161,7 +108,7 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
 /**
  * Destroys the entity and everything its relations cascade to. A source is destroyed before its
  * target, so its hooks never see a pair that points at a dead entity. Each entity notifies,
- * writes then settles. The notify phase covers every trait it holds before the first one leaves,
+ * writes then reconciles. The notify phase covers every trait it holds before the first one leaves,
  * so each hook sees the entity whole. Same-world destroys from hooks are deferred, so each world
  * walks one cascade at a time even when hooks enter another world. The loop body is written in
  * place on purpose. It keeps this function above the 460 bytes TurboFan inlines, so it compiles
@@ -206,7 +153,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
         ctx.dyingHeld[g] = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
       }
       if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity);
-      // The write and settle phases. A relation, an identifier and a machine release their own
+      // The write and reconcile phases. A relation, an identifier and a machine release their own
       // state first. All are stored by entity id. The removal of one can take another with it
       // before its turn, so the word is read again after each.
       for (let g = 0; g < entityMasks.length; g++) {

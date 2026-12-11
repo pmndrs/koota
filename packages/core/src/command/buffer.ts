@@ -109,19 +109,13 @@ export function settleWorld(ctx: WorldContext) {
         }
         const end = ctx.commandCount;
         for (; head < end; head += 4) {
-          const apply = commands[head] as Command;
-          const target = commands[head + 1] as Entity | Entity[];
-          const a = commands[head + 2];
-          const b = commands[head + 3];
-          const count = typeof target === 'number' ? 1 : target.length;
-          for (let i = 0; i < count; i++) {
-            const entity = typeof target === 'number' ? target : target[i];
-            if (!isEntityAlive(ctx.entityIndex, entity)) continue;
-            try {
-              apply(ctx, entity, a, b);
-            } catch (error) {
-              failure ??= { error };
-            }
+          const entity = commands[head + 1] as Entity;
+          // A command whose entity died while it waited is dropped.
+          if (!isEntityAlive(ctx.entityIndex, entity)) continue;
+          try {
+            (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
+          } catch (error) {
+            failure ??= { error };
           }
         }
       }
