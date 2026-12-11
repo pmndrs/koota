@@ -176,9 +176,6 @@ describe('Identifiers', () => {
   });
 
   it('removes only matching terms and frees keys through destruction and reset', () => {
-    // Disable destroyed-entity retention so the id is reused on the next spawn.
-    world.destroy();
-    world = createWorld();
     const query = createQuery(Name('kris'), WireId(1));
     const player = world.spawn(Name('kris'), WireId(1));
     player.remove(WireId(2));
@@ -392,9 +389,6 @@ describe('Identifiers', () => {
   });
 
   it('releases ownership when removal callbacks assign to an entity being destroyed', () => {
-    // Disable destroyed-entity retention so the id is reused on the next spawn.
-    world.destroy();
-    world = createWorld();
     const player = world.spawn(WireId(1));
     player.onRemove(WireId(1), () => player.add(WireId(2)));
     player.destroy();

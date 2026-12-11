@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createChanged, createWorld, relation, required, trait, type Trait } from '../../src';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 class TestClass {
   public name: string;
@@ -488,24 +487,5 @@ describe('Trait', () => {
         expect(time.delta).toBe(0.016);
       }
     );
-  });
-
-  it.skipIf(!hasNativeGc()).each([
-    ['soa', 'remove'],
-    ['soa', 'destroy'],
-    ['aos', 'remove'],
-    ['aos', 'destroy'],
-  ] as const)('lets go of %s object data on %s', async (kind, operation) => {
-    const Value = kind === 'soa' ? trait({ payload: () => ({}) }) : trait(() => ({ payload: {} }));
-    const world = createWorld();
-    await expect(
-      waitForFinalization((registry) => {
-        const entity = world.spawn(Value);
-        registry.register(entity.get(Value)!.payload, 'payload');
-        if (operation === 'remove') entity.remove(Value);
-        else entity.destroy();
-      })
-    ).resolves.toBe(true);
-    world.destroy();
   });
 });

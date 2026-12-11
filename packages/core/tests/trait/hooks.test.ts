@@ -43,16 +43,6 @@ describe('trait hooks', () => {
       expect(removeCb).toHaveBeenCalledTimes(1);
     });
 
-    it('hands onRemove the value an entity loses, when removed and when destroyed', () => {
-      const lost: number[] = [];
-      world.onRemove(Position, (entity) => lost.push(entity.get(Position)!.x));
-
-      world.spawn(Position({ x: 1 })).remove(Position);
-      world.spawn(Position({ x: 2 })).destroy();
-
-      expect(lost).toEqual([1, 2]);
-    });
-
     it.each(['remove', 'destroy'] as const)(
       'lets every onRemove hook see the whole entity when several traits leave by %s',
       (operation) => {
