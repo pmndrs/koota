@@ -10,6 +10,7 @@ import {
   isEntityAlive,
   releaseOwnedPages,
 } from '../entity/entity-index';
+import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
@@ -27,9 +28,11 @@ import { IsExcluded } from '../query/terms';
 import { growTrackerTables } from '../query/tracking';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { query, queryFirst } from '../query/view';
+import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import {
+  notifyChangeSubscribers,
   subscribeAdd,
   subscribeChange,
   subscribeRemove,
@@ -39,16 +42,17 @@ import { createAddBatch } from '../trait/add-batch';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import {
   addTrait,
+  assertSetTrait,
   hasTrait,
   getTraitTarget,
   getTraitTargets,
   getTrait,
   removeTrait,
+  resolveSetTraitCallback,
   setTraitChanged,
   setTrait,
   upsertTrait,
 } from '../trait/ops';
-import { hasTraitMembership } from '../trait/membership';
 import { clearTraitInstances } from '../trait/registry';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext, WorldOptions } from './types';
@@ -167,6 +171,29 @@ function hasOtherForm(
   return hasTrait(ctx, target, trait!);
 }
 
+function getOtherForm(
+  ctx: WorldContext,
+  first: Entity | Trait,
+  second: Trait | RelationPair | Record<string, unknown> | undefined,
+  out: Record<string, unknown> | undefined
+) {
+  if (typeof first !== 'number') {
+    return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
+  }
+  return getRelationPairRecord(ctx, first, second as RelationPair, out);
+}
+
+function setOtherForm(
+  ctx: WorldContext,
+  first: Entity | Trait,
+  second: any,
+  value: any,
+  flagChanged: boolean | undefined
+) {
+  if (typeof first !== 'number') return setWorldTrait(ctx, first, second);
+  return setRelationPairRecord(ctx, first, second, value, flagChanged);
+}
+
 /**
  * The methods of every world. They are one set of functions that find the context through the
  * world they are called on, so a call site that serves several worlds still sees one function.
@@ -207,19 +234,38 @@ const worldMethods: ThisType<World> = {
       : lookupAllIdentifiers(ctx, arguments[last] as IdentifierPair, scope);
   },
 
-  has(
-    target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-    trait?: Trait | RelationPair | Identifier | IdentifierPair
-  ): boolean {
-    const ctx = this[$internal];
-    // An entity and a trait is the common form, so it is settled here and the rest is kept out
-    // of this function to leave its callers room to inline it.
-    if (typeof target === 'number' && typeof trait === 'function') {
-      if (assertsEnabled) assertEntityAlive(ctx, target);
-      return hasTraitMembership(ctx, target, trait as Trait);
-    }
-    return hasOtherForm(ctx, target, trait, assertsEnabled ? arguments.length : 1);
-  },
+  has: assertsEnabled
+    ? function has(
+        this: World,
+        target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
+        trait?: Trait | RelationPair | Identifier | IdentifierPair
+      ): boolean {
+        const ctx = this[$internal];
+        if (typeof target === 'number' && typeof trait === 'function') {
+          assertEntityAlive(ctx, target);
+          const instance = ctx.traitInstances[(trait as Trait).id];
+          if (instance === undefined) return false;
+          const eid = getEntityId(target);
+          return !!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag);
+        }
+        return hasOtherForm(ctx, target, trait, arguments.length);
+      }
+    : function has(
+        this: World,
+        target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
+        trait?: Trait | RelationPair | Identifier | IdentifierPair
+      ): boolean {
+        const ctx = this[$internal];
+        // An entity and a trait is the common form, so it is settled here and the rest is kept out
+        // of this function to leave its callers room to inline it.
+        if (typeof target === 'number' && typeof trait === 'function') {
+          const instance = ctx.traitInstances[(trait as Trait).id];
+          if (instance === undefined) return false;
+          const eid = getEntityId(target);
+          return !!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag);
+        }
+        return hasOtherForm(ctx, target, trait, 1);
+      },
 
   add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {
     const ctx = this[$internal];
@@ -250,14 +296,37 @@ const worldMethods: ThisType<World> = {
     out?: Record<string, unknown>
   ) {
     const ctx = this[$internal];
-    if (typeof first === 'number') return getTrait(ctx, first, second as Trait | RelationPair, out);
-    return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
+    if (typeof first !== 'number' || typeof second !== 'function') {
+      return getOtherForm(ctx, first, second, out);
+    }
+    /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, first);
+    const data = ctx.traitInstances[second.id];
+    if (data === undefined) return undefined;
+    const eid = getEntityId(first);
+    if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) return undefined;
+    const traitCtx = second[$internal];
+    return out === undefined ? traitCtx.get(eid, data.store) : traitCtx.getInto(eid, data.store, out);
   },
 
-  set(first: Entity | Trait, second: any, value?: any, flagChanged = true) {
+  set(first: Entity | Trait, second: any, value?: any, flagChanged?: boolean) {
     const ctx = this[$internal];
-    if (typeof first === 'number') setTrait(ctx, first, second, value, flagChanged);
-    else setWorldTrait(ctx, first, second);
+    if (typeof first !== 'number' || typeof second !== 'function') {
+      return setOtherForm(ctx, first, second, value, flagChanged);
+    }
+    /* @cold */ if (assertsEnabled) assertSetTrait(ctx, first, second);
+    const data = ctx.traitInstances[second.id]!;
+    const eid = getEntityId(first);
+    if (typeof value === 'function') {
+      value = resolveSetTraitCallback(ctx, first, second, value, data, eid);
+    }
+    second[$internal].set(eid, data.store, value);
+    data.version++;
+    if (
+      flagChanged !== false &&
+      (data.reconcileWrite !== undefined || data.changeSubscriptions.count)
+    ) {
+      notifyChangeSubscribers(ctx, first, data);
+    }
   },
 
   changed(first: Entity | Trait, trait?: Trait) {

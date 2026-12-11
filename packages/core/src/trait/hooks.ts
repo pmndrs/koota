@@ -197,8 +197,8 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeSubscriptions)) {
-    notifyChangeSubscribers(ctx, entity, data, undefined);
+  if (data.reconcileWrite !== undefined || data.changeSubscriptions.count) {
+    notifyChangeSubscribers(ctx, entity, data);
   }
 }
 
@@ -210,7 +210,7 @@ export function notifyChangeSubscribers(
   ctx: WorldContext,
   entity: Entity,
   data: TraitInstance,
-  target: Entity | undefined
+  target?: Entity
 ) {
   beginDefer(ctx);
   try {

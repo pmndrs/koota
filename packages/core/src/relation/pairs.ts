@@ -255,12 +255,13 @@ export function detachPair(
   revokeTraitMembership(ctx, entity, relation[$internal].trait);
 }
 
-export /* @inline */ function getRelationPairRecord(
+export function getRelationPairRecord(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair,
   out: Record<string, unknown> | undefined
 ) {
+  if (assertsEnabled) assertEntityAlive(ctx, entity);
   const relation = pair.relation as Relation<Trait>;
   const target = pair.target;
 
@@ -269,12 +270,12 @@ export /* @inline */ function getRelationPairRecord(
   return getPairRecord(ctx, entity, relation, target, out);
 }
 
-export /* @inline */ function setRelationPairRecord(
+export function setRelationPairRecord(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair,
   value: any,
-  triggerChanged: boolean
+  triggerChanged?: boolean
 ) {
   if (assertsEnabled) {
     setRelationPairRecordWithAsserts(ctx, entity, pair, value, triggerChanged);
@@ -286,7 +287,7 @@ export /* @inline */ function setRelationPairRecord(
       value = value(getPairRecord(ctx, entity, relation, target));
     }
     setPairRecord(ctx, entity, relation, target, value);
-    if (triggerChanged) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
+    if (triggerChanged !== false) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
   }
 }
 
@@ -295,8 +296,9 @@ export function setRelationPairRecordWithAsserts(
   entity: Entity,
   pair: RelationPair,
   value: any,
-  triggerChanged: boolean
+  triggerChanged?: boolean
 ) {
+  assertEntityAlive(ctx, entity);
   const relation = pair.relation as Relation<Trait>;
   const target = pair.target;
 
@@ -322,7 +324,7 @@ export function setRelationPairRecordWithAsserts(
   }
 
   setPairRecordAt(ctx, entity, relation, targetIndex, value);
-  if (triggerChanged) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
+  if (triggerChanged !== false) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
 }
 
 export /* @inline */ function assertRelationTarget(

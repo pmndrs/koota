@@ -6,18 +6,23 @@ import { $internal } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
-import { getRelationPairRecord } from '../relation/pairs';
+import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
-import { subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
-import { getTraitInstance } from '../trait/registry';
+import {
+  notifyChangeSubscribers,
+  subscribeAdd,
+  subscribeChange,
+  subscribeRemove,
+} from '../trait/hooks';
 import {
   addTrait,
+  assertSetTrait,
   hasEntityRelationPair,
   getTraitTargets,
   removeTrait,
+  resolveSetTraitCallback,
   setTraitChanged,
-  setTrait,
   upsertTrait,
 } from '../trait/ops';
 import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
@@ -38,6 +43,15 @@ function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
     return hasTargetInPages(def.sharedTargets, entity, pair.target, def.exclusive);
   }
   return hasIdentifier(getEntityContext(entity), entity, pair);
+}
+
+// Keep relation pair reads and writes out of entity.get and entity.set so plain traits stay small.
+function getPair(entity: Entity, pair: RelationPair, out: Record<string, unknown> | undefined) {
+  return getRelationPairRecord(getEntityContext(entity), entity, pair, out);
+}
+
+function setPair(entity: Entity, pair: RelationPair, value: any, triggerChanged?: boolean) {
+  return setRelationPairRecord(getEntityContext(entity), entity, pair, value, triggerChanged);
 }
 
 /**
@@ -65,12 +79,12 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      /* @cold */ if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
       // An identifier reads the same mask slot as its backing trait.
       const eid = getEntityId(this);
       const mask = trait[$internal].sharedMask;
-      return (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) !== 0;
+      return !!(mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit);
     },
 
     destroy(this: Entity) {
@@ -84,20 +98,36 @@ export function installEntityMethods() {
     },
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
-      const ctx = getEntityContext(this);
-      if (assertsEnabled) assertEntityAlive(ctx, this);
-      if (typeof trait !== 'function') return getRelationPairRecord(ctx, this, trait, out);
-      // The entity's own world holds every trait set in its shared mask.
+      if (typeof trait !== 'function') return getPair(this, trait, out);
       const eid = getEntityId(this);
+      const page = eid >>> 10;
+      const ctx = sharedPageOwners[page]!;
+      /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, this);
+      // The entity's own world holds every trait set in its shared mask.
       const traitCtx = trait[$internal];
       const mask = traitCtx.sharedMask;
-      if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return undefined;
-      const store = getTraitInstance(ctx.traitInstances, trait)!.store;
+      if (!(mask.table[page][(eid & 1023) << 2] & mask.bit)) return undefined;
+      const store = ctx.traitInstances[trait.id]!.store;
       return out === undefined ? traitCtx.get(eid, store) : traitCtx.getInto(eid, store, out);
     },
 
-    set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
-      setTrait(getEntityContext(this), this, trait, value, triggerChanged);
+    set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged?: boolean) {
+      if (typeof trait !== 'function') return setPair(this, trait, value, triggerChanged);
+      const eid = getEntityId(this);
+      const ctx = sharedPageOwners[eid >>> 10]!;
+      /* @cold */ if (assertsEnabled) assertSetTrait(ctx, this, trait);
+      const data = ctx.traitInstances[trait.id]!;
+      if (typeof value === 'function') {
+        value = resolveSetTraitCallback(ctx, this, trait, value, data, eid);
+      }
+      trait[$internal].set(eid, data.store, value);
+      data.version++;
+      if (
+        triggerChanged !== false &&
+        (data.reconcileWrite !== undefined || data.changeSubscriptions.count)
+      ) {
+        notifyChangeSubscribers(ctx, this, data);
+      }
     },
 
     onTransition(this: Entity, machine: Machine, callback: TransitionSubscriber) {
