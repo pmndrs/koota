@@ -128,7 +128,6 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
-    resetSubscriptions: new Set(),
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
     traitRegisteredSubscriptions: new Set(),
@@ -351,7 +350,10 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
   growTrackerTables(ctx, pageLimit);
 }
 
-/** Drops every entity, trait instance and query. Reset then starts over with a new world entity. */
+/**
+ * Destroys every entity, then drops every trait instance, query and hook. Reset then starts over
+ * with a new world entity, as a world that was just created.
+ */
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
@@ -416,15 +418,15 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.targetQueries.length = 0;
     ctx.targetFlags.length = 0;
 
+    // Every hook goes with what it was subscribed to, so the world is as a new one.
     ctx.entitySubscribedInstances.clear();
+    ctx.entitySpawnSubscriptions.clear();
+    ctx.entityDestroySubscriptions.clear();
+    ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
     ctx.worldEntity = recreate ? createEntity(ctx, [IsExcluded]) : null;
     ctx.destroyed = !recreate;
-
-    for (const sub of ctx.resetSubscriptions) {
-      sub();
-    }
   } finally {
     endDefer(ctx);
   }

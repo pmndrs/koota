@@ -1331,9 +1331,9 @@ world.defer(() => {
   for (const entity of world.query(IsDead)) entity.destroy()
 })
 
-// Resets the world as if it were just created
+// Resets the world as if it were just created, keeping the reference
 // Every entity is destroyed first, so onRemove hooks run and can still read world traits
-// The world reference is preserved
+// World traits and every hook are then dropped, so set them up again
 // Cannot run inside a walk, a hook or world.defer
 world.reset()
 

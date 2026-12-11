@@ -121,8 +121,9 @@ Callback walks such as `each` already do this for you. See [changing the world i
 ## Reset and destroy
 
 ```js
-// Empty the world as if it were just created and keep using it
+// Reset the world as if it were just created and keep using it
 // Every entity is destroyed first, so onRemove hooks run and can still read world traits
+// World traits and every hook are then dropped, so set them up again
 // Cannot run inside a walk, a hook or world.defer
 world.reset()
 
@@ -132,7 +133,9 @@ world.destroy()
 ```
 
 > [!NOTE]
-> Destroying a world is final. A destroyed world has no entities, its queries are empty, and `spawn` and `reset` throw. Removing a trait from or destroying one of its entities does nothing, so cleanup code is safe to run after the world is gone.
+>
+> - Destroying a world is final. A destroyed world has no entities, its queries are empty, and `spawn` and `reset` throw. Removing a trait from or destroying one of its entities does nothing, so cleanup code is safe to run after the world is gone.
+> - The React and Svelte hooks keep following a world through a reset. Subscriptions you made yourself, such as `world.onAdd` in an effect, are dropped with the rest.
 
 ## Inspecting a world
 
