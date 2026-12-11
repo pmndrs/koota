@@ -139,7 +139,7 @@ export function clearTraitInstances(ctx: WorldContext): void {
     traitCtx.instanceCount--;
     const cache = traitCtx.accessCache;
     if (cache === undefined || cache.ctx !== ctx) continue;
-    cache.world = cache.ctx = cache.instance = cache.store = undefined;
+    cache.world = cache.ctx = cache.instance = cache.store = cache.masks = undefined;
     if (cache.settled) cache.settled = false;
   }
   ctx.traitInstances.length = 0;

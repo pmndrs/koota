@@ -16,21 +16,22 @@ function unroll(stride: number, statement: (c: number) => string): string {
   return Array.from({ length: stride }, (_, c) => statement(c)).join(' ');
 }
 
-// Locals are suffixed with the key index. Keys only appear as property names, so they cannot collide.
+// Keys only appear as property names, so shared scratch locals cannot collide.
 // Set runs only for members, so add has already created their pages.
 function createSoASetFunction(schema: Schema): SetAccessor {
   const keys = Object.keys(schema);
+  let hasTuple = false;
   const writes = keys
-    .map((key, k) => {
+    .map((key) => {
       const stride = getStride(schema, key);
       if (stride === 0) {
-        return `if ('${key}' in value && store.${key}[p][o] !== value.${key}) { store.${key}[p][o] = value.${key}; changed = true; }`;
+        return `if ('${key}' in value && (c = store.${key}[p])[o] !== (v = value.${key})) { c[o] = v; changed = true; }`;
       }
+      hasTuple = true;
       // Diff each element so writing an equal tuple reports no change.
-      return `if ('${key}' in value) { var c${k} = store.${key}[p], v${k} = value.${key}, b${k} = o * ${stride}; ${unroll(
+      return `if ('${key}' in value) { c = store.${key}[p]; v = value.${key}; b = o * ${stride}; ${unroll(
         stride,
-        (c) =>
-          `if (c${k}[b${k} + ${c}] !== v${k}[${c}]) { c${k}[b${k} + ${c}] = v${k}[${c}]; changed = true; }`
+        (i) => `if (c[b + ${i}] !== v[${i}]) { c[b + ${i}] = v[${i}]; changed = true; }`
       )} }`;
     })
     .join('\n    ');
@@ -40,8 +41,7 @@ function createSoASetFunction(schema: Schema): SetAccessor {
     'store',
     'value',
     `
-        var p = index >>> 10, o = index & 1023;
-        var changed = false;
+        var p = index >>> 10, o = index & 1023, changed = false, c, v${hasTuple ? ', b' : ''};
         ${writes}
         return changed;
         `

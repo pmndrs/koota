@@ -42,6 +42,8 @@ export class AccessCache {
   declare ctx: WorldContext | undefined;
   declare instance: TraitInstance | undefined;
   declare store: Store | undefined;
+  declare masks: Uint32Array[] | undefined;
+  declare bitflag: number | undefined;
   declare settled: boolean | undefined;
 }
 
@@ -60,15 +62,21 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
     'check',
     'assertAlive',
     `function bind(world) {
-      if (world === cache.world) return;
+      const c = cache;
+      if (world === c.world) return true;
       const ctx = world[internal];
       const instance = ctx.traitInstances[${id}];
-      cache.world = world;
-      cache.ctx = ctx;
-      cache.instance = instance;
-      cache.store = instance.store;
+      // A world that has never held the trait has no instance to remember.
+      if (instance === undefined) return false;
+      c.world = world;
+      c.ctx = ctx;
+      c.instance = instance;
+      c.store = instance.store;
+      c.masks = instance.masks;
+      c.bitflag = instance.bitflag;
       // Decided once. The registry ends it when another world takes the trait.
-      if (cache.settled === undefined) cache.settled = trait.instanceCount === 1;
+      if (c.settled === undefined) c.settled = trait.instanceCount === 1;
+      return true;
     }
     return {
       read(world, entity) {
@@ -91,19 +99,14 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
         const c = cache;
         if (!c.settled) bind(world);
         set((entity << 8) >>> 8, c.store, value);
-        notify(c.ctx, entity, c.instance);
+        return notify(c.ctx, entity, c.instance);
       },
       has(world, entity) {
         ${assertsEnabled ? 'assertAlive(world[internal], entity);' : ''}
         const c = cache;
-        if (world !== c.world) {
-          // A world that has never held the trait has no instance to remember.
-          if (world[internal].traitInstances[${id}] === undefined) return false;
-          bind(world);
-        }
-        const instance = c.instance, eid = (entity << 8) >>> 8;
-        // The word offset within the page, shifted for the same reason as the id.
-        return !!(instance.masks[eid >>> 10][(eid << 22) >>> 20] & instance.bitflag);
+        if (world !== c.world && !bind(world)) return false;
+        // Both shifts extract page and word offset straight from the handle without wide masks.
+        return !!(c.masks[(entity << 8) >>> 18][(entity << 22) >>> 20] & c.bitflag);
       },
     };`
   )(
