@@ -61,7 +61,7 @@ entity.upsert(Position, { x: 10 })
 To read without allocating a new record each time, pass `get` a record you own. See [trait record](../trait/introduction.md#trait-record).
 
 ```js
-const position = Position.record()
+const position = record(Position)
 
 // Fills the record in place and returns it
 entity.get(Position, position)

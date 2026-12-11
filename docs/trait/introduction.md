@@ -87,7 +87,7 @@ entity.add(View({ visible: false }))
 ```
 
 > [!NOTE]
-> [`Trait.record()`](#trait-record) builds a record from the schema defaults, and a required value has none. `View.record()` leaves the required value `undefined` for `get` to fill. `Ref` is nothing but its required value, so `Ref.record()` is a type error and throws.
+> [`record(Trait)`](#trait-record) builds a record from the schema defaults, and a required value has none. `record(View)` leaves the required value `undefined` for `get` to fill. `Ref` is nothing but its required value, so `record(Ref)` is a type error and throws.
 
 ## Tuples
 
@@ -191,10 +191,10 @@ const velocity = entity.get(Velocity)
 const velocity2 = entity.get(Velocity)
 ```
 
-To read a SoA trait without allocating, pass a record you own. Koota fills it in place and returns it. `Trait.record()` creates one from the schema defaults with its own copy of every tuple, so make it once and reuse it. Relations have `record()` too, shaped by their store. AoS traits return their stored value, so they take no record.
+To read a SoA trait without allocating, pass a record you own. Koota fills it in place and returns it. `record(Trait)` creates one from the schema defaults with its own copy of every tuple, so make it once and reuse it. It takes a relation too, shaped by its store. AoS traits return their stored value, so they take no record.
 
 ```js
-const transform = Transform.record() // allocates once
+const transform = record(Transform) // allocates once
 
 for (const entity of world.query(Transform)) {
   entity.get(Transform, transform) // refills it in place

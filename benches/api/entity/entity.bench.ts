@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity } from 'koota';
+import { createWorld, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -200,7 +200,7 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
   bench('entity.get out', function* () {
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, (_, i) => world.spawn(Position({ x: i })));
-    const out = Position.record();
+    const out = record(Position);
 
     const result = yield () => {
       let sum = 0;

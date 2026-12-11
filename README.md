@@ -1050,7 +1050,7 @@ world
 `access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.
 
 ```js
-import { access } from 'koota'
+import { access, record } from 'koota'
 
 const positions = access(Position)
 
@@ -1058,7 +1058,7 @@ const positions = access(Position)
 const position = positions.read(world, entity)
 
 // Fill a record you own without allocating
-const out = Position.record()
+const out = record(Position)
 positions.readInto(world, entity, out)
 
 // Write a value and emit a change event, as set does
@@ -1365,7 +1365,7 @@ const result = entity.has(Position)
 // Gets the trait record for an entity
 // Return TraitRecord
 const position = entity.get(Position)
-// Fills a record you own instead of allocating one, such as one from Position.record()
+// Fills a record you own instead of allocating one, such as one from record(Position)
 // Return the record, or undefined if the entity does not have the trait
 entity.get(Position, position)
 
@@ -1545,14 +1545,14 @@ entity.add(Ref)
 entity.add(View({ visible: false }))
 ```
 
-`Trait.record()` builds a record from the schema defaults and a required value has none. `View` returns a record with the required value `undefined` so that `get` out can fill it. However, `Ref` is nothing but its required value so no record can be built for it.
+`record(Trait)` builds a record from the schema defaults and a required value has none. `View` returns a record with the required value `undefined` so that `get` out can fill it. However, `Ref` is nothing but its required value so no record can be built for it.
 
 ```ts
-const view = View.record() // { object: undefined, visible: true }
+const view = record(View) // { object: undefined, visible: true }
 entity.get(View, view) // { object: mesh, visible: true }
 
 // ❌ A type error, and throws
-Ref.record()
+record(Ref)
 ```
 
 #### Tuples
@@ -1650,10 +1650,10 @@ const velocity = entity.get(Velocity)
 const velocity2 = entity.get(Velocity)
 ```
 
-To read a SoA trait without allocating, pass a record you own. Koota fills it in place and returns it. `Trait.record()` creates one from the schema defaults with its own copy of every tuple, so make it once and reuse it. Relations have `record()` too, shaped by their store. AoS traits return their stored value, so they take no record.
+To read a SoA trait without allocating, pass a record you own. Koota fills it in place and returns it. `record(Trait)` creates one from the schema defaults with its own copy of every tuple, so make it once and reuse it. It takes a relation too, shaped by its store. AoS traits return their stored value, so they take no record.
 
 ```js
-const transform = Transform.record() // allocates once
+const transform = record(Transform) // allocates once
 
 for (const entity of world.query(Transform)) {
   entity.get(Transform, transform) // refills it in place

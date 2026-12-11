@@ -98,8 +98,6 @@ type RelationCall<T extends Trait, Exclusive extends boolean> = {
 
 export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolean> = {
   readonly [$relation]: true;
-  /** Create a record of the relation store defaults, such as a scratch record for get to fill. */
-  readonly record: T['record'];
   [$internal]: {
     trait: T;
     exclusive: Exclusive;

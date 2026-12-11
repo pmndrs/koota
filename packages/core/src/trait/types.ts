@@ -122,6 +122,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   access: TraitAccess | undefined;
   /** Where access last found the trait's storage. */
   accessCache: AccessCache | undefined;
+  /** Builds a record of the schema defaults, compiled on first use. See record. */
+  createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
   machine: MachineContext | undefined;
@@ -137,11 +139,6 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /**
-   * Create a record of the schema defaults, such as a scratch record for get to fill.
-   * A required value has no default, so it has no record.
-   */
-  readonly record: TSchema extends RequiredField ? never : () => TraitRecordFromSchema<TSchema>;
   readonly [$internal]: TraitContext<TSchema>;
 } & ((...params: TraitInitArgs<TSchema>) => [Trait<TSchema>, TraitInit<TSchema>]);
 

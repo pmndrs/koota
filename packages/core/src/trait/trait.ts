@@ -1,5 +1,5 @@
 import { $internal } from '../internal';
-import { createRecordFunction, createSchemaAccessors } from '../storage/accessors';
+import { createSchemaAccessors } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
 import { createClearFunction, createStoreFactory } from '../storage/stores';
 import type { Norm, StoreType, TraitSchema } from '../storage/types';
@@ -58,6 +58,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     globalReadModifier: undefined,
     access: undefined,
     accessCache: undefined,
+    createRecord: undefined,
     onRegister: undefined,
     machine: undefined,
     relation: null,
@@ -82,15 +83,6 @@ export function createTraitDefinition<S extends TraitSchema>(
     value: schema,
     writable: false,
     enumerable: true,
-    configurable: false,
-  });
-
-  // Most traits never build a record, so the builder compiles on first use.
-  let create: (() => unknown) | undefined;
-  Object.defineProperty(Trait, 'record', {
-    value: () => (create ??= createRecordFunction[context.type](schema))(),
-    writable: false,
-    enumerable: false,
     configurable: false,
   });
 
