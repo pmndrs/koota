@@ -5,6 +5,13 @@ import type { Entity, EntityIndex } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import type { Hook, Slot, Subscriber } from './types';
 
+/**
+ * Advances whenever a hook gains or loses a subscriber, in any world. A domain that adds another
+ * kind of listener, such as a query on a trait, advances it as well. A cache of whether anything
+ * listens compares one number to know it still holds.
+ */
+export const listeners = { revision: 0 };
+
 export function createHook(): Hook {
   return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
 }
@@ -19,9 +26,13 @@ export function subscribeAll(hook: Hook, callback: Subscriber<any>): () => void 
   if (!hook.all.has(callback)) {
     hook.all.add(callback);
     hook.count++;
+    listeners.revision++;
   }
   return () => {
-    if (hook.all.delete(callback)) hook.count--;
+    if (hook.all.delete(callback)) {
+      hook.count--;
+      listeners.revision++;
+    }
   };
 }
 
@@ -47,6 +58,7 @@ export function subscribeEntity(
     page[offset] = callback;
     hook.entityCount++;
     hook.count++;
+    listeners.revision++;
   } else if (typeof slot === 'function') {
     if (slot !== callback) {
       page[offset] = new Set([slot, callback]);
@@ -64,10 +76,12 @@ export function subscribeEntity(
       page[offset] = undefined;
       hook.entityCount--;
       hook.count--;
+      listeners.revision++;
     } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
       page[offset] = undefined;
       hook.entityCount--;
       hook.count--;
+      listeners.revision++;
     }
   };
 }
@@ -83,6 +97,7 @@ export function unsubscribeEntity(hook: Hook, entity: Entity) {
   page[eid & 1023] = undefined;
   hook.entityCount--;
   hook.count--;
+  listeners.revision++;
 }
 
 /**

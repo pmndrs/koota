@@ -30,7 +30,7 @@ import type {
   TraitStorage,
 } from '../storage/types';
 import type { World, WorldContext } from '../world/types';
-import type { AccessCache } from './access';
+import type { AccessCache } from './access-cache';
 import type { SharedMaskSlot } from './mask-table';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
@@ -444,12 +444,12 @@ export type HeldCall = (
 export type AddBatch = {
   /**
    * The traits gained: the plain ones, and the trait a pair or an identifier brought with it.
-   * They settle together, so a query that reads several of them hears of the add once.
+   * They reconcile together, so a query that reads several of them hears of the add once.
    */
   gained: TraitInstance[];
   gainedCount: number;
   /**
-   * The traits a machine gave and took. The machine settles its own queries that keep a list.
+   * The traits a machine gave and took. The machine reconciles its own queries that keep a list.
    * Those that keep none hear of these with the traits gained.
    */
   flipped: TraitInstance[];

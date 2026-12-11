@@ -17,15 +17,8 @@ import {
   reconcileTrackingQueries,
   reconcileTraitQueries,
 } from '../query/reconciliation';
-import { holdQueryUpdate, notifyWrite, settleWrite } from '../trait/add-batch';
-import {
-  emit,
-  emitSubscribers,
-  hasSubscribers,
-  notifyTraitAdded,
-  notifyReplacedTarget,
-  notifyPairChanged,
-} from '../trait/hooks';
+import { holdQueryUpdate, notifyWrite, reconcileWrite } from '../trait/add-batch';
+import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
 import { revokeTraitMembership } from '../archetype/move';
 import {
   clearDyingTraitMembership,
@@ -131,7 +124,7 @@ export function replaceExclusiveTarget(
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    settlePair(ctx, entity, batch, instance, previous, undefined, true);
+    reconcilePair(ctx, entity, batch, instance, previous, undefined, true);
     throw error;
   }
   commitRelationPair(ctx, instance, entity, target, true, previous, batch);
@@ -156,7 +149,7 @@ export function setScopedRelationPair(
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
   if (target !== undefined && !present) holdTraitMembership(getEntityId(entity), instance);
-  settlePair(ctx, entity, batch, instance, previous, target, present);
+  reconcilePair(ctx, entity, batch, instance, previous, target, present);
   const ordered = instance.orderedTraits;
   if (ordered) {
     if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
@@ -538,7 +531,7 @@ export function commitRelationPair(
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    settlePair(ctx, entity, batch, instance, previous, target, present);
+    reconcilePair(ctx, entity, batch, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);
@@ -547,10 +540,10 @@ export function commitRelationPair(
 }
 
 /**
- * The settle phase of a pair. Part of a batch, the relation's trait settles with the other
+ * The reconcile phase of a pair. Part of a batch, the relation's trait reconciles with the other
  * traits the add gained, and only the queries of the pair wait here.
  */
-function settlePair(
+function reconcilePair(
   ctx: WorldContext,
   entity: Entity,
   batch: AddBatch | undefined,
@@ -572,7 +565,7 @@ function settlePair(
     }
     return;
   }
-  settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
 }
 
 function reconcileRelationMove(
@@ -721,7 +714,7 @@ export function removeAllRelationTargets(
 }
 
 /**
- * The write and settle phases for a relation a dying entity holds. Its targets let go of it, its
+ * The write and reconcile phases for a relation a dying entity holds. Its targets let go of it, its
  * queries are told and its own targets and records are cleared. The caller has told the pair
  * subscribers.
  */

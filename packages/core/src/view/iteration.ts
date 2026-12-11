@@ -5,7 +5,7 @@ import type { MarkTest } from '../archetype/types';
 import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { emit, hasSubscribers } from '../hook/hook';
+import { hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { hasChangedQuery } from '../query/tracking';
@@ -17,7 +17,7 @@ import {
   compileTableRunLoop,
 } from '../storage/table-iteration';
 import type { CursorKind, CursorSource, TableCursor } from '../storage/types';
-import { hasSubscribers, notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
+import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
 import { holdsTrait } from '../trait/membership';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';

@@ -1,10 +1,10 @@
 import { ensureTraitTable } from '../archetype/space';
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
+import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
-import { releaseAccessCache } from './access';
-import { createSubscriptions } from './hooks';
+import { releaseAccessCache } from './access-cache';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';

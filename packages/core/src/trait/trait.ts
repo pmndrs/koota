@@ -208,7 +208,6 @@ export function clearEntityOps(trait: Trait) {
 /** Gives a plain trait the add and the remove written for its storage. */
 function applyEntityOps(context: WritableContext) {
   const ops = context.storage === 'table' ? storageHook.table : storageHook.entity;
-  if (ops === null) return;
   context.attach = ops.attach;
   context.detach = ops.detach;
 }

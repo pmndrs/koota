@@ -1,4 +1,4 @@
-import { destroyEntities } from '../entity/entity';
+import { destroyEntities } from '../entity/destroy';
 
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';

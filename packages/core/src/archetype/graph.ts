@@ -1,5 +1,5 @@
 import { growPageTable } from '../entity/page-table';
-import { listeners } from '../trait/hooks';
+import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype, EMPTY_ROW_PAGE } from './space';
@@ -56,9 +56,9 @@ export function isTraitQuiet(instance: TraitInstance): boolean {
     instance.queries.length === 0 &&
     instance.trackingQueries.length === 0 &&
     instance.anchorRelations.length === 0 &&
-    instance.addSubscriptions.count === 0 &&
-    instance.removeSubscriptions.count === 0 &&
-    instance.changeSubscriptions.count === 0
+    instance.addHook.count === 0 &&
+    instance.removeHook.count === 0 &&
+    instance.changeHook.count === 0
   );
 }
 
