@@ -14,8 +14,7 @@ const Position = trait({ x: 0, y: 0 });
 const Name = trait({ name: 'name' });
 
 describe('trait hooks', () => {
-  // Disable destroyed-entity retention so ids can be reused on the next spawn.
-  const world = createWorld({ retain: 0 });
+  const world = createWorld();
 
   beforeEach(() => {
     world.reset();
@@ -42,6 +41,16 @@ describe('trait hooks', () => {
 
       entity.remove(Position);
       expect(removeCb).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands onRemove the value an entity loses, when removed and when destroyed', () => {
+      const lost: number[] = [];
+      world.onRemove(Position, (entity) => lost.push(entity.get(Position)!.x));
+
+      world.spawn(Position({ x: 1 })).remove(Position);
+      world.spawn(Position({ x: 2 })).destroy();
+
+      expect(lost).toEqual([1, 2]);
     });
   });
 

@@ -6,7 +6,7 @@ import SettledTest from './components/settled-test.svelte';
 import { WORLD_KEY } from '../src/world/world-context';
 
 it('refreshes every hook synchronously after removal and child destruction', () => {
-  const world = createWorld({ retain: 0 });
+  const world = createWorld();
   const Value = trait({ x: 1 });
   const Link = relation();
   const ChildOf = relation({ autoDestroy: 'source' });

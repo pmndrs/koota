@@ -58,7 +58,7 @@ world.query(Transform).eachRow((transform, row) => {
 ```
 
 > [!NOTE]
-> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or`, `Not` or `Removed`, or a `Global`. The columns and the row are only good inside the callback.
+> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, or a `Global`. The columns and the row are only good inside the callback.
 
 Neither walk promises an order. Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 

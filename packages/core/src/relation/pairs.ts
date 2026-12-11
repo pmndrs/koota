@@ -5,7 +5,11 @@ import type { Entity } from '../entity/types';
 import { batchQueryUpdates } from '../query/updates';
 import { moveScopedIdentifiers, releaseConflictingRootKeys } from '../identifier/scope';
 import { $internal } from '../internal';
-import { reconcileRelationQueries, reconcileTrackingQueries } from '../query/reconciliation';
+import {
+  reconcileDyingTraitQueries,
+  reconcileRelationQueries,
+  reconcileTrackingQueries,
+} from '../query/reconciliation';
 import { notifyWrite, settleWrite } from '../trait/add-batch';
 import {
   emit,
@@ -15,11 +19,16 @@ import {
   notifyReplacedTarget,
   notifyPairChanged,
 } from '../trait/hooks';
-import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import {
+  clearDyingTraitMembership,
+  hasTraitMembership,
+  revokeTraitMembership,
+  setTraitMembership,
+} from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { isDyingTarget } from './cascade';
+import { isDyingTarget, queueOwnedTargets } from './cascade';
 import type { RelationView } from './ordered';
 import {
   assertPairRecordParams,
@@ -34,7 +43,8 @@ import {
 import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
-  clearRetainedTargets,
+  clearSourceTargets,
+  detachRelationTargets,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
@@ -110,7 +120,6 @@ export function replaceExclusiveTarget(
     syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false, batch);
   }
   instance.version++;
-  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, instance.trait.id, previous);
   try {
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
@@ -435,7 +444,6 @@ function commitScopedRelationTarget(
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
     if (target === undefined) clearPairRecords(data, eid, true);
-    if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, previous);
   }
   page[eid & 1023] = target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
@@ -512,7 +520,7 @@ function removeTargetAt(
   if (type !== 'tag') removePairRecordAt(data.store, type, eid, idx, lastIdx);
 }
 
-/** Records a pair a live entity lost and tells the queries that watch the relation. */
+/** Tells the queries that watch the relation that a live entity lost a pair. */
 /* @inline */
 function finishPairRemoval(
   ctx: WorldContext,
@@ -521,36 +529,10 @@ function finishPairRemoval(
   target: Entity
 ): void {
   data.version++;
-  if (ctx.retain !== 0) recordPairRemoval(ctx, entity, data.trait.id, target);
   if (data.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, data.orderedTraits, entity, target, false, undefined);
   }
   reconcileRelationQueries(ctx, data, entity, target, 'remove', false);
-}
-
-/**
- * Remember a pair a live entity lost. A pair has no bit in the removed mask, so the world keeps
- * its newest removals in a ring under the same cap as destroyed entities.
- */
-export function recordPairRemoval(
-  ctx: WorldContext,
-  entity: Entity,
-  traitId: number,
-  target: Entity
-) {
-  const ring = ctx.pairRemovals;
-  const entries = ring.entries;
-  const releases = ctx.entityIndex.releases;
-  if (entries.length < ctx.retain * 4) {
-    entries.push(entity, traitId, target, releases);
-    return;
-  }
-  const head = ring.head;
-  entries[head] = entity;
-  entries[head + 1] = traitId;
-  entries[head + 2] = target;
-  entries[head + 3] = releases;
-  ring.head = head + 4 === entries.length ? 0 : head + 4;
 }
 
 export function removeAllRelationTargets(
@@ -576,10 +558,28 @@ export function removeAllRelationTargets(
   }
 }
 
-/** Eviction releases the targets and records a destroyed source kept for removal queries. */
-export function clearRetainedPairs(instance: TraitInstance, eid: number) {
-  const exclusive = instance.trait[$internal].relation![$internal].exclusive;
-  if (clearRetainedTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+/**
+ * Remove every pair of a relation from a source that is being destroyed. Each pair is reported
+ * while its target and record can still be read. Then the source leaves the queries of the
+ * relation, the targets it owns are queued to die after it, and its targets and records are let go.
+ */
+export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const relationCtx = instance.trait[$internal].relation![$internal];
+  const targets = getStoredRelationTargets(instance, entity);
+  for (const target of targets) emit(instance.removeSubscriptions, entity, target);
+  detachRelationTargets(instance, entity);
+  const ordered = instance.orderedTraits;
+  if (ordered)
+    for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false, undefined);
+  clearDyingTraitMembership(ctx, entity, instance);
+  if (instance.reconcileMembership !== undefined || instance.relationQueries.length !== 0) {
+    reconcileDyingTraitQueries(ctx, entity, instance, targets);
+  }
+  if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
+  const eid = getEntityId(entity);
+  if (clearSourceTargets(instance, eid, relationCtx.exclusive)) {
+    clearPairRecords(instance, eid, relationCtx.exclusive);
+  }
 }
 
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {

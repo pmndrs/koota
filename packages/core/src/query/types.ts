@@ -163,8 +163,8 @@ type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [infer First
 export type TrackingGroup = {
   /** Whether all traits must match (and) or any trait can match (or) */
   logic: 'and' | 'or';
-  /** The type of tracking event */
-  type: EventType;
+  /** The event the group tracks */
+  type: 'add' | 'change';
   /** Tracking modifier ID for snapshot/mask lookups */
   id: number;
   /** Bitmasks indexed by generationId */
@@ -212,11 +212,6 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Active readers of the exposed array. A removal detaches it while nonzero. */
   readers: number;
   isTracking: boolean;
-  /**
-   * Holds a Removed term. Its other terms read the traits a dead entity died with, and its
-   * pending and exposed batches are trimmed when the retention cap evicts an entity.
-   */
-  retains: boolean;
   /** Relation and or filters beyond the ordinary static mask table, allocated only when needed. */
   filters: {
     pairs: ResolvedRelationFilter[];

@@ -37,7 +37,7 @@ export function removePairRecordAt(
   }
 }
 
-/** An exclusive pair owns a slot. A source with many targets reuses its list after eviction. */
+/** An exclusive pair owns a slot. A source with many targets reuses its list after it is destroyed. */
 export function clearPairRecords(instance: TraitInstance, eid: number, exclusive: boolean) {
   const type = instance.trait[$internal].type;
   if (type === 'tag') return;

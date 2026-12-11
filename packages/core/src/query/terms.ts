@@ -14,7 +14,6 @@ import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifier
 import { isModifier, resolveTargetQuery } from './query';
 import { EMPTY_TRACKER_PAGE } from './tracking';
 import type {
-  EventType,
   Modifier,
   QueryInstance,
   ResolvedRelationFilter,
@@ -58,7 +57,7 @@ function addPairFilter(
 function ensureTrackingGroup(
   groups: TrackingGroup[],
   logic: 'and' | 'or',
-  type: EventType,
+  type: 'add' | 'change',
   id: number,
   tracksPairs: boolean
 ): TrackingGroup {
@@ -144,7 +143,6 @@ function addTrackingModifier(
     }
   }
 
-  if (trackingType === 'remove') query.retains = true;
   query.isTracking = true;
 }
 

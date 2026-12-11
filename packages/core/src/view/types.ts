@@ -183,10 +183,7 @@ export type Projection = TargetProjection | GlobalProjection | ReadProjection;
  * derived order reads its version to tell when the sequence changed. A query is one. A list that
  * an ordered relation keeps has none.
  */
-export type ViewScope = Pick<
-  QueryInstance,
-  'viewBindings' | 'filters' | 'version' | 'masks' | 'isTracking' | 'retains' | 'trackingGroups'
->;
+export type ViewScope = Pick<QueryInstance, 'viewBindings' | 'filters' | 'version'>;
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {

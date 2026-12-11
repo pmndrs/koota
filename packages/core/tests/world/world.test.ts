@@ -127,7 +127,7 @@ describe('World', () => {
   });
 
   it.each(['reset', 'destroy'] as const)(
-    '%s invalidates live and retained handles before their page is reused',
+    '%s invalidates live and destroyed handles before their page is reused',
     (operation) => {
       const Value = trait({ value: 0 });
       const world = createWorld();
@@ -179,6 +179,28 @@ describe('World', () => {
 
       // A reset world always has one entity that is the world itself.
       if (operation === 'reset') expect(world.entities.length).toBe(1);
+    }
+  );
+
+  it.each(['reset', 'destroy'] as const)(
+    'lets a hook read world traits while %s destroys the entities',
+    (operation) => {
+      const Mesh = trait({ id: 0 });
+      const LostMeshes = trait(() => [] as number[]);
+      const world = createWorld();
+      world.add(LostMeshes);
+      const counts: number[] = [];
+      world.onRemove(Mesh, (entity) => {
+        const lost = world.get(LostMeshes)!;
+        lost.push(entity.get(Mesh)!.id);
+        counts.push(lost.length);
+      });
+      world.spawn(Mesh({ id: 1 }));
+      world.spawn(Mesh({ id: 2 }));
+
+      world[operation]();
+
+      expect(counts).toEqual([1, 2]);
     }
   );
 

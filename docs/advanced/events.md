@@ -9,7 +9,7 @@ Koota allows you to subscribe to add, remove, and change events for specific tra
 ## Add, remove and change events
 
 - `onAdd` triggers when a trait is added, after its initial value has been set.
-- `onRemove` triggers when a trait is removed, but before any data has been removed.
+- `onRemove` triggers when a trait is removed or its entity is destroyed, but before any data has been removed.
 - `onChange` triggers after a trait is added, written with `set` or `upsert`, or flagged with `changed`. It also reports writes detected by `each`.
 
 Each subscription returns a function that unsubscribes. Subscriptions only report future events.
@@ -39,6 +39,43 @@ entity.remove(Position)
 // Stop listening
 unsub()
 ```
+
+## Reading removed data
+
+A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before that, so it is where the value is read one last time.
+
+```js
+// Clean up as it happens
+world.onRemove(Mesh, (entity) => {
+  scene.remove(entity.get(Mesh))
+})
+```
+
+To handle removals in a batch, collect them in a [world trait](../world/introduction.md) and read the list in a system.
+
+```js
+const LostMeshes = trait(() => [])
+
+// The world holds the list, and the hook fills it
+world.add(LostMeshes)
+world.onRemove(Mesh, (entity) => {
+  world.get(LostMeshes).push(entity.get(Mesh))
+})
+
+// A system reads the list and empties it
+function disposeMeshes(world) {
+  const lost = world.get(LostMeshes)
+  for (const mesh of lost) mesh.dispose()
+  lost.length = 0
+}
+```
+
+> [!NOTE]
+>
+> - Copy what you need inside the hook. The entity can be gone by the time the list is read.
+> - Each world has its own list. `world.reset()` drops the list and the hook, so set both up again after a reset.
+> - A relation's `onRemove` also receives the target, `(entity, target)`.
+> - To key outside data by entity, such as a slot in a render buffer, store the key in a trait and free it in `onRemove`. An entity id is reused as soon as its entity is destroyed.
 
 ## Per-entity events
 

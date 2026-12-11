@@ -43,7 +43,7 @@ export function releaseDependents(
   flags[offset] &= ~AWAITING_BIT;
   for (let r = 0; r < relations.length; r++) {
     const relation = relations[r];
-    // A source that dies with its target keeps the pair until eviction and cleans up on destroy.
+    // A source that dies with its target cleans the pair up in its own destroy.
     if (relation[$internal].autoDestroy === 'source') continue;
     const sources = getTraitInstance(ctx.traitInstances, relation[$internal].trait)
       ?.relationSourcesByTarget?.[entityId];

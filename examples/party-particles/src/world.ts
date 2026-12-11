@@ -3,8 +3,7 @@ import { ParticleCycle } from './particles/traits';
 import { Time } from './time/traits';
 
 export function createWorld(options: { floor?: number; drain?: boolean } = {}) {
-  // The renderer reads live particles, so expired ones can release their slots immediately.
-  const world = createKootaWorld({ retain: 0 });
+  const world = createKootaWorld();
   world.add(Time, ParticleCycle(options));
   return world;
 }

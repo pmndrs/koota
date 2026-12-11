@@ -30,7 +30,7 @@ export function setTraitMembershipAt(instance: TraitInstance, pageId: number, sl
   instance.version++;
 }
 
-/** Clear held membership and retain its removal without reconciling queries. */
+/** Clear held membership and record the loss without reconciling queries. */
 /** @inline */
 export function clearTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const eid = getEntityId(entity);

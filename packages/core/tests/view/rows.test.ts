@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createRemoved, createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
+import { createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -137,15 +137,6 @@ describe('Query rows', () => {
     let rows = 0;
     moving.select(Position).eachRow(() => rows++);
     expect(rows).toBe(2);
-  });
-
-  it('refuses the columns of a removed trait', () => {
-    const Position = trait({ x: 0 });
-    const Removed = createRemoved();
-    world.query(Removed(Position));
-    world.spawn(Position).remove(Position);
-
-    expect(() => world.query(Removed(Position)).eachRow(() => {})).toThrow(/must require/);
   });
 
   it('hands eachRow the column of a read trait', () => {

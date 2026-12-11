@@ -13,7 +13,7 @@ import {
 import { withWorld } from './with-world';
 
 it('refreshes all entity and query hooks after removal side effects synchronously', () => {
-  const world = createWorld({ retain: 0 });
+  const world = createWorld();
   const Value = trait({ x: 1 });
   const Link = relation();
   const ChildOf = relation({ autoDestroy: 'source' });
