@@ -1,7 +1,13 @@
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { canBatchDestroy } from '../entity/destroy-batch';
-import { applyDestroyEntity, createEntity, destroyEntity } from '../entity/entity';
+import {
+  applyDestroyEntity,
+  createEmptyEntity,
+  createEntityRest,
+  createEntityWithOne,
+  destroyEntity,
+} from '../entity/entity';
 import {
   assertEntityAlive,
   createEntityIndex,
@@ -146,7 +152,7 @@ function createWorldContext(allocator: PageAllocator, options?: WorldOptions): W
   } as WorldContext;
 
   ctx.entityIndex = createEntityIndex(allocator, ctx, growPageTables);
-  ctx.worldEntity = createEntity(ctx, [IsExcluded]);
+  ctx.worldEntity = createEntityWithOne(ctx, IsExcluded);
 
   return ctx;
 }
@@ -203,7 +209,9 @@ function setOtherForm(
 const worldMethods: ThisType<World> = {
   spawn(...spawnTraits: ConfigurableTrait[]): Entity {
     const ctx = this[$internal];
-    return createEntity(ctx, spawnTraits);
+    if (spawnTraits.length === 0) return createEmptyEntity(ctx);
+    if (spawnTraits.length === 1) return createEntityWithOne(ctx, spawnTraits[0]);
+    return createEntityRest(ctx, ...spawnTraits);
   },
 
   defer<T>(fn: () => T): T {
@@ -286,7 +294,7 @@ const worldMethods: ThisType<World> = {
     const ctx = this[$internal];
     if (typeof first === 'number') {
       if (ctx.destroyed) return;
-      removeTrait(ctx, first, ...traits);
+      removeTrait(ctx, first, traits);
     } else removeWorldTrait(ctx, first, traits);
   },
 
@@ -502,7 +510,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? createEntity(ctx, [IsExcluded]) : null;
+    ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);
@@ -569,7 +577,7 @@ function removeWorldTrait(
 ) {
   if (!assertTraitOrEmpty(first, traits) || ctx.worldEntity === null) return;
   traits.unshift(first!);
-  removeTrait(ctx, ctx.worldEntity, ...traits);
+  removeTrait(ctx, ctx.worldEntity, traits);
 }
 
 function getWorldTrait(ctx: WorldContext, trait: Trait, out: Record<string, unknown> | undefined) {

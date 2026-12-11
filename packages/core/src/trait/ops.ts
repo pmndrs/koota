@@ -43,12 +43,11 @@ import {
   notifyChangeSubscribers,
   notifyTraitChanged,
 } from './hooks';
+import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
 import {
   assertTraitMembership,
   createTraitMembershipError,
-  grantTraitMembership,
   hasTraitMembership,
-  revokeTraitMembership,
   setTraitMembershipAt,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
@@ -59,7 +58,7 @@ export /* @inline */ function addTrait(
   entity: Entity,
   traits: readonly ConfigurableTrait[]
 ) {
-  if (assertsEnabled) {
+  /* @cold */ if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
   }
   if (ctx.deferDepth !== 0) {
@@ -141,7 +140,7 @@ export function applyAddBatch(
       }
 
       let instance = getTraitInstance(ctx.traitInstances, trait);
-      if (instance !== undefined && (instance.masks[pageId][slot] & instance.bitflag) !== 0) continue;
+      if (instance !== undefined && instance.masks[pageId][slot] & instance.bitflag) continue;
       const definition = trait[$internal];
       if (definition.kind === 'machine') {
         addMachineTrait(ctx, entity, trait, params, traits, batch);
@@ -175,7 +174,9 @@ function publishAddBatch(
         batchQueryUpdates(ctx, entity, settleQueries, batch, gainedStart, updateStart);
       } else settleQueries(ctx, entity, batch, gainedStart, updateStart);
     }
-    runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
+    if (batch.hookCount !== hookStart) {
+      runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
+    }
   } finally {
     batch.gainedCount = gainedStart;
     batch.updateCount = updateStart;
@@ -191,7 +192,9 @@ function settleQueries(
   gainedStart: number,
   updateStart: number
 ) {
-  runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
+  if (batch.updateCount !== updateStart) {
+    runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
+  }
   const gained = batch.gained;
   const gainedEnd = batch.gainedCount;
   // One trait has no query to share, so it settles as a single add does.
@@ -229,34 +232,41 @@ function applyAddOneTrait(ctx: WorldContext, entity: Entity, config: Configurabl
  * phases run back to back, write, settle, notify. It takes the trait itself, so the common add
  * needs no argument array.
  */
-export /* @inline */ function applyAddOne(
-  ctx: WorldContext,
-  entity: Entity,
-  config: ConfigurableTrait
-) {
-  if (typeof config !== 'function' && !Array.isArray(config)) {
-    addPair(ctx, entity, config, [config], 0, undefined);
+export function applyAddOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  let trait: Trait;
+  let params: Record<string, any> | undefined;
+  if (typeof config === 'function') {
+    trait = config as Trait;
+  } else if (Array.isArray(config)) {
+    trait = config[0];
+    params = config[1];
   } else {
-    const trait = (typeof config === 'function' ? config : config[0]) as Trait;
-    // One instance load serves the membership check, registration and the add.
-    const eid = getEntityId(entity);
-    let instance = getTraitInstance(ctx.traitInstances, trait);
-    if (
-      instance === undefined ||
-      (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0
-    ) {
-      const params = typeof config === 'function' ? undefined : config[1];
-      if (trait[$internal].kind === 'machine') /* @cold */ {
-        addMachineTrait(ctx, entity, trait, params, [config], undefined);
-      } else {
-        if (instance === undefined) instance = registerTrait(ctx, trait);
-        // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
-        trait[$internal].add(ctx, eid, instance.store, params);
-        grantTraitMembership(ctx, entity, instance);
-        emitTraitAdded(entity, instance, undefined);
-      }
-    }
+    addPair(ctx, entity, config, undefined, 0, undefined);
+    return;
   }
+  // One instance load serves the membership check, registration and the add.
+  const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  let instance = getTraitInstance(ctx.traitInstances, trait);
+  let page: Uint32Array | undefined;
+  if (instance !== undefined && (page = instance.masks[pageId])[slot] & instance.bitflag) return;
+  const definition = trait[$internal];
+  if (definition.kind === 'machine') {
+    addMachineTrait(ctx, entity, trait, params, [config], undefined);
+    return;
+  }
+  if (instance === undefined) {
+    instance = registerTrait(ctx, trait);
+    page = instance.masks[pageId];
+  }
+  // Initialize before membership. Accessors own rollback of their storage and auxiliary state.
+  if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
+  if (page === EMPTY_MASK_PAGE) page = createMaskPage(instance.masks, pageId);
+  page![slot] |= instance.bitflag;
+  instance.version++;
+  instance.reconcileMembership?.(ctx, entity, instance, 'add');
+  emitTraitAdded(entity, instance, undefined);
 }
 
 /** Pairs are the only configs that are neither a trait nor a tuple. Kept out of line as the rare case. */
@@ -264,12 +274,12 @@ export function addPair(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair | IdentifierPair,
-  traits: readonly ConfigurableTrait[],
+  traits: readonly ConfigurableTrait[] | undefined,
   offset: number,
   batch: AddBatch | undefined
 ) {
   if (isRelationPair(pair)) addRelationPair(ctx, entity, pair, batch);
-  else if (pair.identifier[$internal].scope !== undefined) {
+  else if (traits !== undefined && pair.identifier[$internal].scope !== undefined) {
     addScopedIdentifierPair(ctx, entity, pair, traits, offset, batch);
   } else addIdentifierPair(ctx, entity, pair, batch);
 }
@@ -304,14 +314,20 @@ export /* @inline */ function upsertTrait(
   trait: Trait | RelationPair,
   value: any
 ) {
-  if (assertsEnabled) {
+  /* @cold */ if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
   }
 
-  if (ctx.deferDepth === 0 && typeof trait === 'function' && hasTraitMembership(ctx, entity, trait)) {
+  let instance: TraitInstance | undefined;
+  const eid = getEntityId(entity);
+  if (
+    ctx.deferDepth === 0 &&
+    typeof trait === 'function' &&
+    (instance = getTraitInstance(ctx.traitInstances, trait)) !== undefined &&
+    instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag
+  ) {
     // Upsert takes no callback, so the value is written as given.
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    trait[$internal].set(getEntityId(entity), instance.store, value);
+    trait[$internal].set(eid, instance.store, value);
     notifyTraitChanged(ctx, entity, instance);
   } else /* @cold */ {
     // Pairs and additions run out of line so the present trait write stays small enough to inline.
@@ -328,12 +344,24 @@ export function applyUpsertTrait(
   value: any
 ) {
   if (typeof trait === 'function') {
-    const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance !== undefined && hasTraitMembership(ctx, entity, trait)) {
-      trait[$internal].set(getEntityId(entity), instance.store, value);
+    const eid = getEntityId(entity);
+    const pageId = eid >>> 10;
+    const slot = (eid & 1023) << 2;
+    let instance = getTraitInstance(ctx.traitInstances, trait);
+    if (instance !== undefined && instance.masks[pageId][slot] & instance.bitflag) {
+      trait[$internal].set(eid, instance.store, value);
       notifyTraitChanged(ctx, entity, instance);
     } else {
-      applyAddOne(ctx, entity, [trait, value]);
+      const definition = trait[$internal];
+      if (definition.kind === 'machine') /* @cold */ {
+        addMachineTrait(ctx, entity, trait, value, [[trait, value]], undefined);
+      } else {
+        if (instance === undefined) instance = registerTrait(ctx, trait);
+        if (definition.add !== noop) definition.add(ctx, eid, instance.store, value);
+        setTraitMembershipAt(instance, pageId, slot);
+        instance.reconcileMembership?.(ctx, entity, instance, 'add');
+        emitTraitAdded(entity, instance, undefined);
+      }
     }
   } else if (
     typeof trait.target === 'number' &&
@@ -346,83 +374,121 @@ export function applyUpsertTrait(
   }
 }
 
-export function removeTrait(
+export /* @inline */ function removeTrait(
   ctx: WorldContext,
   entity: Entity,
-  ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  if (assertsEnabled) {
+  /* @cold */ if (assertsEnabled) {
     assertAliveOrWorldDestroyed(ctx, entity);
   }
   if (ctx.deferDepth !== 0) {
-    // Spread again so the command gets an array of its own and the rest array never escapes. A
-    // single trait path like the one in addTrait does not fit the inline budget of this function.
-    deferRemoveTrait(ctx, entity, ...traits);
+    // One trait is logged as it is. More are spread again so the caller's rest array never escapes.
+    if (traits.length === 1) deferRemoveOneTrait(ctx, entity, traits[0]);
+    else if (traits.length !== 0) deferRemoveTrait(ctx, entity, ...traits);
   } else {
     beginRootDefer(ctx);
     try {
-      applyRemoveTrait(ctx, entity, traits);
+      // The rest array is handed to no call, so a remove of one trait never allocates it.
+      if (traits.length === 1) applyRemoveOne(ctx, entity, traits[0]);
+      else applyRemoveRest(ctx, entity, ...traits);
     } finally {
       endRootDefer(ctx);
     }
   }
 }
 
-/** Logs the removal. The rest parameter is the array the command keeps. */
-function deferRemoveTrait(
+/** Removes several traits as one change. The rest parameter keeps the caller's array local. */
+export function applyRemoveRest(
   ctx: WorldContext,
   entity: Entity,
-  ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
-) {
-  deferCommand(ctx, applyRemoveTrait, entity, traits, undefined);
-}
-
-/** Removes traits from a live entity inside the caller's defer scope. */
-/* @inline */ function applyRemoveTrait(
-  ctx: WorldContext,
-  entity: Entity,
-  traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
+  ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
   for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-
-    if (typeof trait !== 'function') /* @cold */ {
-      if (isRelationPair(trait)) {
-        removeRelationPair(ctx, entity, trait);
-      } else if (hasIdentifier(ctx, entity, trait)) {
-        removeOneTrait(ctx, entity, trait.identifier[$internal].trait);
-      }
-    } else if (isIdentifier(trait)) /* @cold */ {
-      removeOneTrait(ctx, entity, trait[$internal].trait);
-    } else {
-      removeOneTrait(ctx, entity, trait);
-    }
+    applyRemoveOne(ctx, entity, traits[i]);
   }
 }
 
-/** The caller must establish entity liveness before removing a trait. */
-export function removeOneTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
-  // One instance load serves the membership check and the removal.
-  const instance = getTraitInstance(ctx.traitInstances, trait);
+/** Logs the removal of one trait, the common case, with no argument array. */
+export function deferRemoveOneTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | RelationPair | Identifier | IdentifierPair
+) {
+  deferCommand(ctx, applyRemoveOne, entity, trait, undefined);
+}
+
+/** Logs the removal of several traits. The rest parameter is the array the command keeps. */
+export function deferRemoveTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  deferCommand(ctx, applyRemoveBatch, entity, traits, undefined);
+}
+
+function applyRemoveBatch(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  for (let i = 0; i < traits.length; i++) {
+    applyRemoveOne(ctx, entity, traits[i]);
+  }
+}
+
+function removePair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {
+  if (isRelationPair(pair)) {
+    removeRelationPair(ctx, entity, pair);
+  } else if (hasIdentifier(ctx, entity, pair)) {
+    applyRemoveOne(ctx, entity, pair.identifier[$internal].trait);
+  }
+}
+
+function removeSpecialTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | Identifier,
+  instance: TraitInstance
+) {
+  const traitCtx = (trait as Trait)[$internal];
+  if (traitCtx.kind === 'machine') {
+    removeMachineTrait(ctx, entity, trait as Trait);
+  } else if (traitCtx.kind === 'identifier' || isIdentifier(trait)) {
+    releaseIdentifierTrait(ctx, entity, instance);
+  } else {
+    releaseRelationTargets(ctx, entity, trait as Trait, traitCtx.relation!);
+  }
+}
+
+/** Removes one trait, identifier, or pair from a live entity inside the caller's defer scope. */
+export function applyRemoveOne(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | RelationPair | Identifier | IdentifierPair
+) {
+  if (typeof trait !== 'function') {
+    removePair(ctx, entity, trait);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
   if (instance === undefined) return;
   const eid = getEntityId(entity);
-  const mask = instance.masks[eid >>> 10][(eid & 1023) << 2];
-  if ((mask & instance.bitflag) === 0) return;
+  const page = instance.masks[eid >>> 10];
+  const slot = (eid & 1023) << 2;
+  if (!(page[slot] & instance.bitflag)) return;
 
-  const traitCtx = trait[$internal];
-  if (traitCtx.kind !== 'trait') /* @cold */ {
-    if (traitCtx.kind === 'machine') {
-      removeMachineTrait(ctx, entity, trait);
-    } else if (traitCtx.kind === 'identifier') {
-      releaseIdentifierTrait(ctx, entity, instance);
-    } else {
-      releaseRelationTargets(ctx, entity, trait, traitCtx.relation!);
-    }
+  const traitCtx = (trait as Trait)[$internal];
+  if (traitCtx.kind !== 'trait') {
+    removeSpecialTrait(ctx, entity, trait, instance);
     return;
   }
   emit(instance.removeSubscriptions, entity);
-  traitCtx.remove(ctx, eid, instance.store);
-  revokeTraitMembership(ctx, entity, trait);
+  if (traitCtx.remove !== noop) traitCtx.remove(ctx, eid, instance.store);
+  page[slot] &= ~instance.bitflag;
+  page[slot + REMOVED_WORD] |= instance.bitflag;
+  instance.version++;
+  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
 }
 
 /** Validates entity liveness and trait membership before a plain trait write. */
