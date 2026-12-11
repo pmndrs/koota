@@ -2,7 +2,7 @@ import { vec3 } from 'math';
 import { createFormationWorld, stepFormation } from '../../main';
 import { Time } from '../../time/traits';
 import { collectEvents, createSnapshot, fillSnapshot, type Snapshot } from '../snapshot';
-import { drawBlackHoles, focus } from './black-holes';
+import { drawBlackHoles, focus, followBlackHoles } from './black-holes';
 import { createCamera, updateCamera } from './camera';
 import { colors, drawFlashes, startFlash } from './flashes';
 import { createRenderer, draw, uploadLayer } from './renderer';
@@ -79,16 +79,14 @@ function present(snapshot: Snapshot) {
   // A supernova is a point of light that flares and fades, far smaller than the galaxy, drawn with
   // the spikes a telescope gives a bright point so it catches the eye. What it leaves is the hot
   // gas around it, which the gas colors show
-  for (const supernova of snapshot.supernovae)
-    startFlash(supernova, 3, colors.supernova, 1.2, 40, 12);
+  for (const supernova of snapshot.supernovae) startFlash(supernova, colors.supernova, 1.2, 40, 12);
   // A black hole heating its surroundings flares brighter and longer, a point too at this scale
-  for (const outburst of snapshot.outbursts) startFlash(outburst, 3, colors.outburst, 2, 90, 24);
+  for (const outburst of snapshot.outbursts) startFlash(outburst, colors.outburst, 2, 90, 24);
   snapshot.supernovae.length = 0;
   snapshot.outbursts.length = 0;
   updateReadout();
 }
 
-const shift = vec3.create();
 // Simulated time still owed to the slider's pace, the pace kept, and when the last frame began
 const pace = { owed: 0, rate: 0, last: performance.now() };
 // How long each frame may step the simulation, in milliseconds, most of a frame at 60 per second
@@ -104,11 +102,13 @@ function frame(now: number) {
   pace.last = now;
 
   present(snapshot);
+  // Keeps the galaxy in view as it drifts, by looking at its black hole, whose shown place eases
+  // after where it is. Sprites are placed from there
+  followBlackHoles(snapshot.holes, seconds);
+  vec3.copy(camera.target, focus);
+  vec3.copy(renderer.origin, focus);
   drawFlashes(renderer, seconds);
-  drawBlackHoles(renderer, snapshot.holes, seconds);
-  // Keeps the galaxy in view as it drifts, by easing the camera after its black hole
-  vec3.sub(shift, focus, camera.target);
-  vec3.scaleAndAdd(camera.target, camera.target, shift, 0.05);
+  drawBlackHoles(renderer, snapshot.holes, camera.orbit[0]);
   updateCamera(camera, seconds, canvas.width / canvas.height);
   // Exposure adapts to the galaxy over about a second, as an eye or a camera does, so an old galaxy
   // hundreds of times fainter than a young one still shows. It never drops below the exposure that

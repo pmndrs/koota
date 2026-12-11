@@ -8,7 +8,8 @@ import { mat4, spherical, vec3 } from 'math';
 export function createCamera(canvas: HTMLCanvasElement) {
   const camera = {
     target: vec3.create(),
-    eye: vec3.create(),
+    // The way from the target to the camera, one unit long
+    back: vec3.create(),
     // Distance, angle around the y axis from +z, and angle down from +y
     orbit: spherical.create(),
     // Turn and zoom still to be applied, eased out over the next frames. Zoom is in e-folds of
@@ -47,7 +48,7 @@ export function createCamera(canvas: HTMLCanvasElement) {
     (event) => {
       event.preventDefault();
       camera.orbit[0] = Math.min(
-        Math.max(camera.orbit[0] * Math.exp(event.deltaY * 0.001), 0.02),
+        Math.max(camera.orbit[0] * Math.exp(event.deltaY * 0.002), 1e-12),
         2000
       );
     },
@@ -78,14 +79,15 @@ const up = vec3.fromValues(0, 1, 0);
 
 /**
  * Applies a share of the pending turn and zoom and the slow circling, then rebuilds the matrices.
- * A held arrow adds about one e-fold of distance a second to the pending zoom.
+ * A held arrow adds two e-folds of distance a second to the pending zoom.
  */
 export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   const share = 1 - 0.95 ** (60 * seconds);
   const { orbit, spin } = camera;
-  spin.zoom += camera.zooming * seconds;
-  // The nearest is far inside the black hole's dark disk, so zooming all the way in sees only black
-  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share), 0.02), 2000);
+  spin.zoom += 2 * camera.zooming * seconds;
+  // The nearest is inside the dark disk of even the first black hole, a few hundred thousand
+  // kilometers, so zooming all the way in sees only black
+  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share), 1e-12), 2000);
   orbit[1] += spin.theta * share - 0.0314 * seconds;
   orbit[2] += spin.phi * share;
   spin.theta -= spin.theta * share;
@@ -93,8 +95,16 @@ export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   spin.zoom -= spin.zoom * share;
   spherical.makeSafe(orbit, orbit);
 
-  spherical.toVec3(camera.eye, orbit);
-  vec3.add(camera.eye, camera.eye, camera.target);
-  mat4.lookAt(camera.view, camera.eye, camera.target, up);
-  mat4.perspectiveZO(camera.projection, camera.fov, aspect, 0.01, 5000);
+  // Turns from the way the camera looks, then moves the target to the distance in front of it.
+  // Built from a direction rather than from the eye less the target, so the camera can close to a
+  // black hole's size where the two differ by less than their rounding
+  spherical.toVec3(camera.back, [1, orbit[1], orbit[2]]);
+  mat4.lookAt(camera.view, camera.back, [0, 0, 0], up);
+  const [x, y, z] = camera.target;
+  const { view } = camera;
+  for (let row = 0; row < 3; row++) {
+    view[12 + row] = -(view[row] * x + view[4 + row] * y + view[8 + row] * z);
+  }
+  view[14] -= orbit[0];
+  mat4.perspectiveZO(camera.projection, camera.fov, aspect, Math.min(0.01, 0.1 * orbit[0]), 5000);
 }
