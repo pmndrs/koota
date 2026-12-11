@@ -4,6 +4,8 @@ import {
   $query,
   $relationPair,
   createQuery,
+  IsExcluded,
+  whenSettled,
   type Entity,
   type IdentifierPair,
   type QueryParameter,
@@ -141,23 +143,32 @@ function subscribeEntity<T, I>(
   return detach;
 }
 
+/**
+ * Attach to a target. A world resolves to its world entity, which a reset replaces and which is
+ * destroyed last. The loss of its marker is therefore the last event of a reset, and the target is
+ * attached again once that has settled. A reset drops every hook, this one included.
+ */
 export function subscribeTarget(
   target: Target,
   attach: (entity: Entity | undefined) => (() => void) | undefined,
   afterReset?: () => void
 ) {
   if (typeof target === 'number' || target == null) return attach(target ?? undefined);
-  const ctx = target[$internal];
-  const bind = () => attach(ctx.worldEntity ?? undefined);
-  let detach = bind();
-  const reset = () => {
-    detach?.();
-    detach = bind();
-    afterReset?.();
+  let detach: (() => void) | undefined;
+  let stop: (() => void) | undefined;
+  const bind = () => {
+    const entity = resolveEntity(target);
+    detach = attach(entity);
+    stop = entity === undefined ? undefined : target.onRemove(entity, IsExcluded, rebind);
   };
-  ctx.resetSubscriptions.add(reset);
+  const rebind = whenSettled(() => {
+    detach?.();
+    bind();
+    afterReset?.();
+  });
+  bind();
   return () => {
-    ctx.resetSubscriptions.delete(reset);
+    stop?.();
     detach?.();
   };
 }

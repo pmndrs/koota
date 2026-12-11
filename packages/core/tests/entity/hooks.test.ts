@@ -47,20 +47,6 @@ describe('entity hooks', () => {
       world.spawn();
       expect(cb).toHaveBeenCalledOnce();
     });
-
-    it('should persist across world.reset()', () => {
-      const cb = vi.fn();
-      world.onEntitySpawn(cb);
-
-      world.spawn();
-      expect(cb).toHaveBeenCalled();
-
-      const countBeforeReset = cb.mock.calls.length;
-      world.reset();
-
-      world.spawn();
-      expect(cb.mock.calls.length).toBeGreaterThan(countBeforeReset);
-    });
   });
 
   describe('onEntityDestroy', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWorld, relation, trait, whenSettled, type Entity, type World } from '../../src';
 
 describe('World', () => {
@@ -93,6 +93,22 @@ describe('World', () => {
     // Always has one entity that is the world itself.
     expect(world.entities.length).toBe(1);
     expect(remaining).toEqual([1]);
+  });
+
+  it('starts over without hooks after a reset', () => {
+    const world = createWorld();
+    const Tag = trait();
+    const hook = vi.fn();
+    world.onEntitySpawn(hook);
+    world.onEntityDestroy(hook);
+    world.onAdd(Tag, hook);
+    world.onRemove(Tag, hook);
+    world.onEnter([Tag], hook);
+    world.onExit([Tag], hook);
+    world.reset();
+
+    world.spawn(Tag).destroy();
+    expect(hook).not.toHaveBeenCalled();
   });
 
   it('delivers exits subscribed during query registration', () => {

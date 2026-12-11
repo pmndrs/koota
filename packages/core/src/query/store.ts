@@ -1,9 +1,11 @@
 import { subscribeHook, whenSettled } from '../command/settled';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { subscribeRemove } from '../trait/hooks';
 import type { WorldContext } from '../world/types';
 import { subscribeQueryInstance } from './hooks';
 import { ensureQueryInstance } from './registry';
+import { IsExcluded } from './terms';
 import type { Query, QueryInstance, QueryView } from './types';
 import { runQuery } from './view';
 
@@ -51,28 +53,30 @@ export function createQueryStore(this: WorldContext, query: Query) {
     },
     subscribe: (notify: () => void) =>
       subscribeHook(this, whenSettled(notify), (refresh) => {
+        let detach: (() => void) | undefined;
         const bind = () => {
+          detach = undefined;
           if (this.destroyed) return;
           const instance = ensureQueryInstance(this, query);
           const stopEnter = subscribeQueryInstance(instance, true, refresh);
           const stopExit = subscribeQueryInstance(instance, false, refresh);
-          return () => {
+          // A reset drops these with every other hook. It destroys the world entity last, so the
+          // loss of its marker is the last event, and the store binds again once that has settled.
+          const stopReset = subscribeRemove(this, this.worldEntity!, IsExcluded, rebind);
+          detach = () => {
             stopEnter();
             stopExit();
+            stopReset();
           };
         };
-        refresh();
-        let detach = bind();
-        const reset = () => {
+        const rebind = whenSettled(() => {
           detach?.();
-          detach = bind();
+          bind();
           refresh();
-        };
-        this.resetSubscriptions.add(reset);
-        return () => {
-          this.resetSubscriptions.delete(reset);
-          detach?.();
-        };
+        });
+        refresh();
+        bind();
+        return () => detach?.();
       }),
   };
 }

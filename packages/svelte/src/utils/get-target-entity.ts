@@ -1,4 +1,4 @@
-import { $internal as internal, type Entity, type World } from '@koota/core';
+import { $internal as internal, IsExcluded, whenSettled, type Entity, type World } from '@koota/core';
 import { useWorld } from '../world/world-context.js';
 import { isWorld } from './is-world.js';
 
@@ -25,7 +25,11 @@ export function createTargetResolver(): TargetResolver {
   };
 }
 
-/** Attach to the new world entity before notifying a trait effect. */
+/**
+ * Attach to a target. A world resolves to its world entity, which a reset replaces and which is
+ * destroyed last. The loss of its marker is therefore the last event of a reset, and the target is
+ * attached again once that has settled. A reset drops every hook, this one included.
+ */
 export function subscribeTarget(
   resolveTarget: TargetResolver,
   target: Target,
@@ -33,17 +37,21 @@ export function subscribeTarget(
   afterReset?: () => void
 ) {
   if (target == null || !isWorld(target)) return attach(resolveTarget(target));
-  const ctx = target[internal];
-  const bind = () => attach(resolveTarget(target));
-  let detach = bind();
-  const reset = () => {
-    detach?.();
-    detach = bind();
-    afterReset?.();
+  let detach: (() => void) | void;
+  let stop: (() => void) | undefined;
+  const bind = () => {
+    const resolved = resolveTarget(target);
+    detach = attach(resolved);
+    stop = resolved === undefined ? undefined : target.onRemove(resolved.entity, IsExcluded, rebind);
   };
-  ctx.resetSubscriptions.add(reset);
+  const rebind = whenSettled(() => {
+    detach?.();
+    bind();
+    afterReset?.();
+  });
+  bind();
   return () => {
-    ctx.resetSubscriptions.delete(reset);
+    stop?.();
     detach?.();
   };
 }
