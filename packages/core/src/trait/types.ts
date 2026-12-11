@@ -1,4 +1,5 @@
 import type { Entity } from '../entity/types';
+import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
@@ -243,9 +244,9 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   /** Relations whose targets lead to the anchored queries that read this trait. */
   anchorRelations: TraitInstance[];
   schema: S;
-  changeSubscriptions: Subscriptions;
-  addSubscriptions: Subscriptions;
-  removeSubscriptions: Subscriptions;
+  changeHook: Hook;
+  addHook: Hook;
+  removeHook: Hook;
   /** Hooks of the relation filters subscribed on this relation, by pair. */
   relationFilterHooks: Map<RelationPair, RelationFilterHooks> | null;
   /**
@@ -287,28 +288,9 @@ export type ExtractModifierTraits<T extends unknown[]> = T extends [infer First,
     ? []
     : ExtractTrait<Exclude<T[number], RelationPair>>[];
 
-export type Subscriber<T extends string | number = Entity> = (entity: Entity, target?: T) => void;
-
-/** A slot holds one subscriber directly and only becomes a Set on the second subscriber. */
-export type Slot = Subscriber<any> | Set<Subscriber<any>>;
-
-/**
- * Subscribers for one trait event. World subscribers fire for every entity.
- * Entity subscribers are paged by entity id like the masks and fire for one
- * entity, so dispatch does not scale with the number of subscribed entities.
- * count sums both tiers so the hot paths test one field before dispatching, and
- * entityCount lets dispatch and destroy skip the page lookup when no entity is registered.
- */
-export type Subscriptions = {
-  all: Set<Subscriber<any>>;
-  byEntity: ((Slot | undefined)[] | undefined)[];
-  count: number;
-  entityCount: number;
-};
-
 export type RelationFilterHooks = {
-  added: Subscriptions;
-  removed: Subscriptions;
+  added: Hook;
+  removed: Hook;
   stop: () => void;
 };
 
@@ -319,7 +301,7 @@ export type TraitHookInput =
  * The call shape of onAdd, onRemove and onChange. The leading parameters scope it, so the world form takes an
  * optional entity first while an entity method takes none.
  */
-export type TraitHook<P extends unknown[] = []> = {
+export type SubscribeTrait<P extends unknown[] = []> = {
   <K extends IdentifierKey>(
     ...args: [
       ...P,
@@ -362,7 +344,7 @@ export type HeldCall = (
  * the add that is still publishing.
  */
 export type AddBatch = {
-  /** The plain traits gained that a query reads. They settle together. */
+  /** The plain traits gained that a query reads. They reconcile together. */
   gained: TraitInstance[];
   gainedCount: number;
   /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */

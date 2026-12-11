@@ -1,85 +1,22 @@
 import { assertsEnabled } from '../build-flags';
-import { beginDefer, beginRootDefer, deferCommand, endDefer, endRootDefer } from '../command/buffer';
+import { beginRootDefer, deferCommand, endRootDefer } from '../command/buffer';
 import { releaseIdentifierTrait } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
 import { dropEntityFromBatches } from '../query/membership';
-import {
-  enterTraitlessQueries,
-  exitTraitlessQueries,
-  reconcileDyingTraitQueries,
-} from '../query/reconciliation';
+import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
-import { IsExcluded } from '../query/terms';
 import { AWAITING_BIT, releaseDependents } from '../relation/cascade';
 import { removeDyingPairs } from '../relation/pairs';
 import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions } from '../trait/hooks';
 import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
-import { hasTraitMembership } from '../trait/membership';
-import { applyAddBatch, applyAddOne, emitTraitRemoval } from '../trait/ops';
-import type { ConfigurableTrait, TraitInstance } from '../trait/types';
+import { emitTraitRemoval } from '../trait/remove';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import {
-  allocateEntity,
-  assertAliveOrWorldDestroyed,
-  freeEntity,
-  isEntityAlive,
-} from './entity-index';
+import { assertAliveOrWorldDestroyed, freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
-
-function emitEntitySpawn(ctx: WorldContext, entity: Entity) {
-  if (!hasTraitMembership(ctx, entity, IsExcluded)) {
-    for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
-  }
-}
-
-export function createEmptyEntity(ctx: WorldContext): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-  if (ctx.notQueries.length === 0 && ctx.entitySpawnSubscriptions.size === 0) return entity;
-
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-
-  return entity;
-}
-
-export function createEntityWithOne(ctx: WorldContext, config: ConfigurableTrait): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-    applyAddOne(ctx, entity, config);
-    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-
-  return entity;
-}
-
-/** Spawns an entity with several traits. The rest parameter keeps the caller's array local. */
-export function createEntityRest(ctx: WorldContext, ...traits: ConfigurableTrait[]): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-    applyAddBatch(ctx, entity, traits);
-    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-
-  return entity;
-}
 
 export function destroyEntity(ctx: WorldContext, entity: Entity) {
   if (assertsEnabled) {
@@ -100,7 +37,7 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
 /**
  * The destroy as a command. Destroys the entity and everything its relations cascade to. A source
  * is destroyed before its target, so its hooks never see a pair that points at a dead entity.
- * Each entity notifies, writes then settles. The notify phase covers every trait it holds before
+ * Each entity notifies, writes then reconciles. The notify phase covers every trait it holds before
  * the first one leaves, so each hook sees the entity whole.
  * Same-world destroys from hooks are deferred, so each world walks one cascade at a time even
  * when hooks enter another world. The loop body is written in place on purpose. It keeps this
@@ -118,7 +55,7 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
       const pageId = eid >>> 10;
       const offset = eid & 1023;
 
-      // Only an id something has pointed at has sources to settle. Sources that die with the
+      // Only an id something has pointed at has sources to release. Sources that die with the
       // entity go first, so it waits on the stack under them.
       const flags = ctx.targetFlags[pageId];
       if (
@@ -135,7 +72,7 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
       const slot = offset << 2;
       if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity, pageId, slot);
 
-      // The write and settle phases. Remove every trait the masks still hold. A removal may
+      // The write and reconcile phases. Remove every trait the masks still hold. A removal may
       // cascade into others, so the word is read again after each one.
       const entityMasks = ctx.entityMasks;
       const tracked = ctx.trackedTraits;

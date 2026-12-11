@@ -1,7 +1,8 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
+import type { Subscriber } from '../hook/types';
 import { isIdentifier } from '../identifier/identifier';
-import { getIdentifierTarget, hasIdentifier } from '../identifier/ownership';
+import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
@@ -10,6 +11,8 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
+import { addTrait, applyUpsertTrait } from '../trait/add';
+import { getTraitTargets, hasEntityRelationPair } from '../trait/has';
 import {
   notifyChangeSubscribers,
   notifyTraitChanged,
@@ -17,24 +20,10 @@ import {
   subscribeChange,
   subscribeRemove,
 } from '../trait/hooks';
-import {
-  addTrait,
-  applyUpsertTrait,
-  assertSetTrait,
-  hasEntityRelationPair,
-  getTraitTargets,
-  removeTrait,
-  resolveSetTraitCallback,
-  setTraitChanged,
-} from '../trait/ops';
-import type {
-  ConfigurableTrait,
-  Subscriber,
-  Trait,
-  TraitHookInput,
-  TraitInstance,
-} from '../trait/types';
-import { destroyEntity } from './entity';
+import { assertSetTrait, resolveSetTraitCallback, setTraitChanged } from '../trait/record';
+import { removeTrait } from '../trait/remove';
+import type { ConfigurableTrait, Trait, TraitHookInput, TraitInstance } from '../trait/types';
+import { destroyEntity } from './destroy';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
@@ -145,10 +134,7 @@ export function installEntityMethods() {
       }
       trait[$internal].set(eid, data.store, value);
       data.version++;
-      if (
-        triggerChanged !== false &&
-        (data.reconcileWrite !== undefined || data.changeSubscriptions.count)
-      ) {
+      if (triggerChanged !== false && (data.reconcileWrite !== undefined || data.changeHook.count)) {
         notifyChangeSubscribers(ctx, this, data);
       }
     },

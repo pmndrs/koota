@@ -2,7 +2,7 @@ import { destroyEntities } from '../entity/destroy-batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
-import { getRootIdentifierOwners } from '../identifier/ownership';
+import { getRootIdentifierOwners } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';

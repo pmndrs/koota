@@ -1,10 +1,11 @@
 import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, settleWrite } from '../trait/add-batch';
-import { emit, notifyTraitAdded } from '../trait/hooks';
+import { notifyWrite, reconcileWrite } from '../trait/add-batch';
+import { notifyTraitAdded } from '../trait/hooks';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -91,8 +92,8 @@ export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Tr
   const state = getCurrentState(ctx, entity, machine);
   if (state === undefined) return;
   const instances = ctx.traitInstances;
-  emit(instances[state.id]!.removeSubscriptions, entity);
-  emit(instances[member.id]!.removeSubscriptions, entity);
+  emit(instances[state.id]!.removeHook, entity);
+  emit(instances[member.id]!.removeHook, entity);
 }
 
 /** Leave the machine. The caller has told the subscribers of the state and of the machine. */
@@ -104,7 +105,7 @@ export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Tr
   changeMachine(ctx, entity, machine, undefined, undefined, false, dying, undefined);
 }
 
-/** Write the new state, settle its queries, then notify the trait hooks and the transition. */
+/** Write the new state, reconcile its queries, then notify the trait hooks and the transition. */
 function changeMachine(
   ctx: WorldContext,
   entity: Entity,
@@ -159,13 +160,13 @@ function switchMachineState(
   let prepared: unknown;
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
-  emit(before.removeSubscriptions, entity);
+  emit(before.removeHook, entity);
   before.trait[$internal].remove(eid, before.store);
   if (before === after) after.trait[$internal].set(eid, after.store, prepared);
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
+  reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
 }
 
@@ -197,7 +198,7 @@ function changeMachinePresence(
     clearTraitMembership(ctx, entity, marker);
   }
   advanceMachineRevision(data, eid);
-  settleWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
+  reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

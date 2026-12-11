@@ -1,7 +1,7 @@
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { hasIdentifier } from '../identifier/ownership';
+import { hasIdentifier } from '../identifier/lookup';
 import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
 import type { TraitInstance } from '../trait/types';

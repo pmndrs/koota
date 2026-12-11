@@ -23,7 +23,7 @@ import type {
   ExtractSchema,
   SetTraitCallback,
   Trait,
-  TraitHook,
+  SubscribeTrait,
   TraitInit,
   TraitInstance,
   TraitOut,
@@ -75,7 +75,7 @@ export type WorldContext = {
   trackingRevision: number;
   /** Queries indexed by target entity page and offset. */
   targetQueries: (QueryInstance[] | undefined)[][];
-  /** Flat entries of command, entity or entity snapshot, and two arguments. */
+  /** Flat entries of command, entity and two arguments. */
   commands: unknown[];
   /** Entries in use. The array keeps its store between flushes and is cleared in bulk. */
   commandCount: number;
@@ -83,7 +83,7 @@ export type WorldContext = {
   unsettled: boolean;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
-  /** Target and awaiting bits paged by entity id. See relation/cascade.ts. */
+  /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */
   targetFlags: (Uint8Array | undefined)[];
   /** The entity being destroyed cannot accept new scope children from an immediate spawn. */
   destroying: Entity | undefined;
@@ -93,7 +93,7 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** What multi-trait adds hold for their settle and notify phases. */
+  /** What multi-trait adds hold for their reconcile and notify phases. */
   addBatch: AddBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
   settledQueue: (SettledCallback | undefined)[];
@@ -106,7 +106,7 @@ export type WorldContext = {
 };
 
 /** A trait event subscription. With an entity first it only fires for that entity. */
-type WorldHook = TraitHook & TraitHook<[entity: Entity]>;
+type SubscribeWorldTrait = SubscribeTrait & SubscribeTrait<[entity: Entity]>;
 
 export type World = {
   readonly id: number;
@@ -193,10 +193,10 @@ export type World = {
     parameters: T,
     callback: (entity: Entity) => void
   ): QueryUnsubscriber;
-  onAdd: WorldHook;
-  onRemove: WorldHook;
+  onAdd: SubscribeWorldTrait;
+  onRemove: SubscribeWorldTrait;
   /** Reports future additions and writes. Removals use onRemove. */
-  onChange: WorldHook;
+  onChange: SubscribeWorldTrait;
   /** Reports transitions of one entity, or of every entity with the machine. */
   onTransition<S extends MachineStates>(
     entity: Entity,

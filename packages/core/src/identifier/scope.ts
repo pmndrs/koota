@@ -6,12 +6,11 @@ import { $internal } from '../internal';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { WorldContext } from '../world/types';
+import { lookupIdentifier, lookupScopedIdentifier } from './lookup';
 import {
   addSharedIdentifierOwner,
   emitIdentifierRemoval,
   getIdentifierOwners,
-  lookupIdentifier,
-  lookupScopedIdentifier,
   releaseIdentifierOwner,
   releaseIdentifierTrait,
 } from './ownership';

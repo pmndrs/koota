@@ -1,8 +1,19 @@
 import { beginDefer, endDefer } from '../command/buffer';
-import { subscribeHook, subscribeSet } from '../command/settled';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
-import type { Entity, EntityIndex } from '../entity/types';
+import type { Entity } from '../entity/types';
+import {
+  createHook,
+  emit,
+  emitSubscribers,
+  hasSubscribers,
+  subscribeAll,
+  subscribeEntity,
+  subscribeHook,
+  subscribeSet,
+  unsubscribeEntity,
+} from '../hook/hook';
+import type { Hook, Subscriber } from '../hook/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
@@ -15,136 +26,7 @@ import type { WorldContext } from '../world/types';
 import { holdHook, holdTraitAdded } from './add-batch';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type {
-  AddBatch,
-  RelationFilterHooks,
-  Slot,
-  Subscriber,
-  Subscriptions,
-  Trait,
-  TraitHookInput,
-  TraitInstance,
-} from './types';
-
-export function createSubscriptions(): Subscriptions {
-  return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
-}
-
-/** @inline @pure */
-export function hasSubscribers(subs: Subscriptions): boolean {
-  return subs.count !== 0;
-}
-
-/** Registers a world subscriber and returns the function that removes it. */
-export function subscribeAll(subs: Subscriptions, callback: Subscriber<any>): () => void {
-  if (!subs.all.has(callback)) {
-    subs.all.add(callback);
-    subs.count++;
-  }
-  return () => {
-    if (subs.all.delete(callback)) subs.count--;
-  };
-}
-
-/**
- * Registers a subscriber for one entity. The index is the world's own, which tells the returned
- * function whether the entity still lives.
- */
-export function subscribeEntity(
-  subs: Subscriptions,
-  index: EntityIndex,
-  entity: Entity,
-  callback: Subscriber<any>
-): () => void {
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const offset = eid & 1023;
-
-  let page = subs.byEntity[pageId];
-  if (!page) page = subs.byEntity[pageId] = [];
-
-  const slot = page[offset];
-  if (slot === undefined) {
-    page[offset] = callback;
-    subs.entityCount++;
-    subs.count++;
-  } else if (typeof slot === 'function') {
-    if (slot !== callback) {
-      page[offset] = new Set([slot, callback]);
-    }
-  } else {
-    slot.add(callback);
-  }
-
-  return () => {
-    // A dead entity was cleared on destroy and its id may now belong to another entity.
-    if (!isEntityAlive(index, entity)) return;
-    const current = page[offset];
-    if (current === undefined) return;
-    if (current === callback) {
-      page[offset] = undefined;
-      subs.entityCount--;
-      subs.count--;
-    } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
-      page[offset] = undefined;
-      subs.entityCount--;
-      subs.count--;
-    }
-  };
-}
-
-/** Drop every entity subscriber for an entity so a recycled id never inherits them. */
-function clearEntity(subs: Subscriptions, entity: Entity) {
-  if (subs.entityCount === 0) return;
-  const eid = getEntityId(entity);
-  const page = subs.byEntity[eid >>> 10];
-  if (!page) return;
-  const slot = page[eid & 1023];
-  if (slot === undefined) return;
-  page[eid & 1023] = undefined;
-  subs.entityCount--;
-  subs.count--;
-}
-
-/**
- * Invoke world subscribers then entity subscribers. The entity slot is read
- * after the world subscribers run so one of them can unsubscribe it. Plain
- * traits call with the entity alone so callbacks keep their one argument arity.
- */
-/** @inline */
-export function emit(subs: Subscriptions, entity: Entity, target?: string | number) {
-  if (hasSubscribers(subs)) emitSubscribers(subs, entity, target);
-}
-
-/**
- * Exported so the inline guard in emit can expand in other modules. Callers hold a defer scope,
- * the operation's own for add, remove and destroy hooks and one opened around change hooks, so
- * structural changes a hook makes apply once the operation that reached it ends.
- */
-export function emitSubscribers(subs: Subscriptions, entity: Entity, target?: string | number) {
-  if (target === undefined) {
-    for (const sub of subs.all) sub(entity);
-    const slot = getSlot(subs, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity);
-    else for (const sub of slot) sub(entity);
-  } else {
-    for (const sub of subs.all) sub(entity, target);
-    const slot = getSlot(subs, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity, target);
-    else for (const sub of slot) sub(entity, target);
-  }
-}
-
-/** A destroy made by a subscriber is deferred, so the entity still owns its slot here. */
-/** @inline @pure */
-function getSlot(subs: Subscriptions, entity: Entity): Slot | undefined {
-  if (subs.entityCount === 0) return undefined;
-  const eid = getEntityId(entity);
-  const page = subs.byEntity[eid >>> 10];
-  return page && page[eid & 1023];
-}
+import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -152,22 +34,22 @@ function getSlot(subs: Subscriptions, entity: Entity): Slot | undefined {
  */
 export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
   for (const instance of ctx.entitySubscribedInstances) {
-    clearEntity(instance.addSubscriptions, entity);
-    clearEntity(instance.removeSubscriptions, entity);
-    clearEntity(instance.changeSubscriptions, entity);
+    unsubscribeEntity(instance.addHook, entity);
+    unsubscribeEntity(instance.removeHook, entity);
+    unsubscribeEntity(instance.changeHook, entity);
     instance.machine?.byEntity.delete(entity);
     const filters = instance.relationFilterHooks;
     if (filters !== null) {
       for (const hooks of filters.values()) {
-        clearEntity(hooks.added, entity);
-        clearEntity(hooks.removed, entity);
+        unsubscribeEntity(hooks.added, entity);
+        unsubscribeEntity(hooks.removed, entity);
       }
     }
     if (
       (filters === null || filters.size === 0) &&
-      instance.addSubscriptions.entityCount === 0 &&
-      instance.removeSubscriptions.entityCount === 0 &&
-      instance.changeSubscriptions.entityCount === 0 &&
+      instance.addHook.entityCount === 0 &&
+      instance.removeHook.entityCount === 0 &&
+      instance.changeHook.entityCount === 0 &&
       (instance.machine === undefined || instance.machine.byEntity.size === 0)
     ) {
       ctx.entitySubscribedInstances.delete(instance);
@@ -197,7 +79,7 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.reconcileWrite !== undefined || data.changeSubscriptions.count) {
+  if (data.reconcileWrite !== undefined || data.changeHook.count) {
     notifyChangeSubscribers(ctx, entity, data);
   }
 }
@@ -215,10 +97,10 @@ export function notifyChangeSubscribers(
   beginDefer(ctx);
   try {
     const reconcile = data.reconcileWrite;
-    if (reconcile === undefined) emitSubscribers(data.changeSubscriptions, entity, target);
+    if (reconcile === undefined) emitSubscribers(data.changeHook, entity, target);
     else {
       reconcile(ctx, entity, data, target);
-      emit(data.changeSubscriptions, entity, target);
+      emit(data.changeHook, entity, target);
     }
   } finally {
     endDefer(ctx);
@@ -231,7 +113,7 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   const index = getEntityId(entity);
   if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
   data.version++;
-  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeSubscriptions)) {
+  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeHook)) {
     notifyChangeSubscribers(ctx, entity, data, target);
   }
 }
@@ -256,8 +138,8 @@ export function emitTraitAdded(
   data: TraitInstance,
   target: string | number | undefined
 ) {
-  emit(data.addSubscriptions, entity, target);
-  emit(data.changeSubscriptions, entity, target);
+  emit(data.addHook, entity, target);
+  emit(data.changeHook, entity, target);
 }
 
 /** Scope moves and key replacements tell the old target after the new one is in place. */
@@ -267,7 +149,7 @@ export function notifyReplacedTarget(
   data: TraitInstance,
   target: string | number
 ) {
-  if (batch === undefined) emit(data.removeSubscriptions, entity, target);
+  if (batch === undefined) emit(data.removeHook, entity, target);
   else holdHook(batch, emitReplacedTarget, data, target);
 }
 
@@ -277,14 +159,14 @@ function emitReplacedTarget(
   data: TraitInstance,
   target: string | number
 ) {
-  emit(data.removeSubscriptions, entity, target);
+  emit(data.removeHook, entity, target);
 }
 
 /** Attaches a callback to a trait hook after resolving its entity, exact target or relation filter. */
 function subscribeTrait(
   ctx: WorldContext,
   entity: Entity | undefined,
-  event: 'addSubscriptions' | 'removeSubscriptions' | 'changeSubscriptions',
+  event: 'addHook' | 'removeHook' | 'changeHook',
   input: TraitHookInput,
   callback: Subscriber<any>
 ) {
@@ -293,8 +175,8 @@ function subscribeTrait(
   if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
-  if (event === 'changeSubscriptions') ctx.trackingRevision++;
-  else if (event === 'removeSubscriptions') {
+  if (event === 'changeHook') ctx.trackingRevision++;
+  else if (event === 'removeHook') {
     // A removal only looks for subscribers among the traits marked here. Leaving a machine
     // notifies through its marker, so observing a state marks the marker.
     const observed = ctx.observedRemovals;
@@ -311,17 +193,10 @@ function subscribeTrait(
       entity === undefined
         ? subscribeAll(instance[event], resolved)
         : subscribeEntity(instance[event], ctx.entityIndex, entity, resolved);
-    if (event === 'changeSubscriptions' || !isRelationPair(input) || !input.targetQuery) {
+    if (event === 'changeHook' || !isRelationPair(input) || !input.targetQuery) {
       return unsubscribe;
     }
-    const stop = subscribeRelationFilter(
-      ctx,
-      instance,
-      input,
-      event === 'addSubscriptions',
-      listener,
-      entity
-    );
+    const stop = subscribeRelationFilter(ctx, instance, input, event === 'addHook', listener, entity);
     return () => {
       unsubscribe();
       stop();
@@ -336,7 +211,7 @@ export function subscribeAdd(
   input: TraitHookInput,
   callback: Subscriber<any>
 ) {
-  return subscribeTrait(ctx, entity, 'addSubscriptions', input, callback);
+  return subscribeTrait(ctx, entity, 'addHook', input, callback);
 }
 
 /** Backs onRemove. With an entity it reports only that entity. */
@@ -346,7 +221,7 @@ export function subscribeRemove(
   input: TraitHookInput,
   callback: Subscriber<any>
 ) {
-  return subscribeTrait(ctx, entity, 'removeSubscriptions', input, callback);
+  return subscribeTrait(ctx, entity, 'removeHook', input, callback);
 }
 
 /** Backs onChange. With an entity it reports only that entity. */
@@ -356,14 +231,14 @@ export function subscribeChange(
   input: TraitHookInput,
   callback: Subscriber<any>
 ) {
-  return subscribeTrait(ctx, entity, 'changeSubscriptions', input, callback);
+  return subscribeTrait(ctx, entity, 'changeHook', input, callback);
 }
 
 /**
  * The hooks of one relation filter in one world. An entity holds the filter's pair while one of
  * its targets matches the filter, so a target entering or leaving the filter adds or removes
  * that pair for every source of the target. A pair added to or removed from the entity itself
- * reaches the same subscribers through the relation's own subscriptions.
+ * reaches the same subscribers through the relation's own hooks.
  */
 function ensureRelationFilterHooks(
   ctx: WorldContext,
@@ -375,12 +250,12 @@ function ensureRelationFilterHooks(
   if (hooks !== undefined) return hooks;
 
   const targetQuery = resolveTargetQuery(pair.targetQuery);
-  const added = createSubscriptions();
-  const removed = createSubscriptions();
+  const added = createHook();
+  const removed = createHook();
   // The filter reports a target once as it enters and once as it leaves.
-  const notify = (subs: Subscriptions, target: Entity) => {
+  const notify = (hook: Hook, target: Entity) => {
     const sources = getRelationSources(ctx, pair.relation as Relation<Trait>, target);
-    for (let i = 0; i < sources.length; i++) emit(subs, sources[i], target);
+    for (let i = 0; i < sources.length; i++) emit(hook, sources[i], target);
   };
   const stopEnter = subscribeEnter(ctx, targetQuery, (target) => notify(added, target));
   const stopExit = subscribeExit(ctx, targetQuery, (target) => notify(removed, target));
@@ -410,11 +285,11 @@ function subscribeRelationFilter(
   entity?: Entity
 ): () => void {
   const hooks = ensureRelationFilterHooks(ctx, instance, pair);
-  const subs = added ? hooks.added : hooks.removed;
+  const hook = added ? hooks.added : hooks.removed;
   const unsubscribe =
     entity === undefined
-      ? subscribeAll(subs, callback)
-      : subscribeEntity(subs, ctx.entityIndex, entity, callback);
+      ? subscribeAll(hook, callback)
+      : subscribeEntity(hook, ctx.entityIndex, entity, callback);
   return () => {
     unsubscribe();
     const index = instance.relationFilterHooks!;

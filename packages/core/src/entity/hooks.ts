@@ -1,4 +1,4 @@
-import { subscribeSet } from '../command/settled';
+import { subscribeSet } from '../hook/hook';
 import type { WorldContext } from '../world/types';
 import type { Entity } from './types';
 

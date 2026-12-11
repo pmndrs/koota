@@ -2,6 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { emit, emitSubscribers, hasSubscribers } from '../hook/hook';
 import { batchQueryUpdates } from '../query/updates';
 import {
   moveScopedIdentifiers,
@@ -14,15 +15,8 @@ import {
   reconcileRelationQueries,
   reconcileTrackingQueries,
 } from '../query/reconciliation';
-import { notifyWrite, settleWrite } from '../trait/add-batch';
-import {
-  emit,
-  emitSubscribers,
-  hasSubscribers,
-  notifyTraitAdded,
-  notifyReplacedTarget,
-  notifyPairChanged,
-} from '../trait/hooks';
+import { notifyWrite, reconcileWrite } from '../trait/add-batch';
+import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
 import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
@@ -101,7 +95,7 @@ export /* @inline */ function addRelationPair(
   }
 }
 
-/** An exclusive relation trades its target as one move, so queries settle on both edges together. */
+/** An exclusive relation trades its target as one move, so queries reconcile both edges together. */
 export function replaceExclusiveTarget(
   ctx: WorldContext,
   entity: Entity,
@@ -113,7 +107,7 @@ export function replaceExclusiveTarget(
   batch: AddBatch | undefined
 ) {
   // The old target is told first, while its record can still be read.
-  emit(instance.removeSubscriptions, entity, previous);
+  emit(instance.removeHook, entity, previous);
   clearExclusiveTarget(instance, entity, getEntityId(entity), previous);
   if (instance.orderedTraits) {
     syncOrderedViews(ctx, instance.orderedTraits, entity, previous, false, batch);
@@ -123,7 +117,7 @@ export function replaceExclusiveTarget(
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, undefined, true);
+    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, undefined, true);
     throw error;
   }
   commitRelationPair(ctx, instance, entity, target, true, previous, batch);
@@ -148,7 +142,7 @@ export function setScopedRelationPair(
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
   if (target !== undefined && !present) setTraitMembership(ctx, entity, instance);
-  settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
   const ordered = instance.orderedTraits;
   if (ordered) {
     if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
@@ -180,12 +174,12 @@ export function releaseRelationTargets(
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
 export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
-  const subs = instance.removeSubscriptions;
-  if (!hasSubscribers(subs)) return;
+  const hook = instance.removeHook;
+  if (!hasSubscribers(hook)) return;
   // Subscribers run inside a defer scope, so the stored list holds still through the walk.
   const targets = getStoredRelationTargets(instance, entity);
   for (let i = 0; i < targets.length; i++) {
-    emitSubscribers(subs, entity, targets[i]);
+    emitSubscribers(hook, entity, targets[i]);
   }
 }
 
@@ -198,7 +192,7 @@ export function removeRelationPair(ctx: WorldContext, entity: Entity, pair: Rela
   const eid = getEntityId(entity);
   if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
   const target = pair.target;
-  if (hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
+  if (hasSubscribers(instance.removeHook)) /* @cold */ {
     emitVerifiedPairRemoval(ctx, entity, relation, instance, target);
   }
   if (relationCtx.scopedIdentifiers !== undefined) /* @cold */ {
@@ -217,7 +211,7 @@ export function removeRelationPair(ctx: WorldContext, entity: Entity, pair: Rela
 export function emitPairRemoval(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation;
   const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  if (instance === undefined || !hasSubscribers(instance.removeSubscriptions)) return;
+  if (instance === undefined || !hasSubscribers(instance.removeHook)) return;
   const eid = getEntityId(entity);
   if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
   emitVerifiedPairRemoval(ctx, entity, relation, instance, pair.target);
@@ -240,10 +234,10 @@ function emitVerifiedPairRemoval(
     return;
   }
   if (target === '*') emitPairRemovals(instance, entity);
-  else emitSubscribers(instance.removeSubscriptions, entity, target);
+  else emitSubscribers(instance.removeHook, entity, target);
 }
 
-/** The write and settle phases of removing a pair. The caller has told the subscribers. */
+/** The write and reconcile phases of removing a pair. The caller has told the subscribers. */
 export function releaseRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation;
   const relationCtx = relation[$internal];
@@ -275,7 +269,7 @@ export function cleanupRelationTarget(
 ): void {
   const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
   if (!instance) return;
-  emit(instance.removeSubscriptions, entity, target);
+  emit(instance.removeHook, entity, target);
   if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
     releaseConflictingRootKeys(ctx, relation, entity);
     setScopedRelationPair(ctx, entity, relation, undefined, undefined, undefined);
@@ -402,7 +396,7 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
 };
 
 /**
- * Write a prepared pair so membership and both directions of the edge are readable, then settle
+ * Write a prepared pair so membership and both directions of the edge are readable, then reconcile
  * and notify. A replaced exclusive target is named so its queries reconcile with the new edge.
  */
 export function commitRelationPair(
@@ -431,7 +425,7 @@ export function commitRelationPair(
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    settleWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);

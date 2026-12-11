@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { subscribeHook } from '../command/settled';
+import { subscribeHook } from '../hook/hook';
 import { assertEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { registerTrait } from '../trait/registry';

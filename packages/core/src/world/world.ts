@@ -1,13 +1,7 @@
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
+import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
-import {
-  applyDestroyEntity,
-  createEmptyEntity,
-  createEntityRest,
-  createEntityWithOne,
-  destroyEntity,
-} from '../entity/entity';
 import {
   assertEntityAlive,
   createEntityIndex,
@@ -20,8 +14,10 @@ import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
+import { createEmptyEntity, createEntityRest, createEntityWithOne } from '../entity/spawn';
 import type { Entity, PageAllocator } from '../entity/types';
-import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/ownership';
+import type { Subscriber } from '../hook/types';
+import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
@@ -45,23 +41,20 @@ import {
   subscribeRemove,
   subscribeTraitRegistered,
 } from '../trait/hooks';
+import { addTrait, upsertTrait } from '../trait/add';
 import { createAddBatch } from '../trait/add-batch';
+import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import {
-  addTrait,
   assertSetTrait,
-  hasTrait,
-  getTraitTarget,
-  getTraitTargets,
   getTrait,
-  removeTrait,
   resolveSetTraitCallback,
-  setTraitChanged,
   setTrait,
-  upsertTrait,
-} from '../trait/ops';
+  setTraitChanged,
+} from '../trait/record';
 import { clearTraitInstances } from '../trait/registry';
-import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
+import { removeTrait } from '../trait/remove';
+import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
@@ -258,7 +251,7 @@ const worldMethods: ThisType<World> = {
         trait?: Trait | RelationPair | Identifier | IdentifierPair
       ): boolean {
         const ctx = this[$internal];
-        // An entity and a trait is the common form, so it is settled here and the rest is kept out
+        // An entity and a trait is the common form, so it is handled here and the rest is kept out
         // of this function to leave its callers room to inline it.
         if (typeof target === 'number' && typeof trait === 'function') {
           const instance = ctx.traitInstances[(trait as Trait).id];
@@ -323,10 +316,7 @@ const worldMethods: ThisType<World> = {
     }
     second[$internal].set(eid, data.store, value);
     data.version++;
-    if (
-      flagChanged !== false &&
-      (data.reconcileWrite !== undefined || data.changeSubscriptions.count)
-    ) {
+    if (flagChanged !== false && (data.reconcileWrite !== undefined || data.changeHook.count)) {
       notifyChangeSubscribers(ctx, first, data);
     }
   },

@@ -6,7 +6,7 @@ import type { QueryInstance, QuerySubscriptions } from '../query/types';
 import { noop } from '../storage/accessors';
 import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import type { WorldContext } from '../world/types';
-import { applyDestroyEntity } from './entity';
+import { applyDestroyEntity } from './destroy';
 import { freeEntity, isEntityAlive } from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
@@ -17,9 +17,29 @@ export function destroyEntities(ctx: WorldContext, entities: readonly Entity[]) 
   // A settled listener needs the first ordinary removal to queue its notification.
   if (ctx.deferDepth === 0 && ctx.settledCallbacks === undefined && tryDestroyBatch(ctx, entities, 0))
     return;
-  const target = entities.length === 1 ? entities[0] : entities.slice();
-  deferCommand(ctx, applyDestroyEntity, target, undefined, undefined);
+  if (entities.length === 1) deferCommand(ctx, applyDestroyEntity, entities[0], undefined, undefined);
+  else deferCommand(ctx, applyDestroyEntities, ctx.worldEntity!, entities.slice(), undefined);
   if (ctx.deferDepth === 0) settleWorld(ctx);
+}
+
+/**
+ * The destroy of a list as a command. It keeps its own snapshot and names the world entity, which
+ * lives as long as the world. The entities are destroyed in order, and the batch takes over where
+ * it can. One that throws does not stop the rest and the first error is rethrown at the end.
+ */
+function applyDestroyEntities(ctx: WorldContext, _world: Entity, entities: Entity[]) {
+  let failure: { error: unknown } | undefined;
+  // Let the first destroy schedule settled listeners in their normal order.
+  const batchStart = ctx.settledCallbacks === undefined ? 0 : 1;
+  for (let i = 0; i < entities.length; i++) {
+    if (i === batchStart && tryDestroyBatch(ctx, entities, i)) break;
+    try {
+      applyDestroyEntity(ctx, entities[i]);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 /** Check for observable removals and trait-owned cleanup, which includes releasing references. */
@@ -41,8 +61,8 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
   }
   for (const trait of ctx.traits) {
     const definition = trait[$internal];
-    const subscribers = ctx.traitInstances[trait.id]!.removeSubscriptions;
-    if (subscribers.count !== 0 && needsNotification(subscribers.all)) return false;
+    const hook = ctx.traitInstances[trait.id]!.removeHook;
+    if (hook.count !== 0 && needsNotification(hook.all)) return false;
     if (definition.kind === 'relation') {
       if (definition.type !== 'tag') return false;
     } else if (definition.kind !== 'trait' || definition.remove !== noop) return false;
@@ -57,11 +77,7 @@ function observesEach(subs: QuerySubscriptions | null): boolean {
 }
 
 /** Clear plain membership by mask word while keeping destroy order. */
-export function tryDestroyBatch(
-  ctx: WorldContext,
-  entities: readonly Entity[],
-  start: number
-): boolean {
+function tryDestroyBatch(ctx: WorldContext, entities: readonly Entity[], start: number): boolean {
   // A partial batch must preserve relation edges. Small batches cost less to destroy directly.
   if (
     ctx.relations.length !== 0 ||

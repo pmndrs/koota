@@ -7,7 +7,6 @@ import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { flagTarget } from './cascade';
 import { firstTargetInPages, hasTargetInPages } from './target-pages';
 import type { Relation, RelationPair, RelationSources } from './types';
 
@@ -28,6 +27,15 @@ export function ensureRelationPage(arr: any[], pageId: number): any[] {
 }
 
 const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
+
+/**
+ * Marks an id that has a reverse bucket. Destroy releases sources only for an id that carries the
+ * flag, so an entity nothing ever pointed at skips that work. The flag stays with the id, so a
+ * later entity on it only pays a check that finds nothing. It is bit 1 of the id's target flags.
+ */
+function flagTarget(ctx: WorldContext, id: number) {
+  (ctx.targetFlags[id >>> 10] ??= new Uint8Array(1024))[id & 1023] |= 1;
+}
 
 /**
  * Appends the entity to the sources of a target. The target is already in the entity's own list.

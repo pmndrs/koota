@@ -56,7 +56,7 @@ export function holdTraitAdded(
   data: TraitInstance,
   target: string | number | undefined
 ) {
-  if (data.addSubscriptions.count !== 0 || data.changeSubscriptions.count !== 0) {
+  if (data.addHook.count !== 0 || data.changeHook.count !== 0) {
     const count = batch.hookCount;
     batch.hooks[count] = data;
     batch.hooks[count + 1] = target;
@@ -65,11 +65,11 @@ export function holdTraitAdded(
 }
 
 /**
- * The settle phase of a write, the call that reconciles its queries. Part of a batch, it waits
- * until every write of the batch is in place. A write on its own settles now.
+ * The reconcile phase of a write, the call that brings its queries up to date. Part of a batch, it
+ * waits until every write of the batch is in place. A write on its own reconciles now.
  */
 /** @inline */
-export function settleWrite(
+export function reconcileWrite(
   ctx: WorldContext,
   entity: Entity,
   batch: AddBatch | undefined,

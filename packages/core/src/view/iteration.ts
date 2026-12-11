@@ -2,13 +2,14 @@ import type { SparseSet } from '@koota/collections';
 import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { emit, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { batchQueryUpdates, queueQueryRecheck, recheckQuery } from '../query/updates';
 import { hasChangedQuery } from '../query/tracking';
 import { compilePageLoop } from '../storage/cursors';
 import type { CursorKind, CursorSource } from '../storage/types';
-import { emit, hasSubscribers, notifyTraitChanged } from '../trait/hooks';
+import { notifyTraitChanged } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -389,7 +390,7 @@ export function walkDetecting(
       batchQueryUpdates(ctx, null, reconcileWalk, buffers, changedCount, entities, length, revision);
       for (let i = 0; i < changedCount; i++) {
         const slot = buffers.changedSlots[i];
-        if (slot >= 0) emit(written[slot].changeSubscriptions, buffers.changedEntities[i]);
+        if (slot >= 0) emit(written[slot].changeHook, buffers.changedEntities[i]);
       }
     }
   } finally {
@@ -585,8 +586,6 @@ function trackTraits(instances: TraitInstance[], tracked: boolean[]) {
 
 function isObserved(instance: TraitInstance): boolean {
   return (
-    instance.valueQueries !== null ||
-    hasSubscribers(instance.changeSubscriptions) ||
-    hasChangedQuery(instance)
+    instance.valueQueries !== null || hasSubscribers(instance.changeHook) || hasChangedQuery(instance)
   );
 }

@@ -1,4 +1,4 @@
-import { subscribeHook } from '../command/settled';
+import { subscribeHook } from '../hook/hook';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { $internal } from '../internal';

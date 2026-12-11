@@ -1,95 +1,22 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { settleWrite } from '../trait/add-batch';
-import {
-  emitSubscribers,
-  hasSubscribers,
-  notifyReplacedTarget,
-  notifyTraitAdded,
-} from '../trait/hooks';
+import { reconcileWrite } from '../trait/add-batch';
+import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
 import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
-
-export /* @inline @pure */ function lookupIdentifier(
-  ctx: WorldContext,
-  pair: IdentifierPair
-): Entity | undefined {
-  const owners = getRootIdentifierOwners(ctx, pair);
-  return typeof owners === 'number' ? owners : owners?.[0];
-}
-
-export /* @inline @pure */ function lookupScopedIdentifier(
-  ctx: WorldContext,
-  scope: Entity,
-  pair: IdentifierPair
-): Entity | undefined {
-  const eid = getEntityId(scope);
-  const owners = ctx.traitInstances[pair.identifier.id]?.identifier?.scopeOwners?.[eid >>> 10]?.[
-    eid & 1023
-  ]?.get(pair.target);
-  return typeof owners === 'number' ? owners : owners?.[0];
-}
-
-export function lookupAllIdentifiers(
-  ctx: WorldContext,
-  pair: IdentifierPair,
-  scope: Entity | undefined
-): Entity[] {
-  const index = ctx.traitInstances[pair.identifier.id]?.identifier;
-  const scopeId = scope === undefined ? 0 : getEntityId(scope);
-  const owners = (
-    scope === undefined ? index?.owners : index?.scopeOwners?.[scopeId >>> 10]?.[scopeId & 1023]
-  )?.get(pair.target);
-  return typeof owners === 'number' ? [owners] : owners === undefined ? [] : owners.slice();
-}
-
-/** Queries match local keys in every scope while lookup resolves a particular scope. */
-export function lookupAllIdentifierScopes(ctx: WorldContext, pair: IdentifierPair): Entity[] {
-  const result = lookupAllIdentifiers(ctx, pair, undefined);
-  const scopes = ctx.traitInstances[pair.identifier.id]?.identifier?.scopes;
-  if (scopes !== undefined) {
-    for (const owners of scopes.values()) {
-      const match = owners.get(pair.target);
-      if (typeof match === 'number') result.push(match);
-      else if (match !== undefined) for (const entity of match) result.push(entity);
-    }
-  }
-  return result;
-}
-
-export /* @inline @pure */ function hasIdentifier(
-  ctx: WorldContext,
-  entity: Entity,
-  pair: IdentifierPair
-): boolean {
-  const index = ctx.traitInstances[pair.identifier.id]?.identifier;
-  const eid = getEntityId(entity);
-  return index?.targets[eid >>> 10]?.[eid & 1023] === pair.target;
-}
-
-export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
-  ctx: WorldContext,
-  entity: Entity,
-  identifier: Identifier<K>
-): K | undefined {
-  if (assertsEnabled) assertEntityAlive(ctx, entity);
-  const eid = getEntityId(entity);
-  return ctx.traitInstances[identifier.id]?.identifier?.targets[eid >>> 10]?.[eid & 1023] as
-    K | undefined;
-}
+import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 
 /**
- * Validate ownership, write the mapping in both directions, then settle and notify. Part of a
+ * Validate ownership, write the mapping in both directions, then reconcile and notify. Part of a
  * multi-trait add, it takes that batch and leaves the later phases to it.
  */
 export function addIdentifierPair(
@@ -134,7 +61,7 @@ export function addIdentifierPair(
   page[eid & 1023] = pair.target;
   if (previous === undefined) setTraitMembership(ctx, entity, data);
 
-  settleWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous);
   if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
   notifyTraitAdded(entity, batch, data, pair.target);
 }
@@ -239,11 +166,6 @@ export /* @inline */ function releaseIdentifierOwner(
   }
 }
 
-/** The root key's stored owner or shared list. The caller may inspect it until the next mutation. */
-export /* @inline @pure */ function getRootIdentifierOwners(ctx: WorldContext, pair: IdentifierPair) {
-  return ctx.traitInstances[pair.identifier.id]?.identifier?.owners.get(pair.target);
-}
-
 /** Root ownership uses the same map as an unscoped identifier. */
 export function getIdentifierOwners(
   index: IdentifierIndex,
@@ -261,11 +183,11 @@ export function getIdentifierOwners(
 
 /** Tell the subscribers of the key an entity holds, before the key is released. */
 export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
-  const subs = instance.removeSubscriptions;
-  if (!hasSubscribers(subs)) return;
+  const hook = instance.removeHook;
+  if (!hasSubscribers(hook)) return;
   const eid = getEntityId(entity);
   const key = instance.identifier!.targets[eid >>> 10][eid & 1023];
-  emitSubscribers(subs, entity, key);
+  emitSubscribers(hook, entity, key);
 }
 
 /** Release the key before membership, then tell the queries of that key. The caller has told the subscribers. */

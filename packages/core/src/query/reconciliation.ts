@@ -618,11 +618,11 @@ function tracksTrait(query: QueryInstance, generationId: number, bitflag: number
   return false;
 }
 
-// Counts the multi-trait adds settled. Each marks the queries it has matched with its own number.
-let settles = 0;
+// Counts the multi-trait adds reconciled. Each marks the queries it has matched with its own number.
+let reconciles = 0;
 
 /**
- * Settle the queries of the traits an entity gained in one add. Membership is final, so a query
+ * Reconcile the queries of the traits an entity gained in one add. Membership is final, so a query
  * that reads several of the traits is matched once and entered once.
  */
 export function reconcileGainedTraits(
@@ -632,14 +632,14 @@ export function reconcileGainedTraits(
   start: number,
   end: number
 ) {
-  const settle = ++settles;
+  const pass = ++reconciles;
   for (let i = start; i < end; i++) {
     const instance = gained[i];
     const queries = instance.queries;
     for (let j = 0; j < queries.length; j++) {
       const query = queries[j];
-      if (query.settled === settle) continue;
-      query.settled = settle;
+      if (query.reconciled === pass) continue;
+      query.reconciled = pass;
       reconcileStaticQuery(ctx, entity, query);
     }
     if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);

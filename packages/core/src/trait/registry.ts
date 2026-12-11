@@ -2,7 +2,7 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
-import { createSubscriptions } from './hooks';
+import { createHook } from '../hook/hook';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
@@ -47,9 +47,9 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     relationQueryIdentifiers: undefined,
     anchorRelations: [],
     schema: trait.schema,
-    changeSubscriptions: createSubscriptions(),
-    addSubscriptions: createSubscriptions(),
-    removeSubscriptions: createSubscriptions(),
+    changeHook: createHook(),
+    addHook: createHook(),
+    removeHook: createHook(),
     relationFilterHooks: null,
     // Declared up front so relation and plain trait instances share one hidden class.
     relationTargets: undefined,

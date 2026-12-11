@@ -1,6 +1,7 @@
-import { subscribeHook, whenSettled } from '../command/settled';
+import { whenSettled } from '../command/settled';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { subscribeHook } from '../hook/hook';
 import { subscribeRemove } from '../trait/hooks';
 import type { WorldContext } from '../world/types';
 import { subscribeQueryInstance } from './hooks';

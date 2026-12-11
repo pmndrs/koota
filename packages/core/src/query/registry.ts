@@ -3,7 +3,7 @@ import { warningsEnabled } from '../build-flags';
 import { getEntityId, packEntity, PAGE_SIZE } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
-import { lookupAllIdentifierScopes } from '../identifier/ownership';
+import { lookupAllIdentifierScopes } from '../identifier/lookup';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
@@ -49,7 +49,7 @@ export function registerQuery<T extends QueryParameter[]>(
     parameters,
     identifierFilters: undefined,
     rechecks: false,
-    settled: 0,
+    reconciled: 0,
     hash: '',
     queryId: -1,
     traits: [],

@@ -6,7 +6,7 @@ import type {
   ExtractSchema,
   SetTraitCallback,
   Trait,
-  TraitHook,
+  SubscribeTrait,
   TraitInit,
   TraitOut,
   TraitRecord,
@@ -15,7 +15,7 @@ import type {
 import type { WorldContext } from '../world/types';
 
 /** Entity scoped hooks only fire for this entity, so the callback needs no identity check. */
-type EntityHook = TraitHook;
+type SubscribeEntityTrait = SubscribeTrait;
 
 /**
  * Program wide settings that a module augmentation can set. The isolated entry registers
@@ -66,10 +66,10 @@ export type EntityMethods = {
     machine: Machine<S>,
     callback: TransitionSubscriber<S[keyof S]>
   ) => () => void;
-  onAdd: EntityHook;
-  onRemove: EntityHook;
+  onAdd: SubscribeEntityTrait;
+  onRemove: SubscribeEntityTrait;
   /** Reports future additions and writes. Removals use onRemove. */
-  onChange: EntityHook;
+  onChange: SubscribeEntityTrait;
   id: () => number;
   generation: () => number;
   isAlive: () => boolean;
