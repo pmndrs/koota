@@ -42,7 +42,7 @@ export function ordered<T extends Trait>(relation: Relation<T>): OrderedRelation
       }
       return false;
     },
-    remove: (_ctx, index, store) => {
+    remove: (index, store) => {
       (defaults.get(index, store) as RelationView).active = false;
     },
   }) as unknown as OrderedRelation<T>;

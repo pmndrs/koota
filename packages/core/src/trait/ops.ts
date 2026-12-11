@@ -52,7 +52,6 @@ import {
   assertTraitMembership,
   createTraitMembershipError,
   hasTraitMembership,
-  revokeTraitMembership,
   setTraitMembershipAt,
 } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
@@ -418,8 +417,7 @@ export function applyRemoveRest(
     for (let i = 0; i < traits.length; i++) applyRemoveOne(ctx, entity, traits[i]);
     return;
   }
-  for (let i = 0; i < traits.length; i++) emitNamedRemoval(ctx, entity, i, ...traits);
-  for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i]);
+  applyRemoveObserved(ctx, entity, traits);
 }
 
 /** Logs the removal of one trait, the common case, with no argument array. */
@@ -446,23 +444,56 @@ function applyRemoveBatch(
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  applyRemoveRest(ctx, entity, ...traits);
+  if (ctx.observedRemovals.length === 0) {
+    for (let i = 0; i < traits.length; i++) applyRemoveOne(ctx, entity, traits[i]);
+    return;
+  }
+  applyRemoveObserved(ctx, entity, traits);
 }
 
-/** The notify phase for one trait named in a removal of several. A trait named twice is told once. */
+/** Notifies every named trait before writing any of them. A trait named twice is told once. */
+function applyRemoveObserved(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  for (let i = 0; i < traits.length; i++) {
+    const trait = traits[i];
+    let seen = false;
+    for (let j = 0; j < i; j++) {
+      if (traits[j] === trait) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen) emitNamedRemoval(ctx, entity, trait);
+  }
+  for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i]);
+}
+
+/** The notify phase for one trait named in a removal of several. */
 function emitNamedRemoval(
   ctx: WorldContext,
   entity: Entity,
-  index: number,
-  ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+  trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
-  const trait = traits[index];
-  if (traits.indexOf(trait) !== index) return;
-  if (typeof trait !== 'function' && isRelationPair(trait)) {
-    emitPairRemoval(ctx, entity, trait);
-  } else {
-    const instance = getHeldInstance(ctx, entity, trait);
-    if (instance !== undefined) emitTraitRemoval(ctx, entity, instance);
+  if (typeof trait !== 'function') {
+    emitNamedPair(ctx, entity, trait);
+    return;
+  }
+  const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+  if (instance === undefined) return;
+  const eid = getEntityId(entity);
+  if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
+  emitTraitRemoval(ctx, entity, instance);
+}
+
+function emitNamedPair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {
+  if (isRelationPair(pair)) {
+    emitPairRemoval(ctx, entity, pair);
+  } else if (hasIdentifier(ctx, entity, pair)) {
+    const instance = getTraitInstance(ctx.traitInstances, pair.identifier[$internal].trait);
+    if (instance !== undefined) emitIdentifierRemoval(instance, entity);
   }
 }
 
@@ -472,38 +503,40 @@ function releaseNamedTrait(
   entity: Entity,
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
-  if (typeof trait !== 'function' && isRelationPair(trait)) {
-    releaseRelationPair(ctx, entity, trait);
+  if (typeof trait !== 'function') {
+    releaseNamedPair(ctx, entity, trait);
     return;
   }
-  const instance = getHeldInstance(ctx, entity, trait);
+  const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
   if (instance === undefined) return;
-  const traitCtx = instance.trait[$internal];
+  const eid = getEntityId(entity);
+  const page = instance.masks[eid >>> 10];
+  const slot = (eid & 1023) << 2;
+  const mask = page[slot];
+  const bitflag = instance.bitflag;
+  if (!(mask & bitflag)) return;
+
+  const traitCtx = (trait as Trait)[$internal];
   if (traitCtx.kind !== 'trait') {
     releaseSpecialTrait(ctx, entity, instance);
     return;
   }
-  traitCtx.remove(ctx, getEntityId(entity), instance.store);
-  revokeTraitMembership(ctx, entity, instance.trait);
+  const remove = traitCtx.remove;
+  if (remove !== noop) remove(eid, instance.store);
+  page[slot] = mask & ~bitflag;
+  page[slot + REMOVED_WORD] |= bitflag;
+  instance.version++;
+  const reconcile = instance.reconcileMembership;
+  if (reconcile !== undefined) reconcile(ctx, entity, instance, 'remove');
 }
 
-/** The instance behind a trait, an identifier or one of its keys, when the entity holds it. */
-/* @inline */ function getHeldInstance(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait | Identifier | IdentifierPair
-): TraitInstance | undefined {
-  if (typeof trait !== 'function') {
-    if (!hasIdentifier(ctx, entity, trait)) return undefined;
-    trait = trait.identifier;
+function releaseNamedPair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {
+  if (isRelationPair(pair)) {
+    releaseRelationPair(ctx, entity, pair);
+  } else if (hasIdentifier(ctx, entity, pair)) {
+    const instance = getTraitInstance(ctx.traitInstances, pair.identifier[$internal].trait);
+    if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance);
   }
-  // An identifier shares the id of its backing trait.
-  const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
-  if (instance === undefined) return undefined;
-  const eid = getEntityId(entity);
-  return (instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0
-    ? undefined
-    : instance;
 }
 
 /**
@@ -525,6 +558,11 @@ function releaseSpecialTrait(ctx: WorldContext, entity: Entity, instance: TraitI
   if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait);
   else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance);
   else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!);
+}
+
+function removeSpecialTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  emitTraitRemoval(ctx, entity, instance);
+  releaseSpecialTrait(ctx, entity, instance);
 }
 
 function removePair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {
@@ -553,20 +591,23 @@ export function applyRemoveOne(
   const eid = getEntityId(entity);
   const page = instance.masks[eid >>> 10];
   const slot = (eid & 1023) << 2;
-  if (!(page[slot] & instance.bitflag)) return;
+  const mask = page[slot];
+  const bitflag = instance.bitflag;
+  if (!(mask & bitflag)) return;
 
   const traitCtx = (trait as Trait)[$internal];
   if (traitCtx.kind !== 'trait') {
-    emitTraitRemoval(ctx, entity, instance);
-    releaseSpecialTrait(ctx, entity, instance);
+    removeSpecialTrait(ctx, entity, instance);
     return;
   }
   emit(instance.removeSubscriptions, entity);
-  if (traitCtx.remove !== noop) traitCtx.remove(ctx, eid, instance.store);
-  page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
+  const remove = traitCtx.remove;
+  if (remove !== noop) remove(eid, instance.store);
+  page[slot] = mask & ~bitflag;
+  page[slot + REMOVED_WORD] |= bitflag;
   instance.version++;
-  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
+  const reconcile = instance.reconcileMembership;
+  if (reconcile !== undefined) reconcile(ctx, entity, instance, 'remove');
 }
 
 /** Validates entity liveness and trait membership before a plain trait write. */

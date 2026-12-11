@@ -91,7 +91,7 @@ export type TraitAccessors<S extends Schema = any> = {
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
   getInto(this: void, index: number, store: Store<S>, out: TraitRecord<S>): TraitRecord<S>;
   /** Release the references the value holds and any auxiliary state before membership is removed. Cleanup must not throw. */
-  remove(this: void, ctx: WorldContext, index: number, store: Store<S>): void;
+  remove(this: void, index: number, store: Store<S>): void;
   /** Compiles cursor construction and iteration for SoA storage. */
   cursor: CursorCompiler | undefined;
 };

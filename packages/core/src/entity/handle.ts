@@ -11,14 +11,14 @@ const PAGE_BITS = 10;
 export const PAGE_SIZE = 1 << PAGE_BITS; // 1024
 export const MAX_PAGES = 1 << (ENTITY_ID_BITS - PAGE_BITS); // 16384
 
-export function packEntity(generation: number, entityId: number): Entity {
+export /* @inline @pure */ function packEntity(generation: number, entityId: number): Entity {
   return (((generation & GENERATION_MASK) << GENERATION_SHIFT) |
     (entityId & ENTITY_ID_MASK)) as Entity;
 }
 
 export function unpackEntity(entity: Entity) {
   return {
-    generation: (entity >>> GENERATION_SHIFT) & GENERATION_MASK,
+    generation: entity >>> GENERATION_SHIFT,
     entityId: entity & ENTITY_ID_MASK,
   };
 }
@@ -26,4 +26,4 @@ export function unpackEntity(entity: Entity) {
 export const getEntityId = /* @inline @pure */ (entity: Entity) => entity & ENTITY_ID_MASK;
 
 export const getEntityGeneration = /* @inline @pure */ (entity: Entity) =>
-  (entity >>> GENERATION_SHIFT) & GENERATION_MASK;
+  entity >>> GENERATION_SHIFT;

@@ -109,18 +109,21 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
  */
 export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
   const entityQueue = ctx.destroyQueue;
+  const entityIndex = ctx.entityIndex;
   try {
     for (let entity: Entity | undefined = root; entity !== undefined; entity = entityQueue.pop()) {
       // A cycle or shared descendant can enqueue a handle more than once.
-      if (!isEntityAlive(ctx.entityIndex, entity)) continue;
+      if (!isEntityAlive(entityIndex, entity)) continue;
       const eid = getEntityId(entity);
+      const pageId = eid >>> 10;
+      const offset = eid & 1023;
 
       // Only an id something has pointed at has sources to settle. Sources that die with the
       // entity go first, so it waits on the stack under them.
-      const flags = ctx.targetFlags[eid >>> 10];
+      const flags = ctx.targetFlags[pageId];
       if (
         flags !== undefined &&
-        flags[eid & 1023] !== 0 &&
+        flags[offset] !== 0 &&
         releaseDependents(ctx, entity, eid, entityQueue, flags)
       )
         continue;
@@ -129,36 +132,39 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
       if (ctx.entityDestroySubscriptions.size > 0 && entity !== ctx.worldEntity) {
         emitEntityDestroy(ctx, entity);
       }
-      const pageId = eid >>> 10;
-      const offset = eid & 1023;
       const slot = offset << 2;
-      const entityMasks = ctx.entityMasks;
-      // The notify phase. Only a trait that has had a remove subscriber is looked at, so a world
-      // without one skips it. Hooks run under the defer scope, so the masks hold still through it.
-      const observed = ctx.observedRemovals;
-      for (let g = 0; g < observed.length; g++) {
-        const traitsByBit = ctx.traitsByBit[g];
-        for (let word = entityMasks[g][pageId][slot] & observed[g]; word !== 0; word &= word - 1) {
-          emitTraitRemoval(ctx, entity, traitsByBit[31 - Math.clz32(word & -word)]);
-        }
-      }
+      if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity, pageId, slot);
+
       // The write and settle phases. Remove every trait the masks still hold. A removal may
       // cascade into others, so the word is read again after each one.
+      const entityMasks = ctx.entityMasks;
+      const tracked = ctx.trackedTraits;
+      let deferForget = false;
       for (let g = 0; g < entityMasks.length; g++) {
         const page = entityMasks[g][pageId];
         if (page === EMPTY_MASK_PAGE) continue;
-        const traitsByBit = ctx.traitsByBit[g];
         let word = page[slot];
-        while (word !== 0) {
-          const low = word & -word;
-          const instance = traitsByBit[31 - Math.clz32(low)];
-          removeTraitFromDyingEntity(ctx, entity, eid, page, slot, instance);
-          // Clear the bit by hand in case removal declined, so the walk always ends.
-          word = page[slot] & ~low;
+        if (word !== 0) {
+          const initial = word;
+          const traitsByBit = ctx.traitsByBit[g];
+          do {
+            const low = word & -word;
+            const instance = traitsByBit[31 - Math.clz32(low)];
+            removeTraitFromDyingEntity(ctx, entity, eid, page, slot, instance);
+            // Clear the bit by hand in case removal declined, so the walk always ends.
+            word = page[slot] & ~low;
+          } while (word !== 0);
+          page[slot] = 0;
+          if (g < tracked.length) {
+            const mask = initial & tracked[g];
+            if (mask !== 0) page[slot + REMOVED_WORD] |= mask;
+          }
         }
+        if (tracked.length === 0) page[slot + REMOVED_WORD] = 0;
+        else deferForget = true;
       }
 
-      freeEntity(ctx.entityIndex, entity);
+      freeEntity(entityIndex, entity);
 
       const targetQueries = ctx.targetQueries[pageId]?.[offset];
       if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
@@ -167,7 +173,7 @@ export function applyDestroyEntity(ctx: WorldContext, root: Entity) {
 
       if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
 
-      forgetEntity(ctx, entity);
+      if (deferForget || tracked.length !== 0) forgetTrackedEntity(ctx, entity, pageId, slot);
     }
   } finally {
     ctx.destroying = undefined;
@@ -187,6 +193,26 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
   for (const sub of ctx.entityDestroySubscriptions) sub(entity);
 }
 
+/**
+ * The notify phase of destroy. Only a trait that has had a remove subscriber is looked at. Hooks
+ * run under the defer scope, so the masks hold still through it.
+ */
+function emitEntityRemovals(ctx: WorldContext, entity: Entity, pageId: number, slot: number) {
+  const observed = ctx.observedRemovals;
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < observed.length; g++) {
+    const mask = observed[g];
+    if (mask === 0) continue;
+    let word = entityMasks[g][pageId][slot] & mask;
+    if (word === 0) continue;
+    const traitsByBit = ctx.traitsByBit[g];
+    do {
+      emitTraitRemoval(ctx, entity, traitsByBit[31 - Math.clz32(word & -word)]);
+      word &= word - 1;
+    } while (word !== 0);
+  }
+}
+
 /** A dying entity lets go of the value and leaves the queries of the trait. */
 function removeTraitFromDyingEntity(
   ctx: WorldContext,
@@ -201,9 +227,9 @@ function removeTraitFromDyingEntity(
     removeSpecialDyingTrait(ctx, entity, instance);
     return;
   }
-  if (traitCtx.remove !== noop) traitCtx.remove(ctx, eid, instance.store);
+  const remove = traitCtx.remove;
+  if (remove !== noop) remove(eid, instance.store);
   page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
   instance.version++;
   // Most traits have no query to leave, so the check stays here and the work is a call.
   if (instance.reconcileMembership !== undefined) {
@@ -220,25 +246,25 @@ function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: Tr
 }
 
 /**
- * Clear what the masks record of a destroyed entity so its id starts clean. A tracking batch can
- * still list the entity under a trait it has held, so those queries let go of it here.
+ * Drop a destroyed entity from the tracking batches of any tracked trait it held or lost, and
+ * clear the mask words so its id starts clean.
  */
-function forgetEntity(ctx: WorldContext, entity: Entity) {
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
+function forgetTrackedEntity(ctx: WorldContext, entity: Entity, pageId: number, slot: number) {
   const entityMasks = ctx.entityMasks;
+  const tracked = ctx.trackedTraits;
   for (let g = 0; g < entityMasks.length; g++) {
     const page = entityMasks[g][pageId];
     if (page === EMPTY_MASK_PAGE) continue;
-    // A removal that declined leaves its bit held.
-    let word = page[slot] | page[slot + REMOVED_WORD];
-    const traits = ctx.traitsByBit[g];
-    while (word !== 0) {
-      const low = word & -word;
-      const queries = traits[31 - Math.clz32(low)].trackingQueries;
-      for (let i = 0; i < queries.length; i++) dropEntityFromBatches(queries[i], entity);
-      word &= ~low;
+    if (g < tracked.length) {
+      let word = (page[slot] | page[slot + REMOVED_WORD]) & tracked[g];
+      if (word !== 0) {
+        const traits = ctx.traitsByBit[g];
+        do {
+          const queries = traits[31 - Math.clz32(word & -word)].trackingQueries;
+          for (let i = 0; i < queries.length; i++) dropEntityFromBatches(queries[i], entity);
+          word &= word - 1;
+        } while (word !== 0);
+      }
     }
     page[slot] = 0;
     page[slot + REMOVED_WORD] = 0;

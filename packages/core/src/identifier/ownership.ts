@@ -261,10 +261,11 @@ export function getIdentifierOwners(
 
 /** Tell the subscribers of the key an entity holds, before the key is released. */
 export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
-  if (!hasSubscribers(instance.removeSubscriptions)) return;
+  const subs = instance.removeSubscriptions;
+  if (!hasSubscribers(subs)) return;
   const eid = getEntityId(entity);
   const key = instance.identifier!.targets[eid >>> 10][eid & 1023];
-  emitSubscribers(instance.removeSubscriptions, entity, key);
+  emitSubscribers(subs, entity, key);
 }
 
 /** Release the key before membership, then tell the queries of that key. The caller has told the subscribers. */

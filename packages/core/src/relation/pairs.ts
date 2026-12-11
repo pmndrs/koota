@@ -23,12 +23,7 @@ import {
   notifyReplacedTarget,
   notifyPairChanged,
 } from '../trait/hooks';
-import {
-  clearDyingTraitMembership,
-  hasTraitMembership,
-  revokeTraitMembership,
-  setTraitMembership,
-} from '../trait/membership';
+import { hasTraitMembership, revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -185,22 +180,33 @@ export function releaseRelationTargets(
 
 /** Tells the pair subscribers of every target the entity holds, before the targets are dropped. */
 export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
-  if (!hasSubscribers(instance.removeSubscriptions)) return;
+  const subs = instance.removeSubscriptions;
+  if (!hasSubscribers(subs)) return;
   // Subscribers run inside a defer scope, so the stored list holds still through the walk.
   const targets = getStoredRelationTargets(instance, entity);
   for (let i = 0; i < targets.length; i++) {
-    emitSubscribers(instance.removeSubscriptions, entity, targets[i]);
+    emitSubscribers(subs, entity, targets[i]);
   }
 }
 
 /** Remove one pair, or every pair of the relation for a wildcard. Its three phases run in a row. */
-export /* @inline */ function removeRelationPair(
-  ctx: WorldContext,
-  entity: Entity,
-  pair: RelationPair
-) {
-  emitPairRemoval(ctx, entity, pair);
-  releaseRelationPair(ctx, entity, pair);
+export function removeRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
+  const relation = pair.relation;
+  const relationCtx = relation[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  if (instance === undefined) return;
+  const eid = getEntityId(entity);
+  if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
+  const target = pair.target;
+  if (hasSubscribers(instance.removeSubscriptions)) /* @cold */ {
+    emitVerifiedPairRemoval(ctx, entity, relation, instance, target);
+  }
+  if (relationCtx.scopedIdentifiers !== undefined) /* @cold */ {
+    removeScopedRelationPair(ctx, entity, pair);
+    return;
+  }
+  if (target === '*') detachPair(ctx, entity, instance, relation);
+  else if (typeof target === 'number') detachPair(ctx, entity, instance, relation, target);
 }
 
 /**
@@ -210,10 +216,20 @@ export /* @inline */ function removeRelationPair(
  */
 export function emitPairRemoval(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation;
-  const target = pair.target;
   const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  if (!instance || !hasSubscribers(instance.removeSubscriptions)) return;
-  if (!hasTraitMembership(ctx, entity, instance.trait)) return;
+  if (instance === undefined || !hasSubscribers(instance.removeSubscriptions)) return;
+  const eid = getEntityId(entity);
+  if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
+  emitVerifiedPairRemoval(ctx, entity, relation, instance, pair.target);
+}
+
+function emitVerifiedPairRemoval(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  instance: TraitInstance,
+  target: RelationPair['target']
+) {
   if (target !== '*') {
     if (typeof target !== 'number' || !hasRelationToTarget(ctx, relation, entity, target)) return;
   }
@@ -228,24 +244,18 @@ export function emitPairRemoval(ctx: WorldContext, entity: Entity, pair: Relatio
 }
 
 /** The write and settle phases of removing a pair. The caller has told the subscribers. */
-export /* @inline */ function releaseRelationPair(
-  ctx: WorldContext,
-  entity: Entity,
-  pair: RelationPair
-) {
+export function releaseRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation;
-  const target = pair.target;
-  const relationTrait = relation[$internal].trait;
-
-  if (!hasTraitMembership(ctx, entity, relationTrait)) return;
-  if (relation[$internal].scopedIdentifiers !== undefined) {
+  const relationCtx = relation[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  if (instance === undefined) return;
+  const eid = getEntityId(entity);
+  if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
+  if (relationCtx.scopedIdentifiers !== undefined) {
     removeScopedRelationPair(ctx, entity, pair);
     return;
   }
-
-  const instance = getTraitInstance(ctx.traitInstances, relationTrait);
-
-  if (!instance) return;
+  const target = pair.target;
   if (target === '*') detachPair(ctx, entity, instance, relation);
   else if (typeof target === 'number') detachPair(ctx, entity, instance, relation, target);
 }
@@ -594,16 +604,21 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
   const targets = getStoredRelationTargets(instance, entity);
   detachRelationTargets(instance, entity);
   const ordered = instance.orderedTraits;
-  if (ordered)
-    for (const target of targets) syncOrderedViews(ctx, ordered, entity, target, false, undefined);
-  clearDyingTraitMembership(ctx, entity, instance);
+  if (ordered) {
+    for (let i = 0; i < targets.length; i++) {
+      syncOrderedViews(ctx, ordered, entity, targets[i], false, undefined);
+    }
+  }
+  const eid = getEntityId(entity);
+  ctx.entityMasks[instance.generationId][eid >>> 10][(eid & 1023) << 2] &= ~instance.bitflag;
+  instance.version++;
   if (instance.reconcileMembership !== undefined || instance.relationQueries.length !== 0) {
     reconcileDyingTraitQueries(ctx, entity, instance, targets);
   }
   if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
-  const eid = getEntityId(entity);
-  if (clearSourceTargets(instance, eid, relationCtx.exclusive)) {
-    clearPairRecords(instance, eid, relationCtx.exclusive);
+  const exclusive = relationCtx.exclusive;
+  if (clearSourceTargets(instance, eid, exclusive)) {
+    clearPairRecords(instance, eid, exclusive);
   }
 }
 

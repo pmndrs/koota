@@ -46,6 +46,8 @@ export type WorldContext = {
   traitsByBit: TraitInstance[][];
   /** By mask group, the bits of the traits that have had a remove subscriber. Empty until the first one. */
   observedRemovals: number[];
+  /** By mask group, the bits of the traits that belong to a tracking query. Empty when none exist. */
+  trackedTraits: number[];
   traits: Set<Trait>;
   relations: Relation<Trait>[];
   queriesHashMap: Map<string, QueryInstance>;

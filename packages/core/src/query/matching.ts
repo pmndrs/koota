@@ -55,11 +55,11 @@ export /* @inline @pure */ function matchesStaticMasks(
   for (let i = 0; i < masks.length; i += 4) {
     const required = masks[i + 1];
     const forbidden = masks[i + 2];
-    const or = masks[i + 3];
     const entityMask = entityMasks[masks[i]][pageId][slot];
 
-    if (forbidden !== 0 && (entityMask & forbidden) !== 0) return false;
-    if (required !== 0 && (entityMask & required) !== required) return false;
+    if ((entityMask & forbidden) !== 0) return false;
+    if ((entityMask & required) !== required) return false;
+    const or = masks[i + 3];
     if (or !== 0) {
       hasOr = true;
       if ((entityMask & or) !== 0) orMatched = true;

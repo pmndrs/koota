@@ -119,9 +119,7 @@ export function checkQueryTracking(
           if (i === trackingGroupsLen - 1) return false;
           matched = false;
         }
-      }
-
-      if (groupType === eventType || (groupType === 'change' && eventType === 'add')) {
+      } else if (groupType === eventType || (groupType === 'change' && eventType === 'add')) {
         if (
           eventType === 'change' &&
           !(entityMasks[eventGenerationId][pageId][slot] & eventBitflag)

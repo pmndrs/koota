@@ -1,5 +1,5 @@
 import type { WorldContext } from '../world/types';
-import { GENERATION_MASK, getEntityGeneration, getEntityId, packEntity, PAGE_SIZE } from './handle';
+import { GENERATION_MASK, getEntityGeneration, getEntityId } from './handle';
 import { leasePage, releasePage } from './page-allocator';
 import type { Entity, EntityIndex, PageAllocator } from './types';
 
@@ -18,22 +18,29 @@ export const createEntityIndex = (
 });
 
 /** Each fresh id appends one dense slot. Recycling a slot leaves the page offset unchanged. */
-const allocateFreshEntity = (index: EntityIndex): Entity => {
-  const offset = index.dense.length & (PAGE_SIZE - 1);
+function allocateFreshEntity(index: EntityIndex): Entity {
+  const dense = index.dense;
+  const len = dense.length;
+  const offset = len & 1023;
   if (offset === 0) leaseNextPage(index);
-  const pageId = index.ownedPages[index.ownedPages.length - 1];
-  const entityId = pageId * PAGE_SIZE + offset;
-  const entity = packEntity(index.allocator.generations[pageId][offset], entityId);
-  index.sparse[entityId] = index.aliveCount++;
-  index.dense.push(entity);
+  const ownedPages = index.ownedPages;
+  const pageId = ownedPages[ownedPages.length - 1];
+  const entityId = (pageId << 10) | offset;
+  const entity = ((index.allocator.generations[pageId][offset] << 24) | entityId) as Entity;
+  index.sparse[entityId] = len;
+  index.aliveCount = len + 1;
+  dense.push(entity);
   return entity;
-};
+}
 
 /** A freed id waits past the alive entities as its next handle, so reuse reads it back. */
-export const allocateEntity = (index: EntityIndex): Entity => {
-  if (index.aliveCount === index.dense.length) return allocateFreshEntity(index);
-  return index.dense[index.aliveCount++];
-};
+export function allocateEntity(index: EntityIndex): Entity {
+  const alive = index.aliveCount;
+  const dense = index.dense;
+  if (alive === dense.length) return allocateFreshEntity(index);
+  index.aliveCount = alive + 1;
+  return dense[alive];
+}
 
 /** Runs once per page of ids, so it stays out of the spawn path. */
 function leaseNextPage(index: EntityIndex) {
@@ -47,21 +54,25 @@ function leaseNextPage(index: EntityIndex) {
 }
 
 /** Swap the entity out of the alive entities and leave the id's next handle in its place. */
-export const freeEntity = (index: EntityIndex, entity: Entity): void => {
+export function freeEntity(index: EntityIndex, entity: Entity): void {
   const entityId = getEntityId(entity);
-  const denseIdx = index.sparse[entityId];
-  if (denseIdx === undefined || denseIdx >= index.aliveCount) return;
-  const lastIdx = --index.aliveCount;
-  const lastEntity = index.dense[lastIdx];
-  index.sparse[getEntityId(lastEntity)] = denseIdx;
-  index.dense[denseIdx] = lastEntity;
+  const sparse = index.sparse;
+  const denseIdx = sparse[entityId];
+  const alive = index.aliveCount;
+  if (denseIdx === undefined || denseIdx >= alive) return;
+  const lastIdx = alive - 1;
+  index.aliveCount = lastIdx;
+  const dense = index.dense;
+  const lastEntity = dense[lastIdx];
+  sparse[getEntityId(lastEntity)] = denseIdx;
+  dense[denseIdx] = lastEntity;
 
   // The generation is stored too, so the id stays invalid for old handles if its page is leased again.
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
   index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
-  index.sparse[entityId] = lastIdx;
-  index.dense[lastIdx] = packEntity(nextGen, entityId);
-};
+  sparse[entityId] = lastIdx;
+  dense[lastIdx] = ((nextGen << 24) | entityId) as Entity;
+}
 
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
   const entityId = getEntityId(entity);

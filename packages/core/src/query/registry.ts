@@ -146,7 +146,12 @@ function registerQueryDependencies(
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
     if (anchorRelation === undefined) {
       joinList(getQueryList(query, instance), query, i);
-      if (query.isTracking) refreshWriteHandler(instance);
+      if (query.isTracking) {
+        const tracked = ctx.trackedTraits;
+        while (tracked.length <= instance.generationId) tracked.push(0);
+        tracked[instance.generationId] |= instance.bitflag;
+        refreshWriteHandler(instance);
+      }
     } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
     }
@@ -489,7 +494,16 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     leaveList(getQueryList(query, instance), query, i, instance, false);
     refreshMembershipHandler(ctx, instance);
-    if (query.isTracking) refreshWriteHandler(instance);
+    if (query.isTracking) {
+      if (instance.trackingQueries.length === 0) {
+        const tracked = ctx.trackedTraits;
+        if (instance.generationId < tracked.length) {
+          tracked[instance.generationId] &= ~instance.bitflag;
+          while (tracked.length !== 0 && tracked[tracked.length - 1] === 0) tracked.pop();
+        }
+      }
+      refreshWriteHandler(instance);
+    }
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {

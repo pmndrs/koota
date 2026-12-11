@@ -36,27 +36,9 @@ export function clearTraitMembership(ctx: WorldContext, entity: Entity, instance
   const eid = getEntityId(entity);
   const page = instance.masks[eid >>> 10];
   const slot = (eid & 1023) << 2;
-  page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
-  instance.version++;
-}
-
-/**
- * The same clear for the destroy walk, which brings a different instance for each trait of the
- * entity. There the table is reached through the world, since the read through the instance
- * is slower in that loop.
- */
-/** @inline */
-export function clearDyingTraitMembership(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance
-) {
-  const eid = getEntityId(entity);
-  const page = ctx.entityMasks[instance.generationId][eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  page[slot] &= ~instance.bitflag;
-  page[slot + REMOVED_WORD] |= instance.bitflag;
+  const bitflag = instance.bitflag;
+  page[slot] &= ~bitflag;
+  page[slot + REMOVED_WORD] |= bitflag;
   instance.version++;
 }
 

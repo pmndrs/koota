@@ -90,8 +90,9 @@ export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Tr
   if (member !== machine.trait) return;
   const state = getCurrentState(ctx, entity, machine);
   if (state === undefined) return;
-  emit(ctx.traitInstances[state.id]!.removeSubscriptions, entity);
-  emit(ctx.traitInstances[member.id]!.removeSubscriptions, entity);
+  const instances = ctx.traitInstances;
+  emit(instances[state.id]!.removeSubscriptions, entity);
+  emit(instances[member.id]!.removeSubscriptions, entity);
 }
 
 /** Leave the machine. The caller has told the subscribers of the state and of the machine. */
@@ -159,7 +160,7 @@ function switchMachineState(
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
   emit(before.removeSubscriptions, entity);
-  before.trait[$internal].remove(ctx, eid, before.store);
+  before.trait[$internal].remove(eid, before.store);
   if (before === after) after.trait[$internal].set(eid, after.store, prepared);
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
@@ -191,7 +192,7 @@ function changeMachinePresence(
     setTraitMembership(ctx, entity, after);
     setTraitMembership(ctx, entity, marker);
   } else if (before) {
-    before.trait[$internal].remove(ctx, eid, before.store);
+    before.trait[$internal].remove(eid, before.store);
     clearTraitMembership(ctx, entity, before);
     clearTraitMembership(ctx, entity, marker);
   }

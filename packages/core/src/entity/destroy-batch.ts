@@ -4,7 +4,7 @@ import { $internal } from '../internal';
 import { clearQueryResults, detachWalkedSet } from '../query/membership';
 import type { QueryInstance, QuerySubscriptions } from '../query/types';
 import { noop } from '../storage/accessors';
-import { REMOVED_WORD } from '../trait/mask-table';
+import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
 import type { WorldContext } from '../world/types';
 import { applyDestroyEntity } from './entity';
 import { freeEntity, isEntityAlive } from './entity-index';
@@ -87,12 +87,14 @@ function destroyLiveRange(
   start: number,
   end: number
 ) {
-  for (let g = 0; g < ctx.entityMasks.length; g++) {
-    const pages = ctx.entityMasks[g];
+  const entityMasks = ctx.entityMasks;
+  for (let g = 0; g < entityMasks.length; g++) {
+    const pages = entityMasks[g];
     let changed = 0;
     for (let i = start; i < end; i++) {
       const eid = getEntityId(entities[i]);
       const page = pages[eid >>> 10];
+      if (page === EMPTY_MASK_PAGE) continue;
       const slot = (eid & 1023) << 2;
       // No tracking query exists here, so the lost word has no batch to find and is cleared too.
       const word = page[slot];
@@ -102,12 +104,16 @@ function destroyLiveRange(
       page[slot] = 0;
     }
     // No callback can observe the batch between trait revisions.
-    while (changed !== 0) {
-      ctx.traitsByBit[g][31 - Math.clz32(changed & -changed)].version++;
-      changed &= changed - 1;
+    if (changed !== 0) {
+      const traitsByBit = ctx.traitsByBit[g];
+      do {
+        traitsByBit[31 - Math.clz32(changed & -changed)].version++;
+        changed &= changed - 1;
+      } while (changed !== 0);
     }
   }
-  for (let i = start; i < end; i++) freeEntity(ctx.entityIndex, entities[i]);
+  const index = ctx.entityIndex;
+  for (let i = start; i < end; i++) freeEntity(index, entities[i]);
 }
 
 /** Use the shorter sequence to find removals and preserve swap-removal order in each query. */
@@ -156,7 +162,8 @@ function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], 
       if (query.readers !== 0) detachWalkedSet(query);
       if (removed.length > 1) {
         // Each freed id took the last alive slot, so destroy order is descending dense order.
-        removed.sort((a, b) => index.sparse[getEntityId(b)] - index.sparse[getEntityId(a)]);
+        const sparse = index.sparse;
+        removed.sort((a, b) => sparse[getEntityId(b)] - sparse[getEntityId(a)]);
       }
       for (const entity of removed) members.remove(entity);
       removed.length = 0;
