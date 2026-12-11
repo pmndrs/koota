@@ -1,14 +1,12 @@
 import type { Point } from '../snapshot';
 import { addSprite, type Renderer } from './renderer';
 
-// A burst of light that changes size and fades where something happened, with the sprite kind it
-// draws
+// A burst of light that changes size and fades where something happened
 type Flash = {
   x: number;
   y: number;
   z: number;
   color: Color;
-  kind: number;
   age: number;
   life: number;
   from: number;
@@ -25,17 +23,10 @@ export const colors = {
 
 /**
  * Starts a flash at a point. It changes from one size to another over its life in seconds and
- * fades as it goes. Sizes are in kiloparsecs, or in the page's pixels for a point of light.
+ * fades as it goes. Sizes are in the page's pixels.
  */
-export function startFlash(
-  position: Point,
-  kind: number,
-  color: Color,
-  life: number,
-  from: number,
-  to: number
-) {
-  flashes.push({ ...position, color, kind, age: 0, life, from, to });
+export function startFlash(position: Point, color: Color, life: number, from: number, to: number) {
+  flashes.push({ ...position, color, age: 0, life, from, to });
 }
 
 /** Ages each flash and adds those still alive to the glows to draw. */
@@ -59,8 +50,7 @@ export function drawFlashes(renderer: Renderer, seconds: number) {
       r,
       g,
       b,
-      (1 - t) ** 2,
-      flash.kind
+      (1 - t) ** 2
     );
   }
   flashes.length = kept;

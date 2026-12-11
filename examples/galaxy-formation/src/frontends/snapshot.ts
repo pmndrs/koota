@@ -10,9 +10,10 @@ import { Time } from '../time/traits';
 
 /**
  * Everything a frontend draws for one frame, packed from the world after the frame's steps. Each
- * particle is seven numbers in a row: its position, its color and its size in kiloparsecs.
+ * particle is eight numbers in a row: its position, its color, its size in kiloparsecs and a number
+ * that stays with it from frame to frame, for a frontend to scatter what it breaks it into by.
  */
-export const STRIDE = 7;
+export const STRIDE = 8;
 export type LayerData = { data: Float32Array; count: number };
 export type Point = { x: number; y: number; z: number };
 export type HoleData = Point & { mass: number; eddingtonRatio: number };
@@ -92,7 +93,7 @@ const ages: Stop[] = [
 // the light metered so far and its brightness weighted by it
 const fill = { layer: null as unknown as LayerData, most: 0, light: 0, weighted: 0 };
 
-function place(position: Point, size: number, brightness: number) {
+function place(position: Point, size: number, brightness: number, seed = 0) {
   const { layer } = fill;
   const shown = Math.min(
     (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) * brightness,
@@ -110,13 +111,15 @@ function place(position: Point, size: number, brightness: number) {
   layer.data[at + 4] = color.g * brightness;
   layer.data[at + 5] = color.b * brightness;
   layer.data[at + 6] = size;
+  layer.data[at + 7] = seed;
 }
 
-function placeDarkMatter(position: Point) {
+// An entity's low bits, which a single precision float holds exactly
+function placeDarkMatter(position: Point, entity: number) {
   color.r = 0.3;
   color.g = 0.35;
   color.b = 0.65;
-  place(position, 0.2, 0.08);
+  place(position, 0.2, 0.08, entity & 0xffffff);
 }
 
 /**
@@ -141,9 +144,14 @@ function youthOf(age: number) {
  * -0.8 power of its age, as models of aging star populations find, Bruzual & Charlot 2003. That is
  * a hundredfold dimmer by a billion years, so young clusters outshine the old ones far more massive.
  */
-function placeStar(position: Point, star: { age: number }) {
+function placeStar(position: Point, star: { age: number }, entity: number) {
   gradient(ages, Math.log10(Math.max(star.age, 1)));
-  place(position, 0.15 * Math.min(star.age, 1), 1.5 * Math.min(1, (star.age / 3) ** -0.8));
+  place(
+    position,
+    0.15 * Math.min(star.age, 1),
+    1.5 * Math.min(1, (star.age / 3) ** -0.8),
+    entity & 0xffffff
+  );
 }
 
 /**
