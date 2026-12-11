@@ -1,4 +1,4 @@
-import type { Entity, KeepPlan } from '../entity/types';
+import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 
@@ -54,27 +54,6 @@ export type Archetype = {
   markCount: number;
   /** Advances when a row is added or removed, or starts to wait for a dying entity. */
   version: number;
-  /**
-   * What the archetype answers for the entities that die in it while a Removed reader exists.
-   * Null until an entity dies in it then.
-   */
-  keep: ArchetypeKeep | null;
-};
-
-/** Whether the entities that die in an archetype are kept for a Removed reader, and how. */
-export type ArchetypeKeep = {
-  /** The listener revision the answer was worked out at. It is worked out again after another. */
-  at: number;
-  /**
-   * Whether a reader would report an entity that dies there: 0 when none would, 2 when one will
-   * and 1 when the entity decides. An entity no reader would report is not kept.
-   */
-  reports: number;
-  /**
-   * What a destroy keeps of such an entity when every one is kept alike: the remnants are in the
-   * tables and it holds none yet. Null when each entity has a plan of its own.
-   */
-  route: KeepPlan | null;
 };
 
 /** The rows a list of entities has in one archetype. */

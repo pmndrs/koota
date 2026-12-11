@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createChanged,
-  createRemoved,
   createWorld,
   getStore,
   IsExcluded,
@@ -92,10 +91,7 @@ describe('table storage', () => {
     const Ref = trait(() => ({ name: 'first' })).setStorage('table');
     const world = createWorld();
     const a = world.spawn(P({ x: 5 }), Ref);
-    const Removed = createRemoved();
-    world.query(Removed(P));
     a.remove(P);
-    expect(world.query(Removed(P)).toArray()).toEqual([a]);
     expect(a.get(P)).toBeUndefined();
     a.add(P);
     expect(a.get(P)).toEqual({ x: 0 });

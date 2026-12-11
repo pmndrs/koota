@@ -78,9 +78,8 @@ export /* @inline @pure */ function matchesStaticMasks(
     const or = masks[i + 3];
     const entityMask = readHeld(entityMasks, words, masks[i], pageId, slot);
 
-    if ((entityMask & forbidden) !== 0) return false;
-    if ((entityMask & required) !== required) return false;
-    const or = masks[i + 3];
+    if (forbidden !== 0 && (entityMask & forbidden) !== 0) return false;
+    if (required !== 0 && (entityMask & required) !== required) return false;
     if (or !== 0) {
       hasOr = true;
       if ((entityMask & or) !== 0) orMatched = true;
@@ -148,11 +147,21 @@ export function matchesQueryFilters(
   entity: Entity,
   staticGroupsChecked = false
 ): boolean {
-  const filters = query.filters!;
-  if (filters.keepStaticMatches && !isEntityAlive(ctx.entityIndex, entity)) return false;
-  for (let i = 0; i < filters.pairs.length; i++) {
-    const pair = filters.pairs[i];
-    if (pair.term <= 2 && hasFilterPair(ctx, entity, pair) !== (pair.term === 1)) return false;
+  const orFilters = query.filters!;
+  const filters = orFilters.pairs;
+  let or = orMatched || orFilters.orMasks === null;
+  // Static alternatives cannot keep dead entities alive in later tracking batches.
+  if (!or && orFilters.tracking === 'or' && !isEntityAlive(ctx.entityIndex, entity)) return false;
+
+  for (let i = 0; i < filters.length; i++) {
+    const filter = filters[i];
+    if (filter.term >= 4 || (or && filter.term === 3)) continue;
+    const held = hasFilterPair(ctx, entity, filter);
+    if (filter.term === 3) {
+      if (held) or = true;
+    } else if (held !== (filter.term === 1)) {
+      return false;
+    }
   }
 
   const eid = getEntityId(entity);
@@ -202,7 +211,7 @@ function hasForbiddenTrait(ctx: WorldContext, masks: number[], words: number[], 
   return false;
 }
 
-/** The entity holds the filter's pair. */
+/** The entity holds the filter's pair. A dying entity answers until its pairs are cleared. */
 export /* @inline @pure */ function hasFilterPair(
   ctx: WorldContext,
   entity: Entity,

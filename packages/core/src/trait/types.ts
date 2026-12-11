@@ -28,7 +28,6 @@ import type {
   Store,
   StoreType,
   TraitStorage,
-  ColumnCarry,
 } from '../storage/types';
 import type { World, WorldContext } from '../world/types';
 import type { AccessCache } from './access';
@@ -101,8 +100,11 @@ export type TraitAccessors<S extends Schema = any> = {
     store: Store<S>,
     out: TraitRecord<S>
   ): TraitRecord<S>;
-  /** Release auxiliary state before membership is removed. Cleanup must not throw. */
-  remove(this: void, ctx: WorldContext, index: number, store: Store<S>): void;
+  /**
+   * Release the references a value stored by entity id holds, as the trait is removed. A table row
+   * is cleared when it is vacated, so a table trait has nothing to release here. Must not throw.
+   */
+  remove(this: void, index: number, store: Store<S>): void;
   /** Compiles cursor construction and iteration for SoA storage. */
   cursor: CursorCompiler | undefined;
 };
@@ -119,8 +121,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    */
   readonly sharedStore: Store<S> | undefined;
   readonly createStore: () => Store<S>;
-  /** Drops the references stored by entity id for a trait an entity no longer holds. */
-  readonly clear: ((index: number, store: any) => void) | undefined;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
@@ -175,10 +175,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   kind: TraitKind;
   /** The trait tracks identifier presence. Keys live in the world-local identifier index. */
   identifier: Identifier | undefined;
-  /** The trait that holds what an entity lost of this one. Made the first time it is needed. */
-  remnant: Trait | undefined;
-  /** For a remnant, the trait whose lost values it holds. */
-  remnantOf: Trait | undefined;
 };
 
 export type Trait<TSchema extends Schema = any> = {
@@ -195,11 +191,6 @@ export type Trait<TSchema extends Schema = any> = {
    * before a world uses the trait. It throws after that.
    */
   setStorage<T>(this: T, storage: TraitStorage): T;
-  /**
-   * Create a record of the schema defaults, such as a scratch record for get to fill.
-   * A required value has no default, so it has no record.
-   */
-  readonly record: TSchema extends RequiredField ? never : () => TraitRecordFromSchema<TSchema>;
   readonly [$internal]: TraitContext<TSchema>;
 } & ((...params: TraitInitArgs<TSchema>) => [Trait<TSchema>, TraitInit<TSchema>]);
 
@@ -329,19 +320,12 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    * follows them. Any other is read from where the traits are stored and is never out of date.
    */
   keptQueryCount: number;
-  /** Tracking queries (Added/Removed/Changed) that include this trait */
+  /** Tracking queries (Added/Changed) that include this trait */
   trackingQueries: QueryInstance[];
   /** The tracking queries with listeners that read this trait's changes. A write reaches them. */
   changeWatchers: QueryInstance[];
   /** The queries that test this trait's value. A write has each of them test the entity again. */
   valueQueries: QueryInstance[] | null;
-  /**
-   * While a Removed reader names the trait, the remnant an entity that loses it gains in its place,
-   * which holds the value it lost. Null otherwise.
-   */
-  remnant: TraitInstance | null;
-  /** For a remnant, the entities that gained it and have not let it go, oldest first. */
-  remnantLog: RemnantLog | null;
   /** Queries that filter by this relation (only for relation traits) */
   relationQueries: QueryInstance[];
   /** Required identifier keys narrow the static queries that read this relation. */
@@ -433,41 +417,12 @@ export type SubscribeTrait<P extends unknown[] = []> = {
 export type TraitInstanceArray = (TraitInstance | undefined)[];
 
 /**
- * The entities that gained a remnant and still hold it, in order, each with the read count it
- * gained it at. An entry is let go once the Removed readers of the remnant are done with it.
- */
-export type RemnantLog = {
-  /** The trait whose lost values the remnant holds. */
-  source: TraitInstance;
-  entities: Entity[];
-  stamps: number[];
-  /** A record of the trait's fields that its lost value is read into, for a schema trait. */
-  scratch: Record<string, unknown> | undefined;
-  /**
-   * For a table trait, the copy of its value from the row an entity leaves into the remnant's
-   * column of the row it takes, compiled for the store it was made for. Remade if the trait's
-   * store changes.
-   */
-  carries: ColumnCarry[];
-  carried: unknown;
-  carriedTo: unknown;
-  /**
-   * How many of the first entries wait on one reader, the one that ran longest ago, as of the
-   * progress of that reader beside it. A pass steps over them until that reader runs again.
-   */
-  pinned: number;
-  pinner: QueryInstance | null;
-  pinnedAt: number;
-};
-
-/**
- * For each entity, by entity page, the world's read count when it last gained a trait or a pair,
- * when that was last gained or written, and when the entity last lost it. Zero means never.
+ * For each entity, by entity page, the world's read count when it last gained a trait or a pair
+ * and when that was last gained or written. Zero means never.
  */
 export type Stamps = {
   added: Float64Array[];
   changed: Float64Array[];
-  lost: Float64Array[];
 };
 
 /** Work held for later. It takes the world and the entity ahead of its own inputs. */

@@ -1,7 +1,7 @@
 import { $internal } from '../internal';
-import { createRecordFunction, createSchemaAccessors, storesDirectly } from '../storage/accessors';
+import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
-import { createClearFunction, createStoreFactory } from '../storage/stores';
+import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
@@ -55,8 +55,6 @@ export function createTraitDefinition<S extends TraitSchema>(
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
     createStore: createStoreFactory(schema),
-    // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
-    clear: table ? undefined : createClearFunction(schema),
     add,
     set,
     get,
@@ -80,13 +78,12 @@ export function createTraitDefinition<S extends TraitSchema>(
     globalReadModifier: undefined,
     access: undefined,
     accessCache: undefined,
+    createRecord: undefined,
     onRegister: undefined,
     machine: undefined,
     relation: null,
     kind,
     identifier: undefined,
-    remnant: undefined,
-    remnantOf: undefined,
     type,
     required: (isRequired(schema) || Object.values(schema).some(isRequired)) as RequiresInit<S>,
   };
@@ -126,15 +123,6 @@ export function createTraitDefinition<S extends TraitSchema>(
   });
 
   if (kind === 'trait' && accessors === undefined) applyEntityOps(context as WritableContext);
-
-  // Most traits never build a record, so the builder compiles on first use.
-  let create: (() => unknown) | undefined;
-  Object.defineProperty(Trait, 'record', {
-    value: () => (create ??= createRecordFunction[context.type](schema))(),
-    writable: false,
-    enumerable: false,
-    configurable: false,
-  });
 
   return Trait;
 }
@@ -205,8 +193,6 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
   if (context.attach !== undefined) applyEntityOps(context);
   Object.defineProperty(trait, 'storage', { value: storage });
   context.rowAccessors = table?.rowAccessors;
-  // A table row is cleared when it is vacated, so eviction by entity id has nothing to release.
-  context.clear = table ? undefined : createClearFunction(schema);
 }
 
 /**

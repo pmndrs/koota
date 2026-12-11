@@ -6,19 +6,13 @@ import {
   createInitializer,
   createRowWriter,
   createLocatedAccessors,
+  noop,
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
-import type {
-  ColumnCarry,
-  ColumnSet,
-  RowAccessors,
-  Schema,
-  StoreType,
-  TableAccessors,
-} from './types';
+import type { ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
 /**
  * Accessors for a trait stored in tables. A trait's store holds one column per archetype for
@@ -47,7 +41,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     get: located?.get ?? readRecord,
     getInto: located?.getInto ?? readRecord,
     set: located?.set ?? writeRecord,
-    remove: () => {},
+    remove: noop,
     cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
     rowAccessors: {
       clear: createRowClearFunction(schema),
@@ -69,45 +63,6 @@ function readRecord(ctx: WorldContext, eid: number, store: unknown) {
 /** Replaces a whole record by entity and reports whether it changed. */
 function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unknown): boolean {
   return writeRecordIn(ctx.archetypes.rows, eid, store, value);
-}
-
-/**
- * Compiles the copy of one row of a trait's columns into a row of another trait's columns, for
- * two traits with the same schema. A store of whole records has one column, a schema store a
- * column for each field, with tuples interleaved. A tag has nothing to copy.
- */
-export function compileColumnCarry(
-  schema: Schema,
-  type: StoreType,
-  source: unknown,
-  target: unknown
-): ColumnCarry {
-  if (type === 'tag') return () => {};
-  if (Array.isArray(source)) {
-    return new Function('a', 'b', 'return function carry(f, o, t, r) { b[t][r] = a[f][o]; };')(
-      source,
-      target
-    );
-  }
-  const lines: string[] = [];
-  const columns: unknown[] = [];
-  Object.keys(schema).forEach((key, k) => {
-    columns.push(
-      (source as Record<string, unknown[]>)[key],
-      (target as Record<string, unknown[]>)[key]
-    );
-    const field = (schema as Record<string, unknown>)[key];
-    const stride = Array.isArray(field) ? field.length : 0;
-    if (stride === 0) lines.push(`c[${2 * k + 1}][t][r] = c[${2 * k}][f][o];`);
-    else {
-      for (let c = 0; c < stride; c++) {
-        lines.push(
-          `c[${2 * k + 1}][t][r * ${stride} + ${c}] = c[${2 * k}][f][o * ${stride} + ${c}];`
-        );
-      }
-    }
-  });
-  return new Function('c', `return function carry(f, o, t, r) { ${lines.join(' ')} };`)(columns);
 }
 
 /** The columns of the traits given, in one list a row can be moved through. */

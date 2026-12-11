@@ -1,5 +1,4 @@
 import { destroyEntities } from '../entity/entity';
-import { finishRemnantRead } from './tracking';
 
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -217,58 +216,11 @@ class RowView extends View {
   }
 }
 
-/**
- * The view of a query with Removed terms, whose walk reads the values entities lost. Once the walk
- * ends, the view is empty and what every reader has read is let go. The walk is counted here as
- * well, since a walk of rows takes no guard.
- */
-class RemovedView extends View {
-  each(callback: Callback) {
-    const query = this.query;
-    query.iterating++;
-    try {
-      super.each(callback);
-    } finally {
-      query.iterating--;
-      finishRemnantRead(this.ctx, query);
-    }
-    return this;
-  }
-
-  forEach(callback: (entity: Entity, index: number) => void) {
-    const query = this.query;
-    query.iterating++;
-    try {
-      super.forEach(callback);
-    } finally {
-      query.iterating--;
-      finishRemnantRead(this.ctx, query);
-    }
-  }
-
-  eachRow(callback: RowCallback) {
-    const query = this.query;
-    query.iterating++;
-    try {
-      super.eachRow(callback);
-    } finally {
-      query.iterating--;
-      finishRemnantRead(this.ctx, query);
-    }
-    return this;
-  }
-}
-
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
   let view = binding.view as View | null;
   if (view === null) {
-    view =
-      query.remnants !== null
-        ? new RemovedView(ctx, query, binding)
-        : query.listed
-          ? new View(ctx, query, binding)
-          : new RowView(ctx, query, binding);
+    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
     binding.view = view;
   }
   return view;

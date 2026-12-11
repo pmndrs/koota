@@ -28,7 +28,6 @@ import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
 import { createQueryStore } from '../query/store';
-import { releaseRemnants } from '../entity/kept';
 
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
@@ -113,7 +112,6 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     traitInstances: [],
     traitsByBit: [],
     observedRemovals: [],
-    trackedTraits: [],
     traits: new Set<Trait>(),
     relations: [],
     queriesHashMap: new Map(),
@@ -128,20 +126,6 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyId: 0,
     moveFlips: [],
     dyingHeld: [],
-    keeping: {
-      count: 0,
-      remnants: [],
-      values: [],
-      held: 0,
-      sure: false,
-      words: undefined,
-      to: undefined,
-      carries: [],
-    },
-    stamped: [],
-    remnantTraits: [],
-    remnantReads: [],
-    releaseRemnants,
     subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],
@@ -174,7 +158,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.entityIndex = createEntityIndex(allocator, ctx, growPageTables);
-  ctx.worldEntity = createEntityWithOne(ctx, IsExcluded);
+  ctx.worldEntity = createEntity(ctx, [IsExcluded]);
 
   return ctx;
 }
@@ -231,9 +215,7 @@ function setOtherForm(
 const worldMethods: ThisType<World> = {
   spawn(...spawnTraits: ConfigurableTrait[]): Entity {
     const ctx = this[$internal];
-    if (spawnTraits.length === 0) return createEmptyEntity(ctx);
-    if (spawnTraits.length === 1) return createEntityWithOne(ctx, spawnTraits[0]);
-    return createEntityRest(ctx, ...spawnTraits);
+    return createEntity(ctx, spawnTraits);
   },
 
   defer<T>(fn: () => T): T {
@@ -443,12 +425,15 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
-    // Nothing is kept for Removed readers, which go with the rest.
-    ctx.remnantTraits.length = 0;
-    ctx.remnantReads.length = 0;
     ctx.atRest.length = 0;
-    ctx.keeping.remnants.length = 0;
-    for (const entity of getAliveEntities(ctx.entityIndex)) applyDestroyEntity(ctx, entity);
+    const worldEntity = ctx.worldEntity!;
+    for (const entity of getAliveEntities(ctx.entityIndex)) {
+      if (entity !== worldEntity) applyDestroyEntity(ctx, entity);
+    }
+    // The world entity goes last, so a hook can read world traits while the rest is destroyed.
+    // The events still waiting are for entities that are gone, and its destroy would deliver them.
+    dropQueryEvents(ctx);
+    applyDestroyEntity(ctx, worldEntity);
 
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
@@ -464,7 +449,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
     ctx.observedRemovals = [];
-    ctx.trackedTraits = [];
 
     releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
@@ -482,7 +466,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx);
-    ctx.stamped.length = 0;
     // A world with ids of its own starts over with a space of its own.
     ctx.archetypes = createArchetypeGraph(
       ctx.archetypes.space === sharedSpace ? sharedSpace : createArchetypeSpace(),
@@ -514,7 +497,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
+    ctx.worldEntity = recreate ? createEntity(ctx, [IsExcluded]) : null;
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);

@@ -295,7 +295,7 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
 
 export const readAoS: GetAccessor = (_ctx, index, store) => store[index >>> 10][index & 1023];
 
-const noop = () => undefined;
+export const noop = () => undefined;
 
 const createAddFunction: Record<StoreType, (schema: Schema) => AddAccessor> = {
   soa: createSoAAddFunction,
@@ -379,7 +379,7 @@ export function createSchemaAccessors(
     set: createSetFunction[type](schema, locate),
     get: createGetFunction[type](schema, locate),
     getInto: createGetIntoFunction[type](schema, locate),
-    remove: noop,
+    remove: createReleaseFunction(schema) ?? noop,
     cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
   };
 }

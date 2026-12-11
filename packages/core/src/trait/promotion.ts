@@ -5,7 +5,6 @@ import { $internal } from '../internal';
 import { revokeTableAccess } from '../storage/entity-access';
 import { weighRowWalks } from '../query/archetypes';
 import type { WorldContext } from '../world/types';
-import { listeners } from './hooks';
 import { holdTraitMembership } from './membership';
 import { getTraitInstance } from './registry';
 import { ensureSharedStore } from './shared-records';
@@ -109,6 +108,4 @@ function promoteTrait(trait: Trait) {
   // The trait's first reader, writer and list of archetypes stay on it. Emptied, they find no row
   // for any entity and go on to where the trait is stored now.
   revokeTableAccess(trait, tables);
-  // What an archetype answers for its entities was worked out with the trait in the tables.
-  listeners.revision++;
 }

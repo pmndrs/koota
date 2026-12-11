@@ -1,8 +1,6 @@
 import type { SparseSet } from '@koota/collections';
-import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { notifyQuerySubscribers } from './updates';
-import { clearTrackedPairs } from './tracking';
 import type { QueryInstance } from './types';
 
 /** Leave active readers on their starting array and apply changes to a fresh one. */
@@ -26,7 +24,6 @@ export function clearQueryResults(query: QueryInstance) {
 
 /** Expired history leaves both batches without emitting a second removal event. */
 export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
-  if (query.reader !== null) clearTrackedPairs(query, getEntityId(entity));
   if (query.readers !== 0) detachWalkedSet(query);
   if (query.entities.length !== 0) query.entities.remove(entity);
   if (query.exposed.length !== 0) query.exposed.remove(entity);

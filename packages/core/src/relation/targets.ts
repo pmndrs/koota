@@ -164,10 +164,7 @@ export function detachRelationTargets(instance: TraitInstance, entity: Entity): 
   instance.version++;
 }
 
-/**
- * Clear the forward targets and their index slots of a destroyed source. They are kept while it
- * dies, so its queries can still test its pairs as they let it go.
- */
+/** Clear the forward targets and their index slots of a dying source, once its queries have let it go. */
 export function clearDyingTargets(instance: TraitInstance, eid: number, exclusive: boolean): boolean {
   const p = eid >>> 10;
   const o = eid & 1023;

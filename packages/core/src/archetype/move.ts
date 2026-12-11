@@ -11,23 +11,15 @@ import {
   holdEntityMembership,
   holdTraitMembership,
   holdsTrait,
-  settleRemoval,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import {
-  dropRemnantById,
-  ensureRemnantCarry,
-  gainRemnantById,
-  readLostValue,
-  recordRemnant,
-  refreshRemnantReaders,
-} from '../trait/remnant';
 import { isArchetypeQuiet, isTraitQuiet, stepArchetype } from './graph';
+import { noop } from '../storage/accessors';
 import { ensureRowFill, giveRowValue } from '../storage/table';
-import { getArchetype, getRow, moveRow, moveRowCarrying, placeRow } from './rows';
+import { getArchetype, getRow, moveRow, placeRow } from './rows';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /** A move in one direction lists nothing for the other. */
@@ -67,15 +59,9 @@ export function moveEntity(
   // recorded them, so only their revisions advance.
   if (removed.length === 0 && isArchetypeQuiet(after) && splitsEvery(added)) {
     for (let i = 0; i < added.length; i++) added[i].version++;
-    if (ctx.remnantTraits.length !== 0) /* @cold */ {
-      dropRegainedRemnants(ctx, entity, added);
-    }
     return;
   }
   settleMove(ctx, entity, eid, added, removed);
-  if (ctx.remnantTraits.length !== 0) /* @cold */ {
-    dropRegainedRemnants(ctx, entity, added);
-  }
 }
 
 /**
@@ -112,7 +98,6 @@ function settleMove(
   for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
 
   reconcileMove(ctx, entity, added, removed);
-  for (let i = 0; i < removed.length; i++) settleRemoval(eid, removed[i]);
 
   for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
 }
@@ -165,7 +150,8 @@ function moveRecords(
   }
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
-    instance.trait[$internal].remove(ctx, eid, instance.store);
+    const remove = instance.trait[$internal].remove;
+    if (remove !== noop) remove(eid, instance.store);
   }
 }
 
@@ -302,10 +288,6 @@ export function addTableTrait(
   instance: TraitInstance,
   value: unknown
 ) {
-  // An entity that lost the trait to a Removed reader holds its remnant, which goes as it returns.
-  if (instance.remnant !== null) /* @cold */ {
-    if (addTableTraitOverRemnant(ctx, entity, instance, value)) return;
-  }
   const graph = ctx.archetypes;
   const accessors = instance.trait[$internal].rowAccessors!;
   // A tag stores nothing, so it has no record to make or write.
@@ -330,9 +312,6 @@ export function addEntityTrait(
   instance: TraitInstance,
   value: unknown
 ) {
-  if (instance.remnant !== null) /* @cold */ {
-    if (addEntityTraitOverRemnant(ctx, entity, instance, value)) return;
-  }
   const eid = getEntityId(entity);
   instance.trait[$internal].add(ctx, eid, instance.store, value);
   holdEntityMembership(eid, instance);
@@ -354,11 +333,6 @@ export function removeTraitFromEntity(ctx: WorldContext, entity: Entity, instanc
 
 /** The row crosses the trait's edge back. A living entity that loses a table trait is counted. */
 export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  // A trait a Removed reader names leaves its value in its remnant.
-  if (instance.remnant !== null) /* @cold */ {
-    removeTableTraitIntoRemnant(ctx, entity, instance);
-    return;
-  }
   const eid = getEntityId(entity);
   // The archetype the row joins has every column the two share.
   const graph = ctx.archetypes;
@@ -370,18 +344,14 @@ export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: Tr
   reconcileTraitQueries(ctx, entity, instance, 'remove');
 }
 
-/** The value is let go where it stands and the mask records the loss. */
+/** The references the value holds are let go where it stands and the mask records the loss. */
 export function removeEntityTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  if (instance.remnant !== null) /* @cold */ {
-    removeEntityTraitIntoRemnant(ctx, entity, instance);
-    return;
-  }
   const eid = getEntityId(entity);
-  instance.trait[$internal].remove(ctx, eid, instance.store);
+  const remove = instance.trait[$internal].remove;
+  if (remove !== noop) remove(eid, instance.store);
   dropEntityMembership(eid, instance);
 
   reconcileTraitQueries(ctx, entity, instance, 'remove');
-  settleRemoval(eid, instance);
 }
 
 /** Steps 3 and 4 for a trait the entity gains. These kinds are stored by entity id, so no row moves. */
@@ -426,195 +396,4 @@ export function swapTraitMembership(
   if (after !== undefined) holdTraitMembership(eid, after);
   if (gained !== undefined) holdTraitMembership(eid, gained);
   if (lost !== undefined) dropTraitMembership(eid, lost);
-}
-
-/*
- * Removals a Removed reader names leave a remnant. The trait's removal and the remnant's gain are
- * one move where both are in the tables, the value carried across, and adding the trait back
- * takes the remnant away in the same way. A remnant kept by entity id is gained and dropped where
- * the entity stands.
- */
-
-/** A table trait's removals are counted, so the world weighs moving it out of the tables. */
-function countRemoval(ctx: WorldContext, instance: TraitInstance) {
-  if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
-}
-
-/** Removes a table trait into its remnant. */
-export function removeTableTraitIntoRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance
-) {
-  const remnant = instance.remnant!;
-  const eid = getEntityId(entity);
-  const graph = ctx.archetypes;
-  countRemoval(ctx, instance);
-  // The archetype without the trait has every column the two share, so its compiled copy moves
-  // them. A remnant kept by entity id takes the value read before the row moves.
-  const rest = stepArchetype(graph, getArchetype(graph, entity), instance);
-  if (remnant.splits) crossIntoRemnant(graph, entity, eid, instance, remnant, rest);
-  else {
-    const value = readLostValue(ctx, eid, instance);
-    moveRow(graph, entity, eid, rest, rest, false);
-    gainRemnantById(ctx, eid, remnant, value);
-  }
-  dropTableMembership(instance);
-  reconcileTraitQueries(ctx, entity, instance, 'remove');
-  recordRemnant(ctx, entity, remnant);
-}
-
-/** The row crosses the trait's edge and its remnant's in one move, carrying the value across. */
-function crossIntoRemnant(
-  graph: ArchetypeGraph,
-  entity: Entity,
-  eid: number,
-  instance: TraitInstance,
-  remnant: TraitInstance,
-  rest: Archetype
-) {
-  const after = stepArchetype(graph, rest, remnant);
-  moveRowCarrying(graph, entity, eid, after, rest, ensureRemnantCarry(instance, remnant));
-  holdTraitMembership(eid, remnant);
-}
-
-/** Removes a trait stored by entity id into its remnant. Its value is read before it goes. */
-export function removeEntityTraitIntoRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance
-) {
-  const remnant = instance.remnant!;
-  const eid = getEntityId(entity);
-  const value = readLostValue(ctx, eid, instance);
-  instance.trait[$internal].remove(ctx, eid, instance.store);
-  dropEntityMembership(eid, instance);
-  reconcileTraitQueries(ctx, entity, instance, 'remove');
-  settleRemoval(eid, instance);
-  if (remnant.splits) gainRemnantRow(ctx, entity, eid, remnant, value);
-  else gainRemnantById(ctx, eid, remnant, value);
-  recordRemnant(ctx, entity, remnant);
-}
-
-/** A remnant in the tables is crossed into and the value written to its column. */
-function gainRemnantRow(
-  ctx: WorldContext,
-  entity: Entity,
-  eid: number,
-  remnant: TraitInstance,
-  value: unknown
-) {
-  const graph = ctx.archetypes;
-  const before = getArchetype(graph, entity);
-  const after = stepArchetype(graph, before, remnant);
-  const row = moveRow(graph, entity, eid, after, before, false);
-  writeRemnant(remnant, after.id, row, value);
-  holdTraitMembership(eid, remnant);
-}
-
-/** Writes a lost value into a remnant's columns at a row. A tag remnant stores nothing. */
-export function writeRemnant(remnant: TraitInstance, archetype: number, row: number, value: unknown) {
-  const accessors = remnant.trait[$internal].rowAccessors!;
-  if (accessors.write !== undefined) {
-    accessors.write(remnant.store, archetype, row, accessors.init(value));
-  }
-}
-
-/**
- * Adds a table trait back to an entity that holds its remnant, and the row loses the remnant in
- * the same move. Returns false for an entity without the remnant, or one whose remnant is kept by
- * entity id, which goes where it stands before the add takes its usual path.
- */
-export function addTableTraitOverRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  value: unknown
-): boolean {
-  const remnant = instance.remnant!;
-  if (!holdsTrait(ctx, getEntityId(entity), remnant)) return false;
-  if (!remnant.splits) {
-    dropRemnant(ctx, entity, remnant);
-    return false;
-  }
-  addTableTraitAcrossRemnant(ctx, entity, instance, remnant, value);
-  return true;
-}
-
-function addTableTraitAcrossRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  remnant: TraitInstance,
-  value: unknown
-) {
-  const graph = ctx.archetypes;
-  const accessors = instance.trait[$internal].rowAccessors!;
-  const write = accessors.write;
-  const record = write === undefined ? undefined : accessors.init(value);
-  const rest = stepArchetype(graph, getArchetype(graph, entity), remnant);
-  const after = stepArchetype(graph, rest, instance);
-  const row = moveRow(graph, entity, getEntityId(entity), after, rest, false);
-  if (write !== undefined) write(instance.store, after.id, row, record);
-  instance.version++;
-  countRemoval(ctx, remnant);
-  dropTableMembership(remnant);
-  refreshRemnantReaders(ctx, entity, remnant);
-  reconcileTraitQueries(ctx, entity, instance, 'add');
-  emitTraitAdded(entity, instance, undefined);
-}
-
-/** The same for a trait stored by entity id, whose remnant goes after it is added. */
-export function addEntityTraitOverRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  value: unknown
-): boolean {
-  if (!holdsTrait(ctx, getEntityId(entity), instance.remnant!)) return false;
-  addEntityTraitAcrossRemnant(ctx, entity, instance, value);
-  return true;
-}
-
-function addEntityTraitAcrossRemnant(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  value: unknown
-) {
-  const eid = getEntityId(entity);
-  instance.trait[$internal].add(ctx, eid, instance.store, value);
-  holdEntityMembership(eid, instance);
-  reconcileTraitQueries(ctx, entity, instance, 'add');
-  dropRemnant(ctx, entity, instance.remnant!);
-  emitTraitAdded(entity, instance, undefined);
-}
-
-/** Takes a remnant off a living entity: crossed back over in the tables, or where it stands. */
-export function dropRemnant(ctx: WorldContext, entity: Entity, remnant: TraitInstance) {
-  const eid = getEntityId(entity);
-  if (remnant.splits) dropRemnantRow(ctx, entity, eid, remnant);
-  else dropRemnantById(ctx, eid, remnant);
-  refreshRemnantReaders(ctx, entity, remnant);
-}
-
-function dropRemnantRow(ctx: WorldContext, entity: Entity, eid: number, remnant: TraitInstance) {
-  const graph = ctx.archetypes;
-  const after = stepArchetype(graph, getArchetype(graph, entity), remnant);
-  moveRow(graph, entity, eid, after, after, false);
-  countRemoval(ctx, remnant);
-  dropTableMembership(remnant);
-}
-
-/** After a move that added several traits, takes off the remnants of those the entity regained. */
-export function dropRegainedRemnants(ctx: WorldContext, entity: Entity, added: TraitInstance[]) {
-  for (let i = 0; i < added.length; i++) dropRegainedRemnant(ctx, entity, added[i]);
-}
-
-/** The same for one trait the entity gained. */
-export function dropRegainedRemnant(ctx: WorldContext, entity: Entity, added: TraitInstance) {
-  const remnant = added.remnant;
-  if (remnant !== null && holdsTrait(ctx, getEntityId(entity), remnant)) {
-    dropRemnant(ctx, entity, remnant);
-  }
 }
