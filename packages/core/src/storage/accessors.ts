@@ -1,7 +1,7 @@
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
 import { getStride, isRequired } from './schema';
-import { createColumn, growColumns } from './stores';
+import { createColumn, createReleaseFunction, growColumns } from './stores';
 import type {
   AddAccessor,
   GetAccessor,
@@ -268,7 +268,7 @@ export function createSchemaAccessors(schema: Schema, type: StoreType): TraitAcc
     set: createSetFunction[type](schema),
     get: createGetFunction[type](schema),
     getInto: createGetIntoFunction[type](schema),
-    remove: noop,
+    remove: createReleaseFunction(schema) ?? noop,
     cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
   };
 }

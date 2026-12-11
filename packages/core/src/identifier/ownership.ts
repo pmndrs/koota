@@ -8,7 +8,12 @@ import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
 import { settleWrite } from '../trait/add-batch';
-import { emit, notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
+import {
+  emitSubscribers,
+  hasSubscribers,
+  notifyReplacedTarget,
+  notifyTraitAdded,
+} from '../trait/hooks';
 import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, TraitInstance } from '../trait/types';
@@ -254,11 +259,19 @@ export function getIdentifierOwners(
   return owners;
 }
 
-/** Release the key before membership, then tell the queries and subscribers of that key. */
+/** Tell the subscribers of the key an entity holds, before the key is released. */
+export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
+  const subs = instance.removeSubscriptions;
+  if (!hasSubscribers(subs)) return;
+  const eid = getEntityId(entity);
+  const key = instance.identifier!.targets[eid >>> 10][eid & 1023];
+  emitSubscribers(subs, entity, key);
+}
+
+/** Release the key before membership, then tell the queries of that key. The caller has told the subscribers. */
 export function releaseIdentifierTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const target = releaseIdentifier(entity, instance);
   batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
-  emit(instance.removeSubscriptions, entity, target);
 }
 
 function reconcileIdentifierRemoval(

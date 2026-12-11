@@ -114,8 +114,6 @@ container.destroy()
 world.has(itemA) // False, items are destroyed with container
 ```
 
-A `Removed` query can still read the pairs of entities destroyed this way. See [destroyed entities](query-modifiers.md#destroyed-entities).
-
 ## Exclusive relations
 
 Exclusive relations ensure each entity can only have one target.
@@ -263,13 +261,12 @@ player.has(Likes(banana)) // false
 
 ## Tracking relation changes
 
-Relations work with tracking modifiers to detect when entities gain, lose, or update relations. Use a relation store to track data writes.
+Relations work with tracking modifiers to detect when entities gain or update relations. Use a relation store to track data writes. To react to a relation being removed, subscribe to its [events](events.md#relation-and-identifier-events).
 
 ```js
-import { createAdded, createRemoved, createChanged } from 'koota'
+import { createAdded, createChanged } from 'koota'
 
 const Added = createAdded()
-const Removed = createRemoved()
 const Changed = createChanged()
 
 const ChildOf = relation({ store: { priority: 0 } })
@@ -277,21 +274,17 @@ const ChildOf = relation({ store: { priority: 0 } })
 // Track when any entity adds the ChildOf relation
 const newChildren = world.query(Added(ChildOf))
 
-// Track when any entity removes the ChildOf relation
-const orphaned = world.query(Removed(ChildOf))
-
 // Track relation additions and data writes
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it, including when the entity or the target is destroyed. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
 
 // Track one pair
 const newChildren = world.query(Added(ChildOf(parent)))
-const lostChildren = world.query(Removed(ChildOf(parent)))
 const updatedChildren = world.query(Changed(ChildOf(parent)))
 
 // Track pairs with a relation filter
@@ -306,7 +299,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 Relations emit events per **pair**. This makes it easy to know exactly which target was involved.
 
 - `onAdd(Relation, (entity, target) => {})` triggers when `entity.add(Relation(target))` is called.
-- `onRemove(Relation, (entity, target) => {})` triggers when `entity.remove(Relation(target))` is called.
+- `onRemove(Relation, (entity, target) => {})` triggers when `entity.remove(Relation(target))` is called, or when the entity or its target is destroyed.
 - `onChange(Relation, (entity, target) => {})` triggers when a pair is added or its store data is written. Pair additions also fire for relations without a store.
 
 ```js

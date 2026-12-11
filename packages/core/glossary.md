@@ -4,7 +4,7 @@ At its core, Koota is a **world** that owns **entities** and gives them data thr
 
 **[World](src/world/)**. The runtime context that owns a set of entities and their data. Worlds can share trait definitions. Each query runs against one world. By default, worlds share a page table that maps entity pages to their owners. An isolated world has its own page table and entity ID space.
 
-**[Entity](src/entity/)**. A handle used to look up all the records and relations belonging to one entity in a world. The handle stays the same as that data changes. Entity ids are leased to worlds in **pages** of 1024, and per-entity state is stored by page. Entity hooks report an entity being created and destroyed.
+**[Entity](src/entity/)**. A handle used to look up all the records and relations belonging to one entity in a world. The handle stays the same as that data changes. A destroyed entity keeps nothing, and its id is reused under a new handle. Entity ids are leased to worlds in **pages** of 1024, and per-entity state is stored by page. Entity hooks report an entity being created and destroyed.
 
 **[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait.
 
@@ -20,6 +20,6 @@ At its core, Koota is a **world** that owns **entities** and gives them data thr
 
 **[View](src/view/)**. A sequence of entities that can be walked with their records. A query supplies its matching entities and an ordered relation keeps a list. Sorting a query derives a new order, while sorting an ordered relation reorders its list in place. A view chooses which traits a walk hands back, so it can expose just positions even when velocity is also required to match.
 
-**[Command](src/command/)**. An operation captured as data, so the world can decide when it runs. Each domain defines its own commands. With nothing else running, a command applies at once. While a command, a walk or a hook is running, new commands wait in the **buffer**. When that work finishes, the buffered commands apply in the order they were issued. An add command **writes**, **settles** then **notifies**. A remove command notifies, writes then settles.
+**[Command](src/command/)**. An operation captured as data, so the world can decide when it runs. Each domain defines its own commands. With nothing else running, a command applies at once. While a command, a walk or a hook is running, new commands wait in the **buffer**. When that work finishes, the buffered commands apply in the order they were issued. A command runs in **phases**, and each phase covers everything the command changes before the next begins. An add command **writes**, **settles** then **notifies**, so a hook sees all that the entity gained. A remove command notifies, writes then settles, and a destroy command does the same for every trait the entity holds, so a hook sees the entity whole one last time.
 
 **[Actions](src/actions.ts)**. A group of named operations that read or write a world’s data. An action such as `equip` can link a character to an item and update the character’s traits.

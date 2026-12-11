@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createAdded,
-  createChanged,
-  createRemoved,
-  createWorld,
-  relation,
-  trait,
-  type Entity,
-} from '../../src';
+import { createAdded, createChanged, createWorld, relation, trait, type Entity } from '../../src';
 
 describe('relation filter events', () => {
   const Active = trait();
@@ -90,7 +82,6 @@ describe('relation filter events', () => {
   it('reports a target change to tracking queries as it reports the same pair change', () => {
     const run = (mode: 'pair' | 'target') => {
       const Added = createAdded();
-      const Removed = createRemoved();
       const Changed = createChanged();
       const world = createWorld();
       const parent = world.spawn();
@@ -103,10 +94,6 @@ describe('relation filter events', () => {
       const read = () => [
         world
           .query(Added(ChildOf(Active)))
-          .toArray()
-          .map((entity) => entity === child),
-        world
-          .query(Removed(ChildOf(Active)))
           .toArray()
           .map((entity) => entity === child),
         world
@@ -134,7 +121,7 @@ describe('relation filter events', () => {
     const byTarget = run('target');
     expect(byTarget).toEqual(run('pair'));
     // The first change is an add and the second a remove.
-    expect(byTarget[0]).toEqual([[true], [], [true]]);
-    expect(byTarget[1]).toEqual([[], [true], []]);
+    expect(byTarget[0]).toEqual([[true], [true]]);
+    expect(byTarget[1]).toEqual([[], []]);
   });
 });

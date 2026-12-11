@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import {
   createAdded,
   createChanged,
-  createRemoved,
   createQuery,
   createWorld,
   identifier,
@@ -348,18 +347,15 @@ describe('Scoped identifiers', () => {
 
   it('tracks a reparent as a relation change without assigning the local name again', () => {
     const Added = createAdded();
-    const Removed = createRemoved();
     const Changed = createChanged();
     const first = world.spawn();
     const second = world.spawn();
     const motor = world.spawn(ChildOf(first), Name('motor'));
     world.query(Added(ChildOf(second)));
-    world.query(Removed(ChildOf(first)));
     world.query(Changed(ChildOf));
     world.query(Changed(Name));
     motor.add(ChildOf(second));
     expect(world.query(Added(ChildOf(second))).toArray()).toEqual([motor]);
-    expect(world.query(Removed(ChildOf(first))).toArray()).toEqual([motor]);
     expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
     expect(world.query(Changed(Name)).toArray()).toEqual([]);
   });

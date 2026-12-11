@@ -30,24 +30,32 @@ export function createStoreFactory(schema: Schema): () => unknown {
   return factory;
 }
 
-/** Compile reference cleanup once. Numeric and boolean columns need no eviction work. */
-export function createClearFunction(
+function releaseAoS(index: number, store: any) {
+  store[index >>> 10][index & 1023] = undefined;
+}
+
+/**
+ * Compile the release of the references a removed value holds. Numeric and boolean columns hold
+ * none, so a schema of only those has nothing to release.
+ */
+export function createReleaseFunction(
   schema: Schema
 ): ((index: number, store: any) => void) | undefined {
-  if (typeof schema === 'function') {
-    return (index, store) => {
-      store[index >>> 10][index & 1023] = undefined;
-    };
-  }
+  if (typeof schema === 'function') return releaseAoS;
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
     const column = `store[${JSON.stringify(key)}][p]`;
     if (Array.isArray(field)) {
+      const refOffsets: number[] = [];
       for (let i = 0; i < field.length; i++) {
-        if (typeof field[i] !== 'number' && typeof field[i] !== 'boolean') {
-          writes.push(`${column}[o * ${field.length} + ${i}] = undefined;`);
-        }
+        if (typeof field[i] !== 'number' && typeof field[i] !== 'boolean') refOffsets.push(i);
+      }
+      if (refOffsets.length === 1) {
+        writes.push(`${column}[o * ${field.length} + ${refOffsets[0]}] = undefined;`);
+      } else if (refOffsets.length > 1) {
+        const clears = refOffsets.map((i) => `c[b + ${i}] = undefined;`).join(' ');
+        writes.push(`{ var c = ${column}, b = o * ${field.length}; ${clears} }`);
       }
     } else if (typeof field !== 'number' && typeof field !== 'boolean') {
       writes.push(`${column}[o] = undefined;`);

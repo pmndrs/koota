@@ -5,7 +5,6 @@ import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
 import { notifyWrite, settleWrite } from '../trait/add-batch';
 import { emit, notifyTraitAdded } from '../trait/hooks';
-import { DESTROYED_WORD, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -82,6 +81,21 @@ export function addMachineTrait(
   changeMachine(ctx, entity, machine, member, params, false, false, batch);
 }
 
+/**
+ * The notify phase of leaving the machine. Tells the subscribers of the current state and of the
+ * machine while both are still held. Only the machine itself can be removed, so a state tells no one.
+ */
+export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Trait) {
+  const machine = member[$internal].machine!;
+  if (member !== machine.trait) return;
+  const state = getCurrentState(ctx, entity, machine);
+  if (state === undefined) return;
+  const instances = ctx.traitInstances;
+  emit(instances[state.id]!.removeSubscriptions, entity);
+  emit(instances[member.id]!.removeSubscriptions, entity);
+}
+
+/** Leave the machine. The caller has told the subscribers of the state and of the machine. */
 export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Trait, dying = false) {
   const machine = member[$internal].machine!;
   if (!dying && member !== machine.trait) {
@@ -146,7 +160,7 @@ function switchMachineState(
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
   emit(before.removeSubscriptions, entity);
-  before.trait[$internal].remove(ctx, eid, before.store);
+  before.trait[$internal].remove(eid, before.store);
   if (before === after) after.trait[$internal].set(eid, after.store, prepared);
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
@@ -178,16 +192,7 @@ function changeMachinePresence(
     setTraitMembership(ctx, entity, after);
     setTraitMembership(ctx, entity, marker);
   } else if (before) {
-    emit(before.removeSubscriptions, entity);
-    emit(marker.removeSubscriptions, entity);
-    before.trait[$internal].remove(ctx, eid, before.store);
-    if (dying) {
-      for (const generation of ctx.entityMasks) {
-        const page = generation[eid >>> 10];
-        if (page !== EMPTY_MASK_PAGE)
-          page[((eid & 1023) << 2) + DESTROYED_WORD] |= page[(eid & 1023) << 2];
-      }
-    }
+    before.trait[$internal].remove(eid, before.store);
     clearTraitMembership(ctx, entity, before);
     clearTraitMembership(ctx, entity, marker);
   }

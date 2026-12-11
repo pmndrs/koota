@@ -139,8 +139,8 @@ export function removeFromRelationSources(
 }
 
 /**
- * A destroyed entity keeps its targets and pair data until eviction, so only the reverse
- * index, which lives on the targets, lets go of it.
+ * Take a dying entity out of the reverse index, which lives on its targets. Its own target list
+ * is cleared once the removal has been reported.
  */
 export function detachRelationTargets(instance: TraitInstance, entity: Entity): void {
   const eid = getEntityId(entity);
@@ -157,8 +157,8 @@ export function detachRelationTargets(instance: TraitInstance, entity: Entity): 
   instance.version++;
 }
 
-/** Clear the forward targets and their index slots when a retained source is evicted. */
-export function clearRetainedTargets(
+/** Clear the forward targets and their index slots of a destroyed source. */
+export function clearSourceTargets(
   instance: TraitInstance,
   eid: number,
   exclusive: boolean
@@ -215,8 +215,8 @@ export /* @inline */ function getRelationTargets(
 }
 
 /**
- * The targets an entity holds, as the relation stores them. A dying entity keeps them until it is
- * evicted. An exclusive relation stores one target, which gets a list of its own.
+ * The targets an entity holds, as the relation stores them. A dying entity keeps them until its
+ * pairs have been reported. An exclusive relation stores one target, which gets a list of its own.
  */
 export function getStoredRelationTargets(instance: TraitInstance, entity: Entity): readonly Entity[] {
   const eid = getEntityId(entity);
@@ -335,7 +335,6 @@ export function hasRelationTargetInSet(
 
 /**
  * Check if an entity has a concrete relation pair (specific target or wildcard).
- * Target slots cover live pairs and pairs retained for Removed query filters.
  * Does not handle targetQuery. The query layer and the trait ops resolve that.
  */
 export /* @inline @pure */ function hasRelationPair(

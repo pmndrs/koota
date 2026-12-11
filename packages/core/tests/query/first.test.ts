@@ -3,7 +3,6 @@ import {
   createAdded,
   createChanged,
   createQuery,
-  createRemoved,
   createWorld,
   Not,
   relation,
@@ -84,7 +83,6 @@ describe('queryFirst', () => {
   it.each([
     ['added', createAdded],
     ['changed', createChanged],
-    ['removed', createRemoved],
   ] as const)('consumes and resets the entire %s batch', (type, createTracker) => {
     const Foo = trait();
     const Bar = trait();
@@ -92,7 +90,7 @@ describe('queryFirst', () => {
     const query = createQuery(Tracked(Foo, Bar));
     const a = world.spawn();
     const b = world.spawn();
-    if (type !== 'added') {
+    if (type === 'changed') {
       a.add(Foo, Bar);
       b.add(Foo, Bar);
     }
@@ -100,7 +98,6 @@ describe('queryFirst', () => {
 
     for (const entity of [a, b]) {
       if (type === 'added') entity.add(Foo, Bar);
-      else if (type === 'removed') entity.remove(Foo, Bar);
       else {
         entity.changed(Foo);
         entity.changed(Bar);
@@ -113,14 +110,10 @@ describe('queryFirst', () => {
     if (type === 'added') {
       b.remove(Foo, Bar);
       b.add(Foo);
-    } else if (type === 'removed') {
-      b.add(Foo, Bar);
-      b.remove(Foo);
     } else b.changed(Foo);
     expect(world.queryFirst(Tracked(Foo, Bar))).toBeUndefined();
 
     if (type === 'added') b.add(Bar);
-    else if (type === 'removed') b.remove(Bar);
     else b.changed(Bar);
     expect(world.queryFirst(query)).toBe(b);
     expect(world.queryFirst(query)).toBeUndefined();

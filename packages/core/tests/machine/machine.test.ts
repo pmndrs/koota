@@ -4,7 +4,6 @@ import {
   trait,
   machine,
   createAdded,
-  createRemoved,
   createChanged,
   Not,
   Or,
@@ -43,9 +42,10 @@ describe('machines', () => {
     firstWorld.add(Download);
     firstWorld.onTransition(Download, removed);
     firstWorld.reset();
+    // The world entity is destroyed last.
     expect(removed.mock.calls.map((call) => call.slice(1, 3))).toEqual([
-      [Wanted, undefined],
       [Loading, undefined],
+      [Wanted, undefined],
     ]);
     expect(Download.current(firstWorld.spawn(Download))).toBe(Wanted);
     expect(Download.current(second)).toBe(Wanted);
@@ -246,33 +246,24 @@ describe('machines', () => {
     }
   );
 
-  it('preserves coalesced Added, Removed and Changed semantics', () => {
-    const { Wanted, Loading, Failed, Download } = download();
+  it('preserves coalesced Added and Changed semantics', () => {
+    const { Loading, Failed, Download } = download();
     const world = createWorld();
     const Added = createAdded(),
-      Removed = createRemoved(),
       Changed = createChanged();
     const entity = world.spawn(Download);
     world.query(Added(Loading));
-    world.query(Removed(Wanted));
     world.query(Changed(Loading));
     world.query(Added(Download));
-    world.query(Removed(Download));
     Download.enter(entity, Loading);
     expect(world.query(Added(Loading)).toArray()).toEqual([entity]);
     expect(world.query(Changed(Loading)).toArray()).toEqual([entity]);
-    expect(world.query(Removed(Wanted)).toArray()).toEqual([entity]);
     expect(world.query(Added(Download)).length).toBe(0);
-    expect(world.query(Removed(Download)).length).toBe(0);
-    world.query(Removed(Loading));
     Download.enter(entity, Loading({ requestId: 9 }));
-    expect(world.query(Removed(Loading)).length).toBe(0);
     expect(world.query(Added(Loading)).toArray()).toEqual([entity]);
     Download.enter(entity, Loading);
     Download.enter(entity, Failed);
     expect(world.query(Added(Loading)).length).toBe(0);
-    entity.remove(Download);
-    expect(world.query(Removed(Download)).toArray()).toEqual([entity]);
     world.destroy();
   });
 
@@ -339,23 +330,16 @@ describe('machines', () => {
     world.destroy();
   });
 
-  it('removes machines once on destruction and retains state data across mask words', () => {
+  it('removes machines once on destruction and reports the state it held', () => {
     const A = trait({ value: 7 }),
       B = trait();
     const State = machine({ states: { A, B }, initial: A });
     const world = createWorld();
-    world.query(A);
-    for (let i = 0; i < 35; i++) world.query(trait());
     const entity = world.spawn(State);
-    const Removed = createRemoved();
-    world.query(Removed(A), State);
     const events = vi.fn();
     world.onTransition(State, events);
     entity.destroy();
     expect(events).toHaveBeenCalledExactlyOnceWith(entity, A, undefined, { value: 7 });
-    const values: unknown[] = [];
-    world.query(Removed(A), State).each((value) => values.push({ value: value.value }));
-    expect(values).toEqual([{ value: 7 }]);
     world.destroy();
   });
 
@@ -471,6 +455,23 @@ describe('machine self transitions', () => {
 
     Download.enter(entity, Loading({ requestId: 3, last: 7 }));
     expect(entity.get(Loading)).toEqual({ requestId: 3, attempts: 0, last: 7 });
+    world.destroy();
+  });
+
+  it('notifies state onRemove hooks on destroy even without a marker hook', () => {
+    const { Wanted, Loading, Download } = download();
+    const world = createWorld();
+    const seen: [number, boolean, boolean][] = [];
+    world.onRemove(Loading, (entity) => {
+      seen.push([entity.get(Loading)!.requestId, entity.has(Loading), entity.has(Download)]);
+    });
+
+    const entity = world.spawn(Loading({ requestId: 42 }));
+    const idle = world.spawn(Wanted);
+    entity.destroy();
+    idle.destroy();
+
+    expect(seen).toEqual([[42, true, true]]);
     world.destroy();
   });
 });

@@ -35,7 +35,7 @@ declare const $entityBrand: unique symbol;
  */
 export type Entity = number & { readonly [$entityBrand]: true } & WithEntityMethods<EntityMethods>;
 
-/** Trait and relation reads require liveness. Read retained values through Removed query iteration. */
+/** Trait and relation reads require liveness. */
 export type EntityMethods = {
   add: (...traits: ConfigurableTrait[]) => void;
   /** Set the value if the entity has the trait or pair, or add it with the value if it does not. */
@@ -78,14 +78,7 @@ export type EntityMethods = {
 export type EntityIndex = {
   /** The number of currently alive entities. */
   aliveCount: number;
-  /** Reusable entries immediately after the alive region. Retained entries follow them. */
-  freeCount: number;
-  /** Counts every entity that left the alive region. Removal history reads it as a clock. */
-  releases: number;
-  /**
-   * Packed entities in three regions: alive, reusable, retained. Eviction bumps the generation
-   * before moving a retained entry into the reusable region.
-   */
+  /** Alive entities, then the next handle of each freed id. The last one freed is reused first. */
   dense: Entity[];
   /**
    * Where each entity is in dense, by entity id. It is the allocator's list, held here so a
