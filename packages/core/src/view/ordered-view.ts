@@ -279,7 +279,7 @@ class SortedKeys {
         return this.collect(entities);
       }
       for (let i = 0; i < entities.length; i++) {
-        visit(get(ctx, getEntityId(entities[i]), store), i);
+        visit(get(getEntityId(entities[i]), store), i);
       }
     };
   }

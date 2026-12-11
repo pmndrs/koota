@@ -10,20 +10,12 @@ import type {
   QueryParameter,
   ReadModifier,
   ReadTerm,
-  RowTraitsFromParameters,
   RowWalks,
   UnwrapModifierData,
 } from '../query/types';
 import type { RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
-import type {
-  ExtractSchema,
-  IsTag,
-  Trait,
-  TraitInstance,
-  TraitOut,
-  TraitRecord,
-} from '../trait/types';
+import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -70,44 +62,6 @@ export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
 export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
 
-/** World traits and projected relation targets come from outside the entity's row. */
-type NonRowProjection<P> =
-  P extends ReadModifier<infer R>
-    ? Extract<R[number], GlobalModifier>
-    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
-
-type SelectedRowTraits<T extends QueryParameter[]> = QueryParameter[] extends T
-  ? Trait[]
-  : NonRowProjection<T[number]> extends never
-    ? number extends T['length']
-      ? Trait[]
-      : RowTraitsFromParameters<T>
-    : never;
-
-type RowValue<T extends Trait[]> = number extends T['length']
-  ? unknown
-  : [] extends T
-    ? never
-    : T extends [infer Only extends Trait]
-      ? TraitRecord<Only>
-      : { [K in keyof T]: TraitRecord<T[K]> };
-
-/** One selected trait returns its record. Several return a tuple in selection order. */
-export type RowFromParameters<T extends QueryParameter[]> = RowValue<SelectedRowTraits<T>>;
-
-type GetRow<T extends Trait[]> =
-  RowValue<T> extends never
-    ? never
-    : [T] extends [[infer Only extends Trait]]
-      ? {
-          (entity: Entity): TraitRecord<Only>;
-          <O extends TraitOut<Only>>(entity: Entity, out: O): O;
-        }
-      : (entity: Entity, out?: RowValue<T>) => RowValue<T>;
-
-/** Implementation signature behind each view's typed getter. */
-export type RowGet = (entity: Entity, out?: unknown) => unknown;
-
 /** An entity sequence with access to its selected trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   readonly length: number;
@@ -126,15 +80,6 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
   /** Whether the entity is in the view. */
   has(entity: Entity): boolean;
-  /**
-   * Reads the row of an entity in the view, such as a neighbor found during a walk. One trait
-   * reads as its record, several as a tuple. The entity must be in the view, so check with has
-   * when it may not be. A missing selected trait throws. Removed queries can read retained values.
-   * Select entity data traits to read a view that projects a relation target or a world trait.
-   * Schema traits return snapshots and factory traits return their stored values.
-   * Pass a schema record or a previous result tuple as out to reuse it.
-   */
-  readonly get: GetRow<SelectedRowTraits<T>>;
 }
 
 /** A walk keeps its starting order. Membership follows the base query, including during a walk. */

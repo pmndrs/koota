@@ -57,7 +57,6 @@ export type {
   OrderedView,
   MutableOrderedView,
   SortKeySelector,
-  RowFromParameters,
 } from './view/types';
 export type {
   OrderedRelation as OrderedTrait,
@@ -67,6 +66,7 @@ export type {
   RelationTarget,
 } from './relation/types';
 export { getStore } from './trait/registry';
+export { access } from './trait/access';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
 export type {
@@ -78,6 +78,7 @@ export type {
   SetTraitCallback,
   TagTrait,
   Trait,
+  TraitAccess,
   TraitOut,
   TraitInit,
   TraitRecord,

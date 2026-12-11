@@ -1,9 +1,12 @@
-import { Global, Not, R, type World } from 'koota';
+import { access, Global, Not, R, type World } from 'koota';
 import { Dragging } from '../input/traits';
 import { springActions } from '../springs/actions';
 import { Scale } from '../springs/traits';
 import { Time } from '../time/traits';
 import { Ball, Bounds, IsIdle, Position, Velocity, WobbleCooldown, WobblesOnIdle } from './traits';
+
+const balls = access(Ball);
+const positions = access(Position);
 
 export function updateDragging(world: World) {
   world
@@ -48,10 +51,9 @@ export function updateBallCollision(world: World) {
   const { delta } = world.get(Time)!;
   if (delta === 0) return;
 
-  const balls = world.query(Ball, Position, Velocity).select(Ball, Position);
-  const circles = balls.map((entity) => {
-    const [ball, { x, y }] = balls.get(entity);
-    const radius = ball.radius * (entity.get(Scale)?.value ?? 1);
+  const circles = world.query(Ball, Position, Velocity).map((entity) => {
+    const { x, y } = positions.read(world, entity);
+    const radius = balls.read(world, entity).radius * (entity.get(Scale)?.value ?? 1);
     return { entity, x, y, radius, left: x - radius, mass: radius * radius, pushX: 0, pushY: 0 };
   });
   circles.sort((a, b) => a.left - b.left);

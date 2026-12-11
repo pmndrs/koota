@@ -1,18 +1,20 @@
-import type { Entity, EntityView } from 'koota';
+import { access, type Entity, type World } from 'koota';
 import type { Vec3 } from 'math';
-import type { Position } from '../boids/traits';
+import { Position, Velocity } from '../boids/traits';
+
+const positions = access(Position);
 
 export type GridBoid = { entity: Entity; position: Vec3; cell: number };
 
-export function buildNeighborGrid(positions: EntityView<[typeof Position]>, radius: number) {
+export function buildNeighborGrid(world: World, radius: number) {
   const cellSize = Math.abs(radius) || 1;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
   let minZ = Infinity;
-  const boids = positions.map((entity): GridBoid => {
-    const { value: position } = positions.get(entity);
+  const boids = world.query(Position, Velocity).map((entity): GridBoid => {
+    const { value: position } = positions.read(world, entity);
     minX = Math.min(minX, position[0]);
     maxX = Math.max(maxX, position[0]);
     minY = Math.min(minY, position[1]);

@@ -1045,51 +1045,33 @@ world
   })
 ```
 
-### Fast random access to entity data
+### Fast per-entity data access
 
-A view lets you efficiently read entity data out of walk order. For example, a follower can look up its target's position directly.
-
-```js
-const Follows = relation({ exclusive: true })
-const leader = world.spawn(Position({ x: 3 }), Velocity)
-const follower = world.spawn(Position, Follows(leader))
-
-const positions = world.query(Position)
-// Match followers whose target also has Position
-const followers = world.query(Position, Follows(Position))
-
-followers.each((position, target) => {
-  const targetPosition = positions.get(target)
-  position.x += (targetPosition.x - position.x) * 0.1
-})
-```
-
-Schema traits return snapshots you can keep. Factory traits return their stored values. To reuse a schema record or a result tuple, pass it as the output.
+`access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.
 
 ```js
-// When a view includes relation targets or world traits, select the entity traits to read
-const position = followers.select(Position).get(follower)
+import { access } from 'koota'
 
-// Several traits return a tuple in selection order
-const [leaderPosition, velocity] = world.query(Position, Velocity).get(leader)
+const positions = access(Position)
 
-// Reuse one record across lookups
+// Read a snapshot for schema traits, or the stored value for factory traits
+const position = positions.read(world, entity)
+
+// Fill a record you own without allocating
 const out = Position.record()
-positions.get(leader, out)
-positions.get(follower, out)
+positions.readInto(world, entity, out)
+
+// Write a value and emit a change event, as set does
+positions.write(world, entity, { x: 4, y: 0 })
+
+// Check membership when the trait may be missing
+if (positions.has(world, entity)) positions.readInto(world, entity, out)
 ```
 
-A removal query can read the last value of a removed trait.
+`read`, `readInto` and `write` assume the entity holds the trait. Development builds throw `[TRAIT_PRESENT]` when it does not and production builds skip the check.
 
-```js
-const Removed = createRemoved()
-leader.remove(Position)
-world.query(Removed(Position)).get(leader).x // 3, the retained position
-
-const selected = world.query(Or(Position, Velocity)).select(Position)
-selected.has(leader) // true because the leader still has Velocity
-selected.get(leader) // Throws [TRAIT_PRESENT] because Position is missing
-```
+> 👉 **Note**<br>
+> In the future, Koota will auto-optimize `entity` and `world` calls like `get`, `set` and `has` by inlining them with `access`. Until then, reach for `access` directly in hot paths.
 
 ### Ordered query views
 

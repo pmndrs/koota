@@ -404,7 +404,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
     }
 
-    clearTraitInstances(ctx.traitInstances);
+    clearTraitInstances(ctx);
     ctx.traits.clear();
     ctx.relations.length = 0;
 

@@ -111,14 +111,15 @@ export type Norm<T extends Schema> =
                   : T[K];
             };
 
-// Accessors share the (ctx, index, store) prefix whatever kind of trait they belong to.
+// Add may create what the value lives in, so it takes the world. Set and the gets run only for
+// members, whose storage is already there, so they take only where the value lives.
 export type AddAccessor = (ctx: WorldContext, index: number, store: any, value?: any) => void;
 
-export type SetAccessor = (ctx: WorldContext, index: number, store: any, value: any) => boolean;
+export type SetAccessor = (index: number, store: any, value: any) => boolean;
 
-export type GetAccessor = (ctx: WorldContext, index: number, store: any) => any;
+export type GetAccessor = (index: number, store: any) => any;
 
-export type GetIntoAccessor = (ctx: WorldContext, index: number, store: any, out: any) => any;
+export type GetIntoAccessor = (index: number, store: any, out: any) => any;
 
 /**
  * Source for one cursor in one generated walk. Initialize once, bind before seek, seek before flush.

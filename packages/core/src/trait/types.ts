@@ -25,7 +25,8 @@ import type {
   Store,
   StoreType,
 } from '../storage/types';
-import type { WorldContext } from '../world/types';
+import type { World, WorldContext } from '../world/types';
+import type { AccessCache } from './access';
 import type { SharedMaskSlot } from './mask-table';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
@@ -84,17 +85,11 @@ export type TraitAccessors<S extends Schema = any> = {
    */
   add(this: void, ctx: WorldContext, index: number, store: Store<S>, value?: TraitValue<S>): void;
   /** Runs only for members. Commit the value and return whether this call changed it. */
-  set(this: void, ctx: WorldContext, index: number, store: Store<S>, value: TraitValue<S>): boolean;
+  set(this: void, index: number, store: Store<S>, value: TraitValue<S>): boolean;
   /** Runs only for members. Read without side effects. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
-  get(this: void, ctx: WorldContext, index: number, store: Store<S>): TraitRecord<S>;
+  get(this: void, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
-  getInto(
-    this: void,
-    ctx: WorldContext,
-    index: number,
-    store: Store<S>,
-    out: TraitRecord<S>
-  ): TraitRecord<S>;
+  getInto(this: void, index: number, store: Store<S>, out: TraitRecord<S>): TraitRecord<S>;
   /** Release auxiliary state before membership is removed. Cleanup must not throw. */
   remove(this: void, ctx: WorldContext, index: number, store: Store<S>): void;
   /** Compiles cursor construction and iteration for SoA storage. */
@@ -114,6 +109,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
   registered: boolean;
+  /** How many worlds hold an instance of the trait. */
+  instanceCount: number;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */
@@ -121,6 +118,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** The Read of this trait alone and the Read of its Global alone, created on first use. */
   readModifier: ReadModifier | undefined;
   globalReadModifier: ReadModifier | undefined;
+  /** The trait's compiled reads and writes by entity, created on first use. */
+  access: TraitAccess | undefined;
+  /** Where access last found the trait's storage. */
+  accessCache: AccessCache | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
   machine: MachineContext | undefined;
@@ -161,6 +162,18 @@ export type ConfigurableTrait<T extends Trait = Trait> =
 export type SetTraitCallback<T extends Trait | RelationPair> = (
   prev: TraitRecord<ExtractSchema<T>>
 ) => TraitValue<ExtractSchema<T>>;
+
+/** Reads, writes and checks one trait of any entity in a world. See access. */
+export type TraitAccess<T extends Trait = Trait> = {
+  /** Schema traits return a snapshot and factory traits return the stored value. */
+  read(world: World, entity: Entity): TraitRecord<T>;
+  /** Fills a schema record the caller owns and returns it, so the read allocates nothing. */
+  readInto<O extends TraitOut<T>>(world: World, entity: Entity, out: O): O;
+  /** Writes the value and reports the change, as set does. */
+  write(world: World, entity: Entity, value: TraitValue<ExtractSchema<T>>): void;
+  /** Whether the entity holds the trait. A read or write takes this as given. */
+  has(world: World, entity: Entity): boolean;
+};
 
 // A tag has no data, so it has no record.
 type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory

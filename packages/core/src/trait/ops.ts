@@ -305,7 +305,7 @@ export /* @inline */ function upsertTrait(
   if (ctx.deferDepth === 0 && typeof trait === 'function' && hasTraitMembership(ctx, entity, trait)) {
     // Upsert takes no callback, so the value is written as given.
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+    trait[$internal].set(getEntityId(entity), instance.store, value);
     notifyTraitChanged(ctx, entity, instance);
   } else /* @cold */ {
     // Pairs and additions run out of line so the present trait write stays small enough to inline.
@@ -324,7 +324,7 @@ export function applyUpsertTrait(
   if (typeof trait === 'function') {
     const instance = getTraitInstance(ctx.traitInstances, trait);
     if (instance !== undefined && hasTraitMembership(ctx, entity, trait)) {
-      trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+      trait[$internal].set(getEntityId(entity), instance.store, value);
       notifyTraitChanged(ctx, entity, instance);
     } else {
       applyAddOne(ctx, entity, [trait, value]);
@@ -464,8 +464,8 @@ export /* @inline */ function getTraitRecord(
   if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return undefined;
   const traitCtx = trait[$internal];
   return out === undefined
-    ? traitCtx.get(ctx, index, data.store)
-    : traitCtx.getInto(ctx, index, data.store, out);
+    ? traitCtx.get(index, data.store)
+    : traitCtx.getInto(index, data.store, out);
 }
 
 export /* @inline */ function setTraitRecord(
@@ -492,7 +492,7 @@ export /* @inline */ function setTraitRecord(
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, index);
   }
 
-  traitCtx.set(ctx, index, store, value);
+  traitCtx.set(index, store, value);
   if (triggerChanged) {
     notifyTraitChanged(ctx, entity, data);
   } else data.version++;
@@ -511,7 +511,7 @@ export function resolveSetTraitCallback(
   data: TraitInstance,
   index: number
 ) {
-  const value = callback(trait[$internal].get(ctx, index, data.store));
+  const value = callback(trait[$internal].get(index, data.store));
   if (assertsEnabled) {
     assertEntityAlive(ctx, entity);
     // Trait removal retains the instance, so membership is read from the mask.

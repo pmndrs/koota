@@ -93,9 +93,7 @@ export function installEntityMethods() {
       const mask = traitCtx.sharedMask;
       if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return undefined;
       const store = getTraitInstance(ctx.traitInstances, trait)!.store;
-      return out === undefined
-        ? traitCtx.get(ctx, eid, store)
-        : traitCtx.getInto(ctx, eid, store, out);
+      return out === undefined ? traitCtx.get(eid, store) : traitCtx.getInto(eid, store, out);
     },
 
     set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
