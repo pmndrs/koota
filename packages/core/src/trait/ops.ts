@@ -36,7 +36,13 @@ import type { Relation, RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { holdTraitAdded } from './add-batch';
-import { emit, emitTraitAdded, notifyChanged, notifyTraitChanged } from './hooks';
+import {
+  emit,
+  emitTraitAdded,
+  notifyChanged,
+  notifyChangeSubscribers,
+  notifyTraitChanged,
+} from './hooks';
 import {
   assertTraitMembership,
   createTraitMembershipError,
@@ -419,18 +425,24 @@ export function removeOneTrait(ctx: WorldContext, entity: Entity, trait: Trait) 
   revokeTraitMembership(ctx, entity, trait);
 }
 
+/** Validates entity liveness and trait membership before a plain trait write. */
+export function assertSetTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
+  assertEntityAlive(ctx, entity);
+  const data = getTraitInstance(ctx.traitInstances, trait);
+  const eid = getEntityId(entity);
+  if (data === undefined || !(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) {
+    throw createTraitMembershipError(entity, trait, true);
+  }
+}
+
 export /* @inline */ function setTrait(
   ctx: WorldContext,
   entity: Entity,
   trait: Trait | RelationPair,
   value: any,
-  triggerChanged: boolean
+  triggerChanged?: boolean
 ) {
-  /* @cold */ if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
-  }
-
-  if (isRelationPair(trait)) /* @cold */ {
+  if (typeof trait !== 'function') {
     return setRelationPairRecord(ctx, entity, trait, value, triggerChanged);
   }
   return setTraitRecord(ctx, entity, trait, value, triggerChanged);
@@ -442,11 +454,7 @@ export /* @inline */ function getTrait(
   trait: Trait | RelationPair,
   out?: Record<string, unknown>
 ) {
-  if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
-  }
-
-  /* @cold */ if (isRelationPair(trait)) {
+  if (typeof trait !== 'function') {
     return getRelationPairRecord(ctx, entity, trait, out);
   }
   return getTraitRecord(ctx, entity, trait, out);
@@ -458,14 +466,13 @@ export /* @inline */ function getTraitRecord(
   trait: Trait,
   out: Record<string, unknown> | undefined
 ) {
+  /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, entity);
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return undefined;
-  const index = getEntityId(entity);
-  if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return undefined;
+  const eid = getEntityId(entity);
+  if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) return undefined;
   const traitCtx = trait[$internal];
-  return out === undefined
-    ? traitCtx.get(index, data.store)
-    : traitCtx.getInto(index, data.store, out);
+  return out === undefined ? traitCtx.get(eid, data.store) : traitCtx.getInto(eid, data.store, out);
 }
 
 export /* @inline */ function setTraitRecord(
@@ -473,29 +480,22 @@ export /* @inline */ function setTraitRecord(
   entity: Entity,
   trait: Trait,
   value: any,
-  triggerChanged: boolean
+  triggerChanged?: boolean
 ) {
+  /* @cold */ if (assertsEnabled) assertSetTrait(ctx, entity, trait);
   const data = getTraitInstance(ctx.traitInstances, trait)!;
-  const index = getEntityId(entity);
-
-  if (
-    assertsEnabled &&
-    (data === undefined || (data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0)
-  ) {
-    throw createTraitMembershipError(entity, trait, true);
-  }
-
-  const traitCtx = trait[$internal];
-  const store = data.store;
-
+  const eid = getEntityId(entity);
   if (typeof value === 'function') {
-    value = resolveSetTraitCallback(ctx, entity, trait, value, data, index);
+    value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
-
-  traitCtx.set(index, store, value);
-  if (triggerChanged) {
-    notifyTraitChanged(ctx, entity, data);
-  } else data.version++;
+  trait[$internal].set(eid, data.store, value);
+  data.version++;
+  if (
+    triggerChanged !== false &&
+    (data.reconcileWrite !== undefined || data.changeSubscriptions.count)
+  ) {
+    notifyChangeSubscribers(ctx, entity, data);
+  }
 }
 
 /**
