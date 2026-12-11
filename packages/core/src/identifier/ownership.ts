@@ -12,7 +12,12 @@ import { refreshTrackingQuery } from '../query/tracking';
 import { batchQueryUpdates } from '../query/updates';
 import { getExclusiveTarget } from '../relation/targets';
 import { settleWrite } from '../trait/add-batch';
-import { emit, notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
+import {
+  emitSubscribers,
+  hasSubscribers,
+  notifyReplacedTarget,
+  notifyTraitAdded,
+} from '../trait/hooks';
 import { revokeTraitMembership } from '../archetype/move';
 import { holdTraitMembership, writeStamp } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';

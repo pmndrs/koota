@@ -165,7 +165,7 @@ function switchMachineState(
   else after.trait[$internal].add(ctx, eid, after.store, value);
   // Removal hooks see the old state. No membership or query changes have happened yet.
   emit(before.removeSubscriptions, entity);
-  before.trait[$internal].remove(ctx, eid, before.store);
+  before.trait[$internal].remove(eid, before.store);
   if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
   swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
@@ -218,10 +218,7 @@ function changeMachinePresence(
     after.trait[$internal].add(ctx, eid, after.store, value);
     swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
-    // Removal hooks see the old state. No membership or query changes have happened yet.
-    emit(before.removeSubscriptions, entity);
-    emit(marker.removeSubscriptions, entity);
-    before.trait[$internal].remove(ctx, eid, before.store);
+    before.trait[$internal].remove(eid, before.store);
     swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);

@@ -1,8 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { getRemnantTrait, leavesRemnant } from '../trait/remnant';
-import { getTrackingType, isGlobalModifier, isReadModifier } from '../query/modifiers';
+import { isGlobalModifier, isReadModifier } from '../query/modifiers';
 import { isModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
@@ -164,11 +163,9 @@ export function matchesViewBinding(
         }
         continue;
       }
-      const removed = getTrackingType(param) === 'remove';
       for (let j = 0; j < param.traits.length; j++) {
-        let trait = param.traits[j];
+        const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
-        if (removed && leavesRemnant(trait)) trait = getRemnantTrait(trait);
         if (
           projection[argument++] !== trait ||
           getTraitInstance(ctx.traitInstances, trait)?.store !== stores[index]
@@ -230,12 +227,9 @@ function fillViewBinding(
         }
         continue;
       }
-      // A Removed term hands the value the entity lost, which its remnant holds.
-      const removed = getTrackingType(param) === 'remove';
       for (let j = 0; j < param.traits.length; j++) {
-        let trait = param.traits[j];
+        const trait = param.traits[j];
         if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
-        if (removed && leavesRemnant(trait)) trait = getRemnantTrait(trait);
         traits.push(trait);
         projection.push(trait);
         targets.push(undefined);

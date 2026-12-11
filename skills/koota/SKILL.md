@@ -88,7 +88,6 @@ actions(world).spawnPlayer()
 
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
-- `Removed` starts empty and reports removals made after its first run. For a plain trait `each` hands the lost value, readable until the walk ends. Relations, identifiers and machine states hand no value, so read what they lost in `onRemove`.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
 **Storage**

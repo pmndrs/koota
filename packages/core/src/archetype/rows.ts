@@ -1,4 +1,3 @@
-import type { ColumnCarry } from '../storage/types';
 import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
@@ -153,35 +152,6 @@ export function moveRow(
 }
 
 /**
- * The same move, where each carry also copies a column of the row the entity leaves into one of
- * the row it takes, before the old row is given up. A remnant takes its trait's value this way.
- */
-export function moveRowCarrying(
-  graph: ArchetypeGraph,
-  entity: Entity,
-  eid: number,
-  target: Archetype,
-  shared: Archetype,
-  carries: readonly ColumnCarry[]
-): number {
-  const rows = graph.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
-  const from = rows[slot];
-  const old = rows[slot + 1];
-  const to = target.id;
-  const source = graph.byId[from];
-  const row = appendRow(target, entity);
-  if (source.markCount !== 0) carryMarks(source, old, target, row);
-  shared.columns.copy(shared.columns.columns, from, old, to, row);
-  for (let i = 0; i < carries.length; i++) carries[i](from, old, to, row);
-  removeRow(graph, source, old);
-  rows[slot] = to;
-  rows[slot + 1] = row;
-  graph.revision++;
-  return row;
-}
-
-/**
  * A dying entity is in no query from here on, while it keeps its row for now. Its archetype is
  * told, since nothing lists the entity.
  */
@@ -205,39 +175,6 @@ export function releaseRow(graph: ArchetypeGraph, eid: number) {
   removeRow(graph, graph.byId[rows[slot]], rows[slot + 1]);
   rows[slot] = 0;
   rows[slot + 1] = 0;
-  graph.revision++;
-}
-
-/**
- * Gives up the rows of several entities at once. An archetype that loses every row it has is
- * emptied where it stands: each row is cleared and none is moved into another's place. Any other
- * gives up its rows one by one.
- */
-export function releaseRows(graph: ArchetypeGraph, eids: readonly number[]) {
-  const counts = new Map<Archetype, number>();
-  for (let i = 0; i < eids.length; i++) {
-    const archetype = graph.byId[readArchetypeId(graph.rows, eids[i])];
-    counts.set(archetype, (counts.get(archetype) ?? 0) + 1);
-  }
-  for (const [archetype, count] of counts) {
-    if (count !== archetype.entities.length || archetype.markCount !== 0) continue;
-    const { id, columns } = archetype;
-    const { clears, clearStores } = columns;
-    for (let row = 0; row < count; row++) {
-      for (let i = 0; i < clears.length; i++) clears[i](id, row, clearStores[i]);
-    }
-    archetype.entities.length = 0;
-    archetype.version++;
-  }
-  for (let i = 0; i < eids.length; i++) {
-    const eid = eids[i];
-    const rows = graph.rows[eid >>> 10];
-    const slot = (eid & 1023) << 1;
-    if (graph.byId[rows[slot]].entities.length === 0) {
-      rows[slot] = 0;
-      rows[slot + 1] = 0;
-    } else releaseRow(graph, eid);
-  }
   graph.revision++;
 }
 

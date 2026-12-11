@@ -441,14 +441,10 @@ function reconcileMachineQueries(
   for (let i = 0; i < 3; i++) {
     const instance = i === 0 ? before : i === 1 ? after : marker;
     if (instance === undefined) continue;
-    // The state left is lost and the state entered is gained, as the tracker bits record it.
-    if (instance.stamps !== null) {
-      stampEvent(
-        ctx,
-        instance.stamps,
-        getEntityId(entity),
-        i === 0 || after === undefined ? 'remove' : 'add'
-      );
+    // The state entered is gained, and so is the machine with its first state. What is left
+    // takes no stamp.
+    if (instance.stamps !== null && i !== 0 && after !== undefined) {
+      stampEvent(ctx, instance.stamps, getEntityId(entity), 'add');
     }
     if (before !== after) {
       for (const query of instance.queries) (queries ??= new Set()).add(query);
@@ -621,7 +617,7 @@ function reconcileIdentifiedRelationQueries(
 
 /**
  * A dying entity only leaves static queries, since losing a forbidden trait must not let it enter
- * one. Tracking queries get the removal, and every pair the entity kept counts as removed.
+ * one. A tracking query somebody listens to lets it go, and every pair it held counts as removed.
  */
 export function reconcileDyingTraitQueries(
   ctx: WorldContext,
@@ -650,27 +646,20 @@ function exitDyingQueries(
   exitStaticQueries(ctx, entity, instance.queries);
   if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, true, 0);
-  if (instance.trackingQueries.length !== 0) exitTrackingQueries(ctx, entity, instance);
+  if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
   if (targets !== undefined && instance.relationQueries.length !== 0) {
     for (const t of targets) reconcileRelationQueries(ctx, instance, entity, t, 'remove', true);
   }
 }
 
 /**
- * Stamps the loss of a trait by a dying entity. A watched query that reads a loss looks at the
- * entity again. Any other lets it go, since the row it would be matched against still names
- * what the entity held.
+ * A watched tracking query lets a dying entity go as it loses the trait, since the row it would
+ * be matched against still names what the entity held.
  */
-function exitTrackingQueries(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  if (instance.stamps !== null) stampEvent(ctx, instance.stamps, getEntityId(entity), 'remove');
+function exitTrackingQueries(entity: Entity, instance: TraitInstance) {
   const queries = instance.trackingQueries;
   for (let i = 0; i < queries.length; i++) {
-    const query = queries[i];
-    let readsLoss = false;
-    const groups = query.trackingGroups;
-    for (let g = 0; g < groups.length; g++) readsLoss ||= groups[g].type === 'remove';
-    if (readsLoss) refreshTrackingQuery(ctx, query, entity, true);
-    else if (query.watched) removeEntityFromQuery(query, entity);
+    if (queries[i].watched) removeEntityFromQuery(queries[i], entity);
   }
 }
 

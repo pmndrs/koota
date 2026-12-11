@@ -20,13 +20,7 @@ import {
   setTrait,
   upsertTrait,
 } from '../trait/ops';
-import type {
-  ConfigurableTrait,
-  Subscriber,
-  Trait,
-  TraitHookInput,
-  TraitInstance,
-} from '../trait/types';
+import type { ConfigurableTrait, Subscriber, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './entity';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
@@ -94,22 +88,7 @@ export function installEntityMethods() {
     },
 
     upsert(this: Entity, trait: Trait | RelationPair, value: any) {
-      const eid = getEntityId(this);
-      const page = eid >>> 10;
-      const ctx = sharedPageOwners[page]!;
-      /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, this);
-      let instance: TraitInstance | undefined;
-      if (
-        ctx.deferDepth === 0 &&
-        typeof trait === 'function' &&
-        (instance = ctx.traitInstances[trait.id]) !== undefined &&
-        instance.masks[page][(eid & 1023) << 2] & instance.bitflag
-      ) {
-        trait[$internal].set(eid, instance.store, value);
-        notifyTraitChanged(ctx, this, instance);
-      } else /* @cold */ {
-        runCommand(ctx, applyUpsertTrait, this, trait, value);
-      }
+      upsertTrait(getEntityContext(this), this, trait, value);
     },
 
     remove(this: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {

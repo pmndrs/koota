@@ -4,6 +4,7 @@ import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import { noop } from '../storage/accessors';
 import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
@@ -79,15 +80,6 @@ export function dropEntityMembership(eid: number, instance: TraitInstance) {
 }
 
 /**
- * Settles a removal once the trait's queries have let the entity go. A value kept by entity id
- * is released, so nothing about the removal outlives it.
- */
-/** @inline */
-export function settleRemoval(eid: number, instance: TraitInstance) {
-  if (!instance.splits) instance.trait[$internal].clear?.(eid, instance.store);
-}
-
-/**
  * The same drop for the destroy walk, which brings a different instance for each trait of the
  * entity. There the table is reached through the world, since the read through the instance
  * is slower in that loop.
@@ -158,7 +150,8 @@ export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: numb
       const instance = traits[31 - Math.clz32(low)];
       instance.membership++;
       instance.version++;
-      instance.trait[$internal].clear?.(eid, instance.store);
+      const remove = instance.trait[$internal].remove;
+      if (remove !== noop) remove(eid, instance.store);
     }
   }
 }
@@ -189,13 +182,13 @@ export /* @inline @pure */ function hasTraitMembership(
 
 /**
  * Stamps are the record change detection reads. For each entity they hold the world's read count
- * when the entity last gained something, when that was last gained or written, and when the
- * entity last lost it. A trait keeps stamps while a tracking query names it, and so does each
- * pair such a query tracks. Nothing is recorded for a trait nobody tracks.
+ * when the entity last gained something and when that was last gained or written. A trait keeps
+ * stamps while a tracking query names it, and so does each pair such a query tracks. Nothing is
+ * recorded for a trait nobody tracks.
  */
 
 export function createStamps(): Stamps {
-  return { added: [], changed: [], lost: [] };
+  return { added: [], changed: [] };
 }
 
 /**
@@ -235,25 +228,22 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
   return page === undefined ? 0 : page[eid & 1023];
 }
 
-/** Records one event for an entity. A gain also counts as a write. */
+/** Records one event for an entity. A gain also counts as a write and a loss leaves no stamp. */
 export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type: EventType) {
+  if (type === 'remove') return;
   const now = ctx.reads;
-  if (type === 'remove') setStamp(stamps.lost, eid, now);
-  else {
-    if (type === 'add') writeStamp(stamps.added, eid, now);
-    writeStamp(stamps.changed, eid, now);
-  }
+  if (type === 'add') writeStamp(stamps.added, eid, now);
+  writeStamp(stamps.changed, eid, now);
 }
 
 /**
  * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
- * having gained it now, which is what a new reader is offered. Nothing is known of what was
- * lost before. The stamps end when the last tracking query on the trait goes away.
+ * having gained it now, which is what a new reader is offered. The stamps end when the last
+ * tracking query on the trait goes away.
  */
 export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
   if (instance.stamps !== null) return;
   const stamps = (instance.stamps = createStamps());
-  ctx.stamped.push(instance);
   const now = ctx.reads;
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {

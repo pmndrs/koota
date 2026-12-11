@@ -50,15 +50,11 @@ export function findArchetypeQuiet(archetype: Archetype): boolean {
   return (archetype.quiet = quiet);
 }
 
-/**
- * Whether a trait has no subscriber, no query that is told of changes and no tracker. Remnants do
- * not count. A trait that leaves one asks for it when it is lost, and a remnant's own readers
- * find it through its log and are told by whatever gains or drops it.
- */
+/** Whether a trait has no subscriber, no query that is told of changes and no tracker. */
 export function isTraitQuiet(instance: TraitInstance): boolean {
   return (
     instance.queries.length === 0 &&
-    (instance.trackingQueries.length === 0 || instance.remnantLog !== null) &&
+    instance.trackingQueries.length === 0 &&
     instance.anchorRelations.length === 0 &&
     instance.addSubscriptions.count === 0 &&
     instance.removeSubscriptions.count === 0 &&

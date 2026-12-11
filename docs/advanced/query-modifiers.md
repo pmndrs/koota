@@ -181,7 +181,7 @@ world.query(Added(Position)).length // 1
 world.query(Added(Position)).length // 0
 ```
 
-On their first run, `Added` and `Changed` report every current match. `Removed` starts empty and reports the removals made after its query first ran.
+On their first run, `Added` and `Changed` report every current match. A query only returns what an entity has now, so removals are read from [`onRemove`](events.md#reading-removed-data) instead.
 
 ### Added
 
@@ -208,46 +208,6 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 // After running the query, the Added modifier is reset
 ```
-
-### Removed
-
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now, including [destroyed entities](#destroyed-entities). An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
-
-When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
-
-```js
-import { createRemoved } from 'koota'
-
-const Removed = createRemoved()
-
-// Track entities that removed the Velocity trait
-const stoppedEntities = world.query(Removed(Velocity))
-
-// Track entities that removed a ChildOf relation
-const orphaned = world.query(Removed(ChildOf))
-
-// Track entities where BOTH Position AND Velocity were removed
-const fullyRemoved = world.query(Removed(Position, Velocity))
-
-// Track entities where EITHER Position OR Velocity was removed
-const eitherRemoved = world.query(Or(Removed(Position), Removed(Velocity)))
-
-// After running the query, the Removed modifier is reset
-```
-
-For a plain trait, `each` hands the value the entity lost, so you can clean up resources.
-
-```js
-world.query(Removed(Mesh)).each((mesh) => {
-  // The value the entity had when the trait was removed
-  mesh.geometry.dispose()
-})
-```
-
-> [!NOTE]
->
-> - The values stay readable until the walk that reads them ends or the query runs again, and are released then. A result that a callback has walked is empty afterward.
-> - Relations, identifiers and machine states hand no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
 
 ### Changed
 
@@ -302,29 +262,5 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 
 > [!NOTE]
 >
-> - A pair added and removed again between two runs is reported by neither `Added` nor `Removed`.
-> - A query that names an entity as a target ends when that entity is destroyed. `Removed(ChildOf(parent))` first reports, at its next run, the children that lost the pair and outlive the parent.
-> - A pair with a relation filter is tracked while its target matches the filter, and a destroyed target no longer matches. Use `onRemove(ChildOf)` to hear of each pair as it goes, with its target.
-
-## Destroyed entities
-
-A destroyed entity counts as having removed every plain trait it held. A `Removed` query of the trait reports it, tested as it was when it died, and `each` hands the value it lost.
-
-```js
-const Removed = createRemoved()
-const destroyed = world.query(Removed(ServerSync))
-
-world.spawn(ServerSync).destroy()
-
-destroyed.each((serverSync) => {
-  // The value the entity held when it was destroyed
-  serverSync.disconnect()
-})
-```
-
-> [!NOTE]
->
-> - A destroyed entity is kept only for the `Removed` queries that will report it, and its id is not reused until each of them has read it. With no such query its data is freed at once.
-> - The values are read through the `each` arguments. Ordinary `get`, `has`, `targetFor` and `targetsFor` require a live entity, even inside those walks.
-> - A destroyed entity is dead for every other purpose. It is in no other query, `world.entities` does not list it, and `isAlive` tells a destroy from a live removal.
-> - A destroyed entity is tested without its relations, identifiers and machine states and is not reported for losing one.
+> - A pair added and removed again between two runs is not reported by `Added`.
+> - A pair with a relation filter is tracked while its target matches the filter, and a destroyed target no longer matches.

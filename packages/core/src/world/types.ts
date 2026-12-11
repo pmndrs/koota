@@ -2,7 +2,7 @@ import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
 import type { RestWork, SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
-import type { Entity, KeepPlan } from '../entity/types';
+import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
@@ -49,8 +49,6 @@ export type WorldContext = {
   traitsByBit: TraitInstance[][];
   /** By mask group, the bits of the traits that have had a remove subscriber. Empty until the first one. */
   observedRemovals: number[];
-  /** By mask group, the bits of the traits that belong to a tracking query. Empty when none exist. */
-  trackedTraits: number[];
   traits: Set<Trait>;
   relations: Relation<Trait>[];
   queriesHashMap: Map<string, QueryInstance>;
@@ -71,19 +69,6 @@ export type WorldContext = {
   moveFlips: number[];
   /** What the entity being destroyed held when its destroy began, by mask generation. */
   dyingHeld: number[];
-  /** What a destroy keeps of its entity for Removed readers. Each destroy fills it again. */
-  keeping: KeepPlan;
-  /** The traits that keep stamps, which a destroyed entity's id is cleared from. */
-  stamped: TraitInstance[];
-  /** The traits that have a remnant in this world, which a destroy reads the lost values of. */
-  remnantTraits: TraitInstance[];
-  /** Removed readers whose walk ended inside a defer scope, which let go once the world is at rest. */
-  remnantReads: QueryInstance[];
-  /**
-   * Lets go of what the readers of these remnants are done with. A read only knows which readers
-   * are done. The world hands it this, which moves the rows and frees the ids.
-   */
-  releaseRemnants: (ctx: WorldContext, remnants: TraitInstance[]) => void;
   /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
   subscribedQueryCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside a batch. */

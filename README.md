@@ -559,7 +559,7 @@ const newChildren = world.query(Added(ChildOf))
 const updated = world.query(Changed(ChildOf))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair and `Removed(ChildOf(parent))` those that lost it. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written. When the parent is destroyed, `Removed(ChildOf(parent))` reports the children that outlive it once more, and the query then ends.
+Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
@@ -790,7 +790,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. `Removed` starts empty and reports removals made after the query first ran.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. A query only returns what an entity has now, so removals are read from [`onRemove`](#reading-removed-data) instead.
 
 #### Added
 
@@ -816,36 +816,6 @@ const fullyAdded = world.query(Added(Position, Velocity))
 const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 // After running the query, the Added modifier is reset
-```
-
-#### Removed
-
-The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now. An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
-
-For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, and are released then. A result that a callback has walked is empty afterwards. A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it. See [destroyed entities](docs/advanced/query-modifiers.md#destroyed-entities).
-
-For relations, identifiers and machine states, `Removed` reports live entities only and hands no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
-
-When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
-
-```js
-import { createRemoved } from 'koota'
-
-const Removed = createRemoved()
-
-// Track entities that removed the Velocity trait
-const stoppedEntities = world.query(Removed(Velocity))
-
-// Track entities that removed a ChildOf relation
-const orphaned = world.query(Removed(ChildOf))
-
-// Track entities where BOTH Position AND Velocity were removed
-const fullyRemoved = world.query(Removed(Position, Velocity))
-
-// Track entities where EITHER Position OR Velocity was removed
-const eitherRemoved = world.query(Or(Removed(Position), Removed(Velocity)))
-
-// After running the query, the Removed modifier is reset
 ```
 
 #### Changed
@@ -1036,7 +1006,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or`, `Not` or `Removed`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all

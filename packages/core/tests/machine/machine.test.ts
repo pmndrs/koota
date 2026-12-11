@@ -332,7 +332,7 @@ describe('machines', () => {
     world.destroy();
   });
 
-  it('reports a machine once on destruction with its state data across mask words', () => {
+  it('removes machines once on destruction and reports the state it held', () => {
     const A = trait({ value: 7 }),
       B = trait();
     const State = machine({ states: { A, B }, initial: A });

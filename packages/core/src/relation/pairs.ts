@@ -11,6 +11,7 @@ import {
 } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
+  reconcileDyingTraitQueries,
   reconcileRelationQueries,
   reconcileTrackingQueries,
   reconcileTraitQueries,
@@ -25,7 +26,11 @@ import {
   notifyPairChanged,
 } from '../trait/hooks';
 import { revokeTraitMembership } from '../archetype/move';
-import { hasTraitMembership, holdTraitMembership } from '../trait/membership';
+import {
+  clearDyingTraitMembership,
+  hasTraitMembership,
+  holdTraitMembership,
+} from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { AddBatch, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -45,6 +50,7 @@ import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
   clearDyingTargets,
+  detachRelationTargets,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
@@ -626,9 +632,28 @@ export function removeAllRelationTargets(
   }
 }
 
-/** Eviction releases the targets and records a destroyed source kept while it was dying. */
-export function clearDyingPairs(instance: TraitInstance, eid: number) {
-  const exclusive = instance.trait[$internal].relation![$internal].exclusive;
+/**
+ * The write and settle phases for a relation a dying entity holds. Its targets let go of it, its
+ * queries are told and its own targets and records are cleared. The caller has told the pair
+ * subscribers.
+ */
+export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const relationCtx = instance.trait[$internal].relation![$internal];
+  const targets = getStoredRelationTargets(instance, entity);
+  detachRelationTargets(instance, entity);
+  const ordered = instance.orderedTraits;
+  if (ordered) {
+    for (let i = 0; i < targets.length; i++) {
+      syncOrderedViews(ctx, ordered, entity, targets[i], false, undefined);
+    }
+  }
+  // Other removals follow, so the entity stops holding the relation as it loses its targets. A
+  // query that looks in between finds the two agree.
+  clearDyingTraitMembership(ctx, entity, instance);
+  reconcileDyingTraitQueries(ctx, entity, instance, targets);
+  if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
+  const eid = getEntityId(entity);
+  const exclusive = relationCtx.exclusive;
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 

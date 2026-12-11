@@ -456,9 +456,5 @@ describe('Where', () => {
     unit.set(Health, { current: 10 });
     expect(world.query(changed).first).toBe(unit);
     expect(world.query(changed)).toHaveLength(0);
-    // Removed reports what was lost after its first run, from an entity that is still alive.
-    expect(world.query(removed)).toHaveLength(0);
-    unit.remove(Position);
-    expect(world.query(removed).first).toBe(unit);
   });
 });

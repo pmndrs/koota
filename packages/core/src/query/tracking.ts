@@ -1,8 +1,5 @@
 import type { SparseSet } from '@koota/collections';
 import { getMatchWords } from '../archetype/rows';
-import type { Archetype } from '../archetype/types';
-import { isEntityAlive, isKept } from '../entity/entity-index';
-import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -14,7 +11,7 @@ import {
   setStamp,
   touchStampBlock,
 } from '../trait/membership';
-import type { Stamps, TraitInstance, RemnantLog } from '../trait/types';
+import type { Stamps, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck, recheckQuery } from './updates';
 import {
@@ -27,7 +24,7 @@ import {
 import { detachWalkedSet, exposeQuerySet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
-import { dropQuery, ensureInlineQuery } from './registry';
+import { ensureInlineQuery } from './registry';
 import { readQueryEntities } from './sources';
 import type { EventType, QueryInstance, QueryParameter, TrackingReader } from './types';
 
@@ -37,13 +34,12 @@ import type { EventType, QueryInstance, QueryParameter, TrackingReader } from '.
  *
  *   Added    the entity holds the trait or pair and gained it after the count
  *   Changed  the entity holds it and it was gained or written after the count
- *   Removed  the entity does not hold it and lost it after the count
  *
  * The count is the one at which the reader last reported that entity. For an entity it has never
  * reported, it is the count the reader was created at, so what happened since is held for the
  * entity until it is reported. Entities that pass the reader's static terms when it is created
  * are the exception. They are tested against a count below every stamp once, which offers the
- * reader what they held before it existed. What an entity lost before then is not offered.
+ * reader what they held before it existed.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
  * runs, the entities it would report now, so they hear of a change when it happens. A query
@@ -67,20 +63,14 @@ export function createTrackingReader(
   query.reader = {
     born,
     last: 0,
-    done: 0,
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     only: findOnlyTerm(ctx, query, plain),
-    log: findRemnantLog(ctx, query),
-    ending: false,
   };
   const groups = query.trackingGroups;
-  // Added and Changed offer what entities held before the reader existed. Removed offers nothing.
-  let offers = false;
   for (let i = 0; i < groups.length; i++) {
     const pairs = groups[i].pairs;
     for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
-    if (groups[i].type !== 'remove' && !groups[i].remnant) offers = true;
   }
   for (let c = 0; c < count; c++) {
     const entity = candidates[c];
@@ -91,10 +81,10 @@ export function createTrackingReader(
       continue;
     }
     // Any stamp is at least one, so this offers the entity's whole history at the first run.
-    if (offers) setStamp(seen, eid, 0.5);
+    setStamp(seen, eid, 0.5);
     for (let i = 0; i < groups.length; i++) {
-      const { pairs, type } = groups[i];
-      if (pairs === null || type === 'remove') continue;
+      const pairs = groups[i].pairs;
+      if (pairs === null) continue;
       for (let p = 0; p < pairs.length; p++) {
         if (hasFilterPair(ctx, entity, pairs[p])) stampEvent(ctx, pairs[p].stamps!, eid, 'add');
       }
@@ -106,8 +96,8 @@ export function createTrackingReader(
 
 /**
  * The plain terms every entity of a batch passes. An Added or Changed modifier means the entity
- * holds what it names. A Removed modifier and an Or with tracked alternatives say nothing an
- * ordinary query can test, so they are left to the stamps. Null when nothing is left.
+ * holds what it names. An Or with tracked alternatives says nothing an ordinary query can test,
+ * so it is left to the stamps. Null when nothing is left.
  */
 function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
   const plain: QueryParameter[] = [];
@@ -117,11 +107,7 @@ function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
       plain.push(param);
       continue;
     }
-    const type = getTrackingType(param);
-    // A Removed term says nothing a plain query can test. A reader of remnants finds its entities
-    // in the remnant's log instead.
-    if (type === 'remove') continue;
-    if (type !== null) {
+    if (getTrackingType(param) !== null) {
       plain.push(...param.traits);
       if (param.pairs !== null) plain.push(...param.pairs);
     } else if (param.modifiers === null || !param.modifiers.some(isTrackingModifier)) {
@@ -151,7 +137,7 @@ function findOnlyTerm(
   }
   const { bitmasks, logic, pairs, type } = groups[0];
   // Inside an Or the trait is not among the plain terms, so a candidate may not hold it.
-  if (pairs !== null || type === 'remove' || logic === 'or') return null;
+  if (pairs !== null || logic === 'or') return null;
   let instance: TraitInstance | undefined;
   for (let g = 0; g < bitmasks.length; g++) {
     const bits = bitmasks[g] ?? 0;
@@ -168,186 +154,16 @@ function findOnlyTerm(
   return type === 'add' ? instance.stamps!.added : instance.stamps!.changed;
 }
 
-/** The log of a remnant the reader requires, or null when every remnant it reads is optional. */
-function findRemnantLog(ctx: WorldContext, query: QueryInstance): RemnantLog | null {
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, logic, remnant } = groups[i];
-    if (!remnant || logic !== 'and') continue;
-    for (let g = 0; g < bitmasks.length; g++) {
-      const bits = bitmasks[g] ?? 0;
-      if (bits !== 0) return ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].remnantLog;
-    }
-  }
-  return null;
-}
-
-/**
- * Adds to a set the entities of a remnant's log the reader would report now. An entry whose
- * entity has since been destroyed and released has a stale handle and is passed over. A reader
- * with nothing to test beyond the remnant and its plain traits reads the remnant's stamp, its bit
- * and the static masks. Any other runs the whole test.
- */
-function testRemnantLog(ctx: WorldContext, query: QueryInstance, log: RemnantLog, into: SparseSet) {
-  const { born, seen } = query.reader!;
-  const { entities } = log;
-  const index = ctx.entityIndex;
-  const remnant = readsOneRemnant(query) ? query.remnants![0] : null;
-  for (let i = 0; i < entities.length; i++) {
-    const entity = entities[i];
-    if (!isEntityAlive(index, entity) && !isKept(index, entity)) continue;
-    const eid = getEntityId(entity);
-    const reported = readStamp(seen, eid);
-    const since = reported > born ? reported : born;
-    if (remnant === null) {
-      if (matchesTerms(ctx, query, entity, eid, since)) into.add(entity);
-      continue;
-    }
-    if (readStamp(remnant.stamps!.added, eid) <= since || !holdsTrait(ctx, eid, remnant)) continue;
-    const words = getMatchWords(ctx.archetypes, eid);
-    if (matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2)) {
-      into.add(entity);
-    }
-  }
-}
-
-/** Adds the destroyed entities a reader would report, from the logs of the remnants it reads. */
-function testKeptEntities(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
-  const { born, seen } = query.reader!;
-  const index = ctx.entityIndex;
-  const remnants = query.remnants!;
-  for (let r = 0; r < remnants.length; r++) {
-    const entities = remnants[r].remnantLog!.entities;
-    for (let i = 0; i < entities.length; i++) {
-      const entity = entities[i];
-      if (!isKept(index, entity)) continue;
-      const eid = getEntityId(entity);
-      const reported = readStamp(seen, eid);
-      if (matchesTerms(ctx, query, entity, eid, reported > born ? reported : born)) into.add(entity);
-    }
-  }
-}
-
-/** Whether a reader tests nothing beyond one remnant and its plain traits. */
-function readsOneRemnant(query: QueryInstance): boolean {
-  return (
-    query.remnants!.length === 1 &&
-    query.trackingGroups.length === 1 &&
-    query.filters === null &&
-    query.identifierFilters === undefined
-  );
-}
-
-/**
- * Whether a reader of remnants would report an entity that dies in an archetype, as far as the
- * archetype can say: 0 when it never would, 2 when it will and 1 when the entity decides. The
- * entity decides what it holds by entity id, a filter and a tracking term on anything but a
- * remnant. It also decides a remnant it held before it died, which the reader may have reported
- * already or may hold in a batch it has not finished.
- */
-export function testDyingArchetype(
-  ctx: WorldContext,
-  query: QueryInstance,
-  archetype: Archetype
-): number {
-  let sure = query.filters === null && query.identifierFilters === undefined;
-  const { id, words } = archetype;
-  const groups = query.trackingGroups;
-  let hasOr = false;
-  let anyOr = false;
-  let fails = false;
-  for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, logic, remnant } = groups[i];
-    let all = true;
-    let any = !remnant;
-    if (!remnant) sure = false;
-    for (let g = 0; remnant && g < bitmasks.length; g++) {
-      for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-        const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-        const source = instance.remnantLog!.source;
-        if (!instance.splits || instance.inArchetype[id] === true) return 1;
-        // An entity that holds the trait in its row gains the remnant as it dies.
-        if (!source.splits) sure = false;
-        else if (source.inArchetype[id] !== true) all = false;
-        if (!source.splits || source.inArchetype[id] === true) any = true;
-      }
-    }
-    if (logic === 'or') {
-      hasOr = true;
-      if (any) anyOr = true;
-    } else if (!all) fails = true;
-  }
-  if (fails || (hasOr && !anyOr && !query.filters?.tracking)) return 0;
-  const masks = query.masks;
-  hasOr = false;
-  anyOr = false;
-  for (let i = 0; i < masks.length; i += 4) {
-    const generation = masks[i];
-    const word = generation < words.length ? words[generation] : 0;
-    const or = masks[i + 3];
-    const byId = findIdBits(ctx, generation, masks[i + 1] | masks[i + 2] | or);
-    if (byId !== 0) sure = false;
-    if ((masks[i + 2] & ~byId & word) !== 0 || (masks[i + 1] & ~byId & ~word) !== 0) return 0;
-    if (or !== 0) {
-      hasOr = true;
-      if ((or & (word | byId)) !== 0) anyOr = true;
-    }
-  }
-  if (hasOr && !anyOr) return 0;
-  return sure ? 2 : 1;
-}
-
-/**
- * Whether a reader would report an entity that is about to die, read while it still holds what
- * it dies with, for an archetype that could not say: 0 when it never would, 2 when it will and 1
- * when that is only known once the entity is kept.
- */
-export function testDyingEntity(
-  ctx: WorldContext,
-  query: QueryInstance,
-  entity: Entity,
-  eid: number,
-  words: number[]
-): number {
-  if (!readsOneRemnant(query)) return 1;
-  const remnant = query.remnants![0];
-  if (holdsTrait(ctx, eid, remnant.remnantLog!.source)) {
-    const held = matchesStaticMasks(
-      query.masks,
-      ctx.entityMasks,
-      words,
-      eid >>> 10,
-      (eid & 1023) << 2
-    );
-    return held ? 2 : 0;
-  }
-  if (!holdsTrait(ctx, eid, remnant)) return 0;
-  const stamp = readStamp(remnant.stamps!.added, eid);
-  return awaitsRemnant(ctx, query, entity, eid, stamp, false) ? 2 : 0;
-}
-
-/** The bits of one mask generation whose traits are stored by entity id. */
-function findIdBits(ctx: WorldContext, generation: number, bits: number): number {
-  const traits = ctx.traitsByBit[generation];
-  let found = 0;
-  for (let rest = bits; rest !== 0; rest &= rest - 1) {
-    const low = rest & -rest;
-    if (!traits[31 - Math.clz32(low)].splits) found |= low;
-  }
-  return found;
-}
-
 /** Whether one tracking term holds, given whether the entity holds what the term names. */
 function matchesTerm(
   stamps: Stamps | null,
   holds: boolean,
   eid: number,
-  type: EventType,
+  type: 'add' | 'change',
   since: number
 ): boolean {
-  if (stamps === null) return false;
-  if (type === 'remove') return !holds && readStamp(stamps.lost, eid) > since;
-  return holds && readStamp(type === 'add' ? stamps.added : stamps.changed, eid) > since;
+  if (stamps === null || !holds) return false;
+  return readStamp(type === 'add' ? stamps.added : stamps.changed, eid) > since;
 }
 
 /**
@@ -369,26 +185,22 @@ function matchesTerms(
   }
   if (query.traitInstances.length === 0) return false;
   const groups = query.trackingGroups;
-  // What an entity lost before the reader existed is never offered to it.
-  const born = query.reader!.born;
-  const lostSince = since < born ? born : since;
   let hasOr = false;
   let anyOr = false;
   for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, logic, pairs, type, remnant } = groups[i];
-    const count = type === 'remove' || remnant ? lostSince : since;
+    const { bitmasks, logic, pairs, type } = groups[i];
     let all = true;
     let any = false;
     for (let p = 0; pairs !== null && p < pairs.length; p++) {
       const holds = hasFilterPair(ctx, entity, pairs[p]);
-      if (matchesTerm(pairs[p].stamps, holds, eid, type, count)) any = true;
+      if (matchesTerm(pairs[p].stamps, holds, eid, type, since)) any = true;
       else all = false;
     }
     for (let g = 0; pairs === null && g < bitmasks.length; g++) {
       for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
         const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
         const holds = holdsTrait(ctx, eid, instance);
-        if (matchesTerm(instance.stamps, holds, eid, type, count)) any = true;
+        if (matchesTerm(instance.stamps, holds, eid, type, since)) any = true;
         else all = false;
       }
     }
@@ -527,15 +339,8 @@ function scanStamps(
  */
 function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
   const reader = query.reader!;
-  // A new run replaces the batch of the last, which the reader is then done with. What every
-  // reader is done with is let go before this run reads more.
-  if (query.remnants !== null) {
-    reader.done = reader.last;
-    ctx.releaseRemnants(ctx, query.remnants);
-  }
   let candidates = reader.candidates;
-  if (reader.log !== null) testRemnantLog(ctx, query, reader.log, into);
-  else if (candidates === null) {
+  if (candidates === null) {
     testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
   } else {
     // A query that names a target is dropped when the target dies, and made again on demand.
@@ -565,9 +370,6 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       testCandidates(ctx, query, dense, length, into);
     }
   }
-  // The lists hold the living. A reader that requires no one remnant, as under Or, finds its
-  // destroyed entities in the logs.
-  if (reader.log === null && query.remnants !== null) testKeptEntities(ctx, query, into);
   const now = ctx.reads;
   const seen = reader.seen;
   const batch = into.dense;
@@ -582,8 +384,6 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
-  // Dropped first, the query keeps the batch this run reads and nothing else.
-  if (query.reader!.ending) dropQuery(query.ctx, query);
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;
@@ -641,19 +441,6 @@ export function stampTrackedPairs(
   }
 }
 
-/** Forgets what a destroyed entity lost among the pairs a query tracks. */
-export function clearTrackedPairs(query: QueryInstance, eid: number) {
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const pairs = groups[i].pairs;
-    if (pairs === null) continue;
-    for (let p = 0; p < pairs.length; p++) {
-      const page = pairs[p].stamps!.lost[eid >>> 10];
-      if (page !== undefined) page[eid & 1023] = 0;
-    }
-  }
-}
-
 /** A Changed query anywhere in the world reads the writes a walk makes to the trait. */
 export function hasChangedQuery(instance: TraitInstance) {
   const { trackingQueries, generationId, bitflag } = instance;
@@ -665,74 +452,4 @@ export function hasChangedQuery(instance: TraitInstance) {
     }
   }
   return false;
-}
-
-/**
- * A run hands out a batch whose values are read after it. They stay readable until the walk that
- * reads them ends or the reader runs again, whatever changes in between. The reader is done with
- * the batch then, and what every reader is done with is let go. Inside a scope that waits for
- * the world to be at rest.
- *
- * The walk has read the batch, so its views are empty from here on and never hand out a value
- * that was let go. A walk nested in another of the same batch leaves all of this to the outer one.
- */
-export function finishRemnantRead(ctx: WorldContext, query: QueryInstance) {
-  if (query.iterating !== 0) return;
-  query.exposed.clear();
-  if (query.readers !== 0) detachWalkedSet(query);
-  query.version++;
-  if (ctx.deferDepth === 0) {
-    const reader = query.reader!;
-    reader.done = reader.last;
-    ctx.releaseRemnants(ctx, query.remnants!);
-  } else {
-    if (!ctx.remnantReads.includes(query)) ctx.remnantReads.push(query);
-    runAtRest(ctx, settleRemnantReads);
-  }
-}
-
-/** Runs when the world is at rest, for the readers whose walks ended inside a scope. */
-export function settleRemnantReads(ctx: WorldContext) {
-  const reads = ctx.remnantReads;
-  let done: TraitInstance[] | undefined;
-  for (let i = 0; i < reads.length; i++) {
-    const query = reads[i];
-    // A reader dropped since has no remnants left to let go.
-    if (query.remnants === null || query.reader === null) continue;
-    query.reader.done = query.reader.last;
-    const remnants = query.remnants;
-    for (let s = 0; s < remnants.length; s++) {
-      if (!(done ??= []).includes(remnants[s])) done.push(remnants[s]);
-    }
-  }
-  reads.length = 0;
-  if (done !== undefined) ctx.releaseRemnants(ctx, done);
-}
-
-/**
- * Whether a reader still waits on an entity that gained a remnant at the count. A reader made
- * since never does. One that reported the entity since waits until it is done with that batch.
- * One that has not waits while the entity lives, since a living entity may come to match the rest
- * of its query. A destroyed entity no longer changes, so the reader waits only when it would
- * report the entity now.
- */
-export function awaitsRemnant(
-  ctx: WorldContext,
-  query: QueryInstance,
-  entity: Entity,
-  eid: number,
-  stamp: number,
-  alive: boolean
-): boolean {
-  const { born, done, seen } = query.reader!;
-  if (born >= stamp) return false;
-  const reported = readStamp(seen, eid);
-  if (reported >= stamp) return reported > done;
-  if (alive) return true;
-  if (!readsOneRemnant(query)) {
-    return matchesTerms(ctx, query, entity, eid, reported > born ? reported : born);
-  }
-  // The entity holds the one remnant, gained since the reader last reported it.
-  const words = getMatchWords(ctx.archetypes, eid);
-  return matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2);
 }

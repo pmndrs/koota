@@ -42,11 +42,7 @@ function releaseAoS(index: number, store: any) {
 export function createReleaseFunction(
   schema: Schema
 ): ((index: number, store: any) => void) | undefined {
-  if (typeof schema === 'function') {
-    return (index, store) => {
-      store[index >>> 10][index & 1023] = undefined;
-    };
-  }
+  if (typeof schema === 'function') return releaseAoS;
   const writes = compileClearWrites(schema);
   if (writes.length === 0) return;
   return new Function(

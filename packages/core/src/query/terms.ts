@@ -1,11 +1,10 @@
-import { ensureRemnant, leavesRemnant } from '../trait/remnant';
 import { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import { trait, createTraitDefinition } from '../trait/trait';
+import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
@@ -20,18 +19,6 @@ import type {
 } from './types';
 
 export const IsExcluded: TagTrait = trait();
-
-/**
- * Marks the archetypes that keep the rows of destroyed entities for their Removed readers. Every
- * other query excludes it.
- */
-export const Destroyed: TagTrait = createTraitDefinition(
-  Object.freeze({}),
-  'trait',
-  undefined,
-  'table',
-  true
-) as TagTrait;
 
 function resolveRelationFilter(
   pair: RelationPair,
@@ -76,8 +63,7 @@ function ensureTrackingGroup(
   logic: 'and' | 'or',
   type: 'add' | 'change',
   id: number,
-  tracksPairs: boolean,
-  remnant = false
+  tracksPairs: boolean
 ): TrackingGroup {
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i];
@@ -85,7 +71,6 @@ function ensureTrackingGroup(
       group.type === type &&
       group.id === id &&
       group.logic === logic &&
-      group.remnant === remnant &&
       (group.pairs !== null) === tracksPairs
     ) {
       return group;
@@ -97,7 +82,6 @@ function ensureTrackingGroup(
     id,
     bitmasks: [],
     pairs: tracksPairs ? [] : null,
-    remnant,
   };
   groups.push(group);
   return group;
@@ -120,20 +104,6 @@ function addTrackingModifier(
     let group: TrackingGroup | undefined;
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
-      // A Removed term on a plain trait reads its remnant, which an entity gains as it loses the
-      // trait, so the term is the remnant being added.
-      if (trackingType === 'remove' && leavesRemnant(trait)) {
-        ensureTraitInstance(ctx, Destroyed);
-        const remnant = ensureRemnant(ctx, instance);
-        ensureTraitStamps(ctx, remnant);
-        query.traitInstances.push(remnant);
-        const remnants = (query.remnants ??= []);
-        if (!remnants.includes(remnant)) remnants.push(remnant);
-        const remnantGroup = ensureTrackingGroup(groups, logic, 'add', id, false, true);
-        const genId = remnant.generationId;
-        remnantGroup.bitmasks[genId] = (remnantGroup.bitmasks[genId] || 0) | remnant.bitflag;
-        continue;
-      }
       group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
       ensureTraitStamps(ctx, instance);
       query.traitInstances.push(instance);
@@ -158,8 +128,6 @@ function addTrackingModifier(
       // membership and target query, and the relation's tracking list so a pair write reaches it.
       const filter = addPairFilter(ctx, query, pairs[i], 4);
       const instance = getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!;
-      // The relation keeps stamps too, so a destroyed entity that lost its pairs is found.
-      ensureTraitStamps(ctx, instance);
       query.traitInstances.push(instance);
       tracked.push(filter);
     }
@@ -317,10 +285,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
   }
 
   forbidden.push(ensureTraitInstance(ctx, IsExcluded));
-  // The rows of destroyed entities are kept only for queries that read remnants.
-  if (query.remnants === null && !required.some((instance) => instance.remnantLog !== null)) {
-    forbidden.push(ensureTraitInstance(ctx, Destroyed));
-  }
 
   const hasNegatedOr = query.filters !== null && query.filters.not.length !== 0;
   if (
@@ -372,7 +336,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
 
   // Spawn and destroy tell a query that an entity without traits can satisfy. Of the tracking
   // queries only one with tracked alternatives in an Or can be satisfied that way. Any other
-  // tracking term needs the entity to hold, or have lost, what it names, which its stamps say.
+  // tracking term needs the entity to hold what it names, which its stamps say.
   if (query.identifierFilters !== undefined) return false;
   if (query.isTracking) return query.filters?.tracking != null;
   return (orMasks == null || hasNegatedOr) && !hasPositiveMask(masks);

@@ -58,7 +58,6 @@ export function registerQuery<T extends QueryParameter[]>(
     isTracking: false,
     filters: null,
     reader: null,
-    remnants: null,
     notIndex: -1,
     inlineNodes: null,
     anchored: false,
@@ -460,19 +459,13 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
     // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
-    // with the next reader. A remnant nobody reads is retired once the world is at rest, since
-    // it may hold rows a destroy has kept.
+    // with the next reader.
     if (
       instance.trackingQueries.length === 0 &&
       instance.valueQueries === null &&
       instance.stamps !== null
     ) {
-      if (instance.remnantLog !== null) {
-        runAtRest(ctx, () => ctx.releaseRemnants(ctx, [instance]));
-      } else {
-        instance.stamps = null;
-        ctx.stamped.splice(ctx.stamped.indexOf(instance), 1);
-      }
+      instance.stamps = null;
     }
   }
   const filters = query.filters?.pairs ?? [];
@@ -519,20 +512,19 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
 /**
  * Drop the cached queries that name the entity as a relation target. A query that needs the pair
  * to match cannot match once its target dies. Any other is built again if it is queried later, so
- * it goes too unless it has subscribers. A tracking query first reports the pairs the destroy
- * took, at its next run, unless it reads a remnant whose values its batch would have to keep.
+ * it goes too unless it has subscribers.
  */
 export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstance[], entity: Entity) {
   for (let i = targetQueries.length - 1; i >= 0; i--) {
     const query = targetQueries[i];
+    const disposable = !hasQuerySubscriptions(query);
     const filters = query.filters!.pairs;
     for (let k = 0; k < filters.length; k++) {
-      if (filters[k].target !== entity) continue;
-      if (needsPair(query, filters[k])) dropQuery(ctx, query);
-      else if (hasQuerySubscriptions(query)) break;
-      else if (query.isTracking && query.remnants === null) query.reader!.ending = true;
-      else dropQuery(ctx, query);
-      break;
+      const pair = filters[k];
+      if (pair.target === entity && (disposable || needsPair(query, pair))) {
+        dropQuery(ctx, query);
+        break;
+      }
     }
   }
 }

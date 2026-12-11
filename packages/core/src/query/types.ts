@@ -12,7 +12,6 @@ import type {
   TraitInput,
   TraitInstance,
   TraitRecord,
-  RemnantLog,
 } from '../trait/types';
 import type {
   EntityComparator,
@@ -112,11 +111,6 @@ export type TrackingReader = {
   born: number;
   /** The count of its last run. Zero before the first. */
   last: number;
-  /**
-   * The count of the last run whose batch the reader is done with: walked to the end, or replaced
-   * by a later run. A remnant the reader reported is let go once it is done with it.
-   */
-  done: number;
   seen: Float64Array[];
   /**
    * The plain query of the terms every reported entity passes, whose entities a run tests. Null
@@ -125,13 +119,6 @@ export type TrackingReader = {
   candidates: QueryInstance | null;
   /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
   only: Float64Array[] | null;
-  /**
-   * For a reader that requires a remnant, the remnant's log, which lists every entity that holds it
-   * and has not let it go. A run tests those entities alone.
-   */
-  log: RemnantLog | null;
-  /** A target the query names has died. Its next run reports what that took and drops it. */
-  ending: boolean;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
@@ -199,7 +186,7 @@ export type TrackingGroup = {
   /** Whether all traits must match (and) or any trait can match (or) */
   logic: 'and' | 'or';
   /** The type of tracking event */
-  type: EventType;
+  type: 'add' | 'change';
   /** The id of the tracking modifier, by which a query tells its groups apart. */
   id: number;
   /** The traits the group tracks, as bits by mask generation. */
@@ -209,11 +196,6 @@ export type TrackingGroup = {
    * has no trait bits.
    */
   pairs: ResolvedRelationFilter[] | null;
-  /**
-   * Whether the group stands for a Removed term through the remnants of its traits. It tracks the
-   * remnants being gained and offers no history from before its reader existed.
-   */
-  remnant: boolean;
 };
 
 export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
@@ -257,8 +239,6 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   } | null;
   /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
   reader: TrackingReader | null;
-  /** The remnants the query's Removed terms read, whose entries its runs let go. Null for none. */
-  remnants: TraitInstance[] | null;
   /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
   notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
