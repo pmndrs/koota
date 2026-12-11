@@ -36,7 +36,6 @@ function createSoASetFunction(schema: Schema): SetAccessor {
     .join('\n    ');
 
   return new Function(
-    'ctx',
     'index',
     'store',
     'value',
@@ -142,7 +141,6 @@ function createSoAGetFunction(schema: Schema): GetAccessor {
   });
 
   return new Function(
-    'ctx',
     'index',
     'store',
     `
@@ -170,7 +168,6 @@ function createSoAGetIntoFunction(schema: Schema): GetIntoAccessor {
     .join(' ');
 
   return new Function(
-    'ctx',
     'index',
     'store',
     'out',
@@ -202,7 +199,7 @@ function createSoARecordFunction(schema: Schema): () => any {
 }
 
 function createAoSSetFunction(_schema: Schema): SetAccessor {
-  return (_ctx, index, store, value) => {
+  return (index, store, value) => {
     const page = store[index >>> 10],
       o = index & 1023;
     if (value === page[o]) return false;
@@ -220,7 +217,7 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
 }
 
 function createAoSGetFunction(_schema: Schema): GetAccessor {
-  return (_ctx, index, store) => store[index >>> 10][index & 1023];
+  return (index, store) => store[index >>> 10][index & 1023];
 }
 
 export const noop = () => undefined;

@@ -117,7 +117,7 @@ function compileViewIterators(traits: Trait[], projection: ViewBinding['projecti
     bind.push(`const g${j} = a[${accessors.length}];`);
     accessors.push(traitCtx.get);
     args.push(`r${j}`);
-    read.push(`var r${j} = g${j}(ctx, eid, s${j});`);
+    read.push(`var r${j} = g${j}(eid, s${j});`);
     if (w === -1) continue;
     snapshot.push(`if (observed${j}) snapshotAtomic(r${j}, snapshots, ${j});`);
     detect.push(`if (observed${j} && atomicChanged(r${j}, snapshots[${j}])) ${record}`);
@@ -276,7 +276,7 @@ function readGlobal(
   if (world === null || !hasTraitMembership(ctx, world, trait)) return 0;
   const { get, cursor, type } = trait[$internal];
   if (type === 'tag' || cursor !== undefined) return 1;
-  const value = (buffers.globals[slot] = get(ctx, getEntityId(world), instance.store));
+  const value = (buffers.globals[slot] = get(getEntityId(world), instance.store));
   if (once || !isObserved(instance)) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;

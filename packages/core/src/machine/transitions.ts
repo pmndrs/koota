@@ -122,9 +122,7 @@ function changeMachine(
   const data = marker.machine!;
   const subscribed = version !== 0 && (data.subscribers.size !== 0 || data.byEntity.has(entity));
   const previous =
-    subscribed && before
-      ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
-      : undefined;
+    subscribed && before ? before.trait[$internal].get(getEntityId(entity), before.store) : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
   else changeMachinePresence(ctx, entity, before, after, value, marker, dying, batch);
   if (subscribed) {
@@ -149,7 +147,7 @@ function switchMachineState(
   else after.trait[$internal].add(ctx, eid, after.store, value);
   emit(before.removeSubscriptions, entity);
   before.trait[$internal].remove(ctx, eid, before.store);
-  if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
+  if (before === after) after.trait[$internal].set(eid, after.store, prepared);
   clearTraitMembership(ctx, entity, before);
   setTraitMembership(ctx, entity, after);
   advanceMachineRevision(data, eid);

@@ -36,14 +36,14 @@ export function ordered<T extends Trait>(relation: Relation<T>): OrderedRelation
         new RelationView(ctx, entity, relation, orderedTrait, entities)
       );
     },
-    set: (ctx, index, store, value) => {
-      if (value !== defaults.get(ctx, index, store)) {
+    set: (index, store, value) => {
+      if (value !== defaults.get(index, store)) {
         throw new Error('Koota: Mutate the ordered view instead of replacing it.');
       }
       return false;
     },
-    remove: (ctx, index, store) => {
-      (defaults.get(ctx, index, store) as RelationView).active = false;
+    remove: (_ctx, index, store) => {
+      (defaults.get(index, store) as RelationView).active = false;
     },
   }) as unknown as OrderedRelation<T>;
 
@@ -224,7 +224,7 @@ export class RelationView extends ListView implements MutableOrderedView {
       return false;
     }
     const store = getTraitInstance(ctx.traitInstances, trait)!.store;
-    return trait[$internal].get(ctx, getEntityId(parent), store) === this;
+    return trait[$internal].get(getEntityId(parent), store) === this;
   }
 
   assertActive() {

@@ -77,20 +77,20 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
         const c = cache;
         if (!c.settled) bind(world);
         // The shifts keep the 24 bit id in two short instructions where a mask needs a wide one.
-        return get(c.ctx, (entity << 8) >>> 8, c.store);
+        return get((entity << 8) >>> 8, c.store);
       },
       // Its own function, so a call site inlines one copy and not both.
       readInto(world, entity, out) {
         ${check(false)}
         const c = cache;
         if (!c.settled) bind(world);
-        return getInto(c.ctx, (entity << 8) >>> 8, c.store, out);
+        return getInto((entity << 8) >>> 8, c.store, out);
       },
       write(world, entity, value) {
         ${check(true)}
         const c = cache;
         if (!c.settled) bind(world);
-        set(c.ctx, (entity << 8) >>> 8, c.store, value);
+        set((entity << 8) >>> 8, c.store, value);
         notify(c.ctx, entity, c.instance);
       },
       has(world, entity) {
