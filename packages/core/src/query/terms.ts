@@ -219,11 +219,11 @@ function addValueFilter(
 function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
   const { get, getInto, type } = instance.trait[$internal];
   const { store } = instance;
-  if (type !== 'soa') return (eid: number) => get(eid, store);
+  if (type !== 'soa') return (eid: number) => get(ctx, eid, store);
   let record: ReturnType<typeof get>;
   return (eid: number) => {
-    if (record === undefined) record = get(eid, store);
-    else getInto(eid, store, record);
+    if (record === undefined) record = get(ctx, eid, store);
+    else getInto(ctx, eid, store, record);
     return record;
   };
 }

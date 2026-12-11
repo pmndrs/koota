@@ -138,7 +138,9 @@ function changeMachine(
   const data = marker.machine!;
   const subscribed = version !== 0 && (data.subscribers.size !== 0 || data.byEntity.has(entity));
   const previous =
-    subscribed && before ? before.trait[$internal].get(getEntityId(entity), before.store) : undefined;
+    subscribed && before
+      ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
+      : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
   else changeMachinePresence(ctx, entity, before, after, value, marker, dying, batch);
   if (subscribed) {

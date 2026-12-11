@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createWorld, Global, Or, Read, relation, trait } from '../../src';
 
 describe('Query rows', () => {

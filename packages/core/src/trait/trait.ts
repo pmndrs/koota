@@ -78,6 +78,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     globalModifier: undefined,
     readModifier: undefined,
     globalReadModifier: undefined,
+    access: undefined,
+    accessCache: undefined,
     onRegister: undefined,
     machine: undefined,
     relation: null,
@@ -199,6 +201,7 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
   context.storage = storage;
   context.storageKey = {};
   storageEpoch++;
+  storageHook.access?.(trait);
   if (context.attach !== undefined) applyEntityOps(context);
   Object.defineProperty(trait, 'storage', { value: storage });
   context.rowAccessors = table?.rowAccessors;

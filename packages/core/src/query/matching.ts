@@ -44,14 +44,6 @@ export /* @inline @pure */ function readHeld(
   return entityMasks[generation][pageId][slot] | (generation < words.length ? words[generation] : 0);
 }
 
-/** Whether the query requires this trait on every matching row. */
-export function requiresTrait(masks: number[], instance: TraitInstance): boolean {
-  for (let i = 0; i < masks.length; i += 4) {
-    if (masks[i] === instance.generationId && (masks[i + 1] & instance.bitflag) !== 0) return true;
-  }
-  return false;
-}
-
 /** Tests the required, forbidden and alternative bits in a single membership word. */
 export /* @inline @pure */ function matchesMaskWord(
   word: number,

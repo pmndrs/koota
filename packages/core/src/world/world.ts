@@ -38,7 +38,6 @@ import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs'
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import {
-  notifyChangeSubscribers,
   subscribeAdd,
   subscribeChange,
   subscribeRemove,
@@ -50,12 +49,19 @@ import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import { releaseSharedRecords } from '../trait/shared-records';
 import {
-  assertSetTrait,
+  addTrait,
+  getTraitRecord,
+  hasTrait,
+  getTraitTarget,
+  getTraitTargets,
   getTrait,
-  resolveSetTraitCallback,
-  setTrait,
+  removeTrait,
   setTraitChanged,
-} from '../trait/record';
+  setTrait,
+  setTraitRecord,
+  upsertTrait,
+} from '../trait/ops';
+import { holdsTrait } from '../trait/membership';
 import { clearTraitInstances } from '../trait/registry';
 import { removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
@@ -270,8 +276,7 @@ const worldMethods: ThisType<World> = {
           assertEntityAlive(ctx, target);
           const instance = ctx.traitInstances[(trait as Trait).id];
           if (instance === undefined) return false;
-          const eid = getEntityId(target);
-          return !!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag);
+          return holdsTrait(ctx, getEntityId(target), instance);
         }
         return hasOtherForm(ctx, target, trait, arguments.length);
       }
@@ -286,8 +291,7 @@ const worldMethods: ThisType<World> = {
         if (typeof target === 'number' && typeof trait === 'function') {
           const instance = ctx.traitInstances[(trait as Trait).id];
           if (instance === undefined) return false;
-          const eid = getEntityId(target);
-          return !!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag);
+          return holdsTrait(ctx, getEntityId(target), instance);
         }
         return hasOtherForm(ctx, target, trait, 1);
       },
@@ -324,13 +328,7 @@ const worldMethods: ThisType<World> = {
     if (typeof first !== 'number' || typeof second !== 'function') {
       return getOtherForm(ctx, first, second, out);
     }
-    /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, first);
-    const data = ctx.traitInstances[second.id];
-    if (data === undefined) return undefined;
-    const eid = getEntityId(first);
-    if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) return undefined;
-    const traitCtx = second[$internal];
-    return out === undefined ? traitCtx.get(eid, data.store) : traitCtx.getInto(eid, data.store, out);
+    return getTraitRecord(ctx, first, second, out);
   },
 
   set(first: Entity | Trait, second: any, value?: any, flagChanged?: boolean) {
@@ -338,17 +336,7 @@ const worldMethods: ThisType<World> = {
     if (typeof first !== 'number' || typeof second !== 'function') {
       return setOtherForm(ctx, first, second, value, flagChanged);
     }
-    /* @cold */ if (assertsEnabled) assertSetTrait(ctx, first, second);
-    const data = ctx.traitInstances[second.id]!;
-    const eid = getEntityId(first);
-    if (typeof value === 'function') {
-      value = resolveSetTraitCallback(ctx, first, second, value, data, eid);
-    }
-    second[$internal].set(eid, data.store, value);
-    data.version++;
-    if (flagChanged !== false && (data.reconcileWrite !== undefined || data.changeHook.count)) {
-      notifyChangeSubscribers(ctx, first, data);
-    }
+    setTraitRecord(ctx, first, second, value, flagChanged);
   },
 
   changed(first: Entity | Trait, trait?: Trait) {
@@ -494,7 +482,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
     }
 
-    clearTraitInstances(ctx.traitInstances);
+    clearTraitInstances(ctx);
     ctx.stamped.length = 0;
     // A world with ids of its own starts over with a space of its own.
     ctx.archetypes = createArchetypeGraph(
@@ -503,11 +491,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     );
     // A destroyed world keeps no archetype id another world could use.
     if (!recreate) releaseArchetypes(ctx.archetypes, []);
-    for (const trait of ctx.traits) {
-      const worlds = trait[$internal].worlds;
-      const at = worlds.indexOf(ctx.ref!);
-      if (at !== -1) worlds.splice(at, 1);
-    }
     ctx.traits.clear();
     ctx.relations.length = 0;
     // The buffers of the last adds still name traits that are gone.

@@ -16,6 +16,7 @@ import type {
 } from '../trait/types';
 import type {
   EntityComparator,
+  EntitySource,
   EntityView,
   OrderedView,
   SortKeySelector,
@@ -375,9 +376,13 @@ export type SelectionLayout = {
   rowGroups: RowGroup[] | null;
   rowGroupsAt: number;
   rowGroupsRows: number;
-  /** The compiled walks of eachRow, over the runs of the query's archetypes and over gathered rows. */
+  /**
+   * The compiled walks of eachRow, over the runs of the query's archetypes, over gathered rows
+   * and over a sorted list.
+   */
   rowWalk: RowWalk | null;
   groupWalk: GroupWalk | null;
+  listWalk: ListWalk | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
   /** The compiled walks of eachRow over traits stored by entity id. */
@@ -391,11 +396,21 @@ export type RowWalk = (
   runs: number[],
   stores: unknown[]
 ) => void;
-/** The walks of traits stored by entity id: by page of ids, and by the rows of archetypes. */
+/**
+ * The walks of traits stored by entity id: by page of ids, by the rows of archetypes and through
+ * a sorted list.
+ */
 export type IdWalks = {
   byPage: (ctx: WorldContext, callback: RowCallback, sparse: QueryLayoutCache) => void;
   byRow: (ctx: WorldContext, callback: RowCallback, runs: number[]) => void;
+  byList: (ctx: WorldContext, callback: RowCallback, list: EntitySource) => void;
 };
+export type ListWalk = (
+  ctx: WorldContext,
+  callback: RowCallback,
+  list: EntitySource,
+  stores: unknown[]
+) => void;
 export type GroupWalk = (
   ctx: WorldContext,
   callback: RowCallback,
@@ -436,9 +451,9 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
-                : RowTraitsFromParameters<UnwrapModifierData<First>>
+                : StoresFromParameters<UnwrapModifierData<First>>
               : []),
-      ...(Rest extends QueryParameter[] ? RowTraitsFromParameters<Rest> : []),
+      ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
     ]
   : number extends T['length']
     ? (unknown[][] | Record<string, unknown[][]>)[]

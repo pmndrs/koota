@@ -748,7 +748,7 @@ const fragile = world.query(Or(LowHealth, IsShielded))
 const atRisk = world.query(ChildOf(LowHealth))
 ```
 
-Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/api/query-modifiers.md#where) for the predicate rules.
+Each new predicate function registers a new query, so a predicate written inline in a system or component is not supported. See the [query modifier API](docs/advanced/query-modifiers.md#where) for the predicate rules.
 
 #### Global
 
@@ -765,7 +765,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/api/query-modifiers.md#global) for the details.
+The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 
@@ -786,7 +786,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 })
 ```
 
-`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/api/query-modifiers.md#read) for the details.
+`Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/advanced/query-modifiers.md#read) for the details.
 
 ### Tracking modifiers
 
@@ -822,7 +822,7 @@ const eitherAdded = world.query(Or(Added(Position), Added(Velocity)))
 
 The `Removed` modifier tracks entities that removed the specified traits or relations since the last query and do not hold them now. An entity that adds the trait back before the query runs is not reported. A new instance of the modifier must be created for tracking to be unique.
 
-For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, and are released then. A result that a callback has walked is empty afterwards. A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it.
+For a plain trait, `Removed` also reports destroyed entities, tested as they were when they died, and `.each()` hands the value each entity lost. The values stay readable until the walk that reads them ends or the query runs again, whatever changes in between, and are released then. A result that a callback has walked is empty afterwards. A destroyed entity is kept only for the `Removed` queries that report it, and its id is not reused until each of them has read it. See [destroyed entities](docs/advanced/query-modifiers.md#destroyed-entities).
 
 For relations, identifiers and machine states, `Removed` reports live entities only and hands no value. Use `onRemove`, which runs before the data is gone, to read what they lost.
 
@@ -1193,7 +1193,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [n-body example](examples/n-body/src/sim/systems/updateGravity.ts) shows one.
+In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) shows one.
 
 #### Use `for...of` to break early
 

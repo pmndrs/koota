@@ -18,7 +18,6 @@ import type {
   OrderedView,
   SortKeySelector,
   ViewBinding,
-  ViewScope,
 } from './types';
 
 /** Owns order independently of trait storage. Active walks retain their original sequence. */
@@ -164,7 +163,7 @@ class SortedView extends ListView implements OrderedView<any> {
   /** Walks the rows in the sorted order. Only a query sorts, so the query vets the selection. */
   eachRow(callback: RowCallback) {
     const source = this.getSource();
-    walkOrderedRows(this.ctx, source.scope as QueryInstance, this.binding, source, callback);
+    walkOrderedRows(this.ctx, this.binding.scope as QueryInstance, this.binding, source, callback);
     return this;
   }
 
@@ -283,7 +282,7 @@ class SortedKeys {
         return reader!(entities);
       }
       for (let i = 0; i < entities.length; i++) {
-        visit(get(getEntityId(entities[i]), store), i);
+        visit(get(ctx, getEntityId(entities[i]), store), i);
       }
     };
   }
@@ -319,27 +318,23 @@ export const keyedViews = new WeakMap<
 export function sortByView<C extends Trait>(
   base: EntityView,
   trait: C,
-  selector: SortKeySelector<C>,
-  scope: ViewScope | null
+  selector: SortKeySelector<C>
 ): OrderedView<any> {
-  return (
-    keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector, scope)
-  );
+  return keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector);
 }
 
 /** Keep first-use setup outside the repeated cache lookup's inlining budget. */
 export function createKeyedView<C extends Trait>(
   base: EntityView,
   trait: C,
-  selector: SortKeySelector<C>,
-  scope: ViewScope | null
+  selector: SortKeySelector<C>
 ): OrderedView<any> {
   let cache = keyedViews.get(base);
   if (!cache) keyedViews.set(base, (cache = new WeakMap()));
   let views = cache.get(trait);
   if (!views) cache.set(trait, (views = new WeakMap()));
   const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait]);
-  const view = new SortedView(base.ctx, source, base.binding, scope);
+  const view = new SortedView(base.ctx, source, base.binding);
   source.views.push(view);
   views.set(selector, view);
   return view;
@@ -349,8 +344,7 @@ export function createKeyedView<C extends Trait>(
 export function sortView(
   base: EntityView,
   compare: EntityComparator,
-  traits: readonly Trait[],
-  scope: ViewScope | null
+  traits: readonly Trait[]
 ): OrderedView<any> {
   let cache = sortedViews.get(base);
   if (!cache) sortedViews.set(base, (cache = new WeakMap()));
@@ -364,7 +358,7 @@ export function sortView(
     )
       return view;
   }
-  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits), base.binding, scope);
+  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits), base.binding);
   view.source.views.push(view);
   views.push(view);
   return view;
@@ -376,8 +370,8 @@ export function sortView(
  * again when the view's entities have changed, never under a walk, and a loop that is still
  * reading the old sequence keeps it.
  */
-export function sequenceView(base: EntityView, scope: ViewScope | null): OrderedView<any> {
-  const view = new SortedView(base.ctx, new SortedSource(base, null, []), base.binding, scope);
+export function sequenceView(base: EntityView): OrderedView<any> {
+  const view = new SortedView(base.ctx, new SortedSource(base, null, []), base.binding);
   view.source.views.push(view);
   return view;
 }

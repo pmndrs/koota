@@ -654,7 +654,7 @@ export function syncOrderedViews(
     if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) continue;
     // A dying parent takes its view with it.
     if (!added && !isEntityAlive(ctx.entityIndex, parent)) continue;
-    const view = data.trait[$internal].get(eid, data.store) as RelationView;
+    const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
     if (added) view.appendFromRelation(child);
     else if (!view.removeFromRelation(child)) continue;
     notifyWrite(ctx, child, batch, notifyViewChanged, view);
