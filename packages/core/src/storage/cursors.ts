@@ -1,4 +1,5 @@
 import { ENTITY_ID_MASK } from '../entity/handle';
+import { FloatField } from './float';
 import { getStride } from './schema';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
@@ -37,6 +38,10 @@ export function compileSparseRecord(index: number, store: string, record: string
 export function createCursorCompiler(schema: Schema): CursorCompiler {
   const keys = Object.keys(schema);
   const strides = keys.map((key) => getStride(schema, key));
+  const floats = keys.map((key) => {
+    const field = (schema as Record<string, unknown>)[key];
+    return field instanceof FloatField ? field.array : undefined;
+  });
   // No schema field can shadow an internal slot, including fields that begin with dollars.
   let prefix = '$';
   while (keys.some((key) => key.startsWith(prefix))) prefix += '$';
@@ -48,13 +53,13 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
   let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
     create() {
-      Cursors ??= compileCursorSetClass(keys, strides, prefix);
+      Cursors ??= compileCursorSetClass(keys, strides, floats, prefix);
       return new Cursors();
     },
     createFixed() {
       Fixed ??= new Function(
         `'use strict';
-        ${createCursorClassSource('Fixed', keys, strides, prefix, 'write', true)}
+        ${createCursorClassSource('Fixed', keys, strides, floats, prefix, 'write', true)}
         return Fixed;`
       )() as new () => object;
       return new Fixed();
@@ -80,7 +85,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       if (reader === undefined) {
         const source = this.compile('record', 'store');
         reader = new Function(`'use strict';
-          ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+          ${createCursorClassSource('Read', keys, strides, floats, prefix, 'read')}
           return function (store, visit) {
             var record = new Read();
             return function read(entities) {
@@ -98,7 +103,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
         const source = this.compile('record', 'store', 'tp', 'row');
         const first = JSON.stringify(keys[0]);
         tableReader = new Function(`'use strict';
-          ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+          ${createCursorClassSource('Read', keys, strides, floats, prefix, 'read')}
           return function (rows, store, visit) {
             var record = new Read();
             var first = store[${first}];
@@ -145,9 +150,13 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       const stored: string[] = [];
       const locals: string[] = [];
       keys.forEach((key, k) => {
-        const column = `${store}[${JSON.stringify(key)}][pg]`;
-        if (strides[k] === 0) stored.push(`${cursor}.${prefix}${k} = ${column};`);
-        else
+        const pages = `${store}[${JSON.stringify(key)}]`;
+        const column = `${pages}[pg]`;
+        if (strides[k] === 0) {
+          if (floats[k])
+            stored.push(`${cursor}.${prefix}p = pg; ${cursor}.${prefix}${k} = ${pages};`);
+          else stored.push(`${cursor}.${prefix}${k} = ${column};`);
+        } else
           locals.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k}, ${cursor}p${k} = ${column};`);
       });
       if (stored.length === 0) return;
@@ -165,22 +174,28 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
       if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
 
       keys.forEach((key, k) => {
-        const column = `${store}[${JSON.stringify(key)}][${page}]`;
+        const pages = `${store}[${JSON.stringify(key)}]`;
+        const column = `${pages}[${page}]`;
         const stride = strides[k];
+        // Spawning inside the callback can replace a typed column before the next access.
         if (stride === 0) {
-          bind.push(`${cursor}.${prefix}${k} = ${column};`);
+          if (floats[k])
+            bind.push(`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}${k} = ${pages};`);
+          else bind.push(`${cursor}.${prefix}${k} = ${column};`);
           return;
         }
         // Tuple copies keep their identity throughout the walk, including tuple assignments.
         init.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k};`);
-        bind.push(`var ${cursor}p${k} = ${column};`);
+        if (!floats[k]) bind.push(`var ${cursor}p${k} = ${column};`);
         seek.push(`var ${cursor}b${k} = ${offset} * ${stride};`);
         for (let c = 0; c < stride; c++) {
-          const stored = `${cursor}p${k}[${cursor}b${k}${c ? ` + ${c}` : ''}]`;
+          const data = floats[k] ? column : `${cursor}p${k}`;
+          const stored = `${data}[${cursor}b${k}${c ? ` + ${c}` : ''}]`;
           const copy = `${cursor}t${k}[${c}]`;
           seek.push(`${copy} = ${stored};`);
           plain.push(`${stored} = ${copy};`);
-          write.push(`if (${stored} !== ${copy}) { ${stored} = ${copy}; ${changed} = true; }`);
+          const value = floats[k] === Float32Array ? `Math.fround(${copy})` : copy;
+          write.push(`if (${stored} !== ${value}) { ${stored} = ${copy}; ${changed} = true; }`);
         }
       });
 
@@ -203,13 +218,14 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
 function compileCursorSetClass(
   keys: string[],
   strides: number[],
+  floats: (FloatField['array'] | undefined)[],
   prefix: string
 ): new () => CursorSet {
   return new Function(
     `'use strict';
-    ${createCursorClassSource('Write', keys, strides, prefix, 'write')}
-    ${createCursorClassSource('Plain', keys, strides, prefix, 'plain')}
-    ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+    ${createCursorClassSource('Write', keys, strides, floats, prefix, 'write')}
+    ${createCursorClassSource('Plain', keys, strides, floats, prefix, 'plain')}
+    ${createCursorClassSource('Read', keys, strides, floats, prefix, 'read')}
     function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
     return Cursors;`
   )();
@@ -251,6 +267,7 @@ function createCursorClassSource(
   Cursor: string,
   keys: string[],
   strides: number[],
+  floats: (FloatField['array'] | undefined)[],
   prefix: string,
   kind: CursorKind | 'read',
   fixed = false
@@ -258,11 +275,13 @@ function createCursorClassSource(
   // Schema fields are enumerable own properties. Every cursor of this kind shares their accessors.
   const slots: string[] = [];
   const accessors = keys.map((key, k) => {
-    let get = `return this.${prefix}${k}[this.${prefix}o];`;
+    const data = `this.${prefix}${k}${floats[k] ? `[this.${prefix}p]` : ''}`;
+    const value = floats[k] === Float32Array ? 'Math.fround(v)' : 'v';
+    let get = `return ${data}[this.${prefix}o];`;
     let set =
       kind === 'write'
-        ? `var p = this.${prefix}${k}; if (p[this.${prefix}o] !== v) { p[this.${prefix}o] = v; this.${prefix}changed = true; }`
-        : `this.${prefix}${k}[this.${prefix}o] = v;`;
+        ? `var p = ${data}; if (p[this.${prefix}o] !== ${value}) { p[this.${prefix}o] = v; this.${prefix}changed = true; }`
+        : `${data}[this.${prefix}o] = v;`;
     if (strides[k] === 0) {
       slots.push(hidden(`${prefix}${k}`, 'null'));
     } else {
@@ -278,6 +297,7 @@ function createCursorClassSource(
     };`;
   });
 
+  if (floats.some((array, k) => array && strides[k] === 0)) slots.push(hidden(`${prefix}p`, '0'));
   // The slots a walk writes for every entity come second and third. A cursor's first slot sits
   // where an array keeps its length, and V8 takes a write there as a write to the length of every
   // array it reads in the loop, which makes it load them all again for each entity.

@@ -44,7 +44,7 @@ export function createTraitDefinition<S extends TraitSchema>(
   const isTag = !isAoS && Object.keys(schema).length === 0;
   const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
 
-  validateSchema(schema);
+  validateSchema(schema, kind === 'relation');
 
   const id = traitId++;
   const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;

@@ -1612,6 +1612,27 @@ const store = {
 }
 ```
 
+#### Typed numeric columns
+
+Use `f32` or `f64` on a number or a fixed-length tuple of numbers to choose a typed array for that field. Other fields keep their usual storage. This works with both table and sparse traits.
+
+```js
+import { f32, f64, trait } from 'koota'
+
+const Body = trait({ position: f32([0, 0]), mass: f64(1), age: 0 })
+const body = world.spawn(Body({ position: [3, 4] }))
+
+world.query(Body).eachRow((columns, row) => {
+  // position is a Float32Array with two consecutive values per row
+  columns.position[row * 2] += 1
+  // mass is a Float64Array and age is an ordinary array
+})
+
+body.get(Body) // { position: [4, 4], mass: 1, age: 0 }
+```
+
+Records still use JavaScript numbers and tuples. `f32` rounds defaults and stored values to single precision. `f64` keeps the precision of a JavaScript number. Use `eachRow` to access the arrays directly. A column's length is its capacity. A spawn can grow the table and replace an array, so read the field again after spawning and only use the columns inside the callback.
+
 #### Array of Structures (AoS) - Callback-based traits
 
 When using a callback, each entity's trait data is stored as an object in an array. This is best used for compatibility with third party libraries like Three, or class instances in general. The callback must return an object, or `null` for a reference that is empty until set. Primitive data belongs in a schema field.

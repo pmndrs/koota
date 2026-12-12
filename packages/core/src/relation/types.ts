@@ -2,7 +2,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier } from '../identifier/types';
 import type { $internal, $stable } from '../internal';
 import type { Query, QueryParameter } from '../query/types';
-import type { AoSFactory, RequiredField, Schema, TraitSchema } from '../storage/types';
+import type { AoSFactory, RequiredField, Schema, RelationSchema } from '../storage/types';
 import type { Trait, TraitInit } from '../trait/types';
 import type { MutableOrderedView } from '../view/types';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
@@ -117,7 +117,7 @@ export interface OrderedRelation<T extends Trait = Trait> extends Trait<
   };
 }
 
-export type RelationDefinition<S extends TraitSchema> = {
+export type RelationDefinition<S extends RelationSchema> = {
   exclusive?: boolean;
   autoDestroy?: 'orphan' | 'source' | 'target';
   /** @deprecated Use `autoDestroy: 'orphan'` instead */

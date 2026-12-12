@@ -1,4 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
+import { fieldDefault, FloatField } from './float';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -26,13 +27,18 @@ export function isRequired(field: unknown): boolean {
 
 /** A tuple field stores `stride` interleaved values per entity. Scalar fields have stride 0. */
 export function getStride(schema: Schema, key: string): number {
-  const field = (schema as Record<string, unknown>)[key];
+  const field = fieldDefault((schema as Record<string, unknown>)[key]);
   return Array.isArray(field) ? field.length : 0;
 }
 
-export function validateSchema(schema: Schema) {
+export function validateSchema(schema: Schema, relation: boolean) {
   for (const key in schema) {
     const value: unknown = schema[key as keyof Schema];
+    if (value instanceof FloatField) {
+      if (relation)
+        throw new Error('Koota: A relation stores pair records and has no float columns.');
+      continue;
+    }
     if (Array.isArray(value)) {
       // A tuple needs a fixed stride, so it holds at least one value and only primitives.
       let isTuple = value.length > 0;

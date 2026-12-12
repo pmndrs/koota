@@ -10,9 +10,10 @@ import {
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
+import { fieldDefault } from './float';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
-import type { ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
+import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
 /**
  * Accessors for a trait stored in tables. A trait's store holds one column per archetype for
@@ -79,7 +80,7 @@ const EMPTY_COLUMN_SET: ColumnSet = {
 
 /** The columns of the traits given, in one list a row can be moved through. */
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
-  const columns: unknown[][][] = [];
+  const columns: Column[][] = [];
   const strides: number[] = [];
   const clears: ColumnSet['clears'] = [];
   const clearStores: unknown[] = [];
@@ -93,7 +94,8 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
       const schema = member.schema as Record<string, unknown>;
       for (const key in store) {
         columns.push(store[key]);
-        strides.push(Array.isArray(schema[key]) ? schema[key].length : 1);
+        const value = fieldDefault(schema[key]);
+        strides.push(Array.isArray(value) ? value.length : 1);
       }
     }
     const clear = member.trait[$internal].rowAccessors!.clear;
@@ -152,9 +154,9 @@ export /* @inline */ function giveRowValue(accessors: RowAccessors | undefined, 
 
 /**
  * Compiles the fill for an archetype whose traits all store plain values. Each field has a
- * statement of its own that names its column and its default. A column keeps its identity for the
- * life of its archetype, so the fill holds the columns themselves. A trait that was handed a
- * value takes each field from it and the default for a field it leaves out. Every value is taken
+ * statement of its own that names its column and its default. The fill holds the columns
+ * themselves until a typed column grows. A trait takes each field from its supplied value or
+ * uses the default for a field it leaves out. Every value is taken
  * off its trait before a field of any is read, since reading one can run a getter, which must
  * find nothing waiting.
  */
@@ -170,14 +172,14 @@ export function compileRowFill(
   const takes: string[] = [];
   const writes: string[] = [];
   for (const member of traits) {
-    const store = member.store as Record<string, unknown[][]>;
+    const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     const t = accessors.length;
     const plain: string[] = [];
     const taken: string[] = [];
     for (const key in store) {
       const k = columns.length;
-      const def = schema[key];
+      const def = fieldDefault(schema[key]);
       columns.push(store[key][archetype]);
       defaults.push(def);
       if (Array.isArray(def)) {
@@ -255,11 +257,11 @@ export function compileRowFillDefaults(
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
   for (const member of traits) {
-    const store = member.store as Record<string, unknown[][]>;
+    const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     for (const key in store) {
       columns.push(store[key][archetype]);
-      const value = schema[key];
+      const value = fieldDefault(schema[key]);
       defaults.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
     }
   }
@@ -392,11 +394,10 @@ export function allocateColumns(instance: TraitInstance, archetype: number, capa
 }
 
 /**
- * Extends a table trait's columns for an archetype to more rows. The columns keep their identity
- * and the engine grows their storage in place.
+ * Extends a table trait's columns and reports whether the row fills need new bindings.
  */
 export function growArchetypeColumns(instance: TraitInstance, archetype: number, capacity: number) {
   const store = instance.store;
   if (Array.isArray(store)) return;
-  growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity);
+  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity);
 }

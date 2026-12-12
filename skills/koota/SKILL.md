@@ -93,6 +93,7 @@ actions(world).spawnPlayer()
 
 **Storage**
 
+- Use `trait({ xy: f32([0, 0]), mass: f64(1) })` for typed numeric columns. `eachRow` exposes a `Float32Array` with two values per row and a `Float64Array` with one. Records still hold numbers and tuples. `f32` rounds on storage. Read the column again after a spawn that might grow its table.
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables. Leave traits undeclared by default.
 - Pin the storage by setting it before any world sees the trait. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
