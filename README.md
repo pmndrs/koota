@@ -1034,11 +1034,19 @@ world
   })
 ```
 
-Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
+`eachTable` hands you the columns once per nonempty table. Loop over `count` rows or [upload typed columns](docs/query/introduction.md#whole-tables) directly. Use `eachRow` when a sparse tag or another filter selects individual rows.
+
+```js
+world.query(Position, R(Velocity)).eachTable((position, velocity, { count }) => {
+  for (let i = 0; i < count; i++) position.x[i] += velocity.x[i]
+})
+```
+
+Both column walks defer structural changes and skip change detection. Use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks).
 
 ### Select traits on queries for updates
 
-`select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
+`select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -1168,7 +1176,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) shows one.
+In a nested row walk, create the inner callback once and keep the outer row's values in an object for it to read. For whole tables, the [N-body example](examples/n-body/src/bodies/systems.ts) uses nested `eachTable` calls to visit each pair of tables once.
 
 #### Use `for...of` to break early
 

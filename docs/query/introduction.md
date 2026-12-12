@@ -60,11 +60,30 @@ world.query(Transform).eachRow((transform, row) => {
 > [!NOTE]
 > `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](../trait/introduction.md#storage). The columns and the row are only good inside the callback.
 
-Neither walk promises an order. Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
+Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
+
+### Whole tables
+
+`eachTable` calls you once per nonempty matching table. The selected columns come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
+
+For example, upload [typed columns](../trait/introduction.md#typed-numeric-columns) to a WebGPU buffer without packing a second array.
+
+```js
+const Position = trait({ xy: f32([0, 0]) })
+
+world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
+  // Each position takes eight bytes. The source length counts floats.
+  device.queue.writeBuffer(buffer, offset * 8, xy, 0, count * 2)
+})
+```
+
+The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables. Once you call `eachTable`, Koota keeps the query's traits in table storage. Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
+
+As with `eachRow`, writes bypass change detection. Adds, removals and destroys wait until the walk ends. Spawns are immediate and join the next walk. Use `count` even when an array has spare capacity, and read the columns again after a spawn that might grow a table. Keep the table and its columns only for the callback.
 
 ## Select traits on queries for updates
 
-Query filters entity results and `select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
+`select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
