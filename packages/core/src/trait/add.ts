@@ -7,20 +7,18 @@ import { addIdentifierPair } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait } from '../machine/transitions';
-import { reconcileSeveralTraits } from '../query/reconciliation';
-import { batchQueryUpdates } from '../query/updates';
 import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
 import { hasRelationToTarget } from '../relation/targets';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdTraitAdded } from './add-batch';
-import { emitTraitAdded, notifyTraitChanged } from './hooks';
+import { notifyTraitChanged } from './hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { setTraitMembershipAt } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
-import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
+import type { ConfigurableTrait, Trait, TraitInstance, WriteBatch } from './types';
+import { emitTraitAdded, holdTraitAdded, publishWriteBatch } from './write-batch';
 
 export /* @inline */ function addTrait(
   ctx: WorldContext,
@@ -76,18 +74,16 @@ export function deferAddTrait(
 /**
  * Add several traits as one change, in three phases. Write puts every argument in place. A plain
  * trait is written here, and a pair, an identifier or a machine by its own domain, which takes
- * the batch and leaves its later phases to it. Reconcile then matches queries against the final
- * state, and notify runs hooks in argument order.
+ * the batch and leaves its later phases to it. The batch then reconciles queries against the
+ * final state and runs hooks in argument order.
  */
 export function applyAddBatch(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly ConfigurableTrait[]
 ) {
-  const batch = ctx.addBatch;
-  // A spawn inside a hook adds while another add is still publishing. Each add works above the
-  // marks it found and returns to them.
-  const gainedStart = batch.gainedCount;
+  const batch = ctx.writeBatch;
+  const traitStart = batch.traitCount;
   const updateStart = batch.updateCount;
   const hookStart = batch.hookCount;
   const eid = getEntityId(entity);
@@ -119,75 +115,12 @@ export function applyAddBatch(
       // Tags need only membership. Keep their no-op out of the storage initializer call site.
       if (definition.add !== noop) definition.add(ctx, eid, instance.store, params);
       setTraitMembershipAt(instance, pageId, slot);
-      if (instance.reconcileMembership !== undefined) batch.gained[batch.gainedCount++] = instance;
+      if (instance.reconcileMembership !== undefined) batch.traits[batch.traitCount++] = instance;
       holdTraitAdded(batch, instance, undefined);
     }
   } finally {
     // An argument that fails leaves the ones before it added, so they still publish.
-    publishAddBatch(ctx, entity, batch, gainedStart, updateStart, hookStart);
-  }
-}
-
-/** Reconcile queries, then deliver hooks in argument order. A hook that throws ends the delivery. */
-function publishAddBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: AddBatch,
-  gainedStart: number,
-  updateStart: number,
-  hookStart: number
-) {
-  try {
-    if (batch.gainedCount !== gainedStart || batch.updateCount !== updateStart) {
-      if (ctx.subscribedQueryCount) {
-        batchQueryUpdates(ctx, entity, reconcileBatch, batch, gainedStart, updateStart);
-      } else reconcileBatch(ctx, entity, batch, gainedStart, updateStart);
-    }
-    if (batch.hookCount !== hookStart) {
-      runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
-    }
-  } finally {
-    batch.gainedCount = gainedStart;
-    batch.updateCount = updateStart;
-    batch.hookCount = hookStart;
-  }
-}
-
-/** Membership is final here, so nothing can match a query that the whole add does not. */
-function reconcileBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: AddBatch,
-  gainedStart: number,
-  updateStart: number
-) {
-  if (batch.updateCount !== updateStart) {
-    runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
-  }
-  const gained = batch.gained;
-  const gainedEnd = batch.gainedCount;
-  // One trait has no query to share, so it reconciles as a single add does.
-  if (gainedEnd - gainedStart === 1) {
-    gained[gainedStart].reconcileMembership!(ctx, entity, gained[gainedStart], 'add');
-  } else if (gainedEnd !== gainedStart) {
-    reconcileSeveralTraits(ctx, entity, gained, gainedStart, gainedEnd, 'add');
-  }
-}
-
-function runHeldCalls(
-  ctx: WorldContext,
-  entity: Entity,
-  calls: unknown[],
-  start: number,
-  end: number
-) {
-  for (let i = start; i < end; i += 6) {
-    const call = calls[i];
-    if (typeof call !== 'function') {
-      emitTraitAdded(entity, call as TraitInstance, calls[i + 1] as string | number);
-    } else {
-      call(ctx, entity, calls[i + 1], calls[i + 2], calls[i + 3], calls[i + 4], calls[i + 5]);
-    }
+    publishWriteBatch(ctx, entity, batch, traitStart, updateStart, hookStart, 'add');
   }
 }
 
@@ -245,7 +178,7 @@ export function addPair(
   pair: RelationPair | IdentifierPair,
   traits: readonly ConfigurableTrait[] | undefined,
   offset: number,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   if (isRelationPair(pair)) addRelationPair(ctx, entity, pair, batch);
   else if (traits !== undefined && pair.identifier[$internal].scope !== undefined) {
@@ -263,7 +196,7 @@ function addScopedIdentifierPair(
   pair: IdentifierPair,
   traits: readonly ConfigurableTrait[],
   offset: number,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const scope = pair.identifier[$internal].scope!;
   for (let i = offset + 1; i < traits.length; i++) {

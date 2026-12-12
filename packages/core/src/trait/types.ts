@@ -339,14 +339,14 @@ export type HeldCall = (
 ) => void;
 
 /**
- * What a multi-trait add owes once every trait is in place. The adds of a world share these as
- * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
- * the add that is still publishing.
+ * What an add or a removal of several traits owes once every trait is written. The changes of a
+ * world share these as stacks. Each publishes what it pushed and pops it, so a spawn made inside
+ * a hook nests above the change that is still publishing.
  */
-export type AddBatch = {
-  /** The plain traits gained that a query reads. They reconcile together. A removal of several lists the ones it lost here. */
-  gained: TraitInstance[];
-  gainedCount: number;
+export type WriteBatch = {
+  /** The plain traits gained or lost that a query reads. They reconcile together. */
+  traits: TraitInstance[];
+  traitCount: number;
   /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
   updates: unknown[];
   updateCount: number;

@@ -9,8 +9,6 @@ import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/own
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
-import { reconcileSeveralTraits } from '../query/reconciliation';
-import { batchQueryUpdates } from '../query/updates';
 import {
   emitPairRemoval,
   emitPairRemovals,
@@ -24,7 +22,8 @@ import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
-import type { AddBatch, Trait, TraitInstance } from './types';
+import type { Trait, TraitInstance, WriteBatch } from './types';
+import { publishWriteBatch } from './write-batch';
 
 export /* @inline */ function removeTrait(
   ctx: WorldContext,
@@ -59,7 +58,7 @@ export function applyRemoveRest(
   entity: Entity,
   ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  applyRemoveBatch(ctx, entity, traits);
+  if (traits.length !== 0) applyRemoveBatch(ctx, entity, traits);
 }
 
 /** Logs the removal of one trait, the common case, with no argument array. */
@@ -84,77 +83,37 @@ export function deferRemoveTrait(
  * Remove several traits as one change, in three phases. Notify covers every trait named before
  * the first is written, so each hook sees the entity whole, and a trait named twice is told
  * once. A world that has had no remove subscriber has no one to tell. Write then takes every
- * plain trait off the entity, and reconcile matches their queries once against what the entity
- * keeps. A pair, an identifier and a machine each write and reconcile their own state, so a
- * removal that names one goes trait by trait after the notify phase.
+ * trait off the entity. A plain trait is written here, and a pair, an identifier or a machine by
+ * its own domain, which takes the batch and leaves its reconcile to it. The batch then matches
+ * queries once against what the entity keeps.
  */
 function applyRemoveBatch(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  const observed = ctx.observedRemovals.length !== 0;
-  let plain = true;
-  for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') plain = false;
-    if (!observed) continue;
-    let seen = false;
-    for (let j = 0; j < i; j++) {
-      if (traits[j] === trait) {
-        seen = true;
-        break;
-      }
-    }
-    if (!seen) emitNamedRemoval(ctx, entity, trait);
-  }
-  if (!plain) {
+  if (ctx.observedRemovals.length !== 0) {
     for (let i = 0; i < traits.length; i++) {
-      if (observed) releaseNamedTrait(ctx, entity, traits[i]);
-      else applyRemoveOne(ctx, entity, traits[i]);
+      const trait = traits[i];
+      let seen = false;
+      for (let j = 0; j < i; j++) {
+        if (traits[j] === trait) {
+          seen = true;
+          break;
+        }
+      }
+      if (!seen) emitNamedRemoval(ctx, entity, trait);
     }
-    return;
   }
-  const batch = ctx.addBatch;
-  // The list of an add that is still publishing lies below this mark and is left as it is.
-  const start = batch.gainedCount;
-  for (let i = 0; i < traits.length; i++) releasePlainTrait(ctx, entity, traits[i] as Trait, batch);
-  if (batch.gainedCount !== start) reconcileLostTraits(ctx, entity, batch, start);
-}
-
-/**
- * The write phase for one plain trait of a removal of several. A trait a query reads is listed,
- * so its queries are matched when every trait is off the entity.
- */
-function releasePlainTrait(ctx: WorldContext, entity: Entity, trait: Trait, batch: AddBatch) {
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
-  const eid = getEntityId(entity);
-  const page = instance.masks[eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  const mask = page[slot];
-  const bitflag = instance.bitflag;
-  if (!(mask & bitflag)) return;
-  const remove = trait[$internal].remove;
-  if (remove !== noop) remove(eid, instance.store);
-  page[slot] = mask & ~bitflag;
-  page[slot + REMOVED_WORD] |= bitflag;
-  instance.version++;
-  if (instance.reconcileMembership !== undefined) batch.gained[batch.gainedCount++] = instance;
-}
-
-/** The reconcile phase of a removal of several plain traits. Membership is final here. */
-function reconcileLostTraits(ctx: WorldContext, entity: Entity, batch: AddBatch, start: number) {
+  const batch = ctx.writeBatch;
+  const traitStart = batch.traitCount;
+  const updateStart = batch.updateCount;
+  const hookStart = batch.hookCount;
   try {
-    const lost = batch.gained;
-    const end = batch.gainedCount;
-    // One trait has no query to share, so it reconciles as a single removal does.
-    if (end - start === 1) lost[start].reconcileMembership!(ctx, entity, lost[start], 'remove');
-    else if (ctx.subscribedQueryCount) {
-      batchQueryUpdates(ctx, entity, reconcileSeveralTraits, lost, start, end, 'remove');
-    } else reconcileSeveralTraits(ctx, entity, lost, start, end, 'remove');
+    for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i], batch);
   } finally {
-    batch.gainedCount = start;
+    // An argument that fails leaves the ones before it removed, so they still publish.
+    publishWriteBatch(ctx, entity, batch, traitStart, updateStart, hookStart, 'remove');
   }
 }
 
@@ -184,14 +143,19 @@ function emitNamedPair(ctx: WorldContext, entity: Entity, pair: RelationPair | I
   }
 }
 
-/** The write and reconcile phases for one trait named in a removal. The caller has told its subscribers. */
+/**
+ * The write phase for one trait named in a removal of several. The caller has told its
+ * subscribers. A plain trait a query reads is listed, so its queries are matched when every
+ * trait is off the entity.
+ */
 function releaseNamedTrait(
   ctx: WorldContext,
   entity: Entity,
-  trait: Trait | RelationPair | Identifier | IdentifierPair
+  trait: Trait | RelationPair | Identifier | IdentifierPair,
+  batch: WriteBatch
 ) {
   if (typeof trait !== 'function') {
-    releaseNamedPair(ctx, entity, trait);
+    releaseNamedPair(ctx, entity, trait, batch);
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
@@ -205,7 +169,7 @@ function releaseNamedTrait(
 
   const traitCtx = (trait as Trait)[$internal];
   if (traitCtx.kind !== 'trait') {
-    releaseSpecialTrait(ctx, entity, instance);
+    releaseSpecialTrait(ctx, entity, instance, batch);
     return;
   }
   const remove = traitCtx.remove;
@@ -213,16 +177,20 @@ function releaseNamedTrait(
   page[slot] = mask & ~bitflag;
   page[slot + REMOVED_WORD] |= bitflag;
   instance.version++;
-  const reconcile = instance.reconcileMembership;
-  if (reconcile !== undefined) reconcile(ctx, entity, instance, 'remove');
+  if (instance.reconcileMembership !== undefined) batch.traits[batch.traitCount++] = instance;
 }
 
-function releaseNamedPair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {
+function releaseNamedPair(
+  ctx: WorldContext,
+  entity: Entity,
+  pair: RelationPair | IdentifierPair,
+  batch: WriteBatch
+) {
   if (isRelationPair(pair)) {
-    releaseRelationPair(ctx, entity, pair);
+    releaseRelationPair(ctx, entity, pair, batch);
   } else if (hasIdentifier(ctx, entity, pair)) {
     const instance = getTraitInstance(ctx.traitInstances, pair.identifier[$internal].trait);
-    if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance);
+    if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance, batch);
   }
 }
 
@@ -238,18 +206,26 @@ export function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: Tr
   else emitPairRemovals(instance, entity);
 }
 
-/** A machine, an identifier and a relation each remove their own trait. The caller has told the subscribers. */
-function releaseSpecialTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+/**
+ * A machine, an identifier and a relation each remove their own trait. The caller has told the
+ * subscribers. Each takes the batch of a removal of several, or none for a removal on its own.
+ */
+function releaseSpecialTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  batch: WriteBatch | undefined
+) {
   const trait = instance.trait;
   const traitCtx = trait[$internal];
-  if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait);
-  else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance);
-  else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!);
+  if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait, false, batch);
+  else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, batch);
+  else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!, batch);
 }
 
 function removeSpecialTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   emitTraitRemoval(ctx, entity, instance);
-  releaseSpecialTrait(ctx, entity, instance);
+  releaseSpecialTrait(ctx, entity, instance, undefined);
 }
 
 function removePair(ctx: WorldContext, entity: Entity, pair: RelationPair | IdentifierPair) {

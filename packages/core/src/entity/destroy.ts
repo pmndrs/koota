@@ -177,8 +177,8 @@ function removeTraitFromDyingEntity(
 /** A machine, an identifier and a relation each remove their own trait from a dying entity. */
 function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const kind = instance.trait[$internal].kind;
-  if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true);
-  else if (kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance);
+  if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true, undefined);
+  else if (kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, undefined);
   else removeDyingPairs(ctx, entity, instance);
 }
 

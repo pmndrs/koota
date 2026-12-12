@@ -7,11 +7,10 @@ import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconcilia
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
-import { reconcileWrite } from '../trait/add-batch';
-import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { clearTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
-import type { AddBatch, TraitInstance } from '../trait/types';
+import type { TraitInstance, WriteBatch } from '../trait/types';
+import { notifyReplacedTarget, notifyTraitAdded, reconcileWrite } from '../trait/write-batch';
 import type { WorldContext } from '../world/types';
 import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 
@@ -23,7 +22,7 @@ export function addIdentifierPair(
   ctx: WorldContext,
   entity: Entity,
   pair: IdentifierPair,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const trait = pair.identifier[$internal].trait;
   let data = getTraitInstance(ctx.traitInstances, trait);
@@ -125,7 +124,7 @@ function reconcileIdentifierAssignment(
   }
 }
 
-/** Release the mapping before membership and callbacks observe its removal. */
+/** Release the mapping in both directions and return the key the entity held. */
 function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
   const eid = getEntityId(entity);
   const index = data.identifier!;
@@ -190,10 +189,20 @@ export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
   emitSubscribers(hook, entity, key);
 }
 
-/** Release the key before membership, then tell the queries of that key. The caller has told the subscribers. */
-export function releaseIdentifierTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+/**
+ * Release the key and membership, then reconcile the queries of the trait and of the key. The
+ * caller has told the subscribers. Part of a removal of several traits, it takes that batch and
+ * leaves the reconcile to it.
+ */
+export function releaseIdentifierTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  batch: WriteBatch | undefined
+) {
   const target = releaseIdentifier(entity, instance);
-  batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
+  clearTraitMembership(ctx, entity, instance);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierRemoval, instance, target);
 }
 
 function reconcileIdentifierRemoval(
@@ -202,6 +211,9 @@ function reconcileIdentifierRemoval(
   instance: TraitInstance,
   target: IdentifierKey
 ) {
-  revokeTraitMembership(ctx, entity, instance.trait);
+  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
+  }
+  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
   reconcileKeyQueries(ctx, entity, instance, target);
 }

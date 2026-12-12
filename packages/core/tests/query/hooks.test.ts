@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, Not, Or, relation, trait } from '../../src';
+import { createQuery, createWorld, identifier, machine, Not, Or, relation, trait } from '../../src';
 
 const Position = trait({ x: 0, y: 0 });
 const Foo = trait();
@@ -137,6 +137,24 @@ describe('query hooks', () => {
       });
       expect(other.has(Bar)).toBe(false);
       expect(events).toEqual(['foo and bar exit']);
+    });
+
+    it('matches a removal that names a pair, an identifier or a machine once', () => {
+      const ChildOf = relation();
+      const Name = identifier();
+      const Open = trait();
+      const Door = machine({ states: { Open }, initial: Open });
+      const entered = vi.fn();
+      world.onEnter([Foo, Not(ChildOf('*'))], entered);
+      world.onEnter([Foo, Not(Name)], entered);
+      world.onEnter([Foo, Not(Door)], entered);
+
+      const entity = world.spawn(Foo, ChildOf(world.spawn()), Name('door'), Door);
+      entered.mockClear();
+      entity.remove(ChildOf('*'), Name, Door, Foo);
+
+      expect(entered).not.toHaveBeenCalled();
+      expect(entity.has(Door)).toBe(false);
     });
   });
 });
