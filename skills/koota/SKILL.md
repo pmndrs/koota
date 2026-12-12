@@ -68,8 +68,19 @@ actions(world).spawnPlayer()
 - Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` needs every selected trait to share one storage. Select the table traits or the sparse ones, or use `each`.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
-- Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows and use `offset` to append to a [GPU buffer](../../docs/query/introduction.md#whole-tables). Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
+- Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
 - For all-pairs work, nest `eachTable` calls outside the row loops as in the [N-body gravity system](../../examples/n-body/src/bodies/systems.ts).
+
+For [WebGPU uploads](../../docs/query/introduction.md#whole-tables), allocate `positionBuffer` with `GPUBufferUsage.COPY_DST` and eight bytes per entity.
+
+```js
+const Position2D = trait({ xy: f32([0, 0]) })
+
+world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
+  // The destination offset is in bytes. The source length is in floats.
+  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
+})
+```
 
 **Reading and writing**
 

@@ -1034,11 +1034,22 @@ world
   })
 ```
 
-`eachTable` hands you the columns once per nonempty table. Loop over `count` rows or [upload typed columns](docs/query/introduction.md#whole-tables) directly. Use `eachRow` when a sparse tag or another filter selects individual rows.
+`eachTable` hands you the columns once per nonempty table. Loop over `count` rows. Use `eachRow` when a sparse tag or another filter selects individual rows.
 
 ```js
 world.query(Position, R(Velocity)).eachTable((position, velocity, { count }) => {
   for (let i = 0; i < count; i++) position.x[i] += velocity.x[i]
+})
+```
+
+To [upload a typed column to WebGPU](docs/query/introduction.md#whole-tables), allocate `positionBuffer` with `GPUBufferUsage.COPY_DST` and eight bytes per entity. `offset` counts rows in earlier tables.
+
+```js
+const Position2D = trait({ xy: f32([0, 0]) })
+
+world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
+  // The destination offset is in bytes. The source length is in floats.
+  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
 })
 ```
 
