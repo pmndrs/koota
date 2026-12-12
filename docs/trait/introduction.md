@@ -171,21 +171,36 @@ const Mesh = trait(() => new THREE.Mesh())
 
 ## Storage
 
-A trait's storage decides where its records live. Every plain trait starts in `'table'` storage. Entities that hold the same table traits share a table and sit in adjacent rows, which makes walking them fast. Adding or removing a table trait moves the entity's row to another table.
+A trait's storage decides where its records live. Koota has two strategies and chooses between them for you.
 
-`'sparse'` storage keeps records by entity id instead. Adding or removing the trait moves nothing, and a walk looks up each entity. It suits traits that come and go often, such as a tag that toggles every few frames.
+**Table** storage groups entities by the traits they hold. Entities with the same table traits share a table and sit in adjacent rows, so a query walks their records in order. The cost comes on change, since adding or removing a table trait moves the entity's row to another table. It suits data an entity holds for most of its life, such as a position or a mesh. Every plain trait starts in a table.
+
+**Sparse** storage keeps records by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity instead of reading rows in order. It suits traits that come and go, such as a tag that toggles every few frames.
+
+Koota watches how each trait is used and moves it to sparse storage when tables cost more than they save. Two patterns cause a move.
+
+- **Churn.** Entities gain and lose the trait so often that moving their rows costs more than the table walks save.
+- **Fragmentation.** A tag held in many combinations splits entities that would share a table into many small ones, which slows every walk over their data.
+
+A move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. A trait that `eachRow` reads together with other table traits stays in tables, and a trait that has moved does not move back.
+
+Machine states are always sparse, since the machine moves entities between them.
+
+### Specifying storage
+
+Declare a storage to take the choice from Koota. The trait stays as declared.
 
 ```js
+// A tag that toggles every few frames is sparse from the start
 const IsHovered = trait().setStorage('sparse')
+
+// Data that should stay in tables whatever happens
+const Position = trait({ x: 0, y: 0 }).setStorage('table')
 
 IsHovered.storage // 'sparse'
 ```
 
-Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws once a world has used the trait.
-
-A trait without a declared storage is left to the world. If its entities gain and lose it so often that moving rows costs more than table walks save, the world moves it to sparse storage. The move happens between operations, never inside `.each()` or a `world.defer` scope. Entities keep their values, no hook runs and no query gains or loses an entity. To keep a trait in tables whatever happens, declare `'table'`.
-
-Machine states are always stored sparse, since the machine moves entities between them, and `setStorage` throws for them.
+Declare it before any world uses the trait. `setStorage` throws once a world has used the trait, and for machine states.
 
 ## Trait record
 
