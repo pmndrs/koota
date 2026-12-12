@@ -272,6 +272,12 @@ describe('Trait', () => {
   });
 
   describe('tuples', () => {
+    it('preserves a single-element tuple default across spawns', () => {
+      const Sample = trait({ value: [3] as const, scale: 2 });
+      world.spawn(Sample);
+      expect(world.spawn(Sample).get(Sample)).toEqual({ value: [3], scale: 2 });
+    });
+
     it('stores tuples by value', () => {
       const scale: Vec3 = [1, 1, 1];
       const Transform = trait({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale, mass: 1 });

@@ -1,3 +1,4 @@
+import { syncTraitQuiet } from '../archetype/graph';
 import { beginDefer, endDefer } from '../command/buffer';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -40,6 +41,7 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
     unsubscribeEntity(instance.addHook, entity);
     unsubscribeEntity(instance.removeHook, entity);
     unsubscribeEntity(instance.changeHook, entity);
+    syncTraitQuiet(instance);
     instance.machine?.byEntity.delete(entity);
     const filters = instance.relationFilterHooks;
     if (filters !== null) {
@@ -91,14 +93,24 @@ export function notifyWalkChanges(
   let trait: Trait | undefined;
   let data: TraitInstance | undefined;
   let stamps: Float64Array[] | null = null;
+  let hears = false;
+  let watchers = false;
+  let anyWatchers = false;
   let block = -1;
   let heard = 0;
   for (let i = 0; i < count; i++) {
     if (traits[i] !== trait) {
       trait = traits[i];
       data = getTraitInstance(ctx.traitInstances, trait);
-      stamps =
-        data !== undefined && data.stamps !== null && !hearsWrites(data) ? data.stamps.changed : null;
+      if (data !== undefined) {
+        watchers = data.changeWatchers.length !== 0 || data.valueQueries !== null;
+        hears = hasSubscribers(data.changeHook) || watchers;
+        stamps = data.stamps !== null && !hears ? data.stamps.changed : null;
+      } else {
+        watchers = false;
+        hears = false;
+        stamps = null;
+      }
       block = -1;
     }
     if (data === undefined) continue;
@@ -115,21 +127,28 @@ export function notifyWalkChanges(
     } else if (holdsTrait(ctx, eid, data)) {
       data.version++;
       if (data.stamps !== null) writeStamp(data.stamps.changed, eid, now);
-      if (hearsWrites(data)) {
+      if (hears) {
+        if (watchers) anyWatchers = true;
         // The writes somebody hears of move to the front of the two lists.
         entities[heard] = entity;
         traits[heard++] = trait;
       }
     }
   }
-  if (heard !== 0) publishWalkChanges(ctx, entities, traits, heard);
+  if (heard !== 0) publishWalkChanges(ctx, entities, traits, heard, anyWatchers);
 }
 
 /** The Changed queries with listeners reconcile on every write before a change subscriber runs. */
-function publishWalkChanges(ctx: WorldContext, entities: Entity[], traits: Trait[], count: number) {
+function publishWalkChanges(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: Trait[],
+  count: number,
+  hasWatchers: boolean
+) {
   beginDefer(ctx);
   try {
-    batchQueryUpdates(ctx, null, refreshWalkWatchers, entities, traits, count);
+    if (hasWatchers) batchQueryUpdates(ctx, null, refreshWalkWatchers, entities, traits, count);
     let trait: Trait | undefined;
     let data: TraitInstance | undefined;
     for (let i = 0; i < count; i++) {
@@ -294,12 +313,18 @@ function subscribeTrait(
       entity === undefined
         ? subscribeAll(instance[event], resolved)
         : subscribeEntity(instance[event], ctx.entityIndex, entity, resolved);
+    instance.quiet = false;
+    if (event === 'changeHook') instance.watched = true;
     if (event === 'changeHook' || !isRelationPair(input) || !input.targetQuery) {
-      return unsubscribe;
+      return () => {
+        unsubscribe();
+        syncTraitQuiet(instance);
+      };
     }
     const stop = subscribeRelationFilter(ctx, instance, input, event === 'addHook', listener, entity);
     return () => {
       unsubscribe();
+      syncTraitQuiet(instance);
       stop();
     };
   });

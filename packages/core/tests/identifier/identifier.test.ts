@@ -100,12 +100,12 @@ describe('Identifiers', () => {
       expect(world.queryFirst(...terms)).toBeUndefined();
       expect(world.query(createQuery(...terms))).toHaveLength(0);
     }
-    expect(new Set(world.query(Name, WireId))).toEqual(new Set([first, second]));
+    expect(members(world.query(Name, WireId))).toEqual(members([first, second]));
     expect(world.queryFirst(Name('first'), Position)).toBe(first);
     expect(world.query(Name('second'), Position)).toHaveLength(0);
     expect(world.query(Name('second'), Not(Position)).toArray()).toEqual([second]);
     expect(world.query(Not(Name))).toHaveLength(0);
-    expect(new Set(world.query(Or(Name, WireId)))).toEqual(new Set([first, second]));
+    expect(members(world.query(Or(Name, WireId)))).toEqual(members([first, second]));
   });
 
   it.each([
@@ -247,7 +247,7 @@ describe('Identifiers', () => {
     const query = createQuery(Position, ChildOf(Name('kris'), WireId(1)));
     const shared = createQuery(ChildOf(DisplayName('kris')));
     expect(world.query(query).toArray()).toEqual([firstChild]);
-    expect(members(world.query(shared).toArray())).toEqual(members([firstChild, secondChild]));
+    expect(members(world.query(shared))).toEqual(members([firstChild, secondChild]));
     first.remove(Name, WireId);
     second.add(Name('kris'), WireId(1));
     expect(world.query(query).toArray()).toEqual([secondChild]);
@@ -421,7 +421,7 @@ describe('Identifiers', () => {
       expect(world.queryFirst(DisplayName('kris'))).toBe(first);
       expect(world.query(DisplayName('kris')).toArray()).toEqual([first]);
       const second = world.spawn(DisplayName('kris'));
-      expect(members(world.query(DisplayName('kris')).toArray())).toEqual(members([first, second]));
+      expect(members(world.query(DisplayName('kris')))).toEqual(members([first, second]));
       const matches = world.lookupAll(DisplayName('kris'));
       expectTypeOf(matches).toEqualTypeOf<Entity[]>();
       expectTypeOf(second.targetFor(DisplayName)).toEqualTypeOf<string | undefined>();
@@ -454,10 +454,8 @@ describe('Identifiers', () => {
         [DisplayName('kris'), Team('red')],
         [Team('red'), DisplayName('kris')],
       ]) {
-        expect(members(world.query(...terms).toArray())).toEqual(members([first, third]));
-        expect(members(world.query(createQuery(...terms)).toArray())).toEqual(
-          members([first, third])
-        );
+        expect(members(world.query(...terms))).toEqual(members([first, third]));
+        expect(members(world.query(createQuery(...terms)))).toEqual(members([first, third]));
         expect(world.query(...terms, Position).toArray()).toEqual([first]);
       }
       for (const terms of [
@@ -488,7 +486,7 @@ describe('Identifiers', () => {
       const first = world.spawn(DisplayName('kris'), Position);
       const second = world.spawn(DisplayName('kris'));
       second.add(Position);
-      expect(members(world.query(query).toArray())).toEqual(members([first, second]));
+      expect(members(world.query(query))).toEqual(members([first, second]));
       first.add(DisplayName('sam'));
       expect(world.query(query).toArray()).toEqual([second]);
       second.remove(DisplayName('sam'));

@@ -2,6 +2,21 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createQuery, createWorld, Not, Or, ordered, relation, trait, type Entity } from '../../src';
 
 describe('relation targets in each', () => {
+  it('walks a wildcard query before and after the first relation is added', () => {
+    const world = createWorld();
+    const ChildOf = relation({ exclusive: true });
+    const parent = world.spawn();
+    const child = world.spawn();
+    const children = world.query(ChildOf('*'));
+    const visit = vi.fn();
+    children.each(visit);
+    expect(visit).not.toHaveBeenCalled();
+    child.add(ChildOf(parent));
+    children.each(visit);
+    expect(visit).toHaveBeenCalledWith(parent, child, 0);
+    world.destroy();
+  });
+
   it('passes exclusive wildcard and query targets in parameter order', () => {
     const world = createWorld();
     const Position = trait({ x: 0 });

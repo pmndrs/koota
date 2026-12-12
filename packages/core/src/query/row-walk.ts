@@ -4,6 +4,7 @@ import { getArchetypeColumns, groupRows } from '../archetype/rows';
 import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { requestFragmentationReview } from '../trait/promotion';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -192,18 +193,26 @@ function compileListWalk(columns: number): ListWalk {
   }`)() as ListWalk;
 }
 
-/** Why a selection cannot be walked as rows, or an empty string when it can. */
-function refuseRows(layout: SelectionLayout): string {
+/** Even an empty walk needs the selected columns to keep sharing a row. */
+function requireRowLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
+  const layout = ensureSelectionLayout(query, binding);
   if (layout.storage === 'mixed') {
-    return 'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().';
+    throw new Error(
+      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
+    );
   }
   if (!layout.required) {
-    return 'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().';
+    throw new Error(
+      'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
+    );
   }
   if (layout.global) {
-    return 'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().';
+    throw new Error(
+      'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
+    );
   }
-  return '';
+  binding.usesRows = true;
+  return layout;
 }
 
 /**
@@ -225,9 +234,8 @@ export function walkQueryRows(
   binding: ViewBinding,
   callback: RowCallback
 ) {
-  const layout = ensureSelectionLayout(query, binding);
-  const refusal = refuseRows(layout);
-  if (refusal !== '') throw new Error(refusal);
+  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  const layout = requireRowLayout(query, binding);
   const instances = binding.instances;
   const columns = instances.length;
   if (columns !== 0 && layout.storage === 'sparse') {
@@ -274,9 +282,7 @@ export function walkOrderedRows(
   source: EntitySource & WalkGuard,
   callback: RowCallback
 ) {
-  const layout = ensureSelectionLayout(query, binding);
-  const refusal = refuseRows(layout);
-  if (refusal !== '') throw new Error(refusal);
+  const layout = requireRowLayout(query, binding);
   const { dense, length } = source;
   const instances = binding.instances;
   if (length === 0 || instances.length === 0) return;

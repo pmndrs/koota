@@ -1,6 +1,16 @@
-import { removeEntityTrait, removeTableTrait, removeTraitFromEntity } from '../archetype/move';
+import { isTraitQuiet } from '../archetype/graph';
+import { unmarkRow } from '../archetype/marks';
+import {
+  moveEntity,
+  NONE,
+  removeEntityTrait,
+  removeSparseTraits,
+  removeTableTrait,
+  removeTraitFromEntity,
+} from '../archetype/move';
+import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
-import { beginRootDefer, deferCommand, endRootDefer } from '../command/buffer';
+import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
 import { assertAliveOrWorldDestroyed } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
@@ -20,11 +30,71 @@ import {
 } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdsTrait } from './membership';
+import { returnTraitList, startList } from './add-batch';
+import { dropEntityMembership, holdsTrait } from './membership';
 import { getTraitInstance } from './registry';
-import { storageHook } from './storage-hook';
 import type { Trait, TraitInstance } from './types';
+
+export function removeOneTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | RelationPair | Identifier | IdentifierPair
+) {
+  if (assertsEnabled) assertAliveOrWorldDestroyed(ctx, entity);
+  if (ctx.deferDepth !== 0) {
+    if (typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait') {
+      deferCommand(ctx, applyDetachTrait, entity, trait, undefined);
+    } else {
+      deferRemoveOneTrait(ctx, entity, trait);
+    }
+    return;
+  }
+  if (!ctx.unsettled && typeof trait === 'function') {
+    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+    if (instance === undefined) return;
+    if (instance.trait[$internal].kind === 'trait' && isTraitQuiet(instance)) {
+      const eid = getEntityId(entity);
+      if (instance.splits) {
+        if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) {
+          removeTableTrait(ctx, entity, instance);
+          if (ctx.unsettled) settleWorld(ctx);
+        }
+      } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) {
+        const remove = instance.trait[$internal].remove;
+        if (remove !== noop) remove(eid, instance.store);
+        dropEntityMembership(eid, instance);
+      }
+      return;
+    }
+  }
+  beginRootDefer(ctx);
+  try {
+    applyRemoveOne(ctx, entity, trait);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+/** Removes several traits from an array already owned by the entry point. */
+export function removeManyTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  if (assertsEnabled) assertAliveOrWorldDestroyed(ctx, entity);
+  if (ctx.deferDepth !== 0) {
+    if (traits.length !== 0) deferCommand(ctx, applyRemoveSeveral, entity, traits, undefined);
+    return;
+  }
+  beginRootDefer(ctx);
+  try {
+    applyRemoveSeveral(ctx, entity, traits);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
 
 export /* @inline */ function removeTrait(
   ctx: WorldContext,
@@ -82,11 +152,58 @@ export function deferRemoveTrait(
 }
 
 /**
- * Removes several traits from a live entity inside the caller's defer scope. A world that has had
- * no remove subscriber has no one to tell, so there each trait leaves on its own. Otherwise every
- * named trait notifies before any is written, and a trait named twice is told once.
+ * Removes several traits from a live entity inside the caller's defer scope. Plain traits alone
+ * leave in one move, so their remove hooks all run while the entity is whole and the row moves
+ * once. A pair, identifier or machine falls back to separate notify and release passes.
  */
 function applyRemoveSeveral(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
+  const batch = ctx.addBatch;
+  let removed: TraitInstance[] | undefined;
+  let hasTable = false;
+  for (let i = 0; i < traits.length; i++) {
+    const trait = traits[i];
+    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
+      if (removed !== undefined) returnTraitList(batch, removed);
+      applyRemoveMixed(ctx, entity, traits);
+      return;
+    }
+    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+    if (instance === undefined) continue;
+    const held = instance.splits
+      ? instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true
+      : (instance.masks[pageId][slot] & instance.bitflag) !== 0;
+    if (!held || (removed !== undefined && removed.includes(instance))) {
+      continue;
+    }
+    if (instance.splits) hasTable = true;
+    if (removed === undefined) {
+      removed = startList(batch.traits, instance);
+      batch.traits = undefined;
+    } else {
+      removed.push(instance);
+    }
+  }
+  if (removed !== undefined) {
+    if (hasTable) moveEntity(ctx, entity, NONE, NONE, removed);
+    else removeSparseTraits(ctx, entity, eid, removed);
+    returnTraitList(batch, removed);
+  }
+}
+
+/**
+ * A removal that names a pair, an identifier or a machine, each of which removes its own state.
+ * A world that has had no remove subscriber has no one to tell, so there each trait leaves on
+ * its own. Otherwise every named trait notifies before any is written, and a trait named twice
+ * is told once.
+ */
+function applyRemoveMixed(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
@@ -196,16 +313,35 @@ export function applyRemoveOne(
  */
 export function detachEntityTrait(entity: Entity, trait: Trait) {
   const eid = getEntityId(entity);
-  const ctx = sharedPageOwners[eid >>> 10];
+  const pageIndex = eid >>> 10;
+  const ctx = sharedPageOwners[pageIndex];
   // A released page has no owner. Its world was destroyed, so nothing is left to remove.
   if (ctx === null) return;
   if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyDetachEntityTrait, entity, trait, undefined);
+    deferCommand(ctx, applyDetachTrait, entity, trait, undefined);
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) return;
-  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) return;
+  const page = instance.masks[pageIndex];
+  const slot = (eid << 22) >>> 20;
+  const mask = page[slot];
+  const bit = instance.bitflag;
+  if ((mask & bit) === 0) return;
+  if (!ctx.unsettled && instance.quiet) {
+    const remove = trait[$internal].remove;
+    if (remove !== noop) remove(eid, instance.store);
+    page[slot] = mask & ~bit;
+    instance.membership++;
+    const marks = instance.marks;
+    if (marks !== null) unmarkRow(marks, eid);
+    instance.version++;
+    return;
+  }
+  detachEntityTraitSlow(ctx, entity, instance);
+}
+
+function detachEntityTraitSlow(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   beginRootDefer(ctx);
   try {
     emit(instance.removeHook, entity);
@@ -215,54 +351,63 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
   }
 }
 
-export function detachTableTrait(entity: Entity, trait: Trait) {
-  const eid = getEntityId(entity);
-  const ctx = sharedPageOwners[eid >>> 10];
-  if (ctx === null) return;
-  if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyDetachTableTrait, entity, trait, undefined);
-    return;
-  }
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined || !holdsTrait(ctx, eid, instance)) return;
-  beginRootDefer(ctx);
-  try {
-    emit(instance.removeHook, entity);
-    removeTableTrait(ctx, entity, instance);
-  } finally {
-    endRootDefer(ctx);
-  }
-}
-
 /**
- * The same remove as a command, which is what an entity method logs inside a defer scope. If its
- * trait has left the storage by the time it applies, or stopped being a plain trait, the shared
- * remove applies it.
+ * Deferred single-trait removal shared by both storages so settleWorld sees one call target
+ * before and after promotion. The quiet sparse path clears masks and marks inline so settleWorld
+ * never pays an out-of-line call even if pre-promotion table removes filled its inlining budget.
  */
-function applyDetachEntityTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
+function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) return;
-  if (trait[$internal].detach !== detachEntityTrait) {
-    applyRemoveOne(ctx, entity, trait);
+  const eid = getEntityId(entity);
+  if (instance.splits) {
+    applyDetachTableSlow(ctx, entity, eid, instance);
     return;
   }
-  const eid = getEntityId(entity);
-  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) return;
+  const pageIndex = eid >>> 10;
+  const page = instance.masks[pageIndex];
+  const maskSlot = (eid << 22) >>> 20;
+  const mask = page[maskSlot];
+  const bit = instance.bitflag;
+  if ((mask & bit) === 0) return;
+  if (instance.quiet) {
+    const remove = trait[$internal].remove;
+    if (remove !== noop) remove(eid, instance.store);
+    page[maskSlot] = mask & ~bit;
+    instance.membership++;
+    const marks = instance.marks;
+    if (marks !== null) {
+      const ids = marks.rows[pageIndex];
+      const slot = (eid << 22) >>> 21;
+      const archetype = marks.byId[ids[slot]];
+      const markSlot = marks.slot;
+      const row = ids[slot + 1];
+      const column = archetype.marks[markSlot];
+      const w = row >>> 5;
+      const word = column[w] & ~(1 << row);
+      column[w] = word;
+      if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
+      archetype.markCounts[markSlot]--;
+      archetype.markCount--;
+    }
+    instance.version++;
+    return;
+  }
+  applyDetachEntitySlow(ctx, entity, instance);
+}
+
+function applyDetachEntitySlow(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   emit(instance.removeHook, entity);
   removeEntityTrait(ctx, entity, instance);
 }
 
-function applyDetachTableTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
-  if (trait[$internal].detach !== detachTableTrait) {
-    applyRemoveOne(ctx, entity, trait);
-    return;
-  }
-  if (!holdsTrait(ctx, getEntityId(entity), instance)) return;
+function applyDetachTableSlow(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  instance: TraitInstance
+) {
+  if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) return;
   emit(instance.removeHook, entity);
   removeTableTrait(ctx, entity, instance);
 }
-
-storageHook.table.detach = detachTableTrait;
-storageHook.entity.detach = detachEntityTrait;

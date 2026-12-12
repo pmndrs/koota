@@ -1,9 +1,10 @@
 import { createArchetypeGraph } from '../archetype/graph';
 import { growRowPages } from '../archetype/rows';
-import { createArchetypeSpace, releaseArchetypes, sharedSpace } from '../archetype/space';
+import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
+import { canBatchDestroy } from '../entity/destroy-batch';
 import {
   assertEntityAlive,
   createEntityIndex,
@@ -16,13 +17,13 @@ import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
-import { createEntity } from '../entity/spawn';
+import { createEmptyEntity, createEntityRest, createEntityWithOne } from '../entity/spawn';
 import type { Entity, PageAllocator } from '../entity/types';
 import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $internal } from '../internal';
+import { $held, $internal, $movedRead, $movedSparse, $movedWrite, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
@@ -35,13 +36,16 @@ import { query, queryFirst } from '../query/view';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
+import { resolveSharedSetValue } from '../storage/entity-access';
+import type { EntityAccess } from '../storage/types';
 import {
+  notifyChangeSubscribers,
   subscribeAdd,
   subscribeChange,
   subscribeRemove,
   subscribeTraitRegistered,
 } from '../trait/hooks';
-import { addTrait, upsertTrait } from '../trait/add';
+import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
 import { createAddBatch } from '../trait/add-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
@@ -49,7 +53,7 @@ import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
 import { clearTraitInstances } from '../trait/registry';
-import { removeTrait } from '../trait/remove';
+import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
 
@@ -146,7 +150,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.entityIndex = createEntityIndex(allocator, ctx, growPageTables);
-  ctx.worldEntity = createEntity(ctx, [IsExcluded]);
+  ctx.worldEntity = createEntityWithOne(ctx, IsExcluded);
 
   return ctx;
 }
@@ -171,6 +175,12 @@ function hasOtherForm(
   return hasTrait(ctx, target, trait!);
 }
 
+/** Membership check for isolated worlds whose row pages are not the shared pages. */
+function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): boolean {
+  const instance = ctx.traitInstances[trait.id];
+  return instance !== undefined && holdsTrait(ctx, getEntityId(entity), instance);
+}
+
 function getOtherForm(
   ctx: WorldContext,
   first: Entity | Trait,
@@ -181,6 +191,15 @@ function getOtherForm(
     return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
   }
   return getRelationPairRecord(ctx, first, second as RelationPair, out);
+}
+
+function getTraitSlow(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait,
+  out: Record<string, unknown> | undefined
+) {
+  return getTraitRecord(ctx, entity, trait, out);
 }
 
 function setOtherForm(
@@ -194,6 +213,16 @@ function setOtherForm(
   return setRelationPairRecord(ctx, first, second, value, flagChanged);
 }
 
+function setTraitSlow(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait,
+  value: any,
+  flagChanged: boolean | undefined
+) {
+  setTraitRecord(ctx, entity, trait, value, flagChanged);
+}
+
 /**
  * The methods of every world. They are one set of functions that find the context through the
  * world they are called on, so a call site that serves several worlds still sees one function.
@@ -203,7 +232,9 @@ function setOtherForm(
 const worldMethods: ThisType<World> = {
   spawn(...spawnTraits: ConfigurableTrait[]): Entity {
     const ctx = this[$internal];
-    return createEntity(ctx, spawnTraits);
+    if (spawnTraits.length === 0) return createEmptyEntity(ctx);
+    if (spawnTraits.length === 1) return createEntityWithOne(ctx, spawnTraits[0]);
+    return createEntityRest(ctx, ...spawnTraits);
   },
 
   defer<T>(fn: () => T): T {
@@ -258,17 +289,26 @@ const worldMethods: ThisType<World> = {
         // An entity and a trait is the common form, so it is handled here and the rest is kept out
         // of this function to leave its callers room to inline it.
         if (typeof target === 'number' && typeof trait === 'function') {
-          const instance = ctx.traitInstances[(trait as Trait).id];
-          if (instance === undefined) return false;
-          return holdsTrait(ctx, getEntityId(target), instance);
+          if (ctx.archetypes.rows === sharedRows) {
+            const page = (target << 8) >>> 18;
+            const held = (trait as EntityAccess)[$held];
+            if (held !== undefined && (trait as EntityAccess)[$movedSparse] === undefined) {
+              return held[sharedRows[page][(target << 22) >>> 21]] === true;
+            }
+            const mask = (trait as Trait)[$internal].sharedMask;
+            return !!(mask.table[page][(target << 22) >>> 20] & mask.bit);
+          }
+          return hasIsolatedTrait(ctx, target, trait as Trait);
         }
         return hasOtherForm(ctx, target, trait, 1);
       },
 
   add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {
     const ctx = this[$internal];
-    if (typeof first === 'number') addTrait(ctx, first, traits);
-    else addWorldTrait(ctx, first, traits);
+    if (typeof first === 'number') {
+      if (traits.length === 1) addOneTrait(ctx, first, traits[0]);
+      else addManyTraits(ctx, first, traits);
+    } else addWorldTrait(ctx, first, traits);
   },
 
   upsert(first: Entity | Trait, second: any, value?: any) {
@@ -284,7 +324,8 @@ const worldMethods: ThisType<World> = {
     const ctx = this[$internal];
     if (typeof first === 'number') {
       if (ctx.destroyed) return;
-      removeTrait(ctx, first, traits);
+      if (traits.length === 1) removeOneTrait(ctx, first, traits[0]);
+      else removeManyTraits(ctx, first, traits);
     } else removeWorldTrait(ctx, first, traits);
   },
 
@@ -297,7 +338,15 @@ const worldMethods: ThisType<World> = {
     if (typeof first !== 'number' || typeof second !== 'function') {
       return getOtherForm(ctx, first, second, out);
     }
-    return getTraitRecord(ctx, first, second, out);
+    if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
+      if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
+      const eid = getEntityId(first);
+      const moved = (second as EntityAccess)[$movedRead];
+      if (moved !== undefined) return moved(eid, out);
+      const read = (second as EntityAccess)[$read];
+      if (read !== undefined) return read(eid, out);
+    }
+    return getTraitSlow(ctx, first, second, out);
   },
 
   set(first: Entity | Trait, second: any, value?: any, flagChanged?: boolean) {
@@ -305,7 +354,27 @@ const worldMethods: ThisType<World> = {
     if (typeof first !== 'number' || typeof second !== 'function') {
       return setOtherForm(ctx, first, second, value, flagChanged);
     }
-    setTraitRecord(ctx, first, second, value, flagChanged);
+    if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
+      const data = ctx.traitInstances[(second as Trait).id];
+      if (data === undefined) return;
+      const eid = getEntityId(first);
+      const write = (second as EntityAccess)[$write];
+      if (write !== undefined) {
+        const next =
+          typeof value === 'function'
+            ? resolveSharedSetValue(second as EntityAccess, eid, value)
+            : value;
+        const moved = (second as EntityAccess)[$movedWrite];
+        if (moved !== undefined) moved(eid, next);
+        else write(eid, next);
+        data.version++;
+        if (flagChanged !== false && data.watched) {
+          notifyChangeSubscribers(ctx, first, data, undefined);
+        }
+        return;
+      }
+    }
+    setTraitSlow(ctx, first, second, value, flagChanged);
   },
 
   changed(first: Entity | Trait, trait?: Trait) {
@@ -406,6 +475,19 @@ function growPageTables(ctx: WorldContext, pageLimit: number) {
   growRowPages(ctx.archetypes, pageLimit);
 }
 
+/** An isolated world owns its tables outright. A retained view can still refer to its stores. */
+function releaseIsolatedStores(ctx: WorldContext) {
+  const graph = ctx.archetypes;
+  graph.byId.length = 1;
+  graph.rows.length = 0;
+  graph.space.tables.clear();
+  for (const trait of ctx.traits) {
+    const store = ctx.traitInstances[trait.id]!.store;
+    if (Array.isArray(store)) store.length = 0;
+    else for (const key in store) store[key].length = 0;
+  }
+}
+
 /**
  * Destroys every entity, then drops every trait instance, query and hook. Reset then starts over
  * with a new world entity, as a world that was just created.
@@ -414,31 +496,42 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
     ctx.atRest.length = 0;
-    const worldEntity = ctx.worldEntity!;
-    for (const entity of getAliveEntities(ctx.entityIndex)) {
-      if (entity !== worldEntity) applyDestroyEntity(ctx, entity);
+    if (!canBatchDestroy(ctx)) {
+      let checkSettled = ctx.settledCallbacks !== undefined;
+      const worldEntity = ctx.worldEntity!;
+      for (const entity of getAliveEntities(ctx.entityIndex)) {
+        if (entity === worldEntity) continue;
+        applyDestroyEntity(ctx, entity);
+        if (checkSettled && ctx.settledCount !== 0) {
+          checkSettled = false;
+          if (canBatchDestroy(ctx)) break;
+        }
+      }
+      // The world entity goes last, so a hook can read world traits while the rest is destroyed.
+      // The events still waiting are for entities that are gone, and its destroy would deliver them.
+      dropQueryEvents(ctx);
+      applyDestroyEntity(ctx, worldEntity);
     }
-    // The world entity goes last, so a hook can read world traits while the rest is destroyed.
-    // The events still waiting are for entities that are gone, and its destroy would deliver them.
-    dropQueryEvents(ctx);
-    applyDestroyEntity(ctx, worldEntity);
+    ctx.entityIndex.aliveCount = 0;
 
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
-    if (ctx.entityIndex.allocator === sharedAllocator) {
+    const shared = ctx.entityIndex.allocator === sharedAllocator;
+    if (shared) {
       clearMaskPages(ctx.entityMasks, ctx.entityIndex.ownedPages);
-      releaseSharedRecords(ctx.traitInstances, ctx.entityIndex.ownedPages);
+      releaseSharedRecords(ctx.traits, ctx.traitInstances, ctx.entityIndex.ownedPages);
       releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
       releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
       // Reset leases its pages again and grows the new tables to match.
       if (recreate) ctx.pageLimit = 0;
-    }
+    } else releaseIsolatedStores(ctx);
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
     ctx.observedRemovals = [];
 
-    releaseOwnedPages(ctx.entityIndex);
+    // A destroyed isolated world discards its allocator, so no page will be leased again.
+    if (shared || recreate) releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
       ctx,
@@ -454,21 +547,44 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx);
-    // A world with ids of its own starts over with a space of its own.
-    ctx.archetypes = createArchetypeGraph(
-      ctx.archetypes.space === sharedSpace ? sharedSpace : createArchetypeSpace(),
-      ctx.pageLimit
-    );
-    // A destroyed world keeps no archetype id another world could use.
-    if (!recreate) releaseArchetypes(ctx.archetypes, []);
+    if (recreate) {
+      // A world with ids of its own starts over with a space of its own.
+      ctx.archetypes = createArchetypeGraph(
+        shared ? sharedSpace : createArchetypeSpace(),
+        ctx.pageLimit
+      );
+      ctx.addBatch = createAddBatch();
+      ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
+    } else {
+      // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
+      // allocating a fresh graph only to release it immediately.
+      const graph = ctx.archetypes;
+      graph.root = graph.byId[0];
+      graph.nodes.length = 0;
+      graph.byKey.clear();
+      graph.created.length = 0;
+      graph.merged.length = 0;
+      graph.marked.length = 0;
+      graph.records = undefined;
+      graph.leaving = undefined;
+      graph.leavingId = -1;
+      const batch = ctx.addBatch;
+      batch.gained.length = 0;
+      batch.flipped.length = 0;
+      batch.updates.length = 0;
+      batch.hooks.length = 0;
+      batch.traits = undefined;
+      batch.values = undefined;
+      const inline = ctx.inlineQueries;
+      inline.next = null;
+      inline.params = null;
+      inline.query = null;
+    }
     ctx.traits.clear();
     ctx.relations.length = 0;
-    // The buffers of the last adds still name traits that are gone.
-    ctx.addBatch = createAddBatch();
 
     ctx.queriesHashMap.clear();
     dropQueryEvents(ctx);
-    ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     ctx.queryInstances.length = 0;
     ctx.walkBuffers = [];
     ctx.walkDepth = 0;
@@ -485,7 +601,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? createEntity(ctx, [IsExcluded]) : null;
+    ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);

@@ -1,22 +1,36 @@
-import { readArchetypeId } from '../archetype/row-pages';
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import type { Subscriber } from '../hook/types';
 import { isIdentifier } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $held, $internal, $read, $write } from '../internal';
+import {
+  $held,
+  $internal,
+  $movedRead,
+  $movedSparse,
+  $movedWrite,
+  $read,
+  $sparse,
+  $write,
+} from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
+import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
-import { addTrait, upsertTrait } from '../trait/add';
+import { addManyTraits, addOneTrait, attachEntityTrait, upsertTrait } from '../trait/add';
 import { getTraitTargets, hasEntityRelationPair } from '../trait/has';
-import { notifyTraitChanged, subscribeAdd, subscribeChange, subscribeRemove } from '../trait/hooks';
+import {
+  notifyChangeSubscribers,
+  subscribeAdd,
+  subscribeChange,
+  subscribeRemove,
+} from '../trait/hooks';
 import { getTrait, setTrait, setTraitChanged } from '../trait/record';
-import { removeTrait } from '../trait/remove';
+import { detachEntityTrait, removeManyTraits, removeOneTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './destroy';
 import { assertEntityAlive, isEntityAlive } from './entity-index';
@@ -52,9 +66,26 @@ function setWithWorld(
   entity: Entity,
   trait: Trait | RelationPair,
   value: unknown,
-  triggerChanged: boolean
+  triggerChanged: boolean | undefined
 ) {
   setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
+}
+
+function addManyEntityTraits(entity: Entity, traits: ConfigurableTrait[]) {
+  addManyTraits(getEntityContext(entity), entity, traits);
+}
+
+function removeManyEntityTraits(
+  entity: Entity,
+  traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  const ctx = sharedPageOwners[getEntityId(entity) >>> 10];
+  // A released page has no owner. Its world was destroyed, so nothing is left to remove.
+  if (ctx !== null) removeManyTraits(ctx, entity, traits);
+}
+
+function targetForIdentifier(entity: Entity, identifier: Identifier) {
+  return getIdentifierTarget(getEntityContext(entity), entity, identifier);
 }
 
 /**
@@ -68,18 +99,34 @@ export function installEntityMethods() {
 
   const methods = {
     add(this: Entity, ...traits: ConfigurableTrait[]) {
-      // One plain trait goes to the add its trait carries, which is written for its storage.
-      if (traits.length === 1 && !assertsEnabled) {
+      // One sparse trait calls attachEntityTrait directly so callers only inline the sparse path.
+      if (traits.length === 1) {
         const config = traits[0];
-        const trait =
-          typeof config === 'function' ? config : Array.isArray(config) ? config[0] : undefined;
-        const attach = trait === undefined ? undefined : (trait as Trait)[$internal].attach;
-        if (attach !== undefined) {
-          attach(this, config);
-          return;
+        if (!assertsEnabled) {
+          const bare = typeof config === 'function';
+          const trait = bare
+            ? (config as Trait)
+            : Array.isArray(config)
+              ? (config[0] as Trait)
+              : undefined;
+          if (
+            trait !== undefined &&
+            ((trait as EntityAccess)[$movedSparse] !== undefined ||
+              (trait as EntityAccess)[$sparse] !== undefined)
+          ) {
+            attachEntityTrait(
+              this,
+              trait,
+              bare ? undefined : (config as [Trait, unknown])[1],
+              config
+            );
+            return;
+          }
         }
+        addOneTrait(getEntityContext(this), this, config);
+        return;
       }
-      addTrait(getEntityContext(this), this, traits);
+      addManyEntityTraits(this, traits);
     },
 
     upsert(this: Entity, trait: Trait | RelationPair, value: any) {
@@ -87,32 +134,38 @@ export function installEntityMethods() {
     },
 
     remove(this: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
-      if (traits.length === 1 && !assertsEnabled) {
+      if (traits.length === 1) {
         const trait = traits[0];
-        const detach = typeof trait === 'function' ? (trait as Trait)[$internal].detach : undefined;
-        if (detach !== undefined) {
-          detach(this, trait as Trait);
+        if (
+          !assertsEnabled &&
+          typeof trait === 'function' &&
+          ((trait as EntityAccess)[$movedSparse] !== undefined ||
+            (trait as EntityAccess)[$sparse] !== undefined)
+        ) {
+          detachEntityTrait(this, trait as Trait);
           return;
         }
+        const ctx = sharedPageOwners[getEntityId(this) >>> 10];
+        if (ctx !== null) removeOneTrait(ctx, this, trait);
+        return;
       }
-      const ctx = sharedPageOwners[getEntityId(this) >>> 10];
-      // A released page has no owner. Its world was destroyed, so nothing is left to remove.
-      if (ctx !== null) removeTrait(ctx, this, traits);
+      removeManyEntityTraits(this, traits);
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
       /* @cold */ if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
-      const eid = getEntityId(this);
-      // A table trait is held when the archetype of the entity's row holds it. The space every
-      // world with entity methods shares keeps both, so no world is looked up. Comparing with
-      // true hands the caller a plain condition. A bare list element would have to be converted
-      // to one first.
+      const page = (this << 8) >>> 18;
+      // A table trait holds its archetype list on $held and has no $movedSparse. Born-sparse
+      // traits have $held === undefined and promoted traits carry $movedSparse, so V8 constant-
+      // folds all three cases without a mutable length load.
       const held = (trait as EntityAccess)[$held];
-      if (held !== undefined && held[readArchetypeId(sharedRows, eid)] === true) return true;
+      if (held !== undefined && (trait as EntityAccess)[$movedSparse] === undefined) {
+        return held[sharedRows[page][(this << 22) >>> 21]] === true;
+      }
       // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
-      return !!(mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit);
+      return !!(mask.table[page][(this << 22) >>> 20] & mask.bit);
     },
 
     destroy(this: Entity) {
@@ -127,26 +180,42 @@ export function installEntityMethods() {
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
       // A trait's record is read by entity id alone, from storage every world with entity
-      // methods shares. Its reader makes a record or fills the one given.
-      const read = (trait as EntityAccess)[$read];
-      if (read !== undefined && !assertsEnabled) return read(getEntityId(this), out);
+      // methods shares. Two-branch dispatch avoids a Phi node so V8 constant-folds both M1 and M2.
+      if (!assertsEnabled) {
+        const moved = (trait as EntityAccess)[$movedRead];
+        if (moved !== undefined) return moved(getEntityId(this), out);
+        const read = (trait as EntityAccess)[$read];
+        if (read !== undefined) return read(getEntityId(this), out);
+      }
       return getWithWorld(this, trait, out);
     },
 
-    set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged = true) {
+    set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged?: boolean) {
       // A trait's record is written by entity id alone, to storage every world with entity
       // methods shares. The world is only found for the trait's revision and for whoever observes
       // its changes.
-      const write = (trait as EntityAccess)[$write];
-      if (write !== undefined && !assertsEnabled && typeof value !== 'function') {
+      if (!assertsEnabled) {
         const eid = getEntityId(this);
         const ctx = sharedPageOwners[eid >>> 10];
         const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
-        if (data === undefined) return;
-        write(eid, value);
-        if (triggerChanged) notifyTraitChanged(ctx!, this, data);
-        else data.version++;
-        return;
+        const write = (trait as EntityAccess)[$write];
+        if (write !== undefined) {
+          // A world that is gone or never held the trait has no record to write.
+          if (data === undefined) return;
+          const next =
+            typeof value === 'function'
+              ? resolveSharedSetValue(trait as EntityAccess, eid, value)
+              : value;
+          // Promotion preserves the first writer and may happen inside the callback.
+          const moved = (trait as EntityAccess)[$movedWrite];
+          if (moved !== undefined) moved(eid, next);
+          else write(eid, next);
+          data.version++;
+          if (triggerChanged !== false && data.watched) {
+            notifyChangeSubscribers(ctx!, this, data, undefined);
+          }
+          return;
+        }
       }
       setWithWorld(this, trait, value, triggerChanged);
     },
@@ -172,7 +241,7 @@ export function installEntityMethods() {
     },
 
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
-      if (isIdentifier(relation)) return getIdentifierTarget(getEntityContext(this), this, relation);
+      if (isIdentifier(relation)) return targetForIdentifier(this, relation);
       if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
       return firstTargetInPages(relation[$internal].sharedTargets, this);
     },

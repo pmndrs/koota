@@ -8,7 +8,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { createRecordFunction } from '../storage/accessors';
 import type { RequiredField } from '../storage/types';
 import type { WorldContext } from '../world/types';
-import { notifyChanged, notifyTraitChanged } from './hooks';
+import { notifyChanged, notifyChangeSubscribers } from './hooks';
 import { assertTraitMembership, createTraitMembershipError, holdsTrait } from './membership';
 import { getTraitInstance } from './registry';
 import { resolveTrait } from './trait';
@@ -98,8 +98,10 @@ export /* @inline */ function setTraitRecord(
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
   trait[$internal].set(ctx, eid, data.store, value);
-  if (triggerChanged !== false) notifyTraitChanged(ctx, entity, data);
-  else data.version++;
+  data.version++;
+  if (triggerChanged !== false && data.watched) {
+    notifyChangeSubscribers(ctx, entity, data, undefined);
+  }
 }
 
 /**

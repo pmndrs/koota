@@ -1,81 +1,76 @@
 import { compileRowLookup, readArchetypeId, readRow } from '../archetype/row-pages';
-import { $held, $internal, $read, $write } from '../internal';
+import {
+  $held,
+  $internal,
+  $movedRead,
+  $movedSparse,
+  $movedWrite,
+  $read,
+  $sparse,
+  $write,
+} from '../internal';
 import type { Trait } from '../trait/types';
 import { createRowReader, createRowSetter } from './accessors';
-import type { EntityAccess, MovedAccess, Schema } from './types';
+import type { EntityAccess, Schema } from './types';
 
 /**
- * Access to a trait's record by entity id alone, for the worlds that share entity ids. An entity
- * method has the entity and the trait and no world, so the trait itself carries a reader, a
- * writer and, while it is stored in tables, the list of archetypes that hold it. Each is written
- * once. Code that names a trait then reads them as constants, which is what lets the reader
- * compile into the caller. This file is the only one that writes them.
+ * Access to a trait's record by entity id alone, for the worlds that share entity ids. Every
+ * registered trait receives the same four properties in the same order (Map M1) so entity
+ * methods see one hidden class and V8 keeps constant-field tracking on every slot. When a table
+ * trait later promotes to sparse storage, its sparse slots are added on separate moved symbols
+ * (Map M2) instead of overwriting the M1 slots, preserving constant-field tracking on all
+ * unpromoted traits while letting promoted traits inline directly without indirection.
  */
 
-/**
- * Gives a table trait its access: a reader and a writer that find the entity's row in the rows
- * given, and the list of archetypes that hold the trait. A tag stores nothing and gets the list
- * alone. `moved` is where a trait that later leaves the tables is reached. The writer asks it
- * first, so a write to such a trait looks for no row. The reader asks only when it finds no row.
- * A second way out ahead of the record it makes would have V8 keep that record on the heap in
- * every caller, where it now never leaves the registers.
- */
 export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unknown, held: boolean[]) {
-  const context = trait[$internal] as { moved: MovedAccess | undefined; type: string };
-  const moved: MovedAccess = (context.moved = { read: null, write: null });
+  const context = trait[$internal];
   const access = trait as EntityAccess;
+  let read: EntityAccess[typeof $read];
+  let write: EntityAccess[typeof $write];
   if (context.type === 'aos') {
-    access[$read] = (eid, out) =>
-      moved.read === null ? readRecordIn(rows, eid, store) : moved.read(eid, out);
-    access[$write] = (eid, value) =>
-      moved.write === null ? writeRecordIn(rows, eid, store, value) : moved.write(eid, value);
+    read = (eid) => readRecordIn(rows, eid, store);
+    write = (eid, value) => writeRecordIn(rows, eid, store, value);
   } else if (context.type === 'soa') {
     const schema = trait.schema as Schema;
-    const first = Object.keys(schema)[0];
     const locate = (miss: string) =>
-      `${compileRowLookup('rows')} if (p === 0 || store.${first}[p] === undefined) ${miss}`;
-    access[$read] = createRowReader(
-      schema,
-      locate('return moved.read === null ? undefined : moved.read(index, out);'),
-      rows,
-      store,
-      moved
-    );
-    access[$write] = createRowSetter(
-      schema,
-      `if (moved.write !== null) return moved.write(index, value); ${locate('return;')}`,
-      rows,
-      store,
-      moved
-    );
+      `${compileRowLookup('rows')} if (p === 0 || s0[p] === undefined) ${miss}`;
+    read = createRowReader(schema, locate('return miss();'), rows, store);
+    write = createRowSetter(schema, locate('return;'), rows, store);
   }
+  access[$read] = read;
+  access[$write] = write;
   access[$held] = held;
+  // Table adds and removes fall through to addOneTrait/removeOneTrait so entity.add/remove only
+  // inline sparse operations and never spend TurboFan budget on dead table branches after promotion.
+  access[$sparse] = undefined;
 }
 
 /**
- * Gives a trait stored by entity id its reader and writer. They go on the trait itself, unless it
- * was given table access before. Then the trait keeps what it has and the two are where its first
- * reader and writer go on to.
+ * Gives a trait stored by entity id its shared access. A trait born sparse takes the unified M1
+ * layout. One promoted from tables transitions to M2 by adding the moved symbols once.
  */
 export function grantEntityAccess(
   trait: Trait,
-  read: NonNullable<MovedAccess['read']>,
-  write: NonNullable<MovedAccess['write']>
+  read: EntityAccess[typeof $read],
+  write: EntityAccess[typeof $write]
 ) {
-  const moved = trait[$internal].moved;
-  if (moved !== undefined) {
-    moved.read = read;
-    moved.write = write;
+  const access = trait as EntityAccess;
+  const plain = trait[$internal].kind === 'trait';
+  if (access[$held] === undefined) {
+    access[$read] = read;
+    access[$write] = write;
+    access[$held] = undefined;
+    access[$sparse] = plain ? true : undefined;
   } else {
-    (trait as EntityAccess)[$read] = read;
-    (trait as EntityAccess)[$write] = write;
+    access[$movedRead] = read;
+    access[$movedWrite] = write;
+    access[$movedSparse] = plain ? true : undefined;
   }
 }
 
 /**
- * Ends a trait's table access once it has left the tables. Its stores there and its list of
- * archetypes are emptied, so the reader, the writer and the list find no row for any entity and
- * every access goes on to where the trait is stored now.
+ * Ends a trait's table access once it has left the tables. Empties its table columns and
+ * membership list in place without mutating any M1 properties on the trait.
  */
 export function revokeTableAccess(trait: Trait, stores: unknown[]) {
   for (let i = 0; i < stores.length; i++) {
@@ -83,7 +78,18 @@ export function revokeTableAccess(trait: Trait, stores: unknown[]) {
     if (Array.isArray(store)) store.fill(undefined);
     else for (const key in store as Record<string, unknown[]>) (store as any)[key].fill(undefined);
   }
-  (trait as EntityAccess)[$held]?.fill(false);
+  const held = (trait as EntityAccess)[$held];
+  if (held !== undefined) held.length = 0;
+}
+
+/** Resolves a callback passed to set by reading the current record from shared access. */
+export function resolveSharedSetValue(
+  trait: EntityAccess,
+  eid: number,
+  callback: (previous: unknown) => unknown
+): unknown {
+  const moved = trait[$movedRead];
+  return callback(moved !== undefined ? moved(eid, undefined) : trait[$read]!(eid, undefined));
 }
 
 /**
@@ -96,18 +102,15 @@ export function readRecordIn(rows: Uint32Array[], eid: number, store: unknown) {
   return column === undefined ? undefined : column[readRow(rows, eid)];
 }
 
-/** Replaces a whole record by entity and reports whether it changed. */
+/** Replaces a whole record by entity. */
 export function writeRecordIn(
   rows: Uint32Array[],
   eid: number,
   store: unknown,
   value: unknown
-): boolean {
+): void {
   const id = readArchetypeId(rows, eid);
   const column = id === 0 ? undefined : (store as unknown[][])[id];
-  if (column === undefined) return false;
-  const row = readRow(rows, eid);
-  if (column[row] === value) return false;
-  column[row] = value;
-  return true;
+  if (column === undefined) return;
+  column[readRow(rows, eid)] = value;
 }

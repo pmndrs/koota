@@ -24,6 +24,7 @@ const entityBinding: ViewBinding = {
   written: [],
   projection: [],
   targets: [],
+  usesRows: false,
   layout: null,
   view: null,
   iterators: null,
@@ -105,6 +106,7 @@ export function ensureViewBinding(
     written: [],
     projection: [],
     targets: [],
+    usesRows: false,
     layout: null,
     view: null,
     iterators: null,
@@ -260,6 +262,8 @@ function bindPairProjection(
   binding: ViewBinding
 ) {
   const instance = ensureTraitInstance(ctx, pair.relation[$internal].trait);
+  // A walk bound before the first pair must see pages added later.
+  instance.relationTargets ??= [];
   const exclusive = pair.relation[$internal].exclusive;
   const matches =
     !exclusive && pair.targetQuery !== undefined ? findTargetMatches(scope, pair) : undefined;

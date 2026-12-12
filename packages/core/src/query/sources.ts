@@ -156,6 +156,21 @@ export function gatherQuery(query: QueryInstance, into?: Entity[]): Entity[] {
     if (length !== out.length) out.length = length;
     return out;
   }
+  if (into !== undefined) {
+    let length = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const members = nodes[i].entities;
+      const n = members.length;
+      if (n === 0) continue;
+      if (graph.leaving === undefined) {
+        for (let j = 0; j < n; j++) into[length++] = members[j];
+      } else {
+        length = appendArchetypeEntities(graph, nodes[i], into, length);
+      }
+    }
+    while (into.length > length) into.pop();
+    return into;
+  }
   // Rows that are all matches are whole lists already. With no entity dying they are copied as
   // blocks, which is several times faster than entity by entity and leaves a packed array.
   if (graph.leaving === undefined) {

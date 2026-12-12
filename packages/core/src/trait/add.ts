@@ -1,16 +1,20 @@
+import { isTraitQuiet } from '../archetype/graph';
+import { markRow } from '../archetype/marks';
 import {
   addEntityTrait,
+  addSparseTraits,
   addTableTrait,
   addTraitToEntity,
   moveEntity,
   NONE,
   placeTraits,
 } from '../archetype/move';
+import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
 import { assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
-import { getEntityContext } from '../entity/page-allocator';
+import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { addIdentifierPair } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
@@ -22,13 +26,76 @@ import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
 import { hasRelationToTarget } from '../relation/targets';
 import type { RelationPair } from '../relation/types';
+import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { holdTraitAdded, returnLists, startList } from './add-batch';
 import { emitTraitAdded, notifyTraitChanged } from './hooks';
-import { hasTraitMembership, holdsTrait } from './membership';
+import { EMPTY_MASK_PAGE } from './mask-table';
+import { hasTraitMembership, holdEntityMembership, holdsTrait } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
-import { storageHook } from './storage-hook';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
+
+export function addOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  if (assertsEnabled) assertEntityAlive(ctx, entity);
+  if (ctx.deferDepth !== 0) {
+    const bare = typeof config === 'function';
+    const trait = bare ? (config as Trait) : Array.isArray(config) ? (config[0] as Trait) : undefined;
+    if (trait !== undefined && trait[$internal].kind === 'trait') {
+      deferCommand(ctx, applyAttachTrait, entity, config, undefined);
+    } else {
+      deferAddOneTrait(ctx, entity, config);
+    }
+    return;
+  }
+  if (!ctx.unsettled) {
+    const bare = typeof config === 'function';
+    if (bare || Array.isArray(config)) {
+      const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+      const value = bare ? undefined : (config as [Trait, unknown])[1];
+      const traitCtx = trait[$internal];
+      if (
+        traitCtx.kind === 'trait' &&
+        traitCtx.direct &&
+        (value === undefined || typeof value === 'object')
+      ) {
+        const instance = getTraitInstance(ctx.traitInstances, trait);
+        if (instance !== undefined && isTraitQuiet(instance)) {
+          const eid = getEntityId(entity);
+          if (instance.splits) {
+            if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
+              addTableTrait(ctx, entity, instance, value);
+            }
+          } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
+            if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
+            holdEntityMembership(eid, instance);
+          }
+          return;
+        }
+      }
+    }
+  }
+  beginRootDefer(ctx);
+  try {
+    applyAddOne(ctx, entity, config);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
+
+/** Adds several traits from an array already owned by the entry point. */
+export function addManyTraits(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
+  if (assertsEnabled) assertEntityAlive(ctx, entity);
+  if (ctx.deferDepth !== 0) {
+    if (traits.length !== 0) deferCommand(ctx, applyAddTrait, entity, traits, undefined);
+    return;
+  }
+  beginRootDefer(ctx);
+  try {
+    applyAddSeveral(ctx, entity, traits);
+  } finally {
+    endRootDefer(ctx);
+  }
+}
 
 export /* @inline */ function addTrait(
   ctx: WorldContext,
@@ -114,10 +181,13 @@ export function applyAddOne(ctx: WorldContext, entity: Entity, config: Configura
  */
 function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
   const eid = getEntityId(entity);
+  const pageId = eid >>> 10;
+  const slot = (eid & 1023) << 2;
   const batch = ctx.addBatch;
   // A row moves once, so every value is gathered before anything is stored.
   let added: TraitInstance[] | undefined;
   let values: unknown[] | undefined;
+  let hasTable = false;
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
     let trait: Trait | undefined;
@@ -133,9 +203,13 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
     }
     const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
     // A trait the entity holds or an earlier config adds is skipped.
-    if (holdsTrait(ctx, eid, instance) || (added !== undefined && added.includes(instance))) {
+    const held = instance.splits
+      ? instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true
+      : (instance.masks[pageId][slot] & instance.bitflag) !== 0;
+    if (held || (added !== undefined && added.includes(instance))) {
       continue;
     }
+    if (instance.splits) hasTable = true;
     if (added === undefined) {
       added = startList(batch.traits, instance);
       values = startList(batch.values, params);
@@ -146,7 +220,8 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
     }
   }
   if (added !== undefined) {
-    moveEntity(ctx, entity, added, values!, NONE);
+    if (hasTable) moveEntity(ctx, entity, added, values!, NONE);
+    else addSparseTraits(ctx, entity, eid, added, values!);
     returnLists(batch, added, values!);
   }
 }
@@ -295,76 +370,95 @@ function runHeldCalls(
  * entity id takes are then compiled from what such traits have done and never from what table
  * traits did, whatever else the program has run and whichever storage the trait was in before.
  */
-export function attachEntityTrait(entity: Entity, config: ConfigurableTrait) {
-  const ctx = getEntityContext(entity);
+export function attachEntityTrait(
+  entity: Entity,
+  trait: Trait,
+  value: unknown,
+  config: ConfigurableTrait
+) {
+  const eid = getEntityId(entity);
+  const pageIndex = eid >>> 10;
+  const ctx = sharedPageOwners[pageIndex];
+  if (ctx === null) return;
   if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyAttachEntityTrait, entity, config, undefined);
+    deferCommand(ctx, applyAttachTrait, entity, config, undefined);
     return;
   }
-  const bare = typeof config === 'function';
-  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance !== undefined && !ctx.unsettled && instance.quiet) {
+    const page = instance.masks[pageIndex];
+    if (page !== EMPTY_MASK_PAGE) {
+      const slot = (eid << 22) >>> 20;
+      const mask = page[slot];
+      const bit = instance.bitflag;
+      if ((mask & bit) !== 0) return;
+      const traitCtx = trait[$internal];
+      if (traitCtx.direct && (value === undefined || typeof value === 'object')) {
+        const add = traitCtx.add;
+        if (add !== noop) add(ctx, eid, instance.store, value);
+        page[slot] = mask | bit;
+        instance.membership++;
+        const marks = instance.marks;
+        if (marks !== null) markRow(marks, eid);
+        instance.version++;
+        return;
+      }
+    }
+  }
+  attachEntityTraitSlow(ctx, entity, trait, value);
+}
+
+function attachEntityTraitSlow(ctx: WorldContext, entity: Entity, trait: Trait, value: unknown) {
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
   const eid = getEntityId(entity);
   if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
   beginRootDefer(ctx);
   try {
-    addEntityTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
-  } finally {
-    endRootDefer(ctx);
-  }
-}
-
-export function attachTableTrait(entity: Entity, config: ConfigurableTrait) {
-  const ctx = getEntityContext(entity);
-  if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyAttachTableTrait, entity, config, undefined);
-    return;
-  }
-  const bare = typeof config === 'function';
-  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
-  if (holdsTrait(ctx, getEntityId(entity), instance)) return;
-  beginRootDefer(ctx);
-  try {
-    addTableTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+    addEntityTrait(ctx, entity, instance, value);
   } finally {
     endRootDefer(ctx);
   }
 }
 
 /**
- * The same add as a command, which is what an entity method logs inside a defer scope. Each
- * storage has its own here too, so a deferred add of a trait stored by entity id is compiled from
- * what such traits have done. A command applies after it was logged. If its trait has left the
- * storage by then, or stopped being a plain trait, the shared add applies it.
+ * Deferred single-trait add shared by both storages so settleWorld sees one call target before
+ * and after promotion. Table work stays out of line so it does not consume settleWorld's inlining
+ * budget ahead of sparse adds.
  */
-function applyAttachEntityTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+function applyAttachTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   const bare = typeof config === 'function';
   const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-  if (trait[$internal].attach !== attachEntityTrait) {
-    applyAddOne(ctx, entity, config);
-    return;
-  }
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
   const eid = getEntityId(entity);
-  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
-  addEntityTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
-}
-
-function applyAttachTableTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  const bare = typeof config === 'function';
-  const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-  if (trait[$internal].attach !== attachTableTrait) {
-    applyAddOne(ctx, entity, config);
+  const value = bare ? undefined : (config as [Trait, unknown])[1];
+  if (instance.splits) {
+    applyAttachTableSlow(ctx, entity, eid, instance, value);
     return;
   }
-  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
-  if (holdsTrait(ctx, getEntityId(entity), instance)) return;
-  addTableTrait(ctx, entity, instance, bare ? undefined : (config as [Trait, unknown])[1]);
+  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
+  const traitCtx = trait[$internal];
+  if (
+    isTraitQuiet(instance) &&
+    traitCtx.direct &&
+    (value === undefined || typeof value === 'object')
+  ) {
+    if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
+    holdEntityMembership(eid, instance);
+    return;
+  }
+  addEntityTrait(ctx, entity, instance, value);
 }
 
-storageHook.table.attach = attachTableTrait;
-storageHook.entity.attach = attachEntityTrait;
+function applyAttachTableSlow(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  instance: TraitInstance,
+  value: unknown
+) {
+  if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) return;
+  addTableTrait(ctx, entity, instance, value);
+}
 
 /** Pairs are the only configs that are neither a trait nor a tuple. Kept out of line as the rare case. */
 export function addPair(

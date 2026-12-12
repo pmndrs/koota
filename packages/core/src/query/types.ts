@@ -310,6 +310,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
+  /** Next walk count at which to review whether table traits fragment this query. */
+  reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;

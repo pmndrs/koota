@@ -14,6 +14,14 @@ export function clearQueryResults(query: QueryInstance) {
   query.exposed.clear();
   if (query.readers !== 0) detachWalkedSet(query);
   if (query.isTracking) query.entities.clear();
+  // A cached walk can still name rows whose ids the next world will reuse.
+  query.layoutCache = null;
+  const bindings = query.viewBindings;
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = bindings[i];
+    binding.layout = null;
+    if (binding.walkBuffers.length !== 0) binding.walkBuffers.length = 0;
+  }
   // A query without a list stops reading the rows of its archetypes.
   if (query.nodes !== null) {
     query.nodes.length = 0;

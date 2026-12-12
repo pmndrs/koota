@@ -83,11 +83,10 @@ export /* @inline @pure */ function matchesStaticMasks(
 }
 
 /**
- * Whether an entity matched before a change, which is what it holds now with the changed bits
- * flipped back. A move of several traits brings its flips by mask generation. A change of one
- * trait names its generation and bit.
+ * Compares whether an entity matches now versus before a change in a single pass over the query
+ * masks, reading each held mask word once. Returns 1 if entered, -1 if exited, 0 if unchanged.
  */
-export function matchesBefore(
+export function diffQueryMasks(
   masks: number[],
   entityMasks: Uint32Array[][],
   words: number[],
@@ -95,24 +94,37 @@ export function matchesBefore(
   flips: number[] | null,
   generation: number,
   bit: number
-): boolean {
+): number {
+  if (masks.length === 0) return 0;
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
+  let nowOk = true;
+  let beforeOk = true;
   let hasOr = false;
-  let orMatched = false;
+  let nowOr = false;
+  let beforeOr = false;
   for (let i = 0; i < masks.length; i += 4) {
     const g = masks[i];
-    const flipped = flips !== null ? flips[g] | 0 : g === generation ? bit : 0;
-    const held = readHeld(entityMasks, words, g, pageId, slot) ^ flipped;
-    if ((held & masks[i + 2]) !== 0) return false;
-    if ((held & masks[i + 1]) !== masks[i + 1]) return false;
+    const req = masks[i + 1];
+    const forb = masks[i + 2];
     const or = masks[i + 3];
-    if (or !== 0) {
-      hasOr = true;
-      if ((held & or) !== 0) orMatched = true;
+    const held = readHeld(entityMasks, words, g, pageId, slot);
+    const flipped = flips !== null ? flips[g] | 0 : g === generation ? bit : 0;
+    const prev = held ^ flipped;
+    if (nowOk) {
+      if ((held & forb) !== 0 || (held & req) !== req) nowOk = false;
+      else if (or !== 0 && (held & or) !== 0) nowOr = true;
     }
+    if (beforeOk) {
+      if ((prev & forb) !== 0 || (prev & req) !== req) beforeOk = false;
+      else if (or !== 0 && (prev & or) !== 0) beforeOr = true;
+    }
+    if (!nowOk && !beforeOk) return 0;
+    if (or !== 0) hasOr = true;
   }
-  return !hasOr || orMatched;
+  const matchesNow = nowOk && (!hasOr || nowOr);
+  const matchesPrev = beforeOk && (!hasOr || beforeOr);
+  return matchesNow === matchesPrev ? 0 : matchesNow ? 1 : -1;
 }
 
 export function matchesIdentifiers(

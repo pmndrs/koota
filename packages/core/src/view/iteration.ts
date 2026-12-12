@@ -8,6 +8,7 @@ import type { Entity } from '../entity/types';
 import { hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
+import { requiresTrait } from '../query/sources';
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
@@ -69,7 +70,8 @@ function compileViewIterators(
   traits: Trait[],
   projection: ViewBinding['projection'],
   chained = false,
-  filter: MarkTest | null = null
+  filter: MarkTest | null = null,
+  requiredTables = false
 ): ViewIterators {
   const accessors: unknown[] = [];
   const bind: string[] = [];
@@ -91,7 +93,6 @@ function compileViewIterators(
   const globalBind: string[] = [];
   const globalFlush: string[] = [];
   let writes = 0;
-  let targeted = false;
   let tabled = false;
   let paged = false;
 
@@ -211,13 +212,15 @@ function compileViewIterators(
       );
       return c;
     }
-    targeted = true;
-    hoist.push(`var rt${j} = instances[${j}].relationTargets${located ? `, rp${j}` : ''};`);
-    if (located) {
+    // A walk that knows the page of each entity takes a page of targets once for all of them.
+    // A walk of rows does, so a scope with rows always reads its targets by page.
+    const byPage = located || chained;
+    hoist.push(`var rt${j} = instances[${j}].relationTargets${byPage ? `, rp${j}` : ''};`);
+    if (byPage) {
       rebind.push(`rp${j} = rt${j}[pg];`);
       rebindPooled.push(`rp${j} = rt${j}[pg];`);
     }
-    const slot = located ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
+    const slot = byPage ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
     // The walk's defer scope keeps every target list as it is, so the stored value is passed as is.
     if (part.mode === 'slot') return slot;
     hoist.push(`var ts${j} = buffers.targetSnapshots[${j}];`);
@@ -259,8 +262,8 @@ function compileViewIterators(
       ${after.join('\n      ')}`;
 
   const loop = (body: string) => {
-    if (table.length > 0) return compileTableLoop(table, rebind, body);
-    if (located) return compileSparseLoop(rebind.join(' '), body);
+    if (table.length > 0) return compileTableLoop(table, rebind, body, requiredTables);
+    if (rebind.length > 0) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
       var entity = entities[i], eid = entity & ${ENTITY_ID_MASK};
@@ -283,7 +286,7 @@ function compileViewIterators(
   // archetype and a trait stored by entity id from the row's entity. Marks limit the walk to the
   // rows the scope's test of traits held by entity id asks for. Any other sequence is walked by
   // entity, with the loop above.
-  const rowed = chained && accessors.length === 0 && !targeted;
+  const rowed = chained && accessors.length === 0;
   const marks = filter === null ? null : compileMarkedRows(filter);
   // The plain walk of rows marks its traits as possibly written when it is done, so whoever
   // started it has only the scope to close.
@@ -391,7 +394,7 @@ function compileViewIterators(
     ${
       rowed
         ? `var runs = buffers.listRuns[0];
-    if (runs) return ${bound('write')}(ctx, callback, runs, 0, 0);`
+    if (runs) return callTrackWalk(${bound('write')}, ctx, callback, runs, 0, 0);`
         : ''
     }
     var changed0 = 0;
@@ -416,6 +419,7 @@ function compileViewIterators(
     'filterTargetSnapshot',
     'endEach',
     'guardWalk',
+    'callTrackWalk',
     'readGlobal',
     'commitGlobal',
     'commitAtomicGlobal',
@@ -445,6 +449,7 @@ function compileViewIterators(
     filterTargetSnapshot,
     endEach,
     guardWalk,
+    callTrackWalk,
     readGlobal,
     commitGlobal,
     commitAtomicGlobal
@@ -528,6 +533,40 @@ for (let i = 0; i < 32; i++) {
     undefined!,
     0,
     undefined!
+  );
+}
+
+/** Keeps tracked row walks out of the surrounding try block so V8 hoists loop invariants. */
+function callTrackWalk(
+  walk: (
+    ctx: WorldContext,
+    callback: Callback,
+    runs: number[],
+    first: number,
+    changed: number
+  ) => number,
+  ctx: WorldContext,
+  callback: Callback,
+  runs: number[],
+  first: number,
+  changed: number
+): number {
+  return walk(ctx, callback, runs, first, changed);
+}
+for (let i = 0; i < 32; i++) {
+  callTrackWalk(
+    i & 1
+      ? function first() {
+          return 0;
+        }
+      : function second() {
+          return 0;
+        },
+    undefined!,
+    undefined!,
+    undefined!,
+    0,
+    0
   );
 }
 
@@ -787,11 +826,18 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     }
   }
   buffers.binding = binding;
+  const scope = binding.scope;
+  // A tracking batch keeps its entities even after one loses a required column.
+  const requiredTables =
+    scope !== null &&
+    !scope.isTracking &&
+    binding.instances.every((instance) => !instance.splits || requiresTrait(scope.masks, instance));
   buffers.iterators = binding.iterators ??= compileViewIterators(
     traits,
     projection,
     binding.chained,
-    binding.filter
+    binding.filter,
+    requiredTables
   );
 }
 

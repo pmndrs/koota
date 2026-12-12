@@ -1,4 +1,3 @@
-import { compileRowAt } from '../archetype/row-pages';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { $internal } from '../internal';
 import type { MarkedRows } from '../archetype/types';
@@ -84,44 +83,54 @@ export function compileTableRunLoop(
 }
 
 /**
- * Source that finds an entity's row and binds every table cursor when the row is in another
- * archetype. A cursor whose trait the archetype lacks binds the first archetype's column, which
- * has one row to stand in, and its mask turns every row into that one.
+ * The walk by entity. It hoists row-page and sparse-page bindings per page stretch, and binds
+ * table columns once per archetype stretch so the innermost row loop keeps cursor columns
+ * loop-invariant. When every table trait is required by the query, no presence probe or row mask
+ * is needed.
  */
-function locate(columns: TableCursor[]) {
-  const select = columns
-    .map(
-      ({ index: j, bind, probe }) =>
-        `if (${probe} !== undefined) { tb${j} = tp; tm${j} = -1; } else { tb${j} = 0; tm${j} = 0; } ${bind}`
+export function compileTableLoop(
+  columns: TableCursor[],
+  sparse: string[],
+  body: string,
+  required = false
+) {
+  const locals = columns
+    .map(({ index: j }) =>
+      required ? `tb${j} = 0, to${j} = 0` : `tb${j} = 0, to${j} = 0, tm${j} = 0`
     )
-    .join(' ');
-  const seek = columns.map(({ index: j }) => `to${j} = row & tm${j};`).join(' ');
-  return `${compileRowAt('ids', 'off')}
-      if (ta !== tp) { tp = ta; ${select} }
-      ${seek}`;
-}
-
-function declare(columns: TableCursor[]) {
-  const locals = columns.map(({ index: j }) => `tb${j} = 0, to${j} = 0, tm${j} = 0`).join(', ');
-  return `var rows = ctx.archetypes.rows, tp = -1, ${locals};`;
-}
-
-/**
- * The walk by entity. It finds each entity's row, while any columns stored by entity id stay
- * bound per entity page.
- */
-export function compileTableLoop(columns: TableCursor[], sparse: string[], body: string) {
-  return `
-    ${declare(columns)}
-    var previous = -1;
-    for (var i = 0; i < length; i++) {
-      var entity = entities[i], eid = entity & ${ENTITY_ID_MASK}, pg = eid >>> 10, off = eid & 1023;
-      if (pg !== previous) {
-        previous = pg;
-        ${sparse.join(' ')}
-        var ids = rows[pg];
+    .join(', ');
+  const select = required
+    ? columns.map(({ index: j, bind }) => `tb${j} = tp; ${bind}`).join(' ')
+    : columns
+        .map(
+          ({ index: j, bind, probe }) =>
+            `if (${probe} !== undefined) { tb${j} = tp; tm${j} = -1; } else { tb${j} = 0; tm${j} = 0; } ${bind}`
+        )
+        .join(' ');
+  const seek = required
+    ? columns.map(({ index: j }) => `to${j} = row;`).join(' ')
+    : columns.map(({ index: j }) => `to${j} = row & tm${j};`).join(' ');
+  return `if (length !== 0) {
+    var rows = ctx.archetypes.rows, ${locals};
+    var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
+    walk: for (;;) {
+      var pg = eid >>> 10;
+      ${sparse.join(' ')}
+      var ids = rows[pg];
+      for (;;) {
+        var off = eid & 1023, slot = off << 1, tp = ids[slot], row = ids[slot + 1];
+        ${select}
+        for (;;) {
+          ${seek}
+          ${body}
+          if ((i = (i + 1) | 0) === length) break walk;
+          entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
+          if (eid >>> 10 !== pg) continue walk;
+          off = eid & 1023; slot = off << 1;
+          if (ids[slot] !== tp) break;
+          row = ids[slot + 1];
+        }
       }
-      ${locate(columns)}
-      ${body}
-    }`;
+    }
+  }`;
 }

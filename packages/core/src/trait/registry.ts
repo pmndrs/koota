@@ -44,6 +44,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     stamps: null,
     generationId,
     edge: generationId * 31 + (slot % 31),
+    quiet: true,
+    watched: false,
     splits: table !== undefined,
     inArchetype: table === undefined ? [] : table.inArchetype,
     masks: ctx.entityMasks[generationId],
@@ -163,7 +165,11 @@ export function clearTraitInstances(ctx: WorldContext): void {
     const traitCtx = trait[$internal];
     const worlds = traitCtx.worlds;
     const at = worlds.indexOf(ctx.ref!);
-    if (at !== -1) worlds.splice(at, 1);
+    if (at !== -1) {
+      const last = worlds.length - 1;
+      if (at !== last) worlds[at] = worlds[last];
+      worlds.pop();
+    }
     const cache = traitCtx.accessCache;
     if (cache !== undefined && cache.ctx === ctx) releaseAccessCache(cache);
   }

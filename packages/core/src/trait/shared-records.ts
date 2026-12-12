@@ -1,7 +1,7 @@
-import { $internal } from '../internal';
-import { createRowReader, createRowSetter } from '../storage/accessors';
+import { $internal, type $read, type $write } from '../internal';
+import { createRowReader, createRowSetter, writeAoS } from '../storage/accessors';
 import { grantEntityAccess } from '../storage/entity-access';
-import type { MovedAccess, Schema } from '../storage/types';
+import type { EntityAccess, Schema } from '../storage/types';
 import type { Trait, TraitInstanceArray } from './types';
 
 /**
@@ -23,31 +23,31 @@ export function ensureSharedStore(trait: Trait): unknown {
   if (context.sharedStore !== undefined) return context.sharedStore;
   const store = (context.sharedStore = context.createStore());
   const mask = context.sharedMask;
-  let read: MovedAccess['read'] = null;
-  let write: MovedAccess['write'] = null;
+  let read: EntityAccess[typeof $read];
+  let write: EntityAccess[typeof $write];
   if (context.type === 'soa') {
     const schema = trait.schema as Schema;
-    // Finds a record by entity id and answers nothing for an entity that lacks the trait.
-    const locateHeld =
+    // Cold miss() keeps V8 from merging undefined with the returned snapshot, enabling scalar replacement.
+    const locateRead =
+      'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return miss();';
+    const locateWrite =
       'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return;';
-    read = createRowReader(schema, locateHeld, mask, store);
-    write = createRowSetter(schema, locateHeld, mask, store);
+    read = createRowReader(schema, locateRead, mask, store);
+    write = createRowSetter(schema, locateWrite, mask, store);
   } else if (context.type === 'aos') {
     const pages = store as unknown[][];
     read = (eid) =>
       (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0
         ? undefined
         : pages[eid >>> 10][eid & 1023];
-    write = (eid, value) => {
-      if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return false;
-      const page = pages[eid >>> 10];
-      if (page[eid & 1023] === value) return false;
-      page[eid & 1023] = value;
-      return true;
-    };
+    if (context.set === writeAoS) {
+      write = (eid, value) => {
+        if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return;
+        pages[eid >>> 10][eid & 1023] = value;
+      };
+    }
   }
-  // A tag stores nothing and gets neither.
-  if (read !== null && write !== null) grantEntityAccess(trait, read, write);
+  grantEntityAccess(trait, read, write);
   return store;
 }
 
@@ -55,16 +55,20 @@ export function ensureSharedStore(trait: Trait): unknown {
  * Gives back the pages a world held in the stores its traits share with other worlds, so the
  * next owner of a page finds nothing of the last one.
  */
-export function releaseSharedRecords(instances: TraitInstanceArray, ownedPages: number[]) {
-  for (let i = 0; i < instances.length; i++) {
-    const instance = instances[i];
-    if (instance === undefined) continue;
-    const store = instance.store as unknown;
-    if (store !== instance.trait[$internal].sharedStore) continue;
-    if (Array.isArray(store)) for (const page of ownedPages) store[page] = undefined;
+export function releaseSharedRecords(
+  traits: Set<Trait>,
+  instances: TraitInstanceArray,
+  ownedPages: number[]
+) {
+  for (const trait of traits) {
+    const shared: unknown = trait[$internal].sharedStore;
+    if (shared === undefined) continue;
+    const instance = instances[trait.id];
+    if (instance === undefined || instance.store !== shared) continue;
+    if (Array.isArray(shared)) for (const page of ownedPages) shared[page] = undefined;
     else {
-      for (const key in store as Record<string, unknown[]>) {
-        const columns = (store as Record<string, unknown[]>)[key];
+      for (const key in shared as Record<string, unknown[]>) {
+        const columns = (shared as Record<string, unknown[]>)[key];
         for (const page of ownedPages) columns[page] = undefined;
       }
     }

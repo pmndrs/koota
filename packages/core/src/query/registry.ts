@@ -1,3 +1,4 @@
+import { syncTraitQuiet } from '../archetype/graph';
 import { runAtRest } from '../command/buffer';
 import { listeners } from '../hook/hook';
 import { SparseSet } from '@koota/collections';
@@ -82,6 +83,7 @@ export function registerQuery<T extends QueryParameter[]>(
     sequence: null,
     counted: 0,
     walks: 0,
+    reviewWalks: 16,
     countedAt: -1,
     traitless: false,
     viewBindings: [],
@@ -150,7 +152,10 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
   query.watched = true;
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {
-    if (all.indexOf(all[i]) === i) joinList(all[i].queries, query, i);
+    if (all.indexOf(all[i]) === i) {
+      joinList(all[i].queries, query, i);
+      all[i].quiet = false;
+    }
   }
   // Spawn and destroy tell a query that an entity without traits satisfies.
   if (query.traitless) {
@@ -202,9 +207,11 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
     if (anchorRelation === undefined) {
       joinList(getQueryList(query, instance), query, i);
+      instance.quiet = false;
       if (!query.isTracking) instance.keptQueryCount++;
     } else if (!instance.anchorRelations.includes(anchorRelation)) {
       instance.anchorRelations.push(anchorRelation);
+      instance.quiet = false;
       listeners.revision++;
     }
   }
@@ -270,6 +277,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (relationTraitInstance && anchorRelation !== undefined) {
       if (!relationTraitInstance.anchorRelations.includes(anchorRelation)) {
         relationTraitInstance.anchorRelations.push(anchorRelation);
+        relationTraitInstance.quiet = false;
         listeners.revision++;
       }
     } else if (
@@ -467,6 +475,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     ) {
       instance.stamps = null;
     }
+    syncTraitQuiet(instance);
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {
@@ -573,22 +582,28 @@ export function ensureQueryInstance(ctx: WorldContext, query: Query): QueryInsta
 export function findInlineQuery(ctx: WorldContext, params: QueryParameter[]): InlineQueryNode | null {
   let node = ctx.inlineQueries;
   for (let i = 0; i < params.length; i++) {
-    const param = params[i];
     const children = node.next;
     if (children === null) return null;
-    let next = children.get(param);
-    if (next === undefined) {
-      // Fresh pairs share a path by definition and target. Other terms use their identity.
-      if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
-        next = children.get(param.relation as Relation<Trait>)?.next?.get(param.target);
-      } else if ('identifier' in param && isIdentifierPair(param)) {
-        next = children.get(param.identifier)?.next?.get(param.target);
-      } else return null;
-      if (next === undefined) return null;
-    }
+    const param = params[i];
+    const next = children.get(param) ?? findInlinePairNode(children, param);
+    if (next === undefined) return null;
     node = next;
   }
   return node.query === null ? null : node;
+}
+
+/** Fresh pairs share a path by definition and target. Kept out of line so trait lookups stay small. */
+function findInlinePairNode(
+  children: Map<QueryParameter | Relation<Trait> | IdentifierKey, InlineQueryNode>,
+  param: QueryParameter
+): InlineQueryNode | undefined {
+  if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
+    return children.get(param.relation as Relation<Trait>)?.next?.get(param.target);
+  }
+  if ('identifier' in param && isIdentifierPair(param)) {
+    return children.get(param.identifier)?.next?.get(param.target);
+  }
+  return undefined;
 }
 
 /**

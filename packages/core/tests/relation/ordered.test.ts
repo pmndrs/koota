@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, ordered, relation, trait, type Entity } from '../../src';
+import { access, createChanged, createWorld, ordered, relation, trait, type Entity } from '../../src';
 
 describe('Ordered relation views', () => {
   const world = createWorld();
   beforeEach(() => world.reset());
+
+  it('keeps each ordered view attached to its own parent through every writer', () => {
+    const Children = ordered(relation());
+    const parent = world.spawn(Children);
+    const original = parent.get(Children)!;
+    const other = world.spawn(Children).get(Children)!;
+    expect(() => access(Children).write(world, parent, other)).toThrow(/Mutate the ordered view/);
+    expect(() => parent.set(Children, other)).toThrow(/Mutate the ordered view/);
+    expect(() => world.set(parent, Children, other)).toThrow(/Mutate the ordered view/);
+    expect(parent.get(Children)).toBe(original);
+  });
 
   it('applies removals and clears after earlier queued additions', () => {
     const ChildOf = relation();

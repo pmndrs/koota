@@ -45,6 +45,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
+  let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
     create() {
       Cursors ??= compileCursorSetClass(keys, strides, prefix);
@@ -91,6 +92,54 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
           };`)() as CursorCompiler['createReader'];
       }
       return reader(store, visit);
+    },
+    createTableReader(rows, store, visit) {
+      if (tableReader === undefined) {
+        const source = this.compile('record', 'store', 'tp', 'row');
+        const first = JSON.stringify(keys[0]);
+        tableReader = new Function(`'use strict';
+          ${createCursorClassSource('Read', keys, strides, prefix, 'read')}
+          return function (rows, store, visit) {
+            var record = new Read();
+            var first = store[${first}];
+            return function read(entities) {
+              var length = entities.length;
+              if (length === 0) return;
+              ${source.init}
+              var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
+              walk: for (;;) {
+                var pg = eid >>> 10;
+                var ids = rows[pg];
+                for (;;) {
+                  var slot = (eid & 1023) << 1, tp = ids[slot], row = ids[slot + 1];
+                  if (tp !== 0 && first[tp] !== undefined) {
+                    ${source.bind}
+                    for (;;) {
+                      ${source.seek.plain}
+                      visit(record, i);
+                      if ((i = (i + 1) | 0) === length) break walk;
+                      entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
+                      if (eid >>> 10 !== pg) continue walk;
+                      slot = (eid & 1023) << 1;
+                      if (ids[slot] !== tp) break;
+                      row = ids[slot + 1];
+                    }
+                  } else {
+                    for (;;) {
+                      visit(undefined, i);
+                      if ((i = (i + 1) | 0) === length) break walk;
+                      entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
+                      if (eid >>> 10 !== pg) continue walk;
+                      slot = (eid & 1023) << 1;
+                      if (ids[slot] !== tp) break;
+                    }
+                  }
+                }
+              }
+            };
+          };`)() as CursorCompiler['createTableReader'];
+      }
+      return tableReader(rows, store, visit);
     },
     compilePool(cursor, store, pool) {
       const stored: string[] = [];

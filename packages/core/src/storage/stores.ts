@@ -2,8 +2,9 @@ import { PAGE_SIZE } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
 import type { Schema, Store } from './types';
 
-/** The function that makes a store, per list of keys. */
+/** The function that makes a store or column page, per list of keys. */
 const storeFactories = new Map<string, () => unknown>();
+const pageFactories = new Map<string, () => Record<string, unknown[]>>();
 
 /**
  * Returns the function that makes a schema's store. A store of fields is made by a constructor,
@@ -139,13 +140,29 @@ export function growColumns(
 
 /**
  * The columns of one page of a trait's store, by field for a schema trait and the record list
- * for any other. Missing columns are created so a later add can use the same page.
+ * for any other. Missing columns are created so a later add can use the same page. Built with
+ * a constructor per key list so its shape stays distinct from user object literals.
  */
 export function getColumnPage(instance: TraitInstance, id: number) {
   const store = instance.store;
   if (Array.isArray(store)) return (store[id] ??= []);
   const schema = instance.schema as Record<string, unknown>;
-  const page: Record<string, unknown[]> = {};
-  for (const key in store) page[key] = store[key][id] ??= createColumn(schema[key]);
+  const keys = Object.keys(store);
+  const keyList = keys.join(',');
+  let factory = pageFactories.get(keyList);
+  if (factory === undefined) {
+    const fields = keys.map((key) => `this[${JSON.stringify(key)}] = undefined;`).join(' ');
+    factory = new Function(
+      `'use strict';
+      function Page() { ${fields} }
+      return function createPage() { return new Page(); };`
+    )() as () => Record<string, unknown[]>;
+    pageFactories.set(keyList, factory);
+  }
+  const page = factory();
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    page[key] = store[key][id] ??= createColumn(schema[key]);
+  }
   return page;
 }

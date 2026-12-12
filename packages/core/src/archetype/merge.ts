@@ -37,10 +37,9 @@ export function leaveTables(
       moveRow(graph, entity, eid, to, to, false);
       write(eid, value);
     }
-    // The count of rows that came and went here goes with them, and one more for the archetype
-    // itself. A reader that adds up its archetypes and their counts then sees a sum that still
-    // only rises.
-    to.version += from.version + 1;
+    // The count of rows that came and went here goes with them, plus two so merging two nodes
+    // into one still strictly raises stampArchetypes(nodes).
+    to.version += from.version + 2;
   }
   const space = graph.space;
   for (let i = 0; i < emptied.length; i++) {
