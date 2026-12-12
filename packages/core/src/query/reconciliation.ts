@@ -39,12 +39,13 @@ function reconcileUnlisted(
   generation: number,
   bit: number,
   eid = getEntityId(entity),
-  words = getMatchWords(ctx.archetypes, eid)
+  words?: number[]
 ) {
   if (ctx.destroying === entity) {
     releaseDyingMatch(ctx, query, entity, false);
     return;
   }
+  if (words === undefined) words = getMatchWords(ctx.archetypes, eid);
   const diff = diffQueryMasks(query.masks, ctx.entityMasks, words, eid, flips, generation, bit);
   if (diff !== 0) notifyTransition(query, entity, diff > 0);
 }
