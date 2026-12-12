@@ -1,4 +1,5 @@
 import { createArchetypeGraph } from '../archetype/graph';
+import { requestGraphFragmentationReview } from '../trait/promotion';
 import { growRowPages } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
@@ -149,6 +150,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     traitRegisteredSubscriptions: new Set(),
   } as WorldContext;
 
+  ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
   ctx.entityIndex = createEntityIndex(allocator, ctx, growPageTables);
   ctx.worldEntity = createEntityWithOne(ctx, IsExcluded);
 
@@ -553,6 +555,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
         shared ? sharedSpace : createArchetypeSpace(),
         ctx.pageLimit
       );
+      ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
       ctx.addBatch = createAddBatch();
       ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     } else {

@@ -29,6 +29,8 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     retired: [],
     merged: [],
     created: [],
+    reviewNodes: 64,
+    onReview: undefined,
     marked: [],
   };
 }
@@ -187,5 +189,8 @@ function registerArchetype(
   for (let i = 0; i < instances.length; i++) instances[i].inArchetype[to.id] = true;
   const created = graph.created;
   for (let i = 0; i < created.length; i++) created[i](to);
+  if (graph.nodes.length === graph.reviewNodes && graph.onReview !== undefined) {
+    graph.onReview();
+  }
   return to;
 }
