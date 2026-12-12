@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createChanged, createQuery, createWorld, Not, Or, relation, trait, Where } from '../../src';
+import {
+  createAdded,
+  createChanged,
+  createQuery,
+  createWorld,
+  Not,
+  Or,
+  relation,
+  trait,
+  Where,
+} from '../../src';
 
 describe('Or branches', () => {
   const world = createWorld();
@@ -49,6 +59,60 @@ describe('Or branches', () => {
     entity.set(Health, { hp: 100 });
     entity.add(U);
     expect(matches.toArray()).toEqual([entity]);
+  });
+
+  it('includes nested Or alternatives in the enclosing group', () => {
+    const Active = trait();
+    const Name = trait({ value: '' });
+    const Parent = relation();
+    const target = world.spawn();
+    const child = world.spawn(Active, Parent(target));
+    const other = world.spawn(Active, Name({ value: 'player' }));
+    world.spawn(Active);
+    world.spawn(Name);
+    const matches = world.query(Active, Or(U, Or(Name, Parent(target))));
+    expect(new Set(matches)).toEqual(new Set([child, other]));
+    child.remove(Parent(target));
+    expect(matches.toArray()).toEqual([other]);
+    matches.each((name, entity) => {
+      expect(name.value).toBe('player');
+      expect(entity).toBe(other);
+    });
+  });
+
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('requires all inputs of one %s branch inside Or', (_, createTracker) => {
+    const Track = createTracker();
+    const A = trait();
+    const B = trait();
+    const entity = world.spawn(A, U);
+    const either = createQuery(Or(Track(A), Track(B), Track(U), Track(V)));
+    const grouped = createQuery(Or(Track(A, B), Track(U, V)));
+
+    expect(world.query(grouped)).toHaveLength(0);
+    expect(world.query(either).toArray()).toEqual([entity]);
+    entity.add(B);
+    expect(world.query(grouped).toArray()).toEqual([entity]);
+    entity.add(V);
+    expect(world.query(grouped)).toHaveLength(0);
+    entity.remove(U);
+    entity.add(U);
+    expect(world.query(grouped).toArray()).toEqual([entity]);
+  });
+
+  it('requires both the trait and the pair in a mixed tracking branch', () => {
+    const Changed = createChanged();
+    const Parent = relation({ store: { order: 0 } });
+    const target = world.spawn();
+    const entity = world.spawn(U, Parent(target));
+    const query = createQuery(Or(Changed(U, Parent(target)), V));
+    expect(world.query(query).toArray()).toEqual([entity]);
+    entity.changed(U);
+    expect(world.query(query)).toHaveLength(0);
+    entity.set(Parent(target), { order: 1 });
+    expect(world.query(query).toArray()).toEqual([entity]);
   });
 
   it('seeds Changed only for entities that already match every static Or', () => {

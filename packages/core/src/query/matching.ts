@@ -121,7 +121,7 @@ export function matchesQueryFilters(
 export function matchesOrGroup(ctx: WorldContext, group: OrGroup, entity: Entity, eid: number) {
   if (matchesOrMasks(ctx, group.masks, eid)) return true;
   for (let i = 0; i < group.tracking.length; i++) {
-    if (matchesAnyTracker(group.tracking[i], eid)) return true;
+    if (matchesTrackingBranch(group.tracking[i], eid)) return true;
   }
   for (let i = 0; i < group.pairs.length; i++) {
     if (hasFilterPair(ctx, entity, group.pairs[i])) return true;
@@ -130,15 +130,26 @@ export function matchesOrGroup(ctx: WorldContext, group: OrGroup, entity: Entity
   return group.not.length !== 0 && matchesNegatedBranch(ctx, group.not, entity);
 }
 
-/** At least one tracked bit of the group has fired for the entity. */
-function matchesAnyTracker(group: TrackingGroup, eid: number): boolean {
-  const { trackers, bitmasks } = group;
+function matchesTrackingBranch(branch: TrackingGroup[], eid: number) {
+  for (let i = 0; i < branch.length; i++) {
+    const group = branch[i];
+    if (!matchesAllTrackers(group.trackers, group.bitmasks, eid)) return false;
+  }
+  return true;
+}
+
+/** Every tracked bit of the group has fired for the entity. */
+export function matchesAllTrackers(
+  trackers: Uint32Array[][],
+  bitmasks: (number | undefined)[],
+  eid: number
+): boolean {
   for (let genId = 0; genId < bitmasks.length; genId++) {
     const mask = bitmasks[genId];
     if (!mask) continue;
-    if (trackers[genId][eid >>> 10][eid & 1023] & mask) return true;
+    if ((trackers[genId][eid >>> 10][eid & 1023] & mask) !== mask) return false;
   }
-  return false;
+  return true;
 }
 
 function matchesRequiredValues(values: ValueFilter[], eid: number) {

@@ -238,14 +238,15 @@ function addOrGroup(ctx: WorldContext, query: QueryInstance, modifier: Modifier)
         }
         group.not.push({ masks, pairs });
       } else if (isTrackingModifier(branch)) {
-        addTrackingModifier(ctx, query, branch, 'or', group.tracking);
+        const trackers: TrackingGroup[] = [];
+        addTrackingModifier(ctx, query, branch, 'or', trackers);
+        group.tracking.push(trackers);
+        query.trackingGroups.push(...trackers);
       }
     }
   }
 
-  // Events reach every tracker, but a hit only satisfies the Or that owns it.
-  if (group.tracking.length !== 0) query.trackingGroups.push(...group.tracking);
-  else if (!hasStaticBranch(group)) return true;
+  if (!group.tracking.length && !hasStaticBranch(group)) return true;
   ensureQueryFilters(query).orGroups.push(group);
   return hasNegation;
 }

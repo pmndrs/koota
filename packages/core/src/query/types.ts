@@ -145,15 +145,15 @@ export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
   'or'
 >;
 
-/** Extract traits from Or parameters (filters out modifiers) */
-type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [infer First, ...infer Rest]
-  ? First extends Trait
-    ? Rest extends OrParameter[]
-      ? [First, ...ExtractTraitsFromOrParams<Rest>]
-      : [First]
-    : Rest extends OrParameter[]
-      ? ExtractTraitsFromOrParams<Rest>
-      : []
+/** Nested Or traits project in place. Other branches only filter. */
+type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [
+  infer First,
+  ...infer Rest extends OrParameter[],
+]
+  ? [
+      ...(First extends Trait ? [First] : First extends Modifier<infer Traits, 'or'> ? Traits : []),
+      ...ExtractTraitsFromOrParams<Rest>,
+    ]
   : [];
 
 /** One Or parameter. At least one of its alternatives must match. */
@@ -164,11 +164,12 @@ export type OrGroup = {
   values: ValueFilter[];
   /** Each branch requires every listed trait and pair to be absent. */
   not: { masks: number[]; pairs: ResolvedRelationFilter[] }[];
-  tracking: TrackingGroup[];
+  /** Each tracking branch requires all its trait and pair hits. */
+  tracking: TrackingGroup[][];
 };
 
 export type TrackingGroup = {
-  /** Whether all traits must match (and) or any trait can match (or) */
+  /** A required tracker or part of an Or branch. */
   logic: 'and' | 'or';
   /** The event the group tracks */
   type: 'add' | 'change';

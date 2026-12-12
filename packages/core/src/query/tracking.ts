@@ -8,6 +8,7 @@ import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
+  matchesAllTrackers,
   matchesIdentifiers,
   matchesLiveOrMasks,
   matchesOrGroup,
@@ -275,20 +276,6 @@ function coversPair(pair: ResolvedRelationFilter, traitId: number, target: Entit
   if (pair.relation[$internal].trait.id !== traitId) return false;
   const matches = pair.targetQueryMatches;
   return matches !== undefined ? matches.has(target) : pair.target === target;
-}
-
-/** Every tracked bit of the group has fired for the entity. */
-function matchesAllTrackers(
-  trackers: Uint32Array[][],
-  bitmasks: (number | undefined)[],
-  eid: number
-): boolean {
-  for (let genId = 0; genId < bitmasks.length; genId++) {
-    const mask = bitmasks[genId];
-    if (!mask) continue;
-    if ((trackers[genId][eid >>> 10][eid & 1023] & mask) !== mask) return false;
-  }
-  return true;
 }
 
 function matchesStaticBitmasks(

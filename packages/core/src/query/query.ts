@@ -88,19 +88,13 @@ function hashOr(param: Modifier, cursor: number, ordered: boolean): string {
     for (const branch of param.modifiers) {
       if (branch.type === 'where') {
         keys.push(`w${branch.id}`);
-      } else if (branch.type === 'not') {
-        // All inputs of one Not must be absent together.
-        const absent = branch.traitIds.map((id) => `t${id}`);
-        if (branch.pairs !== null) {
-          for (const pair of branch.pairs) absent.push(`p${hashModifierPair(pair, cursor)}`);
-        }
-        keys.push(`not[${absent.sort().join(',')}]`);
       } else {
-        for (const id of branch.traitIds) keys.push(`${branch.id}:t${id}`);
+        // Not, Added and Changed each require all their inputs together.
+        const inputs = branch.traitIds.map((id) => `t${id}`);
         if (branch.pairs !== null) {
-          for (const pair of branch.pairs)
-            keys.push(`${branch.id}:p${hashModifierPair(pair, cursor)}`);
+          for (const pair of branch.pairs) inputs.push(`p${hashModifierPair(pair, cursor)}`);
         }
+        keys.push(`${branch.id}[${inputs.sort().join(',')}]`);
       }
     }
   }

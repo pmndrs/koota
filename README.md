@@ -715,6 +715,8 @@ const movingOrVisible = world.query(Or(Velocity, Renderable))
 const movingActors = world.query(IsActive, Or(IsPlayer, IsBot), Or(IsWalking, IsRunning))
 ```
 
+A nested `Or(A, Or(B, C))` matches any of the three traits, just like `Or(A, B, C)`. An `Added` or `Changed` branch still requires all its inputs. For example, `Or(Changed(Position, Velocity), IsVisible)` matches an entity if it is visible or if both its position and velocity changed.
+
 Traits, relations and relation pairs can be mixed in one `Or`.
 
 ```js
