@@ -1,8 +1,6 @@
-import { access, type Entity, type World } from 'koota';
+import { R, type Entity, type World } from 'koota';
 import type { Vec3 } from 'math';
 import { Position, Velocity } from '../boids/traits';
-
-const positions = access(Position);
 
 export type GridBoid = { entity: Entity; position: Vec3; cell: number };
 
@@ -13,15 +11,21 @@ export function buildNeighborGrid(world: World, radius: number) {
   let minY = Infinity;
   let maxY = -Infinity;
   let minZ = Infinity;
-  const boids = world.query(Position, Velocity).map((entity): GridBoid => {
-    const { value: position } = positions.read(world, entity);
-    minX = Math.min(minX, position[0]);
-    maxX = Math.max(maxX, position[0]);
-    minY = Math.min(minY, position[1]);
-    maxY = Math.max(maxY, position[1]);
-    minZ = Math.min(minZ, position[2]);
-    return { entity, position, cell: 0 };
-  });
+  const boids: GridBoid[] = [];
+  world
+    .query(R(Position), Velocity)
+    .select(R(Position))
+    .each(({ value: position }, entity) => {
+      const x = position[0];
+      const y = position[1];
+      const z = position[2];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+      boids.push({ entity, position: [x, y, z], cell: 0 });
+    });
 
   // Leave a one-cell border on every side for neighboring buckets.
   const left = Math.floor(minX / cellSize) - 1;

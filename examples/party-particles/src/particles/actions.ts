@@ -1,7 +1,7 @@
 import { createActions, trait } from 'koota';
 import { Time } from '../time/traits';
 import { fountainLaunch } from './fountain';
-import { Color, ParticleCycle, Position, Size, Velocity } from './traits';
+import { Color, Flutter, ParticleCycle, Position, Shimmer, Size, Velocity } from './traits';
 
 // Vary each particle's trait set so that recycling exercises different combinations.
 const tags = Array.from({ length: 100 }, () => trait());
@@ -18,11 +18,29 @@ export const particleActions = createActions((world) => {
         { length: tagCount },
         () => tags[Math.floor(Math.random() * tags.length)]
       );
-      world.spawn(
-        ...fountainLaunch(seconds, floor, start),
-        Size({ value: (1 + tagCount) * 0.2 }),
-        ...particleTags
-      );
+      const launch = fountainLaunch(seconds, floor, start);
+      const size = (1 + tagCount) * 0.2;
+      const kind = i % 3;
+      const extra =
+        kind === 1
+          ? [
+              Flutter({
+                phase: Math.random(),
+                sway: 75 + Math.random() * 55,
+                drag: 0.65 + Math.random() * 0.35,
+              }),
+            ]
+          : kind === 2
+            ? [
+                Shimmer({
+                  phase: Math.random(),
+                  speed: 1.6 + Math.random() * 1.6,
+                  base: size,
+                  rgb: launch[2][1].rgb,
+                }),
+              ]
+            : [];
+      world.spawn(...launch, Size({ value: size }), ...extra, ...particleTags);
     }
   }
 

@@ -1,4 +1,4 @@
-import { Global, Not, R, type Entity, type World } from 'koota';
+import { Not, R, type Entity, type World } from 'koota';
 import { spring2 } from 'math/time';
 import { Card, Position, Rotation, Velocity } from '../cards/traits';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
@@ -56,12 +56,12 @@ function placeCard(card: Entity, slot: FanSlot, delta: number, reducedMotion: bo
 }
 
 export function dampUnheldCards(world: World) {
+  const retention = Math.pow(0.0001, world.get(Time)!.delta);
   world
     .query(Card, Velocity, Not(Dragging, HeldBy('*')))
-    .select(Velocity, R(Global(Time)))
-    .each((velocity, { delta }) => {
-      const retention = Math.pow(0.0001, delta);
-      velocity.x *= retention;
-      velocity.y *= retention;
+    .select(Velocity)
+    .eachRow((velocity, row) => {
+      velocity.x[row] *= retention;
+      velocity.y[row] *= retention;
     });
 }

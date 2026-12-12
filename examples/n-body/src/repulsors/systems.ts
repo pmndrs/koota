@@ -24,22 +24,24 @@ export function handleRepulse(world: World) {
       return;
     }
 
-    bodies.each((bodyPosition, bodyVelocity, bodyMass, bodyEntity) => {
-      if (entity === bodyEntity) return;
-
-      const dx = bodyPosition.x - position.x;
-      const dy = bodyPosition.y - position.y;
+    const radius = circle.radius;
+    const radiusSq = radius * radius;
+    const force = repulse.force;
+    const rx = position.x;
+    const ry = position.y;
+    bodies.eachRow((bodyPosition, bodyVelocity, bodyMass, row) => {
+      const dx = bodyPosition.x[row] - rx;
+      const dy = bodyPosition.y[row] - ry;
       const distanceSquared = dx * dx + dy * dy;
 
-      if (distanceSquared < circle.radius * circle.radius) {
-        const distance = Math.sqrt(distanceSquared);
-        const forceMagnitude = (repulse.force * (circle.radius - distance)) / circle.radius;
-        const forceX = (dx / distance) * forceMagnitude;
-        const forceY = (dy / distance) * forceMagnitude;
+      // Skip the repulsor itself (zero distance) and any body outside its blast radius.
+      if (distanceSquared === 0 || distanceSquared >= radiusSq) return;
 
-        bodyVelocity.x += (forceX * delta) / bodyMass.value;
-        bodyVelocity.y += (forceY * delta) / bodyMass.value;
-      }
+      const distance = Math.sqrt(distanceSquared);
+      const forceMagnitude = (force * (radius - distance)) / radius;
+      const scale = (forceMagnitude * delta) / (distance * bodyMass.value[row]);
+      bodyVelocity.x[row] += dx * scale;
+      bodyVelocity.y[row] += dy * scale;
     });
   });
 }

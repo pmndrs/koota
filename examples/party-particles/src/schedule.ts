@@ -1,16 +1,20 @@
 import type { World } from 'koota';
 import {
+  applyFlutter,
   applyGravity,
   markExpiredParticles,
   moveParticles,
   recycleParticles,
   refillParticles,
+  updateShimmer,
 } from './particles/systems';
 import { updateTime } from './time/systems';
 
 export const schedule = [
   updateTime,
   applyGravity,
+  applyFlutter,
+  updateShimmer,
   moveParticles,
   markExpiredParticles,
   recycleParticles,

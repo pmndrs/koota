@@ -7,12 +7,14 @@ import { Position } from '../transform';
 import { BoxCollider, IsGrounded, PlaneCollider, Velocity } from './traits';
 
 export function moveEntity(world: World) {
-  const time = world.get(Time)!;
+  const { delta } = world.get(Time)!;
 
-  world.query(Position, R(Velocity)).each((position, velocity) => {
-    position.x += velocity.x * time.delta;
-    position.y += velocity.y * time.delta;
-    position.z += velocity.z * time.delta;
+  world.query(Position, R(Velocity)).eachRow((positions, velocities, row) => {
+    const position = positions[row];
+    const velocity = velocities[row];
+    position.x += velocity.x * delta;
+    position.y += velocity.y * delta;
+    position.z += velocity.z * delta;
   });
 }
 

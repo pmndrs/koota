@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { Not, R, type World } from 'koota';
 import { clamp, lerp } from 'math';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
 import { Time } from '../time/traits';
@@ -27,20 +27,29 @@ export function updateTransform(world: World) {
   const viewport = world.get(Viewport)!;
   const atRest = restingScale(viewport.width, viewport.height);
   const reducedMotion = world.has(ReducedMotion);
+
   world
-    .query(Card, Velocity, Position, Rotation, Scale)
+    .query(Card, Velocity, Position, Rotation, Scale, Not(Dragging))
     .select(R(Velocity), Position, Rotation, Scale)
-    .each((velocity, position, rotation, scale, entity) => {
-      const isDragging = entity.has(Dragging);
-      const speedSq = velocity.x * velocity.x + velocity.y * velocity.y;
+    .eachRow((velocity, position, rotation, scale, row) => {
+      const vx = velocity.x[row];
+      const vy = velocity.y[row];
       // Settle flat once the released card moves slower than 5 pixels per second.
-      const shouldSnapNeutral = reducedMotion || (!isDragging && speedSq < 25);
+      const shouldSnapNeutral = reducedMotion || vx * vx + vy * vy < 25;
 
-      position.z = isDragging ? 50 : 0;
+      position.z[row] = 0;
+      rotation.x[row] = shouldSnapNeutral ? 0 : clamp(-vy * 0.015, -20, 20);
+      rotation.y[row] = shouldSnapNeutral ? 0 : clamp(vx * 0.015, -20, 20);
+      scale.x[row] = scale.y[row] = scale.z[row] = atRest;
+    });
 
-      rotation.x = shouldSnapNeutral ? 0 : clamp(-velocity.y * 0.015, -20, 20);
-      rotation.y = shouldSnapNeutral ? 0 : clamp(velocity.x * 0.015, -20, 20);
-
-      scale.x = scale.y = scale.z = isDragging ? 1.08 : atRest;
+  world
+    .query(Card, Velocity, Position, Rotation, Scale, Dragging)
+    .select(R(Velocity), Position, Rotation, Scale)
+    .eachRow((velocity, position, rotation, scale, row) => {
+      position.z[row] = 50;
+      rotation.x[row] = reducedMotion ? 0 : clamp(-velocity.y[row] * 0.015, -20, 20);
+      rotation.y[row] = reducedMotion ? 0 : clamp(velocity.x[row] * 0.015, -20, 20);
+      scale.x[row] = scale.y[row] = scale.z[row] = 1.08;
     });
 }
