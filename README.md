@@ -1614,43 +1614,28 @@ const store = {
 
 #### Typed numeric columns
 
-Use a numeric descriptor to choose how a field stores a number or a fixed-length tuple of numbers. Both table and sparse traits support typed columns.
-
-| Field               | Column                                         |
-| ------------------- | ---------------------------------------------- |
-| `i8`, `i16`, `i32`  | `Int8Array`, `Int16Array`, `Int32Array`        |
-| `u8`, `u16`, `u32`  | `Uint8Array`, `Uint16Array`, `Uint32Array`     |
-| `f16`, `f32`, `f64` | `Float16Array`, `Float32Array`, `Float64Array` |
-
-Spread `...typed` **first** in each object that contains numeric descriptors. It adds `[$trait]: true` before the field names so V8 can distinguish the definition from ordinary objects with the same fields. The symbol stays out of records and columns.
+Table and sparse traits can store numbers and tuples in typed arrays. Spread `...typed` **first** and use `eachRow` to access the arrays directly.
 
 ```js
 import { f32, trait, typed, u8 } from 'koota'
 
-const Body = trait({
-  ...typed,
-  position: f32([0, 0]), // Two floats per row
-  opacity: u8(255), // One byte per row
-  age: 0, // Ordinary array
-})
-const body = world.spawn(Body({ position: [3, 4] }))
+const Body = trait({ ...typed, position: f32([0, 0]), opacity: u8(255) })
+const body = world.spawn(Body)
 
-world.query(Body).eachRow((columns, row) => {
-  // position is a Float32Array with two consecutive values per row
-  columns.position[row * 2] += 1
-  columns.opacity[row] = 128
+world.query(Body).eachRow(({ position, opacity }, row) => {
+  position[row * 2] += 1 // Float32Array, two values per row
+  opacity[row] = 128 // Uint8Array, one value per row
 })
 
-body.get(Body) // { position: [4, 4], opacity: 128, age: 0 }
+body.get(Body) // { position: [1, 0], opacity: 128 }
 ```
 
-You can also group fields by type with `trait(f32({ x: 0, y: 0 }), u8({ opacity: 255 }))`. Each group supplies the marker automatically. Field names must be unique.
+Read columns again after spawning, since a growing table can replace its arrays.
 
-Prefer grouped fields if your build rewrites object spread. Some transforms create an object with the descriptors before adding the symbol, which defeats the V8 optimization.
+If your build rewrites object spread, group fields by type with `trait(f32({ x: 0, y: 0 }))` to preserve V8 optimizations.
 
-Records still use JavaScript numbers and tuples. Defaults and writes follow the array's conversion rules. Integers truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats round to the chosen precision. `f16` requires a runtime with `Float16Array` support.
-
-Use `eachRow` to access the arrays directly. A column's length is its capacity. A spawn can grow the table and replace an array, so read the field again after spawning and only use the columns inside the callback.
+> 👉 **Numeric conversions**<br>
+> Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 
 #### Array of Structures (AoS) - Callback-based traits
 
