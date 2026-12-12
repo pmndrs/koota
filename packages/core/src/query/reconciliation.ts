@@ -618,23 +618,26 @@ function tracksTrait(query: QueryInstance, generationId: number, bitflag: number
   return false;
 }
 
-// Counts the multi-trait adds reconciled. Each marks the queries it has matched with its own number.
+// Counts the changes of several traits reconciled. Each marks the queries it has matched with its
+// own number.
 let reconciles = 0;
 
 /**
- * Reconcile the queries of the traits an entity gained in one add. Membership is final, so a query
- * that reads several of the traits is matched once and entered once.
+ * Reconcile the queries of the traits an entity gained in one add or lost in one removal.
+ * Membership is final, so a query that reads several of the traits is matched once, and it is
+ * entered or left at most once.
  */
-export function reconcileGainedTraits(
+export function reconcileSeveralTraits(
   ctx: WorldContext,
   entity: Entity,
-  gained: TraitInstance[],
+  instances: TraitInstance[],
   start: number,
-  end: number
+  end: number,
+  eventType: 'add' | 'remove'
 ) {
   const pass = ++reconciles;
   for (let i = start; i < end; i++) {
-    const instance = gained[i];
+    const instance = instances[i];
     const queries = instance.queries;
     for (let j = 0; j < queries.length; j++) {
       const query = queries[j];
@@ -644,7 +647,7 @@ export function reconcileGainedTraits(
     }
     if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
     if (instance.trackingQueries.length !== 0) {
-      reconcileTrackingQueries(ctx, entity, instance, 'add');
+      reconcileTrackingQueries(ctx, entity, instance, eventType);
     }
   }
 }

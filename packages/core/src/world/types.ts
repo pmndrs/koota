@@ -18,7 +18,7 @@ import type {
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type {
-  AddBatch,
+  WriteBatch,
   ConfigurableTrait,
   ExtractSchema,
   SetTraitCallback,
@@ -93,8 +93,8 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** What multi-trait adds hold for their reconcile and notify phases. */
-  addBatch: AddBatch;
+  /** What adds and removals of several traits hold for their reconcile and notify phases. */
+  writeBatch: WriteBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
   settledQueue: (SettledCallback | undefined)[];
   settledCount: number;

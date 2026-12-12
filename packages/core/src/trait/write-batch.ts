@@ -1,14 +1,22 @@
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import type { AddBatch, HeldCall, TraitInstance } from './types';
+import type { HeldCall, TraitInstance, WriteBatch } from './types';
 
-export function createAddBatch(): AddBatch {
-  return { gained: [], gainedCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
+/**
+ * An add or a removal of several traits is one change in phases, and each phase covers every
+ * trait before the next begins. An add writes, reconciles queries, then notifies hooks. A removal
+ * notifies first, so a hook sees the entity whole, then writes and reconciles. A write that
+ * belongs to such a change takes its batch as the last argument and hands it the reconcile and
+ * notify work, which the batch runs once every write is in place. A write on its own takes no
+ * batch and runs its phases in a row.
+ */
+export function createWriteBatch(): WriteBatch {
+  return { traits: [], traitCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
 }
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */
 export function holdQueryUpdate(
-  batch: AddBatch,
+  batch: WriteBatch,
   call: HeldCall,
   a?: unknown,
   b?: unknown,
@@ -20,7 +28,7 @@ export function holdQueryUpdate(
 
 /** Hold a hook that is not the add of a trait, such as a transition or a replaced target. */
 export function holdHook(
-  batch: AddBatch,
+  batch: WriteBatch,
   call: HeldCall,
   a?: unknown,
   b?: unknown,
@@ -52,7 +60,7 @@ function pushCall(
 
 /** The add hooks of a trait or pair, held only when the trait has a subscriber to call. */
 export function holdTraitAdded(
-  batch: AddBatch,
+  batch: WriteBatch,
   data: TraitInstance,
   target: string | number | undefined
 ) {
@@ -72,7 +80,7 @@ export function holdTraitAdded(
 export function reconcileWrite(
   ctx: WorldContext,
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   call: (ctx: WorldContext, entity: Entity, a: any, b: any, c: any, d: any) => void,
   a?: unknown,
   b?: unknown,
@@ -91,7 +99,7 @@ export function reconcileWrite(
 export function notifyWrite(
   ctx: WorldContext,
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   call: HeldCall,
   a?: unknown,
   b?: unknown,

@@ -4,11 +4,11 @@ import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/add-batch';
+import { notifyWrite, reconcileWrite } from '../trait/write-batch';
 import { notifyTraitAdded } from '../trait/hooks';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
-import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance, WriteBatch } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { MachineContext, MachineInstance } from './types';
 
@@ -53,7 +53,7 @@ export function addMachineTrait(
   member: Trait,
   params: unknown,
   configs: readonly ConfigurableTrait[],
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const machine = member[$internal].machine!;
   let selected: Trait | undefined;
@@ -96,13 +96,22 @@ export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Tr
   emit(instances[member.id]!.removeHook, entity);
 }
 
-/** Leave the machine. The caller has told the subscribers of the state and of the machine. */
-export function removeMachineTrait(ctx: WorldContext, entity: Entity, member: Trait, dying = false) {
+/**
+ * Leave the machine. The caller has told the subscribers of the state and of the machine. Part
+ * of a removal of several traits, the leave takes that batch and leaves its later phases to it.
+ */
+export function removeMachineTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  member: Trait,
+  dying: boolean,
+  batch: WriteBatch | undefined
+) {
   const machine = member[$internal].machine!;
   if (!dying && member !== machine.trait) {
     throw new Error('Koota: [MACHINE_STATE_REQUIRED] Enter another state or remove the machine.');
   }
-  changeMachine(ctx, entity, machine, undefined, undefined, false, dying, undefined);
+  changeMachine(ctx, entity, machine, undefined, undefined, false, dying, batch);
 }
 
 /** Write the new state, reconcile its queries, then notify the trait hooks and the transition. */
@@ -114,7 +123,7 @@ function changeMachine(
   value: unknown,
   reenter: boolean,
   dying: boolean,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const from = getCurrentState(ctx, entity, machine);
   if (!reenter && from === to) return;
@@ -154,7 +163,7 @@ function switchMachineState(
   after: TraitInstance,
   value: unknown,
   data: MachineInstance,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const eid = getEntityId(entity);
   let prepared: unknown;
@@ -184,7 +193,7 @@ function changeMachinePresence(
   value: unknown,
   marker: TraitInstance,
   dying: boolean,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const data = marker.machine!;
   const eid = getEntityId(entity);

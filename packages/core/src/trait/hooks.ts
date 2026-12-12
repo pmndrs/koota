@@ -23,10 +23,10 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { holdHook, holdTraitAdded } from './add-batch';
+import { holdHook, holdTraitAdded } from './write-batch';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
+import type { WriteBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -124,7 +124,7 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
  */
 export /* @inline */ function notifyTraitAdded(
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   data: TraitInstance,
   target: string | number | undefined
 ) {
@@ -145,7 +145,7 @@ export function emitTraitAdded(
 /** Scope moves and key replacements tell the old target after the new one is in place. */
 export function notifyReplacedTarget(
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   data: TraitInstance,
   target: string | number
 ) {
