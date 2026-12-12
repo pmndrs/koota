@@ -10,7 +10,7 @@ import {
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
-import { fieldDefault } from './numeric';
+import { fieldDefault, NumericField } from './numeric';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
@@ -43,7 +43,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     getInto: located?.getInto ?? readRecord,
     set: located?.set ?? writeRecord,
     remove: noop,
-    cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
+    cursor: type === 'soa' ? createCursorCompiler(schema, true) : undefined,
     rowAccessors: {
       clear: createRowClearFunction(schema),
       init,
@@ -70,6 +70,8 @@ function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unkn
 const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
+  layout: '',
+  rebindFill: undefined,
   copy: noop,
   swap: noop,
   clears: [],
@@ -82,6 +84,7 @@ const EMPTY_COLUMN_SET: ColumnSet = {
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   const columns: Column[][] = [];
   const strides: number[] = [];
+  let layout = '';
   const clears: ColumnSet['clears'] = [];
   const clearStores: unknown[] = [];
   for (const member of traits) {
@@ -90,12 +93,16 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     if (Array.isArray(store)) {
       columns.push(store);
       strides.push(1);
+      layout += '1,';
     } else {
       const schema = member.schema as Record<string, unknown>;
       for (const key in store) {
         columns.push(store[key]);
-        const value = fieldDefault(schema[key]);
-        strides.push(Array.isArray(value) ? value.length : 1);
+        const field = schema[key];
+        const value = fieldDefault(field);
+        const stride = Array.isArray(value) ? value.length : 1;
+        strides.push(stride);
+        layout += (field instanceof NumericField ? field.array.name : '') + stride + ',';
       }
     }
     const clear = member.trait[$internal].rowAccessors!.clear;
@@ -108,8 +115,10 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   return {
     columns,
     strides,
-    copy: ensureRowCopier(strides),
-    swap: ensureRowSwapper(strides),
+    layout,
+    rebindFill: undefined,
+    copy: ensureRowCopier(strides, layout),
+    swap: ensureRowSwapper(strides, layout),
     clears,
     clearStores,
     fill: undefined,
@@ -165,9 +174,11 @@ export function compileRowFill(
   traits: TraitInstance[],
   archetype: number
 ): (row: number) => void {
+  if (set.rebindFill) return (set.fill = set.rebindFill());
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
   const accessors: RowAccessors[] = [];
+  let typed = false;
   const binds: string[] = [];
   const takes: string[] = [];
   const writes: string[] = [];
@@ -180,6 +191,7 @@ export function compileRowFill(
     for (const key in store) {
       const k = columns.length;
       const def = fieldDefault(schema[key]);
+      if (schema[key] instanceof NumericField) typed = true;
       columns.push(store[key][archetype]);
       defaults.push(def);
       if (Array.isArray(def)) {
@@ -205,22 +217,32 @@ export function compileRowFill(
     takes.push(`var v${t} = a${t}.given; if (v${t} !== undefined) a${t}.given = undefined;`);
     writes.push(`if (v${t} === undefined) { ${plain.join(' ')} } else { ${taken.join(' ')} }`);
   }
-  return (set.fill = new Function(
+  const factory = new Function(
     'c',
     'd',
     'a',
-    `${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
-  )(columns, defaults, accessors));
+    `// ${set.layout}
+    ${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
+  );
+  // Only typed columns change identity. Reuse the compiled factory when a table doubles.
+  if (typed) {
+    set.rebindFill = () =>
+      factory(
+        set.columns.map((pages) => pages[archetype]),
+        defaults,
+        accessors
+      );
+  }
+  return (set.fill = factory(columns, defaults, accessors));
 }
 
-/** One default-fill factory per list of column strides, avoiding Function compilation per world. */
+/** Keep distinct generated sources for layouts with different array kinds so V8 can specialize each. */
 const fillDefaultFactories = new Map<
   string,
   (columns: unknown[], defaults: unknown[]) => (row: number) => void
 >();
 
-function ensureFillDefaultFactory(strides: number[]) {
-  const key = strides.join(',');
+function ensureFillDefaultFactory(strides: number[], key: string) {
   let factory = fillDefaultFactories.get(key);
   if (factory === undefined) {
     const binds: string[] = [];
@@ -241,7 +263,7 @@ function ensureFillDefaultFactory(strides: number[]) {
     factory = new Function(
       'c',
       'd',
-      `${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
+      `// ${key}\n${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
     ) as (columns: unknown[], defaults: unknown[]) => (row: number) => void;
     fillDefaultFactories.set(key, factory);
   }
@@ -265,10 +287,10 @@ export function compileRowFillDefaults(
       defaults.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
     }
   }
-  return (set.fillDefaults = ensureFillDefaultFactory(set.strides)(columns, defaults));
+  return (set.fillDefaults = ensureFillDefaultFactory(set.strides, set.layout)(columns, defaults));
 }
 
-/** One copier per list of strides, shared by every column set whose columns have those widths. */
+/** One copier and swapper per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
 const rowSwappers = new Map<string, ColumnSet['swap']>();
 
@@ -276,8 +298,7 @@ const rowSwappers = new Map<string, ColumnSet['swap']>();
  * Compiles the copy of one row to another through a list of columns. Every column has a
  * statement of its own, so each sees only the kind of values that column holds.
  */
-function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
-  const key = strides.join(',');
+function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
   let copier = rowCopiers.get(key);
   if (copier === undefined) {
     const body = strides.map((stride, k) => {
@@ -295,7 +316,7 @@ function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
       'f',
       'ta',
       't',
-      `var s, d; ${body.join(' ')}`
+      `// ${key}\nvar s, d; ${body.join(' ')}`
     ) as ColumnSet['copy'];
     rowCopiers.set(key, copier);
   }
@@ -303,8 +324,7 @@ function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
 }
 
 /** Same-archetype row copy for swap-remove, loading each column array once. */
-function ensureRowSwapper(strides: number[]): ColumnSet['swap'] {
-  const key = strides.join(',');
+function ensureRowSwapper(strides: number[], key: string): ColumnSet['swap'] {
   let swapper = rowSwappers.get(key);
   if (swapper === undefined) {
     const body = strides.map((stride, k) => {
@@ -316,7 +336,13 @@ function ensureRowSwapper(strides: number[]): ColumnSet['swap'] {
       );
       return `${col} ${elements.join(' ')}`;
     });
-    swapper = new Function('columns', 'a', 'f', 't', `var c; ${body.join(' ')}`) as ColumnSet['swap'];
+    swapper = new Function(
+      'columns',
+      'a',
+      'f',
+      't',
+      `// ${key}\nvar c; ${body.join(' ')}`
+    ) as ColumnSet['swap'];
     rowSwappers.set(key, swapper);
   }
   return swapper;

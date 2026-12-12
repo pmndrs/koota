@@ -77,11 +77,22 @@ export function createRowSetter(
   )(rows, store);
 }
 
+/** Bind converted numeric defaults once. Factories still run for each new record. */
+function bindDefaults(schema: Schema) {
+  return Object.keys(schema)
+    .map((key, k) =>
+      (schema as Record<string, unknown>)[key] instanceof NumericField
+        ? `var d${k} = schema[${JSON.stringify(key)}].value;`
+        : ''
+    )
+    .join('');
+}
+
 /** The expression that supplies a missing field when a record is created. */
-function defaultSource(schema: Schema, key: string) {
+function defaultSource(schema: Schema, key: string, k: number) {
   const field = (schema as Record<string, unknown>)[key];
   const read = `schema[${JSON.stringify(key)}]`;
-  if (field instanceof NumericField) return `${read}.value`;
+  if (field instanceof NumericField) return `d${k}`;
   return typeof field === 'function' ? `${read}()` : read;
 }
 
@@ -89,7 +100,7 @@ function defaultSource(schema: Schema, key: string) {
 function compileSoAWrites(schema: Schema): string {
   return Object.keys(schema)
     .map((key, k) => {
-      const fallback = defaultSource(schema, key);
+      const fallback = defaultSource(schema, key, k);
       const source = `value != null && '${key}' in value ? value.${key}`;
       const stride = getStride(schema, key);
       if (stride === 0) {
@@ -118,7 +129,7 @@ export function createRowWriter(
   if (Object.keys(schema).length === 0) return undefined;
   return new Function(
     'schema',
-    `return function (store, p, o, value) { ${compileSoAWrites(schema)} };`
+    `${bindDefaults(schema)} return function (store, p, o, value) { ${compileSoAWrites(schema)} };`
   )(schema);
 }
 
@@ -142,6 +153,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
     'createColumn',
     'growColumns',
     `
+      ${bindDefaults(schema)}
       function ensurePage(ctx, store, p, o, page) {
         var capacity = ${capacity};
         if (!page) { ${pages} }
@@ -197,7 +209,7 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   const fields = keys.map((key, k) => `${JSON.stringify(key)}: v${k}`);
   return new Function(
     'schema',
-    `return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
+    `${bindDefaults(schema)} return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
   )(schema);
 }
 
@@ -206,7 +218,7 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
   return keys
     .map((key, k) => {
       const name = JSON.stringify(key);
-      const fallback = defaultSource(schema, key);
+      const fallback = defaultSource(schema, key, k);
       let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
       const stride = getStride(schema, key);
       if (stride !== 0) {
@@ -293,16 +305,19 @@ function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccess
  * its own array. A required key has no default, so it starts undefined until get fills it.
  */
 function createSoARecordFunction(schema: Schema): () => any {
-  const fields = Object.keys(schema).map((key) => {
+  const fields = Object.keys(schema).map((key, k) => {
     const field = (schema as Record<string, unknown>)[key];
     const stride = getStride(schema, key);
     if (isRequired(field)) return `${key}: undefined`;
-    const fallback = defaultSource(schema, key);
+    const fallback = defaultSource(schema, key, k);
     if (stride === 0) return `${key}: ${fallback}`;
     return `${key}: [${Array.from({ length: stride }, (_, c) => `${fallback}[${c}]`).join(', ')}]`;
   });
 
-  return new Function('schema', `return function () { return { ${fields.join(', ')} }; };`)(schema);
+  return new Function(
+    'schema',
+    `${bindDefaults(schema)} return function () { return { ${fields.join(', ')} }; };`
+  )(schema);
 }
 
 function createAoSAddFunction(schema: Schema): AddAccessor {

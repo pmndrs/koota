@@ -4,12 +4,13 @@ import { NumericField } from './numeric';
 import type { Column, NumericColumn, Schema, Store } from './types';
 
 type ColumnPage = Record<string, Column>;
+type PageFactory = (store: Record<string, Column[]>, id: number) => ColumnPage;
 
-/** The function that makes a store or column page, per list of keys. */
+/** Stores share a constructor by field name. Pages also distinguish the array kinds. */
 const storeFactories = new Map<string, () => unknown>();
-const pageFactories = new Map<string, () => ColumnPage>();
+const pageFactories = new Map<string, PageFactory>();
 
-// Every eachRow selection shares the page so growth can replace its typed columns in one place.
+// Walks share a page so growth can replace the columns under active cursors in one place.
 const typedPages = new WeakMap<NumericColumn, ColumnPage>();
 
 /**
@@ -222,34 +223,48 @@ export function growColumns(
 /**
  * The columns of one page of a trait's store, by field for a schema trait and the record list
  * for any other. Missing columns are created so a later add can use the same page. Built with
- * a constructor per key list so its shape stays distinct from user object literals.
+ * a constructor per layout so its shape stays distinct from user object literals.
  */
 export function getColumnPage(instance: TraitInstance, id: number) {
   const store = instance.store;
   if (Array.isArray(store)) return (store[id] ??= []);
   const schema = instance.schema as Record<string, unknown>;
-  const keys = Object.keys(store);
-  const keyList = keys.join(',');
-  let factory = pageFactories.get(keyList);
-  if (factory === undefined) {
-    const fields = keys.map((key) => `this[${JSON.stringify(key)}] = undefined;`).join(' ');
-    factory = new Function(
-      `'use strict';
-      function Page() { ${fields} }
-      return function createPage() { return new Page(); };`
-    )() as () => ColumnPage;
-    pageFactories.set(keyList, factory);
-  }
-  const page = factory();
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
+  let numeric: NumericColumn | undefined;
+  for (const key in store) {
     const column: Column = (store[key][id] ??= createColumn(schema[key]));
-    if (!Array.isArray(column)) {
-      const existing = typedPages.get(column);
-      if (existing) return existing;
-      typedPages.set(column, page);
-    }
-    page[key] = column;
+    if (!Array.isArray(column)) numeric = column;
+  }
+  return numeric ? bindTypedPage(store, id, numeric) : createPage(store, id);
+}
+
+/** Bind once per run. A page outlives any arrays replaced by a spawn during the walk. */
+export function bindTypedPage(store: Record<string, Column[]>, id: number, column: NumericColumn) {
+  const existing = typedPages.get(column);
+  if (existing) return existing;
+  const page = createPage(store, id);
+  for (const key in page) {
+    const value = page[key];
+    if (!Array.isArray(value)) typedPages.set(value, page);
   }
   return page;
+}
+
+function createPage(store: Record<string, Column[]>, id: number) {
+  const keys = Object.keys(store);
+  const layout = keys.map((key) => key + ':' + store[key][id].constructor.name).join(',');
+  let factory = pageFactories.get(layout);
+  if (factory === undefined) {
+    const fields = keys.map((key) => {
+      const name = JSON.stringify(key);
+      return `this[${name}] = store[${name}][id];`;
+    });
+    factory = new Function(
+      `'use strict';
+      // page ${pageFactories.size}
+      function Page(store, id) { ${fields.join(' ')} }
+      return function createPage(store, id) { return new Page(store, id); };`
+    )() as PageFactory;
+    pageFactories.set(layout, factory);
+  }
+  return factory(store, id);
 }

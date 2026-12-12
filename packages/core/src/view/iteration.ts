@@ -11,6 +11,7 @@ import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
+import { bindTypedPage } from '../storage/stores';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import {
   compileTableCursor,
@@ -429,6 +430,7 @@ function compileViewIterators(
     'readGlobal',
     'commitGlobal',
     'commitAtomicGlobal',
+    'bindTypedPage',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -458,7 +460,8 @@ function compileViewIterators(
     callTrackWalk,
     readGlobal,
     commitGlobal,
-    commitAtomicGlobal
+    commitAtomicGlobal,
+    bindTypedPage
   ) as ViewIterators;
 }
 

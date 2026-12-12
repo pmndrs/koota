@@ -222,7 +222,11 @@ export type ColumnSet = {
   columns: Column[][];
   /** How many elements a row takes in each column. */
   strides: number[];
-  /** Copies one row to a row of another archetype. Compiled for the strides. */
+  /** Column kinds and strides, shared by the generated row helpers. */
+  layout: string;
+  /** Reuses a typed table's compiled fill with the arrays allocated by growth. */
+  rebindFill: (() => (row: number) => void) | undefined;
+  /** Copies one row to a row of another archetype. Compiled for the layout. */
   copy: (
     columns: Column[][],
     fromArchetype: number,
