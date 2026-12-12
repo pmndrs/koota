@@ -309,8 +309,8 @@ export function walkQueryTables(
 }
 
 /**
- * Bind a table's columns once so V8 can specialize a hot callback on them. The pages stay
- * current when a typed array grows. Each nested walk borrows its own count and offset.
+ * Bind each table with its columns. Leaving an unchanged count alone lets V8 specialize
+ * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
  */
 function compileTableWalk(binding: ViewBinding): RowWalk {
   const names = binding.instances.map((_, i) => `c${i}`);
@@ -318,22 +318,21 @@ function compileTableWalk(binding: ViewBinding): RowWalk {
     'binding',
     `'use strict';
   // table walk ${walkSerial++}
-  const stack = [], visits = [];
-  function bind(${names.join(', ')}) {
-    return function visit(callback, table) {
+  const stack = [];
+  function bind(${['table', ...names].join(', ')}) {
+    return function visit(callback, count, offset) {
+      if (table.count !== count) table.count = count;
+      if (table.offset !== offset) table.offset = offset;
       callback(${[...names, 'table'].join(', ')});
     };
   }
   return function tables(ctx, callback, runs, stores) {
-    const table = stack[binding.walkDepth - 1] ??= { count: 0, offset: 0, entities: null };
+    const visits = stack[binding.walkDepth - 1] ??= [];
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
-      const id = runs[r], end = runs[r + 2];
-      const visit = visits[id] ??= bind(...stores[id]);
-      table.entities = ctx.archetypes.byId[id].entities;
-      table.count = end - offset;
-      table.offset = offset;
-      visit(callback, table);
+      const id = runs[r], end = runs[r + 2], count = end - offset;
+      const visit = visits[id] ??= bind({ count, offset, entities: ctx.archetypes.byId[id].entities }, ...stores[id]);
+      visit(callback, count, offset);
       offset = end;
     }
   }`

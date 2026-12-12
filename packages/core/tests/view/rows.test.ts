@@ -99,6 +99,7 @@ describe('Query rows', () => {
 
     expect(first.has(Point)).toBe(false);
     expect(points.length).toBe(4);
+    points.eachTable((_, { count }) => expect(count).toBe(4));
   });
 
   it('rejects partial tables and optional columns', () => {
