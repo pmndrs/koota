@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, record, relation, required, trait, type Trait } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  f32,
+  record,
+  relation,
+  required,
+  trait,
+  typed,
+  u8,
+  type Trait,
+} from '../../src';
 
 class TestClass {
   public name: string;
@@ -269,6 +280,44 @@ describe('Trait', () => {
 
     // Getting a tag trait should not throw
     expect(entity.get(IsTag)).toBeUndefined();
+  });
+
+  it.each(['table', 'sparse'] as const)(
+    'updates %s records through typed columns in eachRow',
+    (storage) => {
+      const Sprite = trait({
+        ...typed,
+        position: f32([0, 0]),
+        opacity: u8(255),
+        speed: 1,
+      }).setStorage(storage);
+      const sprite = world.spawn(Sprite({ position: [3, 4] }));
+
+      world.query(Sprite).eachRow(({ position, opacity, speed }, row) => {
+        expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+        expect(position).toBeInstanceOf(Float32Array);
+        expect(opacity).toBeInstanceOf(Uint8Array);
+        position[row * 2] += speed[row];
+        opacity[row] = 128;
+      });
+
+      expect(sprite.get(Sprite)).toEqual({ position: [4, 4], opacity: 128, speed: 1 });
+    }
+  );
+
+  it('tracks changes at the precision of an f32 field', () => {
+    const Speed = trait(f32({ value: 0.1 }));
+    world.spawn(Speed);
+    const moving = world.spawn(Speed({ value: 1 }));
+    const changed = vi.fn();
+    world.onChange(Speed, changed);
+
+    world.query(Speed).each((speed) => {
+      speed.value = 0.1;
+    });
+
+    expect(changed).toHaveBeenCalledExactlyOnceWith(moving);
+    expect(moving.get(Speed)!.value).toBe(Math.fround(0.1));
   });
 
   describe('tuples', () => {
