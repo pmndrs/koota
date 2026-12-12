@@ -18,45 +18,67 @@ function unroll(stride: number, statement: (c: number) => string): string {
 
 // Keys only appear as property names, so shared scratch locals cannot collide.
 // Set runs only for members, so add has already created their pages.
-function createSoASetFunction(schema: Schema): SetAccessor {
+/** Source that writes the keys a value has at page p and offset o. */
+export function compileSoASetBody(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const keys = Object.keys(schema);
   let hasTuple = false;
   const writes = keys
-    .map((key) => {
+    .map((key, k) => {
+      const col = column(key, k);
       const stride = getStride(schema, key);
       if (stride === 0) {
-        return `if ('${key}' in value && (c = store.${key}[p])[o] !== (v = value.${key})) { c[o] = v; changed = true; }`;
+        return `if ('${key}' in value) ${col}[p][o] = value.${key};`;
       }
       hasTuple = true;
-      // Diff each element so writing an equal tuple reports no change.
-      return `if ('${key}' in value) { c = store.${key}[p]; v = value.${key}; b = o * ${stride}; ${unroll(
+      return `if ('${key}' in value) { tc = ${col}[p]; tv = value.${key}; tb = o * ${stride}; ${unroll(
         stride,
-        (i) => `if (c[b + ${i}] !== v[${i}]) { c[b + ${i}] = v[${i}]; changed = true; }`
+        (i) => `tc[tb + ${i}] = tv[${i}];`
       )} }`;
     })
     .join('\n    ');
 
-  return new Function(
-    'index',
-    'store',
-    'value',
-    `
-        var p = index >>> 10, o = index & 1023, changed = false, c, v${hasTuple ? ', b' : ''};
-        ${writes}
-        return changed;
-        `
-  ) as SetAccessor;
+  // The names are its own, so the body can sit in any function that has p, o and value.
+  return `${hasTuple ? 'var tc, tv, tb;\n        ' : ''}${writes}`;
 }
 
-/** Creates the entity's pages if needed, then writes every key from value or its schema default. */
-function createSoAAddFunction(schema: Schema): AddAccessor {
+function compileSoASet(
+  schema: Schema,
+  locate: string,
+  column?: (key: string, k: number) => string
+): string {
+  return `${locate}
+        ${compileSoASetBody(schema, column)}`;
+}
+
+function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
+  return new Function('ctx', 'index', 'store', 'value', compileSoASet(schema, locate)) as SetAccessor;
+}
+
+/**
+ * A writer of a schema record by one index, compiled around the rows and the store it writes, as
+ * the reader below is. Column arrays are hoisted once so every write skips store property loads.
+ */
+export function createRowSetter(
+  schema: Schema,
+  locate: string,
+  rows: unknown,
+  store: unknown
+): (index: number, value: unknown) => void {
   const keys = Object.keys(schema);
-  // Pages for every key are created together, so the first key stands in for all of them.
-  // Only the world's first leased page starts short. Later pages need no growth.
-  const pages = keys
-    .map((key) => `store.${key}[p] = createColumn(schema.${key}, capacity);`)
-    .join(' ');
-  const writes = keys
+  const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
+  return new Function(
+    'rows',
+    'store',
+    `${binds} return function (index, value) { ${compileSoASet(schema, locate, (_, k) => `s${k}`)} };`
+  )(rows, store);
+}
+
+/** Source that writes every key at page p and offset o, from value or its schema default. */
+function compileSoAWrites(schema: Schema): string {
+  return Object.keys(schema)
     .map((key, k) => {
       const field = (schema as Record<string, unknown>)[key];
       const source = `value != null && '${key}' in value ? value.${key}`;
@@ -71,6 +93,36 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
       )}`;
     })
     .join('\n    ');
+}
+
+/**
+ * Writes a record at a page and offset whose columns already exist, which is how a table row is
+ * filled. Undefined for a schema that stores nothing.
+ */
+export function createRowWriter(
+  schema: Schema
+): ((store: any, p: number, o: number, value: unknown) => void) | undefined {
+  if (typeof schema === 'function') {
+    return (store, p, o, value) => {
+      store[p][o] = value;
+    };
+  }
+  if (Object.keys(schema).length === 0) return undefined;
+  return new Function(
+    'schema',
+    `return function (store, p, o, value) { ${compileSoAWrites(schema)} };`
+  )(schema);
+}
+
+/** Creates the entity's pages if needed, then writes every key from value or its schema default. */
+function createSoAAddFunction(schema: Schema): AddAccessor {
+  const keys = Object.keys(schema);
+  // Pages for every key are created together, so the first key stands in for all of them.
+  // Only the world's first leased page starts short. Later pages need no growth.
+  const pages = keys
+    .map((key) => `store.${key}[p] = createColumn(schema.${key}, capacity);`)
+    .join(' ');
+  const writes = compileSoAWrites(schema);
 
   // Outlining first writes keeps page allocation out of the generated initializer's inlining budget.
   return new Function(
@@ -93,6 +145,35 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
       };
       `
   )(schema, createColumn, growColumns) as AddAccessor;
+}
+
+/**
+ * A reader of a schema record by one index, compiled around the rows and the store it reads. The
+ * locate source finds the page and offset from the index and the rows. It returns a new record,
+ * or fills the one it is given and returns that. Each trait gets a function of its own, so every
+ * one sees only its own columns.
+ */
+export function createRowReader(
+  schema: Schema,
+  locate: string,
+  rows: unknown,
+  store: unknown
+): (index: number, out?: Record<string, unknown>) => unknown {
+  const keys = Object.keys(schema);
+  const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
+  const col = (_: string, k: number) => `s${k}`;
+  return new Function(
+    'rows',
+    'store',
+    'miss',
+    `${binds}
+      function fill(p, o, out) { ${compileSoAFill(schema, col)} }
+      return function (index, out) {
+        ${locate}
+        if (out !== undefined) return fill(p, o, out);
+        ${compileSoASnapshot(schema, col)}
+      };`
+  )(rows, store, noop);
 }
 
 /** Prepare one complete value with add semantics without allocating or changing storage. */
@@ -125,56 +206,72 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
     .join('\n');
 }
 
-/** Returns a snapshot. Tuples are copied into fresh arrays, so the result never aliases storage. */
-function createSoAGetFunction(schema: Schema): GetAccessor {
+/**
+ * Source that returns a new record of the values at page p and offset o. Tuples are copied into
+ * fresh arrays, so the result never aliases storage.
+ */
+export function compileSoASnapshot(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const keys = Object.keys(schema);
   const pages = keys
     .map((key, k) => {
       const stride = getStride(schema, key);
-      return stride === 0 ? '' : `var c${k} = store.${key}[p], b${k} = o * ${stride};`;
+      return stride === 0 ? '' : `var c${k} = ${column(key, k)}[p], b${k} = o * ${stride};`;
     })
     .join(' ');
   const fields = keys.map((key, k) => {
     const stride = getStride(schema, key);
-    if (stride === 0) return `${key}: store.${key}[p][o]`;
+    if (stride === 0) return `${key}: ${column(key, k)}[p][o]`;
     return `${key}: [${Array.from({ length: stride }, (_, c) => `c${k}[b${k} + ${c}]`).join(', ')}]`;
   });
-
-  return new Function(
-    'index',
-    'store',
-    `
-        var p = index >>> 10, o = index & 1023;
-        ${pages}
-        return { ${fields.join(', ')} };
-        `
-  ) as GetAccessor;
+  return `${pages}
+        return { ${fields.join(', ')} };`;
 }
 
 /**
- * Fills a caller-owned record and returns it. Tuples are copied into the arrays it already holds,
- * so nothing is allocated. Kept apart from get so snapshot reads stay as small as possible.
+ * Source that fills the caller's record out with the values at page p and offset o and returns
+ * it. Tuples are copied into the arrays it already holds, so nothing is allocated.
  */
-function createSoAGetIntoFunction(schema: Schema): GetIntoAccessor {
+export function compileSoAFill(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const writes = Object.keys(schema)
     .map((key, k) => {
       const stride = getStride(schema, key);
-      if (stride === 0) return `out.${key} = store.${key}[p][o];`;
-      return `var c${k} = store.${key}[p], b${k} = o * ${stride}, d${k} = out.${key}; ${unroll(
+      if (stride === 0) return `out.${key} = ${column(key, k)}[p][o];`;
+      return `var c${k} = ${column(key, k)}[p], b${k} = o * ${stride}, d${k} = out.${key}; ${unroll(
         stride,
         (c) => `d${k}[${c}] = c${k}[b${k} + ${c}];`
       )}`;
     })
     .join(' ');
+  return `${writes}
+        return out;`;
+}
 
+function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
   return new Function(
+    'ctx',
+    'index',
+    'store',
+    `${locate}
+        ${compileSoASnapshot(schema)}`
+  ) as GetAccessor;
+}
+
+/** Kept apart from get so snapshot reads stay as small as possible. */
+function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccessor {
+  return new Function(
+    'ctx',
     'index',
     'store',
     'out',
     `
-        var p = index >>> 10, o = index & 1023;
-        ${writes}
-        return out;
+        ${locate}
+        ${compileSoAFill(schema)}
         `
   ) as GetIntoAccessor;
 }
@@ -198,16 +295,6 @@ function createSoARecordFunction(schema: Schema): () => any {
   return new Function('schema', `return function () { return { ${fields.join(', ')} }; };`)(schema);
 }
 
-function createAoSSetFunction(_schema: Schema): SetAccessor {
-  return (index, store, value) => {
-    const page = store[index >>> 10],
-      o = index & 1023;
-    if (value === page[o]) return false;
-    page[o] = value;
-    return true;
-  };
-}
-
 function createAoSAddFunction(schema: Schema): AddAccessor {
   return (_ctx, index, store, value) => {
     const p = index >>> 10;
@@ -216,9 +303,11 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
   };
 }
 
-function createAoSGetFunction(_schema: Schema): GetAccessor {
-  return (index, store) => store[index >>> 10][index & 1023];
-}
+export const readAoS: GetAccessor = (_ctx, index, store) => store[index >>> 10][index & 1023];
+
+export const writeAoS: SetAccessor = (_ctx, index, store, value) => {
+  store[index >>> 10][index & 1023] = value;
+};
 
 export const noop = () => undefined;
 
@@ -228,24 +317,25 @@ const createAddFunction: Record<StoreType, (schema: Schema) => AddAccessor> = {
   tag: () => noop,
 };
 
-const createSetFunction: Record<StoreType, (schema: Schema) => SetAccessor> = {
+const createSetFunction: Record<StoreType, (schema: Schema, locate: string) => SetAccessor> = {
   soa: createSoASetFunction,
-  aos: createAoSSetFunction,
-  tag: () => () => false,
+  aos: () => writeAoS,
+  tag: () => noop,
 };
 
-const createGetFunction: Record<StoreType, (schema: Schema) => GetAccessor> = {
+const createGetFunction: Record<StoreType, (schema: Schema, locate: string) => GetAccessor> = {
   soa: createSoAGetFunction,
-  aos: createAoSGetFunction,
+  aos: () => readAoS,
   tag: () => noop,
 };
 
 // AoS records are the stored values themselves, so they have nothing to copy into out.
-const createGetIntoFunction: Record<StoreType, (schema: Schema) => GetIntoAccessor> = {
-  soa: createSoAGetIntoFunction,
-  aos: createAoSGetFunction,
-  tag: () => noop,
-};
+const createGetIntoFunction: Record<StoreType, (schema: Schema, locate: string) => GetIntoAccessor> =
+  {
+    soa: createSoAGetIntoFunction,
+    aos: () => readAoS,
+    tag: () => noop,
+  };
 
 function noRecord(): never {
   throw new Error(
@@ -261,13 +351,46 @@ export const createRecordFunction: Record<StoreType, (schema: Schema) => () => a
   tag: () => noop,
 };
 
-/** The accessors compiled from a schema for its storage type. */
-export function createSchemaAccessors(schema: Schema, type: StoreType): TraitAccessors {
+/**
+ * Whether a value that is absent or an object can be stored as it is. Scalar and tuple defaults
+ * run no user code and nothing in them can throw, and a tag stores nothing, so such a trait can
+ * be added to a new entity with nothing prepared first.
+ */
+export function storesDirectly(schema: Schema, type: StoreType): boolean {
+  if (type === 'tag') return true;
+  return (
+    type === 'soa' &&
+    Object.values(schema).every((field) => typeof field !== 'function' && !isRequired(field))
+  );
+}
+
+/**
+ * The readers and the writer of a schema record that a locate source finds, for a storage that
+ * has its own way to the record and needs nothing else of an accessor set.
+ */
+export function createLocatedAccessors(schema: Schema, locate: string) {
+  return {
+    get: createSoAGetFunction(schema, locate),
+    getInto: createSoAGetIntoFunction(schema, locate),
+    set: createSoASetFunction(schema, locate),
+  };
+}
+
+/**
+ * The accessors compiled from a schema for its storage type. The locate source turns the index
+ * an accessor is given into the page p and the offset o of the record. By default the index is an
+ * entity id, whose page and offset are its own.
+ */
+export function createSchemaAccessors(
+  schema: Schema,
+  type: StoreType,
+  locate = 'var p = index >>> 10, o = index & 1023;'
+): TraitAccessors {
   return {
     add: createAddFunction[type](schema),
-    set: createSetFunction[type](schema),
-    get: createGetFunction[type](schema),
-    getInto: createGetIntoFunction[type](schema),
+    set: createSetFunction[type](schema, locate),
+    get: createGetFunction[type](schema, locate),
+    getInto: createGetIntoFunction[type](schema, locate),
     remove: createReleaseFunction(schema) ?? noop,
     cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
   };

@@ -1,5 +1,4 @@
-import { getEntityId } from '../entity/handle';
-import { createPageTable } from '../entity/page-table';
+import { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
@@ -8,11 +7,9 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { matchesMaskWord } from './matching';
-import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
+import { ensureTraitStamps } from '../trait/membership';
 import { isModifier, resolveTargetQuery } from './query';
-import { EMPTY_TRACKER_PAGE } from './tracking';
 import type {
   Modifier,
   QueryInstance,
@@ -29,14 +26,21 @@ function resolveRelationFilter(
 ): ResolvedRelationFilter {
   const targetQuery = pair.targetQuery;
   if (!targetQuery) {
-    return { ...pair, term, resolvedTargetQuery: undefined, targetQueryMatches: undefined };
+    return {
+      ...pair,
+      term,
+      resolvedTargetQuery: undefined,
+      targetQueryMatches: undefined,
+      stamps: null,
+    };
   }
 
   return {
     ...pair,
     term,
     resolvedTargetQuery: resolveTargetQuery(targetQuery),
-    targetQueryMatches: undefined,
+    targetQueryMatches: new SparseSet(),
+    stamps: null,
   };
 }
 
@@ -77,8 +81,6 @@ function ensureTrackingGroup(
     type,
     id,
     bitmasks: [],
-    trackers: [],
-    single: false,
     pairs: tracksPairs ? [] : null,
   };
   groups.push(group);
@@ -99,27 +101,18 @@ function addTrackingModifier(
   const pairs = modifier.pairs;
 
   if (pairs === null || modifier.traits.length !== 0) {
-    const group = ensureTrackingGroup(groups, logic, trackingType, id, false);
+    let group: TrackingGroup | undefined;
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
-      query.traits.push(trait);
+      group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
+      ensureTraitStamps(ctx, instance);
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;
       group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
-      group.trackers[genId] ??= createPageTable(ctx.pageLimit, EMPTY_TRACKER_PAGE);
 
-      if (trackingType === 'change') {
-        query.changedMasks[genId] = (query.changedMasks[genId] || 0) | instance.bitflag;
-        ctx.trackingRevision++;
-      }
+      if (trackingType === 'change') ctx.trackingRevision++;
     }
-
-    let tracked = 0;
-    for (const mask of group.bitmasks) {
-      for (let bits = mask ?? 0; bits !== 0; bits &= bits - 1) tracked++;
-    }
-    group.single = tracked === 1;
   }
 
   if (pairs !== null) {
@@ -134,11 +127,8 @@ function addTrackingModifier(
       // A tracked pair matches on its events. It joins the relation filters for their list
       // membership and target query, and the relation's tracking list so a pair write reaches it.
       const filter = addPairFilter(ctx, query, pairs[i], 4);
-      query.traitInstances.push(
-        getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!
-      );
-      group.bitmasks[0] = (group.bitmasks[0] || 0) | (1 << tracked.length);
-      group.trackers[0] ??= createPageTable(ctx.pageLimit, EMPTY_TRACKER_PAGE);
+      const instance = getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!;
+      query.traitInstances.push(instance);
       tracked.push(filter);
     }
   }
@@ -158,8 +148,6 @@ function addMaskBits(masks: number[], genId: number, bits: number, term: 1 | 2 |
 function ensureQueryFilters(query: QueryInstance) {
   return (query.filters ??= {
     pairs: [],
-    reconcileWrite: null,
-    valueRevision: 0,
     requiredValues: null,
     orValues: null,
     orMasks: null,
@@ -184,6 +172,8 @@ function addValueFilter(
 ) {
   const [trait, predicate] = modifier.inputs;
   const instance = ensureTraitInstance(ctx, trait);
+  // A stamped trait reports its writes, which is how a write reaches the query.
+  ensureTraitStamps(ctx, instance);
   const read = bindValueReader(ctx, instance);
   const test = (eid: number) => predicate(read(eid));
   const values = or
@@ -194,14 +184,13 @@ function addValueFilter(
 }
 
 /** Reuse one complete record when reading a column-backed trait for a predicate. */
-export function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
-  const { get, getInto, type } = instance.trait[$internal];
-  const { store } = instance;
-  if (type !== 'soa') return (eid: number) => get(eid, store);
-  let record: ReturnType<typeof get>;
+function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
+  const traitCtx = instance.trait[$internal];
+  if (traitCtx.type !== 'soa') return (eid: number) => traitCtx.get(ctx, eid, instance.store);
+  let record: ReturnType<typeof traitCtx.get>;
   return (eid: number) => {
-    if (record === undefined) record = get(eid, store);
-    else getInto(eid, store, record);
+    if (record === undefined) record = traitCtx.get(ctx, eid, instance.store);
+    else traitCtx.getInto(ctx, eid, instance.store, record);
     return record;
   };
 }
@@ -235,7 +224,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         ensureQueryFilters(query).pairs.push(resolveRelationFilter(parameter, 1));
       const baseTrait = (parameter.relation as Relation<Trait>)[$internal].trait;
       required.push(ensureTraitInstance(ctx, baseTrait));
-      query.traits.push(baseTrait);
       continue;
     }
 
@@ -285,7 +273,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         // A read trait is required like the bare trait. A read Global is none of these traits.
         for (let j = 0; j < traits.length; j++) {
           required.push(ensureTraitInstance(ctx, traits[j]));
-          query.traits.push(traits[j]);
         }
       } else {
         for (let j = 0; j < traits.length; j++) ensureTraitInstance(ctx, traits[j]);
@@ -293,7 +280,6 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     } else {
       const t = parameter as Trait;
       required.push(ensureTraitInstance(ctx, t));
-      query.traits.push(t);
     }
   }
 
@@ -346,34 +332,13 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     all.push(or[i]);
     addMaskBits(orMasks ?? masks, or[i].generationId, or[i].bitflag, 3);
   }
-  // The common inline query needs one membership word and one predicate on a write.
-  const values = query.filters?.requiredValues;
-  if (
-    values?.length === 1 &&
-    masks.length === 4 &&
-    parameters.every(
-      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
-    )
-  ) {
-    const [generation, required, forbidden] = masks;
-    const pages = ctx.entityMasks[generation];
-    const test = values[0].test;
-    query.filters!.reconcileWrite = (_ctx, entity) => {
-      const eid = getEntityId(entity);
-      if (
-        matchesMaskWord(pages[eid >>> 10][(eid & 1023) << 2], required, forbidden, 0) &&
-        test(eid)
-      ) {
-        addEntityToQuery(query, entity);
-      } else removeEntityFromQuery(query, entity);
-    };
-  }
-  query.rechecks = or.length !== 0 || query.filters !== null || query.identifierFilters !== undefined;
 
-  return (
-    query.identifierFilters === undefined &&
-    (query.isTracking || ((orMasks == null || hasNegatedOr) && !hasPositiveMask(masks)))
-  );
+  // Spawn and destroy tell a query that an entity without traits can satisfy. Of the tracking
+  // queries only one with tracked alternatives in an Or can be satisfied that way. Any other
+  // tracking term needs the entity to hold what it names, which its stamps say.
+  if (query.identifierFilters !== undefined) return false;
+  if (query.isTracking) return query.filters?.tracking != null;
+  return (orMasks == null || hasNegatedOr) && !hasPositiveMask(masks);
 }
 
 /** A required or or bit means a matching slot holds a live entity, since destroy clears every bit. */

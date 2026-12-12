@@ -57,6 +57,7 @@ describe('world isolation', () => {
     const seen: Entity[] = [];
 
     for (let run = 0; run < 2; run++) {
+      // A reset drops every hook, so each run subscribes again.
       world.onEntityDestroy((entity) => seen.push(entity));
       const parent = world.spawn();
       const child = world.spawn(Link(parent));

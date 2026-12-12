@@ -66,6 +66,7 @@ actions(world).spawnPlayer()
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - Column writes in `sorted.eachRow` update traits in place without emitting change events.
+- `eachRow` needs every selected trait to share one storage. Select the table traits or the sparse ones, or use `each`.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - In a nested `eachRow` walk, define the inner callback once and pass it the outer row values through a reusable object. The [N-body gravity system](../../examples/n-body/src/bodies/systems.ts) shows the pattern.
 
@@ -88,6 +89,10 @@ actions(world).spawnPlayer()
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
+
+**Storage**
+
+- Plain traits live in tables, where adding or removing one moves the entity's row. Declare a flag that toggles every few frames sparse, `trait().setStorage('sparse')`, before any world uses it. Leave other traits undeclared.
 
 **Relations**
 

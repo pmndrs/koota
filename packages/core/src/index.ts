@@ -85,7 +85,15 @@ export type {
   TraitTuple,
   TraitValue,
 } from './trait/types';
-export type { AoSFactory, Norm, RequiredField, Schema, Store, StoreType } from './storage/types';
+export type {
+  AoSFactory,
+  Norm,
+  RequiredField,
+  Schema,
+  Store,
+  StoreType,
+  TraitStorage,
+} from './storage/types';
 export type { TraitType } from './trait/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';

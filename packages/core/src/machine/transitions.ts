@@ -3,10 +3,11 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
-import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/add-batch';
+import { reconcileBatchedMachine, reconcileMachine } from '../query/reconciliation';
+import { holdQueryUpdate, notifyWrite } from '../trait/add-batch';
 import { notifyTraitAdded } from '../trait/hooks';
-import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
+import { swapTraitMembership } from '../archetype/move';
+import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -137,7 +138,9 @@ function changeMachine(
   const data = marker.machine!;
   const subscribed = version !== 0 && (data.subscribers.size !== 0 || data.byEntity.has(entity));
   const previous =
-    subscribed && before ? before.trait[$internal].get(getEntityId(entity), before.store) : undefined;
+    subscribed && before
+      ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
+      : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
   else changeMachinePresence(ctx, entity, before, after, value, marker, dying, batch);
   if (subscribed) {
@@ -160,14 +163,37 @@ function switchMachineState(
   let prepared: unknown;
   if (before === after) prepared = machine.initializers.get(after.trait)!(value);
   else after.trait[$internal].add(ctx, eid, after.store, value);
+  // Removal hooks see the old state. No membership or query changes have happened yet.
   emit(before.removeHook, entity);
   before.trait[$internal].remove(eid, before.store);
-  if (before === after) after.trait[$internal].set(eid, after.store, prepared);
-  clearTraitMembership(ctx, entity, before);
-  setTraitMembership(ctx, entity, after);
+  if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
+  swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
-  reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, undefined, false);
+  reconcileTransition(ctx, entity, batch, before, after, undefined, false);
   notifyTraitAdded(entity, batch, after, undefined);
+}
+
+/**
+ * The reconcile phase of a transition. Part of a batch, it waits, and the traits it gave and took
+ * are told to the queries without a list along with the rest of the add.
+ */
+function reconcileTransition(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: AddBatch | undefined,
+  before: TraitInstance | undefined,
+  after: TraitInstance | undefined,
+  marker: TraitInstance | undefined,
+  dying: boolean
+) {
+  if (batch === undefined) {
+    reconcileMachine(ctx, entity, before, after, marker, dying);
+    return;
+  }
+  if (before !== undefined) batch.flipped[batch.flippedCount++] = before;
+  if (after !== undefined) batch.flipped[batch.flippedCount++] = after;
+  if (marker !== undefined) batch.flipped[batch.flippedCount++] = marker;
+  holdQueryUpdate(batch, reconcileBatchedMachine, before, after, marker);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
@@ -190,15 +216,13 @@ function changeMachinePresence(
   const eid = getEntityId(entity);
   if (after) {
     after.trait[$internal].add(ctx, eid, after.store, value);
-    setTraitMembership(ctx, entity, after);
-    setTraitMembership(ctx, entity, marker);
+    swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
     before.trait[$internal].remove(eid, before.store);
-    clearTraitMembership(ctx, entity, before);
-    clearTraitMembership(ctx, entity, marker);
+    swapTraitMembership(entity, before, undefined, undefined, marker);
   }
   advanceMachineRevision(data, eid);
-  reconcileWrite(ctx, entity, batch, reconcileMachine, before, after, marker, dying);
+  reconcileTransition(ctx, entity, batch, before, after, marker, dying);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

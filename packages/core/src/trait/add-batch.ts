@@ -3,7 +3,48 @@ import type { WorldContext } from '../world/types';
 import type { AddBatch, HeldCall, TraitInstance } from './types';
 
 export function createAddBatch(): AddBatch {
-  return { gained: [], gainedCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
+  return {
+    gained: [],
+    gainedCount: 0,
+    flipped: [],
+    flippedCount: 0,
+    updates: [],
+    updateCount: 0,
+    hooks: [],
+    hookCount: 0,
+    traits: undefined,
+    values: undefined,
+  };
+}
+
+/**
+ * Starts a borrowed list with its first entry. A list comes back one entry long, since one that
+ * is emptied gives up its room, so the entry takes that place and the rest are pushed after it.
+ */
+export function startList<T>(list: T[] | undefined, first: T): T[] {
+  const started = list ?? [];
+  started[0] = first;
+  return started;
+}
+
+/**
+ * Hands the lists of an add back, cut to one entry by popping, which is cheaper than setting a
+ * length. The values are let go and the traits stay with the world.
+ */
+export function returnLists(batch: AddBatch, traits: TraitInstance[], values: unknown[]) {
+  while (traits.length > 1) {
+    traits.pop();
+    values.pop();
+  }
+  values[0] = undefined;
+  batch.traits = traits;
+  batch.values = values;
+}
+
+/** Hands back a borrowed list of traits that came with no values, as a removal or a placement has. */
+export function returnTraitList(batch: AddBatch, traits: TraitInstance[]) {
+  while (traits.length > 1) traits.pop();
+  batch.traits = traits;
 }
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */

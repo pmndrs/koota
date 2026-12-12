@@ -1,4 +1,6 @@
-import { destroyEntities } from '../entity/destroy-batch';
+import { destroyEntities } from '../entity/destroy';
+import { destroyArchetypeEntities } from '../entity/destroy-batch';
+
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -8,19 +10,28 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
+import { requestFragmentationReview } from '../trait/promotion';
 import type { Trait } from '../trait/types';
+import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { sortByView, sortView } from '../view/ordered-view';
+import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
+  Callback,
   EntityComparator,
   EntitySource,
   IterationBufferPool,
+  IterationBuffers,
+  OrderedView,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
+import { countArchetypes } from './archetypes';
+import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
+import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -28,9 +39,17 @@ import {
   findInlineQuery,
   rememberInlineQuery,
 } from './registry';
-import { walkQueryRows } from './row-walk';
+import {
+  countMarkedRows,
+  gatherQuery,
+  holdsEntity,
+  readMarkedRows,
+  readQueryEntities,
+  readQueryVersion,
+} from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
+import { walkQueryRows } from './row-walk';
 import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
@@ -58,29 +77,29 @@ class View implements QueryView<any> {
     return this.source.length;
   }
 
+  getRevision(): number {
+    return this.query.version;
+  }
+
   has(entity: Entity) {
     return this.query.exposed.has(entity);
   }
 
   sort(compare: EntityComparator, deps: readonly Trait[] = []) {
-    return sortView(this, compare, deps, this.query);
+    return sortView(this, compare, deps);
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
-    return sortByView(this, trait, selector, this.query);
+    return sortByView(this, trait, selector);
   }
 
   eachRow(callback: RowCallback) {
-    walkQueryRows(this.ctx, this.query, this.binding, this.source, callback);
+    walkQueryRows(this.ctx, this.query, this.binding, callback);
     return this;
   }
 
   destroyAll() {
-    const source = this.source;
-    const dense = source.dense as Entity[];
-    // Retired slots are outside the query's current membership.
-    if (dense.length !== source.length) dense.length = source.length;
-    destroyEntities(this.ctx, dense);
+    destroyEntities(this.ctx, this.toArray());
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -94,11 +113,158 @@ class View implements QueryView<any> {
 // Share traversal methods without a second constructor on the query allocation path.
 Object.setPrototypeOf(View.prototype, EntityView.prototype);
 
+function bindDenseWalk(buffers: IterationBuffers, binding: ViewBinding) {
+  return (buffers.dense = buffers.iterators!.bind!(buffers, binding.stores));
+}
+
+function eachPaged(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  callback: Callback
+) {
+  const pages = sparseLayout(query);
+  beginDefer(ctx);
+  const walk = (buffers.paged ??= buffers.iterators!.bindPages!(buffers, binding.stores));
+  guardWalk(walk, ctx, callback, pages, 0, buffers);
+  endRowWalk(ctx, buffers);
+}
+
+function eachLists(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  callback: Callback
+) {
+  const count = layoutWalk(query, binding, buffers);
+  beginDefer(ctx);
+  walkLists(ctx, binding, count, callback, buffers);
+}
+
+/**
+ * The view of a query that keeps no list. Its matches are rows of its archetypes. A reader that
+ * needs a sequence, such as for...of or toArray, reads the query's sequence view, which is an
+ * ordered view with nothing to sort by.
+ */
+class RowView extends View {
+  get length() {
+    const query = this.query;
+    const test = query.rowFilter;
+    // Rows are counted without being read, by their number or by their marks.
+    if (test === null) return countArchetypes(query);
+    if (this.ctx.archetypes.leaving === undefined) return countMarkedRows(query);
+    return gatherQuery(query).length;
+  }
+
+  /** A new list each time. The query keeps none, so a reader that wants a sequence owns it. */
+  getSource(): EntitySource {
+    const dense = gatherQuery(this.query);
+    return { dense, length: dense.length };
+  }
+
+  getRevision(): number {
+    return readQueryVersion(this.query);
+  }
+
+  has(entity: Entity) {
+    return holdsEntity(this.ctx, this.query, entity);
+  }
+
+  get first(): Entity | undefined {
+    return runQueryFirst(this.query);
+  }
+
+  gather(into?: Entity[]): Entity[] {
+    return gatherQuery(this.query, into);
+  }
+
+  /**
+   * The query's entities as a kept sequence. Readers that want a sequence go through it, so a
+   * loop with no change since the last one gathers nothing.
+   */
+  sequence(): OrderedView<any> {
+    return (this.query.sequence ??= sequenceView(this));
+  }
+
+  [Symbol.iterator](): IterableIterator<Entity> {
+    if (++this.query.walks === this.query.reviewWalks) {
+      requestFragmentationReview(this.ctx, this.query);
+    }
+    return this.sequence()[Symbol.iterator]();
+  }
+
+  /**
+   * A list the caller owns. It asks for no kept sequence. When a loop has already made one, the
+   * list is copied from it, which is cheaper than gathering the rows again.
+   */
+  toArray(): Entity[] {
+    const sequence = this.query.sequence;
+    return sequence !== null ? sequence.toArray() : gatherQuery(this.query);
+  }
+
+  forEach(callback: (entity: Entity, index: number) => void) {
+    if (++this.query.walks === this.query.reviewWalks) {
+      requestFragmentationReview(this.ctx, this.query);
+    }
+    this.sequence().forEach(callback);
+  }
+
+  /**
+   * A query that no test of marks narrows holds whole archetypes, whose entities can go together
+   * when nobody is told about them. Any other is destroyed entity by entity.
+   */
+  override destroyAll() {
+    const { ctx, query } = this;
+    const nodes = query.nodes;
+    if (nodes === null || query.rowFilter !== null || !destroyArchetypeEntities(ctx, nodes)) {
+      destroyEntities(ctx, this.toArray());
+    }
+  }
+
+  /**
+   * A selection the query requires is walked as runs of rows, which is the common case. Its
+   * walk is called from here, so V8 can inline it and the callback into whoever called each. A
+   * selection stored by entity id alone is walked a page of ids at a time instead, once the
+   * query's entities have stayed the same for two walks. Any other selection, and a walk that
+   * tracks changes, goes list by list.
+   */
+  each(callback: Callback) {
+    const { ctx, binding, pool, query } = this;
+    if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+    const buffers = takeIterationBuffers(pool, binding);
+    const layout = ensureSelectionLayout(query, binding);
+    const iterators = buffers.iterators!;
+    if (layout.packed && iterators.ranged && binding.untracked === ctx.trackingRevision) {
+      if (iterators.bindPages !== undefined && walksPages(query, layout)) {
+        eachPaged(ctx, query, binding, buffers, callback);
+        return this;
+      }
+      // Most walks find the world as the last one left it, which one number says.
+      if (layout.rows !== ctx.archetypes.revision) {
+        layoutQueryTables(query, layout, binding.walkDepth > 1);
+      }
+      beginDefer(ctx);
+      const runs = layout.runs;
+      // The rows come from the runs, so the walk is handed no list. The guard ends the walk when
+      // the callback throws and is the only call between here and the loop.
+      if (runs !== null) {
+        guardWalk(buffers.dense ?? bindDenseWalk(buffers, binding), ctx, callback, runs, 0, buffers);
+      }
+      endRowWalk(ctx, buffers);
+      return this;
+    }
+    eachLists(ctx, query, binding, buffers, callback);
+    return this;
+  }
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
   let view = binding.view as View | null;
   if (view === null) {
-    view = new View(ctx, query, binding);
+    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
     binding.view = view;
   }
   return view;
@@ -129,7 +295,22 @@ function runQueryInstance<T extends QueryParameter[]>(
 function runQueryFirst(query: QueryInstance): Entity | undefined {
   // Reading one entity still consumes the entire tracking batch.
   if (query.isTracking) consumeTrackingBatch(query);
-  const { dense, length } = query.exposed;
+  const nodes = query.nodes;
+  // Rows give up their first entity without being gathered, by their order or by their marks.
+  if (nodes !== null) {
+    if (query.rowFilter !== null) return readMarkedRows(query).first(query.ctx, nodes);
+    const leaving = query.ctx.archetypes.leaving;
+    for (let i = 0; i < nodes.length; i++) {
+      const entities = nodes[i].entities;
+      const len = entities.length;
+      if (len === 0) continue;
+      const first = entities[0];
+      if (first !== leaving) return first;
+      if (len > 1) return entities[1];
+    }
+    return undefined;
+  }
+  const { dense, length } = readQueryEntities(query);
   return length !== 0 ? (dense[0] as Entity) : undefined;
 }
 
@@ -179,11 +360,16 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   const node = findInlineQuery(ctx, args as QueryParameter[]);
   if (node !== null) return runQueryFirst(node.query!);
 
-  const identified = findIdentifiedEntity(ctx, args as QueryParameter[]);
+  return queryFirstSlow(ctx, args as QueryParameter[]);
+}
+
+/** Identifier lookup and first-time inline query registration kept out of queryFirst's hot path. */
+function queryFirstSlow(ctx: WorldContext, params: QueryParameter[]): Entity | undefined {
+  const identified = findIdentifiedEntity(ctx, params);
   if (identified !== null) return identified;
 
-  const query = ensureInlineQuery(ctx, args as QueryParameter[]);
-  rememberInlineQuery(ctx, args as QueryParameter[], query);
+  const query = ensureInlineQuery(ctx, params);
+  rememberInlineQuery(ctx, params, query);
   return runQueryFirst(query);
 }
 

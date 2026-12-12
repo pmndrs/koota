@@ -8,6 +8,26 @@ describe('World', () => {
     expect(world.entities.length).toBe(1);
   });
 
+  it.each(['reset', 'destroy'] as const)(
+    'leaves an old query empty after %s even when new entities match it',
+    (operation) => {
+      const Position = trait({ x: 0 });
+      const world = createWorld();
+      world.spawn(Position);
+      const query = world.query(Position);
+      query.each((p) => p.x++);
+      world[operation]();
+
+      const next = operation === 'reset' ? world : createWorld();
+      next.spawn(Position);
+      const visit = vi.fn();
+      query.each(visit);
+      query.eachRow(visit);
+      expect(visit).not.toHaveBeenCalled();
+      next.destroy();
+    }
+  );
+
   it('is final once destroyed', () => {
     const Time = trait({ delta: 0 });
     const world = createWorld();

@@ -10,6 +10,7 @@ import {
   relation,
   required,
 } from '../../src';
+import { members } from '../utils/members';
 
 function download() {
   const Wanted = trait();
@@ -65,9 +66,9 @@ describe('machines', () => {
     expect(Download.current(first)).toBe(Wanted);
     expect(second.get(Loading)).toEqual({ requestId: 7, attempts: 0 });
     expect(third.get(Loading)?.requestId).toBe(8);
-    expect(world.query(Download).toArray()).toEqual([first, second, third]);
+    expect(members(world.query(Download))).toEqual(members([first, second, third]));
     expect(first.get(Tile)).toEqual({ id: 0 });
-    expect(world.query(Loading).toArray()).toEqual([second, third]);
+    expect(members(world.query(Loading))).toEqual(members([second, third]));
     expect(world.query(Not(Download)).toArray()).toEqual([tile]);
     expect(entered.mock.calls.map((call) => call.slice(1, 3))).toEqual([
       [undefined, Wanted],

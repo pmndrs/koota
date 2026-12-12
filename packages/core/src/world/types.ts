@@ -1,5 +1,6 @@
+import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
-import type { SettledCallback } from '../command/types';
+import type { RestWork, SettledCallback } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -33,6 +34,8 @@ import type {
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
+  /** Which sets of traits exist in this world and which one each entity holds. */
+  archetypes: ArchetypeGraph;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with
@@ -46,18 +49,26 @@ export type WorldContext = {
   traitsByBit: TraitInstance[][];
   /** By mask group, the bits of the traits that have had a remove subscriber. Empty until the first one. */
   observedRemovals: number[];
-  /** By mask group, the bits of the traits that belong to a tracking query. Empty when none exist. */
-  trackedTraits: number[];
   traits: Set<Trait>;
   relations: Relation<Trait>[];
   queriesHashMap: Map<string, QueryInstance>;
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
   queryInstances: (QueryInstance | undefined)[];
-  iterationBuffers: IterationBuffers | undefined;
+  walkBuffers: IterationBuffers[];
+  walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
+  /** The queries that keep no list. Each is told of every new archetype. */
+  unlistedQueries: QueryInstance[];
+  /** Counts the moves of several traits and the destroys, so a query is told of each once. */
+  moveId: number;
+  destroyId: number;
+  /** The bits a move of several traits flipped, by mask generation. */
+  moveFlips: number[];
+  /** What the entity being destroyed held when its destroy began, by mask generation. */
+  dyingHeld: number[];
   /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
   subscribedQueryCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside a batch. */
@@ -66,13 +77,16 @@ export type WorldContext = {
   /** Events waiting for delivery, a subscription and its entity in two slots each. */
   queryEvents: (QuerySubscription | Entity | undefined)[];
   queryEventCount: number;
-  /** Some entity may hold a pending bit, so membership changes clear the pending word. */
-  defersChanges: boolean;
   /**
    * Moves when a change subscriber or a Changed query is added. A binding found untracked at the
    * current value walks without change detection until it moves again.
    */
   trackingRevision: number;
+  /**
+   * How many times a tracking query has run or been created. A stamped trait records this count
+   * at each event, so a reader can tell what happened since it last looked.
+   */
+  reads: number;
   /** Queries indexed by target entity page and offset. */
   targetQueries: (QueryInstance[] | undefined)[][];
   /** Flat entries of command, entity and two arguments. */
@@ -81,6 +95,10 @@ export type WorldContext = {
   commandCount: number;
   /** Set when a command or a settled callback is queued, so a scope end reads one field. */
   unsettled: boolean;
+  /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
+  atRest: RestWork[];
+  /** A weak reference to this context, made once, for the lists that must not keep the world. */
+  ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */

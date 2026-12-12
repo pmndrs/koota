@@ -1,0 +1,141 @@
+import { findWithoutArchetype } from '../archetype/graph';
+import { getArchetype } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
+import { $internal } from '../internal';
+import type { TraitInstance } from '../trait/types';
+import type { WorldContext } from '../world/types';
+import type { QueryInstance } from './types';
+
+/** Tests a query's required, forbidden and alternative bits against a set of traits. */
+export function matchesArchetype(masks: number[], words: number[]): boolean {
+  let hasOr = false;
+  let orMatched = false;
+  for (let i = 0; i < masks.length; i += 4) {
+    const word = words[masks[i]] ?? 0;
+    if ((word & masks[i + 2]) !== 0) return false;
+    if ((word & masks[i + 1]) !== masks[i + 1]) return false;
+    const or = masks[i + 3];
+    if (or !== 0) {
+      hasOr = true;
+      if ((word & or) !== 0) orMatched = true;
+    }
+  }
+  return !hasOr || orMatched;
+}
+
+/** Lists an archetype with the query when it passes the query's terms on table traits. */
+function offerArchetype(query: QueryInstance, archetype: Archetype) {
+  if (matchesArchetype(query.rowMasks, archetype.words)) query.nodes!.push(archetype);
+}
+
+/** A query that keeps no list follows the archetypes of its world and lists those that hold its matches. */
+export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
+  const graph = ctx.archetypes;
+  for (let i = 0; i < graph.nodes.length; i++) offerArchetype(query, graph.nodes[i]);
+  // One listener serves every such query of the world.
+  if (graph.created.length === 0) {
+    graph.created.push((archetype) => {
+      const queries = ctx.unlistedQueries;
+      for (let i = 0; i < queries.length; i++) offerArchetype(queries[i], archetype);
+    });
+  }
+  ctx.unlistedQueries.push(query);
+}
+
+/** Whether every entity of the query holds the trait, so a walk may be handed its value. */
+function requiresTrait(query: QueryInstance, instance: TraitInstance): boolean {
+  const masks = query.masks;
+  for (let i = 0; i < masks.length; i += 4) {
+    if (masks[i] === instance.generationId) return (masks[i + 1] & instance.bitflag) !== 0;
+  }
+  return false;
+}
+
+/** How many rows the archetypes have between them. */
+export function countArchetypeRows(nodes: Archetype[]): number {
+  let rows = 0;
+  for (let i = 0; i < nodes.length; i++) rows += nodes[i].entities.length;
+  return rows;
+}
+
+/** The number of entities in the query's archetypes, counted again only after a list changed. */
+export function countArchetypes(query: QueryInstance): number {
+  const graph = query.ctx.archetypes;
+  const revision = graph.revision;
+  if (query.countedAt !== revision) {
+    const nodes = query.nodes!;
+    let count = countArchetypeRows(nodes);
+    // The row of a dying entity still waits in its archetype and is not counted.
+    if (graph.leaving !== undefined && nodes.includes(getArchetype(graph, graph.leaving))) count--;
+    query.counted = count;
+    query.countedAt = revision;
+  }
+  return query.counted;
+}
+
+/** A number that changes whenever a list of the archetypes does. Versions and the count only rise. */
+export function stampArchetypes(nodes: Archetype[]): number {
+  let stamp = nodes.length;
+  for (let i = 0; i < nodes.length; i++) stamp += nodes[i].version;
+  return stamp;
+}
+
+/**
+ * What the row walks of a world have to say about moving a table trait to storage by entity id,
+ * in nanoseconds as measured, as what the move would save and what it would cost. A walk that
+ * names the trait scans its two-level mark bitmap and pays 0.5 per matched row to read a data
+ * record by entity id or 0.1 to test a mark bit. A walk that does not name it stops visiting
+ * each archetype that merges into its counterpart without the trait, saving 6 ns per merge.
+ */
+export function weighRowWalks(
+  ctx: WorldContext,
+  instance: TraitInstance
+): { saved: number; cost: number } {
+  const { generationId, bitflag, edge } = instance;
+  const isTag = instance.trait[$internal].type === 'tag';
+  const graph = ctx.archetypes;
+  let saved = 0;
+  let cost = 0;
+  for (const query of ctx.queriesHashMap.values()) {
+    // A multi-trait eachRow needs its selected columns to keep sharing rows.
+    const bindings = query.viewBindings;
+    for (let b = 0; b < bindings.length; b++) {
+      const binding = bindings[b];
+      if (binding.usesRows && binding.instances.length > 1 && binding.instances.includes(instance)) {
+        return { saved: 0, cost: Infinity };
+      }
+    }
+    const nodes = query.nodes;
+    if (query.walks === 0 || nodes === null) continue;
+    if (query.traitInstances.includes(instance)) {
+      const required = requiresTrait(query, instance);
+      let matched = 0;
+      let scanned = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const len = node.entities.length;
+        if (len === 0) continue;
+        matched += len;
+        scanned += len;
+        if (required) {
+          const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
+          if (without !== undefined) scanned += without.entities.length;
+        }
+      }
+      // Two-level markHeads skip 1024 empty rows per bit, capping scanned words for rare traits.
+      const markWords = Math.min(scanned / 32, scanned / 1024 + matched);
+      const perMatch = !isTag && required ? 0.5 : 0.1;
+      cost += query.walks * (20 + markWords + perMatch * matched);
+    } else {
+      let merged = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node.entities.length === 0 || (node.words[generationId] & bitflag) === 0) continue;
+        const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
+        if (without !== undefined && without.entities.length !== 0) merged++;
+      }
+      saved += query.walks * 6 * merged;
+    }
+  }
+  return { saved, cost };
+}

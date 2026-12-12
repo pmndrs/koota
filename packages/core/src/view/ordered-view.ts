@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
-import { destroyEntities } from '../entity/destroy-batch';
+import { destroyEntities } from '../entity/destroy';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -9,6 +9,7 @@ import type { QueryInstance, QueryParameter, RowCallback } from '../query/types'
 import { ensureTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { storageEpoch } from '../trait/trait';
 import { ensureViewBinding, matchesViewBinding } from './binding';
 import { EntityView } from './entity-view';
 import type {
@@ -17,7 +18,6 @@ import type {
   OrderedView,
   SortKeySelector,
   ViewBinding,
-  ViewScope,
 } from './types';
 
 /** Owns order independently of trait storage. Active walks retain their original sequence. */
@@ -152,7 +152,7 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   destroyAll() {
-    destroyEntities(this.ctx, this.entities);
+    destroyEntities(this.ctx, this.entities.slice());
   }
 
   override getSource() {
@@ -163,7 +163,7 @@ class SortedView extends ListView implements OrderedView<any> {
   /** Walks the rows in the sorted order. Only a query sorts, so the query vets the selection. */
   eachRow(callback: RowCallback) {
     const source = this.getSource();
-    walkOrderedRows(this.ctx, source.scope as QueryInstance, this.binding, source, callback);
+    walkOrderedRows(this.ctx, this.binding.scope as QueryInstance, this.binding, source, callback);
     return this;
   }
 
@@ -179,9 +179,8 @@ class SortedView extends ListView implements OrderedView<any> {
 
 class SortedSource extends OrderedSource {
   base: EntityView;
-  /** Its version moves when the base sequence changes membership. */
-  scope: ViewScope | null;
-  sorter: EntityComparator | SortedKeys;
+  /** What orders the sequence. Null leaves the entities in the order the base gives them. */
+  sorter: EntityComparator | SortedKeys | null;
   traits: Trait[];
   instances: TraitInstance[];
   revisions: number[];
@@ -191,13 +190,11 @@ class SortedSource extends OrderedSource {
 
   constructor(
     base: EntityView,
-    sorter: EntityComparator | SortedKeys,
-    traits: readonly Trait[],
-    scope: ViewScope | null
+    sorter: EntityComparator | SortedKeys | null,
+    traits: readonly Trait[]
   ) {
     super();
     this.base = base;
-    this.scope = scope;
     this.sorter = sorter;
     this.traits = traits.slice();
     this.instances = this.traits.map((trait) => ensureTraitInstance(base.ctx, trait));
@@ -206,9 +203,11 @@ class SortedSource extends OrderedSource {
 
   ensure() {
     if (this.iterating !== 0 || this.refreshing) return this.dense;
-    const revision = this.scope?.version ?? 0;
+    const revision = this.base.getRevision();
     const rebuild = revision !== this.revision;
-    let dirty = rebuild || this.dirty || this.instances.length === 0;
+    // A comparator with no traits named may read anything, so it sorts again on every access. A
+    // sequence with no order follows the base alone.
+    let dirty = rebuild || this.dirty || (this.sorter !== null && this.instances.length === 0);
     for (let i = 0; i < this.instances.length; i++) {
       if (this.instances[i].version !== this.revisions[i]) dirty = true;
     }
@@ -226,19 +225,13 @@ class SortedSource extends OrderedSource {
       // Keep the previous sequence until sorting succeeds.
       let entities: Entity[];
       const { sorter } = this;
-      if (typeof sorter !== 'function') {
+      // The kept list is filled again in place unless a loop still reads it.
+      if (sorter === null) entities = this.base.gather(this.readers !== 0 ? undefined : this.dense);
+      else if (typeof sorter !== 'function') {
         // The sorter recycles the published array as scratch, which an iterator may still read.
-        entities = sorter.sort(
-          rebuild ? this.base.source : this,
-          this.readers !== 0 ? [] : this.dense
-        );
+        entities = sorter.sort(rebuild ? this.base : this, this.readers !== 0 ? [] : this.dense);
       } else {
-        if (rebuild) {
-          const source = this.base.source;
-          entities = source.dense.slice(0, source.length) as Entity[];
-        } else {
-          entities = this.dense.slice();
-        }
+        entities = rebuild ? this.base.gather() : this.dense.slice();
         entities.sort(sorter);
       }
       this.dense = entities;
@@ -263,8 +256,7 @@ class SortedKeys {
 
   constructor(ctx: WorldContext, trait: Trait, selector: SortKeySelector) {
     this.ctx = ctx;
-    const { store } = ensureTraitInstance(ctx, trait);
-    const { cursor, get } = trait[$internal];
+    const instance = ensureTraitInstance(ctx, trait);
     const visit = (value: Parameters<SortKeySelector>[0], index: number) => {
       const key = selector(value);
       if (assertsEnabled && (typeof key !== 'number' || Number.isNaN(key))) {
@@ -272,24 +264,41 @@ class SortedKeys {
       }
       this.values[index] = key;
     };
+    // The reader is compiled on the first nonempty refresh and again when the trait's storage
+    // has changed.
+    let reader: ((entities: readonly Entity[]) => void) | undefined;
+    let readerEpoch = -1;
     this.collect = (entities) => {
-      // Compile the schema reader on the first nonempty refresh.
+      const { cursor, get } = trait[$internal];
+      const store = instance.store;
       if (cursor && entities.length !== 0) {
-        this.collect = cursor.createReader(store, visit);
-        return this.collect(entities);
+        if (readerEpoch !== storageEpoch) {
+          reader = instance.splits
+            ? cursor.createTableReader(ctx.archetypes.rows, store, visit as never)
+            : cursor.createReader(store, visit);
+          readerEpoch = storageEpoch;
+        }
+        return reader!(entities);
       }
       for (let i = 0; i < entities.length; i++) {
-        visit(get(getEntityId(entities[i]), store), i);
+        visit(get(ctx, getEntityId(entities[i]), store), i);
       }
     };
   }
 
   /** Returns the next order without modifying published, which becomes scratch only on success. */
-  sort(source: EntitySource, published: Entity[]): Entity[] {
+  sort(source: EntityView | OrderedSource, published: Entity[]): Entity[] {
     const entities = this.dense;
-    const { dense, length: count } = source;
-    for (let i = 0; i < count; i++) entities[i] = dense[i] as Entity;
-    while (entities.length > count) entities.pop();
+    let count: number;
+    if (source instanceof EntityView) {
+      source.gather(entities);
+      count = entities.length;
+    } else {
+      const { dense } = source;
+      count = source.length;
+      for (let i = 0; i < count; i++) entities[i] = dense[i] as Entity;
+      while (entities.length > count) entities.pop();
+    }
     beginDefer(this.ctx);
     try {
       this.collect(entities);
@@ -315,26 +324,22 @@ export const keyedViews = new WeakMap<
 export function sortByView<C extends Trait>(
   base: EntityView,
   trait: C,
-  selector: SortKeySelector<C>,
-  scope: ViewScope | null
+  selector: SortKeySelector<C>
 ): OrderedView<any> {
-  return (
-    keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector, scope)
-  );
+  return keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector);
 }
 
 /** Keep first-use setup outside the repeated cache lookup's inlining budget. */
 export function createKeyedView<C extends Trait>(
   base: EntityView,
   trait: C,
-  selector: SortKeySelector<C>,
-  scope: ViewScope | null
+  selector: SortKeySelector<C>
 ): OrderedView<any> {
   let cache = keyedViews.get(base);
   if (!cache) keyedViews.set(base, (cache = new WeakMap()));
   let views = cache.get(trait);
   if (!views) cache.set(trait, (views = new WeakMap()));
-  const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait], scope);
+  const source = new SortedSource(base, new SortedKeys(base.ctx, trait, selector), [trait]);
   const view = new SortedView(base.ctx, source, base.binding);
   source.views.push(view);
   views.set(selector, view);
@@ -345,8 +350,7 @@ export function createKeyedView<C extends Trait>(
 export function sortView(
   base: EntityView,
   compare: EntityComparator,
-  traits: readonly Trait[],
-  scope: ViewScope | null
+  traits: readonly Trait[]
 ): OrderedView<any> {
   let cache = sortedViews.get(base);
   if (!cache) sortedViews.set(base, (cache = new WeakMap()));
@@ -360,9 +364,21 @@ export function sortView(
     )
       return view;
   }
-  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits, scope), base.binding);
+  const view = new SortedView(base.ctx, new SortedSource(base, compare, traits), base.binding);
   view.source.views.push(view);
   views.push(view);
+  return view;
+}
+
+/**
+ * A view's entities as a kept sequence, in the order the view gives them. It is an ordered view
+ * with nothing to sort by, so it follows the same rules: it is gathered when first asked for and
+ * again when the view's entities have changed, never under a walk, and a loop that is still
+ * reading the old sequence keeps it.
+ */
+export function sequenceView(base: EntityView): OrderedView<any> {
+  const view = new SortedView(base.ctx, new SortedSource(base, null, []), base.binding);
+  view.source.views.push(view);
   return view;
 }
 

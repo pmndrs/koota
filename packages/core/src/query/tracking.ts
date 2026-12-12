@@ -1,30 +1,386 @@
-import { getEntityId, PAGE_SIZE } from '../entity/handle';
-import { growPageTable } from '../entity/page-table';
+import type { SparseSet } from '@koota/collections';
+import { getMatchWords } from '../archetype/rows';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { PENDING_WORD } from '../trait/mask-table';
-import type { TraitInstance } from '../trait/types';
+import {
+  createStamps,
+  holdsTrait,
+  readStamp,
+  stampEvent,
+  setStamp,
+  touchStampBlock,
+} from '../trait/membership';
+import type { Stamps, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { queueQueryRecheck } from './updates';
+import { queueQueryRecheck, recheckQuery } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
-  matchesLiveOrMasks,
-  matchesStaticMasks,
+  matchesQuery,
   matchesQueryFilters,
+  matchesStaticMasks,
 } from './matching';
-import {
-  addEntityToQuery,
-  detachWalkedSet,
-  exposeQuerySet,
-  removeEntityFromQuery,
-} from './membership';
-import type { EventType, QueryInputs, QueryInstance, ResolvedRelationFilter } from './types';
+import { detachWalkedSet, exposeQuerySet } from './membership';
+import { getTrackingType, isTrackingModifier } from './modifiers';
+import { isModifier } from './query';
+import { ensureInlineQuery } from './registry';
+import { readQueryEntities } from './sources';
+import type { EventType, QueryInstance, QueryParameter, TrackingReader } from './types';
 
 /**
- * Exposes the batch accumulated since the previous run and starts collecting the next one in the
- * set that run exposed. A run nested inside a walk of the batch keeps it as it is. Static
- * alternatives in a mixed or query carry their live matches into the next batch.
+ * A tracking query is a reader of stamps. Each of its tracking terms is a test of one entity
+ * against a read count:
+ *
+ *   Added    the entity holds the trait or pair and gained it after the count
+ *   Changed  the entity holds it and it was gained or written after the count
+ *
+ * The count is the one at which the reader last reported that entity. For an entity it has never
+ * reported, it is the count the reader was created at, so what happened since is held for the
+ * entity until it is reported. Entities that pass the reader's static terms when it is created
+ * are the exception. They are tested against a count below every stamp once, which offers the
+ * reader what they held before it existed.
+ *
+ * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
+ * runs, the entities it would report now, so they hear of a change when it happens. A query
+ * nobody listens to keeps nothing, and an event costs it only the stamp.
+ */
+
+/**
+ * Makes a new tracking query a reader. Its tracked pairs start their stamps here, with the pairs
+ * its candidates hold now counted as gained. The candidates of a query with an identifier term
+ * are the owners of the key.
+ */
+export function createTrackingReader(
+  ctx: WorldContext,
+  query: QueryInstance,
+  candidates: readonly Entity[],
+  count: number
+) {
+  const plain = findCandidateTerms(query.parameters);
+  const born = ctx.reads;
+  const seen: Float64Array[] = [];
+  query.reader = {
+    born,
+    last: 0,
+    seen,
+    candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
+    only: findOnlyTerm(ctx, query, plain),
+  };
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    const pairs = groups[i].pairs;
+    for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
+  }
+  for (let c = 0; c < count; c++) {
+    const entity = candidates[c];
+    if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) continue;
+    const eid = getEntityId(entity);
+    const words = getMatchWords(ctx.archetypes, eid);
+    if (!matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2)) {
+      continue;
+    }
+    // Any stamp is at least one, so this offers the entity's whole history at the first run.
+    setStamp(seen, eid, 0.5);
+    for (let i = 0; i < groups.length; i++) {
+      const pairs = groups[i].pairs;
+      if (pairs === null) continue;
+      for (let p = 0; p < pairs.length; p++) {
+        if (hasFilterPair(ctx, entity, pairs[p])) stampEvent(ctx, pairs[p].stamps!, eid, 'add');
+      }
+    }
+  }
+  // Creating a reader counts as a read, so what happens next is later than what it was offered.
+  ctx.reads = born + 1;
+}
+
+/**
+ * The plain terms every entity of a batch passes. An Added or Changed modifier means the entity
+ * holds what it names. An Or with tracked alternatives says nothing an ordinary query can test,
+ * so it is left to the stamps. Null when nothing is left.
+ */
+function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
+  const plain: QueryParameter[] = [];
+  for (let i = 0; i < params.length; i++) {
+    const param = params[i];
+    if (!isModifier(param)) {
+      plain.push(param);
+      continue;
+    }
+    if (getTrackingType(param) !== null) {
+      plain.push(...param.traits);
+      if (param.pairs !== null) plain.push(...param.pairs);
+    } else if (param.modifiers === null || !param.modifiers.some(isTrackingModifier)) {
+      plain.push(param);
+    }
+  }
+  return plain.length === 0 ? null : plain;
+}
+
+/**
+ * The stamps that alone decide a candidate, for the common reader: one Added or Changed trait
+ * beside plain terms. Its candidates pass everything else already. Null for any other reader.
+ */
+function findOnlyTerm(
+  ctx: WorldContext,
+  query: QueryInstance,
+  plain: QueryParameter[] | null
+): Float64Array[] | null {
+  const groups = query.trackingGroups;
+  if (
+    plain === null ||
+    groups.length !== 1 ||
+    query.identifierFilters !== undefined ||
+    query.filters !== null
+  ) {
+    return null;
+  }
+  const { bitmasks, logic, pairs, type } = groups[0];
+  // Inside an Or the trait is not among the plain terms, so a candidate may not hold it.
+  if (pairs !== null || logic === 'or') return null;
+  let instance: TraitInstance | undefined;
+  for (let g = 0; g < bitmasks.length; g++) {
+    const bits = bitmasks[g] ?? 0;
+    if (bits === 0) continue;
+    if (instance !== undefined || (bits & (bits - 1)) !== 0) return null;
+    instance = ctx.traitsByBit[g][31 - Math.clz32(bits)];
+  }
+  if (instance === undefined) return null;
+  // A trait the query also forbids can never be held, which only the whole test finds.
+  const masks = query.masks;
+  for (let m = 0; m < masks.length; m += 4) {
+    if (masks[m] === instance.generationId && (masks[m + 2] & instance.bitflag) !== 0) return null;
+  }
+  return type === 'add' ? instance.stamps!.added : instance.stamps!.changed;
+}
+
+/** Whether one tracking term holds, given whether the entity holds what the term names. */
+function matchesTerm(
+  stamps: Stamps | null,
+  holds: boolean,
+  eid: number,
+  type: 'add' | 'change',
+  since: number
+): boolean {
+  if (stamps === null || !holds) return false;
+  return readStamp(type === 'add' ? stamps.added : stamps.changed, eid) > since;
+}
+
+/**
+ * Whether every term of the query holds for an entity against a count. Each and group holds in
+ * full. When there are or groups, one of them holds in part or a plain alternative does.
+ */
+function matchesTerms(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  eid: number,
+  since: number
+): boolean {
+  if (
+    query.identifierFilters !== undefined &&
+    !matchesIdentifiers(ctx, entity, query.identifierFilters)
+  ) {
+    return false;
+  }
+  if (query.traitInstances.length === 0) return false;
+  const groups = query.trackingGroups;
+  let hasOr = false;
+  let anyOr = false;
+  for (let i = 0; i < groups.length; i++) {
+    const { bitmasks, logic, pairs, type } = groups[i];
+    let all = true;
+    let any = false;
+    for (let p = 0; pairs !== null && p < pairs.length; p++) {
+      const holds = hasFilterPair(ctx, entity, pairs[p]);
+      if (matchesTerm(pairs[p].stamps, holds, eid, type, since)) any = true;
+      else all = false;
+    }
+    for (let g = 0; pairs === null && g < bitmasks.length; g++) {
+      for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
+        const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
+        const holds = holdsTrait(ctx, eid, instance);
+        if (matchesTerm(instance.stamps, holds, eid, type, since)) any = true;
+        else all = false;
+      }
+    }
+    if (logic === 'or') {
+      hasOr = true;
+      if (any) anyOr = true;
+    } else if (!all) return false;
+  }
+  if (hasOr && !anyOr && !query.filters?.tracking) return false;
+  const words = getMatchWords(ctx.archetypes, eid);
+  return (
+    matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2) &&
+    (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOr))
+  );
+}
+
+/** Whether the query would report the entity now. */
+export function matchesTrackingQuery(ctx: WorldContext, query: QueryInstance, entity: Entity) {
+  const reader = query.reader!;
+  const eid = getEntityId(entity);
+  const reported = readStamp(reader.seen, eid);
+  return matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : reader.born);
+}
+
+/**
+ * Adds to a set the entities of a list the reader would report now. When one page table of
+ * stamps decides, it is read for the page an entity is on, which is looked up only when the page
+ * changes, since a list comes in runs of one entity page.
+ */
+function testCandidates(
+  ctx: WorldContext,
+  query: QueryInstance,
+  dense: readonly number[],
+  length: number,
+  into: SparseSet
+) {
+  const { born, seen, only } = query.reader!;
+  if (only === null) {
+    for (let i = 0; i < length; i++) {
+      const entity = dense[i] as Entity;
+      const eid = getEntityId(entity);
+      const reported = readStamp(seen, eid);
+      if (matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : born)) into.add(entity);
+    }
+    return;
+  }
+  let pageId = -1;
+  let stampPage: Float64Array | undefined;
+  let seenPage: Float64Array | undefined;
+  for (let i = 0; i < length; i++) {
+    const entity = dense[i] as Entity;
+    const eid = getEntityId(entity);
+    if (eid >>> 10 !== pageId) {
+      pageId = eid >>> 10;
+      stampPage = only[pageId];
+      seenPage = seen[pageId];
+    }
+    if (stampPage === undefined) continue;
+    const reported = seenPage === undefined ? 0 : seenPage[eid & 1023];
+    if (stampPage[eid & 1023] > (reported !== 0 ? reported : born)) into.add(entity);
+  }
+}
+
+/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
+function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
+  let count = 0;
+  for (let p = 0; p < pages.length; p++) {
+    const page = pages[p];
+    if (page === undefined) continue;
+    for (let group = 0; group < 8; group++) {
+      if (page[1088 + group] <= since) continue;
+      for (let block = group << 3, end = block + 8; block < end; block++) {
+        if (page[1024 + block] > since && ++count === limit) return count;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * Reads the batch of a reader one page table of stamps decides, from the stamps themselves.
+ * Only the blocks with a stamp later than the reader's last run are read. In them, an entity
+ * with a stamp to report is reported when it is one of the candidates. Whether it is depends on
+ * its archetype alone unless the candidates are tested row by row, so the answer for one
+ * archetype is kept while the entities that follow share it.
+ */
+function scanStamps(
+  ctx: WorldContext,
+  reader: TrackingReader,
+  only: Float64Array[],
+  candidates: QueryInstance,
+  into: SparseSet
+) {
+  const { born, last, seen } = reader;
+  const { byId, rows, leavingId } = ctx.archetypes;
+  const byRow = candidates.rowFilter !== null;
+  let tested = -1;
+  let passes = false;
+  let entities: Entity[] = byId[0].entities;
+  for (let p = 0; p < only.length; p++) {
+    const page = only[p];
+    if (page === undefined) continue;
+    const seenPage = seen[p];
+    const rowPage = rows[p];
+    for (let block = 0; block < 64; block++) {
+      // A group nothing has happened in is passed over whole.
+      if ((block & 7) === 0 && page[1088 + (block >> 3)] <= last) {
+        block += 7;
+        continue;
+      }
+      if (page[1024 + block] <= last) continue;
+      for (let i = block << 4, end = i + 16; i < end; i++) {
+        const reported = seenPage === undefined ? 0 : seenPage[i];
+        if (page[i] <= (reported !== 0 ? reported : born)) continue;
+        // A destroyed entity has no row and reads as the archetype of none.
+        const archetype = rowPage[i << 1];
+        if (archetype === 0 || ((p << 10) | i) === leavingId) continue;
+        const row = rowPage[(i << 1) + 1];
+        if (archetype !== tested || byRow) {
+          tested = archetype;
+          entities = byId[archetype].entities;
+          passes = matchesQuery(ctx, candidates, entities[row]);
+        }
+        if (passes) into.add(entities[row]);
+      }
+    }
+  }
+}
+
+/**
+ * Reads the reader's batch into a set. It tests the entities of a plain query made from the
+ * terms every match passes, in the lists that query's archetypes already keep, or every live
+ * entity when there are no such terms. A reader one page table of stamps decides reads the
+ * stamps instead when the blocks with something new hold fewer entities than a quarter of
+ * those lists. Reporting an entity moves the count it is tested against, and the run counts as a read.
+ */
+function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
+  const reader = query.reader!;
+  let candidates = reader.candidates;
+  if (candidates === null) {
+    testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
+  } else {
+    // A query that names a target is dropped when the target dies, and made again on demand.
+    if (candidates.dropped) {
+      candidates = reader.candidates = ensureInlineQuery(ctx, findCandidateTerms(query.parameters)!);
+    }
+    const nodes = candidates.nodes;
+    const only = reader.only;
+    let limit = 0;
+    if (only !== null && nodes !== null) {
+      for (let n = 0; n < nodes.length; n++) limit += nodes[n].entities.length;
+      limit = (limit >> 6) + 1;
+    }
+    if (limit !== 0 && countNewBlocks(only!, reader.last, limit) < limit) {
+      scanStamps(ctx, reader, only!, candidates, into);
+    } else if (
+      nodes !== null &&
+      candidates.rowFilter === null &&
+      ctx.archetypes.leaving === undefined
+    ) {
+      for (let n = 0; n < nodes.length; n++) {
+        const entities = nodes[n].entities;
+        testCandidates(ctx, query, entities, entities.length, into);
+      }
+    } else {
+      const { dense, length } = readQueryEntities(candidates);
+      testCandidates(ctx, query, dense, length, into);
+    }
+  }
+  const now = ctx.reads;
+  const seen = reader.seen;
+  const batch = into.dense;
+  for (let i = 0; i < into.length; i++) setStamp(seen, getEntityId(batch[i] as Entity), now);
+  reader.last = now;
+  ctx.reads = now + 1;
+}
+
+/**
+ * Exposes the batch of a run in the set the previous run exposed, and starts collecting for the
+ * subscribers again. A run nested inside a walk of the batch keeps it as it is.
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
@@ -34,459 +390,52 @@ export function consumeTrackingBatch(query: QueryInstance) {
   next.clear();
   query.entities = next;
   exposeQuerySet(query, exposed);
-  const { dense, length } = exposed;
-  for (let i = 0; i < length; i++) {
-    resetQueryTrackingBitmasks(query, getEntityId(dense[i] as Entity));
-  }
-  const filters = query.filters;
-  if (filters?.tracking === 'or') {
-    // Choose the static alternative test once for every row carried into the next batch.
-    const matches =
-      filters.orMasks !== null &&
-      !filters.pairs.length &&
-      !filters.not.length &&
-      filters.requiredValues === null &&
-      filters.orValues === null
-        ? matchesLiveOrMasks
-        : matchesQueryFilters;
-    for (let i = 0; i < length; i++) {
-      const entity = dense[i] as Entity;
-      if (matches(query.ctx, query, entity)) next.add(entity);
-    }
-  }
-}
-
-export function resetQueryTrackingBitmasks(query: QueryInstance, eid: number) {
-  const groups = query.trackingGroups;
-  const len = groups.length;
-  const pageId = eid >>> 10;
-  const offset = eid & 1023;
-  for (let i = 0; i < len; i++) {
-    const trackers = groups[i].trackers;
-    const trackersLen = trackers.length;
-    for (let j = 0; j < trackersLen; j++) {
-      if (!trackers[j]) continue;
-      const page = trackers[j][pageId];
-      if (page !== EMPTY_TRACKER_PAGE) page[offset] = 0;
-    }
-  }
-}
-
-export function checkQueryTracking(
-  ctx: WorldContext,
-  query: QueryInstance,
-  entity: Entity,
-  eventType: EventType,
-  eventGenerationId: number,
-  eventBitflag: number
-): boolean {
-  if (
-    query.identifierFilters !== undefined &&
-    !matchesIdentifiers(ctx, entity, query.identifierFilters)
-  ) {
-    return false;
-  }
-
-  const trackingGroups = query.trackingGroups;
-  const entityMasks = ctx.entityMasks;
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-
-  const trackingGroupsLen = trackingGroups.length;
-
-  if (query.traitInstances.length === 0) return false;
-
-  let hasOrGroup = false;
-  let anyOrMatched = false;
-  // Every group records the event before the match is decided, so group order cannot drop one.
-  let matched = true;
-
-  for (let i = 0; i < trackingGroupsLen; i++) {
-    const group = trackingGroups[i];
-    const groupType = group.type;
-    const groupLogic = group.logic;
-    const groupBitmasks = group.bitmasks;
-    const groupBitmask = groupBitmasks[eventGenerationId];
-
-    if (groupBitmask && groupBitmask & eventBitflag && group.pairs === null) {
-      // A removal undoes this group's term, so the recorded hit is taken back and a later recheck
-      // cannot report it. Later groups still need to record the event.
-      if (eventType === 'remove') {
-        clearTrackerHit(group.trackers, eventGenerationId, eid, eventBitflag);
-        // An and group cannot match without the event. An or group may still hold another term.
-        if (groupLogic === 'and') {
-          if (i === trackingGroupsLen - 1) return false;
-          matched = false;
-        }
-      } else if (groupType === eventType || (groupType === 'change' && eventType === 'add')) {
-        if (
-          eventType === 'change' &&
-          !(entityMasks[eventGenerationId][pageId][slot] & eventBitflag)
-        ) {
-          return false;
-        }
-        recordTrackerHit(group.trackers, eventGenerationId, eid, eventBitflag);
-      }
-    }
-
-    if (groupLogic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && matchesAnyTracker(group.trackers, groupBitmasks, eid)) anyOrMatched = true;
-    } else if (matched && !matchesAllTrackers(group.trackers, groupBitmasks, eid)) {
-      matched = false;
-    }
-  }
-
-  if (!matched || (hasOrGroup && !anyOrMatched && !query.filters?.tracking)) {
-    return false;
-  }
-
-  return (
-    matchesStaticBitmasks(query.masks, entityMasks, pageId, slot) &&
-    (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched))
-  );
-}
-
-/** Seed Added and Changed from current membership. */
-export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  if (query.traitInstances.length === 0) return false;
-  const eid = getEntityId(entity);
-  const entityMasks = ctx.entityMasks;
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-  if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot)) return false;
-
-  const trackingGroups = query.trackingGroups;
-  let hasOrGroup = false;
-  let anyOrMatched = false;
-  let matched = true;
-
-  for (let i = 0; i < trackingGroups.length; i++) {
-    const group = trackingGroups[i];
-    const bitmasks = group.bitmasks;
-
-    const pairs = group.pairs;
-    if (pairs === null) {
-      for (let genId = 0; genId < bitmasks.length; genId++) {
-        const mask = bitmasks[genId];
-        if (!mask) continue;
-        const hits = entityMasks[genId][pageId][slot] & mask;
-        if (hits !== 0) recordTrackerHit(group.trackers, genId, eid, hits);
-      }
-    } else {
-      for (let p = 0; p < pairs.length; p++) {
-        if (hasFilterPair(ctx, entity, pairs[p])) recordTrackerHit(group.trackers, 0, eid, 1 << p);
-      }
-    }
-
-    if (group.logic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && matchesAnyTracker(group.trackers, bitmasks, eid)) anyOrMatched = true;
-    } else if (matched && !matchesAllTrackers(group.trackers, bitmasks, eid)) {
-      matched = false;
-    }
-  }
-
-  if (!matched || (hasOrGroup && !anyOrMatched && !query.filters?.tracking)) return false;
-  return query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched);
+  exposed.clear();
+  readTrackingBatch(query.ctx, query, exposed);
 }
 
 /**
- * Record a write in the Changed groups that track the trait, then report whether the tracking
- * groups are satisfied. Every and group must have fired in full and, when or groups exist, at
- * least one of them in part.
+ * Tells a query of an event that concerns one entity, after the event has been stamped. A reader
+ * of one page table looks at the entity again at its next run, since the entity may now pass
+ * its other terms with a stamp still to report. A watched query brings the set it keeps up to
+ * date, and its subscribers hear of the entity entering or leaving. An event one of its tracking
+ * terms reads is reported again for an entity it already holds. Any other change is not.
  */
-function recordChangeAndMatch(
-  query: QueryInstance,
-  generationId: number,
-  eid: number,
-  bitflag: number
-): boolean {
-  const trackingGroups = query.trackingGroups;
-  let hasOrGroup = false;
-  let anyOrMatched = false;
-  let matched = true;
-  for (let i = 0; i < trackingGroups.length; i++) {
-    const group = trackingGroups[i];
-    const bitmasks = group.bitmasks;
-    const hit =
-      group.type === 'change' && (bitmasks[generationId]! & bitflag) !== 0 && group.pairs === null;
-    if (hit) recordTrackerHit(group.trackers, generationId, eid, bitflag);
-    if (group.logic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && (hit || matchesAnyTracker(group.trackers, bitmasks, eid))) {
-        anyOrMatched = true;
-      }
-    } else if (
-      matched &&
-      !(hit && group.single) &&
-      !matchesAllTrackers(group.trackers, bitmasks, eid)
-    ) {
-      matched = false;
-    }
-  }
-  return matched && (!hasOrGroup || anyOrMatched);
-}
-
-/** Record the pair event on each matching term. An opposite event clears its previous hit. */
-export function recordQueryTrackingPair(
+export function refreshTrackingQuery(
+  ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
+  tracked: boolean
+) {
+  const only = query.reader!.only;
+  if (only !== null) touchStampBlock(only, getEntityId(entity), ctx.reads);
+  if (!query.watched) return;
+  if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
+  else recheckQuery(query, entity, tracked);
+}
+
+/**
+ * Stamps a pair event on the tracked pairs of a query it concerns. A pair with a target query
+ * is concerned when the target is one of its matches.
+ */
+export function stampTrackedPairs(
+  ctx: WorldContext,
+  query: QueryInstance,
+  eid: number,
   traitId: number,
   target: Entity,
-  eventType: EventType
+  type: EventType
 ) {
   const groups = query.trackingGroups;
-  const eid = getEntityId(entity);
-
   for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    const pairs = group.pairs;
+    const pairs = groups[i].pairs;
     if (pairs === null) continue;
-    const type = group.type;
-
     for (let p = 0; p < pairs.length; p++) {
-      if (!coversPair(pairs[p], traitId, target)) continue;
-
-      if (type === eventType || (type === 'change' && eventType === 'add')) {
-        recordTrackerHit(group.trackers, 0, eid, 1 << p);
-      } else if (eventType !== 'change') {
-        clearTrackerHit(group.trackers, 0, eid, 1 << p);
-      }
-    }
-  }
-}
-
-/**
- * A target entering or leaving the filter of a tracked pair adds or removes that pair for each of
- * its sources. Record the event on that term alone since each term has its own filter.
- */
-export function recordQueryTrackingFilter(
-  query: QueryInstance,
-  entity: Entity,
-  filter: ResolvedRelationFilter,
-  eventType: 'add' | 'remove'
-) {
-  const groups = query.trackingGroups;
-  const eid = getEntityId(entity);
-
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    const p = group.pairs === null ? -1 : group.pairs.indexOf(filter);
-    if (p === -1) continue;
-    const type = group.type;
-    if (type === eventType || (type === 'change' && eventType === 'add')) {
-      recordTrackerHit(group.trackers, 0, eid, 1 << p);
-    } else {
-      clearTrackerHit(group.trackers, 0, eid, 1 << p);
-    }
-  }
-}
-
-/** The tracked pair is this relation with this target, or with a target its target query matches. */
-function coversPair(pair: ResolvedRelationFilter, traitId: number, target: Entity): boolean {
-  if (pair.relation[$internal].trait.id !== traitId) return false;
-  const matches = pair.targetQueryMatches;
-  return matches !== undefined ? matches.has(target) : pair.target === target;
-}
-
-/** Every tracked bit of the group has fired for the entity. */
-function matchesAllTrackers(
-  trackers: Uint32Array[][],
-  bitmasks: (number | undefined)[],
-  eid: number
-): boolean {
-  for (let genId = 0; genId < bitmasks.length; genId++) {
-    const mask = bitmasks[genId];
-    if (!mask) continue;
-    if ((trackers[genId][eid >>> 10][eid & 1023] & mask) !== mask) return false;
-  }
-  return true;
-}
-
-/** At least one tracked bit of the group has fired for the entity. */
-function matchesAnyTracker(
-  trackers: Uint32Array[][],
-  bitmasks: (number | undefined)[],
-  eid: number
-): boolean {
-  for (let genId = 0; genId < bitmasks.length; genId++) {
-    const mask = bitmasks[genId];
-    if (!mask) continue;
-    if (trackers[genId][eid >>> 10][eid & 1023] & mask) return true;
-  }
-  return false;
-}
-
-function matchesStaticBitmasks(
-  masks: number[],
-  entityMasks: Uint32Array[][],
-  pageId: number,
-  slot: number
-): boolean {
-  return matchesStaticMasks(masks, entityMasks, pageId, slot);
-}
-
-function clearTrackerHit(
-  trackers: Uint32Array[][],
-  generationId: number,
-  eid: number,
-  bitflag: number
-) {
-  const generation = trackers[generationId];
-  if (generation === undefined) return;
-  // An unallocated page reads as zero, so it is never written.
-  const page = generation[eid >>> 10];
-  const hits = page[eid & 1023];
-  if ((hits & bitflag) !== 0) page[eid & 1023] = hits & ~bitflag;
-}
-
-/** Remember that the tracked event fired for the entity. A group holds a table for every generation it tracks. */
-function recordTrackerHit(
-  trackers: Uint32Array[][],
-  generationId: number,
-  eid: number,
-  bitflag: number
-) {
-  ensureTrackerPage(trackers[generationId], eid >>> 10)[eid & 1023] |= bitflag;
-}
-
-/** Advance the revision and notify registered Changed queries. */
-export /* @inline */ function markTraitChanged(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance
-) {
-  data.version++;
-  if (data.trackingQueries.length !== 0) notifyChangedTrackingQueries(ctx, entity, data);
-}
-
-function queueTrackedChange(
-  ctx: WorldContext,
-  inputs: QueryInputs,
-  entity: Entity,
-  data: TraitInstance
-) {
-  const query = inputs.query;
-  const tracked =
-    query.identifierFilters === undefined || matchesIdentifiers(ctx, entity, query.identifierFilters);
-  if (tracked) recordChange(query, data.generationId, getEntityId(entity), data.bitflag);
-  queueQueryRecheck(ctx, inputs, entity, tracked);
-}
-
-/**
- * Re-evaluate the Changed queries of a written trait. A query whose static terms reject the
- * entity only records the write. When every query rejects it, running them again changes nothing
- * until the entity's traits change. The pending bit records that, so later writes return on it.
- */
-export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
-  const { generationId, bitflag } = data;
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const slot = (eid & 1023) << 2;
-  const page = data.masks[pageId];
-  if ((page[slot + PENDING_WORD] & bitflag) !== 0) return;
-  // An unchecked write can reach here without the trait, on a page that may be the shared sentinel.
-  if ((page[slot] & bitflag) === 0) return;
-
-  const entityMasks = ctx.entityMasks;
-  const queries = data.trackingQueries;
-  let accepted = false;
-  for (let i = 0; i < queries.length; i++) {
-    const query = queries[i];
-    if ((query.changedMasks[generationId] & bitflag) === 0) continue;
-
-    // Only a query with relation filters has inputs. The filters are read below anyway, so a
-    // query without them pays nothing for this check.
-    if (query.filters !== null && query.inputs && ctx.queryRoot !== undefined) {
-      accepted = true;
-      queueTrackedChange(ctx, query.inputs, entity, data);
-      continue;
-    }
-    // Identifier filters and mixed or terms need current membership and tracked events.
-    if (query.identifierFilters !== undefined || query.filters?.tracking) {
-      accepted = true;
-      if (checkQueryTracking(ctx, query, entity, 'change', generationId, bitflag)) {
-        addEntityToQuery(query, entity);
-      } else removeEntityFromQuery(query, entity);
-      continue;
-    }
-
-    // A rejected entity left the batch when it lost the static terms, so only the write is kept.
-    if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot)) {
-      recordChange(query, generationId, eid, bitflag);
-      continue;
-    }
-
-    accepted = true;
-    if (
-      recordChangeAndMatch(query, generationId, eid, bitflag) &&
-      (query.filters === null || matchesQueryFilters(ctx, query, entity))
-    ) {
-      addEntityToQuery(query, entity);
-    } else removeEntityFromQuery(query, entity);
-  }
-
-  if (!accepted) {
-    page[slot + PENDING_WORD] |= bitflag;
-    ctx.defersChanges = true;
-  }
-}
-
-/** Mark the trait written in the Changed groups of a query without evaluating it. */
-function recordChange(query: QueryInstance, generationId: number, eid: number, bitflag: number) {
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (
-      group.type === 'change' &&
-      (group.bitmasks[generationId]! & bitflag) !== 0 &&
-      group.pairs === null
-    ) {
-      recordTrackerHit(group.trackers, generationId, eid, bitflag);
-    }
-  }
-}
-
-/**
- * Clear the pending bits of an entity so its next writes are evaluated again. Every Changed
- * query already holds the deferred writes in its own tracker, so nothing is copied.
- */
-export function clearPendingChanges(ctx: WorldContext, eid: number) {
-  const entityMasks = ctx.entityMasks;
-  const pageId = eid >>> 10;
-  const index = ((eid & 1023) << 2) + PENDING_WORD;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    if (page[index] !== 0) page[index] = 0;
-  }
-}
-
-/**
- * Shared sentinel for unallocated tracker pages. Trackers hold one word per entity. Always
- * reads as 0. Never write to it directly.
- */
-export const EMPTY_TRACKER_PAGE: Uint32Array = new Uint32Array(PAGE_SIZE);
-
-/** Materialize a tracker page on first write. */
-/* @inline */ function ensureTrackerPage(gen: Uint32Array[], pageId: number): Uint32Array {
-  let page = gen[pageId];
-  if (page === EMPTY_TRACKER_PAGE) {
-    page = new Uint32Array(PAGE_SIZE);
-    gen[pageId] = page;
-  }
-  return page;
-}
-
-/** Extend the tracker tables of every query to cover the page limit. */
-export function growTrackerTables(ctx: WorldContext, pageLimit: number) {
-  for (const query of ctx.queriesHashMap.values()) {
-    const groups = query.trackingGroups;
-    for (let i = 0; i < groups.length; i++) {
-      const trackers = groups[i].trackers;
-      for (let j = 0; j < trackers.length; j++) {
-        if (trackers[j]) growPageTable(trackers[j], pageLimit, EMPTY_TRACKER_PAGE);
+      const pair = pairs[p];
+      if (pair.relation[$internal].trait.id !== traitId) continue;
+      const matches = pair.targetQueryMatches;
+      if (matches !== undefined ? matches.has(target) : pair.target === target) {
+        stampEvent(ctx, pair.stamps!, eid, type);
       }
     }
   }
@@ -496,7 +445,11 @@ export function growTrackerTables(ctx: WorldContext, pageLimit: number) {
 export function hasChangedQuery(instance: TraitInstance) {
   const { trackingQueries, generationId, bitflag } = instance;
   for (let i = 0; i < trackingQueries.length; i++) {
-    if ((trackingQueries[i].changedMasks[generationId] & bitflag) !== 0) return true;
+    const groups = trackingQueries[i].trackingGroups;
+    for (let g = 0; g < groups.length; g++) {
+      const { bitmasks, type } = groups[g];
+      if (type === 'change' && ((bitmasks[generationId] ?? 0) & bitflag) !== 0) return true;
+    }
   }
   return false;
 }

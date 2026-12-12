@@ -7,6 +7,7 @@ import {
   Or,
   relation,
   trait,
+  type Entity,
   type QueryView,
 } from '../../src';
 import { members } from '../utils/members';
@@ -21,6 +22,22 @@ describe('Query modifiers', () => {
 
   beforeEach(() => {
     world.reset();
+  });
+
+  it('keeps a change batch readable when a member loses a required trait', () => {
+    const Changed = createChanged();
+    const first = world.spawn(IsActive, Position({ x: 1 }));
+    const second = world.spawn(IsActive, Position({ x: 2 }));
+    const batch = world.query(Changed(IsActive), Position);
+    first.remove(Position);
+    const seen: Entity[] = [];
+    batch.each((p, entity) => {
+      seen.push(entity);
+      p.x++;
+    });
+    expect(members(seen)).toEqual(members([first, second]));
+    expect(first.has(Position)).toBe(false);
+    expect(second.get(Position)!.x).toBe(3);
   });
 
   it('should correctly populate Not queries when traits are added and removed', () => {
@@ -43,10 +60,10 @@ describe('Query modifiers', () => {
     expect(members(entities)).toEqual(members([entityA, entityC]));
 
     entities = world.query(Foo, Bar);
-    expect(entities.first!).toBe(entityC);
+    expect(entities.toArray()).toEqual([entityC]);
 
     entities = world.query(Not(Foo));
-    expect(entities.first!).toBe(entityB);
+    expect(entities.toArray()).toEqual([entityB]);
 
     // entities = world.query(Not(Foo), Or(Foo));
     // expect(entities.length).toBe(3);
@@ -55,13 +72,13 @@ describe('Query modifiers', () => {
     entityA.remove(Foo);
 
     entities = world.query(Foo);
-    expect(entities.first!).toBe(entityC);
+    expect(entities.toArray()).toEqual([entityC]);
 
     entities = world.query(Not(Foo));
     expect(members(entities)).toEqual(members([entityA, entityB]));
 
     entities = world.query(Not(Foo), Not(Bar));
-    expect(entities.first!).toBe(entityA);
+    expect(entities.toArray()).toEqual([entityA]);
 
     // Remove more so entity A and C have no traits
     entityC.remove(Foo);
@@ -111,7 +128,7 @@ describe('Query modifiers', () => {
     const plain = world.spawn();
     const withBar = world.spawn(Bar);
     const withFoo = world.spawn(Foo);
-    expect(world.query(Not(Foo)).toArray()).toEqual([plain, withBar]);
+    expect(members(world.query(Not(Foo)))).toEqual(members([plain, withBar]));
 
     const added = vi.fn();
     world.onEnter([Not(Foo)], added);
@@ -313,7 +330,7 @@ describe('Query modifiers', () => {
 
     const first = world.spawn(Position, IsActive);
     const second = world.spawn(IsActive, Position);
-    expect(world.query(Tracked(Position), IsActive).toArray()).toEqual([first, second]);
+    expect(members(world.query(Tracked(Position), IsActive))).toEqual(members([first, second]));
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
@@ -326,12 +343,12 @@ describe('Query modifiers', () => {
     removed.remove(Position);
     world.spawn(Position).destroy();
 
-    expect(world.query(Changed(Position)).toArray()).toEqual([untouched, written]);
+    expect(members(world.query(Changed(Position)))).toEqual(members([untouched, written]));
     expect(world.query(Changed(Position)).length).toBe(0);
 
     written.set(Position, { x: 20 });
     const LaterChanged = createChanged();
-    expect(world.query(LaterChanged(Position)).toArray()).toEqual([untouched, written]);
+    expect(members(world.query(LaterChanged(Position)))).toEqual(members([untouched, written]));
     expect(world.query(Changed(Position)).toArray()).toEqual([written]);
     expect(world.query(LaterChanged(Position)).length).toBe(0);
 
@@ -533,7 +550,7 @@ describe('Query modifiers', () => {
     const childA = world.spawn(ChildOf(parentA));
     const childB = world.spawn(ChildOf(parentB));
 
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([childA, childB]);
+    expect(members(world.query(Changed(ChildOf)))).toEqual(members([childA, childB]));
 
     const childC = world.spawn(ChildOf(parentB));
     expect(world.query(Changed(ChildOf)).toArray()).toEqual([childC]);

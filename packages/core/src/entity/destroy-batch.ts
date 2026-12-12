@@ -1,48 +1,32 @@
-import { deferCommand, settleWorld } from '../command/buffer';
+import { isArchetypeQuiet } from '../archetype/graph';
+import { releaseRows } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { needsNotification } from '../command/settled';
-import { $internal } from '../internal';
-import { clearQueryResults, detachWalkedSet } from '../query/membership';
-import type { QueryInstance, QuerySubscriptions } from '../query/types';
-import { noop } from '../storage/accessors';
-import { EMPTY_MASK_PAGE, REMOVED_WORD } from '../trait/mask-table';
+import type { QuerySubscriptions } from '../query/types';
+import {
+  dropQuietMembership,
+  getMembershipLoudness,
+  holdsQuietMembership,
+} from '../trait/membership';
 import type { WorldContext } from '../world/types';
-import { applyDestroyEntity } from './destroy';
-import { freeEntity, isEntityAlive } from './entity-index';
+import { freeEntity } from './entity-index';
 import { getEntityId } from './handle';
-import type { Entity } from './types';
 
-/** An immediate batch can borrow the view until a hook or defer scope requires a snapshot. */
-export function destroyEntities(ctx: WorldContext, entities: readonly Entity[]) {
-  if (entities.length === 0) return;
-  // A settled listener needs the first ordinary removal to queue its notification.
-  if (ctx.deferDepth === 0 && ctx.settledCallbacks === undefined && tryDestroyBatch(ctx, entities, 0))
-    return;
-  if (entities.length === 1) deferCommand(ctx, applyDestroyEntity, entities[0], undefined, undefined);
-  else deferCommand(ctx, applyDestroyEntities, ctx.worldEntity!, entities.slice(), undefined);
-  if (ctx.deferDepth === 0) settleWorld(ctx);
+/**
+ * Entities that nobody is told about can be destroyed together. A world that is cleared drops
+ * all of its state at once, and the entities of whole archetypes give up their rows in one step.
+ */
+
+/** A dependent query follows every event. A subscriber does unless it is already pending. */
+function observesEach(subs: QuerySubscriptions | null): boolean {
+  if (subs === null) return false;
+  return !!subs.dependents?.length || needsNotification(subs.keys());
 }
 
 /**
- * The destroy of a list as a command. It keeps its own snapshot and names the world entity, which
- * lives as long as the world. The entities are destroyed in order, and the batch takes over where
- * it can. One that throws does not stop the rest and the first error is rethrown at the end.
+ * Whether a world can be cleared without destroying its entities one by one. That holds when no
+ * hook, subscriber or ordered view has to see an entity leave before the whole world is dropped.
  */
-function applyDestroyEntities(ctx: WorldContext, _world: Entity, entities: Entity[]) {
-  let failure: { error: unknown } | undefined;
-  // Let the first destroy schedule settled listeners in their normal order.
-  const batchStart = ctx.settledCallbacks === undefined ? 0 : 1;
-  for (let i = 0; i < entities.length; i++) {
-    if (i === batchStart && tryDestroyBatch(ctx, entities, i)) break;
-    try {
-      applyDestroyEntity(ctx, entities[i]);
-    } catch (error) {
-      failure ??= { error };
-    }
-  }
-  if (failure) throw failure.error;
-}
-
-/** Check for observable removals and trait-owned cleanup, which includes releasing references. */
 export function canBatchDestroy(ctx: WorldContext): boolean {
   if (
     ctx.entitySubscribedInstances.size !== 0 ||
@@ -52,147 +36,88 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
   }
   for (const query of ctx.queriesHashMap.values()) {
     if (
-      query.isTracking ||
-      (ctx.relations.length !== 0 && observesEach(query.addSubscriptions)) ||
-      observesEach(query.removeSubscriptions)
+      observesEach(query.removeSubscriptions) ||
+      (ctx.relations.length !== 0 && observesEach(query.addSubscriptions))
     ) {
       return false;
     }
   }
   for (const trait of ctx.traits) {
-    const definition = trait[$internal];
-    const hook = ctx.traitInstances[trait.id]!.removeHook;
-    if (hook.count !== 0 && needsNotification(hook.all)) return false;
-    if (definition.kind === 'relation') {
-      if (definition.type !== 'tag') return false;
-    } else if (definition.kind !== 'trait' || definition.remove !== noop) return false;
+    const instance = ctx.traitInstances[trait.id]!;
+    if (instance.removeHook.count !== 0 && needsNotification(instance.removeHook.all)) return false;
+    if (instance.orderedTraits !== undefined) return false;
+    if (instance.relationFilterHooks !== null && instance.relationFilterHooks.size !== 0) {
+      return false;
+    }
+    if (
+      instance.machine !== undefined &&
+      (instance.machine.subscribers.size !== 0 || instance.machine.byEntity.size !== 0)
+    ) {
+      return false;
+    }
   }
   return true;
 }
 
-/** A dependent query follows every event. A subscriber does unless it is already pending. */
-function observesEach(subs: QuerySubscriptions | null): boolean {
-  if (subs === null) return false;
-  return !!subs.dependents?.length || needsNotification(subs.keys());
-}
-
-/** Clear plain membership by mask word while keeping destroy order. */
-function tryDestroyBatch(ctx: WorldContext, entities: readonly Entity[], start: number): boolean {
-  // A partial batch must preserve relation edges. Small batches cost less to destroy directly.
+/**
+ * The destroy of every entity of some archetypes at once. It applies under the conditions of the
+ * quiet destroy of one entity, held for all of them: nothing is waiting to settle, nobody is told
+ * of a destroy, no entity was ever the target of a pair or anchors a query, and each holds only
+ * plain traits nobody listens to. Then every archetype lets go of its rows in one step, and each
+ * entity gives up its id and what it holds by entity id. Returns false, having changed nothing,
+ * when any of that does not hold.
+ */
+export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetype[]): boolean {
   if (
-    ctx.relations.length !== 0 ||
-    entities.length - start < ctx.traits.size + ctx.queriesHashMap.size ||
-    !canBatchDestroy(ctx)
-  )
+    ctx.deferDepth !== 0 ||
+    ctx.unsettled ||
+    ctx.entityDestroySubscriptions.size !== 0 ||
+    ctx.notQueries.length !== 0 ||
+    ctx.entitySubscribedInstances.size !== 0
+  ) {
     return false;
-
-  for (let first = start; first < entities.length;) {
-    let end = first;
-    while (end < entities.length && isEntityAlive(ctx.entityIndex, entities[end])) end++;
-    if (first !== end) destroyLiveRange(ctx, entities, first, end);
-    first = end + 1;
   }
-  removeBatchFromQueries(ctx, entities, start);
-  return true;
-}
-
-/** Query handles are unique. Between stale handles each mask group can visit the same live range. */
-function destroyLiveRange(
-  ctx: WorldContext,
-  entities: readonly Entity[],
-  start: number,
-  end: number
-) {
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const pages = entityMasks[g];
-    let changed = 0;
-    for (let i = start; i < end; i++) {
+  const { targetFlags, targetQueries } = ctx;
+  // A world where no entity was ever a target and nothing loud is kept by entity id has no
+  // entity to ask.
+  const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
+  const loudness = getMembershipLoudness(ctx);
+  for (let n = 0; n < archetypes.length; n++) {
+    const archetype = archetypes[n];
+    const entities = archetype.entities;
+    if (entities.length === 0) continue;
+    if (!isArchetypeQuiet(archetype)) return false;
+    if (!targeted && loudness !== 2) continue;
+    for (let i = 0; i < entities.length; i++) {
       const eid = getEntityId(entities[i]);
-      const page = pages[eid >>> 10];
-      if (page === EMPTY_MASK_PAGE) continue;
-      const slot = (eid & 1023) << 2;
-      // No tracking query exists here, so the lost word has no batch to find and is cleared too.
-      const word = page[slot];
-      page[slot + REMOVED_WORD] = 0;
-      if (word === 0) continue;
-      changed |= word;
-      page[slot] = 0;
-    }
-    // No callback can observe the batch between trait revisions.
-    if (changed !== 0) {
-      const traitsByBit = ctx.traitsByBit[g];
-      do {
-        traitsByBit[31 - Math.clz32(changed & -changed)].version++;
-        changed &= changed - 1;
-      } while (changed !== 0);
+      const pageId = eid >>> 10;
+      const offset = eid & 1023;
+      if (
+        targetFlags[pageId]?.[offset] ||
+        targetQueries[pageId]?.[offset] !== undefined ||
+        (loudness === 2 && !holdsQuietMembership(ctx, pageId, offset << 2))
+      ) {
+        return false;
+      }
     }
   }
+  const graph = ctx.archetypes;
   const index = ctx.entityIndex;
-  for (let i = start; i < end; i++) freeEntity(index, entities[i]);
-}
-
-/** Use the shorter sequence to find removals and preserve swap-removal order in each query. */
-function removeBatchFromQueries(ctx: WorldContext, entities: readonly Entity[], start: number) {
-  let removed: Entity[] | undefined;
-  const index = ctx.entityIndex;
-  const alive = index.aliveCount;
-  const count = entities.length - start;
-  for (const query of ctx.queriesHashMap.values()) {
-    const members = query.entities;
-    const before = members.length;
-    if (before === 0) continue;
-    // Clearing a borrowed source leaves its backing array intact for the other queries.
-    if ((members.dense as Entity[]) === entities) {
-      clearQueryResults(query);
-      continue;
+  for (let n = 0; n < archetypes.length; n++) {
+    const archetype = archetypes[n];
+    const entities = archetype.entities;
+    if (entities.length === 0) continue;
+    const instances = archetype.instances;
+    for (let i = 0; i < instances.length; i++) instances[i].version++;
+    for (let i = 0; i < entities.length; i++) {
+      const entity = entities[i];
+      if (loudness !== 0) {
+        const eid = getEntityId(entity);
+        dropQuietMembership(ctx, eid, eid >>> 10, (eid & 1023) << 2);
+      }
+      freeEntity(index, entity);
     }
-    if (alive < before && alive < count) {
-      let survivor: Entity | undefined;
-      let i = 0;
-      for (; i < alive; i++) {
-        const live = index.dense[i];
-        if (!members.has(live)) continue;
-        if (survivor !== undefined) break;
-        survivor = live;
-      }
-      if (i === alive) {
-        keepSurvivor(query, survivor);
-        continue;
-      }
-    }
-    // A small result can order its own removals. For a dense overlap, replaying the batch is cheaper.
-    if (before < count && before * Math.log2(before) < count) {
-      let survivor: Entity | undefined;
-      for (let i = 0; i < before; i++) {
-        const entity = members.dense[i] as Entity;
-        if (isEntityAlive(ctx.entityIndex, entity)) survivor = entity;
-        else (removed ??= []).push(entity);
-      }
-      if (!removed?.length) continue;
-      if (removed.length >= before - 1) {
-        keepSurvivor(query, survivor);
-        removed.length = 0;
-        continue;
-      }
-      if (query.readers !== 0) detachWalkedSet(query);
-      if (removed.length > 1) {
-        // Each freed id took the last alive slot, so destroy order is descending dense order.
-        const sparse = index.sparse;
-        removed.sort((a, b) => sparse[getEntityId(b)] - sparse[getEntityId(a)]);
-      }
-      for (const entity of removed) members.remove(entity);
-      removed.length = 0;
-    } else {
-      if (query.readers !== 0) detachWalkedSet(query);
-      for (let i = start; i < entities.length; i++) members.remove(entities[i]);
-    }
-    if (members.length !== before) query.version++;
+    releaseRows(graph, archetype);
   }
-}
-
-/** Empty and singleton sets have only one possible order. */
-function keepSurvivor(query: QueryInstance, survivor: Entity | undefined) {
-  clearQueryResults(query);
-  if (survivor !== undefined) query.entities.add(survivor);
+  return true;
 }

@@ -3,13 +3,18 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
-import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
+import {
+  reconcileKeyQueries,
+  reconcileTraitQueries,
+  refreshTrackingQueries,
+} from '../query/reconciliation';
+import { refreshTrackingQuery } from '../query/tracking';
 import { batchQueryUpdates } from '../query/updates';
-import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
 import { reconcileWrite } from '../trait/add-batch';
 import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { revokeTraitMembership } from '../archetype/move';
+import { holdTraitMembership, writeStamp } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { AddBatch, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -59,9 +64,15 @@ export function addIdentifierPair(
     addSharedIdentifierOwner(index, entity, pair.target, owners);
   }
   page[eid & 1023] = pair.target;
-  if (previous === undefined) setTraitMembership(ctx, entity, data);
+  let joins = previous === undefined;
+  if (joins) holdTraitMembership(eid, data);
+  // The identifier's trait reconciles with the other traits of a batch.
+  if (batch !== undefined && joins) {
+    batch.gained[batch.gainedCount++] = data;
+    joins = false;
+  }
 
-  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
   if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
   notifyTraitAdded(entity, batch, data, pair.target);
 }
@@ -109,19 +120,24 @@ function reconcileIdentifierAssignment(
   entity: Entity,
   data: TraitInstance,
   pair: IdentifierPair,
-  previous: IdentifierKey | undefined
+  previous: IdentifierKey | undefined,
+  joins: boolean
 ) {
   if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
-    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous, joins);
   }
-  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
+  if (joins) reconcileTraitQueries(ctx, entity, data, 'add');
   if (data.identifier!.queries.size !== 0) {
     if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
     reconcileKeyQueries(ctx, entity, data, pair.target);
   }
   if (previous !== undefined) {
     if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
-    markTraitChanged(ctx, entity, data);
+    // Membership already recorded a first assignment for Changed queries. A replacement is a write.
+    data.version++;
+    if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+    const watchers = data.changeWatchers;
+    for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity, true);
   }
 }
 

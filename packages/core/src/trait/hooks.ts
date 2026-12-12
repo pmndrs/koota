@@ -1,3 +1,4 @@
+import { syncTraitQuiet } from '../archetype/graph';
 import { beginDefer, endDefer } from '../command/buffer';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -5,7 +6,6 @@ import type { Entity } from '../entity/types';
 import {
   createHook,
   emit,
-  emitSubscribers,
   hasSubscribers,
   subscribeAll,
   subscribeEntity,
@@ -18,12 +18,16 @@ import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
+import { reconcileChangedTracking } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
+import { holdsEntity } from '../query/sources';
+import { batchQueryUpdates } from '../query/updates';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { holdHook, holdTraitAdded } from './add-batch';
+import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
@@ -37,6 +41,7 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
     unsubscribeEntity(instance.addHook, entity);
     unsubscribeEntity(instance.removeHook, entity);
     unsubscribeEntity(instance.changeHook, entity);
+    syncTraitQuiet(instance);
     instance.machine?.byEntity.delete(entity);
     const filters = instance.relationFilterHooks;
     if (filters !== null) {
@@ -61,9 +66,113 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
 function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return;
-  const index = getEntityId(entity);
-  if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
+  if (!holdsTrait(ctx, getEntityId(entity), data)) return;
   return data;
+}
+
+/** Whether anyone hears of a write to the trait when it happens. */
+/* @inline @pure */ function hearsWrites(data: TraitInstance): boolean {
+  return (
+    hasSubscribers(data.changeHook) || data.changeWatchers.length !== 0 || data.valueQueries !== null
+  );
+}
+
+/**
+ * Tells of the writes a walk made, given as entities and the trait each of them wrote. A walk
+ * writes the same few traits over and over, so a trait's instance is found again only when the
+ * trait differs from the one before. A write nobody hears of at once is only stamped. Every
+ * write is stamped before anyone hears of the first, so a listener finds all of them.
+ */
+export function notifyWalkChanges(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: Trait[],
+  count: number
+) {
+  const now = ctx.reads;
+  let trait: Trait | undefined;
+  let data: TraitInstance | undefined;
+  let stamps: Float64Array[] | null = null;
+  let hears = false;
+  let watchers = false;
+  let anyWatchers = false;
+  let block = -1;
+  let heard = 0;
+  for (let i = 0; i < count; i++) {
+    if (traits[i] !== trait) {
+      trait = traits[i];
+      data = getTraitInstance(ctx.traitInstances, trait);
+      if (data !== undefined) {
+        watchers = data.changeWatchers.length !== 0 || data.valueQueries !== null;
+        hears = hasSubscribers(data.changeHook) || watchers;
+        stamps = data.stamps !== null && !hears ? data.stamps.changed : null;
+      } else {
+        watchers = false;
+        hears = false;
+        stamps = null;
+      }
+      block = -1;
+    }
+    if (data === undefined) continue;
+    const entity = entities[i];
+    const eid = getEntityId(entity);
+    if (stamps !== null) {
+      data.version++;
+      setStamp(stamps, eid, now);
+      // A walk goes through entities in runs of one block, which is touched once for the run.
+      if (eid >> 4 !== block) {
+        block = eid >> 4;
+        touchStampBlock(stamps, eid, now);
+      }
+    } else if (holdsTrait(ctx, eid, data)) {
+      data.version++;
+      if (data.stamps !== null) writeStamp(data.stamps.changed, eid, now);
+      if (hears) {
+        if (watchers) anyWatchers = true;
+        // The writes somebody hears of move to the front of the two lists.
+        entities[heard] = entity;
+        traits[heard++] = trait;
+      }
+    }
+  }
+  if (heard !== 0) publishWalkChanges(ctx, entities, traits, heard, anyWatchers);
+}
+
+/** The Changed queries with listeners reconcile on every write before a change subscriber runs. */
+function publishWalkChanges(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: Trait[],
+  count: number,
+  hasWatchers: boolean
+) {
+  beginDefer(ctx);
+  try {
+    if (hasWatchers) batchQueryUpdates(ctx, null, refreshWalkWatchers, entities, traits, count);
+    let trait: Trait | undefined;
+    let data: TraitInstance | undefined;
+    for (let i = 0; i < count; i++) {
+      if (traits[i] !== trait) {
+        trait = traits[i];
+        data = getTraitInstance(ctx.traitInstances, trait);
+      }
+      emit(data!.changeHook, entities[i]);
+    }
+  } finally {
+    endDefer(ctx);
+  }
+}
+
+function refreshWalkWatchers(
+  ctx: WorldContext,
+  _root: null,
+  entities: Entity[],
+  traits: Trait[],
+  count: number
+) {
+  for (let i = 0; i < count; i++) {
+    reconcileChangedTracking(ctx, entities[i], getTraitInstance(ctx.traitInstances, traits[i])!);
+  }
 }
 
 /** Notify after a validated write. A removed trait has no change to publish. */
@@ -79,14 +188,16 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.reconcileWrite !== undefined || data.changeHook.count) {
-    notifyChangeSubscribers(ctx, entity, data);
+  if (data.stamps !== null || hasSubscribers(data.changeHook)) {
+    notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
 
 /**
- * Query reconciliation can call user hooks too. Hold one scope across tracking queries and
- * trait subscribers so every notification sees the write before structural follow-up work.
+ * Stamps a write and tells whoever hears of it when it happens: the trait's change subscribers
+ * and the Changed queries that have listeners. With none of them the stamp is the whole record,
+ * and a run of a Changed query reads it later. The rest hold one scope, so every notification
+ * sees the write before any structural work that follows from it.
  */
 export function notifyChangeSubscribers(
   ctx: WorldContext,
@@ -94,14 +205,23 @@ export function notifyChangeSubscribers(
   data: TraitInstance,
   target?: Entity
 ) {
+  if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+  if (target === undefined && !hearsWrites(data)) return;
   beginDefer(ctx);
   try {
-    const reconcile = data.reconcileWrite;
-    if (reconcile === undefined) emitSubscribers(data.changeHook, entity, target);
-    else {
-      reconcile(ctx, entity, data, target);
-      emit(data.changeHook, entity, target);
+    if (
+      data.changeWatchers.length !== 0 ||
+      data.valueQueries !== null ||
+      (target !== undefined && data.trackingQueries.length !== 0)
+    ) {
+      if (
+        data.subscribedQueryCount &&
+        (data.changeWatchers.length > 1 || data.valueQueries !== null || target !== undefined)
+      ) {
+        batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
+      } else reconcileChangedTracking(ctx, entity, data, target);
     }
+    emit(data.changeHook, entity, target);
   } finally {
     endDefer(ctx);
   }
@@ -113,7 +233,7 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   const index = getEntityId(entity);
   if ((data.masks[index >>> 10][(index & 1023) << 2] & data.bitflag) === 0) return;
   data.version++;
-  if (data.reconcileWrite !== undefined || hasSubscribers(data.changeHook)) {
+  if (data.trackingQueries.length !== 0 || hasSubscribers(data.changeHook)) {
     notifyChangeSubscribers(ctx, entity, data, target);
   }
 }
@@ -193,12 +313,18 @@ function subscribeTrait(
       entity === undefined
         ? subscribeAll(instance[event], resolved)
         : subscribeEntity(instance[event], ctx.entityIndex, entity, resolved);
+    instance.quiet = false;
+    if (event === 'changeHook') instance.watched = true;
     if (event === 'changeHook' || !isRelationPair(input) || !input.targetQuery) {
-      return unsubscribe;
+      return () => {
+        unsubscribe();
+        syncTraitQuiet(instance);
+      };
     }
     const stop = subscribeRelationFilter(ctx, instance, input, event === 'addHook', listener, entity);
     return () => {
       unsubscribe();
+      syncTraitQuiet(instance);
       stop();
     };
   });
@@ -326,7 +452,7 @@ function resolveHookCallback(
 
     return (entity: Entity, target?: Entity) => {
       // The filter's member set answers for one target, so the cost does not follow its matches.
-      if (target !== undefined && ensureQueryInstance(ctx, targetQuery).entities.has(target)) {
+      if (target !== undefined && holdsEntity(ctx, ensureQueryInstance(ctx, targetQuery), target)) {
         callback(entity, target);
       }
     };
