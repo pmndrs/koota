@@ -314,10 +314,14 @@ describe('Identifiers', () => {
   it('frees a key when its owner is destroyed', () => {
     const query = createQuery(Name('kris'));
     const removed = vi.fn();
+    const unnamed = vi.fn();
     world.onRemove(Name, removed);
-    const player = world.spawn(Name('kris'));
+    world.onEnter([Position, Not(Name)], unnamed);
+    const player = world.spawn(Position, Name('kris'));
     player.destroy();
     expect(removed.mock.calls).toEqual([[player, 'kris']]);
+    // A dying entity only leaves queries, so losing the key lets it into none.
+    expect(unnamed).not.toHaveBeenCalled();
     expect(world.lookup(Name('kris'))).toBeUndefined();
     const replacement = world.spawn(Name('kris'));
     expect(world.query(query).toArray()).toEqual([replacement]);

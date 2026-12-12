@@ -110,7 +110,7 @@ export function releaseConflictingRootKeys(ctx: WorldContext, relation: Relation
     const owner = index.owners.get(key);
     if (owner !== undefined && owner !== entity && hasTraitMembership(ctx, entity, instance.trait)) {
       emitIdentifierRemoval(instance, entity);
-      releaseIdentifierTrait(ctx, entity, instance);
+      releaseIdentifierTrait(ctx, entity, instance, undefined);
     }
   }
 }

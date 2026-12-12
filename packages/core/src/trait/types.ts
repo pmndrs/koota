@@ -225,9 +225,13 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
-  /** Selected when the queries that depend on trait membership change. */
+  /**
+   * Selected when the queries that depend on trait membership change. A batch gives no event,
+   * since the entity's final state says whether the trait was gained or lost.
+   */
   reconcileMembership:
-    ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType) => void) | undefined;
+    | ((ctx: WorldContext, entity: Entity, data: TraitInstance, event: EventType | undefined) => void)
+    | undefined;
   /** Non-tracking queries that include this trait */
   queries: QueryInstance[];
   /** Tracking queries (Added/Changed) that include this trait */
@@ -326,31 +330,3 @@ export type SubscribeTrait<P extends unknown[] = []> = {
 };
 
 export type TraitInstanceArray = (TraitInstance | undefined)[];
-
-/** Work held for later. It takes the world and the entity ahead of its own inputs. */
-export type HeldCall = (
-  ctx: WorldContext,
-  entity: Entity,
-  a: any,
-  b: any,
-  c: any,
-  d: any,
-  e: any
-) => void;
-
-/**
- * What a multi-trait add owes once every trait is in place. The adds of a world share these as
- * stacks. An add publishes what it pushed and pops it, so a spawn made inside a hook nests above
- * the add that is still publishing.
- */
-export type AddBatch = {
-  /** The plain traits gained that a query reads. They reconcile together. */
-  gained: TraitInstance[];
-  gainedCount: number;
-  /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */
-  updates: unknown[];
-  updateCount: number;
-  /** Hooks in argument order, six slots each. An added trait with its target, or a call. */
-  hooks: unknown[];
-  hookCount: number;
-};

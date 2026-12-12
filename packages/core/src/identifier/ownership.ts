@@ -1,17 +1,20 @@
 import { assertsEnabled } from '../build-flags';
+import { reconcileWrite } from '../command/batch';
+import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
-import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
-import { batchQueryUpdates } from '../query/updates';
-import { markTraitChanged } from '../query/tracking';
+import {
+  reconcileDyingIdentifier,
+  reconcileIdentifierAssignment,
+  reconcileIdentifierRemoval,
+} from '../query/reconciliation';
 import { getExclusiveTarget } from '../relation/targets';
-import { reconcileWrite } from '../trait/add-batch';
 import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { revokeTraitMembership, setTraitMembership } from '../trait/membership';
+import { clearTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
-import type { AddBatch, TraitInstance } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 
@@ -23,7 +26,7 @@ export function addIdentifierPair(
   ctx: WorldContext,
   entity: Entity,
   pair: IdentifierPair,
-  batch: AddBatch | undefined
+  batch: WriteBatch | undefined
 ) {
   const trait = pair.identifier[$internal].trait;
   let data = getTraitInstance(ctx.traitInstances, trait);
@@ -104,28 +107,7 @@ export function addSharedIdentifierOwner(
   }
 }
 
-function reconcileIdentifierAssignment(
-  ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  pair: IdentifierPair,
-  previous: IdentifierKey | undefined
-) {
-  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
-    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
-  }
-  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
-  if (data.identifier!.queries.size !== 0) {
-    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
-    reconcileKeyQueries(ctx, entity, data, pair.target);
-  }
-  if (previous !== undefined) {
-    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
-    markTraitChanged(ctx, entity, data);
-  }
-}
-
-/** Release the mapping before membership and callbacks observe its removal. */
+/** Release the mapping in both directions and return the key the entity held. */
 function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
   const eid = getEntityId(entity);
   const index = data.identifier!;
@@ -190,18 +172,30 @@ export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
   emitSubscribers(hook, entity, key);
 }
 
-/** Release the key before membership, then tell the queries of that key. The caller has told the subscribers. */
-export function releaseIdentifierTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  const target = releaseIdentifier(entity, instance);
-  batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
-}
-
-function reconcileIdentifierRemoval(
+/**
+ * Release the key and membership, then reconcile the queries of the trait and of the key. The
+ * caller has told the subscribers. Part of a removal of several traits, it takes that batch and
+ * leaves the reconcile to it.
+ */
+export function releaseIdentifierTrait(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  target: IdentifierKey
+  batch: WriteBatch | undefined
 ) {
-  revokeTraitMembership(ctx, entity, instance.trait);
-  reconcileKeyQueries(ctx, entity, instance, target);
+  const target = releaseIdentifier(entity, instance);
+  clearTraitMembership(ctx, entity, instance);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierRemoval, instance, target);
+}
+
+/**
+ * Release the key of an entity that is being destroyed. The caller has told the subscribers. A
+ * dying entity only leaves the queries of the trait and of the key.
+ */
+export function removeDyingIdentifier(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const target = releaseIdentifier(entity, instance);
+  const eid = getEntityId(entity);
+  instance.masks[eid >>> 10][(eid & 1023) << 2] &= ~instance.bitflag;
+  instance.version++;
+  reconcileDyingIdentifier(ctx, entity, instance, target);
 }

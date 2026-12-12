@@ -1,6 +1,8 @@
+import { runHeldUpdates } from '../command/batch';
+import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import type { IdentifierKey } from '../identifier/types';
+import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
 import { REMOVED_WORD } from '../trait/mask-table';
@@ -16,6 +18,7 @@ import {
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { bindValueReader } from './terms';
 import {
+  markTraitChanged,
   notifyChangedTrackingQueries,
   checkQueryTracking,
   recordQueryTrackingFilter,
@@ -173,7 +176,7 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
 }
 
 /** Reconcile the static queries that filter by a key after an assignment changes. */
-export function reconcileKeyQueries(
+function reconcileKeyQueries(
   ctx: WorldContext,
   entity: Entity,
   data: TraitInstance,
@@ -184,7 +187,7 @@ export function reconcileKeyQueries(
 }
 
 /** Replacement changes key-filtered tracking queries while presence stays the same. */
-export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
+function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
   for (const query of data.trackingQueries) {
     if (query.identifierFilters === undefined) continue;
     // Replacement is not a tracked event, so the recheck reads history and records nothing.
@@ -573,7 +576,7 @@ function batchTraitQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  eventType: EventType
+  eventType: EventType | undefined
 ) {
   batchQueryUpdates(ctx, entity, reconcileTraitQueryLists, instance, eventType);
 }
@@ -582,16 +585,27 @@ function reconcileTraitQueryLists(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  eventType: EventType
+  eventType: EventType | undefined
 ) {
   if (instance.queries.length !== 0) reconcileQueries(ctx, entity, instance.queries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
   if (instance.trackingQueries.length !== 0) {
-    reconcileTrackingQueries(ctx, entity, instance, eventType);
+    reconcileTrackingQueries(
+      ctx,
+      entity,
+      instance,
+      eventType ?? readMembershipChange(entity, instance)
+    );
   }
 }
 
-export function reconcileTrackingQueries(
+/** A batch lists a trait whose membership changed. The entity's final state says which way. */
+function readMembershipChange(entity: Entity, instance: TraitInstance): 'add' | 'remove' {
+  const eid = getEntityId(entity);
+  return instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag ? 'add' : 'remove';
+}
+
+function reconcileTrackingQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
@@ -621,23 +635,53 @@ function tracksTrait(query: QueryInstance, generationId: number, bitflag: number
   return false;
 }
 
-// Counts the multi-trait adds reconciled. Each marks the queries it has matched with its own number.
+// Counts the batches reconciled. Each marks the queries it has matched with its own number.
 let reconciles = 0;
 
 /**
- * Reconcile the queries of the traits an entity gained in one add. Membership is final, so a query
- * that reads several of the traits is matched once and entered once.
+ * The reconcile phase of a batch, which brings every query up to date with what the batch wrote.
+ * No write of a batch touches a query, so this is the one place its queries change. One update
+ * scope covers the whole batch, so each query reports the entity at most once.
  */
-export function reconcileGainedTraits(
+export function reconcileBatch(
   ctx: WorldContext,
   entity: Entity,
-  gained: TraitInstance[],
-  start: number,
-  end: number
+  batch: WriteBatch,
+  traitStart: number,
+  updateStart: number
 ) {
+  if (ctx.subscribedQueryCount) {
+    batchQueryUpdates(ctx, entity, reconcileBatchWrites, batch, traitStart, updateStart);
+  } else reconcileBatchWrites(ctx, entity, batch, traitStart, updateStart);
+}
+
+/**
+ * Membership is final here, so nothing can match a query that the whole batch does not. A query
+ * that reads several of the traits gained or lost is matched once, so it is entered or left at
+ * most once.
+ */
+function reconcileBatchWrites(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: WriteBatch,
+  traitStart: number,
+  updateStart: number
+) {
+  const updateEnd = batch.updateCount;
+  if (updateEnd !== updateStart) runHeldUpdates(ctx, entity, batch.updates, updateStart, updateEnd);
+  const traits = batch.traits;
+  const traitEnd = batch.traitCount;
+  // One trait has no query to share, so it reconciles as a single add or removal does.
+  if (traitEnd - traitStart === 1) {
+    const instance = traits[traitStart];
+    const reconcile = instance.reconcileMembership!;
+    reconcile(ctx, entity, instance, undefined);
+    return;
+  }
+  if (traitEnd === traitStart) return;
   const pass = ++reconciles;
-  for (let i = start; i < end; i++) {
-    const instance = gained[i];
+  for (let i = traitStart; i < traitEnd; i++) {
+    const instance = traits[i];
     const queries = instance.queries;
     for (let j = 0; j < queries.length; j++) {
       const query = queries[j];
@@ -647,7 +691,7 @@ export function reconcileGainedTraits(
     }
     if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, false);
     if (instance.trackingQueries.length !== 0) {
-      reconcileTrackingQueries(ctx, entity, instance, 'add');
+      reconcileTrackingQueries(ctx, entity, instance, readMembershipChange(entity, instance));
     }
   }
 }
@@ -674,4 +718,94 @@ export function bindTargetFilter(
       batchQueryUpdates(ctx, null, apply, sources);
     } else apply(ctx, null, sources);
   };
+}
+
+/**
+ * The reconcile phase of every pair write. The entity lost the previous target, gained the new
+ * one, or both, and `kept` tells whether it held the relation before the write and still does.
+ */
+export function reconcileRelationMove(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  kept: boolean
+): void {
+  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
+    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
+  }
+  if (previous !== undefined)
+    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  if (target === undefined) {
+    if (!kept) instance.reconcileMembership?.(ctx, entity, instance, 'remove');
+    return;
+  }
+  // The pair check below also updates anchored queries.
+  if (!kept && (instance.queries.length || instance.trackingQueries.length)) {
+    instance.reconcileMembership?.(ctx, entity, instance, 'add');
+  }
+  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
+  if (kept && instance.trackingQueries.length !== 0) {
+    reconcileTrackingQueries(ctx, entity, instance, 'add');
+  }
+}
+
+/** The reconcile phase of taking a key. The entity gained the trait, or moved from a previous key. */
+export function reconcileIdentifierAssignment(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  pair: IdentifierPair,
+  previous: IdentifierKey | undefined
+) {
+  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierAssignment, data, pair, previous);
+  }
+  if (previous === undefined) data.reconcileMembership?.(ctx, entity, data, 'add');
+  if (data.identifier!.queries.size !== 0) {
+    if (previous !== undefined) reconcileKeyQueries(ctx, entity, data, previous);
+    reconcileKeyQueries(ctx, entity, data, pair.target);
+  }
+  if (previous !== undefined) {
+    if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
+    markTraitChanged(ctx, entity, data);
+  }
+}
+
+/** The reconcile phase of giving up a key, for the queries of the trait and of the key. */
+export function reconcileIdentifierRemoval(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  target: IdentifierKey
+) {
+  if (ctx.queryRoot === undefined && ctx.subscribedQueryCount) {
+    return batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
+  }
+  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
+  reconcileKeyQueries(ctx, entity, instance, target);
+}
+
+/** A dying entity only leaves the queries of an identifier and of the key it held. */
+export function reconcileDyingIdentifier(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  target: IdentifierKey
+) {
+  batchQueryUpdates(ctx, entity, exitIdentifierQueries, instance, target);
+}
+
+function exitIdentifierQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  target: IdentifierKey
+) {
+  if (instance.reconcileMembership !== undefined) {
+    reconcileDyingTraitQueries(ctx, entity, instance, undefined);
+  }
+  // A query of the key requires the key, so the entity can only leave it.
+  reconcileKeyQueries(ctx, entity, instance, target);
 }

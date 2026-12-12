@@ -1,4 +1,6 @@
+import { holdEmit } from '../command/batch';
 import { beginDefer, endDefer } from '../command/buffer';
+import type { WriteBatch } from '../command/types';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -23,10 +25,9 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { holdHook, holdTraitAdded } from './add-batch';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
+import type { RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -124,12 +125,23 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
  */
 export /* @inline */ function notifyTraitAdded(
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   data: TraitInstance,
   target: string | number | undefined
 ) {
   if (batch === undefined) emitTraitAdded(entity, data, target);
   else holdTraitAdded(batch, data, target);
+}
+
+/** The add hooks of a trait or pair, held only when the trait has a subscriber to call. */
+export function holdTraitAdded(
+  batch: WriteBatch,
+  data: TraitInstance,
+  target: string | number | undefined
+) {
+  const added = data.addHook;
+  const changed = data.changeHook;
+  if (added.count !== 0 || changed.count !== 0) holdEmit(batch, added, target, changed);
 }
 
 /** @inline */
@@ -145,21 +157,12 @@ export function emitTraitAdded(
 /** Scope moves and key replacements tell the old target after the new one is in place. */
 export function notifyReplacedTarget(
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   data: TraitInstance,
   target: string | number
 ) {
   if (batch === undefined) emit(data.removeHook, entity, target);
-  else holdHook(batch, emitReplacedTarget, data, target);
-}
-
-function emitReplacedTarget(
-  _ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  target: string | number
-) {
-  emit(data.removeHook, entity, target);
+  else holdEmit(batch, data.removeHook, target, undefined);
 }
 
 /** Attaches a callback to a trait hook after resolving its entity, exact target or relation filter. */

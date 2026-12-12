@@ -1,7 +1,5 @@
-import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE, REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
@@ -69,33 +67,4 @@ export /* @inline @pure */ function hasTraitMembership(
   if (instance === undefined) return false;
   const eid = getEntityId(entity);
   return !!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag);
-}
-
-/** Flip the membership bit and reconcile every query that includes the trait. */
-export function grantTraitMembership(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  setTraitMembership(ctx, entity, instance);
-  instance.reconcileMembership?.(ctx, entity, instance, 'add');
-}
-
-/**
- * Clear the membership bit and reconcile every query that includes the trait. An entity that
- * does not hold the trait is left alone.
- */
-export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait): void {
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
-  const eid = getEntityId(entity);
-  const mask = instance.masks[eid >>> 10][(eid & 1023) << 2];
-  if ((mask & instance.bitflag) === 0) return;
-
-  /* @cold */ if (assertsEnabled && trait[$internal].relation) {
-    const targets = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-    if (typeof targets === 'number' || (targets !== undefined && targets.length > 0)) {
-      throw new Error(
-        `Koota: [RELATION_INDEX] Remove relation targets before removing their trait membership. Entity ${entity}, trait ${trait.id}.`
-      );
-    }
-  }
-  clearTraitMembership(ctx, entity, instance);
-  instance.reconcileMembership?.(ctx, entity, instance, 'remove');
 }

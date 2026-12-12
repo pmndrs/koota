@@ -1,4 +1,5 @@
 import { assertsEnabled } from '../build-flags';
+import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
@@ -42,7 +43,6 @@ import {
   subscribeTraitRegistered,
 } from '../trait/hooks';
 import { addTrait, upsertTrait } from '../trait/add';
-import { createAddBatch } from '../trait/add-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import {
@@ -127,7 +127,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
-    addBatch: createAddBatch(),
+    writeBatch: createWriteBatch(),
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
