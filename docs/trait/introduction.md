@@ -180,7 +180,7 @@ Koota moves a trait to sparse storage when tables cost more than they save. That
 
 ### Specifying storage
 
-Declare a storage before any world uses the trait and it stays as declared. `setStorage` throws after that, and for machine states, which are always sparse.
+Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
 
 ```js
 // A tag that toggles every few frames

@@ -94,7 +94,7 @@ actions(world).spawnPlayer()
 **Storage**
 
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables. Leave traits undeclared by default.
-- To choose, declare before any world uses the trait. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
+- Pin the storage by setting it before any world sees the trait. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
 **Relations**
 
