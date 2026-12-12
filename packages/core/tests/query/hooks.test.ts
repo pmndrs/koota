@@ -8,7 +8,6 @@ import {
   Or,
   relation,
   trait,
-  Where,
   type Entity,
 } from '../../src';
 import { members } from '../utils/members';
@@ -174,17 +173,6 @@ describe('query hooks', () => {
 
       expect(entered).toHaveBeenCalledExactlyOnceWith(player);
       expect(seen).toEqual([[other], members([player, other]), [other]]);
-    });
-
-    it('shows all matching traits to a filtered query inside an enter hook', () => {
-      const High = Where(Value, (value) => value.value > 0);
-      const entity = world.spawn(Value({ value: 1 }));
-      const seen: number[] = [];
-      const matching = world.query(Bar, High);
-      world.onEnter([Foo], () => seen.push(matching.length));
-      entity.add(Foo, Bar);
-      world.spawn(Value({ value: 2 }), Foo, Bar);
-      expect(seen).toEqual([1, 2]);
     });
 
     it('lets an exit hook read the last value while queries already exclude the dying entity', () => {

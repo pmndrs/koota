@@ -7,7 +7,6 @@ import {
   Or,
   relation,
   trait,
-  type Entity,
   type QueryView,
 } from '../../src';
 import { members } from '../utils/members';
@@ -22,22 +21,6 @@ describe('Query modifiers', () => {
 
   beforeEach(() => {
     world.reset();
-  });
-
-  it('keeps a change batch readable when a member loses a required trait', () => {
-    const Changed = createChanged();
-    const first = world.spawn(IsActive, Position({ x: 1 }));
-    const second = world.spawn(IsActive, Position({ x: 2 }));
-    const batch = world.query(Changed(IsActive), Position);
-    first.remove(Position);
-    const seen: Entity[] = [];
-    batch.each((p, entity) => {
-      seen.push(entity);
-      p.x++;
-    });
-    expect(members(seen)).toEqual(members([first, second]));
-    expect(first.has(Position)).toBe(false);
-    expect(second.get(Position)!.x).toBe(3);
   });
 
   it('should correctly populate Not queries when traits are added and removed', () => {

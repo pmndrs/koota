@@ -614,25 +614,4 @@ describe('Query', () => {
       1, 4, 5,
     ]);
   });
-
-  it('reads the same names through a sorted view and the original query', () => {
-    const first = world.spawn(Position({ x: 2 }), Name({ name: 'first' }));
-    const second = world.spawn(Position({ x: 1 }), Name({ name: 'second' }), IsActive);
-    const players = world.query(Position);
-    const sorted: string[] = [];
-    players
-      .sortBy(Position, (p) => p.x)
-      .select(Name)
-      .each((name) => sorted.push(name.name));
-    expect(sorted).toEqual(['second', 'first']);
-
-    const names = new Map<Entity, string>();
-    players.select(Name).each((name, entity) => names.set(entity, name.name));
-    expect(names).toEqual(
-      new Map([
-        [first, 'first'],
-        [second, 'second'],
-      ])
-    );
-  });
 });

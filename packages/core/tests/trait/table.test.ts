@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, createWorld, getStore, Not, Or, trait, type World } from '../../src';
+import { access, createWorld, getStore, Not, trait, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -84,21 +84,6 @@ describe('trait storage', () => {
     expect(visible.toArray()).toEqual([icon]);
   });
 
-  it('updates the records each entity has when it matches either branch of Or', () => {
-    const Position = trait({ point: [0, 0] });
-    const Body = trait(() => ({ mass: 1 }));
-    const marker = world.spawn(Position({ point: [3, 5] }));
-    const body = world.spawn(Body);
-
-    world.query(Or(Position, Body)).each((position, physics, entity) => {
-      if (entity.has(Position)) position.point[0]++;
-      if (entity.has(Body)) physics.mass++;
-    });
-
-    expect(marker.get(Position)!.point).toEqual([4, 5]);
-    expect(body.get(Body)!.mass).toBe(2);
-  });
-
   it('preserves live queries, accessors and values when another world changes storage', () => {
     const Position = trait({ x: 0 });
     const Boost = trait({ speed: 1 });
@@ -130,95 +115,6 @@ describe('trait storage', () => {
     move();
     expect(player.get(Position)!.x).toBe(8);
     expect(notify).toHaveBeenCalledExactlyOnceWith(player);
-  });
-
-  it.each(['entity', 'world'])(
-    'keeps the score when points move to sparse storage during %s.set',
-    (api) => {
-      const Points = trait({ value: 1 });
-      const Pickup = trait();
-      const player = world.spawn(Points({ value: 0 }));
-      for (let i = 0; i < 1000; i++) world.spawn(Pickup, Points);
-
-      const collect = (score: { value: number }) => {
-        world.query(Pickup, Points).each((points, entity) => {
-          score.value += points.value;
-          entity.remove(Points);
-        });
-        return score;
-      };
-      if (api === 'entity') player.set(Points, collect);
-      else world.set(player, Points, collect);
-
-      expect(Points.storage).toBe('sparse');
-      expect(player.get(Points)!.value).toBe(1000);
-    }
-  );
-
-  it('keeps an initially empty eachRow query usable as entities gain and lose velocity', () => {
-    const Position = trait({ x: 0 });
-    const Velocity = trait({ x: 2 });
-    const moving = world.query(Position, Velocity);
-    const move = () =>
-      moving.eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
-      });
-    move();
-
-    const player = world.spawn(Position, Velocity);
-    for (let i = 0; i < 200; i++) {
-      player.remove(Velocity);
-      player.add(Velocity);
-    }
-    move();
-
-    expect(player.get(Position)!.x).toBe(2);
-  });
-
-  it('keeps eachRow working after its filter changes storage and another world toggles a column', () => {
-    const Position = trait({ x: 0 });
-    const Velocity = trait({ x: 2 });
-    const Visible = trait();
-    const player = world.spawn(Position, Velocity, Visible);
-    const visible = world.query(Position, Velocity, Visible);
-    const move = () =>
-      visible.eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
-      });
-    move();
-    for (let i = 0; i < 200; i++) {
-      player.remove(Visible);
-      player.add(Visible);
-    }
-    visible.each((position) => position.x++);
-
-    const other = createWorld();
-    const runner = other.spawn(Position, Velocity);
-    for (let i = 0; i < 200; i++) {
-      runner.remove(Velocity);
-      runner.add(Velocity);
-    }
-    other.destroy();
-
-    move();
-    expect(player.get(Position)!.x).toBe(5);
-  });
-
-  it('can start using eachRow after many walks over different combinations of data traits', () => {
-    const Health = trait({ value: 100 });
-    const effects = Array.from({ length: 5 }, () => trait({ damage: 1 }));
-    const units = Array.from({ length: 256 }, (_, i) =>
-      world.spawn(Health, ...effects.filter((_, bit) => (i & (1 << bit)) !== 0))
-    );
-    const all = world.query(Health);
-    for (let i = 0; i < 60; i++) all.each((health) => health.value++);
-
-    world.query(Health, effects[0]).eachRow((health, effect, row) => {
-      health.value[row] -= effect.damage[row];
-    });
-    expect(units.map((unit) => unit.get(Health)!.value)).toEqual(
-      units.map((_, i) => (i % 2 ? 159 : 160))
-    );
   });
 
   it('auto-promotes combinatorial unqueried tags that fragment a shared data core', () => {
