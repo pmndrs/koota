@@ -106,6 +106,10 @@ describe('Where', () => {
       p.x = 4;
     });
     expect(unit.get(Position)!.x).toBe(4);
+    view.eachRow((position, row) => {
+      expectTypeOf(position).toEqualTypeOf<{ x: number[] }>();
+      expect(position.x[row]).toBe(4);
+    });
   });
 
   it('combines value filters and updates them after a signaled mutation', () => {

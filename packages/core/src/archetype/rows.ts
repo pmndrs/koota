@@ -4,7 +4,7 @@ import type { Entity } from '../entity/types';
 import { getColumnPage } from '../storage/stores';
 import { allocateColumns, copySharedRow, growArchetypeColumns } from '../storage/table';
 import type { TraitInstance } from '../trait/types';
-import { carryMarks, growMarks, swapMarks } from './marks';
+import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
 import { readArchetypeId, readRow } from './row-pages';
 import { EMPTY_ROW_PAGE } from './space';
 import type { Archetype, ArchetypeGraph, RowGroup } from './types';
@@ -65,13 +65,13 @@ function appendRow(archetype: Archetype, entity: Entity): number {
 
 /**
  * Makes room for more rows. Many archetypes hold a handful of entities, so the columns start with
- * room for sixteen and double from there. A column keeps its identity as it grows.
+ * room for four and double from there. A column keeps its identity as it grows.
  */
 function growArchetype(archetype: Archetype) {
   const { id, instances } = archetype;
   if (archetype.capacity === 0) {
-    archetype.capacity = 16;
-    for (let i = 0; i < instances.length; i++) allocateColumns(instances[i], id, 16);
+    archetype.capacity = 4;
+    for (let i = 0; i < instances.length; i++) allocateColumns(instances[i], id, 4);
   } else {
     archetype.capacity *= 2;
     for (let i = 0; i < instances.length; i++) {
@@ -92,7 +92,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
     entities[row] = moved;
     const eid = getEntityId(moved);
     graph.rows[eid >>> 10][((eid & 1023) << 1) + 1] = row;
-    set.copy(set.columns, id, last, id, row);
+    if (set.columns.length !== 0) set.swap(set.columns, id, last, row);
   }
   const { clears, clearStores } = set;
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);
@@ -142,8 +142,10 @@ export function moveRow(
   const source = graph.byId[from];
   const row = appendRow(target, entity);
   if (source.markCount !== 0) carryMarks(source, old, target, row);
-  if (search) copySharedRow(shared.columns, target.columns, from, old, to, row);
-  else shared.columns.copy(shared.columns.columns, from, old, to, row);
+  if (shared.columns.columns.length !== 0) {
+    if (search) copySharedRow(shared.columns, target.columns, from, old, to, row);
+    else shared.columns.copy(shared.columns.columns, from, old, to, row);
+  }
   removeRow(graph, source, old);
   rows[slot] = to;
   rows[slot + 1] = row;
@@ -175,6 +177,34 @@ export function releaseRow(graph: ArchetypeGraph, eid: number) {
   removeRow(graph, graph.byId[rows[slot]], rows[slot + 1]);
   rows[slot] = 0;
   rows[slot + 1] = 0;
+  graph.revision++;
+}
+
+/**
+ * Lets go of every row of an archetype at once, for entities that are destroyed together. Each
+ * entity loses its record of where it is, the values the rows held are let go and no mark stays.
+ */
+export function releaseRows(graph: ArchetypeGraph, archetype: Archetype) {
+  const { id, entities } = archetype;
+  const count = entities.length;
+  if (count === 0) return;
+  const pages = graph.rows;
+  for (let i = 0; i < count; i++) {
+    const eid = getEntityId(entities[i]);
+    const rows = pages[eid >>> 10];
+    const slot = (eid & 1023) << 1;
+    rows[slot] = 0;
+    rows[slot + 1] = 0;
+  }
+  const { clears, clearStores } = archetype.columns;
+  for (let i = 0; i < clears.length; i++) {
+    const clear = clears[i];
+    const store = clearStores[i];
+    for (let row = 0; row < count; row++) clear(id, row, store);
+  }
+  if (archetype.markCount !== 0) clearMarks(archetype);
+  entities.length = 0;
+  archetype.version++;
   graph.revision++;
 }
 

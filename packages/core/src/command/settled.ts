@@ -4,6 +4,15 @@ import type { SettledCallback } from './types';
 const $whenSettled = Symbol.for('koota.whenSettled');
 const settledListeners = new WeakMap<object, { settled: SettledCallback; version: number }>();
 
+/** Whether any listener in the list still needs a notification in the current round. */
+export function needsNotification(listeners: Iterable<object>): boolean {
+  for (const listener of listeners) {
+    const entry = settledListeners.get(listener);
+    if (entry === undefined || entry.version !== entry.settled.version) return true;
+  }
+  return false;
+}
+
 /**
  * Wrap a hook callback to read the world once its pending structural changes have applied.
  * Reuse the same wrapper across subscriptions to coalesce their notifications per world.

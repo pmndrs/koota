@@ -16,11 +16,22 @@ export class AccessCache {
   declare store: Store | undefined;
   declare masks: Uint32Array[] | undefined;
   declare bitflag: number | undefined;
+  declare rows: Uint32Array[] | undefined;
+  declare inArchetype: boolean[] | undefined;
   declare settled: boolean | undefined;
+  /** Added once if an unpinned table trait promotes to sparse storage, preserving kConst on M1. */
+  declare moved: AccessCache | undefined;
 }
 
 /** Lets go of the world an access remembers, so its next call looks again. */
 export function releaseAccessCache(cache: AccessCache) {
-  cache.world = cache.ctx = cache.instance = cache.store = cache.masks = undefined;
+  cache.world =
+    cache.ctx =
+    cache.instance =
+    cache.store =
+    cache.masks =
+    cache.rows =
+    cache.inArchetype =
+      undefined;
   if (cache.settled) cache.settled = false;
 }

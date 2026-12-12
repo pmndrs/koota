@@ -6,12 +6,12 @@
 
 /** The id of the archetype an entity is in. It is 0 for an entity that is not placed. */
 export /* @inline @pure */ function readArchetypeId(rows: Uint32Array[], eid: number): number {
-  return rows[eid >>> 10][(eid & 1023) << 1];
+  return rows[eid >>> 10][(eid << 22) >>> 21];
 }
 
 /** The row an entity has in its archetype. */
 export /* @inline @pure */ function readRow(rows: Uint32Array[], eid: number): number {
-  return rows[eid >>> 10][((eid & 1023) << 1) + 1];
+  return rows[eid >>> 10][((eid << 22) >>> 21) + 1];
 }
 
 /**
@@ -20,7 +20,7 @@ export /* @inline @pure */ function readRow(rows: Uint32Array[], eid: number): n
  * that is not placed, and the row in o.
  */
 export function compileRowLookup(rows: string): string {
-  return `var w = ${rows}[index >>> 10], s = (index & 1023) << 1, p = w[s], o = w[s + 1];`;
+  return `var w = ${rows}[index >>> 10], s = (index << 22) >>> 21, p = w[s], o = w[s + 1];`;
 }
 
 /**

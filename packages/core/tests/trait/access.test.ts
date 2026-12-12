@@ -69,6 +69,19 @@ describe('access', () => {
     expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
   });
 
+  it('reads and writes a trait with a tuple field', () => {
+    const Body = trait({ point: [0, 0] as const, mass: 1 });
+    const bodies = access(Body);
+    const entity = world.spawn(Body);
+    const other = world.spawn(Body({ point: [7, 8] }));
+
+    bodies.write(world, entity, { point: [3, 4] });
+
+    expect(bodies.read(world, entity)).toEqual({ point: [3, 4], mass: 1 });
+    expect(entity.get(Body)).toEqual({ point: [3, 4], mass: 1 });
+    expect(bodies.read(world, other)).toEqual({ point: [7, 8], mass: 1 });
+  });
+
   it('answers whether an entity holds the trait', () => {
     const Mass = trait({ amount: 1 });
     const masses = access(Mass);
@@ -103,6 +116,37 @@ describe('access', () => {
   it('is made once per trait and refuses traits without data', () => {
     expect(access(Position)).toBe(positions);
     expect(() => access(trait())).toThrow(/tag has none/);
+  });
+
+  it('keeps working after promotion, including destructured functions and reset', () => {
+    const Shield = trait({ hp: 10 });
+    const shields = access(Shield);
+    const { read, readInto, write, has } = shields;
+    const entities = Array.from({ length: 64 }, () => world.spawn(Position, Shield({ hp: 10 })));
+    const first = entities[0];
+    expect(read(world, first)).toEqual({ hp: 10 });
+
+    for (let round = 0; round < 20; round++) {
+      for (const entity of entities) {
+        entity.remove(Shield);
+        entity.add(Shield({ hp: round }));
+      }
+    }
+    expect(Shield.storage).toBe('sparse');
+
+    const changed: number[] = [];
+    const unsub = world.onChange(Shield, (entity) => changed.push(entity));
+    write(world, first, { hp: 77 });
+    expect(has(world, first)).toBe(true);
+    expect(read(world, first)).toEqual({ hp: 77 });
+    expect(readInto(world, first, { hp: 0 })).toEqual({ hp: 77 });
+    expect(changed).toEqual([first]);
+    unsub();
+
+    world.reset();
+    const fresh = world.spawn(Shield({ hp: 5 }));
+    expect(has(world, fresh)).toBe(true);
+    expect(read(world, fresh)).toEqual({ hp: 5 });
   });
 
   it('requires a live entity that holds the trait', () => {

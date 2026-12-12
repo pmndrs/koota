@@ -41,6 +41,12 @@ export function returnLists(batch: AddBatch, traits: TraitInstance[], values: un
   batch.values = values;
 }
 
+/** Hands back a borrowed list of traits that came with no values, as a removal or a placement has. */
+export function returnTraitList(batch: AddBatch, traits: TraitInstance[]) {
+  while (traits.length > 1) traits.pop();
+  batch.traits = traits;
+}
+
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */
 export function holdQueryUpdate(
   batch: AddBatch,

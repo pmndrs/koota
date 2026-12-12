@@ -141,6 +141,8 @@ export type ViewBinding = {
   targets: (SparseSet | undefined)[];
   /** What the query last laid out for this selection, made on first use. */
   layout: SelectionLayout | null;
+  /** A row walk still needs its columns together after the layout is rebuilt. */
+  usesRows: boolean;
   /** The live view a supplier keeps for this selection, created on first use. */
   view: LiveView | null;
   /**
@@ -218,9 +220,12 @@ export type TargetFilter = {
  * is one. A list that an ordered relation keeps has none.
  */
 export type ViewScope = {
+  isTracking: boolean;
   /** Selections already resolved, so the same one is bound once. */
   viewBindings: ViewBinding[];
   filters: { pairs: readonly TargetFilter[] } | null;
+  /** The query's trait masks, used to know when selected table traits are always present. */
+  masks: number[];
   /** The lists the scope's sequence lies in, when it lies in more than its own. */
   nodes: readonly unknown[] | null;
   /**

@@ -18,29 +18,39 @@ function unroll(stride: number, statement: (c: number) => string): string {
 
 // Keys only appear as property names, so shared scratch locals cannot collide.
 // Set runs only for members, so add has already created their pages.
-/** Source that writes the keys a value has at page p and offset o and returns whether one changed. */
-function compileSoASet(schema: Schema, locate: string): string {
+/** Source that writes the keys a value has at page p and offset o. */
+export function compileSoASetBody(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const keys = Object.keys(schema);
   let hasTuple = false;
   const writes = keys
-    .map((key) => {
+    .map((key, k) => {
+      const col = column(key, k);
       const stride = getStride(schema, key);
       if (stride === 0) {
-        return `if ('${key}' in value && (c = store.${key}[p])[o] !== (v = value.${key})) { c[o] = v; changed = true; }`;
+        return `if ('${key}' in value) ${col}[p][o] = value.${key};`;
       }
       hasTuple = true;
-      // Diff each element so writing an equal tuple reports no change.
-      return `if ('${key}' in value) { c = store.${key}[p]; v = value.${key}; b = o * ${stride}; ${unroll(
+      return `if ('${key}' in value) { tc = ${col}[p]; tv = value.${key}; tb = o * ${stride}; ${unroll(
         stride,
-        (i) => `if (c[b + ${i}] !== v[${i}]) { c[b + ${i}] = v[${i}]; changed = true; }`
+        (i) => `tc[tb + ${i}] = tv[${i}];`
       )} }`;
     })
     .join('\n    ');
 
+  // The names are its own, so the body can sit in any function that has p, o and value.
+  return `${hasTuple ? 'var tc, tv, tb;\n        ' : ''}${writes}`;
+}
+
+function compileSoASet(
+  schema: Schema,
+  locate: string,
+  column?: (key: string, k: number) => string
+): string {
   return `${locate}
-        var changed = false, c, v${hasTuple ? ', b' : ''};
-        ${writes}
-        return changed;`;
+        ${compileSoASetBody(schema, column)}`;
 }
 
 function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
@@ -49,21 +59,21 @@ function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
 
 /**
  * A writer of a schema record by one index, compiled around the rows and the store it writes, as
- * the reader below is.
+ * the reader below is. Column arrays are hoisted once so every write skips store property loads.
  */
 export function createRowSetter(
   schema: Schema,
   locate: string,
   rows: unknown,
-  store: unknown,
-  moved?: unknown
-): (index: number, value: unknown) => boolean {
+  store: unknown
+): (index: number, value: unknown) => void {
+  const keys = Object.keys(schema);
+  const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
   return new Function(
     'rows',
     'store',
-    'moved',
-    `return function (index, value) { ${compileSoASet(schema, locate)} };`
-  )(rows, store, moved);
+    `${binds} return function (index, value) { ${compileSoASet(schema, locate, (_, k) => `s${k}`)} };`
+  )(rows, store);
 }
 
 /** Source that writes every key at page p and offset o, from value or its schema default. */
@@ -147,19 +157,23 @@ export function createRowReader(
   schema: Schema,
   locate: string,
   rows: unknown,
-  store: unknown,
-  moved?: unknown
+  store: unknown
 ): (index: number, out?: Record<string, unknown>) => unknown {
+  const keys = Object.keys(schema);
+  const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
+  const col = (_: string, k: number) => `s${k}`;
   return new Function(
     'rows',
     'store',
-    'moved',
-    `return function (index, out) {
+    'miss',
+    `${binds}
+      function fill(p, o, out) { ${compileSoAFill(schema, col)} }
+      return function (index, out) {
         ${locate}
-        if (out === undefined) { ${compileSoASnapshot(schema)} }
-        ${compileSoAFill(schema)}
+        if (out !== undefined) return fill(p, o, out);
+        ${compileSoASnapshot(schema, col)}
       };`
-  )(rows, store, moved);
+  )(rows, store, noop);
 }
 
 /** Prepare one complete value with add semantics without allocating or changing storage. */
@@ -196,17 +210,20 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
  * Source that returns a new record of the values at page p and offset o. Tuples are copied into
  * fresh arrays, so the result never aliases storage.
  */
-function compileSoASnapshot(schema: Schema): string {
+export function compileSoASnapshot(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const keys = Object.keys(schema);
   const pages = keys
     .map((key, k) => {
       const stride = getStride(schema, key);
-      return stride === 0 ? '' : `var c${k} = store.${key}[p], b${k} = o * ${stride};`;
+      return stride === 0 ? '' : `var c${k} = ${column(key, k)}[p], b${k} = o * ${stride};`;
     })
     .join(' ');
   const fields = keys.map((key, k) => {
     const stride = getStride(schema, key);
-    if (stride === 0) return `${key}: store.${key}[p][o]`;
+    if (stride === 0) return `${key}: ${column(key, k)}[p][o]`;
     return `${key}: [${Array.from({ length: stride }, (_, c) => `c${k}[b${k} + ${c}]`).join(', ')}]`;
   });
   return `${pages}
@@ -217,12 +234,15 @@ function compileSoASnapshot(schema: Schema): string {
  * Source that fills the caller's record out with the values at page p and offset o and returns
  * it. Tuples are copied into the arrays it already holds, so nothing is allocated.
  */
-function compileSoAFill(schema: Schema): string {
+export function compileSoAFill(
+  schema: Schema,
+  column: (key: string, k: number) => string = (key) => `store.${key}`
+): string {
   const writes = Object.keys(schema)
     .map((key, k) => {
       const stride = getStride(schema, key);
-      if (stride === 0) return `out.${key} = store.${key}[p][o];`;
-      return `var c${k} = store.${key}[p], b${k} = o * ${stride}, d${k} = out.${key}; ${unroll(
+      if (stride === 0) return `out.${key} = ${column(key, k)}[p][o];`;
+      return `var c${k} = ${column(key, k)}[p], b${k} = o * ${stride}, d${k} = out.${key}; ${unroll(
         stride,
         (c) => `d${k}[${c}] = c${k}[b${k} + ${c}];`
       )}`;
@@ -275,16 +295,6 @@ function createSoARecordFunction(schema: Schema): () => any {
   return new Function('schema', `return function () { return { ${fields.join(', ')} }; };`)(schema);
 }
 
-function createAoSSetFunction(_schema: Schema): SetAccessor {
-  return (_ctx, index, store, value) => {
-    const page = store[index >>> 10],
-      o = index & 1023;
-    if (value === page[o]) return false;
-    page[o] = value;
-    return true;
-  };
-}
-
 function createAoSAddFunction(schema: Schema): AddAccessor {
   return (_ctx, index, store, value) => {
     const p = index >>> 10;
@@ -294,6 +304,10 @@ function createAoSAddFunction(schema: Schema): AddAccessor {
 }
 
 export const readAoS: GetAccessor = (_ctx, index, store) => store[index >>> 10][index & 1023];
+
+export const writeAoS: SetAccessor = (_ctx, index, store, value) => {
+  store[index >>> 10][index & 1023] = value;
+};
 
 export const noop = () => undefined;
 
@@ -305,8 +319,8 @@ const createAddFunction: Record<StoreType, (schema: Schema) => AddAccessor> = {
 
 const createSetFunction: Record<StoreType, (schema: Schema, locate: string) => SetAccessor> = {
   soa: createSoASetFunction,
-  aos: createAoSSetFunction,
-  tag: () => () => false,
+  aos: () => writeAoS,
+  tag: () => noop,
 };
 
 const createGetFunction: Record<StoreType, (schema: Schema, locate: string) => GetAccessor> = {
@@ -338,17 +352,15 @@ export const createRecordFunction: Record<StoreType, (schema: Schema) => () => a
 };
 
 /**
- * Whether a value that is absent or an object can be stored as it is. Scalar defaults run no user
- * code and nothing in them can throw, and a tag stores nothing, so such a trait can be added to
- * a new entity with nothing prepared first.
+ * Whether a value that is absent or an object can be stored as it is. Scalar and tuple defaults
+ * run no user code and nothing in them can throw, and a tag stores nothing, so such a trait can
+ * be added to a new entity with nothing prepared first.
  */
 export function storesDirectly(schema: Schema, type: StoreType): boolean {
   if (type === 'tag') return true;
   return (
     type === 'soa' &&
-    Object.values(schema).every(
-      (field) => typeof field !== 'function' && !Array.isArray(field) && !isRequired(field)
-    )
+    Object.values(schema).every((field) => typeof field !== 'function' && !isRequired(field))
   );
 }
 

@@ -55,9 +55,12 @@ export class EntityView {
    * A list of the view's entities, which the caller owns. A caller that has a list nobody else
    * reads may hand it over to be filled again.
    */
-  gather(_into?: Entity[]): Entity[] {
+  gather(into?: Entity[]): Entity[] {
     const { dense, length } = this.getSource();
-    return dense.slice(0, length) as Entity[];
+    if (into === undefined) return dense.slice(0, length) as Entity[];
+    for (let i = 0; i < length; i++) into[i] = dense[i] as Entity;
+    while (into.length > length) into.pop();
+    return into;
   }
 
   /** A number that changes when the sequence gains or loses an entity. A plain list has none. */

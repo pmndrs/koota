@@ -42,12 +42,12 @@ export type Archetype = {
    * One column of bits for each marked trait of the graph, in the graph's order. A bit is set
    * while the entity of its row holds the trait.
    */
-  marks: Uint32Array[];
+  marks: Int32Array[];
   /**
    * The second level of each of those columns: one bit per word of the column, set while the
    * word has a mark. A walk reads it first and skips the stretches where nothing is marked.
    */
-  markHeads: Uint32Array[];
+  markHeads: Int32Array[];
   /** How many bits each of those columns has set, so the rows a trait marks are counted already. */
   markCounts: number[];
   /** How many bits are set in all. A row move has marks to carry only when there are some. */

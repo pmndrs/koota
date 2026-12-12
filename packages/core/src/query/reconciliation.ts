@@ -15,11 +15,10 @@ import {
   recheckQuery,
 } from './updates';
 import {
-  matchesBefore,
+  diffQueryMasks,
   matchesMaskWord,
   matchesQuery,
   matchesQueryFilters,
-  matchesQueryMasks,
   matchesQueryWithFilters,
   readHeld,
 } from './matching';
@@ -38,20 +37,16 @@ function reconcileUnlisted(
   entity: Entity,
   flips: number[] | null,
   generation: number,
-  bit: number
+  bit: number,
+  eid = getEntityId(entity),
+  words = getMatchWords(ctx.archetypes, eid)
 ) {
   if (ctx.destroying === entity) {
     releaseDyingMatch(ctx, query, entity, false);
     return;
   }
-  const eid = getEntityId(entity);
-  const words = getMatchWords(ctx.archetypes, eid);
-  const masks = query.masks;
-  const entityMasks = ctx.entityMasks;
-  const matches = matchesQueryMasks(masks, entityMasks, words, eid);
-  if (matches !== matchesBefore(masks, entityMasks, words, eid, flips, generation, bit)) {
-    notifyTransition(query, entity, matches);
-  }
+  const diff = diffQueryMasks(query.masks, ctx.entityMasks, words, eid, flips, generation, bit);
+  if (diff !== 0) notifyTransition(query, entity, diff > 0);
 }
 
 /**
@@ -101,10 +96,30 @@ export function reconcileMove(
     }
   }
   reconcileMovedQueries(ctx, entity, added, removed);
+  const multi = added.length + removed.length > 1;
+  let seen = 0;
   for (let i = 0; i < removed.length; i++) {
-    reconcileListedQueries(ctx, entity, removed[i], 'remove', 0);
+    const instance = removed[i];
+    if (
+      instance.keptQueryCount !== 0 ||
+      instance.trackingQueries.length !== 0 ||
+      instance.anchorRelations.length !== 0
+    ) {
+      if (multi && seen === 0) seen = ++ctx.moveId;
+      reconcileListedQueries(ctx, entity, instance, 'remove', seen);
+    }
   }
-  for (let i = 0; i < added.length; i++) reconcileListedQueries(ctx, entity, added[i], 'add', 0);
+  for (let i = 0; i < added.length; i++) {
+    const instance = added[i];
+    if (
+      instance.keptQueryCount !== 0 ||
+      instance.trackingQueries.length !== 0 ||
+      instance.anchorRelations.length !== 0
+    ) {
+      if (multi && seen === 0) seen = ++ctx.moveId;
+      reconcileListedQueries(ctx, entity, instance, 'add', seen);
+    }
+  }
 }
 
 /** Whether a query that keeps entities reads a trait of a move. */
@@ -138,10 +153,12 @@ function reconcileMovedQueries(
 ) {
   let flips: number[] | undefined;
   let id = 0;
+  let eid = 0;
+  let words: number[] | undefined;
   for (let n = 0; n < 2; n++) {
     const instances = n === 0 ? removed : added;
     for (let i = 0; i < instances.length; i++) {
-      // A subscriber can add a query or drop one, so the list is read as it stands.
+      // A relation filter can keep the matches of a query that has no list of its own.
       const queries = instances[i].queries;
       for (let q = 0; q < queries.length; q++) {
         const query = queries[q];
@@ -149,10 +166,12 @@ function reconcileMovedQueries(
         if (flips === undefined) {
           flips = markMoveFlips(ctx, added, removed);
           id = ++ctx.moveId;
+          eid = getEntityId(entity);
+          words = getMatchWords(ctx.archetypes, eid);
         }
         if (query.seenAt === id) continue;
         query.seenAt = id;
-        reconcileUnlisted(ctx, query, entity, flips, 0, 0);
+        reconcileUnlisted(ctx, query, entity, flips, 0, 0, eid, words);
       }
     }
   }
@@ -720,17 +739,19 @@ function reconcileListedQueries(
   eventType: EventType,
   seen: number
 ) {
-  const queries = instance.queries;
-  const count = queries.length;
-  for (let i = 0; i < count; i++) {
-    const query = queries[i];
-    if (query === undefined) break;
-    if (!query.listed) continue;
-    if (seen !== 0) {
-      if (query.seenAt === seen) continue;
-      query.seenAt = seen;
+  if (instance.keptQueryCount !== 0) {
+    const queries = instance.queries;
+    const count = queries.length;
+    for (let i = 0; i < count; i++) {
+      const query = queries[i];
+      if (query === undefined) break;
+      if (!query.listed) continue;
+      if (seen !== 0) {
+        if (query.seenAt === seen) continue;
+        query.seenAt = seen;
+      }
+      reconcileStaticQuery(ctx, entity, query);
     }
-    reconcileStaticQuery(ctx, entity, query);
   }
   if (instance.anchorRelations.length !== 0) {
     reconcileAnchoredQueries(ctx, entity, instance, false, seen);

@@ -1,4 +1,12 @@
-import type { $held, $read, $write } from '../internal';
+import type {
+  $held,
+  $movedRead,
+  $movedSparse,
+  $movedWrite,
+  $read,
+  $sparse,
+  $write,
+} from '../internal';
 import type { Entity } from '../entity/types';
 import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -124,7 +132,7 @@ export type Norm<T extends Schema> =
 // trait's accessor finds the entity's row through the world.
 export type AddAccessor = (ctx: WorldContext, index: number, store: any, value?: any) => void;
 
-export type SetAccessor = (ctx: WorldContext, index: number, store: any, value: any) => boolean;
+export type SetAccessor = (ctx: WorldContext, index: number, store: any, value: any) => void;
 
 export type GetAccessor = (ctx: WorldContext, index: number, store: any) => any;
 
@@ -155,6 +163,12 @@ export type CursorCompiler = {
   createReader(
     store: Store<any>,
     visit: (record: object, index: number) => void
+  ): (entities: readonly Entity[]) => void;
+  /** Reads one borrowed table record per entity, in the given order. */
+  createTableReader(
+    rows: Uint32Array[],
+    store: Store<any>,
+    visit: (record: object | undefined, index: number) => void
   ): (entities: readonly Entity[]) => void;
   compile(cursor: string, store: string, page?: string, offset?: string): CursorSource;
   /**
@@ -198,7 +212,7 @@ export type ColumnSet = {
   columns: unknown[][][];
   /** How many elements a row takes in each column. */
   strides: number[];
-  /** Copies one row to a row of another archetype or of the same one. Compiled for the strides. */
+  /** Copies one row to a row of another archetype. Compiled for the strides. */
   copy: (
     columns: unknown[][][],
     fromArchetype: number,
@@ -206,6 +220,8 @@ export type ColumnSet = {
     toArchetype: number,
     to: number
   ) => void;
+  /** Copies one row to another row of the same archetype, loading each column once. */
+  swap: (columns: unknown[][][], archetype: number, from: number, to: number) => void;
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];
@@ -214,27 +230,23 @@ export type ColumnSet = {
    * Compiled the first time an entity is born into the archetype, since most are only moved into.
    */
   fill: ((row: number) => void) | undefined;
+  /** Writes only schema defaults for a new row when no trait values were given on spawn. */
+  fillDefaults: ((row: number) => void) | undefined;
 };
 
 /**
- * What a trait carries for access by entity id alone: a reader and a writer of its record, and
- * while it is stored in tables the list of archetypes that hold it, by archetype id.
+ * What a trait carries for access by entity id alone: a reader, writer, table membership list,
+ * and sparse flag. Written once on first shared registration, with promoted traits adding the
+ * moved symbols so unpromoted traits retain V8 constant-field tracking.
  */
 export type EntityAccess = {
-  [$read]?: (eid: number, out?: Record<string, unknown>) => unknown;
-  [$write]?: (eid: number, value: unknown) => boolean | undefined;
+  [$read]?: ((eid: number, out?: Record<string, unknown>) => unknown) | undefined;
+  [$write]?: ((eid: number, value: unknown) => void) | undefined;
   [$held]?: boolean[];
-};
-
-/**
- * Where a table trait's reader and writer by entity id go when they find no row for the trait.
- * Both are empty while the trait is stored in tables, so a miss answers that the entity lacks it.
- * Once the trait is stored by entity id they hold its reader and writer there. The two the trait
- * was first given are never replaced, so code that names the trait keeps reading them as constants.
- */
-export type MovedAccess = {
-  read: ((eid: number, out?: Record<string, unknown>) => unknown) | null;
-  write: ((eid: number, value: unknown) => boolean | undefined) | null;
+  [$sparse]?: boolean | undefined;
+  [$movedRead]?: ((eid: number, out?: Record<string, unknown>) => unknown) | undefined;
+  [$movedWrite]?: ((eid: number, value: unknown) => void) | undefined;
+  [$movedSparse]?: boolean | undefined;
 };
 
 /** What table storage compiles for a trait's schema: how to fill a row and how to empty one. */

@@ -1,3 +1,4 @@
+import { findWithoutArchetype } from '../archetype/graph';
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { $internal } from '../internal';
@@ -82,32 +83,58 @@ export function stampArchetypes(nodes: Archetype[]): number {
 /**
  * What the row walks of a world have to say about moving a table trait to storage by entity id,
  * in nanoseconds as measured, as what the move would save and what it would cost. A walk that
- * names the trait would read a bit for each 32 of the rows it could match and find its matches
- * apart. A match costs a half when the walk reads the trait's value, which it then finds by
- * entity, and a tenth when it only tests for the trait, as it does for a tag or a trait it
- * excludes. A walk that does not name it stops going through each archetype the trait splits
- * off, at 3.6 each.
+ * names the trait scans its two-level mark bitmap and pays 0.5 per matched row to read a data
+ * record by entity id or 0.1 to test a mark bit. A walk that does not name it stops visiting
+ * each archetype that merges into its counterpart without the trait, saving 6 ns per merge.
  */
 export function weighRowWalks(
   ctx: WorldContext,
-  instance: TraitInstance,
-  rows: number
+  instance: TraitInstance
 ): { saved: number; cost: number } {
-  const { generationId, bitflag } = instance;
+  const { generationId, bitflag, edge } = instance;
+  const isTag = instance.trait[$internal].type === 'tag';
+  const graph = ctx.archetypes;
   let saved = 0;
   let cost = 0;
   for (const query of ctx.queriesHashMap.values()) {
+    // A multi-trait eachRow needs its selected columns to keep sharing rows.
+    const bindings = query.viewBindings;
+    for (let b = 0; b < bindings.length; b++) {
+      const binding = bindings[b];
+      if (binding.usesRows && binding.instances.length > 1 && binding.instances.includes(instance)) {
+        return { saved: 0, cost: Infinity };
+      }
+    }
     const nodes = query.nodes;
     if (query.walks === 0 || nodes === null) continue;
     if (query.traitInstances.includes(instance)) {
-      const read = instance.trait[$internal].type !== 'tag' && requiresTrait(query, instance);
-      cost += query.walks * (20 + rows / 32 + (read ? 0.5 : 0.1) * countArchetypeRows(nodes));
-    } else {
-      let split = 0;
+      const required = requiresTrait(query, instance);
+      let matched = 0;
+      let scanned = 0;
       for (let i = 0; i < nodes.length; i++) {
-        if ((nodes[i].words[generationId] & bitflag) !== 0) split++;
+        const node = nodes[i];
+        const len = node.entities.length;
+        if (len === 0) continue;
+        matched += len;
+        scanned += len;
+        if (required) {
+          const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
+          if (without !== undefined) scanned += without.entities.length;
+        }
       }
-      saved += query.walks * 3.6 * split;
+      // Two-level markHeads skip 1024 empty rows per bit, capping scanned words for rare traits.
+      const markWords = Math.min(scanned / 32, scanned / 1024 + matched);
+      const perMatch = !isTag && required ? 0.5 : 0.1;
+      cost += query.walks * (20 + markWords + perMatch * matched);
+    } else {
+      let merged = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node.entities.length === 0 || (node.words[generationId] & bitflag) === 0) continue;
+        const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
+        if (without !== undefined && without.entities.length !== 0) merged++;
+      }
+      saved += query.walks * 6 * merged;
     }
   }
   return { saved, cost };

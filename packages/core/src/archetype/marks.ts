@@ -26,17 +26,17 @@ function setMark(archetype: Archetype, slot: number, row: number) {
   const column = archetype.marks[slot];
   const w = row >>> 5;
   const word = column[w];
-  column[w] = word | (1 << (row & 31));
-  if (word === 0) archetype.markHeads[slot][w >>> 5] |= 1 << (w & 31);
+  column[w] = word | (1 << row);
+  if (word === 0) archetype.markHeads[slot][w >>> 5] |= 1 << w;
 }
 
 /** Clears the mark of a row, and the head of its word when that was the word's last mark. */
 function clearMark(archetype: Archetype, slot: number, row: number) {
   const column = archetype.marks[slot];
   const w = row >>> 5;
-  const word = column[w] & ~(1 << (row & 31));
+  const word = column[w] & ~(1 << row);
   column[w] = word;
-  if (word === 0) archetype.markHeads[slot][w >>> 5] &= ~(1 << (w & 31));
+  if (word === 0) archetype.markHeads[slot][w >>> 5] &= ~(1 << w);
 }
 
 /**
@@ -52,9 +52,9 @@ export function ensureMarks(graph: ArchetypeGraph, instance: TraitInstance): num
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     const { entities, capacity } = node;
-    const column = new Uint32Array((capacity + 31) >>> 5);
+    const column = new Int32Array((capacity + 31) >>> 5);
     node.marks.push(column);
-    node.markHeads.push(new Uint32Array((column.length + 31) >>> 5));
+    node.markHeads.push(new Int32Array((column.length + 31) >>> 5));
     let count = 0;
     for (let row = 0; row < entities.length; row++) {
       const eid = getEntityId(entities[row]);
@@ -73,8 +73,8 @@ export function ensureMarks(graph: ArchetypeGraph, instance: TraitInstance): num
 /** Gives a new archetype a column for every marked trait. It has no rows, so they are empty. */
 export function addMarkColumns(graph: ArchetypeGraph, archetype: Archetype) {
   for (let i = 0; i < graph.marked.length; i++) {
-    archetype.marks.push(new Uint32Array(0));
-    archetype.markHeads.push(new Uint32Array(0));
+    archetype.marks.push(new Int32Array(0));
+    archetype.markHeads.push(new Int32Array(0));
     archetype.markCounts.push(0);
   }
 }
@@ -83,10 +83,10 @@ export function addMarkColumns(graph: ArchetypeGraph, archetype: Archetype) {
 export function growMarks(archetype: Archetype) {
   const { marks, markHeads, capacity } = archetype;
   for (let i = 0; i < marks.length; i++) {
-    const column = new Uint32Array((capacity + 31) >>> 5);
+    const column = new Int32Array((capacity + 31) >>> 5);
     column.set(marks[i]);
     marks[i] = column;
-    const heads = new Uint32Array((column.length + 31) >>> 5);
+    const heads = new Int32Array((column.length + 31) >>> 5);
     heads.set(markHeads[i]);
     markHeads[i] = heads;
   }
@@ -95,20 +95,32 @@ export function growMarks(archetype: Archetype) {
 /** Marks the row of an entity that gained the trait. */
 export function markRow(marks: RowMarks, eid: number) {
   const ids = marks.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
+  const slot = (eid << 22) >>> 21;
   const archetype = marks.byId[ids[slot]];
-  setMark(archetype, marks.slot, ids[slot + 1]);
-  archetype.markCounts[marks.slot]++;
+  const markSlot = marks.slot;
+  const row = ids[slot + 1];
+  const column = archetype.marks[markSlot];
+  const w = row >>> 5;
+  const word = column[w];
+  column[w] = word | (1 << row);
+  if (word === 0) archetype.markHeads[markSlot][w >>> 5] |= 1 << w;
+  archetype.markCounts[markSlot]++;
   archetype.markCount++;
 }
 
 /** Clears the mark on the row of an entity that lost the trait. */
 export function unmarkRow(marks: RowMarks, eid: number) {
   const ids = marks.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
+  const slot = (eid << 22) >>> 21;
   const archetype = marks.byId[ids[slot]];
-  clearMark(archetype, marks.slot, ids[slot + 1]);
-  archetype.markCounts[marks.slot]--;
+  const markSlot = marks.slot;
+  const row = ids[slot + 1];
+  const column = archetype.marks[markSlot];
+  const w = row >>> 5;
+  const word = column[w] & ~(1 << row);
+  column[w] = word;
+  if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
+  archetype.markCounts[markSlot]--;
   archetype.markCount--;
 }
 
@@ -120,7 +132,7 @@ export function unmarkRow(marks: RowMarks, eid: number) {
 export function carryMarks(from: Archetype, old: number, to: Archetype, row: number) {
   const left = from.marks;
   const marks = to.marks;
-  const held = 1 << (old & 31);
+  const held = 1 << old;
   for (let i = 0; i < marks.length; i++) {
     if ((left[i][old >>> 5] & held) === 0) continue;
     setMark(to, i, row);
@@ -138,7 +150,7 @@ export function swapMarks(archetype: Archetype, row: number, last: number) {
   const { marks, markCounts } = archetype;
   for (let i = 0; i < marks.length; i++) {
     const column = marks[i];
-    const held = (column[last >>> 5] & (1 << (last & 31))) !== 0;
+    const held = (column[last >>> 5] & (1 << last)) !== 0;
     if (held) clearMark(archetype, i, last);
     if (row === last) {
       if (held) {
@@ -155,6 +167,17 @@ export function swapMarks(archetype: Archetype, row: number, last: number) {
     if (held && !vacated) setMark(archetype, i, row);
     else if (vacated && !held) clearMark(archetype, i, row);
   }
+}
+
+/** Clears every mark of an archetype whose rows all go at once. */
+export function clearMarks(archetype: Archetype) {
+  const { marks, markHeads, markCounts } = archetype;
+  for (let i = 0; i < marks.length; i++) {
+    marks[i].fill(0);
+    markHeads[i].fill(0);
+    markCounts[i] = 0;
+  }
+  archetype.markCount = 0;
 }
 
 /**
@@ -207,9 +230,8 @@ export function compileMarkedRows(test: MarkTest): MarkedRows {
   }
   // The archetype counts the marks of each trait, which says when every row passes.
   bind += ` var mc = mka.markCounts, mfull = ${full.join(' && ')};`;
-  // A single column is read as an unsigned number, which the loops want as an integer.
-  const word = terms.length === 1 ? `${terms[0]} | 0` : terms.join(' & ');
-  const head = heads.length === 1 ? `${heads[0]} | 0` : heads.join(' & ');
+  const word = terms.length === 1 ? terms[0] : terms.join(' & ');
+  const head = heads.length === 1 ? heads[0] : heads.join(' & ');
   const each = `var word = ${word};
           if (w === w0) word &= -1 << (start & 31);
           if (w === w1) word &= -1 >>> (31 - ((limit - 1) & 31));`;

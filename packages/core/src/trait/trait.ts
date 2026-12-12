@@ -63,10 +63,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     cursor,
     storage,
     pinned,
-    attach: undefined,
-    detach: undefined,
     storageKey: {},
-    moved: undefined,
     worlds: [],
     rowAccessors: table?.rowAccessors,
     // Another kind brings accessors of its own, which say nothing of this.
@@ -106,13 +103,11 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
-  // Configurable, since the storage can still be set before any world uses the trait. A plain
-  // value keeps the trait's shape fast to read.
+  // Shared getter keeps fast properties and the same hidden class when storage promotes.
   Object.defineProperty(Trait, 'storage', {
-    value: storage,
-    writable: false,
+    get: getTraitStorage,
     enumerable: true,
-    configurable: true,
+    configurable: false,
   });
 
   Object.defineProperty(Trait, 'setStorage', {
@@ -121,8 +116,6 @@ export function createTraitDefinition<S extends TraitSchema>(
     enumerable: false,
     configurable: false,
   });
-
-  if (kind === 'trait' && accessors === undefined) applyEntityOps(context as WritableContext);
 
   return Trait;
 }
@@ -148,6 +141,10 @@ export const pairTraitAccessors: TraitAccessors = {
 };
 
 export type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
+
+function getTraitStorage(this: Trait): TraitStorage {
+  return this[$internal].storage;
+}
 
 /**
  * The setStorage method of every trait. It declares where the trait's records live and returns
@@ -190,26 +187,7 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
   context.storageKey = {};
   storageEpoch++;
   storageHook.access?.(trait);
-  if (context.attach !== undefined) applyEntityOps(context);
-  Object.defineProperty(trait, 'storage', { value: storage });
   context.rowAccessors = table?.rowAccessors;
-}
-
-/**
- * Takes the add and the remove of a plain trait away from a trait that has become something
- * more, such as a machine state, whose adds and removes have rules of their own.
- */
-export function clearEntityOps(trait: Trait) {
-  const context = trait[$internal] as WritableContext;
-  context.attach = undefined;
-  context.detach = undefined;
-}
-
-/** Gives a plain trait the add and the remove written for its storage. */
-function applyEntityOps(context: WritableContext) {
-  const ops = context.storage === 'table' ? storageHook.table : storageHook.entity;
-  context.attach = ops.attach;
-  context.detach = ops.detach;
 }
 
 /**

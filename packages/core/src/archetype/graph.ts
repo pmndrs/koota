@@ -51,15 +51,20 @@ export function findArchetypeQuiet(archetype: Archetype): boolean {
 }
 
 /** Whether a trait has no subscriber, no query that is told of changes and no tracker. */
-export function isTraitQuiet(instance: TraitInstance): boolean {
-  return (
+export /* @inline */ function isTraitQuiet(instance: TraitInstance): boolean {
+  return instance.quiet;
+}
+
+/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
+export function syncTraitQuiet(instance: TraitInstance) {
+  instance.quiet =
     instance.queries.length === 0 &&
     instance.trackingQueries.length === 0 &&
     instance.anchorRelations.length === 0 &&
     instance.addHook.count === 0 &&
     instance.removeHook.count === 0 &&
-    instance.changeHook.count === 0
-  );
+    instance.changeHook.count === 0;
+  instance.watched = instance.stamps !== null || instance.changeHook.count !== 0;
 }
 
 /**
@@ -72,6 +77,22 @@ export /* @inline */ function stepArchetype(
   instance: TraitInstance
 ): Archetype {
   return from.edges[instance.edge] ?? linkArchetypes(graph, from, instance);
+}
+
+/** Finds the archetype matching node without the given table trait, falling back to byKey after jumps. */
+export function findWithoutArchetype(
+  graph: ArchetypeGraph,
+  node: Archetype,
+  generationId: number,
+  bitflag: number,
+  edge: number
+): Archetype | undefined {
+  const without = node.edges[edge];
+  if (without !== undefined) return without;
+  const words = node.words.slice();
+  words[generationId] &= ~bitflag;
+  while (words.length !== 0 && words[words.length - 1] === 0) words.pop();
+  return graph.byKey.get(words.length === 0 ? '' : words.join(','));
 }
 
 /** Find or create the archetype across an edge and remember the edge in both directions. */
@@ -92,15 +113,79 @@ export function linkArchetypes(
     const instances = held.includes(instance)
       ? held.filter((other) => other !== instance)
       : [...held, instance];
-    to = createArchetype(claimArchetypeId(graph.space), words, instances);
-    addMarkColumns(graph, to);
-    graph.byId[to.id] = to;
-    graph.nodes.push(to);
-    graph.byKey.set(key, to);
-    for (let i = 0; i < instances.length; i++) instances[i].inArchetype[to.id] = true;
-    const created = graph.created;
-    for (let i = 0; i < created.length; i++) created[i](to);
+    to = registerArchetype(graph, key, words, instances);
   }
   to.edges[edge] = from;
   return (from.edges[edge] = to);
+}
+
+const jumpWords: number[] = [];
+
+/**
+ * Jumps straight to the archetype reached by adding and removing multiple table traits without
+ * creating empty intermediate archetypes along the way.
+ */
+export function jumpArchetype(
+  graph: ArchetypeGraph,
+  from: Archetype,
+  added: TraitInstance[],
+  removed: TraitInstance[]
+): Archetype {
+  const src = from.words;
+  let len = src.length;
+  for (let i = 0; i < len; i++) jumpWords[i] = src[i];
+  for (let i = 0; i < removed.length; i++) {
+    const instance = removed[i];
+    if (!instance.splits) continue;
+    const gen = instance.generationId;
+    if (gen < len) jumpWords[gen] &= ~instance.bitflag;
+  }
+  for (let i = 0; i < added.length; i++) {
+    const instance = added[i];
+    if (!instance.splits) continue;
+    const gen = instance.generationId;
+    while (len <= gen) jumpWords[len++] = 0;
+    jumpWords[gen] |= instance.bitflag;
+  }
+  while (len !== 0 && jumpWords[len - 1] === 0) len--;
+  let key: string;
+  if (len === 0) key = '';
+  else if (len === 1) key = String(jumpWords[0]);
+  else {
+    jumpWords.length = len;
+    key = jumpWords.join(',');
+  }
+  let to = graph.byKey.get(key);
+  if (to === undefined) {
+    const words = jumpWords.slice(0, len);
+    const instances: TraitInstance[] = [];
+    const held = from.instances;
+    for (let i = 0; i < held.length; i++) {
+      const other = held[i];
+      if ((words[other.generationId] & other.bitflag) !== 0) instances.push(other);
+    }
+    for (let i = 0; i < added.length; i++) {
+      const instance = added[i];
+      if (instance.splits && !held.includes(instance)) instances.push(instance);
+    }
+    to = registerArchetype(graph, key, words, instances);
+  }
+  return to;
+}
+
+function registerArchetype(
+  graph: ArchetypeGraph,
+  key: string,
+  words: number[],
+  instances: TraitInstance[]
+): Archetype {
+  const to = createArchetype(claimArchetypeId(graph.space), words, instances);
+  addMarkColumns(graph, to);
+  graph.byId[to.id] = to;
+  graph.nodes.push(to);
+  graph.byKey.set(key, to);
+  for (let i = 0; i < instances.length; i++) instances[i].inArchetype[to.id] = true;
+  const created = graph.created;
+  for (let i = 0; i < created.length; i++) created[i](to);
+  return to;
 }

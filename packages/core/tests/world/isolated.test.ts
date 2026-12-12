@@ -152,6 +152,26 @@ describe('Isolated worlds', () => {
   });
 
   it.skipIf(!hasNativeGc())(
+    'releases table records even when the destroyed world and query are kept',
+    async () => {
+      const world = createWorld();
+      const Payload = trait(() => ({ value: 0 }));
+      const view = world.query(Payload);
+      await expect(
+        waitForFinalization((registry) => {
+          const entity = world.spawn(Payload);
+          registry.register(world.get(entity, Payload)!, 'payload');
+          view.each(() => {});
+          world.destroy();
+        })
+      ).resolves.toBe(true);
+      expect(world.entities).toHaveLength(0);
+      expect(view).toHaveLength(0);
+    },
+    20_000
+  );
+
+  it.skipIf(!hasNativeGc())(
     'is collected once dropped, without destroy',
     async () => {
       const actions = createActions((world) => ({ spawn: () => world.spawn(Position) }));

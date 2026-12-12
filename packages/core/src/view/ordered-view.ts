@@ -229,10 +229,7 @@ class SortedSource extends OrderedSource {
       if (sorter === null) entities = this.base.gather(this.readers !== 0 ? undefined : this.dense);
       else if (typeof sorter !== 'function') {
         // The sorter recycles the published array as scratch, which an iterator may still read.
-        entities = sorter.sort(
-          rebuild ? this.base.getSource() : this,
-          this.readers !== 0 ? [] : this.dense
-        );
+        entities = sorter.sort(rebuild ? this.base : this, this.readers !== 0 ? [] : this.dense);
       } else {
         entities = rebuild ? this.base.gather() : this.dense.slice();
         entities.sort(sorter);
@@ -274,9 +271,11 @@ class SortedKeys {
     this.collect = (entities) => {
       const { cursor, get } = trait[$internal];
       const store = instance.store;
-      if (cursor && !instance.splits && entities.length !== 0) {
+      if (cursor && entities.length !== 0) {
         if (readerEpoch !== storageEpoch) {
-          reader = cursor.createReader(store, visit);
+          reader = instance.splits
+            ? cursor.createTableReader(ctx.archetypes.rows, store, visit as never)
+            : cursor.createReader(store, visit);
           readerEpoch = storageEpoch;
         }
         return reader!(entities);
@@ -288,11 +287,18 @@ class SortedKeys {
   }
 
   /** Returns the next order without modifying published, which becomes scratch only on success. */
-  sort(source: EntitySource, published: Entity[]): Entity[] {
+  sort(source: EntityView | OrderedSource, published: Entity[]): Entity[] {
     const entities = this.dense;
-    const { dense, length: count } = source;
-    for (let i = 0; i < count; i++) entities[i] = dense[i] as Entity;
-    while (entities.length > count) entities.pop();
+    let count: number;
+    if (source instanceof EntityView) {
+      source.gather(entities);
+      count = entities.length;
+    } else {
+      const { dense } = source;
+      count = source.length;
+      for (let i = 0; i < count; i++) entities[i] = dense[i] as Entity;
+      while (entities.length > count) entities.pop();
+    }
     beginDefer(this.ctx);
     try {
       this.collect(entities);

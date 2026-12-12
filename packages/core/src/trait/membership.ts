@@ -114,6 +114,22 @@ export function dropDeclinedMembership(ctx: WorldContext, generation: number, bi
   }
 }
 
+/**
+ * What a world keeps by entity id, as a quiet destroy of many entities sees it. 0 when no trait is
+ * kept that way, 1 when each one is a plain trait nobody listens to and 2 when some trait is not,
+ * so that each entity has to be asked what it holds.
+ */
+export function getMembershipLoudness(ctx: WorldContext): number {
+  let loudness = 0;
+  for (const trait of ctx.traits) {
+    const instance = ctx.traitInstances[trait.id]!;
+    if (instance.splits) continue;
+    if (trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return 2;
+    loudness = 1;
+  }
+  return loudness;
+}
+
 /** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
 export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
   const entityMasks = ctx.entityMasks;
@@ -244,6 +260,7 @@ export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type:
 export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
   if (instance.stamps !== null) return;
   const stamps = (instance.stamps = createStamps());
+  instance.watched = true;
   const now = ctx.reads;
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {

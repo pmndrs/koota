@@ -21,7 +21,6 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
-  MovedAccess,
   RequiredField,
   RowAccessors,
   Schema,
@@ -88,8 +87,8 @@ export type TraitAccessors<S extends Schema = any> = {
    * Initialize while membership is absent. On failure, undo any partial writes or indexes.
    */
   add(this: void, ctx: WorldContext, index: number, store: Store<S>, value?: TraitValue<S>): void;
-  /** Runs only for members. Commit the value and return whether this call changed it. */
-  set(this: void, ctx: WorldContext, index: number, store: Store<S>, value: TraitValue<S>): boolean;
+  /** Runs only for members. Commit the value. */
+  set(this: void, ctx: WorldContext, index: number, store: Store<S>, value: TraitValue<S>): void;
   /** Read without side effects. A table trait answers undefined for an entity that lacks it, any other runs only for members. SoA returns a snapshot with copied tuples and AoS returns the stored value. */
   get(this: void, ctx: WorldContext, index: number, store: Store<S>): TraitRecord<S>;
   /** Runs only for members. Read like get, but fill a caller-owned record and return it without allocating. */
@@ -128,18 +127,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly storage: TraitStorage;
   /** Whether setStorage declared the storage, which is then final. Otherwise the world decides. */
   readonly pinned: boolean;
-  /**
-   * The whole add and the whole remove of the trait for an entity, written for the storage the
-   * trait is in. An entity method calls them with nothing decided before, so the code that runs
-   * for a trait stored by entity id is never the code that ran for a table trait. Undefined for a
-   * trait that brings accessors of its own.
-   */
-  readonly attach: ((entity: Entity, config: ConfigurableTrait) => void) | undefined;
-  readonly detach: ((entity: Entity, trait: Trait) => void) | undefined;
   /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
   readonly storageKey: object;
-  /** Where the trait's first reader and writer by entity id go once it has left the tables. */
-  readonly moved: MovedAccess | undefined;
   /**
    * The worlds that have registered the trait, which a change of storage has to reach. Held
    * weakly, since a world with ids of its own is collected once it is dropped.
@@ -215,13 +204,13 @@ export type SetTraitCallback<T extends Trait | RelationPair> = (
 /** Reads, writes and checks one trait of any entity in a world. See access. */
 export type TraitAccess<T extends Trait = Trait> = {
   /** Schema traits return a snapshot and factory traits return the stored value. */
-  read(world: World, entity: Entity): TraitRecord<T>;
+  read: (world: World, entity: Entity) => TraitRecord<T>;
   /** Fills a schema record the caller owns and returns it, so the read allocates nothing. */
-  readInto<O extends TraitOut<T>>(world: World, entity: Entity, out: O): O;
+  readInto: <O extends TraitOut<T>>(world: World, entity: Entity, out: O) => O;
   /** Writes the value and reports the change, as set does. */
-  write(world: World, entity: Entity, value: TraitValue<ExtractSchema<T>>): void;
+  write: (world: World, entity: Entity, value: TraitValue<ExtractSchema<T>>) => void;
   /** Whether the entity holds the trait. A read or write takes this as given. */
-  has(world: World, entity: Entity): boolean;
+  has: (world: World, entity: Entity) => boolean;
 };
 
 // A tag has no data, so it has no record.
@@ -281,6 +270,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
+  /** Whether the trait has no subscriber, listed query, anchor relation, or tracking query. */
+  quiet: boolean;
+  /** Whether a write must notify change subscribers or update tracking stamps. */
+  watched: boolean;
   /**
    * Whether the trait is stored in tables, where holding it decides an entity's archetype. This
    * is where code that has a world asks. It follows the definition's storage, which is what code

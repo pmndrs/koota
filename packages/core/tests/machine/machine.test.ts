@@ -66,10 +66,9 @@ describe('machines', () => {
     expect(Download.current(first)).toBe(Wanted);
     expect(second.get(Loading)).toEqual({ requestId: 7, attempts: 0 });
     expect(third.get(Loading)?.requestId).toBe(8);
-    // A query promises no order.
-    expect(new Set(world.query(Download).toArray())).toEqual(new Set([first, second, third]));
+    expect(members(world.query(Download))).toEqual(members([first, second, third]));
     expect(first.get(Tile)).toEqual({ id: 0 });
-    expect(members(world.query(Loading).toArray())).toEqual(members([second, third]));
+    expect(members(world.query(Loading))).toEqual(members([second, third]));
     expect(world.query(Not(Download)).toArray()).toEqual([tile]);
     expect(entered.mock.calls.map((call) => call.slice(1, 3))).toEqual([
       [undefined, Wanted],
