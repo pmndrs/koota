@@ -129,6 +129,10 @@ export type ArchetypeGraph = {
   merged: (() => void)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
+  /** Archetype count that triggers a fragmentation review when reached. */
+  reviewNodes: number;
+  /** Called once nodes reach reviewNodes so combinatorial tag splits can promote early. */
+  onReview: (() => void) | undefined;
   /**
    * The traits stored by entity id whose holders are marked row by row, because a query tests
    * for them as it walks rows. A trait's place here is the place of its column in an archetype.

@@ -1,6 +1,7 @@
 import { findWithoutArchetype } from '../archetype/graph';
 import { leaveTables } from '../archetype/merge';
 import { sharedSpace } from '../archetype/space';
+import type { Archetype } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { weighRowWalks } from '../query/archetypes';
@@ -66,7 +67,148 @@ export function requestFragmentationReview(ctx: WorldContext, query: QueryInstan
       if (weighEntityStorage(tags[i], true) === 0 && promoteTrait(tags[i])) return true;
       if (query.nodes === null || query.nodes.length < 16) return;
     }
+    if (query.nodes !== null && query.nodes.length >= 16) {
+      return promoteCombinatorialTags(query.nodes, false);
+    }
   });
+}
+
+/**
+ * Reviews the world's archetype graph when archetype creation crosses a power-of-two threshold.
+ * Unqueried tags that combinatorially split entities sharing the same non-tag traits into many
+ * tiny archetypes promote early, before thousands of one-row archetypes accumulate.
+ */
+export function requestGraphFragmentationReview(ctx: WorldContext) {
+  const graph = ctx.archetypes;
+  // Advance immediately so further archetype creations inside the same scope do not re-trigger.
+  graph.reviewNodes *= 2;
+  runAtRest(ctx, () => {
+    const deferred = promoteCombinatorialTags(graph.nodes, true);
+    if (deferred) return true;
+    // Keep the review threshold low when promotion collapsed the graph, or back off exponentially.
+    graph.reviewNodes = Math.max(64, graph.nodes.length * 2);
+  });
+}
+
+/**
+ * Finds unpinned table tags that split populated archetypes sharing the same non-tag core into
+ * sparsely populated groups (>= 8 archetypes, average < 16 rows per archetype). A tag held by
+ * every archetype in a group does not split it and is excluded.
+ */
+function findCombinatorialTags(
+  nodes: Archetype[],
+  sparseOnly: boolean
+): Map<Trait, { splitCount: number; sparse: boolean }> {
+  const groups = new Map<string, { nodes: Archetype[]; rows: number }>();
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const len = node.entities.length;
+    if (len === 0) continue;
+    const instances = node.instances;
+    const coreIds: number[] = [];
+    for (let j = 0; j < instances.length; j++) {
+      const traitCtx = instances[j].trait[$internal];
+      if (traitCtx.type !== 'tag' || traitCtx.kind !== 'trait' || traitCtx.pinned) {
+        coreIds.push(instances[j].edge);
+      }
+    }
+    if (coreIds.length > 1) coreIds.sort((a, b) => a - b);
+    const key = coreIds.join(',');
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = { nodes: [], rows: 0 };
+      groups.set(key, group);
+    }
+    group.nodes.push(node);
+    group.rows += len;
+  }
+
+  const splitInfo = new Map<Trait, { splitCount: number; sparse: boolean }>();
+  for (const group of groups.values()) {
+    const groupSize = group.nodes.length;
+    const isSparse = group.rows < groupSize * 16;
+    if (groupSize < 8 || (sparseOnly && !isSparse)) continue;
+    const counts = new Map<Trait, number>();
+    for (let i = 0; i < groupSize; i++) {
+      const instances = group.nodes[i].instances;
+      for (let j = 0; j < instances.length; j++) {
+        const instance = instances[j];
+        const traitCtx = instance.trait[$internal];
+        if (
+          instance.splits &&
+          traitCtx.type === 'tag' &&
+          traitCtx.kind === 'trait' &&
+          !traitCtx.pinned
+        ) {
+          counts.set(instance.trait, (counts.get(instance.trait) ?? 0) + 1);
+        }
+      }
+    }
+    for (const [trait, count] of counts) {
+      if (count < groupSize) {
+        const prev = splitInfo.get(trait);
+        if (prev === undefined) splitInfo.set(trait, { splitCount: count, sparse: isSparse });
+        else {
+          prev.splitCount += count;
+          if (isSparse) prev.sparse = true;
+        }
+      }
+    }
+  }
+  return splitInfo;
+}
+
+/** Checks whether any live world references the tag in a query. */
+function isTagReferencedByQuery(ctx: WorldContext, instance: TraitInstance): boolean {
+  if (instance.queries.length !== 0) return true;
+  for (const query of ctx.queriesHashMap.values()) {
+    if (query.traitInstances.includes(instance)) return true;
+  }
+  return false;
+}
+
+/**
+ * Promotes tags identified as combinatorially fragmenting a non-tag core group. On the
+ * creation-time trigger (unqueriedOnly = true), only tags referenced by no query promote so
+ * queried tags wait until walk counts are known. On the walk-time trigger, unqueried splitting
+ * tags promote unconditionally while queried tags must also split sparse archetypes and save
+ * more than twice their walk cost.
+ */
+function promoteCombinatorialTags(nodes: Archetype[], unqueriedOnly: boolean): boolean | void {
+  const splitInfo = findCombinatorialTags(nodes, unqueriedOnly);
+  if (splitInfo.size === 0) return;
+  for (const [trait, { splitCount, sparse }] of splitInfo) {
+    const context = trait[$internal];
+    if (context.pinned || context.kind !== 'trait' || context.storage !== 'table') continue;
+    let totalCost = 0;
+    let totalSaved = 0;
+    let queried = false;
+    for (let w = 0; w < context.worlds.length; w++) {
+      const worldCtx = context.worlds[w].deref();
+      if (worldCtx === undefined) continue;
+      const instance = getTraitInstance(worldCtx.traitInstances, trait);
+      if (instance === undefined || !instance.splits) continue;
+      if (isTagReferencedByQuery(worldCtx, instance)) queried = true;
+      const walks = weighRowWalks(worldCtx, instance);
+      if (walks.cost === Infinity) {
+        totalCost = Infinity;
+        break;
+      }
+      totalCost += walks.cost;
+      totalSaved += walks.saved;
+      if (!unqueriedOnly) {
+        for (const q of worldCtx.queriesHashMap.values()) {
+          if (q.walks !== 0 && q.nodes !== null && !q.traitInstances.includes(instance)) {
+            totalSaved += q.walks * 6 * splitCount;
+          }
+        }
+      }
+    }
+    if (totalCost === Infinity) continue;
+    if (unqueriedOnly ? !queried : !queried || (sparse && totalSaved > 2 * totalCost)) {
+      if (promoteTrait(trait)) return true;
+    }
+  }
 }
 
 /**

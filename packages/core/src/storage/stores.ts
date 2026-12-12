@@ -95,26 +95,78 @@ function compileClearWrites(schema: Record<string, unknown>): string[] {
   return writes;
 }
 
-/** One filled page per default value, shared by creation and growth. */
-const columnTemplates = new Map<unknown, unknown[]>();
+/** One filled page per default value, split by element kind so V8 keeps numeric columns unboxed. */
+const numberTemplates = new Map<number, number[]>();
+const numberTupleTemplates = new Map<readonly number[], number[]>();
+const objectTemplates = new Map<unknown, unknown[]>();
 
-function ensureColumnTemplate(field: unknown): unknown[] {
+function isNumberTuple(field: unknown): field is readonly number[] {
+  if (!Array.isArray(field)) return false;
+  for (let i = 0; i < field.length; i++) {
+    if (typeof field[i] !== 'number') return false;
+  }
+  return field.length > 0;
+}
+
+function ensureNumberTemplate(value: number): number[] {
+  let template = numberTemplates.get(value);
+  if (template === undefined) {
+    template = Array.from({ length: PAGE_SIZE }, () => value);
+    numberTemplates.set(value, template);
+  }
+  return template;
+}
+
+function ensureNumberTupleTemplate(tuple: readonly number[]): number[] {
+  let template = numberTupleTemplates.get(tuple);
+  if (template === undefined) {
+    const stride = tuple.length;
+    template = Array.from({ length: PAGE_SIZE * stride }, (_, i) => tuple[i % stride]);
+    numberTupleTemplates.set(tuple, template);
+  }
+  return template;
+}
+
+function ensureObjectTemplate(field: unknown): unknown[] {
   // Factory defaults share one template so the cache never retains a factory's closure.
   const key = typeof field === 'function' ? undefined : field;
-  let template = columnTemplates.get(key);
+  let template = objectTemplates.get(key);
   if (template === undefined) {
     const values = Array.isArray(key) ? key : [key];
-    // Array.from lets V8 specialize each template. Growing a shared array literal here can
-    // make later numeric columns box every float after a boolean template uses the same site.
     template = Array.from({ length: PAGE_SIZE * values.length }, (_, i) => values[i % values.length]);
-    columnTemplates.set(key, template);
+    objectTemplates.set(key, template);
   }
   return template;
 }
 
 /** Create a packed column with capacity of 1..PAGE_SIZE entity slots, interleaving tuples. */
 export function createColumn(field: unknown, capacity = PAGE_SIZE): unknown[] {
-  return ensureColumnTemplate(field).slice(0, capacity * (Array.isArray(field) ? field.length : 1));
+  if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
+  if (isNumberTuple(field)) {
+    return ensureNumberTupleTemplate(field).slice(0, capacity * field.length);
+  }
+  return ensureObjectTemplate(field).slice(0, capacity * (Array.isArray(field) ? field.length : 1));
+}
+
+function growNumberColumn(page: number[], value: number, capacity: number) {
+  for (let i = page.length; i < capacity; i++) page.push(value);
+}
+
+function growNumberTupleColumn(page: number[], tuple: readonly number[], capacity: number) {
+  const stride = tuple.length;
+  const end = capacity * stride;
+  for (let i = page.length; i < end; i++) page.push(tuple[i % stride]);
+}
+
+function growObjectColumn(page: unknown[], field: unknown, capacity: number) {
+  if (Array.isArray(field)) {
+    const stride = field.length;
+    const end = capacity * stride;
+    for (let i = page.length; i < end; i++) page.push(field[i % stride]);
+  } else {
+    const value = typeof field === 'function' ? undefined : field;
+    for (let i = page.length; i < capacity; i++) page.push(value);
+  }
 }
 
 /**
@@ -131,10 +183,9 @@ export function growColumns(
   for (const key in schema) {
     const field = schema[key];
     const page = store[key][pageId];
-    const template = ensureColumnTemplate(field);
-    // The template holds one page of defaults in row order, so a longer column reads it again.
-    const end = capacity * (Array.isArray(field) ? field.length : 1);
-    for (let i = page.length; i < end; i++) page.push(template[i % template.length]);
+    if (typeof field === 'number') growNumberColumn(page as number[], field, capacity);
+    else if (isNumberTuple(field)) growNumberTupleColumn(page as number[], field, capacity);
+    else growObjectColumn(page, field, capacity);
   }
 }
 

@@ -220,4 +220,30 @@ describe('trait storage', () => {
       units.map((_, i) => (i % 2 ? 159 : 160))
     );
   });
+
+  it('auto-promotes combinatorial unqueried tags that fragment a shared data core', () => {
+    const Position = trait({ x: 0, y: 0 });
+    const Velocity = trait({ x: 1, y: 2 });
+    const tags = Array.from({ length: 40 }, () => trait());
+
+    for (let i = 0; i < 400; i++) {
+      const subset: ReturnType<typeof trait>[] = [];
+      for (let b = 0; b < 6; b++) {
+        subset.push(tags[(i * 7 + b * 11) % tags.length]);
+      }
+      world.spawn(Position({ x: i }), Velocity, ...subset);
+    }
+
+    const moving = world.query(Position, Velocity);
+    for (let frame = 0; frame < 20; frame++) {
+      moving.eachRow((position, velocity, row) => {
+        position.x[row] += velocity.x[row];
+      });
+    }
+
+    expect(Position.storage).toBe('table');
+    expect(Velocity.storage).toBe('table');
+    expect(tags.filter((tag) => tag.storage === 'sparse').length).toBeGreaterThan(30);
+    expect(moving).toHaveLength(400);
+  });
 });
