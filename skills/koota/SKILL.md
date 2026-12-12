@@ -93,7 +93,7 @@ actions(world).spawnPlayer()
 
 **Storage**
 
-- Choose typed columns with `trait({ position: f32([0, 0]), opacity: u8(255) })` or group fields with `trait(f64({ x: 0, y: 0 }))`. Pass descriptors to `trait` and ordinary values to `spawn` and `set`.
+- Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
 - `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Read columns again after a spawn that might grow the table.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - For plain defaults in the [range reserved for scalar descriptors](../../docs/trait/introduction.md#typed-numeric-columns), use `() => value`.

@@ -319,7 +319,7 @@ describe('Trait', () => {
   });
 
   it('tracks changes at the precision of an f32 field', () => {
-    const Speed = trait(f32({ value: 0.1 }));
+    const Speed = trait({ value: f32(0.1) });
     world.spawn(Speed);
     const moving = world.spawn(Speed({ value: 1 }));
     const changed = vi.fn();

@@ -47,7 +47,11 @@ const scalarBase = -(2 ** -970);
 const scalars: NumericField[] = [];
 const tokens = new Map<NumericArray, Map<number | '-0', number>>();
 
-function descriptor(value: NumericDefault, array: NumericArray) {
+function descriptor<T extends NumericDefault, A extends NumericArray>(
+  value: T,
+  array: A
+): NumericDescriptor<T, A>;
+function descriptor(value: NumericDefault, array: NumericArray): unknown {
   const field = new NumericField(value, array);
   // A tuple already occupies an object slot. Keep it owned by the schema.
   if (typeof field.value !== 'number') return field;
@@ -75,75 +79,52 @@ export function decodeScalar(value: number) {
   }
 }
 
-type NumericSchema = Record<string, NumericDefault>;
-type NumericInput = NumericDefault | NumericSchema;
-type NumericFields<T extends NumericInput, A extends NumericArray> = T extends NumericSchema
-  ? { -readonly [K in keyof T]: NumericDescriptor<T[K], A> }
-  : T extends NumericDefault
-    ? NumericDescriptor<T, A>
-    : never;
-
-function numeric<T extends NumericInput, A extends NumericArray>(
-  value: T,
-  array: A
-): NumericFields<T, A>;
-function numeric(value: NumericInput, array: NumericArray): unknown {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return descriptor(value as NumericDefault, array);
-  }
-  const fields: Record<string, number | NumericField> = Object.create(null);
-  for (const key of Object.keys(value)) {
-    fields[key] = descriptor((value as NumericSchema)[key], array);
-  }
-  return fields;
+/** Store a number or tuple in an Int8Array. */
+export function i8<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Int8Array);
 }
 
-/** Store a numeric field or group of fields in an Int8Array. */
-export function i8<const T extends NumericInput>(value: T) {
-  return numeric(value, Int8Array);
+/** Store a number or tuple in a Uint8Array. */
+export function u8<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Uint8Array);
 }
 
-/** Store a numeric field or group of fields in a Uint8Array. */
-export function u8<const T extends NumericInput>(value: T) {
-  return numeric(value, Uint8Array);
+/** Store a number or tuple in an Int16Array. */
+export function i16<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Int16Array);
 }
 
-/** Store a numeric field or group of fields in an Int16Array. */
-export function i16<const T extends NumericInput>(value: T) {
-  return numeric(value, Int16Array);
+/** Store a number or tuple in a Uint16Array. */
+export function u16<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Uint16Array);
 }
 
-/** Store a numeric field or group of fields in a Uint16Array. */
-export function u16<const T extends NumericInput>(value: T) {
-  return numeric(value, Uint16Array);
+/** Store a number or tuple in an Int32Array. */
+export function i32<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Int32Array);
 }
 
-/** Store a numeric field or group of fields in an Int32Array. */
-export function i32<const T extends NumericInput>(value: T) {
-  return numeric(value, Int32Array);
+/** Store a number or tuple in a Uint32Array. */
+export function u32<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Uint32Array);
 }
 
-/** Store a numeric field or group of fields in a Uint32Array. */
-export function u32<const T extends NumericInput>(value: T) {
-  return numeric(value, Uint32Array);
-}
-
-/** Store a numeric field or group of fields in a Float16Array. */
-export function f16<const T extends NumericInput>(value: T): NumericFields<T, HalfArray> {
+/** Store a number or tuple in a Float16Array. */
+export function f16<const T extends NumericDefault>(value: T): NumericDescriptor<T, HalfArray> {
   if (typeof Float16Array === 'undefined') {
     throw new Error('Koota: f16 requires Float16Array support.');
   }
-  return numeric(value, Float16Array);
+  return descriptor(value, Float16Array);
 }
 
-/** Store a numeric field or group of fields in a Float32Array. */
-export function f32<const T extends NumericInput>(value: T) {
-  return numeric(value, Float32Array);
+/** Store a number or tuple in a Float32Array. */
+export function f32<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Float32Array);
 }
 
-/** Store a numeric field or group of fields in a Float64Array. */
-export function f64<const T extends NumericInput>(value: T) {
-  return numeric(value, Float64Array);
+/** Store a number or tuple in a Float64Array. */
+export function f64<const T extends NumericDefault>(value: T) {
+  return descriptor(value, Float64Array);
 }
 
 export function fieldDefault(field: unknown) {

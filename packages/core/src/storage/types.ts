@@ -53,9 +53,7 @@ export type TraitStorage = 'sparse' | 'table';
  * Schema definition for traits.
  * Can be a SoA object schema, an AoS factory function, or an empty object (tag).
  */
-export type Schema = FieldSchema | AoSFactory | Record<string, never>;
-
-export type FieldSchema = SoASchema<NumericDescriptor>;
+export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
 type SoASchema<Extra = never> = {
   [key: string]:
@@ -66,7 +64,8 @@ type SoASchema<Extra = never> = {
  * Schemas accepted by trait(). Factories return an object, or null for a reference slot that is
  * empty until set. Primitive data belongs in a field.
  */
-export type TraitSchema = FieldSchema | (() => object | null) | Record<string, never>;
+export type TraitSchema =
+  SoASchema<NumericDescriptor> | (() => object | null) | Record<string, never>;
 
 /** Pairs store a separate record for each target and have no numeric columns. */
 export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;

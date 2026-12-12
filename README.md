@@ -1632,8 +1632,6 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Read columns again after spawning, since a growing table can replace its arrays.
 
-To give several fields the same type, use `trait(f64({ x: 0, y: 0 }))`.
-
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 
