@@ -8,8 +8,10 @@ import type { WorldContext } from '../world/types';
 import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
+  matchesAllTrackers,
   matchesIdentifiers,
   matchesLiveOrMasks,
+  matchesOrGroup,
   matchesStaticMasks,
   matchesQueryFilters,
 } from './matching';
@@ -39,14 +41,14 @@ export function consumeTrackingBatch(query: QueryInstance) {
     resetQueryTrackingBitmasks(query, getEntityId(dense[i] as Entity));
   }
   const filters = query.filters;
-  if (filters?.tracking === 'or') {
+  if (filters?.keepStaticMatches) {
     // Choose the static alternative test once for every row carried into the next batch.
     const matches =
-      filters.orMasks !== null &&
+      filters.orGroups.length === 1 &&
       !filters.pairs.length &&
-      !filters.not.length &&
+      !filters.orGroups[0].not.length &&
       filters.requiredValues === null &&
-      filters.orValues === null
+      !filters.orGroups[0].values.length
         ? matchesLiveOrMasks
         : matchesQueryFilters;
     for (let i = 0; i < length; i++) {
@@ -97,8 +99,6 @@ export function checkQueryTracking(
 
   if (query.traitInstances.length === 0) return false;
 
-  let hasOrGroup = false;
-  let anyOrMatched = false;
   // Every group records the event before the match is decided, so group order cannot drop one.
   let matched = true;
 
@@ -130,21 +130,15 @@ export function checkQueryTracking(
       }
     }
 
-    if (groupLogic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && matchesAnyTracker(group.trackers, groupBitmasks, eid)) anyOrMatched = true;
-    } else if (matched && !matchesAllTrackers(group.trackers, groupBitmasks, eid)) {
+    if (groupLogic === 'and' && matched && !matchesAllTrackers(group.trackers, groupBitmasks, eid)) {
       matched = false;
     }
   }
 
-  if (!matched || (hasOrGroup && !anyOrMatched && !query.filters?.tracking)) {
-    return false;
-  }
-
   return (
+    matched &&
     matchesStaticBitmasks(query.masks, entityMasks, pageId, slot) &&
-    (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched))
+    (query.filters === null || matchesQueryFilters(ctx, query, entity))
   );
 }
 
@@ -156,10 +150,14 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
   if (!matchesStaticBitmasks(query.masks, entityMasks, pageId, slot)) return false;
+  // Static groups outside the mask table must also match before we seed any hits.
+  if (query.filters !== null) {
+    for (const group of query.filters.orGroups) {
+      if (!group.tracking.length && !matchesOrGroup(ctx, group, entity, eid)) return false;
+    }
+  }
 
   const trackingGroups = query.trackingGroups;
-  let hasOrGroup = false;
-  let anyOrMatched = false;
   let matched = true;
 
   for (let i = 0; i < trackingGroups.length; i++) {
@@ -180,22 +178,17 @@ export function checkQueryTrackingSeed(ctx: WorldContext, query: QueryInstance, 
       }
     }
 
-    if (group.logic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && matchesAnyTracker(group.trackers, bitmasks, eid)) anyOrMatched = true;
-    } else if (matched && !matchesAllTrackers(group.trackers, bitmasks, eid)) {
+    if (group.logic === 'and' && matched && !matchesAllTrackers(group.trackers, bitmasks, eid)) {
       matched = false;
     }
   }
 
-  if (!matched || (hasOrGroup && !anyOrMatched && !query.filters?.tracking)) return false;
-  return query.filters === null || matchesQueryFilters(ctx, query, entity, anyOrMatched);
+  return matched && (query.filters === null || matchesQueryFilters(ctx, query, entity, true));
 }
 
 /**
- * Record a write in the Changed groups that track the trait, then report whether the tracking
- * groups are satisfied. Every and group must have fired in full and, when or groups exist, at
- * least one of them in part.
+ * Record a write in every Changed group and check the required trackers.
+ * Each Or checks its own trackers alongside its static branches.
  */
 function recordChangeAndMatch(
   query: QueryInstance,
@@ -204,8 +197,6 @@ function recordChangeAndMatch(
   bitflag: number
 ): boolean {
   const trackingGroups = query.trackingGroups;
-  let hasOrGroup = false;
-  let anyOrMatched = false;
   let matched = true;
   for (let i = 0; i < trackingGroups.length; i++) {
     const group = trackingGroups[i];
@@ -213,12 +204,8 @@ function recordChangeAndMatch(
     const hit =
       group.type === 'change' && (bitmasks[generationId]! & bitflag) !== 0 && group.pairs === null;
     if (hit) recordTrackerHit(group.trackers, generationId, eid, bitflag);
-    if (group.logic === 'or') {
-      hasOrGroup = true;
-      if (!anyOrMatched && (hit || matchesAnyTracker(group.trackers, bitmasks, eid))) {
-        anyOrMatched = true;
-      }
-    } else if (
+    if (
+      group.logic === 'and' &&
       matched &&
       !(hit && group.single) &&
       !matchesAllTrackers(group.trackers, bitmasks, eid)
@@ -226,7 +213,7 @@ function recordChangeAndMatch(
       matched = false;
     }
   }
-  return matched && (!hasOrGroup || anyOrMatched);
+  return matched;
 }
 
 /** Record the pair event on each matching term. An opposite event clears its previous hit. */
@@ -289,34 +276,6 @@ function coversPair(pair: ResolvedRelationFilter, traitId: number, target: Entit
   if (pair.relation[$internal].trait.id !== traitId) return false;
   const matches = pair.targetQueryMatches;
   return matches !== undefined ? matches.has(target) : pair.target === target;
-}
-
-/** Every tracked bit of the group has fired for the entity. */
-function matchesAllTrackers(
-  trackers: Uint32Array[][],
-  bitmasks: (number | undefined)[],
-  eid: number
-): boolean {
-  for (let genId = 0; genId < bitmasks.length; genId++) {
-    const mask = bitmasks[genId];
-    if (!mask) continue;
-    if ((trackers[genId][eid >>> 10][eid & 1023] & mask) !== mask) return false;
-  }
-  return true;
-}
-
-/** At least one tracked bit of the group has fired for the entity. */
-function matchesAnyTracker(
-  trackers: Uint32Array[][],
-  bitmasks: (number | undefined)[],
-  eid: number
-): boolean {
-  for (let genId = 0; genId < bitmasks.length; genId++) {
-    const mask = bitmasks[genId];
-    if (!mask) continue;
-    if (trackers[genId][eid >>> 10][eid & 1023] & mask) return true;
-  }
-  return false;
 }
 
 function matchesStaticBitmasks(
@@ -404,8 +363,8 @@ export function notifyChangedTrackingQueries(ctx: WorldContext, entity: Entity, 
       queueTrackedChange(ctx, query.inputs, entity, data);
       continue;
     }
-    // Identifier filters and mixed or terms need current membership and tracked events.
-    if (query.identifierFilters !== undefined || query.filters?.tracking) {
+    // A key has to match before the change is recorded.
+    if (query.identifierFilters !== undefined) {
       accepted = true;
       if (checkQueryTracking(ctx, query, entity, 'change', generationId, bitflag)) {
         addEntityToQuery(query, entity);

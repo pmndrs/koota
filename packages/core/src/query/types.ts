@@ -145,23 +145,31 @@ export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
   'or'
 >;
 
-/** Extract traits from Or parameters (filters out modifiers) */
-type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [infer First, ...infer Rest]
-  ? First extends Trait
-    ? Rest extends OrParameter[]
-      ? [First, ...ExtractTraitsFromOrParams<Rest>]
-      : [First]
-    : Rest extends OrParameter[]
-      ? ExtractTraitsFromOrParams<Rest>
-      : []
+/** Nested Or traits project in place. Other branches only filter. */
+type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [
+  infer First,
+  ...infer Rest extends OrParameter[],
+]
+  ? [
+      ...(First extends Trait ? [First] : First extends Modifier<infer Traits, 'or'> ? Traits : []),
+      ...ExtractTraitsFromOrParams<Rest>,
+    ]
   : [];
 
-/**
- * Unified tracking group that supports both AND and OR logic.
- * Replaces the old separate tracking arrays and OrTrackingGroup.
- */
+/** One Or parameter. At least one of its alternatives must match. */
+export type OrGroup = {
+  /** Positive traits and single negated traits, by mask generation. */
+  masks: number[];
+  pairs: ResolvedRelationFilter[];
+  values: ValueFilter[];
+  /** Each branch requires every listed trait and pair to be absent. */
+  not: { masks: number[]; pairs: ResolvedRelationFilter[] }[];
+  /** Each tracking branch requires all its trait and pair hits. */
+  tracking: TrackingGroup[][];
+};
+
 export type TrackingGroup = {
-  /** Whether all traits must match (and) or any trait can match (or) */
+  /** A required tracker or part of an Or branch. */
   logic: 'and' | 'or';
   /** The event the group tracks */
   type: 'add' | 'change';
@@ -219,13 +227,10 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
     reconcileWrite: ((ctx: WorldContext, entity: Entity) => void) | null;
     valueRevision: number;
     requiredValues: ValueFilter[] | null;
-    orValues: ValueFilter[] | null;
-    /** Null without a static or term, otherwise positive and single absent alternatives. */
-    orMasks: number[] | null;
-    /** Each branch requires every listed trait and pair to be absent. */
-    not: { masks: number[]; pairs: ResolvedRelationFilter[] }[];
-    /** Null without tracked alternatives, 'and' with outer trackers, 'or' with alternatives only. */
-    tracking: 'or' | 'and' | null;
+    /** Every group outside the static mask table must match. */
+    orGroups: OrGroup[];
+    /** Static alternatives can keep an entity in the next tracking batch. */
+    keepStaticMatches: boolean;
   } | null;
   /** Changed terms indexed by mask generation, for direct write dispatch. */
   changedMasks: number[];

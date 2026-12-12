@@ -15,9 +15,11 @@ import { isModifier, resolveTargetQuery } from './query';
 import { EMPTY_TRACKER_PAGE } from './tracking';
 import type {
   Modifier,
+  OrGroup,
   QueryInstance,
   ResolvedRelationFilter,
   TrackingGroup,
+  ValueFilter,
   WhereModifier,
 } from './types';
 
@@ -161,36 +163,17 @@ function ensureQueryFilters(query: QueryInstance) {
     reconcileWrite: null,
     valueRevision: 0,
     requiredValues: null,
-    orValues: null,
-    orMasks: null,
-    not: [],
-    tracking: null,
+    orGroups: [],
+    keepStaticMatches: false,
   });
 }
 
-/** A static or term can be satisfied by a held bit, a pair or a negated branch. */
-function ensureOrFilters(query: QueryInstance) {
-  const filters = ensureQueryFilters(query);
-  filters.orMasks ??= [];
-  return filters;
-}
-
 /** Bind a predicate to this world's trait store. */
-function addValueFilter(
-  ctx: WorldContext,
-  query: QueryInstance,
-  modifier: WhereModifier,
-  or: boolean
-) {
+function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
   const [trait, predicate] = modifier.inputs;
   const instance = ensureTraitInstance(ctx, trait);
   const read = bindValueReader(ctx, instance);
-  const test = (eid: number) => predicate(read(eid));
-  const values = or
-    ? (ensureOrFilters(query).orValues ??= [])
-    : (ensureQueryFilters(query).requiredValues ??= []);
-  values.push({ instance, test });
-  return instance;
+  return { instance, test: (eid) => predicate(read(eid)) };
 }
 
 /** Reuse one complete record when reading a column-backed trait for a predicate. */
@@ -206,6 +189,68 @@ export function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
   };
 }
 
+function hasStaticBranch(group: OrGroup) {
+  return (
+    group.masks.length !== 0 ||
+    group.pairs.length !== 0 ||
+    group.values.length !== 0 ||
+    group.not.length !== 0
+  );
+}
+
+/** Compile one disjunction and report whether it can match a traitless entity. */
+function addOrGroup(ctx: WorldContext, query: QueryInstance, modifier: Modifier): boolean {
+  const group: OrGroup = { masks: [], pairs: [], values: [], not: [], tracking: [] };
+  for (const trait of modifier.traits) {
+    const instance = ensureTraitInstance(ctx, trait);
+    query.traitInstances.push(instance);
+    addMaskBits(group.masks, instance.generationId, instance.bitflag, 3);
+  }
+  if (modifier.pairs !== null) {
+    for (const pair of modifier.pairs) group.pairs.push(addPairFilter(ctx, query, pair, 3));
+  }
+
+  let hasNegation = false;
+  if (modifier.modifiers !== null) {
+    for (const branch of modifier.modifiers) {
+      if (isWhereModifier(branch)) {
+        const value = bindValueFilter(ctx, branch);
+        query.traitInstances.push(value.instance);
+        group.values.push(value);
+      } else if (branch.type === 'not') {
+        hasNegation = true;
+        // A single absent trait shares the mask check with the positive alternatives.
+        if (branch.traits.length === 1 && branch.pairs === null) {
+          const instance = ensureTraitInstance(ctx, branch.traits[0]);
+          query.traitInstances.push(instance);
+          addMaskBits(group.masks, instance.generationId, instance.bitflag, 2);
+          continue;
+        }
+        const masks: number[] = [];
+        const pairs: ResolvedRelationFilter[] = [];
+        for (const trait of branch.traits) {
+          const instance = ensureTraitInstance(ctx, trait);
+          query.traitInstances.push(instance);
+          addMaskBits(masks, instance.generationId, instance.bitflag, 2);
+        }
+        if (branch.pairs !== null) {
+          for (const pair of branch.pairs) pairs.push(addPairFilter(ctx, query, pair, 5));
+        }
+        group.not.push({ masks, pairs });
+      } else if (isTrackingModifier(branch)) {
+        const trackers: TrackingGroup[] = [];
+        addTrackingModifier(ctx, query, branch, 'or', trackers);
+        group.tracking.push(trackers);
+        query.trackingGroups.push(...trackers);
+      }
+    }
+  }
+
+  if (!group.tracking.length && !hasStaticBranch(group)) return true;
+  ensureQueryFilters(query).orGroups.push(group);
+  return hasNegation;
+}
+
 /** Compile masks and filters and report whether spawn and destroy must visit this query. */
 export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): boolean {
   const parameters = query.parameters;
@@ -213,11 +258,12 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
   const required: TraitInstance[] = [];
   const forbidden: TraitInstance[] = [];
   const or: TraitInstance[] = [];
+  let matchesTraitless = true;
   const all = query.traitInstances;
   const masks = query.masks;
 
   for (let i = 0; i < parameters.length; i++) {
-    const parameter = parameters[i];
+    let parameter = parameters[i];
 
     if (isIdentifierPair(parameter)) {
       (query.identifierFilters ??= []).push(parameter);
@@ -240,45 +286,31 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     }
 
     if (isModifier(parameter)) {
+      // A lone negated branch uses the ordinary exclusion masks and pair filters.
+      if (
+        parameter.type === 'or' &&
+        parameter.traits.length === 0 &&
+        parameter.pairs === null &&
+        parameter.modifiers?.length === 1 &&
+        parameter.modifiers[0].type === 'not'
+      )
+        parameter = parameter.modifiers[0];
+
       const traits = parameter.traits;
       const pairs = parameter.pairs;
       if (isWhereModifier(parameter)) {
-        required.push(addValueFilter(ctx, query, parameter, false));
+        const value = bindValueFilter(ctx, parameter);
+        (ensureQueryFilters(query).requiredValues ??= []).push(value);
+        required.push(value.instance);
       } else if (parameter.type === 'not') {
         for (let j = 0; j < traits.length; j++) forbidden.push(ensureTraitInstance(ctx, traits[j]));
         if (pairs !== null)
           for (let j = 0; j < pairs.length; j++) addPairFilter(ctx, query, pairs[j], 2);
       } else if (parameter.type === 'or') {
-        for (let j = 0; j < traits.length; j++) or.push(ensureTraitInstance(ctx, traits[j]));
-        if (pairs !== null) {
-          // An or pair can satisfy the or term alone, so the or bits are checked beside the pairs.
-          ensureOrFilters(query);
-          for (let j = 0; j < pairs.length; j++) addPairFilter(ctx, query, pairs[j], 3);
-        }
-        const nested = parameter.modifiers;
-        if (nested !== null) {
-          for (let j = 0; j < nested.length; j++) {
-            const branch = nested[j];
-            if (isWhereModifier(branch)) {
-              all.push(addValueFilter(ctx, query, branch, true));
-            } else if (branch.type === 'not') {
-              ensureOrFilters(query);
-              const masks: number[] = [];
-              const pairs: ResolvedRelationFilter[] = [];
-              for (const trait of branch.traits) {
-                const instance = ensureTraitInstance(ctx, trait);
-                all.push(instance);
-                addMaskBits(masks, instance.generationId, instance.bitflag, 2);
-              }
-              if (branch.pairs !== null) {
-                for (const pair of branch.pairs) pairs.push(addPairFilter(ctx, query, pair, 5));
-              }
-              query.filters!.not.push({ masks, pairs });
-            } else if (isTrackingModifier(branch)) {
-              addTrackingModifier(ctx, query, branch, 'or', query.trackingGroups);
-            }
-          }
-        }
+        // The static mask table has room for one trait-only Or, across all generations.
+        if (or.length === 0 && pairs === null && parameter.modifiers === null) {
+          for (const trait of traits) or.push(ensureTraitInstance(ctx, trait));
+        } else if (!addOrGroup(ctx, query, parameter)) matchesTraitless = false;
       } else if (isTrackingModifier(parameter)) {
         addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
       } else if (parameter.type === 'read') {
@@ -299,38 +331,10 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
 
   forbidden.push(ensureTraitInstance(ctx, IsExcluded));
 
-  const hasNegatedOr = query.filters !== null && query.filters.not.length !== 0;
-  if (
-    (or.length !== 0 || query.filters?.orMasks != null) &&
-    query.trackingGroups.some((group) => group.logic === 'or')
-  ) {
-    const filters = ensureOrFilters(query);
-    filters.tracking = query.trackingGroups.every((group) => group.logic === 'or') ? 'or' : 'and';
-  }
-
-  // A lone negated branch uses the ordinary exclusion masks and pair filters.
-  if (
-    query.filters?.not.length === 1 &&
-    or.length === 0 &&
-    !query.filters.tracking &&
-    query.filters.orValues === null &&
-    !query.filters.pairs.some((filter) => filter.term === 3)
-  ) {
-    masks.push(...query.filters.not[0].masks);
-    for (const pair of query.filters.not[0].pairs) pair.term = 2;
-    query.filters.orMasks = null;
-    query.filters.not = [];
-    if (query.filters.pairs.length === 0 && query.filters.requiredValues === null)
-      query.filters = null;
-  } else if (query.filters !== null && query.filters.not.length !== 0) {
-    const filters = query.filters;
-    // Single absent traits share a mask check with the positive alternatives.
-    filters.not = filters.not.filter(({ masks, pairs }) => {
-      const bits = masks[2];
-      if (pairs.length !== 0 || masks.length !== 4 || (bits & (bits - 1)) !== 0) return true;
-      addMaskBits(filters.orMasks!, masks[0], bits, 2);
-      return false;
-    });
+  if (query.isTracking && query.filters !== null) {
+    query.filters.keepStaticMatches =
+      query.trackingGroups.every((group) => group.logic === 'or') &&
+      query.filters.orGroups.every(hasStaticBranch);
   }
 
   for (let i = 0; i < required.length; i++) {
@@ -341,10 +345,9 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     all.push(forbidden[i]);
     addMaskBits(masks, forbidden[i].generationId, forbidden[i].bitflag, 2);
   }
-  const orMasks = query.filters?.orMasks;
   for (let i = 0; i < or.length; i++) {
     all.push(or[i]);
-    addMaskBits(orMasks ?? masks, or[i].generationId, or[i].bitflag, 3);
+    addMaskBits(masks, or[i].generationId, or[i].bitflag, 3);
   }
   // The common inline query needs one membership word and one predicate on a write.
   const values = query.filters?.requiredValues;
@@ -372,7 +375,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
 
   return (
     query.identifierFilters === undefined &&
-    (query.isTracking || ((orMasks == null || hasNegatedOr) && !hasPositiveMask(masks)))
+    (query.isTracking || (matchesTraitless && !hasPositiveMask(masks)))
   );
 }
 

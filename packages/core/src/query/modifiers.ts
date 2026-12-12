@@ -75,6 +75,12 @@ function createModifier<TType extends string>(
   for (let i = 0; i < inputs.length; i++) {
     const input = inputs[i];
     if (isModifier(input)) {
+      // An Or inside another Or contributes its alternatives at this position in the projection.
+      if (type === 'or' && input.type === 'or') {
+        inputs.splice(i, 1, ...input.traits, ...(input.pairs ?? []), ...(input.modifiers ?? []));
+        i--;
+        continue;
+      }
       (modifiers ??= []).push(input);
     } else if (isRelationPair(input)) {
       if (input.target !== '*') {
