@@ -7,7 +7,7 @@ import { addIdentifierPair } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait } from '../machine/transitions';
-import { reconcileGainedTraits } from '../query/reconciliation';
+import { reconcileSeveralTraits } from '../query/reconciliation';
 import { batchQueryUpdates } from '../query/updates';
 import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
@@ -170,7 +170,7 @@ function reconcileBatch(
   if (gainedEnd - gainedStart === 1) {
     gained[gainedStart].reconcileMembership!(ctx, entity, gained[gainedStart], 'add');
   } else if (gainedEnd !== gainedStart) {
-    reconcileGainedTraits(ctx, entity, gained, gainedStart, gainedEnd);
+    reconcileSeveralTraits(ctx, entity, gained, gainedStart, gainedEnd, 'add');
   }
 }
 

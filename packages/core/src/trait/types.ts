@@ -344,7 +344,7 @@ export type HeldCall = (
  * the add that is still publishing.
  */
 export type AddBatch = {
-  /** The plain traits gained that a query reads. They reconcile together. */
+  /** The plain traits gained that a query reads. They reconcile together. A removal of several lists the ones it lost here. */
   gained: TraitInstance[];
   gainedCount: number;
   /** The query updates of pairs, identifiers and machines, six slots each. A call, then its inputs. */

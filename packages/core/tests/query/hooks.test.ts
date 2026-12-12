@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, Or, relation, trait } from '../../src';
+import { createQuery, createWorld, Not, Or, relation, trait } from '../../src';
 
 const Position = trait({ x: 0, y: 0 });
 const Foo = trait();
@@ -114,6 +114,29 @@ describe('query hooks', () => {
       first.remove(Position);
       second.remove(Position);
       expect(events).toEqual(['filter enter', 'filter exit']);
+    });
+
+    it('matches a removal of several traits once, against what the entity keeps', () => {
+      const events: string[] = [];
+      world.onEnter([Bar, Not(Foo)], () => events.push('bar without foo enter'));
+      world.onExit([Bar, Not(Foo)], () => events.push('bar without foo exit'));
+      world.onEnter([Position, Not(Foo)], () => events.push('position without foo enter'));
+      world.onExit([Foo, Bar], () => events.push('foo and bar exit'));
+
+      const entity = world.spawn(Foo, Bar, Position);
+      entity.remove(Foo, Bar);
+
+      expect(events.sort()).toEqual(['foo and bar exit', 'position without foo enter']);
+      expect(entity.has(Position)).toBe(true);
+
+      // The same removal made inside a walk applies when the walk ends.
+      const other = world.spawn(Foo, Bar);
+      events.length = 0;
+      world.query(Foo, Bar).each((walked) => {
+        walked.remove(Foo, Bar);
+      });
+      expect(other.has(Bar)).toBe(false);
+      expect(events).toEqual(['foo and bar exit']);
     });
   });
 });

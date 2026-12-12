@@ -9,6 +9,8 @@ import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/own
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
+import { reconcileSeveralTraits } from '../query/reconciliation';
+import { batchQueryUpdates } from '../query/updates';
 import {
   emitPairRemoval,
   emitPairRemovals,
@@ -22,7 +24,7 @@ import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
-import type { Trait, TraitInstance } from './types';
+import type { AddBatch, Trait, TraitInstance } from './types';
 
 export /* @inline */ function removeTrait(
   ctx: WorldContext,
@@ -49,21 +51,15 @@ export /* @inline */ function removeTrait(
 }
 
 /**
- * Removes several traits as one change. A removal notifies, writes then reconciles, and the notify
- * phase covers every trait named before the first is written, so each hook sees the entity
- * whole. A world that has had no remove subscriber has no one to tell, so there each trait
- * leaves on its own. The rest parameter keeps the caller's array local.
+ * Removes several traits as one change. The rest parameter is an array of its own, so the caller's
+ * rest array is never handed over.
  */
 export function applyRemoveRest(
   ctx: WorldContext,
   entity: Entity,
   ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  if (ctx.observedRemovals.length === 0) {
-    for (let i = 0; i < traits.length; i++) applyRemoveOne(ctx, entity, traits[i]);
-    return;
-  }
-  applyRemoveObserved(ctx, entity, traits);
+  applyRemoveBatch(ctx, entity, traits);
 }
 
 /** Logs the removal of one trait, the common case, with no argument array. */
@@ -84,27 +80,25 @@ export function deferRemoveTrait(
   deferCommand(ctx, applyRemoveBatch, entity, traits, undefined);
 }
 
-/** The deferred removal of several traits, from the array its command kept. */
+/**
+ * Remove several traits as one change, in three phases. Notify covers every trait named before
+ * the first is written, so each hook sees the entity whole, and a trait named twice is told
+ * once. A world that has had no remove subscriber has no one to tell. Write then takes every
+ * plain trait off the entity, and reconcile matches their queries once against what the entity
+ * keeps. A pair, an identifier and a machine each write and reconcile their own state, so a
+ * removal that names one goes trait by trait after the notify phase.
+ */
 function applyRemoveBatch(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  if (ctx.observedRemovals.length === 0) {
-    for (let i = 0; i < traits.length; i++) applyRemoveOne(ctx, entity, traits[i]);
-    return;
-  }
-  applyRemoveObserved(ctx, entity, traits);
-}
-
-/** Notifies every named trait before writing any of them. A trait named twice is told once. */
-function applyRemoveObserved(
-  ctx: WorldContext,
-  entity: Entity,
-  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
-) {
+  const observed = ctx.observedRemovals.length !== 0;
+  let plain = true;
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
+    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') plain = false;
+    if (!observed) continue;
     let seen = false;
     for (let j = 0; j < i; j++) {
       if (traits[j] === trait) {
@@ -114,7 +108,54 @@ function applyRemoveObserved(
     }
     if (!seen) emitNamedRemoval(ctx, entity, trait);
   }
-  for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i]);
+  if (!plain) {
+    for (let i = 0; i < traits.length; i++) {
+      if (observed) releaseNamedTrait(ctx, entity, traits[i]);
+      else applyRemoveOne(ctx, entity, traits[i]);
+    }
+    return;
+  }
+  const batch = ctx.addBatch;
+  // The list of an add that is still publishing lies below this mark and is left as it is.
+  const start = batch.gainedCount;
+  for (let i = 0; i < traits.length; i++) releasePlainTrait(ctx, entity, traits[i] as Trait, batch);
+  if (batch.gainedCount !== start) reconcileLostTraits(ctx, entity, batch, start);
+}
+
+/**
+ * The write phase for one plain trait of a removal of several. A trait a query reads is listed,
+ * so its queries are matched when every trait is off the entity.
+ */
+function releasePlainTrait(ctx: WorldContext, entity: Entity, trait: Trait, batch: AddBatch) {
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) return;
+  const eid = getEntityId(entity);
+  const page = instance.masks[eid >>> 10];
+  const slot = (eid & 1023) << 2;
+  const mask = page[slot];
+  const bitflag = instance.bitflag;
+  if (!(mask & bitflag)) return;
+  const remove = trait[$internal].remove;
+  if (remove !== noop) remove(eid, instance.store);
+  page[slot] = mask & ~bitflag;
+  page[slot + REMOVED_WORD] |= bitflag;
+  instance.version++;
+  if (instance.reconcileMembership !== undefined) batch.gained[batch.gainedCount++] = instance;
+}
+
+/** The reconcile phase of a removal of several plain traits. Membership is final here. */
+function reconcileLostTraits(ctx: WorldContext, entity: Entity, batch: AddBatch, start: number) {
+  try {
+    const lost = batch.gained;
+    const end = batch.gainedCount;
+    // One trait has no query to share, so it reconciles as a single removal does.
+    if (end - start === 1) lost[start].reconcileMembership!(ctx, entity, lost[start], 'remove');
+    else if (ctx.subscribedQueryCount) {
+      batchQueryUpdates(ctx, entity, reconcileSeveralTraits, lost, start, end, 'remove');
+    } else reconcileSeveralTraits(ctx, entity, lost, start, end, 'remove');
+  } finally {
+    batch.gainedCount = start;
+  }
 }
 
 /** The notify phase for one trait named in a removal of several. */
