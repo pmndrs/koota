@@ -93,6 +93,7 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
   let totalRows = 0;
   let totalRemoves = 0;
   let maxMerged = 0;
+  let maxMergedRows = 0;
 
   for (let w = 0; w < context.worlds.length; w++) {
     const ctx = context.worlds[w].deref();
@@ -105,13 +106,17 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
     let rows = 0;
     let values = 0;
     let merged = 0;
+    let mergedRows = 0;
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if ((node.words[generationId] & bitflag) === 0) continue;
       const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
       const withoutLen = without === undefined ? 0 : without.entities.length;
       const count = node.entities.length + withoutLen;
-      if (node.entities.length !== 0 && withoutLen !== 0) merged++;
+      if (node.entities.length !== 0 && withoutLen !== 0) {
+        merged++;
+        mergedRows += count;
+      }
       rows += count;
       const carried =
         without !== undefined
@@ -127,11 +132,14 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
     totalCost += walks.cost;
     totalRows += rows;
     totalRemoves += instance.removes;
-    if (merged > maxMerged) maxMerged = merged;
+    if (merged > maxMerged) {
+      maxMerged = merged;
+      maxMergedRows = mergedRows;
+    }
   }
 
   if (fragmented) {
-    if (maxMerged < 8 || totalRows >= maxMerged * 32) return -1;
+    if (maxMerged < 8 || maxMergedRows >= maxMerged * 32) return -1;
   } else {
     const minRemoves = Math.min(2 * totalRows, 512);
     if (totalRemoves < minRemoves) return minRemoves;
