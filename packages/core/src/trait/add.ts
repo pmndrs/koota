@@ -1,5 +1,7 @@
 import { assertsEnabled } from '../build-flags';
+import { publishBatch } from '../command/batch';
 import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
+import type { WriteBatch } from '../command/types';
 import { assertEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -7,19 +9,18 @@ import { addIdentifierPair } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait } from '../machine/transitions';
+import { reconcileBatch } from '../query/reconciliation';
 import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
 import { hasRelationToTarget } from '../relation/targets';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdTraitAdded } from './write-batch';
-import { emitTraitAdded, notifyTraitChanged } from './hooks';
+import { emitTraitAdded, holdTraitAdded, notifyTraitChanged } from './hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { setTraitMembershipAt } from './membership';
-import { publishAddBatch } from './publish-batch';
 import { getTraitInstance, registerTrait } from './registry';
-import type { ConfigurableTrait, Trait, TraitInstance, WriteBatch } from './types';
+import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 
 export /* @inline */ function addTrait(
   ctx: WorldContext,
@@ -121,7 +122,7 @@ export function applyAddBatch(
     }
   } finally {
     // An argument that fails leaves the ones before it added, so they still publish.
-    publishAddBatch(ctx, entity, batch, traitStart, updateStart, hookStart);
+    publishBatch(ctx, entity, batch, traitStart, updateStart, hookStart, reconcileBatch);
   }
 }
 

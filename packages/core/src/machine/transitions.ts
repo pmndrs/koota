@@ -1,14 +1,15 @@
 import { assertsEnabled } from '../build-flags';
+import { notifyWrite, reconcileWrite } from '../command/batch';
+import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMachine } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/write-batch';
 import { notifyTraitAdded } from '../trait/hooks';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, registerTrait } from '../trait/registry';
-import type { ConfigurableTrait, Trait, TraitInstance, WriteBatch } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { MachineContext, MachineInstance } from './types';
 

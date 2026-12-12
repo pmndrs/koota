@@ -1,5 +1,7 @@
 import { assertsEnabled } from '../build-flags';
+import { publishBatch } from '../command/batch';
 import { beginRootDefer, deferCommand, endRootDefer } from '../command/buffer';
+import type { WriteBatch } from '../command/types';
 import { assertAliveOrWorldDestroyed } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -9,6 +11,7 @@ import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/own
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
+import { reconcileBatch } from '../query/reconciliation';
 import {
   emitPairRemoval,
   emitPairRemovals,
@@ -22,8 +25,7 @@ import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
 import { REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
-import type { Trait, TraitInstance, WriteBatch } from './types';
-import { publishRemoveBatch } from './publish-batch';
+import type { Trait, TraitInstance } from './types';
 
 export /* @inline */ function removeTrait(
   ctx: WorldContext,
@@ -113,7 +115,7 @@ function applyRemoveBatch(
     for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i], batch);
   } finally {
     // An argument that fails leaves the ones before it removed, so they still publish.
-    publishRemoveBatch(ctx, entity, batch, traitStart, updateStart, hookStart);
+    publishBatch(ctx, entity, batch, traitStart, updateStart, hookStart, reconcileBatch);
   }
 }
 

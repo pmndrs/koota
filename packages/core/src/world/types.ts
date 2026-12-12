@@ -1,5 +1,5 @@
 import type { ActionInstance } from '../actions';
-import type { SettledCallback } from '../command/types';
+import type { SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -18,7 +18,6 @@ import type {
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type {
-  WriteBatch,
   ConfigurableTrait,
   ExtractSchema,
   SetTraitCallback,

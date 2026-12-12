@@ -1,9 +1,10 @@
 import { assertsEnabled } from '../build-flags';
+import { notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
+import type { WriteBatch } from '../command/types';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit, emitSubscribers, hasSubscribers } from '../hook/hook';
-import { batchQueryUpdates } from '../query/updates';
 import {
   moveScopedIdentifiers,
   releaseConflictingRootKeys,
@@ -11,16 +12,14 @@ import {
 } from '../identifier/scope';
 import { $internal } from '../internal';
 import {
+  reconcileBatch,
   reconcileDyingTraitQueries,
-  reconcileRelationQueries,
-  reconcileTrackingQueries,
+  reconcileRelationMove,
 } from '../query/reconciliation';
-import { notifyWrite, reconcileWrite } from '../trait/write-batch';
 import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
 import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
-import { publishRemoveBatch } from '../trait/publish-batch';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { Trait, TraitInstance, WriteBatch } from '../trait/types';
+import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isDyingTarget, queueOwnedTargets } from './cascade';
 import type { RelationView } from './ordered';
@@ -352,7 +351,7 @@ function detachPairs(
   try {
     detachTargets(ctx, entity, instance, targets, own);
   } finally {
-    publishRemoveBatch(ctx, entity, own, traitStart, updateStart, hookStart);
+    publishBatch(ctx, entity, own, traitStart, updateStart, hookStart, reconcileBatch);
   }
 }
 
@@ -535,37 +534,6 @@ export function commitRelationPair(
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);
   }
   notifyTraitAdded(entity, batch, instance, target);
-}
-
-/**
- * The reconcile phase of every pair write. The entity lost the previous target, gained the new
- * one, or both, and `kept` tells whether it held the relation before the write and still does.
- */
-function reconcileRelationMove(
-  ctx: WorldContext,
-  entity: Entity,
-  instance: TraitInstance,
-  previous: Entity | undefined,
-  target: Entity | undefined,
-  kept: boolean
-): void {
-  if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
-    return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
-  }
-  if (previous !== undefined)
-    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
-  if (target === undefined) {
-    if (!kept) instance.reconcileMembership?.(ctx, entity, instance, 'remove');
-    return;
-  }
-  // The pair check below also updates anchored queries.
-  if (!kept && (instance.queries.length || instance.trackingQueries.length)) {
-    instance.reconcileMembership?.(ctx, entity, instance, 'add');
-  }
-  reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
-  if (kept && instance.trackingQueries.length !== 0) {
-    reconcileTrackingQueries(ctx, entity, instance, 'add');
-  }
 }
 
 /** Update both indexes of a scope edge before publishing the move. */

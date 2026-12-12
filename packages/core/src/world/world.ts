@@ -1,4 +1,5 @@
 import { assertsEnabled } from '../build-flags';
+import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
@@ -42,7 +43,6 @@ import {
   subscribeTraitRegistered,
 } from '../trait/hooks';
 import { addTrait, upsertTrait } from '../trait/add';
-import { createWriteBatch } from '../trait/write-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import {

@@ -16,12 +16,12 @@ At its core, Koota is a **world** that owns **entities** and gives them data thr
 
 **[Machine](src/machine/)**. A finite state machine, an explicit set of states and the transitions allowed between them. Each state is a trait, and an entity using the machine has exactly one at a time. A **transition** moves it to another state, and a query can match a state like any other trait. A machine hook reports each transition.
 
-**[Query](src/query/)**. A definition of which entities to select, such as those with both `Position` and `Velocity`. Worlds can share the same query, and each world has its own matching entities. Query hooks report an entity starting or ceasing to match.
+**[Query](src/query/)**. A definition of which entities to select, such as those with both `Position` and `Velocity`. Worlds can share the same query, and each world has its own matching entities. Query hooks report an entity starting or ceasing to match. A domain that writes tells the query domain what changed, and only the query domain updates which entities match.
 
 **[View](src/view/)**. A sequence of entities that can be walked with their records. A query supplies its matching entities and an ordered relation keeps a list. Sorting a query derives a new order, while sorting an ordered relation reorders its list in place. A view chooses which traits a walk hands back, so it can expose just positions even when velocity is also required to match.
 
 **[Hook](src/hook/)**. A callback attached to a point in a lifecycle, such as an entity gaining a trait. Each domain names its own points, and this one keeps their subscribers and calls them. A hook can cover every entity or just one.
 
-**[Command](src/command/)**. An operation captured as data, so the world can decide when it runs. Each domain defines its own commands. A command applies at once, or waits in the **buffer** while a command, a walk or a hook is running. When the buffer empties the world has **settled**. A command runs in **phases**, each covering all it changes. An add **writes**, **reconciles** queries then **notifies** hooks. A remove or destroy notifies first, so a hook sees the entity whole.
+**[Command](src/command/)**. An operation captured as data, so the world can decide when it runs. Each domain defines its own commands. A command applies at once, or waits in the **buffer** while a command, a walk or a hook is running. When the buffer empties the world has **settled**. A command runs in **phases**, each covering all it changes. An add **writes**, **reconciles** queries then **notifies** hooks. A remove or destroy notifies first, so a hook sees the entity whole. A command that changes several things runs them as one **batch**, which holds the later phases until every domain has written its part.
 
 **[Actions](src/actions.ts)**. A group of named operations that read or write a world’s data. An action such as `equip` can link a character to an item and update the character’s traits.
