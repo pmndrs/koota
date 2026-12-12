@@ -32,8 +32,8 @@ export const bodyActions = createActions((world) => {
       return;
     }
 
-    const position = center.get(Position)!;
-    const velocity = center.get(Velocity)!;
+    const [cx, cy] = center.get(Position)!.xy;
+    const [vx, vy] = center.get(Velocity)!.xy;
     const centralMass = center.get(Mass)!.value;
     const baseMass = 0.1;
     const massVariation = 0.8;
@@ -47,8 +47,8 @@ export const bodyActions = createActions((world) => {
       const angularSpeed =
         distance === 0 ? 0 : Math.sqrt(centralMass / distance / mass / SPEED) / distance;
       world.spawn(
-        Position({ x: position.x + x, y: position.y + y }),
-        Velocity({ x: velocity.x - y * angularSpeed, y: velocity.y + x * angularSpeed }),
+        Position({ xy: [cx + x, cy + y] }),
+        Velocity({ xy: [vx - y * angularSpeed, vy + x * angularSpeed] }),
         Mass({ value: mass }),
         Circle({ radius: MAX_RADIUS * (mass / (baseMass + massVariation)) + 1 }),
         Acceleration,

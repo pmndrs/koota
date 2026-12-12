@@ -22,12 +22,12 @@ export function packBodies(world: World) {
       matrices[m] = scale;
       matrices[m + 5] = scale;
       matrices[m + 10] = scale;
-      matrices[m + 12] = position.x[row];
-      matrices[m + 13] = position.y[row];
+      matrices[m + 12] = position.xy[row * 2];
+      matrices[m + 13] = position.xy[row * 2 + 1];
       matrices[m + 15] = 1;
 
       const c = count * 3;
-      const speed = Math.hypot(velocity.x[row], velocity.y[row]);
+      const speed = Math.hypot(velocity.xy[row * 2], velocity.xy[row * 2 + 1]);
       const intensity = Math.min((speed / 8) * Math.sqrt(SPEED), 1);
       colors[c] = Math.floor((Math.max(0, intensity - 0.2) / 0.8) * 255) / 255;
       colors[c + 1] = Math.floor((Math.max(0, intensity - 0.7) / 0.3) * 255) / 255;
@@ -46,8 +46,8 @@ export function packBodies(world: World) {
       matrices[m] = scale;
       matrices[m + 5] = scale;
       matrices[m + 10] = scale;
-      matrices[m + 12] = position.x[row];
-      matrices[m + 13] = position.y[row];
+      matrices[m + 12] = position.xy[row * 2];
+      matrices[m + 13] = position.xy[row * 2 + 1];
       matrices[m + 15] = 1;
 
       const c = count * 3;

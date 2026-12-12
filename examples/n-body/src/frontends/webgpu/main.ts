@@ -1,6 +1,5 @@
 import { fpsActions } from '@examples/fps';
 import { bodyActions } from '../../bodies/actions';
-import { BodyBuffer } from '../../graphics/traits';
 import { createWorld } from '../../world';
 import { attachPointer } from '../pointer';
 import { viewHeight } from '../viewport';
@@ -15,17 +14,9 @@ async function main() {
   const device = await adapter.requestDevice();
   const canvas = document.createElement('canvas');
   const maxBodies = 5000;
-  const capacity = maxBodies + 200;
-  const renderer = await createRenderer(canvas, device, capacity);
+  const renderer = await createRenderer(canvas, device, maxBodies);
   const world = createWorld();
-  world.add(
-    BodyBuffer({
-      matrices: new Float32Array(capacity * 16),
-      colors: new Float32Array(capacity * 3),
-      count: 0,
-    }),
-    WebGPURenderer(renderer)
-  );
+  world.add(WebGPURenderer(renderer));
   bodyActions(world).initialize();
 
   const app = document.getElementById('app')!;

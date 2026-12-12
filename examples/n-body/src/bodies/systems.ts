@@ -3,49 +3,49 @@ import { Time } from '../time/traits';
 import { SPEED } from './config';
 import { Acceleration, Circle, Mass, Position, Velocity } from './traits';
 
-// The body being pulled and the pull on it added up so far
-const body = { x: 0, y: 0 };
-const pull = { x: 0, y: 0 };
-
-// Adds the pull of one source. It is declared once and reads the body from the objects above. A
-// callback made for each body would read the body from its scope, and V8 then checks every
-// column again at every row, which makes the walk several times slower.
-function addPull(position: { x: number[]; y: number[] }, mass: { value: number[] }, row: number) {
-  const dx = position.x[row] - body.x;
-  const dy = position.y[row] - body.y;
-  // A body is at no distance from itself, so its own pull comes to nothing
-  const distanceSquared = Math.max(dx * dx + dy * dy, 10000);
-  const strength = mass.value[row] / (distanceSquared * Math.sqrt(distanceSquared));
-
-  pull.x += dx * strength;
-  pull.y += dy * strength;
-}
-
 export function updateGravity(world: World) {
   const bodies = world.query(Position, Velocity, Mass, Circle, Acceleration);
-  const sources = bodies.select(Position, Mass);
+  const sources = bodies.select(R(Position, Mass));
   const { delta } = world.get(Time)!;
 
-  bodies.eachRow((position, velocity, _mass, _circle, acceleration, row) => {
-    body.x = position.x[row];
-    body.y = position.y[row];
-    pull.x = 0;
-    pull.y = 0;
+  bodies
+    .select(R(Position), Velocity, Acceleration)
+    .eachTable((position, velocity, acceleration, { count }) => {
+      acceleration.x.fill(0, 0, count);
+      acceleration.y.fill(0, 0, count);
 
-    sources.eachRow(addPull);
+      // Visit each pair of tables once. The inner loop only reads positions and masses.
+      sources.eachTable((source, mass, table) => {
+        const xy = source.xy;
+        const masses = mass.value;
+        for (let i = 0; i < count; i++) {
+          const x = position.xy[i * 2];
+          const y = position.xy[i * 2 + 1];
+          let ax = 0;
+          let ay = 0;
+          for (let j = 0; j < table.count * 2; j += 2) {
+            const dx = xy[j] - x;
+            const dy = xy[j + 1] - y;
+            const distanceSquared = Math.max(dx * dx + dy * dy, 10000);
+            const strength = masses[j / 2] / (distanceSquared * Math.sqrt(distanceSquared));
+            ax += dx * strength;
+            ay += dy * strength;
+          }
+          acceleration.x[i] += ax;
+          acceleration.y[i] += ay;
+        }
+      });
 
-    // The body's own mass cancels out of the force it feels, so the sum is its acceleration
-    acceleration.x[row] = pull.x;
-    acceleration.y[row] = pull.y;
-    velocity.x[row] += pull.x * delta;
-    velocity.y[row] += pull.y * delta;
-  });
+      for (let i = 0; i < count; i++) {
+        velocity.xy[i * 2] += acceleration.x[i] * delta;
+        velocity.xy[i * 2 + 1] += acceleration.y[i] * delta;
+      }
+    });
 }
 
 export function moveBodies(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Position, R(Velocity)).eachRow((position, velocity, row) => {
-    position.x[row] += SPEED * velocity.x[row] * delta;
-    position.y[row] += SPEED * velocity.y[row] * delta;
+  const step = SPEED * world.get(Time)!.delta;
+  world.query(Position, R(Velocity)).eachTable(({ xy: position }, { xy: velocity }, { count }) => {
+    for (let i = 0; i < count * 2; i++) position[i] += velocity[i] * step;
   });
 }

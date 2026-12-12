@@ -1,8 +1,12 @@
-import { MAX_RADIUS } from '../../bodies/config';
+import { MAX_RADIUS, SPEED } from '../../bodies/config';
 import { getMaxPixelRatio, viewHeight } from '../viewport';
 import shader from './bodies.wgsl?raw';
 
-export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevice, capacity: number) {
+export async function createRenderer(
+  canvas: HTMLCanvasElement,
+  device: GPUDevice,
+  maxBodies: number
+) {
   const context = canvas.getContext('webgpu');
   if (!context) throw new Error('This browser could not create a WebGPU canvas.');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -16,21 +20,26 @@ export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevic
     vertex: {
       module,
       entryPoint: 'vertex',
-      constants: { radius: MAX_RADIUS / 1.5 },
+      constants: {
+        radiusScale: MAX_RADIUS / 1.5 / 60,
+        speedScale: Math.sqrt(SPEED) / 8,
+        repulsorStart: maxBodies,
+      },
       buffers: [
         {
-          // Read just the scale and xy translation from each instance matrix.
-          arrayStride: 64,
+          arrayStride: 8,
           stepMode: 'instance',
-          attributes: [
-            { shaderLocation: 0, offset: 0, format: 'float32' },
-            { shaderLocation: 1, offset: 48, format: 'float32x2' },
-          ],
+          attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
         },
         {
-          arrayStride: 12,
+          arrayStride: 8,
           stepMode: 'instance',
-          attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x3' }],
+          attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }],
+        },
+        {
+          arrayStride: 4,
+          stepMode: 'instance',
+          attributes: [{ shaderLocation: 2, offset: 0, format: 'float32' }],
         },
       ],
     },
@@ -39,8 +48,12 @@ export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevic
   });
 
   const usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
-  const matrices = device.createBuffer({ size: capacity * 64, usage });
-  const colors = device.createBuffer({ size: capacity * 12, usage });
+  // Repulsors occupy a separate range so a count change leaves their first instance fixed.
+  const maxRepulsors = 200;
+  const capacity = maxBodies + maxRepulsors;
+  const positions = device.createBuffer({ size: capacity * 8, usage });
+  const velocities = device.createBuffer({ size: capacity * 8, usage });
+  const radii = device.createBuffer({ size: capacity * 4, usage });
   const view = device.createBuffer({
     size: 8,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -79,8 +92,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevic
     device,
     context,
     pipeline,
-    matrices,
-    colors,
+    positions,
+    velocities,
+    radii,
+    maxBodies,
+    maxRepulsors,
+    bodyCount: 0,
+    repulsorCount: 0,
     camera,
     targetFormat,
     get targetView() {
