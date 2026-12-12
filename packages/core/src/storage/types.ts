@@ -10,6 +10,10 @@ import type {
 import type { Entity } from '../entity/types';
 import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import type { NumericArray, NumericDescriptor, NumericInfo } from './numeric';
+
+export type NumericColumn = InstanceType<NumericArray>;
+export type Column = unknown[] | NumericColumn;
 
 /**
  * Paged storage type for trait data.
@@ -21,11 +25,13 @@ import type { WorldContext } from '../world/types';
 export type Store<T extends Schema = any> = T extends AoSFactory
   ? ReturnType<T>[][]
   : {
-      [P in keyof T]: T[P] extends (...args: never[]) => unknown
-        ? ReturnType<T[P]>[][]
-        : T[P] extends Tuple
-          ? T[P][number][][]
-          : T[P][][];
+      [P in keyof T]: T[P] extends NumericDescriptor
+        ? InstanceType<NumericInfo<T[P]>['array']>[]
+        : T[P] extends (...args: never[]) => unknown
+          ? ReturnType<T[P]>[][]
+          : T[P] extends Tuple
+            ? T[P][number][][]
+            : T[P][][];
     };
 
 /**
@@ -47,17 +53,22 @@ export type TraitStorage = 'sparse' | 'table';
  * Schema definition for traits.
  * Can be a SoA object schema, an AoS factory function, or an empty object (tag).
  */
-export type Schema = SoASchema | AoSFactory | Record<string, never>;
+export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
-type SoASchema = {
-  [key: string]: number | bigint | string | boolean | null | undefined | Tuple | (() => unknown);
+type SoASchema<Extra = never> = {
+  [key: string]:
+    number | bigint | string | boolean | null | undefined | Tuple | (() => unknown) | Extra;
 };
 
 /**
  * Schemas accepted by trait(). Factories return an object, or null for a reference slot that is
  * empty until set. Primitive data belongs in a field.
  */
-export type TraitSchema = SoASchema | (() => object | null) | Record<string, never>;
+export type TraitSchema =
+  SoASchema<NumericDescriptor> | (() => object | null) | Record<string, never>;
+
+/** Pairs store a separate record for each target and have no numeric columns. */
+export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;
 
 /**
  * A field or whole trait value that has no default and must be given on add.
@@ -112,7 +123,7 @@ export type Norm<T extends Schema> =
                 : ReturnType<T>
         : {
               [K in keyof T]: T[K] extends object
-                ? T[K] extends ((...args: never[]) => unknown) | Tuple
+                ? T[K] extends ((...args: never[]) => unknown) | Tuple | NumericDescriptor
                   ? T[K]
                   : never
                 : T[K] extends boolean
@@ -144,6 +155,8 @@ export type GetIntoAccessor = (ctx: WorldContext, index: number, store: any, out
  * read the page and slot locals of the page loop that runs them.
  */
 export type CursorSource = {
+  /** Statements that capture store data once when the walk binds its stores. */
+  hoist: string;
   /** Statements that capture cursor-owned data once per walk. */
   init: string;
   bind: string;
@@ -209,19 +222,23 @@ export type CursorSet = Record<CursorKind | 'read', object>;
  */
 export type ColumnSet = {
   /** For each stored field, its columns by archetype id. A row moves by going through the list. */
-  columns: unknown[][][];
+  columns: Column[][];
   /** How many elements a row takes in each column. */
   strides: number[];
-  /** Copies one row to a row of another archetype. Compiled for the strides. */
+  /** Column kinds and strides, shared by the generated row helpers. */
+  layout: string;
+  /** Reuses a typed table's compiled fill with the arrays allocated by growth. */
+  rebindFill: (() => (row: number) => void) | undefined;
+  /** Copies one row to a row of another archetype. Compiled for the layout. */
   copy: (
-    columns: unknown[][][],
+    columns: Column[][],
     fromArchetype: number,
     from: number,
     toArchetype: number,
     to: number
   ) => void;
   /** Copies one row to another row of the same archetype, loading each column once. */
-  swap: (columns: unknown[][][], archetype: number, from: number, to: number) => void;
+  swap: (columns: Column[][], archetype: number, from: number, to: number) => void;
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];

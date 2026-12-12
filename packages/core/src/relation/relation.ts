@@ -1,21 +1,21 @@
 import type { Entity } from '../entity/types';
 import { $internal, $stable, isStable } from '../internal';
-import type { TraitSchema } from '../storage/types';
+import type { RelationSchema } from '../storage/types';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { Relation, RelationDefinition, RelationPair } from './types';
 
-function createRelation<S extends TraitSchema = Record<string, never>>(
+function createRelation<S extends RelationSchema = Record<string, never>>(
   definition: RelationDefinition<S> & { exclusive: true }
 ): Relation<Trait<S>, true>;
-function createRelation<S extends TraitSchema = Record<string, never>>(
+function createRelation<S extends RelationSchema = Record<string, never>>(
   definition?: RelationDefinition<S> & { exclusive?: false }
 ): Relation<Trait<S>, false>;
-function createRelation<S extends TraitSchema = Record<string, never>>(
+function createRelation<S extends RelationSchema = Record<string, never>>(
   definition?: RelationDefinition<S>
 ): Relation<Trait<S>>;
-function createRelation<S extends TraitSchema = Record<string, never>>(
+function createRelation<S extends RelationSchema = Record<string, never>>(
   definition?: RelationDefinition<S>
 ): Relation<Trait<S>> {
   const relationTrait = createTraitDefinition(

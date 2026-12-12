@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, record, relation, required, trait, type Trait } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  f32,
+  f64,
+  record,
+  relation,
+  required,
+  trait,
+  u8,
+  type Trait,
+} from '../../src';
 
 class TestClass {
   public name: string;
@@ -269,6 +280,84 @@ describe('Trait', () => {
 
     // Getting a tag trait should not throw
     expect(entity.get(IsTag)).toBeUndefined();
+  });
+
+  it.each(['table', 'sparse'] as const)(
+    'updates %s records through typed columns in eachRow',
+    (storage) => {
+      const Sprite = trait({
+        position: f32([0, 0]),
+        opacity: u8(255),
+        speed: 1,
+      }).setStorage(storage);
+      const sprite = world.spawn(Sprite({ position: [3, 4] }));
+
+      world.query(Sprite).eachRow(({ position, opacity, speed }, row) => {
+        expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+        expect(position).toBeInstanceOf(Float32Array);
+        expect(opacity).toBeInstanceOf(Uint8Array);
+        position[row * 2] += speed[row];
+        opacity[row] = 128;
+      });
+
+      expect(sprite.get(Sprite)).toEqual({ position: [4, 4], opacity: 128, speed: 1 });
+    }
+  );
+
+  it('preserves typed fields when a table grows during each and rows move', () => {
+    const Sprite = trait({ position: f32([1, 2]), opacity: u8(255) });
+    const first = world.spawn(Sprite, Tag);
+    const moved = world.spawn(Sprite({ position: [3, 4], opacity: 128 }), Tag);
+    world.spawn(Sprite, Tag);
+    world.spawn(Sprite, Tag);
+
+    world.query(Sprite).each((sprite, entity) => {
+      if (entity === first) {
+        const added = world.spawn(Sprite, Tag);
+        expect(added.get(Sprite)).toEqual({ position: [1, 2], opacity: 255 });
+      }
+      sprite.position[0]++;
+      sprite.opacity--;
+    });
+
+    const last = world.spawn(Sprite({ position: [5, 6], opacity: 64 }), Tag);
+    moved.remove(Tag);
+    world.query(Sprite).eachRow(({ position }, row) => {
+      position[row * 2 + 1]++;
+    });
+
+    expect(first.get(Sprite)).toEqual({ position: [2, 3], opacity: 254 });
+    expect(moved.get(Sprite)).toEqual({ position: [4, 5], opacity: 127 });
+    expect(last.get(Sprite)).toEqual({ position: [5, 7], opacity: 64 });
+  });
+
+  it('reuses a typed schema across traits', () => {
+    const xy = { x: f64(0), y: f64(0) };
+    const Point = trait(xy);
+    const Velocity = trait(xy);
+    const body = world.spawn(Point, Velocity({ x: 1, y: 2 }));
+    world.query(Point, Velocity).eachRow((p, v, row) => {
+      expectTypeOf(p.x).toEqualTypeOf<Float64Array<ArrayBuffer>>();
+      expect(v.x).toBeInstanceOf(Float64Array);
+      p.x[row] += v.x[row];
+      p.y[row] += v.y[row];
+    });
+    expect(body.get(Point)).toEqual({ x: 1, y: 2 });
+  });
+
+  it('tracks changes at the precision of an f32 field', () => {
+    const Speed = trait({ value: f32(0.1) });
+    world.spawn(Speed);
+    const moving = world.spawn(Speed({ value: 1 }));
+    const changed = vi.fn();
+    world.onChange(Speed, changed);
+
+    world.query(Speed).each((speed) => {
+      speed.value = 0.1;
+    });
+
+    expect(changed).toHaveBeenCalledExactlyOnceWith(moving);
+    expect(moving.get(Speed)!.value).toBe(Math.fround(0.1));
   });
 
   describe('tuples', () => {

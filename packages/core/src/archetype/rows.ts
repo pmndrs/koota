@@ -65,7 +65,7 @@ function appendRow(archetype: Archetype, entity: Entity): number {
 
 /**
  * Makes room for more rows. Many archetypes hold a handful of entities, so the columns start with
- * room for four and double from there. A column keeps its identity as it grows.
+ * room for four and double from there.
  */
 function growArchetype(archetype: Archetype) {
   const { id, instances } = archetype;
@@ -75,7 +75,10 @@ function growArchetype(archetype: Archetype) {
   } else {
     archetype.capacity *= 2;
     for (let i = 0; i < instances.length; i++) {
-      growArchetypeColumns(instances[i], id, archetype.capacity);
+      if (growArchetypeColumns(instances[i], id, archetype.capacity)) {
+        archetype.columns.fill = undefined;
+        archetype.columns.fillDefaults = undefined;
+      }
     }
   }
   if (archetype.marks.length !== 0) growMarks(archetype);

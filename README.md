@@ -1612,6 +1612,29 @@ const store = {
 }
 ```
 
+#### Typed numeric columns
+
+Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type, then use `eachRow` to access the arrays directly.
+
+```js
+import { f32, trait, u8 } from 'koota'
+
+const Body = trait({ position: f32([0, 0]), opacity: u8(255) })
+const body = world.spawn(Body)
+
+world.query(Body).eachRow(({ position, opacity }, row) => {
+  position[row * 2] += 1 // Float32Array, two values per row
+  opacity[row] = 128 // Uint8Array, one value per row
+})
+
+body.get(Body) // { position: [1, 0], opacity: 128 }
+```
+
+Read columns again after spawning, since a growing table can replace its arrays.
+
+> 👉 **Numeric conversions**<br>
+> Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
+
 #### Array of Structures (AoS) - Callback-based traits
 
 When using a callback, each entity's trait data is stored as an object in an array. This is best used for compatibility with third party libraries like Three, or class instances in general. The callback must return an object, or `null` for a reference that is empty until set. Primitive data belongs in a schema field.

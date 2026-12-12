@@ -10,9 +10,10 @@ import {
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
-import { createColumn, createRowClearFunction, growColumns } from './stores';
+import { fieldDefault, NumericField } from './numeric';
+import { $pages, createColumn, createRowClearFunction, growColumns, type PageCache } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
-import type { ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
+import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
 /**
  * Accessors for a trait stored in tables. A trait's store holds one column per archetype for
@@ -42,7 +43,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     getInto: located?.getInto ?? readRecord,
     set: located?.set ?? writeRecord,
     remove: noop,
-    cursor: type === 'soa' ? createCursorCompiler(schema) : undefined,
+    cursor: type === 'soa' ? createCursorCompiler(schema, true) : undefined,
     rowAccessors: {
       clear: createRowClearFunction(schema),
       init,
@@ -69,6 +70,8 @@ function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unkn
 const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
+  layout: '',
+  rebindFill: undefined,
   copy: noop,
   swap: noop,
   clears: [],
@@ -79,8 +82,9 @@ const EMPTY_COLUMN_SET: ColumnSet = {
 
 /** The columns of the traits given, in one list a row can be moved through. */
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
-  const columns: unknown[][][] = [];
+  const columns: Column[][] = [];
   const strides: number[] = [];
+  let layout = '';
   const clears: ColumnSet['clears'] = [];
   const clearStores: unknown[] = [];
   for (const member of traits) {
@@ -89,11 +93,16 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     if (Array.isArray(store)) {
       columns.push(store);
       strides.push(1);
+      layout += '1,';
     } else {
       const schema = member.schema as Record<string, unknown>;
       for (const key in store) {
         columns.push(store[key]);
-        strides.push(Array.isArray(schema[key]) ? schema[key].length : 1);
+        const field = schema[key];
+        const value = fieldDefault(field);
+        const stride = Array.isArray(value) ? value.length : 1;
+        strides.push(stride);
+        layout += (field instanceof NumericField ? field.array.name : '') + stride + ',';
       }
     }
     const clear = member.trait[$internal].rowAccessors!.clear;
@@ -106,8 +115,10 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   return {
     columns,
     strides,
-    copy: ensureRowCopier(strides),
-    swap: ensureRowSwapper(strides),
+    layout,
+    rebindFill: undefined,
+    copy: ensureRowCopier(strides, layout),
+    swap: ensureRowSwapper(strides, layout),
     clears,
     clearStores,
     fill: undefined,
@@ -152,9 +163,9 @@ export /* @inline */ function giveRowValue(accessors: RowAccessors | undefined, 
 
 /**
  * Compiles the fill for an archetype whose traits all store plain values. Each field has a
- * statement of its own that names its column and its default. A column keeps its identity for the
- * life of its archetype, so the fill holds the columns themselves. A trait that was handed a
- * value takes each field from it and the default for a field it leaves out. Every value is taken
+ * statement of its own that names its column and its default. The fill holds the columns
+ * themselves until a typed column grows. A trait takes each field from its supplied value or
+ * uses the default for a field it leaves out. Every value is taken
  * off its trait before a field of any is read, since reading one can run a getter, which must
  * find nothing waiting.
  */
@@ -163,21 +174,24 @@ export function compileRowFill(
   traits: TraitInstance[],
   archetype: number
 ): (row: number) => void {
+  if (set.rebindFill) return (set.fill = set.rebindFill());
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
   const accessors: RowAccessors[] = [];
+  let typed = false;
   const binds: string[] = [];
   const takes: string[] = [];
   const writes: string[] = [];
   for (const member of traits) {
-    const store = member.store as Record<string, unknown[][]>;
+    const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     const t = accessors.length;
     const plain: string[] = [];
     const taken: string[] = [];
     for (const key in store) {
       const k = columns.length;
-      const def = schema[key];
+      const def = fieldDefault(schema[key]);
+      if (schema[key] instanceof NumericField) typed = true;
       columns.push(store[key][archetype]);
       defaults.push(def);
       if (Array.isArray(def)) {
@@ -203,22 +217,32 @@ export function compileRowFill(
     takes.push(`var v${t} = a${t}.given; if (v${t} !== undefined) a${t}.given = undefined;`);
     writes.push(`if (v${t} === undefined) { ${plain.join(' ')} } else { ${taken.join(' ')} }`);
   }
-  return (set.fill = new Function(
+  const factory = new Function(
     'c',
     'd',
     'a',
-    `${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
-  )(columns, defaults, accessors));
+    `// ${set.layout}
+    ${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
+  );
+  // Only typed columns change identity. Reuse the compiled factory when a table doubles.
+  if (typed) {
+    set.rebindFill = () =>
+      factory(
+        set.columns.map((pages) => pages[archetype]),
+        defaults,
+        accessors
+      );
+  }
+  return (set.fill = factory(columns, defaults, accessors));
 }
 
-/** One default-fill factory per list of column strides, avoiding Function compilation per world. */
+/** Keep distinct generated sources for layouts with different array kinds so V8 can specialize each. */
 const fillDefaultFactories = new Map<
   string,
   (columns: unknown[], defaults: unknown[]) => (row: number) => void
 >();
 
-function ensureFillDefaultFactory(strides: number[]) {
-  const key = strides.join(',');
+function ensureFillDefaultFactory(strides: number[], key: string) {
   let factory = fillDefaultFactories.get(key);
   if (factory === undefined) {
     const binds: string[] = [];
@@ -239,7 +263,7 @@ function ensureFillDefaultFactory(strides: number[]) {
     factory = new Function(
       'c',
       'd',
-      `${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
+      `// ${key}\n${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
     ) as (columns: unknown[], defaults: unknown[]) => (row: number) => void;
     fillDefaultFactories.set(key, factory);
   }
@@ -255,18 +279,18 @@ export function compileRowFillDefaults(
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
   for (const member of traits) {
-    const store = member.store as Record<string, unknown[][]>;
+    const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     for (const key in store) {
       columns.push(store[key][archetype]);
-      const value = schema[key];
+      const value = fieldDefault(schema[key]);
       defaults.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
     }
   }
-  return (set.fillDefaults = ensureFillDefaultFactory(set.strides)(columns, defaults));
+  return (set.fillDefaults = ensureFillDefaultFactory(set.strides, set.layout)(columns, defaults));
 }
 
-/** One copier per list of strides, shared by every column set whose columns have those widths. */
+/** One copier and swapper per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
 const rowSwappers = new Map<string, ColumnSet['swap']>();
 
@@ -274,8 +298,7 @@ const rowSwappers = new Map<string, ColumnSet['swap']>();
  * Compiles the copy of one row to another through a list of columns. Every column has a
  * statement of its own, so each sees only the kind of values that column holds.
  */
-function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
-  const key = strides.join(',');
+function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
   let copier = rowCopiers.get(key);
   if (copier === undefined) {
     const body = strides.map((stride, k) => {
@@ -293,7 +316,7 @@ function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
       'f',
       'ta',
       't',
-      `var s, d; ${body.join(' ')}`
+      `// ${key}\nvar s, d; ${body.join(' ')}`
     ) as ColumnSet['copy'];
     rowCopiers.set(key, copier);
   }
@@ -301,8 +324,7 @@ function ensureRowCopier(strides: number[]): ColumnSet['copy'] {
 }
 
 /** Same-archetype row copy for swap-remove, loading each column array once. */
-function ensureRowSwapper(strides: number[]): ColumnSet['swap'] {
-  const key = strides.join(',');
+function ensureRowSwapper(strides: number[], key: string): ColumnSet['swap'] {
   let swapper = rowSwappers.get(key);
   if (swapper === undefined) {
     const body = strides.map((stride, k) => {
@@ -314,7 +336,13 @@ function ensureRowSwapper(strides: number[]): ColumnSet['swap'] {
       );
       return `${col} ${elements.join(' ')}`;
     });
-    swapper = new Function('columns', 'a', 'f', 't', `var c; ${body.join(' ')}`) as ColumnSet['swap'];
+    swapper = new Function(
+      'columns',
+      'a',
+      'f',
+      't',
+      `// ${key}\nvar c; ${body.join(' ')}`
+    ) as ColumnSet['swap'];
     rowSwappers.set(key, swapper);
   }
   return swapper;
@@ -343,6 +371,8 @@ export function copySharedRow(
   }
 }
 
+type TableStore = Record<string, (Column | undefined)[]> & PageCache;
+
 /**
  * A store for a table trait in a space that has a number of archetype ids. Every list in it is as
  * long as the space, filled with undefined where the trait has no column. A list that was only
@@ -350,9 +380,15 @@ export function copySharedRow(
  * Id 0 gets a column of one row, which a walk binds for an entity that lacks the trait.
  */
 export function createTableStore(trait: Trait, ids: number): unknown {
-  const store = trait[$internal].createStore() as unknown[] | Record<string, unknown[]>;
+  const store = trait[$internal].createStore() as unknown[] | TableStore;
   if (Array.isArray(store)) store.push([]);
-  else for (const key in store) store[key].push(createColumn(trait.schema[key], 1));
+  else {
+    for (const key in store) {
+      const column = createColumn(trait.schema[key], 1);
+      store[key].push(column);
+      if (!Array.isArray(column)) store[$pages] ??= [undefined];
+    }
+  }
   for (let id = 1; id < ids; id++) padTableStore(store);
   return store;
 }
@@ -360,14 +396,22 @@ export function createTableStore(trait: Trait, ids: number): unknown {
 /** Makes room in a table trait's store for one more archetype id. */
 export function padTableStore(store: unknown) {
   if (Array.isArray(store)) store.push(undefined);
-  else for (const key in store as Record<string, unknown[]>) (store as any)[key].push(undefined);
+  else {
+    const fields = store as TableStore;
+    for (const key in fields) fields[key].push(undefined);
+    fields[$pages]?.push(undefined);
+  }
 }
 
 /** Lets go of a table trait's columns for an archetype whose id is given back. */
 export function dropColumns(store: unknown, archetype: number) {
   if (Array.isArray(store)) store[archetype] = undefined;
-  else
-    for (const key in store as Record<string, unknown[]>) (store as any)[key][archetype] = undefined;
+  else {
+    const fields = store as TableStore;
+    for (const key in fields) fields[key][archetype] = undefined;
+    const pages = fields[$pages];
+    if (pages) pages[archetype] = undefined;
+  }
 }
 
 /**
@@ -392,11 +436,10 @@ export function allocateColumns(instance: TraitInstance, archetype: number, capa
 }
 
 /**
- * Extends a table trait's columns for an archetype to more rows. The columns keep their identity
- * and the engine grows their storage in place.
+ * Extends a table trait's columns and reports whether the row fills need new bindings.
  */
 export function growArchetypeColumns(instance: TraitInstance, archetype: number, capacity: number) {
   const store = instance.store;
   if (Array.isArray(store)) return;
-  growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity);
+  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity);
 }

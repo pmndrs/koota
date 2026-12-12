@@ -12,6 +12,7 @@ import { requiresTrait } from '../query/sources';
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
+import { $pages, createPage } from '../storage/stores';
 import {
   compileTableCursor,
   compileTableLoop,
@@ -121,6 +122,7 @@ function compileViewIterators(
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
       const source = packed ? packed.source! : cursor.compile(c, `s${j}`);
+      if (source.hoist) hoist.push(source.hoist);
       if (packed) table.push(packed.column);
       else {
         rebind.push(source.bind);
@@ -210,7 +212,7 @@ function compileViewIterators(
       // The world's row is bound once and its fields are written in place like any other row.
       const source = cursor.compile(c, `gs${j}`, page, offset);
       globals.push(
-        `var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store; ${source.init}`
+        `var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store; ${source.hoist} ${source.init}`
       );
       globalBind.push(`${source.bind} ${source.changed} = false; ${source.seek}`);
       globalFlush.push(
@@ -429,6 +431,8 @@ function compileViewIterators(
     'readGlobal',
     'commitGlobal',
     'commitAtomicGlobal',
+    '$pages',
+    'createPage',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -458,7 +462,9 @@ function compileViewIterators(
     callTrackWalk,
     readGlobal,
     commitGlobal,
-    commitAtomicGlobal
+    commitAtomicGlobal,
+    $pages,
+    createPage
   ) as ViewIterators;
 }
 

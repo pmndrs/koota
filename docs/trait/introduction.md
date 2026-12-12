@@ -150,6 +150,13 @@ const store = {
 };
 ```
 
+### Typed numeric columns
+
+Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. Records still hold ordinary numbers and tuples.
+
+> [!NOTE]
+> Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. To use a plain default in that range, wrap it in a function, as in `trait({ x: () => value })`. Values passed to `spawn` or `set` have no such restriction.
+
 ### Array of Structures
 
 When using a callback, each entity's trait data is stored as a single value in an array. This is useful for compatibility with third party libraries like Three and class instances. Put primitive data in a schema field. For unique lookup keys, define an [identifier](../advanced/identifiers.md).

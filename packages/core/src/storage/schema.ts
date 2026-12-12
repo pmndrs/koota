@@ -1,4 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
+import { decodeScalar, fieldDefault, NumericField } from './numeric';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -26,13 +27,27 @@ export function isRequired(field: unknown): boolean {
 
 /** A tuple field stores `stride` interleaved values per entity. Scalar fields have stride 0. */
 export function getStride(schema: Schema, key: string): number {
-  const field = (schema as Record<string, unknown>)[key];
+  const field = fieldDefault((schema as Record<string, unknown>)[key]);
   return Array.isArray(field) ? field.length : 0;
 }
 
-export function validateSchema(schema: Schema) {
+export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S {
+  let fields: Record<string, unknown> | undefined;
   for (const key in schema) {
-    const value: unknown = schema[key as keyof Schema];
+    let value: unknown = schema[key];
+    if (typeof value === 'number') {
+      const field = decodeScalar(value);
+      if (!field) continue;
+      // A caller can reuse the literal. Keep descriptors off its numeric object shape.
+      fields ??= Object.assign(Object.create(null) as Record<string, unknown>, schema);
+      fields[key] = field;
+      value = field;
+    }
+    if (value instanceof NumericField) {
+      if (relation)
+        throw new Error('Koota: A relation stores pair records and has no typed columns.');
+      continue;
+    }
     if (Array.isArray(value)) {
       // A tuple needs a fixed stride, so it holds at least one value and only primitives.
       let isTuple = value.length > 0;
@@ -58,4 +73,5 @@ export function validateSchema(schema: Schema) {
       throw new Error(`Koota: ${key} is an object, which is not supported in traits.`);
     }
   }
+  return (fields ?? schema) as S;
 }
