@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { beginRootDefer, deferCommand, endRootDefer } from '../command/buffer';
-import { releaseIdentifierTrait } from '../identifier/ownership';
+import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
 import { dropEntityFromBatches } from '../query/membership';
@@ -178,7 +178,7 @@ function removeTraitFromDyingEntity(
 function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const kind = instance.trait[$internal].kind;
   if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true, undefined);
-  else if (kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, undefined);
+  else if (kind === 'identifier') removeDyingIdentifier(ctx, entity, instance);
   else removeDyingPairs(ctx, entity, instance);
 }
 

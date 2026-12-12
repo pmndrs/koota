@@ -3,7 +3,11 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
-import { reconcileKeyQueries, refreshTrackingQueries } from '../query/reconciliation';
+import {
+  reconcileDyingTraitQueries,
+  reconcileKeyQueries,
+  refreshTrackingQueries,
+} from '../query/reconciliation';
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
@@ -215,5 +219,30 @@ function reconcileIdentifierRemoval(
     return batchQueryUpdates(ctx, entity, reconcileIdentifierRemoval, instance, target);
   }
   instance.reconcileMembership?.(ctx, entity, instance, 'remove');
+  reconcileKeyQueries(ctx, entity, instance, target);
+}
+
+/**
+ * Release the key of an entity that is being destroyed. The caller has told the subscribers. A
+ * dying entity only leaves the queries of the trait and of the key.
+ */
+export function removeDyingIdentifier(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  const target = releaseIdentifier(entity, instance);
+  const eid = getEntityId(entity);
+  instance.masks[eid >>> 10][(eid & 1023) << 2] &= ~instance.bitflag;
+  instance.version++;
+  batchQueryUpdates(ctx, entity, exitIdentifierQueries, instance, target);
+}
+
+function exitIdentifierQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  target: IdentifierKey
+) {
+  if (instance.reconcileMembership !== undefined) {
+    reconcileDyingTraitQueries(ctx, entity, instance, undefined);
+  }
+  // A query of the key requires the key, so the entity can only leave it.
   reconcileKeyQueries(ctx, entity, instance, target);
 }
