@@ -93,7 +93,7 @@ actions(world).spawnPlayer()
 
 **Storage**
 
-- Spread `...typed` first when using numeric descriptors, as in `trait({ ...typed, xy: f32([0, 0]), opacity: u8(255), age: 0 })`. Import `typed` from `koota`. It adds the `$trait` symbol to the definition only. You can also group fields by type with `trait(f32({ x: 0, y: 0 }), u8({ opacity: 255 }))`.
+- Spread `...typed` first in each object with numeric descriptors, as in `trait({ ...typed, xy: f32([0, 0]), opacity: u8(255), age: 0 })`. Import `typed` from `koota`. It adds the `$trait` symbol to the definition only. If the build rewrites object spread, prefer grouped fields like `trait(f32({ x: 0, y: 0 }), u8({ opacity: 255 }))` to keep V8 optimizations.
 - Choose `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `f16`, `f32` or `f64`. Integers truncate and wrap. Floats round to the stored precision. `f16` requires `Float16Array` support.
 - `eachRow` exposes the typed arrays directly. Tuple elements sit together in each row. Records still hold numbers and tuples. Read the column again after a spawn that might grow its table.
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables. Leave traits undeclared by default.

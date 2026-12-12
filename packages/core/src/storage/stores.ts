@@ -10,8 +10,9 @@ type PageFactory = (store: Record<string, Column[]>, id: number) => ColumnPage;
 const storeFactories = new Map<string, () => unknown>();
 const pageFactories = new Map<string, PageFactory>();
 
-// Walks share a page so growth can replace the columns under active cursors in one place.
-const typedPages = new WeakMap<NumericColumn, ColumnPage>();
+// Each typed table store shares one page per archetype across all active walks.
+export const $pages = Symbol('pages');
+export type PageCache = { [$pages]?: (ColumnPage | undefined)[] };
 
 /**
  * Returns the function that makes a schema's store. A store of fields is made by a constructor,
@@ -194,10 +195,11 @@ function growObjectColumn(page: unknown[], field: unknown, capacity: number) {
  */
 export function growColumns(
   schema: Record<string, unknown>,
-  store: Record<string, Column[]>,
+  store: Record<string, Column[]> & PageCache,
   pageId: number,
   capacity: number
 ) {
+  const columns = store[$pages]?.[pageId];
   let replaced = false;
   for (const key in schema) {
     const field = schema[key];
@@ -206,12 +208,7 @@ export function growColumns(
       const next = createColumn(field, capacity) as NumericColumn;
       next.set(page);
       store[key][pageId] = next;
-      const columns = typedPages.get(page);
-      if (columns) {
-        columns[key] = next;
-        typedPages.set(next, columns);
-        typedPages.delete(page);
-      }
+      if (columns) columns[key] = next;
       replaced = true;
     } else if (typeof field === 'number') growNumberColumn(page as number[], field, capacity);
     else if (isNumberTuple(field)) growNumberTupleColumn(page as number[], field, capacity);
@@ -228,28 +225,16 @@ export function growColumns(
 export function getColumnPage(instance: TraitInstance, id: number) {
   const store = instance.store;
   if (Array.isArray(store)) return (store[id] ??= []);
+  const pages = (store as PageCache)[$pages];
+  if (pages?.[id]) return pages[id];
   const schema = instance.schema as Record<string, unknown>;
-  let numeric: NumericColumn | undefined;
-  for (const key in store) {
-    const column: Column = (store[key][id] ??= createColumn(schema[key]));
-    if (!Array.isArray(column)) numeric = column;
-  }
-  return numeric ? bindTypedPage(store, id, numeric) : createPage(store, id);
-}
-
-/** Bind once per run. A page outlives any arrays replaced by a spawn during the walk. */
-export function bindTypedPage(store: Record<string, Column[]>, id: number, column: NumericColumn) {
-  const existing = typedPages.get(column);
-  if (existing) return existing;
+  for (const key in store) store[key][id] ??= createColumn(schema[key]);
   const page = createPage(store, id);
-  for (const key in page) {
-    const value = page[key];
-    if (!Array.isArray(value)) typedPages.set(value, page);
-  }
+  if (pages) pages[id] = page;
   return page;
 }
 
-function createPage(store: Record<string, Column[]>, id: number) {
+export function createPage(store: Record<string, Column[]>, id: number) {
   const keys = Object.keys(store);
   const layout = keys.map((key) => key + ':' + store[key][id].constructor.name).join(',');
   let factory = pageFactories.get(layout);

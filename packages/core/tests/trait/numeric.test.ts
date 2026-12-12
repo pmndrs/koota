@@ -201,6 +201,52 @@ describe('numeric fields', () => {
     expect(last.get(Body)).toEqual({ x: 16, velocity: [2, 3] });
   });
 
+  it('reads fresh columns when a new world reuses a table', () => {
+    const Position = trait(f64({ x: 0 }));
+    // Give the next world several tables to reuse, including its own empty table.
+    world.spawn(Position);
+    world.spawn(Position, trait());
+    world.spawn(Position, trait());
+    world.query(Position).each((p) => {
+      p.x++;
+    });
+    world.destroy();
+
+    world = createWorld();
+    const point = world.spawn(Position({ x: 10 }));
+    world.query(Position).each((p) => {
+      p.x++;
+    });
+    world.query(Position).eachRow(({ x }, row) => {
+      expect(x[row]).toBe(11);
+    });
+    expect(point.get(Position)).toEqual({ x: 11 });
+  });
+
+  it.each(['table', 'sparse'] as const)(
+    'tracks full precision scalar and tuple writes in %s storage',
+    (storage) => {
+      const Motion = trait(f64({ x: 1, speed: [1, 0] })).setStorage(storage);
+      const moving = world.spawn(Motion);
+      const changed = vi.fn();
+      world.onChange(Motion, changed);
+      const motions = world.query(Motion);
+      motions.each((motion) => {
+        motion.x += Number.EPSILON;
+      });
+      expect(changed).toHaveBeenCalledExactlyOnceWith(moving);
+      motions.each((motion) => {
+        motion.x = 1 + Number.EPSILON;
+        motion.speed[0] = 1;
+      });
+      expect(changed).toHaveBeenCalledTimes(1);
+      motions.each((motion) => {
+        motion.speed[0] += Number.EPSILON;
+      });
+      expect(changed).toHaveBeenCalledTimes(2);
+    }
+  );
+
   it('compares writes in each at the precision of the stored value', () => {
     const Motion = trait(f32({ x: 0.1, speed: [0.1, 0] }));
     const moving = world.spawn(Motion);
@@ -222,6 +268,10 @@ describe('numeric fields', () => {
     expect(() => trait(f32({ x: 0 }), f64({ x: 1 }))).toThrow(/Duplicate trait field/);
     // @ts-expect-error A descriptor literal needs the marker first
     expect(() => trait({ x: f32(0) })).toThrow(/\.\.\.typed/);
+    // @ts-expect-error Each group with descriptors needs its own marker
+    expect(() => trait({ x: f32(0) }, f64({ y: 0 }))).toThrow(/\.\.\.typed/);
+    // @ts-expect-error A preceding group cannot supply the marker either
+    expect(() => trait(f64({ y: 0 }), { x: f32(0) })).toThrow(/\.\.\.typed/);
     // @ts-expect-error A trait factory cannot be combined with schema fields
     expect(() => trait(() => ({ x: 0 }), u8({ y: 1 }))).toThrow(/factory/);
   });

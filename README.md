@@ -1622,7 +1622,7 @@ Use a numeric descriptor to choose how a field stores a number or a fixed-length
 | `u8`, `u16`, `u32`  | `Uint8Array`, `Uint16Array`, `Uint32Array`     |
 | `f16`, `f32`, `f64` | `Float16Array`, `Float32Array`, `Float64Array` |
 
-Spread `...typed` **first** in the schema. It adds `[$trait]: true` before the field names so V8 can distinguish the definition from ordinary objects with the same fields. The symbol stays out of records and columns.
+Spread `...typed` **first** in each object that contains numeric descriptors. It adds `[$trait]: true` before the field names so V8 can distinguish the definition from ordinary objects with the same fields. The symbol stays out of records and columns.
 
 ```js
 import { f32, trait, typed, u8 } from 'koota'
@@ -1645,6 +1645,8 @@ body.get(Body) // { position: [4, 4], opacity: 128, age: 0 }
 ```
 
 You can also group fields by type with `trait(f32({ x: 0, y: 0 }), u8({ opacity: 255 }))`. Each group supplies the marker automatically. Field names must be unique.
+
+Prefer grouped fields if your build rewrites object spread. Some transforms create an object with the descriptors before adding the symbol, which defeats the V8 optimization.
 
 Records still use JavaScript numbers and tuples. Defaults and writes follow the array's conversion rules. Integers truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats round to the chosen precision. `f16` requires a runtime with `Float16Array` support.
 

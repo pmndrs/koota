@@ -11,7 +11,7 @@ import {
 } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { fieldDefault, NumericField } from './numeric';
-import { createColumn, createRowClearFunction, growColumns } from './stores';
+import { $pages, createColumn, createRowClearFunction, growColumns, type PageCache } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
 
@@ -371,6 +371,8 @@ export function copySharedRow(
   }
 }
 
+type TableStore = Record<string, (Column | undefined)[]> & PageCache;
+
 /**
  * A store for a table trait in a space that has a number of archetype ids. Every list in it is as
  * long as the space, filled with undefined where the trait has no column. A list that was only
@@ -378,9 +380,15 @@ export function copySharedRow(
  * Id 0 gets a column of one row, which a walk binds for an entity that lacks the trait.
  */
 export function createTableStore(trait: Trait, ids: number): unknown {
-  const store = trait[$internal].createStore() as unknown[] | Record<string, unknown[]>;
+  const store = trait[$internal].createStore() as unknown[] | TableStore;
   if (Array.isArray(store)) store.push([]);
-  else for (const key in store) store[key].push(createColumn(trait.schema[key], 1));
+  else {
+    for (const key in store) {
+      const column = createColumn(trait.schema[key], 1);
+      store[key].push(column);
+      if (!Array.isArray(column)) store[$pages] ??= [undefined];
+    }
+  }
   for (let id = 1; id < ids; id++) padTableStore(store);
   return store;
 }
@@ -388,14 +396,22 @@ export function createTableStore(trait: Trait, ids: number): unknown {
 /** Makes room in a table trait's store for one more archetype id. */
 export function padTableStore(store: unknown) {
   if (Array.isArray(store)) store.push(undefined);
-  else for (const key in store as Record<string, unknown[]>) (store as any)[key].push(undefined);
+  else {
+    const fields = store as TableStore;
+    for (const key in fields) fields[key].push(undefined);
+    fields[$pages]?.push(undefined);
+  }
 }
 
 /** Lets go of a table trait's columns for an archetype whose id is given back. */
 export function dropColumns(store: unknown, archetype: number) {
   if (Array.isArray(store)) store[archetype] = undefined;
-  else
-    for (const key in store as Record<string, unknown[]>) (store as any)[key][archetype] = undefined;
+  else {
+    const fields = store as TableStore;
+    for (const key in fields) fields[key][archetype] = undefined;
+    const pages = fields[$pages];
+    if (pages) pages[archetype] = undefined;
+  }
 }
 
 /**

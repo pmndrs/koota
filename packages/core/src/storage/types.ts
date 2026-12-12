@@ -156,6 +156,8 @@ export type GetIntoAccessor = (ctx: WorldContext, index: number, store: any, out
  * read the page and slot locals of the page loop that runs them.
  */
 export type CursorSource = {
+  /** Statements that capture store data once when the walk binds its stores. */
+  hoist: string;
   /** Statements that capture cursor-owned data once per walk. */
   init: string;
   bind: string;

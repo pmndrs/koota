@@ -31,17 +31,19 @@ export function getStride(schema: Schema, key: string): number {
   return Array.isArray(field) ? field.length : 0;
 }
 
+export function requireTypedMarker(schema: Schema) {
+  if (!($trait in schema) || schema[$trait] !== true) {
+    throw new TypeError('Koota: Spread ...typed first in a trait with numeric field descriptors.');
+  }
+}
+
 export function validateSchema(schema: Schema, relation: boolean) {
   for (const key in schema) {
     const value: unknown = schema[key as keyof Schema];
     if (value instanceof NumericField) {
       if (relation)
         throw new Error('Koota: A relation stores pair records and has no typed columns.');
-      if (!($trait in schema) || schema[$trait] !== true) {
-        throw new TypeError(
-          'Koota: Spread ...typed first in a trait with numeric field descriptors.'
-        );
-      }
+      requireTypedMarker(schema);
       continue;
     }
     if (Array.isArray(value)) {
