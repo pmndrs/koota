@@ -1614,7 +1614,7 @@ const store = {
 
 #### Typed numeric columns
 
-Group fields by the array type that stores them. Each field holds a number or a fixed-length tuple of numbers. Both table and sparse traits support typed columns.
+Use a numeric descriptor to choose how a field stores a number or a fixed-length tuple of numbers. Both table and sparse traits support typed columns.
 
 | Field               | Column                                         |
 | ------------------- | ---------------------------------------------- |
@@ -1622,18 +1622,17 @@ Group fields by the array type that stores them. Each field holds a number or a 
 | `u8`, `u16`, `u32`  | `Uint8Array`, `Uint16Array`, `Uint32Array`     |
 | `f16`, `f32`, `f64` | `Float16Array`, `Float32Array`, `Float64Array` |
 
-Pass numeric defaults to the helper. Koota keeps storage metadata separate from ordinary object literals so V8 can optimize other objects with the same field names.
+Spread `...typed` **first** in the schema. It adds `[$trait]: true` before the field names so V8 can distinguish the definition from ordinary objects with the same fields. The symbol stays out of records and columns.
 
 ```js
-const Position = trait(f32({ x: 0, y: 0 })) // Two Float32Array columns
-```
+import { f32, trait, typed, u8 } from 'koota'
 
-To mix types, pass each group as a separate argument to `trait`. Each field name must be unique. A plain group keeps ordinary storage.
-
-```js
-import { f32, trait, u8 } from 'koota'
-
-const Body = trait(f32({ position: [0, 0] }), u8({ opacity: 255 }), { age: 0 })
+const Body = trait({
+  ...typed,
+  position: f32([0, 0]), // Two floats per row
+  opacity: u8(255), // One byte per row
+  age: 0, // Ordinary array
+})
 const body = world.spawn(Body({ position: [3, 4] }))
 
 world.query(Body).eachRow((columns, row) => {
@@ -1645,7 +1644,9 @@ world.query(Body).eachRow((columns, row) => {
 body.get(Body) // { position: [4, 4], opacity: 128, age: 0 }
 ```
 
-Records still use JavaScript numbers and tuples. Defaults and writes follow the array's conversion rules. Integers truncate fractions and wrap on overflow, so `u8({ opacity: -1 })` stores `255`. Floats round to the chosen precision. `f16` requires a runtime with `Float16Array` support.
+You can also group fields by type with `trait(f32({ x: 0, y: 0 }), u8({ opacity: 255 }))`. Each group supplies the marker automatically. Field names must be unique.
+
+Records still use JavaScript numbers and tuples. Defaults and writes follow the array's conversion rules. Integers truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats round to the chosen precision. `f16` requires a runtime with `Float16Array` support.
 
 Use `eachRow` to access the arrays directly. A column's length is its capacity. A spawn can grow the table and replace an array, so read the field again after spawning and only use the columns inside the callback.
 

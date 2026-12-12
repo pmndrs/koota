@@ -1,5 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
-import { fieldDefault, NumericField } from './numeric';
+import { $trait, fieldDefault, NumericField } from './numeric';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -37,6 +37,11 @@ export function validateSchema(schema: Schema, relation: boolean) {
     if (value instanceof NumericField) {
       if (relation)
         throw new Error('Koota: A relation stores pair records and has no typed columns.');
+      if (!($trait in schema) || schema[$trait] !== true) {
+        throw new TypeError(
+          'Koota: Spread ...typed first in a trait with numeric field descriptors.'
+        );
+      }
       continue;
     }
     if (Array.isArray(value)) {

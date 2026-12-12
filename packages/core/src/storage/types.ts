@@ -10,7 +10,7 @@ import type {
 import type { Entity } from '../entity/types';
 import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { NumericField } from './numeric';
+import type { $trait, NumericField, typed } from './numeric';
 
 export type NumericColumn = InstanceType<NumericField['array']>;
 export type Column = unknown[] | NumericColumn;
@@ -25,7 +25,7 @@ export type Column = unknown[] | NumericColumn;
 export type Store<T extends Schema = any> = T extends AoSFactory
   ? ReturnType<T>[][]
   : {
-      [P in keyof T]: T[P] extends NumericField
+      [P in keyof T as Exclude<P, typeof $trait>]: T[P] extends NumericField
         ? InstanceType<T[P]['array']>[]
         : T[P] extends (...args: never[]) => unknown
           ? ReturnType<T[P]>[][]
@@ -53,9 +53,9 @@ export type TraitStorage = 'sparse' | 'table';
  * Schema definition for traits.
  * Can be a SoA object schema, an AoS factory function, or an empty object (tag).
  */
-export type Schema = FieldSchema | AoSFactory | Record<string, never>;
+export type Schema = SoASchema<NumericField> | AoSFactory | Record<string, never>;
 
-export type FieldSchema = SoASchema<NumericField>;
+export type FieldSchema = SoASchema | (SoASchema<NumericField> & typeof typed);
 
 type SoASchema<Extra = never> = {
   [key: string]:
@@ -133,7 +133,7 @@ export type Norm<T extends Schema> =
             }[keyof T] extends never
           ? never
           : {
-              [K in keyof T]: T[K] extends boolean
+              [K in keyof T as Exclude<K, typeof $trait>]: T[K] extends boolean
                 ? boolean
                 : T[K] extends Tuple
                   ? WidenTuple<T[K]>

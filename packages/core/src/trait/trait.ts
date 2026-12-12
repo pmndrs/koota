@@ -1,5 +1,6 @@
 import { $internal } from '../internal';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
+import { $trait, typed } from '../storage/numeric';
 import { isRequired, validateSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
@@ -42,6 +43,7 @@ function createTrait(...groups: (TraitSchema | undefined)[]): Trait {
       if (!group || typeof group !== 'object' || Array.isArray(group)) {
         throw new TypeError('Koota: Combine field schemas only. A trait factory must stand alone.');
       }
+      if ($trait in group) Object.assign(fields, typed);
       for (const key of Object.keys(group)) {
         if (key in fields) throw new Error(`Koota: Duplicate trait field "${key}".`);
         fields[key] = group[key];

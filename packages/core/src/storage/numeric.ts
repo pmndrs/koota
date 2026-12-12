@@ -34,72 +34,80 @@ export class NumericField<
   }
 }
 
-type NumericSchema = Record<string, NumericDefault>;
-type NumericFields<T extends NumericSchema, A extends NumericArray> = {
-  -readonly [K in keyof T]: NumericField<T[K], A>;
-};
+export const $trait = Symbol('trait');
 
-function numeric<T extends NumericSchema, A extends NumericArray>(
-  schema: T,
+/** Spread first so V8 gives the descriptor literal a different shape from ordinary records. */
+export const typed = Object.freeze({ [$trait]: true } as const);
+
+type NumericSchema = Record<string, NumericDefault>;
+type NumericInput = NumericDefault | NumericSchema;
+type NumericFields<T extends NumericInput, A extends NumericArray> = T extends NumericSchema
+  ? typeof typed & { -readonly [K in keyof T]: NumericField<T[K], A> }
+  : T extends NumericDefault
+    ? NumericField<T, A>
+    : never;
+
+function numeric<T extends NumericInput, A extends NumericArray>(
+  value: T,
   array: A
-): NumericFields<T, A> {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
-    throw new TypeError('Koota: Pass a schema of numeric defaults, such as f32({ x: 0, y: 0 }).');
+): NumericFields<T, A>;
+function numeric(value: NumericInput, array: NumericArray) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return new NumericField(value as NumericDefault, array);
   }
-  // Keep descriptors off the object shape used by numeric records with the same keys.
-  const fields = Object.create(null) as NumericFields<T, A>;
-  for (const key in schema) {
-    if (Object.hasOwn(schema, key)) fields[key] = new NumericField(schema[key], array);
+  const fields: Record<string, NumericField> = Object.assign(Object.create(null), typed);
+  for (const key of Object.keys(value)) {
+    fields[key] = new NumericField((value as NumericSchema)[key], array);
   }
   return fields;
 }
 
-/** Store each field in an Int8Array. */
-export function i8<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Int8Array);
+/** Store a numeric field or group of fields in an Int8Array. */
+export function i8<const T extends NumericInput>(value: T) {
+  return numeric(value, Int8Array);
 }
 
-/** Store each field in a Uint8Array. */
-export function u8<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Uint8Array);
+/** Store a numeric field or group of fields in a Uint8Array. */
+export function u8<const T extends NumericInput>(value: T) {
+  return numeric(value, Uint8Array);
 }
 
-/** Store each field in an Int16Array. */
-export function i16<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Int16Array);
+/** Store a numeric field or group of fields in an Int16Array. */
+export function i16<const T extends NumericInput>(value: T) {
+  return numeric(value, Int16Array);
 }
 
-/** Store each field in a Uint16Array. */
-export function u16<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Uint16Array);
+/** Store a numeric field or group of fields in a Uint16Array. */
+export function u16<const T extends NumericInput>(value: T) {
+  return numeric(value, Uint16Array);
 }
 
-/** Store each field in an Int32Array. */
-export function i32<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Int32Array);
+/** Store a numeric field or group of fields in an Int32Array. */
+export function i32<const T extends NumericInput>(value: T) {
+  return numeric(value, Int32Array);
 }
 
-/** Store each field in a Uint32Array. */
-export function u32<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Uint32Array);
+/** Store a numeric field or group of fields in a Uint32Array. */
+export function u32<const T extends NumericInput>(value: T) {
+  return numeric(value, Uint32Array);
 }
 
-/** Store each field in a Float16Array. */
-export function f16<const T extends NumericSchema>(schema: T): NumericFields<T, HalfArray> {
+/** Store a numeric field or group of fields in a Float16Array. */
+export function f16<const T extends NumericInput>(value: T): NumericFields<T, HalfArray> {
   if (typeof Float16Array === 'undefined') {
     throw new Error('Koota: f16 requires Float16Array support.');
   }
-  return numeric(schema, Float16Array);
+  return numeric(value, Float16Array);
 }
 
-/** Store each field in a Float32Array. */
-export function f32<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Float32Array);
+/** Store a numeric field or group of fields in a Float32Array. */
+export function f32<const T extends NumericInput>(value: T) {
+  return numeric(value, Float32Array);
 }
 
-/** Store each field in a Float64Array. */
-export function f64<const T extends NumericSchema>(schema: T) {
-  return numeric(schema, Float64Array);
+/** Store a numeric field or group of fields in a Float64Array. */
+export function f64<const T extends NumericInput>(value: T) {
+  return numeric(value, Float64Array);
 }
 
 export function fieldDefault(field: unknown) {

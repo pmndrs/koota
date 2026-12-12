@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
+  $trait,
   access,
   createWorld,
   f16,
@@ -12,6 +13,7 @@ import {
   record,
   relation,
   trait,
+  typed,
   u8,
   u16,
   u32,
@@ -47,9 +49,12 @@ describe('numeric fields', () => {
   it.each(['table', 'sparse'] as const)(
     'exposes typed columns and ordinary records in %s storage',
     (storage) => {
-      const Body = trait(f32({ position: [0.1, 2] }), f64({ mass: 1 / 3 }), { age: 0 }).setStorage(
-        storage
-      );
+      const Body = trait({
+        ...typed,
+        position: f32([0.1, 2]),
+        mass: f64(1 / 3),
+        age: 0,
+      }).setStorage(storage);
       const body = world.spawn(Body);
       const defaults = record(Body);
       expectTypeOf(defaults).toEqualTypeOf<{
@@ -58,10 +63,13 @@ describe('numeric fields', () => {
         age: number;
       }>();
       expect(defaults).toEqual({ position: [Math.fround(0.1), 2], mass: 1 / 3, age: 0 });
+      expect($trait in defaults).toBe(false);
       expect(body.get(Body)).toEqual(defaults);
       defaults.position[1] = -1;
       const bodies = world.query(Body);
       bodies.eachRow((columns, row) => {
+        expectTypeOf<keyof typeof columns>().toEqualTypeOf<'position' | 'mass' | 'age'>();
+        expect($trait in columns).toBe(false);
         expectTypeOf(columns.position).toEqualTypeOf<Float32Array<ArrayBuffer>>();
         expectTypeOf(columns.mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
         expectTypeOf(columns.age).toEqualTypeOf<number[]>();
@@ -89,6 +97,17 @@ describe('numeric fields', () => {
       );
     }
   );
+
+  it('accepts the trait symbol directly and keeps it out of entity data', () => {
+    const Position = trait({ [$trait]: true, x: f64(0), y: f64(0) });
+    const point = world.spawn(Position({ x: 3, y: 4 }));
+    world.query(Position).each((position) => {
+      expectTypeOf(position).toEqualTypeOf<{ x: number; y: number }>();
+      expect($trait in position).toBe(false);
+      position.x += position.y;
+    });
+    expect(point.get(Position)).toEqual({ x: 7, y: 4 });
+  });
 
   it.each(['table', 'sparse'] as const)(
     'stores signed and unsigned integers in %s storage',
@@ -125,7 +144,7 @@ describe('numeric fields', () => {
   );
 
   it('only reports changes when the stored integer changes', () => {
-    const Frame = trait(u8({ index: 255 }), i16({ offset: [0, -1] }));
+    const Frame = trait({ ...typed, index: u8(255), offset: i16([0, -1]) });
     const sprite = world.spawn(Frame);
     const changed = vi.fn();
     world.onChange(Frame, changed);
@@ -199,10 +218,10 @@ describe('numeric fields', () => {
     expect(moving.get(Motion)!.speed[1]).toBe(Math.fround(0.2));
   });
 
-  it('rejects ambiguous groups and individual descriptors', () => {
+  it('rejects ambiguous groups and unmarked descriptors', () => {
     expect(() => trait(f32({ x: 0 }), f64({ x: 1 }))).toThrow(/Duplicate trait field/);
-    // @ts-expect-error Numeric helpers take a schema
-    expect(() => f32(0)).toThrow(/schema/);
+    // @ts-expect-error A descriptor literal needs the marker first
+    expect(() => trait({ x: f32(0) })).toThrow(/\.\.\.typed/);
     // @ts-expect-error A trait factory cannot be combined with schema fields
     expect(() => trait(() => ({ x: 0 }), u8({ y: 1 }))).toThrow(/factory/);
   });
