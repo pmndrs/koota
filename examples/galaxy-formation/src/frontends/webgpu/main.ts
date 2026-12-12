@@ -1,7 +1,7 @@
 import { vec3 } from 'math';
 import { createFormationWorld, stepFormation } from '../../main';
 import { Time } from '../../time/traits';
-import { collectEvents, createSnapshot, fillSnapshot, type Snapshot } from '../snapshot';
+import { collectEvents, createSnapshot, fillSnapshot } from '../snapshot';
 import { drawBlackHoles, focus, followBlackHoles } from './black-holes';
 import { createCamera, updateCamera } from './camera';
 import { colors, drawFlashes, startFlash } from './flashes';
@@ -30,13 +30,16 @@ speed.append('speed', slider, speedLabel);
 panel.append(readout, speed);
 document.body.appendChild(panel);
 
-const renderer = await createRenderer(canvas);
+const renderer = await createRenderer(canvas, snapshot);
 const camera = createCamera(canvas);
 
 // Dark matter emits no light, so it stays hidden until asked for, and is not packed while hidden
 renderer.layers.darkMatter.visible = false;
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'd') renderer.layers.darkMatter.visible = !renderer.layers.darkMatter.visible;
+  if (event.key === 'd') {
+    renderer.layers.darkMatter.visible = !renderer.layers.darkMatter.visible;
+    if (renderer.layers.darkMatter.visible) uploadSnapshot();
+  }
   if (event.key === 'h') panel.hidden = !panel.hidden;
 });
 
@@ -70,8 +73,9 @@ function updateReadout() {
   speedLabel.textContent = target === 0 ? 'paused' : `${target} Myr/s`;
 }
 
-/** Hands the renderer what the last frame's steps left in the snapshot. */
-function present(snapshot: Snapshot) {
+/** Particle buffers stay current between steps, even as the camera and flashes move. */
+function uploadSnapshot() {
+  fillSnapshot(world, snapshot, renderer.layers.darkMatter.visible);
   uploadLayer(renderer, renderer.layers.darkMatter, snapshot.darkMatter);
   uploadLayer(renderer, renderer.layers.gas, snapshot.gas);
   uploadLayer(renderer, renderer.layers.stars, snapshot.stars);
@@ -84,7 +88,6 @@ function present(snapshot: Snapshot) {
   for (const outburst of snapshot.outbursts) startFlash(outburst, colors.outburst, 2, 90, 24);
   snapshot.supernovae.length = 0;
   snapshot.outbursts.length = 0;
-  updateReadout();
 }
 
 // Simulated time still owed to the slider's pace, the pace kept, and when the last frame began
@@ -102,7 +105,6 @@ function frame(now: number) {
   const rate = speeds[Number(slider.value)];
   pace.last = now;
 
-  present(snapshot);
   // Keeps the galaxy in view as it drifts, by looking at its black hole, whose shown place eases
   // after where it is. Sprites are placed from there
   followBlackHoles(snapshot.holes, seconds);
@@ -117,6 +119,7 @@ function frame(now: number) {
   const exposure = Math.min(Math.max(0.0027 / (snapshot.brightness || 1), 1 / 0.6), 400);
   renderer.exposure *= (exposure / renderer.exposure) ** (1 - Math.exp(-seconds));
   draw(renderer, camera);
+  updateReadout();
 
   // Steps last as long as the fastest gas allows, so they run until the owed time is covered or
   // the budget is used up. A step may run past the time owed, and the frames after wait it out.
@@ -125,19 +128,22 @@ function frame(now: number) {
   const start = world.get(Time)!.elapsed;
   const asked = rate * seconds;
   pace.owed += asked;
+  // The first step initializes forces at time zero, so elapsed time alone misses it.
+  let changed = false;
   while (world.get(Time)!.elapsed - start < pace.owed && performance.now() - now < BUDGET) {
     stepFormation(world);
     collectEvents(world, snapshot);
+    changed = true;
   }
   const stepped = world.get(Time)!.elapsed - start;
   const behind = performance.now() - now >= BUDGET;
   const dropped = behind ? Math.max(pace.owed - stepped, 0) : 0;
   pace.owed = behind ? 0 : pace.owed - stepped;
   if (seconds > 0) pace.rate += ((asked - dropped) / seconds - pace.rate) * (1 - Math.exp(-seconds));
-  fillSnapshot(world, snapshot, renderer.layers.darkMatter.visible);
+  if (changed) uploadSnapshot();
 
   requestAnimationFrame(frame);
 }
 
-fillSnapshot(world, snapshot, false);
+uploadSnapshot();
 requestAnimationFrame(frame);

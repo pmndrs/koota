@@ -2,7 +2,7 @@ import { mat4, spherical, vec3 } from 'math';
 
 /**
  * A camera that orbits a target. Dragging turns it around the target, and the wheel or the up and
- * down arrows move it closer or farther. Turns and arrow zooms ease out, and with no input it
+ * down arrows move it closer or farther. Turns and zooms ease out, and with no input it
  * slowly circles on its own.
  */
 export function createCamera(canvas: HTMLCanvasElement) {
@@ -14,7 +14,7 @@ export function createCamera(canvas: HTMLCanvasElement) {
     orbit: spherical.create(),
     // Turn and zoom still to be applied, eased out over the next frames. Zoom is in e-folds of
     // the distance
-    spin: { theta: 0, phi: 0, zoom: 0 },
+    spin: { theta: 0, phi: 0, zoom: 0, wheel: 0 },
     // Which way a held arrow key zooms, in for -1 and out for 1
     zooming: 0,
     view: mat4.create(),
@@ -47,10 +47,9 @@ export function createCamera(canvas: HTMLCanvasElement) {
     'wheel',
     (event) => {
       event.preventDefault();
-      camera.orbit[0] = Math.min(
-        Math.max(camera.orbit[0] * Math.exp(event.deltaY * 0.002), 1e-12),
-        2000
-      );
+      // Reversing the wheel cancels the rest of the previous scroll.
+      if (camera.spin.wheel * event.deltaY < 0) camera.spin.wheel = 0;
+      camera.spin.wheel += event.deltaY * 0.002;
     },
     { passive: false }
   );
@@ -85,9 +84,12 @@ export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   const share = 1 - 0.95 ** (60 * seconds);
   const { orbit, spin } = camera;
   spin.zoom += 2 * camera.zooming * seconds;
+  // Apply 95% of a wheel scroll in a quarter second at any frame rate.
+  const wheel = spin.wheel * (1 - Math.exp(-12 * seconds));
+  spin.wheel -= wheel;
   // The nearest is inside the dark disk of even the first black hole, a few hundred thousand
   // kilometers, so zooming all the way in sees only black
-  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share), 1e-12), 2000);
+  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share + wheel), 1e-12), 2000);
   orbit[1] += spin.theta * share - 0.0314 * seconds;
   orbit[2] += spin.phi * share;
   spin.theta -= spin.theta * share;
