@@ -1,54 +1,67 @@
-import { createActions, Not } from 'koota';
+import { createActions, Or } from 'koota';
 import { BODY_COUNT, MAX_RADIUS, SPEED } from './config';
-import { Acceleration, Circle, IsCentralMass, Mass, Position, Velocity } from './traits';
+import { Acceleration, Circle, IsCentralMass, IsOrbiter, Mass, Position, Velocity } from './traits';
 
 function randInRange(min: number, max: number) {
   return min + Math.random() * (max - min);
 }
 
-export const bodyActions = createActions((world) => ({
-  initialize: () => {
-    const center = world.spawn(
-      Position,
-      Velocity,
-      Mass({ value: 12000 }),
-      Circle({ radius: MAX_RADIUS / 1.5 }),
-      Acceleration,
-      IsCentralMass
-    );
-    const bodies = [center];
-    for (let i = 1; i < BODY_COUNT; i++) {
-      bodies.push(world.spawn(Position, Velocity, Mass, Circle, Acceleration));
+export const bodyActions = createActions((world) => {
+  // The count includes the central mass and excludes temporary repulsors.
+  function setCount(count: number) {
+    if (!Number.isSafeInteger(count) || count < 1) {
+      throw new RangeError('Body count must be a positive integer');
     }
 
-    const orbiters = world.query(Position, Velocity, Mass, Circle, Acceleration, Not(IsCentralMass));
+    const center =
+      world.queryFirst(IsCentralMass) ??
+      world.spawn(
+        Position,
+        Velocity,
+        Mass({ value: 12000 }),
+        Circle({ radius: MAX_RADIUS / 1.5 }),
+        Acceleration,
+        IsCentralMass
+      );
+    const orbiters = world.query(IsOrbiter);
+    const target = count - 1;
+    if (target < orbiters.length) {
+      orbiters.forEach((entity, index) => {
+        if (index >= target) entity.destroy();
+      });
+      return;
+    }
 
+    const position = center.get(Position)!;
+    const velocity = center.get(Velocity)!;
+    const centralMass = center.get(Mass)!.value;
     const baseMass = 0.1;
     const massVariation = 0.8;
-    orbiters.each((position, velocity, mass, circle) => {
-      // Random positions
-      position.x = randInRange(-4000, 4000);
-      position.y = randInRange(-100, 100);
-      mass.value = baseMass + randInRange(0, massVariation);
+    for (let i = orbiters.length; i < target; i++) {
+      const x = randInRange(-4000, 4000);
+      const y = randInRange(-100, 100);
+      const mass = baseMass + randInRange(0, massVariation);
 
-      // Calculate velocity for a stable orbit, assuming a circular orbit logic
-      if (position.x !== 0 || position.y !== 0) {
-        const radius = Math.sqrt(position.x ** 2 + position.y ** 2);
-        const normX = position.x / radius;
-        const normY = position.y / radius;
+      // Start each orbit perpendicular to its radius in the moving center's frame.
+      const distance = Math.hypot(x, y);
+      const angularSpeed =
+        distance === 0 ? 0 : Math.sqrt(centralMass / distance / mass / SPEED) / distance;
+      world.spawn(
+        Position({ x: position.x + x, y: position.y + y }),
+        Velocity({ x: velocity.x - y * angularSpeed, y: velocity.y + x * angularSpeed }),
+        Mass({ value: mass }),
+        Circle({ radius: MAX_RADIUS * (mass / (baseMass + massVariation)) + 1 }),
+        Acceleration,
+        IsOrbiter
+      );
+    }
+  }
 
-        // Perpendicular vector for circular orbit
-        const vecRotX = -normY;
-        const vecRotY = normX;
-
-        const v = Math.sqrt(12000 / radius / mass.value / SPEED);
-        velocity.x = vecRotX * v;
-        velocity.y = vecRotY * v;
-      }
-
-      // Set circle radius based on mass
-      circle.radius = MAX_RADIUS * (mass.value / (baseMass + massVariation)) + 1;
-    });
-    return bodies;
-  },
-}));
+  return {
+    initialize: () => {
+      setCount(BODY_COUNT);
+      return world.query(Or(IsCentralMass, IsOrbiter)).toArray();
+    },
+    setCount,
+  };
+});

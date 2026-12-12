@@ -1,10 +1,10 @@
 import { fpsActions } from '@examples/fps';
 import { bodyActions } from '../../bodies/actions';
-import { BODY_COUNT } from '../../bodies/config';
 import { BodyBuffer } from '../../graphics/traits';
 import { createWorld } from '../../world';
 import { attachPointer } from '../pointer';
 import { viewHeight } from '../viewport';
+import { mountControls } from './controls';
 import { createRenderer } from './renderer';
 import { schedule } from './schedule';
 import { WebGPURenderer } from './traits';
@@ -14,7 +14,8 @@ async function main() {
   if (!adapter) throw new Error('WebGPU is unavailable in this browser.');
   const device = await adapter.requestDevice();
   const canvas = document.createElement('canvas');
-  const capacity = BODY_COUNT + 200;
+  const maxBodies = 5000;
+  const capacity = maxBodies + 200;
   const renderer = await createRenderer(canvas, device, capacity);
   const world = createWorld();
   world.add(
@@ -30,6 +31,7 @@ async function main() {
   const app = document.getElementById('app')!;
   app.append(canvas);
   const detachPointer = attachPointer(world, canvas, viewHeight);
+  mountControls(world, app, maxBodies);
   fpsActions(world).mount(app);
 
   function frame(now: number) {
