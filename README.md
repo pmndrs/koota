@@ -1614,7 +1614,7 @@ const store = {
 
 #### Typed numeric columns
 
-Table and sparse traits can store numbers and tuples in typed arrays. Wrap a field's default to choose its type, then use `eachRow` to access the arrays directly.
+Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type, then use `eachRow` to access the arrays directly.
 
 ```js
 import { f32, trait, u8 } from 'koota'
@@ -1636,8 +1636,6 @@ To give several fields the same type, use `trait(f64({ x: 0, y: 0 }))`.
 
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
->
-> Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. Use `() => value` for a plain default in that range.
 
 #### Array of Structures (AoS) - Callback-based traits
 
