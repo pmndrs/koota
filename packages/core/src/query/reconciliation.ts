@@ -160,7 +160,7 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
   for (let i = 0; i < notQueries.length; i++) {
     const query = notQueries[i];
     resetQueryTrackingBitmasks(query, getEntityId(entity));
-    if (query.filters?.tracking) {
+    if (query.filters?.keepStaticMatches) {
       if (checkQueryTracking(ctx, query, entity, 'change', -1, 0)) addEntityToQuery(query, entity);
     } else if (!query.isTracking) {
       const matches =
@@ -363,7 +363,10 @@ export function exitTraitlessQueries(ctx: WorldContext, entity: Entity) {
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
     if (!query.isTracking) removeEntityFromQuery(query, entity);
-    else if (query.filters?.tracking && !checkQueryTracking(ctx, query, entity, 'change', -1, 0)) {
+    else if (
+      query.filters?.keepStaticMatches &&
+      !checkQueryTracking(ctx, query, entity, 'change', -1, 0)
+    ) {
       removeEntityFromQuery(query, entity);
     }
   }

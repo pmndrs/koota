@@ -78,45 +78,33 @@ function hashModifierPair(pair: RelationPair, cursor: number): number {
   return relationId * RELATION_FACTOR + targetId + RELATION_OFFSET;
 }
 
-/**
- * Hashes what a modifier holds beyond its own traits. Pairs become keys under the modifier id. A
- * tracking modifier nested in Or is set apart from the same modifier outside it.
- */
-function hashModifierExtras(param: Modifier, cursor: number, pairKeys: string[]): number {
-  const pairs = param.pairs;
-  if (pairs !== null) {
-    for (let j = 0; j < pairs.length; j++) {
-      pairKeys.push(`${param.id}:${hashModifierPair(pairs[j], cursor)}`);
-    }
+/** Keep each Or together when sorting query terms. Only the ordered key preserves projection order. */
+function hashOr(param: Modifier, cursor: number, ordered: boolean): string {
+  const keys = param.traitIds.map((id) => `t${id}`);
+  if (param.pairs !== null) {
+    for (const pair of param.pairs) keys.push(`p${hashModifierPair(pair, cursor)}`);
   }
-
-  const nested = param.modifiers;
-  if (nested === null) return cursor;
-  for (let n = 0; n < nested.length; n++) {
-    const modifier = nested[n];
-    if (modifier.type === 'where') {
-      sortBuf[cursor++] = modifier.id + 0.75;
-      continue;
-    }
-    if (modifier.type === 'not') {
-      // Keep each conjunction of absent inputs together inside the disjunction.
-      const keys = modifier.traitIds.map((id) => `t${id}`);
-      if (modifier.pairs !== null) {
-        for (const pair of modifier.pairs) keys.push(`p${hashModifierPair(pair, cursor)}`);
+  if (param.modifiers !== null) {
+    for (const branch of param.modifiers) {
+      if (branch.type === 'where') {
+        keys.push(`w${branch.id}`);
+      } else if (branch.type === 'not') {
+        // All inputs of one Not must be absent together.
+        const absent = branch.traitIds.map((id) => `t${id}`);
+        if (branch.pairs !== null) {
+          for (const pair of branch.pairs) absent.push(`p${hashModifierPair(pair, cursor)}`);
+        }
+        keys.push(`not[${absent.sort().join(',')}]`);
+      } else {
+        for (const id of branch.traitIds) keys.push(`${branch.id}:t${id}`);
+        if (branch.pairs !== null) {
+          for (const pair of branch.pairs)
+            keys.push(`${branch.id}:p${hashModifierPair(pair, cursor)}`);
+        }
       }
-      pairKeys.push(`or-not[${keys.sort().join(',')}]`);
-      continue;
-    }
-    for (let j = 0; j < modifier.traitIds.length; j++) {
-      sortBuf[cursor++] = modifier.id * MODIFIER_FACTOR + modifier.traitIds[j] + 0.5;
-    }
-    const nestedPairs = modifier.pairs;
-    if (nestedPairs === null) continue;
-    for (let j = 0; j < nestedPairs.length; j++) {
-      pairKeys.push(`or${modifier.id}:${hashModifierPair(nestedPairs[j], cursor)}`);
     }
   }
-  return cursor;
+  return (ordered ? keys : keys.sort()).join(',');
 }
 
 export const createQueryHash = (
@@ -127,7 +115,7 @@ export const createQueryHash = (
   let cursor = base;
   let identifier: string | undefined;
   let identifiers: string[] | undefined;
-  let pairKeys: string[] | undefined;
+  let modifierKeys: string[] | undefined;
 
   for (let i = 0; i < parameters.length; i++) {
     const param = parameters[i];
@@ -180,7 +168,12 @@ export const createQueryHash = (
       }
       continue;
     }
-    // Traits and pairs use integers and nested trackers use half steps. Value terms own the quarters.
+    if (param.type === 'or') {
+      // Record the position among projected terms as well as the order of consecutive groups.
+      const position = ordered ? cursor - base : '';
+      (modifierKeys ??= []).push(`or${position}[${hashOr(param, cursor, ordered)}]`);
+      continue;
+    }
     if (param.type === 'where') {
       sortBuf[cursor++] = param.id + 0.25;
       continue;
@@ -189,8 +182,10 @@ export const createQueryHash = (
       sortBuf[cursor++] = param.id * MODIFIER_FACTOR + param.traitIds[j];
     }
 
-    if (param.pairs !== null || param.modifiers !== null) {
-      cursor = hashModifierExtras(param, cursor, (pairKeys ??= []));
+    if (param.pairs !== null) {
+      for (const pair of param.pairs) {
+        (modifierKeys ??= []).push(`${param.id}:${hashModifierPair(pair, cursor)}`);
+      }
     }
   }
 
@@ -201,8 +196,9 @@ export const createQueryHash = (
     hash = (ordered ? keys : keys.sort()).join(',');
   }
 
-  // Pairs inside modifiers follow the numeric entries, each keyed by its modifier id.
-  if (pairKeys !== undefined && pairKeys.length !== 0) hash += `~${pairKeys.sort().join(',')}`;
+  if (modifierKeys !== undefined) {
+    hash += `~${(ordered ? modifierKeys : modifierKeys.sort()).join(',')}`;
+  }
 
   // Type, namespace and length keep scalar keys unambiguous.
   if (identifiers) {

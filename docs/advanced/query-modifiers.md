@@ -31,13 +31,18 @@ const safe = world.query(Position, Not(ChildOf(IsHostile)))
 
 ## Or
 
-By default all query parameters are combined with logical AND. The `Or` modifier enables using logical OR instead.
+An entity must match every query parameter. Each `Or` requires at least one of its alternatives.
 
 ```js
 import { Or } from 'koota'
 
 const movingOrVisible = world.query(Or(Velocity, Renderable))
+
+// Active players or bots that are walking or running
+const movingActors = world.query(IsActive, Or(IsPlayer, IsBot), Or(IsWalking, IsRunning))
 ```
+
+An active player who is standing still misses the second group. To accept any of the four traits, put them in one `Or(IsPlayer, IsBot, IsWalking, IsRunning)`.
 
 Traits, relations and relation pairs can be mixed in one `Or`.
 

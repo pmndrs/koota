@@ -6,7 +6,13 @@ import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { QueryInstance, ResolvedRelationFilter, ValueFilter } from './types';
+import type {
+  OrGroup,
+  QueryInstance,
+  ResolvedRelationFilter,
+  TrackingGroup,
+  ValueFilter,
+} from './types';
 
 export function matchesQuery(ctx: WorldContext, query: QueryInstance, entity: Entity): boolean {
   if (
@@ -87,40 +93,52 @@ export function matchesQueryWithFilters(
   return matchesQuery(ctx, query, entity) && matchesQueryFilters(ctx, query, entity);
 }
 
-/**
- * The entity satisfies every relation filter of the query, read from the targets it keeps. A
- * required pair must be held and a forbidden pair must not. Or traits, pairs and negated branches
- * share one disjunction. A matching tracked alternative can satisfy that disjunction too.
- */
+/** Required and forbidden pairs apply to the whole query. Each Or chooses its own branch. */
 export function matchesQueryFilters(
   ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
-  orMatched = false
+  staticGroupsChecked = false
 ): boolean {
-  const orFilters = query.filters!;
-  const filters = orFilters.pairs;
-  let or = orMatched || orFilters.orMasks === null;
-  // A static alternative cannot keep a dead entity in a later tracking batch.
-  if (!or && orFilters.tracking === 'or' && !isEntityAlive(ctx.entityIndex, entity)) return false;
-  for (let i = 0; i < filters.length; i++) {
-    const filter = filters[i];
-    if (filter.term >= 4 || (or && filter.term === 3)) continue;
-    const held = hasFilterPair(ctx, entity, filter);
-    if (filter.term === 3) {
-      if (held) or = true;
-    } else if (held !== (filter.term === 1)) {
-      return false;
-    }
+  const filters = query.filters!;
+  if (filters.keepStaticMatches && !isEntityAlive(ctx.entityIndex, entity)) return false;
+  for (let i = 0; i < filters.pairs.length; i++) {
+    const pair = filters.pairs[i];
+    if (pair.term <= 2 && hasFilterPair(ctx, entity, pair) !== (pair.term === 1)) return false;
   }
 
   const eid = getEntityId(entity);
-  const required = orFilters.requiredValues;
+  const required = filters.requiredValues;
   if (required !== null && !matchesRequiredValues(required, eid)) return false;
-  if (or || matchesOrMasks(ctx, orFilters.orMasks!, eid)) return true;
-  const values = orFilters.orValues;
-  if (values !== null && matchesOrValues(values, eid)) return true;
-  return orFilters.not.length !== 0 && matchesNegatedBranch(ctx, query, entity);
+  const groups = filters.orGroups;
+  for (let i = 0; i < groups.length; i++) {
+    if (staticGroupsChecked && groups[i].tracking.length === 0) continue;
+    if (!matchesOrGroup(ctx, groups[i], entity, eid)) return false;
+  }
+  return true;
+}
+
+export function matchesOrGroup(ctx: WorldContext, group: OrGroup, entity: Entity, eid: number) {
+  if (matchesOrMasks(ctx, group.masks, eid)) return true;
+  for (let i = 0; i < group.tracking.length; i++) {
+    if (matchesAnyTracker(group.tracking[i], eid)) return true;
+  }
+  for (let i = 0; i < group.pairs.length; i++) {
+    if (hasFilterPair(ctx, entity, group.pairs[i])) return true;
+  }
+  if (group.values.length && matchesOrValues(group.values, eid)) return true;
+  return group.not.length !== 0 && matchesNegatedBranch(ctx, group.not, entity);
+}
+
+/** At least one tracked bit of the group has fired for the entity. */
+function matchesAnyTracker(group: TrackingGroup, eid: number): boolean {
+  const { trackers, bitmasks } = group;
+  for (let genId = 0; genId < bitmasks.length; genId++) {
+    const mask = bitmasks[genId];
+    if (!mask) continue;
+    if (trackers[genId][eid >>> 10][eid & 1023] & mask) return true;
+  }
+  return false;
 }
 
 function matchesRequiredValues(values: ValueFilter[], eid: number) {
@@ -138,8 +156,7 @@ function matchesOrValues(values: ValueFilter[], eid: number) {
   return false;
 }
 
-function matchesNegatedBranch(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  const branches = query.filters!.not;
+function matchesNegatedBranch(ctx: WorldContext, branches: OrGroup['not'], entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
@@ -182,7 +199,7 @@ export /* @inline @pure */ function hasFilterPair(
 export function matchesLiveOrMasks(ctx: WorldContext, query: QueryInstance, entity: Entity) {
   return (
     isEntityAlive(ctx.entityIndex, entity) &&
-    matchesOrMasks(ctx, query.filters!.orMasks!, getEntityId(entity))
+    matchesOrMasks(ctx, query.filters!.orGroups[0].masks, getEntityId(entity))
   );
 }
 

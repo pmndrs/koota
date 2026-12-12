@@ -160,7 +160,8 @@ function registerQueryDependencies(
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
 
   if (query.filters !== null) {
-    for (const values of [query.filters.requiredValues, query.filters.orValues]) {
+    const groups = query.filters.orGroups;
+    for (const values of [query.filters.requiredValues, ...groups.map((group) => group.values)]) {
       if (values === null) continue;
       for (const { instance } of values) {
         const queries = (instance.valueQueries ??= []);

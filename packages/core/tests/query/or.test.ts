@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createChanged, createQuery, createWorld, Not, Or, relation, trait } from '../../src';
+import { createChanged, createQuery, createWorld, Not, Or, relation, trait, Where } from '../../src';
 
 describe('Or branches', () => {
   const world = createWorld();
@@ -8,6 +8,81 @@ describe('Or branches', () => {
 
   beforeEach(() => {
     world.reset();
+  });
+
+  it('requires the base trait and at least one trait from each Or', () => {
+    const Active = trait();
+    const A = trait();
+    const B = trait();
+    const first = world.spawn(Active, U);
+    const second = world.spawn(Active, B);
+    const both = world.spawn(Active, V, A);
+    world.spawn(U, B);
+
+    const flat = createQuery(Active, Or(U, V, A, B));
+    const grouped = createQuery(Active, Or(U, V), Or(A, B));
+    expect(new Set(world.query(flat))).toEqual(new Set([first, second, both]));
+    const matches = world.query(grouped);
+    expect(matches.toArray()).toEqual([both]);
+    expect(world.query(Active, Or(U, B), Or(V, A))).toHaveLength(0);
+
+    first.add(B);
+    both.remove(A);
+    expect(matches.toArray()).toEqual([first]);
+    expect(world.query(Active, Or(V, U), Or(B, A)).toArray()).toEqual([first]);
+  });
+
+  it('keeps pairs, negated branches and value predicates in their own Or', () => {
+    const Parent = relation();
+    const target = world.spawn();
+    const Health = trait({ hp: 100 });
+    const Low = Where(Health, (h) => h.hp < 10);
+    const entity = world.spawn(Health, V);
+    const matches = world.query(Or(U, Parent(target)), Or(Low, Not(V)));
+
+    entity.add(Parent(target));
+    expect(matches).toHaveLength(0);
+    entity.set(Health, { hp: 5 });
+    expect(matches.toArray()).toEqual([entity]);
+    entity.remove(Parent(target), V);
+    expect(matches).toHaveLength(0);
+    entity.set(Health, { hp: 100 });
+    entity.add(U);
+    expect(matches.toArray()).toEqual([entity]);
+  });
+
+  it('seeds Changed only for entities that already match every static Or', () => {
+    const Changed = createChanged();
+    const Position = trait({ x: 0 });
+    const A = trait();
+    const B = trait();
+    const query = createQuery(Changed(Position), Or(U, V), Or(A, B));
+    const written = world.spawn(Position, U);
+    const unwritten = world.spawn(Position, U);
+    expect(world.query(query)).toHaveLength(0);
+
+    written.set(Position, { x: 1 });
+    written.add(A);
+    unwritten.add(A);
+    expect(world.query(query).toArray()).toEqual([written]);
+  });
+
+  it('only carries matches across reads when every Or has a matching static branch', () => {
+    const Changed = createChanged();
+    const A = trait();
+    const B = trait();
+    const query = createQuery(Or(Changed(A), U), Or(Changed(B), V));
+    const persistent = world.spawn(U, V);
+    const tracked = world.spawn(A, B);
+    world.spawn(U);
+
+    expect(new Set(world.query(query))).toEqual(new Set([persistent, tracked]));
+    expect(world.query(query).toArray()).toEqual([persistent]);
+    tracked.changed(A);
+    expect(world.query(query).toArray()).toEqual([persistent]);
+    tracked.changed(B);
+    expect(new Set(world.query(query))).toEqual(new Set([persistent, tracked]));
+    expect(world.query(Or(V, Changed(B)), Or(U, Changed(A))).toArray()).toEqual([persistent]);
   });
 
   it('matches U or the absence of V before and after query creation', () => {
