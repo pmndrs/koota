@@ -1,5 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
-import { $trait, fieldDefault, NumericField } from './numeric';
+import { decodeScalar, fieldDefault, NumericField } from './numeric';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -31,19 +31,21 @@ export function getStride(schema: Schema, key: string): number {
   return Array.isArray(field) ? field.length : 0;
 }
 
-export function requireTypedMarker(schema: Schema) {
-  if (!($trait in schema) || schema[$trait] !== true) {
-    throw new TypeError('Koota: Spread ...typed first in a trait with numeric field descriptors.');
-  }
-}
-
-export function validateSchema(schema: Schema, relation: boolean) {
+export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S {
+  let fields: Record<string, unknown> | undefined;
   for (const key in schema) {
-    const value: unknown = schema[key as keyof Schema];
+    let value: unknown = schema[key];
+    if (typeof value === 'number') {
+      const field = decodeScalar(value);
+      if (!field) continue;
+      // A caller can reuse the literal. Keep descriptors off its numeric object shape.
+      fields ??= Object.assign(Object.create(null) as Record<string, unknown>, schema);
+      fields[key] = field;
+      value = field;
+    }
     if (value instanceof NumericField) {
       if (relation)
         throw new Error('Koota: A relation stores pair records and has no typed columns.');
-      requireTypedMarker(schema);
       continue;
     }
     if (Array.isArray(value)) {
@@ -71,4 +73,5 @@ export function validateSchema(schema: Schema, relation: boolean) {
       throw new Error(`Koota: ${key} is an object, which is not supported in traits.`);
     }
   }
+  return (fields ?? schema) as S;
 }

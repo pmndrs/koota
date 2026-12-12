@@ -70,8 +70,6 @@ export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
 export {
-  $trait,
-  typed,
   f16,
   f32,
   f64,
@@ -81,7 +79,7 @@ export {
   u8,
   u16,
   u32,
-  type NumericField,
+  type NumericDescriptor as NumericField,
 } from './storage/numeric';
 export type {
   ConfigurableTrait,

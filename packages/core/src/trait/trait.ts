@@ -1,7 +1,6 @@
 import { $internal } from '../internal';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
-import { $trait, NumericField, typed } from '../storage/numeric';
-import { isRequired, requireTypedMarker, validateSchema } from '../storage/schema';
+import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { FieldSchema, Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
@@ -43,12 +42,9 @@ function createTrait(...groups: (TraitSchema | undefined)[]): Trait {
       if (!group || typeof group !== 'object' || Array.isArray(group)) {
         throw new TypeError('Koota: Combine field schemas only. A trait factory must stand alone.');
       }
-      if ($trait in group) Object.assign(fields, typed);
       for (const key of Object.keys(group)) {
         if (key in fields) throw new Error(`Koota: Duplicate trait field "${key}".`);
-        const field = group[key];
-        if (field instanceof NumericField) requireTypedMarker(group);
-        fields[key] = field;
+        fields[key] = group[key];
       }
     }
     schema = fields;
@@ -74,7 +70,7 @@ export function createTraitDefinition<S extends TraitSchema>(
   const isTag = !isAoS && Object.keys(schema).length === 0;
   const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
 
-  validateSchema(schema, kind === 'relation');
+  schema = resolveSchema(schema, kind === 'relation');
 
   const id = traitId++;
   const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;

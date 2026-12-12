@@ -1614,12 +1614,12 @@ const store = {
 
 #### Typed numeric columns
 
-Table and sparse traits can store numbers and tuples in typed arrays. Spread `...typed` **first** and use `eachRow` to access the arrays directly.
+Table and sparse traits can store numbers and tuples in typed arrays. Wrap a field's default to choose its type, then use `eachRow` to access the arrays directly.
 
 ```js
-import { f32, trait, typed, u8 } from 'koota'
+import { f32, trait, u8 } from 'koota'
 
-const Body = trait({ ...typed, position: f32([0, 0]), opacity: u8(255) })
+const Body = trait({ position: f32([0, 0]), opacity: u8(255) })
 const body = world.spawn(Body)
 
 world.query(Body).eachRow(({ position, opacity }, row) => {
@@ -1632,10 +1632,12 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Read columns again after spawning, since a growing table can replace its arrays.
 
-If your build rewrites object spread, group fields by type with `trait(f32({ x: 0, y: 0 }))` to preserve V8 optimizations.
+To give several fields the same type, use `trait(f64({ x: 0, y: 0 }))`.
 
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
+>
+> Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. Use `() => value` for a plain default in that range.
 
 #### Array of Structures (AoS) - Callback-based traits
 

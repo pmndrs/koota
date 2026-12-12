@@ -1,6 +1,6 @@
 // Consumers with older TypeScript libraries can still use the other numeric fields.
 type HalfArray = typeof globalThis extends { Float16Array: infer A } ? A : never;
-type NumericArray =
+export type NumericArray =
   | Int8ArrayConstructor
   | Uint8ArrayConstructor
   | Int16ArrayConstructor
@@ -15,49 +15,85 @@ type NumericValue<T extends NumericDefault> = T extends number
   ? number
   : { -readonly [I in keyof T]: number };
 
-/** A numeric default and the array constructor for its column. */
-export class NumericField<
+declare const numericField: unique symbol;
+
+/** The field's representation is private. Records expose its value and eachRow its column. */
+export type NumericDescriptor<
   T extends NumericDefault = NumericDefault,
   A extends NumericArray = NumericArray,
-> {
-  readonly value: NumericValue<T>;
-  readonly array: A;
+> = { readonly [numericField]: { value: NumericValue<T>; array: A } };
+export type NumericInfo<T extends NumericDescriptor> = T[typeof numericField];
 
-  constructor(value: T, array: A) {
+/** A numeric default and the array constructor for its column. */
+export class NumericField {
+  readonly value: number | number[];
+  readonly array: NumericArray;
+
+  constructor(value: NumericDefault, array: NumericArray) {
     const values = typeof value === 'number' ? [value] : value;
     if (!Array.isArray(values) || !values.length || values.some((n) => typeof n !== 'number')) {
       throw new TypeError('Koota: A numeric field needs a number or a nonempty tuple of numbers.');
     }
     const defaults = new array(values);
-    this.value = (typeof value === 'number' ? defaults[0] : Array.from(defaults)) as NumericValue<T>;
+    this.value = typeof value === 'number' ? defaults[0] : Array.from(defaults);
     this.array = array;
   }
 }
 
-export const $trait = Symbol('trait');
+// Keep scalar schema literals numeric so V8 can still unbox ordinary records with the same keys.
+// Reuse one token per array type and stored default, even across traits and worlds.
+// Reserve consecutive doubles just below -2^-970. Scaling by a power of two is exact.
+const scalarBase = -(2 ** -970);
+const scalars: NumericField[] = [];
+const tokens = new Map<NumericArray, Map<number | '-0', number>>();
 
-/** Spread first so V8 gives the descriptor literal a different shape from ordinary records. */
-export const typed = Object.freeze({ [$trait]: true } as const);
+function descriptor(value: NumericDefault, array: NumericArray) {
+  const field = new NumericField(value, array);
+  // A tuple already occupies an object slot. Keep it owned by the schema.
+  if (typeof field.value !== 'number') return field;
+
+  let defaults = tokens.get(array);
+  if (!defaults) {
+    defaults = new Map();
+    tokens.set(array, defaults);
+  }
+  // A Map treats the two zeros as equal, but a floating-point column preserves their sign.
+  const key = Object.is(field.value, -0) ? '-0' : field.value;
+  let encoded = defaults.get(key);
+  if (encoded === undefined) {
+    const id = scalars.push(Object.freeze(field));
+    encoded = scalarBase * (1 + id * Number.EPSILON);
+    defaults.set(key, encoded);
+  }
+  return encoded;
+}
+
+export function decodeScalar(value: number) {
+  if (value < scalarBase && value > scalarBase * 2) {
+    const id = (value / scalarBase - 1) / Number.EPSILON;
+    if (id <= scalars.length) return scalars[id - 1];
+  }
+}
 
 type NumericSchema = Record<string, NumericDefault>;
 type NumericInput = NumericDefault | NumericSchema;
 type NumericFields<T extends NumericInput, A extends NumericArray> = T extends NumericSchema
-  ? typeof typed & { -readonly [K in keyof T]: NumericField<T[K], A> }
+  ? { -readonly [K in keyof T]: NumericDescriptor<T[K], A> }
   : T extends NumericDefault
-    ? NumericField<T, A>
+    ? NumericDescriptor<T, A>
     : never;
 
 function numeric<T extends NumericInput, A extends NumericArray>(
   value: T,
   array: A
 ): NumericFields<T, A>;
-function numeric(value: NumericInput, array: NumericArray) {
+function numeric(value: NumericInput, array: NumericArray): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return new NumericField(value as NumericDefault, array);
+    return descriptor(value as NumericDefault, array);
   }
-  const fields: Record<string, NumericField> = Object.assign(Object.create(null), typed);
+  const fields: Record<string, number | NumericField> = Object.create(null);
   for (const key of Object.keys(value)) {
-    fields[key] = new NumericField((value as NumericSchema)[key], array);
+    fields[key] = descriptor((value as NumericSchema)[key], array);
   }
   return fields;
 }

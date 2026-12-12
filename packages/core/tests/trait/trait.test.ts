@@ -3,11 +3,11 @@ import {
   createChanged,
   createWorld,
   f32,
+  f64,
   record,
   relation,
   required,
   trait,
-  typed,
   u8,
   type Trait,
 } from '../../src';
@@ -286,7 +286,6 @@ describe('Trait', () => {
     'updates %s records through typed columns in eachRow',
     (storage) => {
       const Sprite = trait({
-        ...typed,
         position: f32([0, 0]),
         opacity: u8(255),
         speed: 1,
@@ -304,6 +303,20 @@ describe('Trait', () => {
       expect(sprite.get(Sprite)).toEqual({ position: [4, 4], opacity: 128, speed: 1 });
     }
   );
+
+  it('reuses a typed schema across traits', () => {
+    const xy = { x: f64(0), y: f64(0) };
+    const Point = trait(xy);
+    const Velocity = trait(xy);
+    const body = world.spawn(Point, Velocity({ x: 1, y: 2 }));
+    world.query(Point, Velocity).eachRow((p, v, row) => {
+      expectTypeOf(p.x).toEqualTypeOf<Float64Array<ArrayBuffer>>();
+      expect(v.x).toBeInstanceOf(Float64Array);
+      p.x[row] += v.x[row];
+      p.y[row] += v.y[row];
+    });
+    expect(body.get(Point)).toEqual({ x: 1, y: 2 });
+  });
 
   it('tracks changes at the precision of an f32 field', () => {
     const Speed = trait(f32({ value: 0.1 }));
