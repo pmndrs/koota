@@ -3,7 +3,7 @@ import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
-import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
+import type { FieldSchema, Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -20,9 +20,35 @@ import { storageHook } from './storage-hook';
 const tagSchema = Object.freeze({});
 let traitId = 0;
 
+type MergeFields<Groups extends FieldSchema[]> = Groups extends [
+  infer First extends FieldSchema,
+  ...infer Rest extends FieldSchema[],
+]
+  ? First & MergeFields<Rest>
+  : {};
+
 function createTrait(schema?: Record<string, never>): TagTrait;
+/** Combine groups of fields, each with its own storage type, into one trait. */
+function createTrait<Groups extends [FieldSchema, FieldSchema, ...FieldSchema[]]>(
+  ...groups: Groups
+): Trait<Norm<MergeFields<Groups>>>;
 function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
-function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
+function createTrait(...groups: (TraitSchema | undefined)[]): Trait {
+  let schema = groups[0] === undefined ? tagSchema : groups[0];
+  if (groups.length > 1) {
+    // Merging onto an ordinary object would mix descriptors into the shape of app records.
+    const fields: FieldSchema = Object.create(null);
+    for (const group of groups) {
+      if (!group || typeof group !== 'object' || Array.isArray(group)) {
+        throw new TypeError('Koota: Combine field schemas only. A trait factory must stand alone.');
+      }
+      for (const key of Object.keys(group)) {
+        if (key in fields) throw new Error(`Koota: Duplicate trait field "${key}".`);
+        fields[key] = group[key];
+      }
+    }
+    schema = fields;
+  }
   // A plain trait starts in the tables unless setStorage declares otherwise.
   return createTraitDefinition(schema, 'trait', undefined, 'table', false);
 }

@@ -47,7 +47,9 @@ describe('numeric fields', () => {
   it.each(['table', 'sparse'] as const)(
     'exposes typed columns and ordinary records in %s storage',
     (storage) => {
-      const Body = trait({ position: f32([0.1, 2]), mass: f64(1 / 3), age: 0 }).setStorage(storage);
+      const Body = trait(f32({ position: [0.1, 2] }), f64({ mass: 1 / 3 }), { age: 0 }).setStorage(
+        storage
+      );
       const body = world.spawn(Body);
       const defaults = record(Body);
       expectTypeOf(defaults).toEqualTypeOf<{
@@ -91,14 +93,14 @@ describe('numeric fields', () => {
   it.each(['table', 'sparse'] as const)(
     'stores signed and unsigned integers in %s storage',
     (storage) => {
-      const Sprite = trait({
-        depth: i8(128),
-        color: u8([255, 0, 0, 255]),
-        offset: i16([0, 0]),
-        tile: u16(-1),
-        layer: i32(0),
-        mask: u32(-1),
-      }).setStorage(storage);
+      const Sprite = trait(
+        i8({ depth: 128 }),
+        u8({ color: [255, 0, 0, 255] }),
+        i16({ offset: [0, 0] }),
+        u16({ tile: -1 }),
+        i32({ layer: 0 }),
+        u32({ mask: -1 })
+      ).setStorage(storage);
       const sprite = world.spawn(Sprite({ offset: [-1.5, 32768] }));
       expect(record(Sprite).mask).toBe(0xffffffff);
       world.query(Sprite).eachRow((columns, row) => {
@@ -123,7 +125,7 @@ describe('numeric fields', () => {
   );
 
   it('only reports changes when the stored integer changes', () => {
-    const Frame = trait({ index: u8(255), offset: i16([0, -1]) });
+    const Frame = trait(u8({ index: 255 }), i16({ offset: [0, -1] }));
     const sprite = world.spawn(Frame);
     const changed = vi.fn();
     world.onChange(Frame, changed);
@@ -142,7 +144,7 @@ describe('numeric fields', () => {
   it.skipIf(typeof Float16Array === 'undefined')(
     'stores half-precision values in Float16Array columns',
     () => {
-      const UV = trait({ xy: f16([0.1, 0]) });
+      const UV = trait(f16({ xy: [0.1, 0] }));
       const point = world.spawn(UV);
       world.query(UV).eachRow((columns, row) => {
         expectTypeOf(columns.xy).toEqualTypeOf<Float16Array<ArrayBuffer>>();
@@ -154,7 +156,7 @@ describe('numeric fields', () => {
   );
 
   it('keeps cached walks and spawn defaults current when a table grows during iteration', () => {
-    const Body = trait({ x: f32(1), velocity: f64([2, 3]) });
+    const Body = trait(f32({ x: 1 }), f64({ velocity: [2, 3] }));
     const Active = trait();
     const first = world.spawn(Body, Active);
     const second = world.spawn(Body({ x: 7 }), Active);
@@ -181,7 +183,7 @@ describe('numeric fields', () => {
   });
 
   it('compares writes in each at the precision of the stored value', () => {
-    const Motion = trait({ x: f32(0.1), speed: f32([0.1, 0]) });
+    const Motion = trait(f32({ x: 0.1, speed: [0.1, 0] }));
     const moving = world.spawn(Motion);
     const changed = vi.fn();
     world.onChange(Motion, changed);
@@ -197,16 +199,24 @@ describe('numeric fields', () => {
     expect(moving.get(Motion)!.speed[1]).toBe(Math.fround(0.2));
   });
 
+  it('rejects ambiguous groups and individual descriptors', () => {
+    expect(() => trait(f32({ x: 0 }), f64({ x: 1 }))).toThrow(/Duplicate trait field/);
+    // @ts-expect-error Numeric helpers take a schema
+    expect(() => f32(0)).toThrow(/schema/);
+    // @ts-expect-error A trait factory cannot be combined with schema fields
+    expect(() => trait(() => ({ x: 0 }), u8({ y: 1 }))).toThrow(/factory/);
+  });
+
   it('requires numeric defaults with a fixed width', () => {
     // @ts-expect-error All fields need numeric defaults
     expect(() => u8({ red: 0, blue: 'blue' })).toThrow();
     // @ts-expect-error A tuple needs at least one number
-    expect(() => f32([])).toThrow();
+    expect(() => f32({ xy: [] })).toThrow();
     // @ts-expect-error Mixed tuples need an ordinary column
-    expect(() => f64([1, 'z'])).toThrow();
+    expect(() => f64({ xy: [1, 'z'] })).toThrow();
     // @ts-expect-error Pair data has no column
-    expect(() => relation({ store: { weight: f32(0) } })).toThrow(/relation/);
-    const Vector = trait({ xy: f32([0, 0]) });
+    expect(() => relation({ store: f32({ weight: 0 }) })).toThrow(/relation/);
+    const Vector = trait(f32({ xy: [0, 0] }));
     // @ts-expect-error The tuple width is fixed
     Vector({ xy: [0] });
   });
