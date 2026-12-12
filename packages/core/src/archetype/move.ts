@@ -1,10 +1,10 @@
 import { assertsEnabled } from '../build-flags';
+import { returnTraitList, startList } from '../command/batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
-import { returnTraitList, startList } from '../trait/add-batch';
 import { emitTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -143,6 +143,23 @@ export function placeTraits(
   const after = findMoveTarget(graph, before, added, NONE);
   moveRecords(ctx, graph, entity, eid, before, after, added, values, NONE);
   for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
+}
+
+/**
+ * Steps 2 and 3 of a move that removes traits as part of a larger removal. Whoever asked for it
+ * has run the remove hooks and tells the queries once the rest of that removal is in place.
+ */
+export function dropTraits(ctx: WorldContext, entity: Entity, removed: TraitInstance[]) {
+  const eid = getEntityId(entity);
+  const graph = ctx.archetypes;
+  const before = getArchetype(graph, entity);
+  const after = findMoveTarget(graph, before, NONE, removed);
+  moveRecords(ctx, graph, entity, eid, before, after, NONE, NONE, removed);
+  for (let i = 0; i < removed.length; i++) {
+    const instance = removed[i];
+    dropTraitMembership(eid, instance);
+    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+  }
 }
 
 /** Steps 3 to 5 of a move that somebody listens to or that changes a trait stored by entity id. */
@@ -369,15 +386,15 @@ export function placeWithTraits(
  * caller holds a defer scope.
  */
 export function finishPlacement(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
-  const batch = ctx.addBatch;
+  const batch = ctx.writeBatch;
   let added: TraitInstance[] | undefined;
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
     const trait = (typeof config === 'function' ? config : (config as [Trait, unknown])[0]) as Trait;
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     if (added === undefined) {
-      added = startList(batch.traits, instance);
-      batch.traits = undefined;
+      added = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
     } else if (!added.includes(instance)) added.push(instance);
   }
   if (added === undefined) return;

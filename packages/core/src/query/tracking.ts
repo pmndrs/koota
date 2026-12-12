@@ -3,31 +3,25 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import {
-  createStamps,
-  holdsTrait,
-  readStamp,
-  stampEvent,
-  setStamp,
-  touchStampBlock,
-} from '../trait/membership';
-import type { Stamps, TraitInstance } from '../trait/types';
+import { createStamps, readStamp, stampEvent, setStamp, touchStampBlock } from '../trait/membership';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck, recheckQuery } from './updates';
 import {
   hasFilterPair,
-  matchesAllTrackers,
   matchesIdentifiers,
+  matchesOrGroup,
   matchesQuery,
   matchesQueryFilters,
   matchesStaticMasks,
+  matchesTrackingGroup,
 } from './matching';
 import { detachWalkedSet, exposeQuerySet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
 import { readQueryEntities } from './sources';
-import type { EventType, QueryInstance, QueryParameter, TrackingReader } from './types';
+import type { EventType, OrGroup, QueryInstance, QueryParameter, TrackingReader } from './types';
 
 /**
  * A tracking query is a reader of stamps. Each of its tracking terms is a test of one entity
@@ -81,6 +75,10 @@ export function createTrackingReader(
     if (!matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2)) {
       continue;
     }
+    // An Or without a tracked alternative is a static term too.
+    if (query.filters !== null && !matchesStaticGroups(ctx, query.filters.orGroups, entity, eid)) {
+      continue;
+    }
     // Any stamp is at least one, so this offers the entity's whole history at the first run.
     setStamp(seen, eid, 0.5);
     for (let i = 0; i < groups.length; i++) {
@@ -93,6 +91,17 @@ export function createTrackingReader(
   }
   // Creating a reader counts as a read, so what happens next is later than what it was offered.
   ctx.reads = born + 1;
+}
+
+function matchesStaticGroups(ctx: WorldContext, groups: OrGroup[], entity: Entity, eid: number) {
+  const words = getMatchWords(ctx.archetypes, eid);
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (group.tracking.length === 0 && !matchesOrGroup(ctx, group, entity, eid, words, 0)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -155,21 +164,9 @@ function findOnlyTerm(
   return type === 'add' ? instance.stamps!.added : instance.stamps!.changed;
 }
 
-/** Whether one tracking term holds, given whether the entity holds what the term names. */
-function matchesTerm(
-  stamps: Stamps | null,
-  holds: boolean,
-  eid: number,
-  type: 'add' | 'change',
-  since: number
-): boolean {
-  if (stamps === null || !holds) return false;
-  return readStamp(type === 'add' ? stamps.added : stamps.changed, eid) > since;
-}
-
 /**
- * Whether every term of the query holds for an entity against a count. Each and group holds in
- * full. When there are or groups, one of them holds in part or a plain alternative does.
+ * Whether every term of the query holds for an entity against a count. Each required tracker
+ * holds in full. A tracked alternative is tested with the Or it belongs to.
  */
 function matchesTerms(
   ctx: WorldContext,
@@ -186,35 +183,14 @@ function matchesTerms(
   }
   if (query.traitInstances.length === 0) return false;
   const groups = query.trackingGroups;
-  let hasOr = false;
-  let anyOr = false;
   for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, logic, pairs, type } = groups[i];
-    let all = true;
-    let any = false;
-    for (let p = 0; pairs !== null && p < pairs.length; p++) {
-      const holds = hasFilterPair(ctx, entity, pairs[p]);
-      if (matchesTerm(pairs[p].stamps, holds, eid, type, since)) any = true;
-      else all = false;
-    }
-    for (let g = 0; pairs === null && g < bitmasks.length; g++) {
-      for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-        const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-        const holds = holdsTrait(ctx, eid, instance);
-        if (matchesTerm(instance.stamps, holds, eid, type, since)) any = true;
-        else all = false;
-      }
-    }
-    if (logic === 'or') {
-      hasOr = true;
-      if (any) anyOr = true;
-    } else if (!all) return false;
+    const group = groups[i];
+    if (group.logic === 'and' && !matchesTrackingGroup(ctx, group, entity, eid, since)) return false;
   }
-  if (hasOr && !anyOr && !query.filters?.tracking) return false;
   const words = getMatchWords(ctx.archetypes, eid);
   return (
     matchesStaticMasks(query.masks, ctx.entityMasks, words, eid >>> 10, (eid & 1023) << 2) &&
-    (query.filters === null || matchesQueryFilters(ctx, query, entity, anyOr))
+    (query.filters === null || matchesQueryFilters(ctx, query, entity, since))
   );
 }
 

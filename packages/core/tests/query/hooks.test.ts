@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, Not, Or, relation, trait, Where, type Entity } from '../../src';
+import {
+  createQuery,
+  createWorld,
+  identifier,
+  machine,
+  Not,
+  Or,
+  relation,
+  trait,
+  Where,
+  type Entity,
+} from '../../src';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -24,6 +35,16 @@ describe('query hooks', () => {
       parent.add(Foo, Bar);
       expect(children.toArray()).toEqual([child]);
       parent.remove(Foo, Bar);
+      expect(children.toArray()).toEqual([]);
+    });
+
+    it('follows a pair that leaves together with other traits', () => {
+      const ChildOf = relation();
+      const parent = world.spawn();
+      const child = world.spawn(Foo, ChildOf(parent));
+      const children = world.query(ChildOf(parent));
+
+      child.remove(ChildOf(parent), Foo);
       expect(children.toArray()).toEqual([]);
     });
 
@@ -197,16 +218,45 @@ describe('query hooks', () => {
       expect(world.query(Value).toArray()).toEqual([other]);
     });
 
-    it('skips transient matches when removing several traits together', () => {
-      const transient = vi.fn();
-      world.onEnter([Bar, Not(Foo)], transient);
-      world.onExit([Bar, Not(Foo)], transient);
-      const entity = world.spawn(Foo, Bar);
+    it('matches a removal of several traits once, against what the entity keeps', () => {
+      const events: string[] = [];
+      world.onEnter([Bar, Not(Foo)], () => events.push('bar without foo enter'));
+      world.onExit([Bar, Not(Foo)], () => events.push('bar without foo exit'));
+      world.onEnter([Position, Not(Foo)], () => events.push('position without foo enter'));
+      world.onExit([Foo, Bar], () => events.push('foo and bar exit'));
 
+      const entity = world.spawn(Foo, Bar, Position);
       entity.remove(Foo, Bar);
 
-      expect(transient).not.toHaveBeenCalled();
-      expect(entity.has(Foo) || entity.has(Bar)).toBe(false);
+      expect(events.sort()).toEqual(['foo and bar exit', 'position without foo enter']);
+      expect(entity.has(Position)).toBe(true);
+
+      // The same removal made inside a walk applies when the walk ends.
+      const other = world.spawn(Foo, Bar);
+      events.length = 0;
+      world.query(Foo, Bar).each((walked) => {
+        walked.remove(Foo, Bar);
+      });
+      expect(other.has(Bar)).toBe(false);
+      expect(events).toEqual(['foo and bar exit']);
+    });
+
+    it('matches a removal that names a pair, an identifier or a machine once', () => {
+      const ChildOf = relation();
+      const Name = identifier();
+      const Open = trait();
+      const Door = machine({ states: { Open }, initial: Open });
+      const entered = vi.fn();
+      world.onEnter([Foo, Not(ChildOf('*'))], entered);
+      world.onEnter([Foo, Not(Name)], entered);
+      world.onEnter([Foo, Not(Door)], entered);
+
+      const entity = world.spawn(Foo, ChildOf(world.spawn()), Name('door'), Door);
+      entered.mockClear();
+      entity.remove(ChildOf('*'), Name, Door, Foo);
+
+      expect(entered).not.toHaveBeenCalled();
+      expect(entity.has(Door)).toBe(false);
     });
   });
 });

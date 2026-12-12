@@ -241,7 +241,10 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     }
     // A walk in progress writes its rows back and has no one to tell of them. A query registered
     // inside a scope tests every entity again once the world is at rest.
-    if (ctx.deferDepth !== 0 && (query.filters.requiredValues ?? query.filters.orValues) !== null) {
+    if (
+      ctx.deferDepth !== 0 &&
+      (query.filters.requiredValues !== null || groups.some((group) => group.values.length !== 0))
+    ) {
       runAtRest(ctx, () => {
         if (ctx.queriesHashMap.get(query.hash) !== query) return;
         const { dense, aliveCount } = ctx.entityIndex;

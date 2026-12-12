@@ -1,4 +1,5 @@
 import { syncTraitQuiet } from '../archetype/graph';
+import { holdEmit } from '../command/batch';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { isEntityAlive } from '../entity/entity-index';
@@ -27,11 +28,10 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { holdHook, holdTraitAdded } from './add-batch';
 import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type { AddBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
+import type { RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold

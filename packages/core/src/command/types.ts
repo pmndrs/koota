@@ -31,12 +31,13 @@ export type HeldCall = (
   e?: any
 ) => void;
 
-/** The reconcile phase of a batch, which the query domain owns. It reads above the two marks. */
+/** The reconcile phase of a batch, which the query domain owns. It reads above the three marks. */
 export type BatchReconcile = (
   ctx: WorldContext,
   entity: Entity,
   batch: WriteBatch,
   traitStart: number,
+  flippedStart: number,
   updateStart: number
 ) => void;
 
@@ -46,9 +47,19 @@ export type BatchReconcile = (
  * a hook nests above the command that is still publishing.
  */
 export type WriteBatch = {
-  /** The traits gained or lost that a query reads. The query domain reconciles them together. */
+  /**
+   * The traits gained or lost: the plain ones, and the trait a pair or an identifier brought or
+   * took with it. The query domain reconciles them together, so a query that reads several of
+   * them hears of the change once.
+   */
   traits: TraitInstance[];
   traitCount: number;
+  /**
+   * The traits a machine gave and took. The machine reconciles its own queries that keep a list.
+   * Those that keep none hear of these with the traits gained or lost.
+   */
+  flipped: TraitInstance[];
+  flippedCount: number;
   /** Calls for the reconcile phase, five slots each. A call, then its inputs. */
   updates: unknown[];
   updateCount: number;
@@ -58,4 +69,10 @@ export type WriteBatch = {
    */
   hooks: unknown[];
   hookCount: number;
+  /**
+   * Lists a change of several traits borrows to gather its traits and their values. The first to
+   * ask takes them and hands them back, and one that finds them taken makes its own.
+   */
+  lentTraits: TraitInstance[] | undefined;
+  lentValues: unknown[] | undefined;
 };

@@ -1,12 +1,11 @@
 import { assertsEnabled } from '../build-flags';
-import { notifyWrite, reconcileWrite } from '../command/batch';
+import { holdReconcile, notifyWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileBatchedMachine, reconcileMachine } from '../query/reconciliation';
-import { holdQueryUpdate, notifyWrite } from '../trait/add-batch';
 import { notifyTraitAdded } from '../trait/hooks';
 import { swapTraitMembership } from '../archetype/move';
 import { hasTraitMembership } from '../trait/membership';
@@ -186,12 +185,12 @@ function switchMachineState(
 
 /**
  * The reconcile phase of a transition. Part of a batch, it waits, and the traits it gave and took
- * are told to the queries without a list along with the rest of the add.
+ * are told to the queries without a list along with the rest of the batch.
  */
 function reconcileTransition(
   ctx: WorldContext,
   entity: Entity,
-  batch: AddBatch | undefined,
+  batch: WriteBatch | undefined,
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
   marker: TraitInstance | undefined,
@@ -204,7 +203,7 @@ function reconcileTransition(
   if (before !== undefined) batch.flipped[batch.flippedCount++] = before;
   if (after !== undefined) batch.flipped[batch.flippedCount++] = after;
   if (marker !== undefined) batch.flipped[batch.flippedCount++] = marker;
-  holdQueryUpdate(batch, reconcileBatchedMachine, before, after, marker);
+  holdReconcile(batch, reconcileBatchedMachine, before, after, marker);
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {

@@ -3,6 +3,7 @@ import { requestGraphFragmentationReview } from '../trait/promotion';
 import { growRowPages } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
+import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
@@ -47,7 +48,6 @@ import {
   subscribeTraitRegistered,
 } from '../trait/hooks';
 import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
-import { createAddBatch } from '../trait/add-batch';
 import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import { releaseSharedRecords } from '../trait/shared-records';
@@ -556,7 +556,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
         ctx.pageLimit
       );
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-      ctx.addBatch = createAddBatch();
+      ctx.writeBatch = createWriteBatch();
       ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     } else {
       // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
@@ -571,13 +571,13 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.records = undefined;
       graph.leaving = undefined;
       graph.leavingId = -1;
-      const batch = ctx.addBatch;
-      batch.gained.length = 0;
+      const batch = ctx.writeBatch;
+      batch.traits.length = 0;
       batch.flipped.length = 0;
       batch.updates.length = 0;
       batch.hooks.length = 0;
-      batch.traits = undefined;
-      batch.values = undefined;
+      batch.lentTraits = undefined;
+      batch.lentValues = undefined;
       const inline = ctx.inlineQueries;
       inline.next = null;
       inline.params = null;

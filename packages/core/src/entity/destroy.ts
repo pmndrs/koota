@@ -2,7 +2,7 @@ import { isArchetypeQuiet } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
 import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
-import { releaseIdentifierTrait } from '../identifier/ownership';
+import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
 import { evictEntityFromQuery } from '../query/membership';
@@ -276,8 +276,8 @@ function emitEntityRemovals(ctx: WorldContext, entity: Entity) {
 /** A machine, an identifier and a relation each remove their own trait from a dying entity. */
 function removeSpecialDyingTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const kind = instance.trait[$internal].kind;
-  if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true);
-  else if (kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance);
+  if (kind === 'machine') removeMachineTrait(ctx, entity, instance.trait, true, undefined);
+  else if (kind === 'identifier') removeDyingIdentifier(ctx, entity, instance);
   else removeDyingPairs(ctx, entity, instance);
 }
 

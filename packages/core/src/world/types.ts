@@ -1,6 +1,6 @@
 import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions';
-import type { RestWork, SettledCallback } from '../command/types';
+import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -110,7 +110,7 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** What adds and removals of several traits hold for their reconcile and notify phases. */
+  /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
   settledQueue: (SettledCallback | undefined)[];

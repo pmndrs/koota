@@ -181,7 +181,19 @@ type ExtractTraitsFromOrParams<T extends OrParameter[]> = T extends [
     ]
   : [];
 
-/** The traits one tracking modifier watches, which must all match or any of which may. */
+/** One Or parameter. At least one of its alternatives must match. */
+export type OrGroup = {
+  /** Positive traits and single negated traits, by mask generation. */
+  masks: number[];
+  pairs: ResolvedRelationFilter[];
+  values: ValueFilter[];
+  /** Each branch requires every listed trait and pair to be absent. */
+  not: { masks: number[]; pairs: ResolvedRelationFilter[] }[];
+  /** Each tracked alternative requires every one of its traits and pairs to have the event. */
+  tracking: TrackingGroup[][];
+};
+
+/** The traits or pairs one tracking modifier watches, which must all have the event. */
 export type TrackingGroup = {
   /** A required tracker or part of an Or branch. */
   logic: 'and' | 'or';

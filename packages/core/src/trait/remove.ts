@@ -1,6 +1,7 @@
 import { isTraitQuiet } from '../archetype/graph';
 import { unmarkRow } from '../archetype/marks';
 import {
+  dropTraits,
   moveEntity,
   NONE,
   removeEntityTrait,
@@ -10,7 +11,9 @@ import {
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
+import { publishBatch, returnTraitList, startList } from '../command/batch';
 import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
+import type { WriteBatch } from '../command/types';
 import { assertAliveOrWorldDestroyed } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
@@ -20,8 +23,8 @@ import { hasIdentifier } from '../identifier/lookup';
 import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
 import { reconcileBatch } from '../query/reconciliation';
+import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
 import {
   emitPairRemoval,
   emitPairRemovals,
@@ -33,7 +36,6 @@ import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { returnTraitList, startList } from './add-batch';
 import { dropEntityMembership, holdsTrait } from './membership';
 import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance } from './types';
@@ -155,7 +157,8 @@ export function deferRemoveTrait(
 /**
  * Removes several traits from a live entity inside the caller's defer scope. Plain traits alone
  * leave in one move, so their remove hooks all run while the entity is whole and the row moves
- * once. A pair, identifier or machine falls back to separate notify and release passes.
+ * once. A pair, an identifier or a machine is released by its own domain, so the first of them
+ * makes the removal a batch.
  */
 function applyRemoveSeveral(
   ctx: WorldContext,
@@ -165,14 +168,14 @@ function applyRemoveSeveral(
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  const batch = ctx.addBatch;
+  const batch = ctx.writeBatch;
   let removed: TraitInstance[] | undefined;
   let hasTable = false;
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
     if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
       if (removed !== undefined) returnTraitList(batch, removed);
-      applyRemoveMixed(ctx, entity, traits);
+      applyRemoveBatch(ctx, entity, traits);
       return;
     }
     const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
@@ -185,8 +188,8 @@ function applyRemoveSeveral(
     }
     if (instance.splits) hasTable = true;
     if (removed === undefined) {
-      removed = startList(batch.traits, instance);
-      batch.traits = undefined;
+      removed = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
     } else {
       removed.push(instance);
     }
@@ -200,31 +203,69 @@ function applyRemoveSeveral(
 
 /**
  * A removal that names a pair, an identifier or a machine, each of which removes its own state.
- * A world that has had no remove subscriber has no one to tell, so there each trait leaves on
- * its own. Otherwise every named trait notifies before any is written, and a trait named twice
- * is told once.
+ * It runs as one batch. Every named trait notifies before any is written, and a trait named twice
+ * is told once. Each domain then writes its part and takes the batch, the plain traits leave in
+ * one move, and the queries are matched once against what the entity keeps.
  */
-function applyRemoveMixed(
+function applyRemoveBatch(
   ctx: WorldContext,
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  if (ctx.observedRemovals.length === 0) {
-    for (let i = 0; i < traits.length; i++) applyRemoveOne(ctx, entity, traits[i]);
-    return;
-  }
-  for (let i = 0; i < traits.length; i++) {
-    if (traits.indexOf(traits[i]) === i) emitNamedRemoval(ctx, entity, traits[i]);
+  // A world that has had no remove subscriber has no one to tell.
+  if (ctx.observedRemovals.length !== 0) {
+    for (let i = 0; i < traits.length; i++) {
+      if (traits.indexOf(traits[i]) === i) emitNamedRemoval(ctx, entity, traits[i]);
+    }
   }
   const batch = ctx.writeBatch;
+  // A command made inside a hook runs while another batch is still publishing. Each works above
+  // the marks it found and returns to them.
   const traitStart = batch.traitCount;
+  const flippedStart = batch.flippedCount;
   const updateStart = batch.updateCount;
   const hookStart = batch.hookCount;
+  const eid = getEntityId(entity);
+  let removed: TraitInstance[] | undefined;
   try {
-    for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i], batch);
+    for (let i = 0; i < traits.length; i++) {
+      const trait = traits[i];
+      if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
+        releaseNamedTrait(ctx, entity, trait, batch);
+        continue;
+      }
+      const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+      if (
+        instance === undefined ||
+        !holdsTrait(ctx, eid, instance) ||
+        (removed !== undefined && removed.includes(instance))
+      ) {
+        continue;
+      }
+      if (removed === undefined) {
+        removed = startList(batch.lentTraits, instance);
+        batch.lentTraits = undefined;
+      } else {
+        removed.push(instance);
+      }
+    }
+    if (removed !== undefined) {
+      dropTraits(ctx, entity, removed);
+      for (let i = 0; i < removed.length; i++) batch.traits[batch.traitCount++] = removed[i];
+    }
   } finally {
+    if (removed !== undefined) returnTraitList(batch, removed);
     // An argument that fails leaves the ones before it removed, so they still publish.
-    publishBatch(ctx, entity, batch, traitStart, updateStart, hookStart, reconcileBatch);
+    publishBatch(
+      ctx,
+      entity,
+      batch,
+      traitStart,
+      flippedStart,
+      updateStart,
+      hookStart,
+      reconcileBatch
+    );
   }
 }
 
@@ -247,7 +288,10 @@ function emitNamedRemoval(
   emitTraitRemoval(ctx, entity, instance);
 }
 
-/** The write and reconcile phases for one trait named in a removal. The caller has told its subscribers. */
+/**
+ * The write phase for a pair, an identifier or a machine named in a removal of several. The
+ * caller has told its subscribers.
+ */
 function releaseNamedTrait(
   ctx: WorldContext,
   entity: Entity,
@@ -255,18 +299,17 @@ function releaseNamedTrait(
   batch: WriteBatch
 ) {
   if (typeof trait !== 'function') {
-    if (isRelationPair(trait)) releaseRelationPair(ctx, entity, trait);
+    if (isRelationPair(trait)) releaseRelationPair(ctx, entity, trait, batch);
     else if (hasIdentifier(ctx, entity, trait)) {
       const instance = getTraitInstance(ctx.traitInstances, trait.identifier[$internal].trait);
-      if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance);
+      if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance, batch);
     }
     return;
   }
+  // An identifier shares the id of its trait, so it finds that trait's instance.
   const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
   if (instance === undefined || !holdsTrait(ctx, getEntityId(entity), instance)) return;
-  if (instance.trait[$internal].kind !== 'trait') releaseSpecialTrait(ctx, entity, instance);
-  else if (instance.splits) removeTableTrait(ctx, entity, instance);
-  else removeEntityTrait(ctx, entity, instance);
+  releaseSpecialTrait(ctx, entity, instance, batch);
 }
 
 /**
@@ -283,7 +326,7 @@ export function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: Tr
 
 /**
  * A machine, an identifier and a relation each remove their own trait. The caller has told the
- * subscribers. Each takes the batch of a removal of several, or none for a removal on its own.
+ * subscribers. Part of a removal of several, each takes that batch.
  */
 function releaseSpecialTrait(
   ctx: WorldContext,
@@ -320,7 +363,7 @@ export function applyRemoveOne(
   if (instance === undefined || !holdsTrait(ctx, getEntityId(entity), instance)) return;
   if (instance.trait[$internal].kind !== 'trait') /* @cold */ {
     emitTraitRemoval(ctx, entity, instance);
-    releaseSpecialTrait(ctx, entity, instance);
+    releaseSpecialTrait(ctx, entity, instance, undefined);
     return;
   }
   removeTraitFromEntity(ctx, entity, instance);

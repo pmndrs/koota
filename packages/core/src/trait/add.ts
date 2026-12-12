@@ -11,7 +11,7 @@ import {
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
-import { publishBatch } from '../command/batch';
+import { publishBatch, returnLists, startList } from '../command/batch';
 import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAlive } from '../entity/entity-index';
@@ -29,12 +29,11 @@ import { hasRelationToTarget } from '../relation/targets';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { holdTraitAdded, returnLists, startList } from './add-batch';
-import { emitTraitAdded, notifyTraitChanged } from './hooks';
+import { holdTraitAdded, notifyTraitChanged } from './hooks';
 import { EMPTY_MASK_PAGE } from './mask-table';
 import { hasTraitMembership, holdEntityMembership, holdsTrait } from './membership';
 import { getTraitInstance, registerTrait } from './registry';
-import type { AddBatch, ConfigurableTrait, Trait, TraitInstance } from './types';
+import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 
 export function addOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   if (assertsEnabled) assertEntityAlive(ctx, entity);
@@ -184,7 +183,7 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  const batch = ctx.addBatch;
+  const batch = ctx.writeBatch;
   // A row moves once, so every value is gathered before anything is stored.
   let added: TraitInstance[] | undefined;
   let values: unknown[] | undefined;
@@ -212,9 +211,9 @@ function applyAddSeveral(ctx: WorldContext, entity: Entity, traits: Configurable
     }
     if (instance.splits) hasTable = true;
     if (added === undefined) {
-      added = startList(batch.traits, instance);
-      values = startList(batch.values, params);
-      batch.traits = batch.values = undefined;
+      added = startList(batch.lentTraits, instance);
+      values = startList(batch.lentValues, params);
+      batch.lentTraits = batch.lentValues = undefined;
     } else {
       added.push(instance);
       values!.push(params);
@@ -242,10 +241,10 @@ function applyAddBatch(
   added: TraitInstance[] | undefined,
   values: unknown[] | undefined
 ) {
-  const batch = ctx.addBatch;
+  const batch = ctx.writeBatch;
   // A spawn inside a hook adds while another add is still publishing. Each add works above the
   // marks it found and returns to them.
-  const gainedStart = batch.gainedCount;
+  const traitStart = batch.traitCount;
   const flippedStart = batch.flippedCount;
   const updateStart = batch.updateCount;
   const hookStart = batch.hookCount;
@@ -277,9 +276,9 @@ function applyAddBatch(
         continue;
       }
       if (added === undefined) {
-        added = startList(batch.traits, instance);
-        values = startList(batch.values, params);
-        batch.traits = batch.values = undefined;
+        added = startList(batch.lentTraits, instance);
+        values = startList(batch.lentValues, params);
+        batch.lentTraits = batch.lentValues = undefined;
       } else {
         added.push(instance);
         values!.push(params);
@@ -288,7 +287,16 @@ function applyAddBatch(
     if (added !== undefined) placeGained(ctx, entity, batch, added, values!);
   } finally {
     // An argument that fails leaves the ones before it added, so they still publish.
-    publishAddBatch(ctx, entity, batch, gainedStart, flippedStart, updateStart, hookStart);
+    publishBatch(
+      ctx,
+      entity,
+      batch,
+      traitStart,
+      flippedStart,
+      updateStart,
+      hookStart,
+      reconcileBatch
+    );
   }
 }
 
@@ -296,73 +304,16 @@ function applyAddBatch(
 function placeGained(
   ctx: WorldContext,
   entity: Entity,
-  batch: AddBatch,
+  batch: WriteBatch,
   added: TraitInstance[],
   values: unknown[]
 ) {
   placeTraits(ctx, entity, added, values);
   for (let i = 0; i < added.length; i++) {
-    batch.gained[batch.gainedCount++] = added[i];
+    batch.traits[batch.traitCount++] = added[i];
     holdTraitAdded(batch, added[i], undefined);
   }
   returnLists(batch, added, values);
-}
-
-/** Reconcile queries, then deliver hooks in argument order. A hook that throws ends the delivery. */
-function publishAddBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: AddBatch,
-  gainedStart: number,
-  flippedStart: number,
-  updateStart: number,
-  hookStart: number
-) {
-  try {
-    if (batch.gainedCount !== gainedStart || batch.updateCount !== updateStart) {
-      if (ctx.subscribedQueryCount) {
-        batchQueryUpdates(ctx, entity, reconcileBatch, batch, gainedStart, flippedStart, updateStart);
-      } else reconcileBatch(ctx, entity, batch, gainedStart, flippedStart, updateStart);
-    }
-    if (batch.hookCount !== hookStart) {
-      runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
-    }
-  } finally {
-    batch.gainedCount = gainedStart;
-    batch.flippedCount = flippedStart;
-    batch.updateCount = updateStart;
-    batch.hookCount = hookStart;
-  }
-}
-
-/** Membership is final here, so nothing can match a query that the whole add does not. */
-function reconcileBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: AddBatch,
-  gainedStart: number,
-  flippedStart: number,
-  updateStart: number
-) {
-  runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
-  reconcileGainedTraits(ctx, entity, batch, gainedStart, flippedStart);
-}
-
-function runHeldCalls(
-  ctx: WorldContext,
-  entity: Entity,
-  calls: unknown[],
-  start: number,
-  end: number
-) {
-  for (let i = start; i < end; i += 6) {
-    const call = calls[i];
-    if (typeof call !== 'function') {
-      emitTraitAdded(entity, call as TraitInstance, calls[i + 1] as string | number);
-    } else {
-      call(ctx, entity, calls[i + 1], calls[i + 2], calls[i + 3], calls[i + 4], calls[i + 5]);
-    }
-  }
 }
 
 /**

@@ -43,8 +43,9 @@ export function updateGravity(world: World) {
 }
 
 export function moveBodies(world: World) {
-  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
-    position.x += SPEED * velocity.x * delta;
-    position.y += SPEED * velocity.y * delta;
+  const { delta } = world.get(Time)!;
+  world.query(Position, R(Velocity)).eachRow((position, velocity, row) => {
+    position.x[row] += SPEED * velocity.x[row] * delta;
+    position.y[row] += SPEED * velocity.y[row] * delta;
   });
 }

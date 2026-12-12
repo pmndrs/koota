@@ -5,7 +5,7 @@ import type { Entity } from '../entity/types';
 import { hasIdentifier } from '../identifier/lookup';
 import type { IdentifierPair } from '../identifier/types';
 import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
-import { holdsTrait } from '../trait/membership';
+import { holdsTrait, readStamp } from '../trait/membership';
 import type { WorldContext } from '../world/types';
 import type {
   OrGroup,
@@ -152,39 +152,58 @@ export function matchesQueryWithFilters(
   return matchesQuery(ctx, query, entity) && matchesQueryFilters(ctx, query, entity);
 }
 
-/** Required and forbidden pairs apply to the whole query. Each Or chooses its own branch. */
+/**
+ * The filters the static mask table cannot express. Required and forbidden pairs and required
+ * values apply to the whole query. Each Or is a group of its own, and one alternative of every
+ * group must hold. A tracked alternative is read against the count a tracking query gives.
+ */
 export function matchesQueryFilters(
   ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
-  staticGroupsChecked = false
+  since = 0
 ): boolean {
-  const orFilters = query.filters!;
-  const filters = orFilters.pairs;
-  let or = orMatched || orFilters.orMasks === null;
+  const filters = query.filters!;
   // Static alternatives cannot keep dead entities alive in later tracking batches.
-  if (!or && orFilters.tracking === 'or' && !isEntityAlive(ctx.entityIndex, entity)) return false;
-
-  for (let i = 0; i < filters.length; i++) {
-    const filter = filters[i];
-    if (filter.term >= 4 || (or && filter.term === 3)) continue;
-    const held = hasFilterPair(ctx, entity, filter);
-    if (filter.term === 3) {
-      if (held) or = true;
-    } else if (held !== (filter.term === 1)) {
-      return false;
-    }
+  if (filters.keepStaticMatches && !isEntityAlive(ctx.entityIndex, entity)) return false;
+  const pairs = filters.pairs;
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i];
+    if (pair.term <= 2 && hasFilterPair(ctx, entity, pair) !== (pair.term === 1)) return false;
   }
 
   const eid = getEntityId(entity);
-  const required = orFilters.requiredValues;
+  const required = filters.requiredValues;
   if (required !== null && !matchesRequiredValues(required, eid)) return false;
-  if (or) return true;
+  const groups = filters.orGroups;
+  if (groups.length === 0) return true;
   const words = getMatchWords(ctx.archetypes, eid);
-  if (matchesOrMasks(ctx, orFilters.orMasks!, words, eid)) return true;
-  const values = orFilters.orValues;
-  if (values !== null && matchesOrValues(ctx, values, eid)) return true;
-  const branches = orFilters.not;
+  for (let i = 0; i < groups.length; i++) {
+    if (!matchesOrGroup(ctx, groups[i], entity, eid, words, since)) return false;
+  }
+  return true;
+}
+
+/** One alternative of the group holds for the entity. */
+export function matchesOrGroup(
+  ctx: WorldContext,
+  group: OrGroup,
+  entity: Entity,
+  eid: number,
+  words: number[],
+  since: number
+): boolean {
+  if (matchesOrMasks(ctx, group.masks, words, eid)) return true;
+  const tracking = group.tracking;
+  for (let i = 0; i < tracking.length; i++) {
+    if (matchesTrackingBranch(ctx, tracking[i], entity, eid, since)) return true;
+  }
+  const pairs = group.pairs;
+  for (let i = 0; i < pairs.length; i++) {
+    if (hasFilterPair(ctx, entity, pairs[i])) return true;
+  }
+  if (group.values.length !== 0 && matchesOrValues(ctx, group.values, eid)) return true;
+  const branches = group.not;
   for (let i = 0; i < branches.length; i++) {
     const branch = branches[i];
     if (hasForbiddenTrait(ctx, branch.masks, words, eid)) continue;
@@ -198,6 +217,51 @@ export function matchesQueryFilters(
     if (!held) return true;
   }
   return false;
+}
+
+/** A tracked alternative lists the groups of one modifier, and every one of them must hold. */
+function matchesTrackingBranch(
+  ctx: WorldContext,
+  branch: TrackingGroup[],
+  entity: Entity,
+  eid: number,
+  since: number
+) {
+  for (let i = 0; i < branch.length; i++) {
+    if (!matchesTrackingGroup(ctx, branch[i], entity, eid, since)) return false;
+  }
+  return true;
+}
+
+/**
+ * Every trait or pair of the group is held and has its event after the count. Added reads when
+ * it was gained and Changed when it was gained or written.
+ */
+export function matchesTrackingGroup(
+  ctx: WorldContext,
+  group: TrackingGroup,
+  entity: Entity,
+  eid: number,
+  since: number
+): boolean {
+  const { bitmasks, pairs, type } = group;
+  if (pairs !== null) {
+    for (let p = 0; p < pairs.length; p++) {
+      const stamps = pairs[p].stamps;
+      if (stamps === null || !hasFilterPair(ctx, entity, pairs[p])) return false;
+      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+    }
+    return true;
+  }
+  for (let g = 0; g < bitmasks.length; g++) {
+    for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
+      const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
+      const stamps = instance.stamps;
+      if (stamps === null || !holdsTrait(ctx, eid, instance)) return false;
+      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+    }
+  }
+  return true;
 }
 
 function matchesRequiredValues(values: ValueFilter[], eid: number) {
