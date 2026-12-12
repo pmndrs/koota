@@ -1622,6 +1622,14 @@ Choose a typed array for a number or a fixed-length tuple of numbers. Table and 
 | `u8`, `u16`, `u32`  | `Uint8Array`, `Uint16Array`, `Uint32Array`     |
 | `f16`, `f32`, `f64` | `Float16Array`, `Float32Array`, `Float64Array` |
 
+When every field uses the same type, wrap the whole schema. This keeps the defaults numeric, which helps V8 optimize other objects with the same field names.
+
+```js
+const Position = trait(f32({ x: 0, y: 0 }))
+```
+
+Wrap individual fields to mix types within a trait.
+
 ```js
 import { f32, trait, u8 } from 'koota'
 

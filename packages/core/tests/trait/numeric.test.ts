@@ -29,6 +29,21 @@ describe('numeric fields', () => {
     world.destroy();
   });
 
+  it('applies a numeric type to all fields without changing the input defaults', () => {
+    const defaults = { x: 0.1, y: 0, size: [2, 4] } as const;
+    const Rect = trait(f32(defaults));
+    const rect = world.spawn(Rect({ y: 1 }));
+    expectTypeOf(record(Rect)).toEqualTypeOf<{ x: number; y: number; size: [number, number] }>();
+    world.query(Rect).eachRow(({ x, y, size }, row) => {
+      expectTypeOf(x).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+      expectTypeOf(size).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+      expect(y).toBeInstanceOf(Float32Array);
+      y[row] += size[row * 2];
+    });
+    expect(rect.get(Rect)).toEqual({ x: Math.fround(0.1), y: 3, size: [2, 4] });
+    expect(defaults).toEqual({ x: 0.1, y: 0, size: [2, 4] });
+  });
+
   it.each(['table', 'sparse'] as const)(
     'exposes typed columns and ordinary records in %s storage',
     (storage) => {
@@ -183,6 +198,8 @@ describe('numeric fields', () => {
   });
 
   it('requires numeric defaults with a fixed width', () => {
+    // @ts-expect-error All fields need numeric defaults
+    expect(() => u8({ red: 0, blue: 'blue' })).toThrow();
     // @ts-expect-error A tuple needs at least one number
     expect(() => f32([])).toThrow();
     // @ts-expect-error Mixed tuples need an ordinary column
