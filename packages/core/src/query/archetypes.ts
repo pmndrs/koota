@@ -97,6 +97,10 @@ export function weighRowWalks(
   let saved = 0;
   let cost = 0;
   for (const query of ctx.queriesHashMap.values()) {
+    // Even a tag that only filters the query must keep matching whole tables.
+    if (query.usesTables && query.traitInstances.includes(instance)) {
+      return { saved: 0, cost: Infinity };
+    }
     // A multi-trait eachRow needs its selected columns to keep sharing rows.
     const bindings = query.viewBindings;
     for (let b = 0; b < bindings.length; b++) {

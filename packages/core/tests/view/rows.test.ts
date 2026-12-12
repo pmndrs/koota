@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  f32,
+  Global,
+  Not,
+  Or,
+  Read,
+  relation,
+  trait,
+  Where,
+} from '../../src';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -39,6 +50,67 @@ describe('Query rows', () => {
       expect(world.query(Changed(Position))).toHaveLength(0);
     }
   );
+
+  it('uploads the occupied rows of each table in selection order', () => {
+    const Position = trait({ xy: f32([0, 0]) });
+    const Size = trait({ radius: f32(2) });
+    const Active = trait();
+    const first = world.spawn(Position({ xy: [1, 2] }), Size);
+    const second = world.spawn(Position({ xy: [3, 4] }), Size, Active);
+    const third = world.spawn(Position({ xy: [5, 6] }), Size);
+    const bodies = world.query(Size, Position).select(Read(Position), Size);
+    const packed = new Float32Array(bodies.length * 2);
+    const counts: number[] = [];
+    let written = 0;
+
+    bodies.eachTable((position, size, { count, offset, entities }) => {
+      expectTypeOf(position.xy).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+      expect(offset).toBe(written);
+      written += count;
+      counts.push(count);
+      packed.set(position.xy.subarray(0, count * 2), offset * 2);
+      for (let i = 0; i < count; i++) {
+        size.radius[i] += position.xy[i * 2];
+        expect(entities[i].get(Size)!.radius).toBe(size.radius[i]);
+      }
+    });
+
+    expect(counts.toSorted((a, b) => a - b)).toEqual([1, 2]);
+    expect(packed.sort()).toEqual(Float32Array.of(1, 2, 3, 4, 5, 6));
+    expect([first, second, third].map((entity) => entity.get(Size)!.radius)).toEqual([3, 5, 7]);
+  });
+
+  it('keeps the outer table stable while a nested walk sees new rows', () => {
+    const Point = trait({ x: f32(1) });
+    const points = world.query(Point);
+    const first = world.spawn(Point);
+
+    points.eachTable((point, table) => {
+      first.remove(Point);
+      for (let i = 0; i < 4; i++) world.spawn(Point);
+      points.eachTable((inner, { count }) => {
+        expect(count).toBe(5);
+        inner.x[0] = 7;
+      });
+      expect(table.count).toBe(1);
+      expect(point.x[0]).toBe(7);
+      expect(first.has(Point)).toBe(true);
+    });
+
+    expect(first.has(Point)).toBe(false);
+    expect(points.length).toBe(4);
+  });
+
+  it('rejects partial tables and optional columns', () => {
+    const Point = trait({ x: 0 });
+    const Active = trait().setStorage('sparse');
+    const Other = trait({ value: 1 });
+    expect(() => world.query(Point, Active).eachTable(vi.fn())).toThrow(/whole tables/);
+    expect(() => world.query(Where(Point, (p) => p.x > 0)).eachTable(vi.fn())).toThrow(
+      /whole tables/
+    );
+    expect(() => world.query(Or(Point, Other)).eachTable(vi.fn())).toThrow(/required traits/);
+  });
 
   it('follows a sparse tag as entities become active and inactive', () => {
     const Position = trait({ x: 0 });

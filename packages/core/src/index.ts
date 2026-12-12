@@ -32,6 +32,7 @@ export type {
   QueryModifier,
   QueryParameter,
   QueryView,
+  Table,
   QuerySubscriber,
   QueryUnsubscriber,
   QueryHash,

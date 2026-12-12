@@ -45,6 +45,15 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 };
 export type QueryUnsubscriber = () => void;
 
+/** Borrowed for one eachTable callback. Only rows below count belong to this walk. */
+export type Table = {
+  readonly count: number;
+  /** Number of rows visited in earlier tables of this walk. */
+  readonly offset: number;
+  /** Entity handles in the same row order as the columns. */
+  readonly entities: readonly Entity[];
+};
+
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
@@ -58,6 +67,12 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * must require each of them. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
+
+  /**
+   * Visits each nonempty matching table once. The query must match whole tables and require
+   * every selected column. Column writes do not send change events.
+   */
+  eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -321,6 +336,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
+  /** Moving any query term to sparse storage would split a whole-table match. */
+  usesTables: boolean;
   /** Next walk count at which to review whether table traits fragment this query. */
   reviewWalks: number;
   countedAt: number;
@@ -360,7 +377,7 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The columns of each archetype, by archetype id, for eachRow over table traits. */
+  /** The columns borrowed by eachRow and eachTable, by archetype id. */
   stores: (unknown[] | undefined)[];
   /**
    * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
@@ -370,10 +387,10 @@ export type SelectionLayout = {
   rowGroupsAt: number;
   rowGroupsRows: number;
   /**
-   * The compiled walks of eachRow, over the runs of the query's archetypes, over gathered rows
-   * and over a sorted list.
+   * Column walks over tables, individual rows, gathered groups and sorted lists.
    */
   rowWalk: RowWalk | null;
+  tableWalk: RowWalk | null;
   groupWalk: GroupWalk | null;
   listWalk: ListWalk | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */

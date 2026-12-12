@@ -1,6 +1,6 @@
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowLookup, readArchetypeId } from '../archetype/row-pages';
-import { getArchetypeColumns, groupRows } from '../archetype/rows';
+import { getArchetype, getArchetypeColumns, groupRows } from '../archetype/rows';
 import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -258,15 +258,86 @@ export function walkQueryRows(
     guardRowWalk(walk, ctx, binding, callback, groups, stores);
     return;
   }
-  layoutQueryTables(query, layout, binding.walkDepth !== 0);
-  const runs = layout.runs;
+  const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
-  for (let r = 0; r < runs.length; r += 3) {
-    const id = runs[r];
-    stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
-  }
   const walk = (layout.rowWalk ??= compileRowWalk(columns, query.rowFilter));
   guardRowWalk(walk, ctx, binding, callback, runs, stores);
+}
+
+/** Both column walks borrow the same pages and the row counts from the start of the walk. */
+function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
+  layoutQueryTables(query, layout, binding.walkDepth !== 0);
+  const { runs, stores } = layout;
+  if (runs === null) return null;
+  for (let r = 0; r < runs.length; r += 3) {
+    const id = runs[r];
+    stores[id] ??= binding.instances.map((instance) => getArchetypeColumns(instance, id));
+  }
+  return runs;
+}
+
+export function walkQueryTables(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  callback: RowCallback
+) {
+  const layout = ensureSelectionLayout(query, binding);
+  if (!layout.required || layout.global) {
+    throw new Error(
+      'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
+    );
+  }
+  // A dying entity's row stays in the table while removal hooks run, outside the query.
+  const { leaving } = ctx.archetypes;
+  if (
+    query.nodes === null ||
+    query.rowFilter !== null ||
+    (binding.instances.length !== 0 && layout.storage !== 'table') ||
+    (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving)))
+  ) {
+    throw new Error(
+      'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
+    );
+  }
+  query.usesTables = true;
+  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  const runs = tableRuns(query, binding, layout);
+  if (runs === null) return;
+  const walk = (layout.tableWalk ??= compileTableWalk(binding));
+  guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
+}
+
+/**
+ * Bind a table's columns once so V8 can specialize a hot callback on them. The pages stay
+ * current when a typed array grows. Each nested walk borrows its own count and offset.
+ */
+function compileTableWalk(binding: ViewBinding): RowWalk {
+  const names = binding.instances.map((_, i) => `c${i}`);
+  return new Function(
+    'binding',
+    `'use strict';
+  // table walk ${walkSerial++}
+  const stack = [], visits = [];
+  function bind(${names.join(', ')}) {
+    return function visit(callback, table) {
+      callback(${[...names, 'table'].join(', ')});
+    };
+  }
+  return function tables(ctx, callback, runs, stores) {
+    const table = stack[binding.walkDepth - 1] ??= { count: 0, offset: 0, entities: null };
+    let offset = 0;
+    for (let r = 0; r < runs.length; r += 3) {
+      const id = runs[r], end = runs[r + 2];
+      const visit = visits[id] ??= bind(...stores[id]);
+      table.entities = ctx.archetypes.byId[id].entities;
+      table.count = end - offset;
+      table.offset = offset;
+      visit(callback, table);
+      offset = end;
+    }
+  }`
+  )(binding) as RowWalk;
 }
 
 /**
