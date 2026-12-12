@@ -13,12 +13,13 @@ import { hasRelationToTarget } from '../relation/targets';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { notifyTraitChanged } from './hooks';
+import { holdTraitAdded } from './write-batch';
+import { emitTraitAdded, notifyTraitChanged } from './hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { setTraitMembershipAt } from './membership';
+import { publishAddBatch } from './publish-batch';
 import { getTraitInstance, registerTrait } from './registry';
 import type { ConfigurableTrait, Trait, TraitInstance, WriteBatch } from './types';
-import { emitTraitAdded, holdTraitAdded, publishWriteBatch } from './write-batch';
 
 export /* @inline */ function addTrait(
   ctx: WorldContext,
@@ -120,7 +121,7 @@ export function applyAddBatch(
     }
   } finally {
     // An argument that fails leaves the ones before it added, so they still publish.
-    publishWriteBatch(ctx, entity, batch, traitStart, updateStart, hookStart, 'add');
+    publishAddBatch(ctx, entity, batch, traitStart, updateStart, hookStart);
   }
 }
 

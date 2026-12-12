@@ -23,7 +23,7 @@ import type { WorldContext } from '../world/types';
 import { REMOVED_WORD } from './mask-table';
 import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance, WriteBatch } from './types';
-import { publishWriteBatch } from './write-batch';
+import { publishRemoveBatch } from './publish-batch';
 
 export /* @inline */ function removeTrait(
   ctx: WorldContext,
@@ -113,7 +113,7 @@ function applyRemoveBatch(
     for (let i = 0; i < traits.length; i++) releaseNamedTrait(ctx, entity, traits[i], batch);
   } finally {
     // An argument that fails leaves the ones before it removed, so they still publish.
-    publishWriteBatch(ctx, entity, batch, traitStart, updateStart, hookStart, 'remove');
+    publishRemoveBatch(ctx, entity, batch, traitStart, updateStart, hookStart);
   }
 }
 

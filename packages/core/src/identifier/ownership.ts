@@ -11,10 +11,11 @@ import {
 import { batchQueryUpdates } from '../query/updates';
 import { markTraitChanged } from '../query/tracking';
 import { getExclusiveTarget } from '../relation/targets';
+import { reconcileWrite } from '../trait/write-batch';
+import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
 import { clearTraitMembership, setTraitMembership } from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance, WriteBatch } from '../trait/types';
-import { notifyReplacedTarget, notifyTraitAdded, reconcileWrite } from '../trait/write-batch';
 import type { WorldContext } from '../world/types';
 import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 

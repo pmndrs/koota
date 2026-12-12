@@ -1,7 +1,4 @@
 import type { Entity } from '../entity/types';
-import { emit } from '../hook/hook';
-import { reconcileSeveralTraits } from '../query/reconciliation';
-import { batchQueryUpdates } from '../query/updates';
 import type { WorldContext } from '../world/types';
 import type { HeldCall, TraitInstance, WriteBatch } from './types';
 
@@ -15,76 +12,6 @@ import type { HeldCall, TraitInstance, WriteBatch } from './types';
  */
 export function createWriteBatch(): WriteBatch {
   return { traits: [], traitCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
-}
-
-/**
- * The reconcile and notify phases of a batch. Queries are matched against the final state, then
- * the held hooks run in the order they were handed over. A hook that throws ends the delivery.
- * A spawn or a removal inside a hook works while this batch is still publishing, so each batch
- * works above the marks it found and returns to them.
- */
-export function publishWriteBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: WriteBatch,
-  traitStart: number,
-  updateStart: number,
-  hookStart: number,
-  eventType: 'add' | 'remove'
-) {
-  try {
-    if (batch.traitCount !== traitStart || batch.updateCount !== updateStart) {
-      if (ctx.subscribedQueryCount) {
-        batchQueryUpdates(ctx, entity, reconcileBatch, batch, traitStart, updateStart, eventType);
-      } else reconcileBatch(ctx, entity, batch, traitStart, updateStart, eventType);
-    }
-    if (batch.hookCount !== hookStart) {
-      runHeldCalls(ctx, entity, batch.hooks, hookStart, batch.hookCount);
-    }
-  } finally {
-    batch.traitCount = traitStart;
-    batch.updateCount = updateStart;
-    batch.hookCount = hookStart;
-  }
-}
-
-/** Membership is final here, so nothing can match a query that the whole change does not. */
-function reconcileBatch(
-  ctx: WorldContext,
-  entity: Entity,
-  batch: WriteBatch,
-  traitStart: number,
-  updateStart: number,
-  eventType: 'add' | 'remove'
-) {
-  if (batch.updateCount !== updateStart) {
-    runHeldCalls(ctx, entity, batch.updates, updateStart, batch.updateCount);
-  }
-  const traits = batch.traits;
-  const traitEnd = batch.traitCount;
-  // One trait has no query to share, so it reconciles as a single add or removal does.
-  if (traitEnd - traitStart === 1) {
-    traits[traitStart].reconcileMembership!(ctx, entity, traits[traitStart], eventType);
-  } else if (traitEnd !== traitStart) {
-    reconcileSeveralTraits(ctx, entity, traits, traitStart, traitEnd, eventType);
-  }
-}
-
-function runHeldCalls(
-  ctx: WorldContext,
-  entity: Entity,
-  calls: unknown[],
-  start: number,
-  end: number
-) {
-  for (let i = start; i < end; i += 6) {
-    const call = calls[i];
-    if (typeof call !== 'function') {
-      emitTraitAdded(entity, call as TraitInstance, calls[i + 1] as string | number);
-    } else {
-      call(ctx, entity, calls[i + 1], calls[i + 2], calls[i + 3], calls[i + 4], calls[i + 5]);
-    }
-  }
 }
 
 /** Hold the one call that reconciles the queries of a pair, an identifier or a machine. */
@@ -143,50 +70,6 @@ export function holdTraitAdded(
     batch.hooks[count + 1] = target;
     batch.hookCount = count + 6;
   }
-}
-
-/**
- * The notify phase of an added trait or pair. Add hooks see the initial value first. Part of a
- * batch, they wait until every write of the batch is in place.
- */
-export /* @inline */ function notifyTraitAdded(
-  entity: Entity,
-  batch: WriteBatch | undefined,
-  data: TraitInstance,
-  target: string | number | undefined
-) {
-  if (batch === undefined) emitTraitAdded(entity, data, target);
-  else holdTraitAdded(batch, data, target);
-}
-
-/** @inline */
-export function emitTraitAdded(
-  entity: Entity,
-  data: TraitInstance,
-  target: string | number | undefined
-) {
-  emit(data.addHook, entity, target);
-  emit(data.changeHook, entity, target);
-}
-
-/** Scope moves and key replacements tell the old target after the new one is in place. */
-export function notifyReplacedTarget(
-  entity: Entity,
-  batch: WriteBatch | undefined,
-  data: TraitInstance,
-  target: string | number
-) {
-  if (batch === undefined) emit(data.removeHook, entity, target);
-  else holdHook(batch, emitReplacedTarget, data, target);
-}
-
-function emitReplacedTarget(
-  _ctx: WorldContext,
-  entity: Entity,
-  data: TraitInstance,
-  target: string | number
-) {
-  emit(data.removeHook, entity, target);
 }
 
 /**

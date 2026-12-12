@@ -23,9 +23,10 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
+import { holdHook, holdTraitAdded } from './write-batch';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type { RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
+import type { WriteBatch, RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -115,6 +116,50 @@ export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trai
   if (data.reconcileWrite !== undefined || hasSubscribers(data.changeHook)) {
     notifyChangeSubscribers(ctx, entity, data, target);
   }
+}
+
+/**
+ * The notify phase of an added trait or pair. Add hooks see the initial value first. Part of a
+ * batch, they wait until every write of the batch is in place.
+ */
+export /* @inline */ function notifyTraitAdded(
+  entity: Entity,
+  batch: WriteBatch | undefined,
+  data: TraitInstance,
+  target: string | number | undefined
+) {
+  if (batch === undefined) emitTraitAdded(entity, data, target);
+  else holdTraitAdded(batch, data, target);
+}
+
+/** @inline */
+export function emitTraitAdded(
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number | undefined
+) {
+  emit(data.addHook, entity, target);
+  emit(data.changeHook, entity, target);
+}
+
+/** Scope moves and key replacements tell the old target after the new one is in place. */
+export function notifyReplacedTarget(
+  entity: Entity,
+  batch: WriteBatch | undefined,
+  data: TraitInstance,
+  target: string | number
+) {
+  if (batch === undefined) emit(data.removeHook, entity, target);
+  else holdHook(batch, emitReplacedTarget, data, target);
+}
+
+function emitReplacedTarget(
+  _ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target: string | number
+) {
+  emit(data.removeHook, entity, target);
 }
 
 /** Attaches a callback to a trait hook after resolving its entity, exact target or relation filter. */
