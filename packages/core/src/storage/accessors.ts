@@ -1,6 +1,6 @@
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
-import { FloatField } from './float';
+import { NumericField } from './numeric';
 import { getStride, isRequired } from './schema';
 import { createColumn, createReleaseFunction, growColumns } from './stores';
 import type {
@@ -81,7 +81,7 @@ export function createRowSetter(
 function defaultSource(schema: Schema, key: string) {
   const field = (schema as Record<string, unknown>)[key];
   const read = `schema[${JSON.stringify(key)}]`;
-  if (field instanceof FloatField) return `${read}.value`;
+  if (field instanceof NumericField) return `${read}.value`;
   return typeof field === 'function' ? `${read}()` : read;
 }
 
@@ -126,7 +126,7 @@ export function createRowWriter(
 function createSoAAddFunction(schema: Schema): AddAccessor {
   const keys = Object.keys(schema);
   // A sparse cursor may keep its page across walks. Allocate typed pages at full size.
-  const capacity = Object.values(schema).some((field) => field instanceof FloatField)
+  const capacity = Object.values(schema).some((field) => field instanceof NumericField)
     ? '1024'
     : 'p === ctx.entityIndex.ownedPages[0] ? 1 << (32 - Math.clz32(o | 63)) : 1024';
   // Pages for every key are created together, so the first key stands in for all of them.

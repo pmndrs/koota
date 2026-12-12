@@ -10,7 +10,7 @@ import {
   storesDirectly,
 } from './accessors';
 import { createCursorCompiler } from './cursors';
-import { fieldDefault } from './float';
+import { fieldDefault } from './numeric';
 import { createColumn, createRowClearFunction, growColumns } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';

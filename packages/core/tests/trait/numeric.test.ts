@@ -1,7 +1,24 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { access, createWorld, f32, f64, R, record, relation, trait, type World } from '../../src';
+import {
+  access,
+  createWorld,
+  f16,
+  f32,
+  f64,
+  i8,
+  i16,
+  i32,
+  R,
+  record,
+  relation,
+  trait,
+  u8,
+  u16,
+  u32,
+  type World,
+} from '../../src';
 
-describe('float fields', () => {
+describe('numeric fields', () => {
   let world: World;
 
   beforeEach(() => {
@@ -53,6 +70,71 @@ describe('float fields', () => {
       expect(others.map((entity) => entity.get(Body)!.position[1])).toEqual(
         others.map((_, i) => Math.fround(Math.fround(i + 1 + 1 / 3) + 1))
       );
+    }
+  );
+
+  it.each(['table', 'sparse'] as const)(
+    'stores signed and unsigned integers in %s storage',
+    (storage) => {
+      const Sprite = trait({
+        depth: i8(128),
+        color: u8([255, 0, 0, 255]),
+        offset: i16([0, 0]),
+        tile: u16(-1),
+        layer: i32(0),
+        mask: u32(-1),
+      }).setStorage(storage);
+      const sprite = world.spawn(Sprite({ offset: [-1.5, 32768] }));
+      expect(record(Sprite).mask).toBe(0xffffffff);
+      world.query(Sprite).eachRow((columns, row) => {
+        expectTypeOf(columns.depth).toEqualTypeOf<Int8Array<ArrayBuffer>>();
+        expectTypeOf(columns.color).toEqualTypeOf<Uint8Array<ArrayBuffer>>();
+        expectTypeOf(columns.offset).toEqualTypeOf<Int16Array<ArrayBuffer>>();
+        expectTypeOf(columns.tile).toEqualTypeOf<Uint16Array<ArrayBuffer>>();
+        expectTypeOf(columns.layer).toEqualTypeOf<Int32Array<ArrayBuffer>>();
+        expectTypeOf(columns.mask).toEqualTypeOf<Uint32Array<ArrayBuffer>>();
+        columns.color[4 * row + 1] = 257;
+        columns.layer[row] = 0x80000000;
+      });
+      expect(sprite.get(Sprite)).toEqual({
+        depth: -128,
+        color: [255, 1, 0, 255],
+        offset: [-1, -32768],
+        tile: 65535,
+        layer: -2147483648,
+        mask: 0xffffffff,
+      });
+    }
+  );
+
+  it('only reports changes when the stored integer changes', () => {
+    const Frame = trait({ index: u8(255), offset: i16([0, -1]) });
+    const sprite = world.spawn(Frame);
+    const changed = vi.fn();
+    world.onChange(Frame, changed);
+    world.query(Frame).each((frame) => {
+      frame.index = -1;
+      frame.offset = [0.5, 65535];
+    });
+    expect(changed).not.toHaveBeenCalled();
+    world.query(Frame).each((frame) => {
+      frame.index++;
+    });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(sprite);
+    expect(sprite.get(Frame)).toEqual({ index: 0, offset: [0, -1] });
+  });
+
+  it.skipIf(typeof Float16Array === 'undefined')(
+    'stores half-precision values in Float16Array columns',
+    () => {
+      const UV = trait({ xy: f16([0.1, 0]) });
+      const point = world.spawn(UV);
+      world.query(UV).eachRow((columns, row) => {
+        expectTypeOf(columns.xy).toEqualTypeOf<Float16Array<ArrayBuffer>>();
+        expect(columns.xy).toBeInstanceOf(Float16Array);
+        columns.xy[row * 2 + 1] = 0.2;
+      });
+      expect(point.get(UV)!.xy).toEqual(Array.from(new Float16Array([0.1, 0.2])));
     }
   );
 

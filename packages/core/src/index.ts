@@ -69,7 +69,7 @@ export { access } from './trait/access';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
-export { f32, f64, type FloatField } from './storage/float';
+export { f16, f32, f64, i8, i16, i32, u8, u16, u32, type NumericField } from './storage/numeric';
 export type {
   ConfigurableTrait,
   ExtractIsTag,

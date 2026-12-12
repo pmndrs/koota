@@ -1614,24 +1614,32 @@ const store = {
 
 #### Typed numeric columns
 
-Use `f32` or `f64` on a number or a fixed-length tuple of numbers to choose a typed array for that field. Other fields keep their usual storage. This works with both table and sparse traits.
+Choose a typed array for a number or a fixed-length tuple of numbers. Table and sparse traits can mix typed and ordinary fields.
+
+| Field               | Column                                         |
+| ------------------- | ---------------------------------------------- |
+| `i8`, `i16`, `i32`  | `Int8Array`, `Int16Array`, `Int32Array`        |
+| `u8`, `u16`, `u32`  | `Uint8Array`, `Uint16Array`, `Uint32Array`     |
+| `f16`, `f32`, `f64` | `Float16Array`, `Float32Array`, `Float64Array` |
 
 ```js
-import { f32, f64, trait } from 'koota'
+import { f32, trait, u8 } from 'koota'
 
-const Body = trait({ position: f32([0, 0]), mass: f64(1), age: 0 })
+const Body = trait({ position: f32([0, 0]), opacity: u8(255), age: 0 })
 const body = world.spawn(Body({ position: [3, 4] }))
 
 world.query(Body).eachRow((columns, row) => {
   // position is a Float32Array with two consecutive values per row
   columns.position[row * 2] += 1
-  // mass is a Float64Array and age is an ordinary array
+  columns.opacity[row] = 128
 })
 
-body.get(Body) // { position: [4, 4], mass: 1, age: 0 }
+body.get(Body) // { position: [4, 4], opacity: 128, age: 0 }
 ```
 
-Records still use JavaScript numbers and tuples. `f32` rounds defaults and stored values to single precision. `f64` keeps the precision of a JavaScript number. Use `eachRow` to access the arrays directly. A column's length is its capacity. A spawn can grow the table and replace an array, so read the field again after spawning and only use the columns inside the callback.
+Records still use JavaScript numbers and tuples. Defaults and writes follow the array's conversion rules. Integers truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats round to the chosen precision. `f16` requires a runtime with `Float16Array` support.
+
+Use `eachRow` to access the arrays directly. A column's length is its capacity. A spawn can grow the table and replace an array, so read the field again after spawning and only use the columns inside the callback.
 
 #### Array of Structures (AoS) - Callback-based traits
 

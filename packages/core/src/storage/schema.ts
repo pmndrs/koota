@@ -1,5 +1,5 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
-import { fieldDefault, FloatField } from './float';
+import { fieldDefault, NumericField } from './numeric';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -34,9 +34,9 @@ export function getStride(schema: Schema, key: string): number {
 export function validateSchema(schema: Schema, relation: boolean) {
   for (const key in schema) {
     const value: unknown = schema[key as keyof Schema];
-    if (value instanceof FloatField) {
+    if (value instanceof NumericField) {
       if (relation)
-        throw new Error('Koota: A relation stores pair records and has no float columns.');
+        throw new Error('Koota: A relation stores pair records and has no typed columns.');
       continue;
     }
     if (Array.isArray(value)) {

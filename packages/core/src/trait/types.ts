@@ -4,7 +4,7 @@ import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { FloatField } from '../storage/float';
+import type { NumericField } from '../storage/numeric';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -220,7 +220,7 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
   : T extends Record<string, never>
     ? undefined
     : {
-        [P in keyof T]: T[P] extends FloatField
+        [P in keyof T]: T[P] extends NumericField
           ? T[P]['value']
           : T[P] extends (...args: never[]) => unknown
             ? ReturnType<T[P]>

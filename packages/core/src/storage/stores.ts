@@ -1,7 +1,7 @@
 import { PAGE_SIZE } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
-import { FloatField } from './float';
-import type { Column, FloatColumn, Schema, Store } from './types';
+import { NumericField } from './numeric';
+import type { Column, NumericColumn, Schema, Store } from './types';
 
 type ColumnPage = Record<string, Column>;
 
@@ -10,7 +10,7 @@ const storeFactories = new Map<string, () => unknown>();
 const pageFactories = new Map<string, () => ColumnPage>();
 
 // Every eachRow selection shares the page so growth can replace its typed columns in one place.
-const typedPages = new WeakMap<FloatColumn, ColumnPage>();
+const typedPages = new WeakMap<NumericColumn, ColumnPage>();
 
 /**
  * Returns the function that makes a schema's store. A store of fields is made by a constructor,
@@ -82,7 +82,7 @@ function compileClearWrites(schema: Record<string, unknown>): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
-    if (field instanceof FloatField) continue;
+    if (field instanceof NumericField) continue;
     const column = `store[${JSON.stringify(key)}][p]`;
     if (Array.isArray(field)) {
       const refOffsets: number[] = [];
@@ -149,7 +149,7 @@ function ensureObjectTemplate(field: unknown): unknown[] {
 /** Create a packed column, interleaving tuple elements for each row. */
 export function createColumn(field: unknown, capacity = PAGE_SIZE): Column {
   if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
-  if (field instanceof FloatField) {
+  if (field instanceof NumericField) {
     const stride = typeof field.value === 'number' ? 1 : field.value.length;
     const column = new field.array(capacity * stride);
     // A missing table term reads the single default row at archetype zero.
@@ -202,7 +202,7 @@ export function growColumns(
     const field = schema[key];
     const page = store[key][pageId];
     if (!Array.isArray(page)) {
-      const next = createColumn(field, capacity) as FloatColumn;
+      const next = createColumn(field, capacity) as NumericColumn;
       next.set(page);
       store[key][pageId] = next;
       const columns = typedPages.get(page);
