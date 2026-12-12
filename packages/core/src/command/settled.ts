@@ -4,7 +4,7 @@ import type { SettledCallback } from './types';
 const $whenSettled = Symbol.for('koota.whenSettled');
 const settledListeners = new WeakMap<object, { settled: SettledCallback; version: number }>();
 
-/** A pending subscription already contributed its notification for this delivery. */
+/** Whether any listener in the list still needs a notification in the current round. */
 export function needsNotification(listeners: Iterable<object>): boolean {
   for (const listener of listeners) {
     const entry = settledListeners.get(listener);

@@ -7,6 +7,7 @@ import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { resolveTargetQuery } from '../query/query';
 import { ensureQueryInstance } from '../query/registry';
+import { holdsEntity } from '../query/sources';
 import {
   getFirstRelationTarget,
   getRelationTargets,
@@ -72,12 +73,10 @@ export function hasEntityRelationPair(
     const targetQuery = resolveTargetQuery(pair.targetQuery);
     // The entity's own targets are checked against the filter's members, so the cost follows
     // the targets of one entity and not every match of the filter.
-    return hasRelationTargetInSet(
-      ctx,
-      pair.relation,
-      entity,
-      ensureQueryInstance(ctx, targetQuery).entities
-    );
+    const members = ensureQueryInstance(ctx, targetQuery);
+    return hasRelationTargetInSet(ctx, pair.relation, entity, {
+      has: (target) => holdsEntity(ctx, members, target as Entity),
+    });
   }
   return hasRelationPair(ctx, entity, pair);
 }

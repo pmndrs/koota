@@ -25,7 +25,7 @@ describe('Sorted query views', () => {
     expect(entities).toEqual([b, a]);
     expect(sorted.entities).toBe(entities);
     expect(sorted.select().entities).toBe(entities);
-    expect(members(query)).toEqual(members([a, b]));
+    expect(members(query.toArray())).toEqual(members([a, b]));
   });
 
   it('reads a place in the order with array at semantics', () => {

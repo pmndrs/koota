@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import type { Hook } from '../hook/types';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { BatchReconcile, HeldCall, WriteBatch } from './types';
 
@@ -8,14 +9,55 @@ import type { BatchReconcile, HeldCall, WriteBatch } from './types';
  * A command that changes several things is one change in phases, and each phase covers all of
  * them before the next begins. The batch holds the later phases while the writes run. A write
  * takes the batch as its last argument, lists what changed and hands over its reconcile and
- * notify work. The command reads the three marks before its first write and publishes when the
+ * notify work. The command reads the four marks before its first write and publishes when the
  * last is in place. The query domain then reconciles the batch and the held hooks run. A command
  * that notifies first, as a removal does, has done so before its first write. A write on its own
  * takes no batch and runs its phases in a row.
  */
 /* @inline */
 export function createWriteBatch(): WriteBatch {
-  return { traits: [], traitCount: 0, updates: [], updateCount: 0, hooks: [], hookCount: 0 };
+  return {
+    traits: [],
+    traitCount: 0,
+    flipped: [],
+    flippedCount: 0,
+    updates: [],
+    updateCount: 0,
+    hooks: [],
+    hookCount: 0,
+    lentTraits: undefined,
+    lentValues: undefined,
+  };
+}
+
+/**
+ * Starts a borrowed list with its first entry. A list comes back one entry long, since one that
+ * is emptied gives up its room, so the entry takes that place and the rest are pushed after it.
+ */
+export function startList<T>(list: T[] | undefined, first: T): T[] {
+  const started = list ?? [];
+  started[0] = first;
+  return started;
+}
+
+/**
+ * Hands the lists of an add back, cut to one entry by popping, which is cheaper than setting a
+ * length. The values are let go and the traits stay with the world.
+ */
+export function returnLists(batch: WriteBatch, traits: TraitInstance[], values: unknown[]) {
+  while (traits.length > 1) {
+    traits.pop();
+    values.pop();
+  }
+  values[0] = undefined;
+  batch.lentTraits = traits;
+  batch.lentValues = values;
+}
+
+/** Hands back a borrowed list of traits that came with no values, as a removal or a placement has. */
+export function returnTraitList(batch: WriteBatch, traits: TraitInstance[]) {
+  while (traits.length > 1) traits.pop();
+  batch.lentTraits = traits;
 }
 
 /** Hold a call for the reconcile phase, the one that brings the queries of a write up to date. */
@@ -127,18 +169,20 @@ export function publishBatch(
   entity: Entity,
   batch: WriteBatch,
   traitStart: number,
+  flippedStart: number,
   updateStart: number,
   hookStart: number,
   reconcile: BatchReconcile
 ) {
   try {
     if (batch.traitCount !== traitStart || batch.updateCount !== updateStart) {
-      reconcile(ctx, entity, batch, traitStart, updateStart);
+      reconcile(ctx, entity, batch, traitStart, flippedStart, updateStart);
     }
     const hookEnd = batch.hookCount;
     if (hookEnd !== hookStart) runHeldHooks(ctx, entity, batch.hooks, hookStart, hookEnd);
   } finally {
     batch.traitCount = traitStart;
+    batch.flippedCount = flippedStart;
     batch.updateCount = updateStart;
     batch.hookCount = hookStart;
   }

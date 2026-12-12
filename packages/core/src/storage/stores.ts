@@ -1,8 +1,10 @@
 import { PAGE_SIZE } from '../entity/handle';
+import type { TraitInstance } from '../trait/types';
 import type { Schema, Store } from './types';
 
-/** The function that makes a store, per list of keys. */
+/** The function that makes a store or column page, per list of keys. */
 const storeFactories = new Map<string, () => unknown>();
+const pageFactories = new Map<string, () => Record<string, unknown[]>>();
 
 /**
  * Returns the function that makes a schema's store. A store of fields is made by a constructor,
@@ -42,6 +44,35 @@ export function createReleaseFunction(
   schema: Schema
 ): ((index: number, store: any) => void) | undefined {
   if (typeof schema === 'function') return releaseAoS;
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function(
+    'index',
+    'store',
+    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
+  ) as (index: number, store: any) => void;
+}
+
+/** The same cleanup for a row named by its page and offset, as a table row is. */
+export function createRowClearFunction(
+  schema: Schema
+): ((p: number, o: number, store: any) => void) | undefined {
+  if (typeof schema === 'function') {
+    return (p, o, store) => {
+      store[p][o] = undefined;
+    };
+  }
+  const writes = compileClearWrites(schema);
+  if (writes.length === 0) return;
+  return new Function('p', 'o', 'store', writes.join(' ')) as (
+    p: number,
+    o: number,
+    store: any
+  ) => void;
+}
+
+/** One write of undefined for every element that can hold a reference, at page p and offset o. */
+function compileClearWrites(schema: Record<string, unknown>): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
@@ -61,39 +92,87 @@ export function createReleaseFunction(
       writes.push(`${column}[o] = undefined;`);
     }
   }
-  if (writes.length === 0) return;
-  return new Function(
-    'index',
-    'store',
-    `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
-  ) as (index: number, store: any) => void;
+  return writes;
 }
 
-/** One filled page per default value, shared by creation and growth. */
-const columnTemplates = new Map<unknown, unknown[]>();
+/** One filled page per default value, split by element kind so V8 keeps numeric columns unboxed. */
+const numberTemplates = new Map<number, number[]>();
+const numberTupleTemplates = new Map<readonly number[], number[]>();
+const objectTemplates = new Map<unknown, unknown[]>();
 
-function ensureColumnTemplate(field: unknown): unknown[] {
+function isNumberTuple(field: unknown): field is readonly number[] {
+  if (!Array.isArray(field)) return false;
+  for (let i = 0; i < field.length; i++) {
+    if (typeof field[i] !== 'number') return false;
+  }
+  return field.length > 0;
+}
+
+function ensureNumberTemplate(value: number): number[] {
+  let template = numberTemplates.get(value);
+  if (template === undefined) {
+    template = Array.from({ length: PAGE_SIZE }, () => value);
+    numberTemplates.set(value, template);
+  }
+  return template;
+}
+
+function ensureNumberTupleTemplate(tuple: readonly number[]): number[] {
+  let template = numberTupleTemplates.get(tuple);
+  if (template === undefined) {
+    const stride = tuple.length;
+    template = Array.from({ length: PAGE_SIZE * stride }, (_, i) => tuple[i % stride]);
+    numberTupleTemplates.set(tuple, template);
+  }
+  return template;
+}
+
+function ensureObjectTemplate(field: unknown): unknown[] {
   // Factory defaults share one template so the cache never retains a factory's closure.
   const key = typeof field === 'function' ? undefined : field;
-  let template = columnTemplates.get(key);
+  let template = objectTemplates.get(key);
   if (template === undefined) {
     const values = Array.isArray(key) ? key : [key];
-    // Array.from lets V8 specialize each template. Growing a shared array literal here can
-    // make later numeric columns box every float after a boolean template uses the same site.
     template = Array.from({ length: PAGE_SIZE * values.length }, (_, i) => values[i % values.length]);
-    columnTemplates.set(key, template);
+    objectTemplates.set(key, template);
   }
   return template;
 }
 
 /** Create a packed column with capacity of 1..PAGE_SIZE entity slots, interleaving tuples. */
 export function createColumn(field: unknown, capacity = PAGE_SIZE): unknown[] {
-  return ensureColumnTemplate(field).slice(0, capacity * (Array.isArray(field) ? field.length : 1));
+  if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
+  if (isNumberTuple(field)) {
+    return ensureNumberTupleTemplate(field).slice(0, capacity * field.length);
+  }
+  return ensureObjectTemplate(field).slice(0, capacity * (Array.isArray(field) ? field.length : 1));
+}
+
+function growNumberColumn(page: number[], value: number, capacity: number) {
+  for (let i = page.length; i < capacity; i++) page.push(value);
+}
+
+function growNumberTupleColumn(page: number[], tuple: readonly number[], capacity: number) {
+  const stride = tuple.length;
+  const end = capacity * stride;
+  for (let i = page.length; i < end; i++) page.push(tuple[i % stride]);
+}
+
+function growObjectColumn(page: unknown[], field: unknown, capacity: number) {
+  if (Array.isArray(field)) {
+    const stride = field.length;
+    const end = capacity * stride;
+    for (let i = page.length; i < end; i++) page.push(field[i % stride]);
+  } else {
+    const value = typeof field === 'function' ? undefined : field;
+    for (let i = page.length; i < capacity; i++) page.push(value);
+  }
 }
 
 /**
- * Extend existing columns to at most PAGE_SIZE entity slots, preserving their identity and values.
- * Every field must already have a column at pageId with the same entity capacity.
+ * Extend existing columns to a larger capacity, preserving their identity and values. Every
+ * field must already have a column at pageId with the same entity capacity. A page of rows by
+ * entity id stops at PAGE_SIZE. The column of an archetype has no such limit.
  */
 export function growColumns(
   schema: Record<string, unknown>,
@@ -104,8 +183,37 @@ export function growColumns(
   for (const key in schema) {
     const field = schema[key];
     const page = store[key][pageId];
-    const template = ensureColumnTemplate(field);
-    const end = capacity * (Array.isArray(field) ? field.length : 1);
-    for (let i = page.length; i < end; i++) page.push(template[i]);
+    if (typeof field === 'number') growNumberColumn(page as number[], field, capacity);
+    else if (isNumberTuple(field)) growNumberTupleColumn(page as number[], field, capacity);
+    else growObjectColumn(page, field, capacity);
   }
+}
+
+/**
+ * The columns of one page of a trait's store, by field for a schema trait and the record list
+ * for any other. Missing columns are created so a later add can use the same page. Built with
+ * a constructor per key list so its shape stays distinct from user object literals.
+ */
+export function getColumnPage(instance: TraitInstance, id: number) {
+  const store = instance.store;
+  if (Array.isArray(store)) return (store[id] ??= []);
+  const schema = instance.schema as Record<string, unknown>;
+  const keys = Object.keys(store);
+  const keyList = keys.join(',');
+  let factory = pageFactories.get(keyList);
+  if (factory === undefined) {
+    const fields = keys.map((key) => `this[${JSON.stringify(key)}] = undefined;`).join(' ');
+    factory = new Function(
+      `'use strict';
+      function Page() { ${fields} }
+      return function createPage() { return new Page(); };`
+    )() as () => Record<string, unknown[]>;
+    pageFactories.set(keyList, factory);
+  }
+  const page = factory();
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    page[key] = store[key][id] ??= createColumn(schema[key]);
+  }
+  return page;
 }

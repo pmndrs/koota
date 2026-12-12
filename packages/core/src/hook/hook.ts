@@ -5,6 +5,13 @@ import type { Entity, EntityIndex } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import type { Hook, Slot, Subscriber } from './types';
 
+/**
+ * Advances whenever a hook gains or loses a subscriber, in any world. A domain that adds another
+ * kind of listener, such as a query on a trait, advances it as well. A cache of whether anything
+ * listens compares one number to know it still holds.
+ */
+export const listeners = { revision: 0 };
+
 export function createHook(): Hook {
   return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
 }
@@ -19,9 +26,13 @@ export function subscribeAll(hook: Hook, callback: Subscriber<any>): () => void 
   if (!hook.all.has(callback)) {
     hook.all.add(callback);
     hook.count++;
+    listeners.revision++;
   }
   return () => {
-    if (hook.all.delete(callback)) hook.count--;
+    if (hook.all.delete(callback)) {
+      hook.count--;
+      listeners.revision++;
+    }
   };
 }
 
@@ -47,6 +58,7 @@ export function subscribeEntity(
     page[offset] = callback;
     hook.entityCount++;
     hook.count++;
+    listeners.revision++;
   } else if (typeof slot === 'function') {
     if (slot !== callback) {
       page[offset] = new Set([slot, callback]);
@@ -64,10 +76,12 @@ export function subscribeEntity(
       page[offset] = undefined;
       hook.entityCount--;
       hook.count--;
+      listeners.revision++;
     } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
       page[offset] = undefined;
       hook.entityCount--;
       hook.count--;
+      listeners.revision++;
     }
   };
 }
@@ -83,6 +97,7 @@ export function unsubscribeEntity(hook: Hook, entity: Entity) {
   page[eid & 1023] = undefined;
   hook.entityCount--;
   hook.count--;
+  listeners.revision++;
 }
 
 /**
@@ -101,19 +116,25 @@ export function emit(hook: Hook, entity: Entity, target?: string | number) {
  * structural changes a hook makes apply once the operation that reached it ends.
  */
 export function emitSubscribers(hook: Hook, entity: Entity, target?: string | number) {
-  if (target === undefined) {
-    for (const sub of hook.all) sub(entity);
-    const slot = getSlot(hook, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity);
-    else for (const sub of slot) sub(entity);
-  } else {
-    for (const sub of hook.all) sub(entity, target);
-    const slot = getSlot(hook, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity, target);
-    else for (const sub of slot) sub(entity, target);
-  }
+  if (target !== undefined) return emitTargetSubscribers(hook, entity, target);
+  if (hook.all.size !== 0) emitEach(hook.all, entity);
+  const slot = getSlot(hook, entity);
+  if (slot === undefined) return;
+  if (typeof slot === 'function') slot(entity);
+  else emitEach(slot, entity);
+}
+
+/** A loop over a set carries the iterator protocol, so each one is a function of its own. */
+function emitEach(subscribers: Set<Subscriber<any>>, entity: Entity) {
+  for (const sub of subscribers) sub(entity);
+}
+
+function emitTargetSubscribers(hook: Hook, entity: Entity, target: string | number) {
+  if (hook.all.size !== 0) for (const sub of hook.all) sub(entity, target);
+  const slot = getSlot(hook, entity);
+  if (slot === undefined) return;
+  if (typeof slot === 'function') slot(entity, target);
+  else for (const sub of slot) sub(entity, target);
 }
 
 /** A destroy made by a subscriber is deferred, so the entity still owns its slot here. */

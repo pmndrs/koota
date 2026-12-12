@@ -1,21 +1,25 @@
+import { ensureTraitTable } from '../archetype/space';
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
+import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
-import { createHook } from '../hook/hook';
+import { releaseAccessCache } from './access-cache';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
+import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
-  traitCtx.instanceCount++;
+  traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
   // An access that took its one world as given compares worlds from here on.
   if (traitCtx.accessCache?.settled) traitCtx.accessCache.settled = false;
 
   let slot: number;
   let generationId: number;
-  if (ctx.entityIndex.allocator === sharedAllocator) {
+  const shared = ctx.entityIndex.allocator === sharedAllocator;
+  if (shared) {
     slot = claimMaskSlot(traitCtx.sharedMask);
     // Each world walks only the shared tables its own traits use.
     const table = traitCtx.sharedMask.table;
@@ -30,19 +34,39 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     ctx.entityMasks[generationId] ??= createPageTable(ctx.pageLimit, EMPTY_MASK_PAGE);
   }
 
+  // A table trait keeps its membership list and its store in the world's space.
+  const table =
+    traitCtx.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
   const data: TraitInstance = {
     version: 0,
+    removes: 0,
+    reviewAt: 64,
+    stamps: null,
     generationId,
+    edge: generationId * 31 + (slot % 31),
+    quiet: true,
+    watched: false,
+    splits: table !== undefined,
+    inArchetype: table === undefined ? [] : table.inArchetype,
     masks: ctx.entityMasks[generationId],
+    membership: 0,
+    marks: null,
     bitflag: 1 << (slot % 31),
     trait,
-    store: traitCtx.createStore(),
+    // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
+    // kinds keep more than records, per world.
+    store:
+      table !== undefined
+        ? (table.store as never)
+        : shared && traitCtx.kind === 'trait'
+          ? (ensureSharedStore(trait) as never)
+          : traitCtx.createStore(),
     subscribedQueryCount: 0,
-    reconcileMembership: undefined,
     queries: [],
+    keptQueryCount: 0,
     trackingQueries: [],
+    changeWatchers: [],
     valueQueries: null,
-    reconcileWrite: undefined,
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],
@@ -74,14 +98,17 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 }
 
 /**
- * The store of a trait. Raw writes bypass accessors and callers must preserve any trait-owned
- * invariants.
- * @deprecated Read and write columns through a query's eachRow.
+ * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
+ * @deprecated Read and write columns through a query's eachRow, which works for every storage.
  */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C> {
+  // Asked of the definition, since the world may not have met the trait yet.
+  if (trait[$internal].storage === 'table') {
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use eachRow.');
+  }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
@@ -130,17 +157,21 @@ export /* @inline @pure */ function hasTraitInstance(
 }
 
 /**
- * Drops the world's trait instances. A reset or destroy replaces their stores, so an access that
- * remembers one lets go of it and looks again.
+ * Drops the world's trait instances and takes the world off each trait's list of worlds. A reset
+ * or destroy replaces their stores, so an access that remembers one lets go of it and looks again.
  */
 export function clearTraitInstances(ctx: WorldContext): void {
   for (const trait of ctx.traits) {
     const traitCtx = trait[$internal];
-    traitCtx.instanceCount--;
+    const worlds = traitCtx.worlds;
+    const at = worlds.indexOf(ctx.ref!);
+    if (at !== -1) {
+      const last = worlds.length - 1;
+      if (at !== last) worlds[at] = worlds[last];
+      worlds.pop();
+    }
     const cache = traitCtx.accessCache;
-    if (cache === undefined || cache.ctx !== ctx) continue;
-    cache.world = cache.ctx = cache.instance = cache.store = cache.masks = undefined;
-    if (cache.settled) cache.settled = false;
+    if (cache !== undefined && cache.ctx === ctx) releaseAccessCache(cache);
   }
   ctx.traitInstances.length = 0;
 }

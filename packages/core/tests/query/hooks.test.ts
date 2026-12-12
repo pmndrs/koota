@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createQuery, createWorld, identifier, machine, Not, Or, relation, trait } from '../../src';
+import {
+  createQuery,
+  createWorld,
+  identifier,
+  machine,
+  Not,
+  Or,
+  relation,
+  trait,
+  type Entity,
+} from '../../src';
+import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
 const Foo = trait();
@@ -14,6 +25,28 @@ describe('query hooks', () => {
   });
 
   describe('onEnter / onExit', () => {
+    it('follows a relation target that gains or loses several traits at once', () => {
+      const ChildOf = relation();
+      const parent = world.spawn();
+      const child = world.spawn(ChildOf(parent));
+      const children = world.query(ChildOf(Foo));
+
+      parent.add(Foo, Bar);
+      expect(children.toArray()).toEqual([child]);
+      parent.remove(Foo, Bar);
+      expect(children.toArray()).toEqual([]);
+    });
+
+    it('follows a pair that leaves together with other traits', () => {
+      const ChildOf = relation();
+      const parent = world.spawn();
+      const child = world.spawn(Foo, ChildOf(parent));
+      const children = world.query(ChildOf(parent));
+
+      child.remove(ChildOf(parent), Foo);
+      expect(children.toArray()).toEqual([]);
+    });
+
     it.each(['add', 'remove'] as const)(
       'updates every query when a subscriber destroys its relation target during %s',
       (event) => {
@@ -114,6 +147,63 @@ describe('query hooks', () => {
       first.remove(Position);
       second.remove(Position);
       expect(events).toEqual(['filter enter', 'filter exit']);
+    });
+
+    it('shows current matches in enter and exit hooks, including during destroy', () => {
+      const player = world.spawn(Position, Value);
+      const other = world.spawn(Position, Value);
+      const seen: Entity[][] = [];
+      const report = () => {
+        const moving = world.query(Position, Value);
+        const walked: Entity[] = [];
+        moving.each((_position, _value, entity) => walked.push(entity));
+        expect(members(walked)).toEqual(members(moving));
+        expect(moving).toHaveLength(walked.length);
+        seen.push(members(walked));
+      };
+      world.onEnter([Position], report);
+      const stop = world.onExit([Position], report);
+      const entered = vi.fn();
+      world.onEnter([Position, Value], entered);
+
+      player.remove(Position);
+      player.add(Position);
+      player.destroy();
+      stop();
+
+      expect(entered).toHaveBeenCalledExactlyOnceWith(player);
+      expect(seen).toEqual([[other], members([player, other]), [other]]);
+    });
+
+    it('lets an exit hook read the last value while queries already exclude the dying entity', () => {
+      const survivor = world.spawn(Position, Value({ value: 3 }));
+      const dying = world.spawn(Position, Value({ value: 7 }));
+      const remaining: Entity[] = [];
+      const scores: number[] = [];
+      const stop = world.onExit([Position], (entity) => {
+        scores.push(entity.get(Value)!.value);
+        world.query(Value).each((_value, member) => remaining.push(member));
+      });
+
+      dying.destroy();
+      stop();
+
+      expect(scores).toEqual([7]);
+      expect(remaining).toEqual([survivor]);
+    });
+
+    it('finishes destroying an entity when an exit hook throws', () => {
+      const other = world.spawn(Position, Value);
+      const entity = world.spawn(Position, Value);
+      const stop = world.onExit([Position], () => {
+        throw new Error('exit failed');
+      });
+
+      expect(() => entity.destroy()).toThrow('exit failed');
+      stop();
+
+      expect(world.has(entity)).toBe(false);
+      expect(world.query(Value).toArray()).toEqual([other]);
     });
 
     it('matches a removal of several traits once, against what the entity keeps', () => {

@@ -1011,7 +1011,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, or a `Global`. Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1177,7 +1177,7 @@ In a nested walk the inner callback is the one to create once, with the outer ro
 ```js
 let target
 
-// A step costs far more than a step of each does, so walk with each
+// A step costs several times what a step of each does, so walk with each
 // and record the match when it is usually far into the query
 for (const entity of world.query(Position, IsEnemy)) {
   if (entity.get(Position).x > 100) {
@@ -1629,6 +1629,29 @@ const store = [
 
 // Similarly, this will create a new instance of Mesh in each index
 const Mesh = trait(() => new THREE.Mesh())
+```
+
+#### Storage
+
+A trait's storage decides where its records live. Koota chooses between two strategies.
+
+- **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
+- **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
+
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait does not move back.
+
+##### Specifying storage
+
+Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
+
+```js
+// A tag that toggles every few frames
+const IsHovered = trait().setStorage('sparse')
+
+// Data that should stay in tables whatever happens
+const Position = trait({ x: 0, y: 0 }).setStorage('table')
+
+IsHovered.storage // 'sparse'
 ```
 
 #### Trait record

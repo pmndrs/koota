@@ -1,8 +1,9 @@
 import { $internal } from '../internal';
-import { createSchemaAccessors } from '../storage/accessors';
+import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import { isRequired, validateSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
-import type { Norm, StoreType, TraitSchema } from '../storage/types';
+import { createTableAccessors } from '../storage/table';
+import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -14,6 +15,7 @@ import type {
   TraitInput,
   TraitKind,
 } from './types';
+import { storageHook } from './storage-hook';
 
 const tagSchema = Object.freeze({});
 let traitId = 0;
@@ -21,16 +23,22 @@ let traitId = 0;
 function createTrait(schema?: Record<string, never>): TagTrait;
 function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
 function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
-  return createTraitDefinition(schema, 'trait');
+  // A plain trait starts in the tables unless setStorage declares otherwise.
+  return createTraitDefinition(schema, 'trait', undefined, 'table', false);
 }
 
 export const trait = createTrait;
 
-/** The kind controls membership. The schema supplies storage accessors unless the caller provides them. */
+/**
+ * The kind controls membership. The schema's type and the storage choose the accessors unless
+ * the caller provides them.
+ */
 export function createTraitDefinition<S extends TraitSchema>(
   schema: S,
   kind: Exclude<TraitKind, 'machine'>,
-  accessors?: TraitAccessors<S>
+  accessors?: TraitAccessors<S>,
+  storage: TraitStorage = 'sparse',
+  pinned = true
 ): Trait<Norm<S>> {
   const isAoS = typeof schema === 'function';
   const isTag = !isAoS && Object.keys(schema).length === 0;
@@ -38,10 +46,14 @@ export function createTraitDefinition<S extends TraitSchema>(
 
   validateSchema(schema);
 
-  const { add, set, get, getInto, remove, cursor } = accessors ?? createSchemaAccessors(schema, type);
+  const id = traitId++;
+  const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
+  const { add, set, get, getInto, remove, cursor } =
+    accessors ?? table ?? createSchemaAccessors(schema, type);
   const context: TraitContext<S> = {
-    id: traitId++,
+    id,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
+    sharedStore: undefined,
     createStore: createStoreFactory(schema),
     add,
     set,
@@ -49,8 +61,14 @@ export function createTraitDefinition<S extends TraitSchema>(
     getInto,
     remove,
     cursor,
+    storage,
+    pinned,
+    storageKey: {},
+    worlds: [],
+    rowAccessors: table?.rowAccessors,
+    // Another kind brings accessors of its own, which say nothing of this.
+    direct: accessors === undefined && storesDirectly(schema, type),
     registered: false,
-    instanceCount: 0,
     valueModifiers: undefined,
     globalModifier: undefined,
     readModifier: undefined,
@@ -85,6 +103,20 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
+  // Shared getter keeps fast properties and the same hidden class when storage promotes.
+  Object.defineProperty(Trait, 'storage', {
+    get: getTraitStorage,
+    enumerable: true,
+    configurable: false,
+  });
+
+  Object.defineProperty(Trait, 'setStorage', {
+    value: setTraitStorage,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  });
+
   return Trait;
 }
 
@@ -107,3 +139,66 @@ export const pairTraitAccessors: TraitAccessors = {
   remove: requirePair,
   cursor: undefined,
 };
+
+export type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
+
+function getTraitStorage(this: Trait): TraitStorage {
+  return this[$internal].storage;
+}
+
+/**
+ * The setStorage method of every trait. It declares where the trait's records live and returns
+ * the trait, so it can follow the definition. A storage is either declared before any world uses
+ * the trait or left to the world, which may move a table trait to storage by entity id when it is
+ * at rest. A declared storage is final, so nothing outside the world changes a storage in use.
+ */
+function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
+  const context = this[$internal] as WritableContext;
+  // A machine stores its states by entity id itself.
+  if (context.kind !== 'trait' || context.machine !== undefined) {
+    throw new Error(
+      `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this.id}.`
+    );
+  }
+  if (context.registered) {
+    throw new Error(
+      `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this.id}.`
+    );
+  }
+  if (context.storage !== storage) applyStorage(this, context, storage);
+  context.pinned = true;
+  return this;
+}
+
+/**
+ * Advances when a trait changes its storage. Whatever is compiled or bound against where a trait
+ * is stored notes the epoch it was made in and is made again when it is used in a later one.
+ */
+export let storageEpoch = 0;
+
+/** Swaps the accessors of a trait for those of another storage. */
+export function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
+  const schema = trait.schema as TraitSchema;
+  const table = storage === 'table' ? createTableAccessors(schema, context.type) : undefined;
+  const { add, set, get, getInto, remove, cursor } =
+    table ?? createSchemaAccessors(schema, context.type);
+  Object.assign(context, { add, set, get, getInto, remove, cursor });
+  context.storage = storage;
+  context.storageKey = {};
+  storageEpoch++;
+  storageHook.access?.(trait);
+  context.rowAccessors = table?.rowAccessors;
+}
+
+/**
+ * Stores a trait by entity id from here on, when it is still free to move: no world uses it yet
+ * and setStorage has not been called on it. A machine does this to its states, which come and go
+ * on an entity by design.
+ */
+export function storeByEntity(trait: Trait): boolean {
+  const context = trait[$internal] as WritableContext;
+  if (context.storage === 'sparse') return true;
+  if (context.pinned || context.registered) return false;
+  applyStorage(trait, context, 'sparse');
+  return true;
+}

@@ -169,6 +169,29 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
+## Storage
+
+A trait's storage decides where its records live. Koota chooses between two strategies.
+
+- **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
+- **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
+
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait does not move back.
+
+### Specifying storage
+
+Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
+
+```js
+// A tag that toggles every few frames
+const IsHovered = trait().setStorage('sparse')
+
+// Data that should stay in tables whatever happens
+const Position = trait({ x: 0, y: 0 }).setStorage('table')
+
+IsHovered.storage // 'sparse'
+```
+
 ## Trait record
 
 The state of a given entity-trait pair is called a trait record and is like the row of a table in a database. When the trait store is SoA the record returned is a snapshot of the state. For AoS, it is the stored value, which can be an object reference or a primitive. A tag has no data, so it has no record and `get` returns `undefined`. Check for it with `has`.

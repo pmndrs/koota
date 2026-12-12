@@ -6,6 +6,7 @@ import { subscribeRemove } from '../trait/hooks';
 import type { WorldContext } from '../world/types';
 import { subscribeQueryInstance } from './hooks';
 import { ensureQueryInstance } from './registry';
+import { readQueryVersion } from './sources';
 import { IsExcluded } from './terms';
 import type { Query, QueryInstance, QueryView } from './types';
 import { runQuery } from './view';
@@ -22,9 +23,10 @@ export function createQueryStore(this: WorldContext, query: Query) {
 
   const getSnapshot = () => {
     const current = this.queriesHashMap.get(query.hash);
-    if (source !== current || version !== current?.version) {
+    const currentVersion = current && readQueryVersion(current);
+    if (source !== current || version !== currentVersion) {
       source = current;
-      version = current?.version;
+      version = currentVersion;
       revision++;
     }
     return revision;
@@ -43,11 +45,15 @@ export function createQueryStore(this: WorldContext, query: Query) {
 
         const batch = source?.isTracking ? batches.get(source) : undefined;
         const view = batch && batch.version === source?.version ? batch.view : runQuery(this, query);
+        // The hook keeps its own list. toArray hands over one the caller owns and makes the
+        // query keep none.
         entities = view.toArray().sort((a, b) => getEntityId(a) - getEntityId(b));
         // Running a tracking query advances its batch and version.
         source = this.queriesHashMap.get(query.hash)!;
         copiedRevision = revision;
-        version = source.version;
+        // Reading the version settles it for a query that is not told of changes, so the copy
+        // just made is not taken for a change.
+        version = readQueryVersion(source);
         if (source.isTracking) batches.set(source, { version, view });
       }
       return entities;

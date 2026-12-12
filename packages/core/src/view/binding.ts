@@ -7,6 +7,7 @@ import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
+import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { ensureViewIterators } from './iteration';
@@ -14,21 +15,64 @@ import type { Projection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
-  scope: null,
-  iterationBuffers: undefined,
+  walkBuffers: [],
+  walkDepth: 0,
   params: [],
   traits: [],
+  instances: [],
   stores: [],
   written: [],
   projection: [],
   targets: [],
+  usesRows: false,
+  layout: null,
   view: null,
   iterators: null,
+  epoch: 0,
+  built: 0,
+  ctx: null,
+  scope: null,
   untracked: -1,
-  rowWalks: null,
-  rowsWalkedAt: -1,
-  rowRefusal: null,
+  chained: false,
+  filter: null,
 };
+
+/**
+ * Brings a binding up to the current storage of its traits and of the terms it is walked by. A
+ * binding none of whose traits moved, walked by the same test of marks, keeps what it compiled.
+ */
+export function refreshViewBinding(binding: ViewBinding) {
+  binding.epoch = storageEpoch;
+  const { ctx, scope, instances, stores, projection } = binding;
+  if (ctx === null) return;
+  let moved = false;
+  for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) moved = true;
+  // A world trait is none of the walked traits, so its entry says where it was stored.
+  for (let i = 0; i < projection.length; i++) {
+    const part = projection[i];
+    if (typeof part !== 'function' && part.storage !== part.instance.trait[$internal].storageKey) {
+      moved = true;
+    }
+  }
+  const chained = scope !== null && scope.nodes !== null;
+  const filter = scope === null ? null : scope.rowFilter;
+  if (!moved && chained === binding.chained && filter === binding.filter) return;
+  binding.built = storageEpoch;
+  binding.layout = null;
+  if (moved) {
+    binding.traits.length = 0;
+    instances.length = 0;
+    stores.length = 0;
+    binding.written.length = 0;
+    projection.length = 0;
+    binding.targets.length = 0;
+    fillViewBinding(ctx, scope, binding.params, binding);
+  }
+  binding.untracked = -1;
+  binding.chained = chained;
+  binding.filter = filter;
+  binding.iterators = scope === null ? ensureViewIterators(binding.traits, binding.projection) : null;
+}
 
 /** A scope caches a binding for each distinct projection. A list binds without one. */
 export function ensureViewBinding(
@@ -53,20 +97,26 @@ export function ensureViewBinding(
     }
   }
   const binding: ViewBinding = {
-    scope,
-    iterationBuffers: undefined,
+    walkBuffers: [],
+    walkDepth: 0,
     params,
     traits: [],
+    instances: [],
     stores: [],
     written: [],
     projection: [],
     targets: [],
+    usesRows: false,
+    layout: null,
     view: null,
     iterators: null,
+    epoch: storageEpoch,
+    built: storageEpoch,
+    ctx,
+    scope,
     untracked: -1,
-    rowWalks: null,
-    rowsWalkedAt: -1,
-    rowRefusal: null,
+    chained: scope !== null && scope.nodes !== null,
+    filter: scope === null ? null : scope.rowFilter,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
@@ -107,10 +157,10 @@ export function matchesViewBinding(
           const row = typeof term === 'function';
           const trait = row ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
-          const entry = projection[argument++];
-          if (entry === undefined || typeof entry === 'function') return false;
-          if (entry.mode !== (row ? 'read' : read ? 'globalRead' : 'global')) return false;
-          if (entry.instance !== getTraitInstance(ctx.traitInstances, trait)) return false;
+          const instance = getTraitInstance(ctx.traitInstances, trait);
+          const mode = row ? 'read' : read ? 'globalRead' : 'global';
+          if (instance === undefined || projection[argument++] !== internProjection(instance, mode))
+            return false;
           if (row) index++;
         }
         continue;
@@ -146,7 +196,7 @@ function fillViewBinding(
   params: QueryParameter[],
   binding: ViewBinding
 ) {
-  const { traits, stores, written, projection, targets } = binding;
+  const { traits, instances, stores, written, projection, targets } = binding;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
     if (isIdentifierPair(param) || isIdentifier(param)) continue;
@@ -171,6 +221,7 @@ function fillViewBinding(
           // world trait is required of the world and is none of the walked traits.
           if (row) {
             traits.push(trait);
+            instances.push(instance);
             stores.push(instance.store);
           }
           projection.push(internProjection(instance, row ? 'read' : read ? 'globalRead' : 'global'));
@@ -185,6 +236,7 @@ function fillViewBinding(
         projection.push(trait);
         targets.push(undefined);
         const instance = ensureTraitInstance(ctx, trait);
+        instances.push(instance);
         written.push(instance);
         stores.push(instance.store);
       }
@@ -195,6 +247,7 @@ function fillViewBinding(
       projection.push(trait);
       targets.push(undefined);
       const instance = ensureTraitInstance(ctx, trait);
+      instances.push(instance);
       written.push(instance);
       stores.push(instance.store);
     }
@@ -209,6 +262,8 @@ function bindPairProjection(
   binding: ViewBinding
 ) {
   const instance = ensureTraitInstance(ctx, pair.relation[$internal].trait);
+  // A walk bound before the first pair must see pages added later.
+  instance.relationTargets ??= [];
   const exclusive = pair.relation[$internal].exclusive;
   const matches =
     !exclusive && pair.targetQuery !== undefined ? findTargetMatches(scope, pair) : undefined;
@@ -218,14 +273,18 @@ function bindPairProjection(
 
 const projections = new WeakMap<TraitInstance, { [M in Projection['mode']]?: Projection }>();
 
-/** One interned entry per instance and mode, so bindings and iterator caches compare identity. */
-function internProjection<M extends Projection['mode']>(
-  instance: TraitInstance,
-  mode: M
-): Extract<Projection, { mode: M }> {
+/**
+ * One interned entry per instance and mode, so bindings and iterator caches compare identity. An
+ * entry is for where the trait is stored, so a trait that has moved gets a new one and nothing
+ * compiled for the old storage is found under it.
+ */
+function internProjection(instance: TraitInstance, mode: Projection['mode']): Projection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
-  return (modes[mode] ??= { instance, mode } as Projection) as Extract<Projection, { mode: M }>;
+  const storage = instance.trait[$internal].storageKey;
+  const entry = modes[mode];
+  if (entry !== undefined && entry.storage === storage) return entry;
+  return (modes[mode] = { instance, mode, storage } as Projection);
 }
 
 /** A pair matches a stored projection by relation instance, read mode and target query match set. */

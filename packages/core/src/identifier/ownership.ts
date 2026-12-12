@@ -12,7 +12,11 @@ import {
 } from '../query/reconciliation';
 import { getExclusiveTarget } from '../relation/targets';
 import { notifyReplacedTarget, notifyTraitAdded } from '../trait/hooks';
-import { clearTraitMembership, setTraitMembership } from '../trait/membership';
+import {
+  clearDyingTraitMembership,
+  dropTraitMembership,
+  holdTraitMembership,
+} from '../trait/membership';
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -62,9 +66,15 @@ export function addIdentifierPair(
     addSharedIdentifierOwner(index, entity, pair.target, owners);
   }
   page[eid & 1023] = pair.target;
-  if (previous === undefined) setTraitMembership(ctx, entity, data);
+  let joins = previous === undefined;
+  if (joins) holdTraitMembership(eid, data);
+  // The identifier's trait reconciles with the other traits of a batch.
+  if (batch !== undefined && joins) {
+    batch.traits[batch.traitCount++] = data;
+    joins = false;
+  }
 
-  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
   if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
   notifyTraitAdded(entity, batch, data, pair.target);
 }
@@ -184,8 +194,11 @@ export function releaseIdentifierTrait(
   batch: WriteBatch | undefined
 ) {
   const target = releaseIdentifier(entity, instance);
-  clearTraitMembership(ctx, entity, instance);
-  reconcileWrite(ctx, entity, batch, reconcileIdentifierRemoval, instance, target);
+  dropTraitMembership(getEntityId(entity), instance);
+  // The identifier's trait reconciles with the other traits of a batch.
+  const alone = batch === undefined;
+  if (!alone) batch.traits[batch.traitCount++] = instance;
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierRemoval, instance, target, alone);
 }
 
 /**
@@ -194,8 +207,6 @@ export function releaseIdentifierTrait(
  */
 export function removeDyingIdentifier(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const target = releaseIdentifier(entity, instance);
-  const eid = getEntityId(entity);
-  instance.masks[eid >>> 10][(eid & 1023) << 2] &= ~instance.bitflag;
-  instance.version++;
+  clearDyingTraitMembership(ctx, entity, instance);
   reconcileDyingIdentifier(ctx, entity, instance, target);
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
+import { createChanged, createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -12,48 +12,52 @@ describe('Query rows', () => {
     world.destroy();
   });
 
-  it('reads and writes matching entities across pages without emitting changes', () => {
-    const Position = trait({ x: 0 });
-    const Velocity = trait({ x: 2 });
-    const entities = Array.from({ length: 2050 }, (_, i) =>
-      i % 3 === 0 ? world.spawn(Position({ x: i }), Velocity) : world.spawn()
-    ).filter((entity) => entity.has(Position));
-    const changed = vi.fn();
-    world.onChange(Position, changed);
-    const moving = world.query(Position, Velocity);
+  it.each(['table', 'sparse'] as const)(
+    'updates only matching %s records without reporting changes',
+    (storage) => {
+      const Position = trait({ x: 0 }).setStorage(storage);
+      const Velocity = trait({ x: 2 }).setStorage(storage);
+      const entities = Array.from({ length: 1500 }, (_, x) => world.spawn(Position({ x }), Velocity));
+      const moving = world.query(Position, Velocity);
+      const step = () =>
+        moving.eachRow((position, velocity, row) => {
+          position.x[row] += velocity.x[row];
+        });
+      const Changed = createChanged();
+      world.query(Changed(Position));
+      const changed = vi.fn();
+      world.onChange(Position, changed);
 
-    // A query is walked through its list at first and by page once its entities have stayed put.
-    for (let walk = 1; walk <= 3; walk++) {
-      let rows = 0;
-      moving.eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
-        rows++;
-      });
-      expect(rows).toBe(entities.length);
+      for (let frame = 0; frame < 3; frame++) step();
+      entities[1].remove(Velocity);
+      step();
+
       expect(entities.map((entity) => entity.get(Position)!.x)).toEqual(
-        entities.map((_, i) => i * 3 + 2 * walk)
+        entities.map((_, i) => i + (i === 1 ? 6 : 8))
       );
+      expect(changed).not.toHaveBeenCalled();
+      expect(world.query(Changed(Position))).toHaveLength(0);
     }
-    expect(changed).not.toHaveBeenCalled();
-  });
+  );
 
-  it('follows the entities of a query between walks', () => {
+  it('follows a sparse tag as entities become active and inactive', () => {
     const Position = trait({ x: 0 });
-    const entities = Array.from({ length: 10 }, () => world.spawn(Position));
-    const positions = world.query(Position);
-    const mark = () => positions.eachRow((position, row) => position.x[row]++);
+    const Active = trait().setStorage('sparse');
+    const first = world.spawn(Position, Active);
+    const second = world.spawn(Position);
+    const active = world.query(Position, Active);
+    const move = () => active.eachRow((position, row) => position.x[row]++);
 
-    mark();
-    mark();
-    entities[3].remove(Position);
-    const late = world.spawn(Position);
-    mark();
-    mark();
+    move();
+    first.remove(Active);
+    second.add(Active);
+    move();
+    const late = world.spawn(Position, Active);
+    move();
 
-    expect(entities.map((entity) => entity.get(Position)?.x)).toEqual(
-      entities.map((_, i) => (i === 3 ? undefined : 4))
-    );
-    expect(late.get(Position)!.x).toBe(2);
+    expect(first.get(Position)!.x).toBe(1);
+    expect(second.get(Position)!.x).toBe(2);
+    expect(late.get(Position)!.x).toBe(1);
   });
 
   it('keeps caller and selection order while excluding tags, Not, and relation filters', () => {
@@ -122,6 +126,14 @@ describe('Query rows', () => {
 
     expect(entity.has(Position)).toBe(false);
     expect(world.query(Position).length).toBe(0);
+  });
+
+  it('refuses columns that do not share a row', () => {
+    const Position = trait({ x: 0 });
+    const Heat = trait({ value: 0 }).setStorage('sparse');
+    world.spawn(Position, Heat);
+
+    expect(() => world.query(Position, Heat).eachRow(() => {})).toThrow(/same storage/);
   });
 
   it('refuses a trait the query does not require', () => {

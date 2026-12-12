@@ -1,4 +1,3 @@
-import { getEntityId } from '../entity/handle';
 import { sharedAllocator } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -44,8 +43,7 @@ export /* @inline @pure */ function firstTargetInPages(
   pages: RelationTargetPages | undefined,
   entity: Entity
 ): Entity | undefined {
-  const eid = getEntityId(entity);
-  const entry = pages?.[eid >>> 10]?.[eid & 1023];
+  const entry = pages?.[(entity << 8) >>> 18]?.[entity & 1023];
   return typeof entry === 'number' ? entry : entry?.[0];
 }
 
@@ -55,8 +53,7 @@ export /* @inline @pure */ function hasTargetInPages(
   target: RelationTarget,
   exclusive: boolean
 ): boolean {
-  const eid = getEntityId(entity);
-  const entry = pages?.[eid >>> 10]?.[eid & 1023];
+  const entry = pages?.[(entity << 8) >>> 18]?.[entity & 1023];
   if (entry === undefined) return false;
   if (exclusive) return target === '*' || entry === target;
   const targets = entry as Entity[];

@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
+import { holdReconcile, notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -17,7 +17,12 @@ import {
   reconcileRelationMove,
 } from '../query/reconciliation';
 import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
-import { clearTraitMembership, hasTraitMembership, setTraitMembership } from '../trait/membership';
+import {
+  clearDyingTraitMembership,
+  dropTraitMembership,
+  hasTraitMembership,
+  holdTraitMembership,
+} from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -36,7 +41,7 @@ import {
 import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
-  clearSourceTargets,
+  clearDyingTargets,
   detachRelationTargets,
   getExclusiveTarget,
   getStoredRelationTargets,
@@ -117,8 +122,8 @@ export function replaceExclusiveTarget(
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    clearTraitMembership(ctx, entity, instance);
-    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, undefined, false);
+    dropTraitMembership(getEntityId(entity), instance);
+    reconcilePair(ctx, entity, batch, instance, previous, undefined, false);
     throw error;
   }
   commitRelationPair(ctx, instance, entity, target, true, previous, batch);
@@ -145,10 +150,10 @@ export function setScopedRelationPair(
   // Membership comes with the first edge and leaves with the last.
   let kept = present;
   if (target === undefined) {
-    clearTraitMembership(ctx, entity, instance);
+    dropTraitMembership(getEntityId(entity), instance);
     kept = false;
-  } else if (!present) setTraitMembership(ctx, entity, instance);
-  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, kept);
+  } else if (!present) holdTraitMembership(getEntityId(entity), instance);
+  reconcilePair(ctx, entity, batch, instance, previous, target, kept);
   const ordered = instance.orderedTraits;
   if (ordered) {
     if (previous !== undefined) syncOrderedViews(ctx, ordered, entity, previous, false, batch);
@@ -346,12 +351,13 @@ function detachPairs(
   }
   const own = ctx.writeBatch;
   const traitStart = own.traitCount;
+  const flippedStart = own.flippedCount;
   const updateStart = own.updateCount;
   const hookStart = own.hookCount;
   try {
     detachTargets(ctx, entity, instance, targets, own);
   } finally {
-    publishBatch(ctx, entity, own, traitStart, updateStart, hookStart, reconcileBatch);
+    publishBatch(ctx, entity, own, traitStart, flippedStart, updateStart, hookStart, reconcileBatch);
   }
 }
 
@@ -387,14 +393,46 @@ function finishPairRemoval(
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, false, batch);
   }
-  if (!kept) clearTraitMembership(ctx, entity, instance);
+  if (!kept) dropTraitMembership(getEntityId(entity), instance);
   if (
-    instance.reconcileMembership ||
+    instance.queries.length ||
+    instance.trackingQueries.length ||
+    instance.anchorRelations.length ||
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) {
-    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, target, undefined, kept);
+    reconcilePair(ctx, entity, batch, instance, target, undefined, kept);
   }
+}
+
+/**
+ * The reconcile phase of a pair write. Part of a batch, a relation trait the entity gained or lost
+ * reconciles with the other traits of the batch, and only the queries of the pair wait here.
+ */
+function reconcilePair(
+  ctx: WorldContext,
+  entity: Entity,
+  batch: WriteBatch | undefined,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  kept: boolean
+) {
+  if (batch !== undefined && !kept) {
+    batch.traits[batch.traitCount++] = instance;
+    // Its anchored queries are matched with the trait. A call is held only for the queries that
+    // read the pair itself, and for the anchored queries of a target the entity no longer lists.
+    if (
+      instance.relationQueries.length !== 0 ||
+      instance.trackingQueries.length !== 0 ||
+      instance.relationQueryIdentifiers !== undefined ||
+      (previous !== undefined && instance.anchorRelations.length !== 0)
+    ) {
+      holdReconcile(batch, reconcileRelationMove, instance, previous, target, true);
+    }
+    return;
+  }
+  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, kept);
 }
 
 export function getRelationPairRecord(
@@ -515,7 +553,7 @@ export function commitRelationPair(
   const p = eid >>> 10,
     o = eid & 1023;
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) setTraitMembership(ctx, entity, instance);
+  if (!present) holdTraitMembership(eid, instance);
 
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
@@ -524,11 +562,13 @@ export function commitRelationPair(
   addToRelationSources(ctx, instance, entity, target);
 
   if (
-    instance.reconcileMembership ||
+    instance.queries.length ||
+    instance.trackingQueries.length ||
+    instance.anchorRelations.length ||
     instance.relationQueries.length ||
     instance.relationQueryIdentifiers
   ) /* @cold */ {
-    reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, present);
+    reconcilePair(ctx, entity, batch, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, true, batch);
@@ -617,9 +657,9 @@ function removeTargetAt(
 }
 
 /**
- * Remove every pair of a relation from a source that is being destroyed. The caller has told the
- * subscribers of each pair. The source leaves the queries of the relation, the targets it owns are
- * queued to die after it, and its targets and records are let go.
+ * The write and reconcile phases for a relation a dying entity holds. Its targets let go of it, its
+ * queries are told and its own targets and records are cleared. The caller has told the pair
+ * subscribers.
  */
 export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const relationCtx = instance.trait[$internal].relation![$internal];
@@ -631,17 +671,14 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
       syncOrderedViews(ctx, ordered, entity, targets[i], false, undefined);
     }
   }
-  const eid = getEntityId(entity);
-  ctx.entityMasks[instance.generationId][eid >>> 10][(eid & 1023) << 2] &= ~instance.bitflag;
-  instance.version++;
-  if (instance.reconcileMembership !== undefined || instance.relationQueries.length !== 0) {
-    reconcileDyingTraitQueries(ctx, entity, instance, targets);
-  }
+  // Other removals follow, so the entity stops holding the relation as it loses its targets. A
+  // query that looks in between finds the two agree.
+  clearDyingTraitMembership(ctx, entity, instance);
+  reconcileDyingTraitQueries(ctx, entity, instance, targets);
   if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
+  const eid = getEntityId(entity);
   const exclusive = relationCtx.exclusive;
-  if (clearSourceTargets(instance, eid, exclusive)) {
-    clearPairRecords(instance, eid, exclusive);
-  }
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
@@ -666,7 +703,7 @@ export function syncOrderedViews(
     if (!(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) continue;
     // A dying parent takes its view with it.
     if (!added && !isEntityAlive(ctx.entityIndex, parent)) continue;
-    const view = data.trait[$internal].get(eid, data.store) as RelationView;
+    const view = data.trait[$internal].get(ctx, eid, data.store) as RelationView;
     if (added) view.appendFromRelation(child);
     else if (!view.removeFromRelation(child)) continue;
     notifyWrite(ctx, child, batch, notifyViewChanged, view);
