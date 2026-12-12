@@ -20,7 +20,7 @@ import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { subscribeEnter, subscribeExit } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
-import { reconcileChangedTracking } from '../query/reconciliation';
+import { reconcileChange, reconcileChangedTracking } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
 import { batchQueryUpdates } from '../query/updates';
@@ -216,12 +216,7 @@ export function notifyChangeSubscribers(
       data.valueQueries !== null ||
       (target !== undefined && data.trackingQueries.length !== 0)
     ) {
-      if (
-        data.subscribedQueryCount &&
-        (data.changeWatchers.length > 1 || data.valueQueries !== null || target !== undefined)
-      ) {
-        batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
-      } else reconcileChangedTracking(ctx, entity, data, target);
+      reconcileChange(ctx, entity, data, target);
     }
     emit(data.changeHook, entity, target);
   } finally {

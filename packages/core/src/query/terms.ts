@@ -1,4 +1,6 @@
 import { SparseSet } from '@koota/collections';
+import { getMatchWords } from '../archetype/rows';
+import { getEntityId } from '../entity/handle';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
@@ -7,6 +9,8 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { matchesMaskWord, readHeld } from './matching';
+import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
 import { ensureTraitStamps } from '../trait/membership';
 import { isModifier, resolveTargetQuery } from './query';
@@ -153,6 +157,7 @@ function ensureQueryFilters(query: QueryInstance) {
     requiredValues: null,
     orGroups: [],
     keepStaticMatches: false,
+    reconcileWrite: null,
   });
 }
 
@@ -334,6 +339,29 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
   for (let i = 0; i < or.length; i++) {
     all.push(or[i]);
     addMaskBits(masks, or[i].generationId, or[i].bitflag, 3);
+  }
+
+  // A query that is one value test over one mask word rechecks a written entity with those alone.
+  const values = query.filters?.requiredValues;
+  if (
+    values?.length === 1 &&
+    masks.length === 4 &&
+    parameters.every(
+      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
+    )
+  ) {
+    const [generation, required, forbidden] = masks;
+    const entityMasks = ctx.entityMasks;
+    const archetypes = ctx.archetypes;
+    const test = values[0].test;
+    query.filters!.reconcileWrite = (entity) => {
+      const eid = getEntityId(entity);
+      const words = getMatchWords(archetypes, eid);
+      const held = readHeld(entityMasks, words, generation, eid >>> 10, (eid & 1023) << 2);
+      if (matchesMaskWord(held, required, forbidden, 0) && test(eid)) {
+        addEntityToQuery(query, entity);
+      } else removeEntityFromQuery(query, entity);
+    };
   }
 
   // Spawn and destroy tell a query that an entity without traits can satisfy. Of the tracking

@@ -245,6 +245,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
     orGroups: OrGroup[];
     /** Static alternatives can keep an entity in the next tracking batch. */
     keepStaticMatches: boolean;
+    /** Rechecks a written entity when one value test and the mask table are the whole query. */
+    reconcileWrite: ((entity: Entity) => void) | null;
   } | null;
   /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
   reader: TrackingReader | null;

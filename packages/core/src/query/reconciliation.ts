@@ -371,6 +371,27 @@ export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: 
 }
 
 /**
+ * Tells the queries that hear of a write. A lone query that is one value test rechecks the
+ * entity by itself. Several updates share a batch, so their events follow every update.
+ */
+export function reconcileChange(
+  ctx: WorldContext,
+  entity: Entity,
+  data: TraitInstance,
+  target?: Entity
+) {
+  const queries = data.valueQueries;
+  const heard = data.changeWatchers.length + (queries === null ? 0 : queries.length);
+  if (heard === 1 && queries !== null && target === undefined) {
+    const reconcile = queries[0].filters!.reconcileWrite;
+    if (reconcile !== null) return reconcile(entity);
+  }
+  if (data.subscribedQueryCount && (heard > 1 || target !== undefined)) {
+    batchQueryUpdates(ctx, entity, reconcileChangedTracking, data, target);
+  } else reconcileChangedTracking(ctx, entity, data, target);
+}
+
+/**
  * Tells of a write: the Changed queries that have listeners, the queries that test the value and
  * the queries that track the pair.
  */
@@ -397,7 +418,9 @@ function updateValueQueries(ctx: WorldContext, entity: Entity, data: TraitInstan
   const watchers = data.changeWatchers;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
-    if (!query.isTracking) reconcileStaticQuery(ctx, entity, query);
+    const reconcile = query.filters!.reconcileWrite;
+    if (reconcile !== null) reconcile(entity);
+    else if (!query.isTracking) reconcileStaticQuery(ctx, entity, query);
     else if (!watchers.includes(query)) refreshTrackingQuery(ctx, query, entity, false);
   }
 }
