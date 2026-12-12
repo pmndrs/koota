@@ -87,7 +87,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
               var length = entities.length;
               if (length === 0) return;
               ${source.init}
-              ${compileSparseLoop(source.bind, `${source.seek.plain} visit(record, i);`)}
+              ${compileSparseLoop(source.bind, `${source.seek} visit(record, i);`)}
             };
           };`)() as CursorCompiler['createReader'];
       }
@@ -115,7 +115,7 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
                   if (tp !== 0 && first[tp] !== undefined) {
                     ${source.bind}
                     for (;;) {
-                      ${source.seek.plain}
+                      ${source.seek}
                       visit(record, i);
                       if ((i = (i + 1) | 0) === length) break walk;
                       entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
@@ -184,11 +184,10 @@ export function createCursorCompiler(schema: Schema): CursorCompiler {
         }
       });
 
-      const move = seek.join(' ');
       return {
         init: init.join(' '),
         bind: bind.join(' '),
-        seek: { plain: move, write: `${changed} = false; ${move}` },
+        seek: seek.join(' '),
         flush: { plain: plain.join(' '), write: write.join(' ') },
         changed,
       };

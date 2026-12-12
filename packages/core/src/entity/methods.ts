@@ -195,11 +195,11 @@ export function installEntityMethods() {
       // methods shares. The world is only found for the trait's revision and for whoever observes
       // its changes.
       if (!assertsEnabled) {
-        const eid = getEntityId(this);
-        const ctx = sharedPageOwners[eid >>> 10];
-        const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
         const write = (trait as EntityAccess)[$write];
         if (write !== undefined) {
+          const eid = getEntityId(this);
+          const ctx = sharedPageOwners[eid >>> 10];
+          const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
           // A world that is gone or never held the trait has no record to write.
           if (data === undefined) return;
           const next =

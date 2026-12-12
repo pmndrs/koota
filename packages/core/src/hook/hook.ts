@@ -116,19 +116,25 @@ export function emit(hook: Hook, entity: Entity, target?: string | number) {
  * structural changes a hook makes apply once the operation that reached it ends.
  */
 export function emitSubscribers(hook: Hook, entity: Entity, target?: string | number) {
-  if (target === undefined) {
-    for (const sub of hook.all) sub(entity);
-    const slot = getSlot(hook, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity);
-    else for (const sub of slot) sub(entity);
-  } else {
-    for (const sub of hook.all) sub(entity, target);
-    const slot = getSlot(hook, entity);
-    if (slot === undefined) return;
-    if (typeof slot === 'function') slot(entity, target);
-    else for (const sub of slot) sub(entity, target);
-  }
+  if (target !== undefined) return emitTargetSubscribers(hook, entity, target);
+  if (hook.all.size !== 0) emitEach(hook.all, entity);
+  const slot = getSlot(hook, entity);
+  if (slot === undefined) return;
+  if (typeof slot === 'function') slot(entity);
+  else emitEach(slot, entity);
+}
+
+/** A loop over a set carries the iterator protocol, so each one is a function of its own. */
+function emitEach(subscribers: Set<Subscriber<any>>, entity: Entity) {
+  for (const sub of subscribers) sub(entity);
+}
+
+function emitTargetSubscribers(hook: Hook, entity: Entity, target: string | number) {
+  if (hook.all.size !== 0) for (const sub of hook.all) sub(entity, target);
+  const slot = getSlot(hook, entity);
+  if (slot === undefined) return;
+  if (typeof slot === 'function') slot(entity, target);
+  else for (const sub of slot) sub(entity, target);
 }
 
 /** A destroy made by a subscriber is deferred, so the entity still owns its slot here. */

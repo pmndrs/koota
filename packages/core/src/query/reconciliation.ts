@@ -452,14 +452,8 @@ function reconcileMachineQueries(
   dying: boolean,
   heard: boolean
 ) {
-  let queries: Set<QueryInstance> | undefined;
-  let tracked: Set<QueryInstance> | undefined;
+  const changed = before !== after;
   let anchored = false;
-  if (before === after && before?.valueQueries) {
-    for (const query of before.valueQueries) {
-      if (!query.isTracking) (queries ??= new Set()).add(query);
-    }
-  }
   for (let i = 0; i < 3; i++) {
     const instance = i === 0 ? before : i === 1 ? after : marker;
     if (instance === undefined) continue;
@@ -468,27 +462,49 @@ function reconcileMachineQueries(
     if (instance.stamps !== null && i !== 0 && after !== undefined) {
       stampEvent(ctx, instance.stamps, getEntityId(entity), 'add');
     }
-    if (before !== after) {
-      for (const query of instance.queries) (queries ??= new Set()).add(query);
-      anchored ||= instance.anchorRelations.length !== 0;
-    }
-    for (const query of instance.trackingQueries) (tracked ??= new Set()).add(query);
+    if (changed && instance.anchorRelations.length !== 0) anchored = true;
   }
-  if (queries) {
-    // Both states and the marker flipped, which is the whole change for a query without a list.
-    const flips = clearFlips(ctx);
-    for (let i = 0; i < 3; i++) {
-      const instance = i === 0 ? before : i === 1 ? after : marker;
-      if (instance !== undefined) flips[instance.generationId] |= instance.bitflag;
-    }
-    for (const query of queries) {
+  // A query that reads two of the three is matched once. A write to the state the entity keeps
+  // reaches only the queries that test its values.
+  let flips: number[] | undefined;
+  let seen = ++ctx.moveId;
+  for (let i = changed ? 0 : 2; i < 3; i++) {
+    const instance = !changed ? before : i === 0 ? before : i === 1 ? after : marker;
+    if (instance === undefined) continue;
+    const queries = changed ? instance.queries : instance.valueQueries;
+    if (queries === null) continue;
+    for (let q = 0; q < queries.length; q++) {
+      const query = queries[q];
+      if (query.seenAt === seen || (!changed && query.isTracking)) continue;
+      query.seenAt = seen;
       if (!query.listed) {
-        if (!heard) reconcileUnlisted(ctx, query, entity, flips, 0, 0);
+        if (heard) continue;
+        if (flips === undefined) {
+          // Both states and the marker flipped, which is the whole change for a query without
+          // a list.
+          flips = clearFlips(ctx);
+          for (let j = 0; j < 3; j++) {
+            const flipped = j === 0 ? before : j === 1 ? after : marker;
+            if (flipped !== undefined) flips[flipped.generationId] |= flipped.bitflag;
+          }
+        }
+        reconcileUnlisted(ctx, query, entity, flips, 0, 0);
       } else if (dying) removeEntityFromQuery(query, entity);
       else reconcileStaticQuery(ctx, entity, query);
     }
   }
-  if (tracked) for (const query of tracked) refreshTrackingQuery(ctx, query, entity, true);
+  seen = ++ctx.moveId;
+  for (let i = 0; i < 3; i++) {
+    const instance = i === 0 ? before : i === 1 ? after : marker;
+    if (instance === undefined) continue;
+    const tracking = instance.trackingQueries;
+    for (let q = 0; q < tracking.length; q++) {
+      const query = tracking[q];
+      if (query.seenAt === seen) continue;
+      query.seenAt = seen;
+      refreshTrackingQuery(ctx, query, entity, true);
+    }
+  }
   if (anchored)
     for (let i = 0; i < 3; i++) {
       const instance = i === 0 ? before : i === 1 ? after : marker;

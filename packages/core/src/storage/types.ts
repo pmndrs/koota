@@ -147,10 +147,10 @@ export type CursorSource = {
   /** Statements that capture cursor-owned data once per walk. */
   init: string;
   bind: string;
-  seek: Record<CursorKind, string>;
+  seek: string;
   /** Empty for schemas whose fields are all written in place. */
   flush: Record<CursorKind, string>;
-  /** Expression for whether a write cursor changed anything since seek. */
+  /** Expression for the flag a write cursor raises when it changes anything. The walk lowers it. */
   changed: string;
 };
 

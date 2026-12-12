@@ -31,7 +31,7 @@ import type { WorldContext } from '../world/types';
 import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
-import type { RelationFilterHooks, Trait, TraitHookInput, TraitInstance } from './types';
+import type { RelationFilterHooks, Stamps, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
  * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
@@ -206,7 +206,8 @@ export function notifyChangeSubscribers(
   data: TraitInstance,
   target?: Entity
 ) {
-  if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+  const stamps = data.stamps;
+  if (stamps !== null) stampChange(stamps, entity, ctx.reads);
   if (target === undefined && !hearsWrites(data)) return;
   beginDefer(ctx);
   try {
@@ -226,6 +227,11 @@ export function notifyChangeSubscribers(
   } finally {
     endDefer(ctx);
   }
+}
+
+/** A call of its own, so a trait nobody tracks carries no stamp code where it is written. */
+function stampChange(stamps: Stamps, entity: Entity, now: number) {
+  writeStamp(stamps.changed, getEntityId(entity), now);
 }
 
 export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trait, target: Entity) {
