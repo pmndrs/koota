@@ -304,6 +304,33 @@ describe('Trait', () => {
     }
   );
 
+  it('preserves typed fields when a table grows during each and rows move', () => {
+    const Sprite = trait({ position: f32([1, 2]), opacity: u8(255) });
+    const first = world.spawn(Sprite, Tag);
+    const moved = world.spawn(Sprite({ position: [3, 4], opacity: 128 }), Tag);
+    world.spawn(Sprite, Tag);
+    world.spawn(Sprite, Tag);
+
+    world.query(Sprite).each((sprite, entity) => {
+      if (entity === first) {
+        const added = world.spawn(Sprite, Tag);
+        expect(added.get(Sprite)).toEqual({ position: [1, 2], opacity: 255 });
+      }
+      sprite.position[0]++;
+      sprite.opacity--;
+    });
+
+    const last = world.spawn(Sprite({ position: [5, 6], opacity: 64 }), Tag);
+    moved.remove(Tag);
+    world.query(Sprite).eachRow(({ position }, row) => {
+      position[row * 2 + 1]++;
+    });
+
+    expect(first.get(Sprite)).toEqual({ position: [2, 3], opacity: 254 });
+    expect(moved.get(Sprite)).toEqual({ position: [4, 5], opacity: 127 });
+    expect(last.get(Sprite)).toEqual({ position: [5, 7], opacity: 64 });
+  });
+
   it('reuses a typed schema across traits', () => {
     const xy = { x: f64(0), y: f64(0) };
     const Point = trait(xy);
