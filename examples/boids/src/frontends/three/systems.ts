@@ -18,10 +18,14 @@ export function syncInstances(world: World) {
     mesh.instanceColor = createBirdColors(capacity);
   }
   const matrix = new Matrix4();
+  let index = 0;
   // The flock moves in 3D and the view projects it onto the XY plane.
-  boids.each(({ value: [x, y] }, { value: [vx, vy] }, _entity, index) => {
-    matrix.makeRotationZ(Math.atan2(vy, vx)).setPosition(x, y, 0);
-    mesh.setMatrixAt(index, matrix);
+  boids.eachRow((position, velocity, row) => {
+    const i = row * 3;
+    matrix
+      .makeRotationZ(Math.atan2(velocity.value[i + 1], velocity.value[i]))
+      .setPosition(position.value[i], position.value[i + 1], 0);
+    mesh.setMatrixAt(index++, matrix);
   });
   mesh.count = boids.length;
   mesh.instanceMatrix.needsUpdate = true;

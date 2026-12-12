@@ -2,12 +2,56 @@ import { Global, R, type World } from 'koota';
 import { Time } from '../time/traits';
 import { particleActions } from './actions';
 import { GRAVITY } from './config';
-import { Color, IsExpired, ParticleCycle, Position, Size, Velocity } from './traits';
+import {
+  Color,
+  Flutter,
+  IsExpired,
+  ParticleCycle,
+  Position,
+  Shimmer,
+  Size,
+  Velocity,
+} from './traits';
 
 export function applyGravity(world: World) {
   const { delta } = world.get(Time)!;
   world.query(Velocity).eachRow((velocity, row) => {
     velocity.value[row * 2 + 1] -= GRAVITY * delta;
+  });
+}
+
+export function applyFlutter(world: World) {
+  const { delta } = world.get(Time)!;
+  world.query(Velocity, Flutter).eachRow((velocity, flutter, row) => {
+    const v = row * 2;
+    const vy = velocity.value[v + 1];
+    // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
+    if (vy >= 40) return;
+    const phase = (flutter.phase[row] + delta) % 1;
+    flutter.phase[row] = phase;
+    const wave = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
+    const damp = Math.max(0, 1 - flutter.drag[row] * delta);
+    velocity.value[v] = velocity.value[v] * damp + wave * flutter.sway[row] * delta;
+    velocity.value[v + 1] = vy * damp;
+  });
+}
+
+export function updateShimmer(world: World) {
+  const { delta } = world.get(Time)!;
+  world.query(Size, Color, Shimmer).eachRow((size, color, shimmer, row) => {
+    const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
+    shimmer.phase[row] = phase;
+    const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+    const glint = pulse * pulse * pulse;
+    size.value[row] = shimmer.base[row] * (0.7 + 0.6 * glint);
+    const flash = glint * 0.65;
+    const c = row * 3;
+    const r = shimmer.rgb[c];
+    const g = shimmer.rgb[c + 1];
+    const b = shimmer.rgb[c + 2];
+    color.rgb[c] = r + (255 - r) * flash;
+    color.rgb[c + 1] = g + (255 - g) * flash;
+    color.rgb[c + 2] = b + (255 - b) * flash;
   });
 }
 

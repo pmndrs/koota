@@ -1,12 +1,9 @@
-import { access, Global, Not, R, type World } from 'koota';
+import { Global, Not, R, type Entity, type World } from 'koota';
 import { Dragging } from '../input/traits';
 import { springActions } from '../springs/actions';
 import { Scale } from '../springs/traits';
 import { Time } from '../time/traits';
 import { Ball, Bounds, IsIdle, Position, Velocity, WobbleCooldown, WobblesOnIdle } from './traits';
-
-const balls = access(Ball);
-const positions = access(Position);
 
 export function updateDragging(world: World) {
   world
@@ -32,30 +29,50 @@ export function applyFriction(world: World) {
   const { delta } = world.get(Time)!;
   const decay = Math.pow(0.95, delta * 60);
 
-  world.query(Velocity, Not(Dragging)).each((velocity) => {
-    velocity.x *= decay;
-    velocity.y *= decay;
+  world.query(Velocity, Not(Dragging)).eachRow((velocity, row) => {
+    velocity.x[row] *= decay;
+    velocity.y[row] *= decay;
   });
 }
 
 export function moveBodies(world: World) {
-  world
-    .query(Position, R(Velocity), Not(Dragging), R(Global(Time)))
-    .each((position, velocity, { delta }) => {
-      position.x += velocity.x * delta;
-      position.y += velocity.y * delta;
-    });
+  const { delta } = world.get(Time)!;
+  world.query(Position, R(Velocity), Not(Dragging)).eachRow((position, velocity, row) => {
+    position.x[row] += velocity.x[row] * delta;
+    position.y[row] += velocity.y[row] * delta;
+  });
 }
 
 export function updateBallCollision(world: World) {
   const { delta } = world.get(Time)!;
   if (delta === 0) return;
 
-  const circles = world.query(Ball, Position, Velocity).map((entity) => {
-    const { x, y } = positions.read(world, entity);
-    const radius = balls.read(world, entity).radius * (entity.get(Scale)?.value ?? 1);
-    return { entity, x, y, radius, left: x - radius, mass: radius * radius, pushX: 0, pushY: 0 };
-  });
+  const circles: {
+    entity: Entity;
+    x: number;
+    y: number;
+    radius: number;
+    left: number;
+    mass: number;
+    pushX: number;
+    pushY: number;
+  }[] = [];
+  world
+    .query(R(Ball, Position), Velocity)
+    .select(R(Ball, Position))
+    .each(({ radius: baseRadius }, { x, y }, entity) => {
+      const radius = baseRadius * (entity.get(Scale)?.value ?? 1);
+      circles.push({
+        entity,
+        x,
+        y,
+        radius,
+        left: x - radius,
+        mass: radius * radius,
+        pushX: 0,
+        pushY: 0,
+      });
+    });
   circles.sort((a, b) => a.left - b.left);
 
   for (let i = 0; i < circles.length; i++) {
@@ -94,25 +111,38 @@ export function updateBallCollision(world: World) {
 }
 
 export function collideWithWalls(world: World) {
-  world
-    .query(Position, Velocity, R(Ball, Global(Bounds)))
-    .each((position, velocity, { radius }, bounds, entity) => {
-      const scale = entity.get(Scale)?.value ?? 1;
-      const scaledRadius = radius * scale;
+  const { width, height } = world.get(Bounds)!;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
 
-      const minX = Math.min(scaledRadius, bounds.width / 2);
-      const maxX = bounds.width - minX;
-      const minY = Math.min(scaledRadius, bounds.height / 2);
-      const maxY = bounds.height - minY;
+  const clampRow = (
+    position: { x: number[]; y: number[] },
+    velocity: { x: number[]; y: number[] },
+    scaledRadius: number,
+    row: number
+  ) => {
+    const minX = Math.min(scaledRadius, halfWidth);
+    const maxX = width - minX;
+    const minY = Math.min(scaledRadius, halfHeight);
+    const maxY = height - minY;
 
-      const clampedX = Math.max(minX, Math.min(maxX, position.x));
-      if (velocity.x * (position.x - clampedX) > 0) velocity.x *= -0.2;
-      position.x = clampedX;
+    const x = position.x[row];
+    const clampedX = Math.max(minX, Math.min(maxX, x));
+    if (velocity.x[row] * (x - clampedX) > 0) velocity.x[row] *= -0.2;
+    position.x[row] = clampedX;
 
-      const clampedY = Math.max(minY, Math.min(maxY, position.y));
-      if (velocity.y * (position.y - clampedY) > 0) velocity.y *= -0.2;
-      position.y = clampedY;
-    });
+    const y = position.y[row];
+    const clampedY = Math.max(minY, Math.min(maxY, y));
+    if (velocity.y[row] * (y - clampedY) > 0) velocity.y[row] *= -0.2;
+    position.y[row] = clampedY;
+  };
+
+  world.query(Position, Velocity, R(Ball, Scale)).eachRow((position, velocity, ball, scale, row) => {
+    clampRow(position, velocity, ball.radius[row] * scale.value[row], row);
+  });
+  world.query(Position, Velocity, R(Ball), Not(Scale)).eachRow((position, velocity, ball, row) => {
+    clampRow(position, velocity, ball.radius[row], row);
+  });
 }
 
 export function updateIdleStatus(world: World) {
