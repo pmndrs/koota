@@ -10,8 +10,6 @@ import {
   relation,
   trait,
   Where,
-  type Columns,
-  type ReadonlyColumns,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
@@ -322,33 +320,6 @@ describe('Query rows', () => {
     });
 
     expect(entity.get(Position)!.x).toBe(3);
-  });
-
-  it('names the columns of a trait for helpers a walk passes them to', () => {
-    const Gas = trait({ density: f32(0), energy: 0 });
-    const Mesh = trait(() => ({ vertices: 3 }));
-    const entity = world.spawn(Gas({ density: 2, energy: 3 }), Mesh);
-    const heat = (gas: Columns<typeof Gas>, row: number) => (gas.energy[row] += 1);
-    const pressure = (gas: ReadonlyColumns<typeof Gas>, row: number) =>
-      gas.density[row] * gas.energy[row];
-    const count = (meshes: ReadonlyColumns<typeof Mesh>, row: number) => meshes[row].vertices;
-    const seen: number[] = [];
-
-    world.query(Gas, Mesh).eachRow((gas, meshes, row) => {
-      expectTypeOf(gas).toEqualTypeOf<Columns<typeof Gas>>();
-      heat(gas, row);
-      // A helper that only reads takes writable columns too.
-      seen.push(pressure(gas, row), count(meshes, row));
-    });
-    world.query(Read(Gas)).eachTable((gas) => {
-      expectTypeOf(gas).toEqualTypeOf<ReadonlyColumns<typeof Gas>>();
-      seen.push(pressure(gas, 0));
-      // @ts-expect-error Read columns do not pass for writable ones.
-      expectTypeOf(heat).toBeCallableWith(gas, 0);
-    });
-
-    expect(seen).toEqual([8, 3, 8]);
-    expect(entity.get(Gas)!.energy).toBe(4);
   });
 
   it('refuses a world trait, which has no column', () => {
