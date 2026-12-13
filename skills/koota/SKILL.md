@@ -5,11 +5,7 @@ description: Koota is an ECS state library for TypeScript with React and Svelte 
 
 # Koota
 
-Koota's API changed often before 1.0, so code written from memory is often out of date. The docs that match the installed version ship inside the package. Read them before writing more than a few lines.
-
-- `node_modules/koota/README.md` covers the whole API.
-- `node_modules/koota/docs/` holds the deeper pages the README links to.
-- If Koota is not installed yet, read https://github.com/pmndrs/koota.
+For version-specific API details, check the installed package's `node_modules/koota/README.md` and follow its links to the bundled docs. If Koota is not installed yet, see https://github.com/pmndrs/koota.
 
 ## The shape of the API
 
@@ -65,22 +61,12 @@ actions(world).spawnPlayer()
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
-- Column writes in `sorted.eachRow` update traits in place without emitting change events.
+- `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` needs every selected trait to share one storage. Select the table traits or the sparse ones, or use `each`.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. The first call pins the query's traits to table storage and throws if one is already sparse. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
-- For all-pairs work, nest `eachTable` calls outside the row loops as in the [N-body gravity system](../../examples/n-body/src/bodies/systems.ts).
-
-For [WebGPU uploads](../../docs/query/introduction.md#whole-tables), allocate `positionBuffer` with `GPUBufferUsage.COPY_DST` and eight bytes per entity.
-
-```js
-const Position2D = trait({ xy: f32([0, 0]) })
-
-world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
-  // The destination offset is in bytes. The source length is in floats.
-  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
-})
-```
+- Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
+- For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
 
 **Reading and writing**
 
@@ -108,7 +94,7 @@ world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
 - `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Read columns again after a spawn that might grow the table.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
-- For plain defaults in the [range reserved for scalar descriptors](../../docs/trait/introduction.md#typed-numeric-columns), use `() => value`.
+- Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables. Leave traits undeclared by default.
 - Pin the storage by setting it before any world sees the trait. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 

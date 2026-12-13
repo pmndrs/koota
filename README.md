@@ -1011,7 +1011,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, per-row walk of columns. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1034,15 +1034,7 @@ world
   })
 ```
 
-`eachTable` hands you the columns once per nonempty table. Loop over `count` rows. Use `eachRow` when a sparse tag or another filter selects individual rows.
-
-```js
-world.query(Position, R(Velocity)).eachTable((position, velocity, { count }) => {
-  for (let i = 0; i < count; i++) position.x[i] += velocity.x[i]
-})
-```
-
-To [upload a typed column to WebGPU](docs/query/introduction.md#whole-tables), allocate `positionBuffer` with `GPUBufferUsage.COPY_DST` and eight bytes per entity. `offset` counts rows in earlier tables.
+Sometimes an entire column is needed at once, for example when uploading buffers of Koota data to a GPU or between workers. For this `eachTable` provides a per-column walk.
 
 ```js
 const Position2D = trait({ xy: f32([0, 0]) })
