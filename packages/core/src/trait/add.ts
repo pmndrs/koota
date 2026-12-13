@@ -5,16 +5,24 @@ import {
   addSparseTraits,
   addTableTrait,
   addTraitToEntity,
+  moveArchetypeEntities,
   moveEntity,
   NONE,
   placeTraits,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnLists, startList } from '../command/batch';
-import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
+import {
+  beginRootDefer,
+  deferCommand,
+  endRootDefer,
+  runCommand,
+  settleWorld,
+} from '../command/buffer';
 import type { WriteBatch } from '../command/types';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAlive, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
@@ -80,6 +88,97 @@ export function addOneTrait(ctx: WorldContext, entity: Entity, config: Configura
   } finally {
     endRootDefer(ctx);
   }
+}
+
+/**
+ * The add of traits to every entity of some archetypes at once. It applies under the conditions
+ * of the quiet add of one trait, held for all of them: nothing is waiting to settle and each
+ * trait is a plain one nobody listens to, given no value or a plain one that can be stored as it
+ * is. Then the entities of each archetype gain the traits in one move. An entity that holds a
+ * trait keeps the value it has. Returns false, having changed nothing, when any of that does
+ * not hold.
+ */
+export function addTraitsToArchetypes(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  traits: ConfigurableTrait[]
+): boolean {
+  if (ctx.deferDepth !== 0 || ctx.unsettled || ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let added: TraitInstance[] | undefined;
+  let values: unknown[] | undefined;
+  let quiet = true;
+  for (let i = 0; i < traits.length && quiet; i++) {
+    const config = traits[i];
+    let trait: Trait | undefined;
+    let value: unknown;
+    if (typeof config === 'function') trait = config as Trait;
+    else if (Array.isArray(config)) {
+      trait = config[0];
+      value = config[1];
+    }
+    const context = trait?.[$internal];
+    if (
+      context === undefined ||
+      context.kind !== 'trait' ||
+      !context.direct ||
+      (value !== undefined && typeof value !== 'object')
+    ) {
+      quiet = false;
+      continue;
+    }
+    const instance = getTraitInstance(ctx.traitInstances, trait!) ?? registerTrait(ctx, trait!);
+    if (!isTraitQuiet(instance)) quiet = false;
+    else if (added === undefined) {
+      added = startList(batch.lentTraits, instance);
+      values = startList(batch.lentValues, value);
+      batch.lentTraits = batch.lentValues = undefined;
+    } else if (!added.includes(instance)) {
+      // Named twice, the first config gives the value.
+      added.push(instance);
+      values!.push(value);
+    }
+  }
+  if (added === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, added, values!, NONE);
+  returnLists(batch, added, values!);
+  // A new archetype can ask for a review, which waits for the world to be at rest.
+  if (ctx.unsettled) settleWorld(ctx);
+  return quiet;
+}
+
+/** Adds traits to each entity of a list the caller owns, in its order. The list waits as one command. */
+export function addTraitsToEntities(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: ConfigurableTrait[]
+) {
+  if (entities.length === 0 || traits.length === 0) return;
+  deferCommand(ctx, applyAddToEntities, ctx.worldEntity!, entities, traits);
+  if (ctx.deferDepth === 0) settleWorld(ctx);
+}
+
+/**
+ * The add to a list as a command. It names the world entity, which lives as long as the world.
+ * An entity that died while the list waited is passed over. One that throws does not stop the
+ * rest and the first error is rethrown at the end.
+ */
+function applyAddToEntities(
+  ctx: WorldContext,
+  _world: Entity,
+  entities: Entity[],
+  traits: ConfigurableTrait[]
+) {
+  let failure: { error: unknown } | undefined;
+  for (let i = 0; i < entities.length; i++) {
+    if (!isEntityAlive(ctx.entityIndex, entities[i])) continue;
+    try {
+      applyAddTrait(ctx, entities[i], traits);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 /** Adds several traits from an array already owned by the entry point. */

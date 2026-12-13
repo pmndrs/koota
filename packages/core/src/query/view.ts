@@ -4,14 +4,17 @@ import { destroyArchetypeEntities } from '../entity/destroy-batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
+import type { Identifier, IdentifierPair } from '../identifier/types';
 import { getRootIdentifierOwners } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
-import type { Relation } from '../relation/types';
+import type { Relation, RelationPair } from '../relation/types';
+import { addTraitsToArchetypes, addTraitsToEntities } from '../trait/add';
 import { hasTraitMembership } from '../trait/membership';
 import { requestFragmentationReview } from '../trait/promotion';
-import type { Trait } from '../trait/types';
+import { removeTraitsFromArchetypes, removeTraitsFromEntities } from '../trait/remove';
+import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
@@ -105,6 +108,14 @@ class View implements QueryView<any> {
 
   destroyAll() {
     destroyEntities(this.ctx, this.toArray());
+  }
+
+  add(...traits: ConfigurableTrait[]) {
+    addTraitsToEntities(this.ctx, this.toArray(), traits);
+  }
+
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+    removeTraitsFromEntities(this.ctx, this.toArray(), traits);
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -225,6 +236,30 @@ class RowView extends View {
     const nodes = query.nodes;
     if (nodes === null || query.rowFilter !== null || !destroyArchetypeEntities(ctx, nodes)) {
       destroyEntities(ctx, this.toArray());
+    }
+  }
+
+  /**
+   * The entities of whole archetypes gain traits together under the same conditions. Any other
+   * add reaches the entities one by one, as a list gathered now.
+   */
+  override add(...traits: ConfigurableTrait[]) {
+    const { ctx, query } = this;
+    const nodes = query.nodes;
+    if (nodes === null || query.rowFilter !== null || !addTraitsToArchetypes(ctx, nodes, traits)) {
+      addTraitsToEntities(ctx, this.toArray(), traits);
+    }
+  }
+
+  override remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+    const { ctx, query } = this;
+    const nodes = query.nodes;
+    if (
+      nodes === null ||
+      query.rowFilter !== null ||
+      !removeTraitsFromArchetypes(ctx, nodes, traits)
+    ) {
+      removeTraitsFromEntities(ctx, this.toArray(), traits);
     }
   }
 

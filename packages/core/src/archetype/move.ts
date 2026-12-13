@@ -23,7 +23,7 @@ import { isArchetypeQuiet, isTraitQuiet, jumpArchetype, stepArchetype } from './
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFill, ensureRowFillDefaults, giveRowValue } from '../storage/table';
-import { getArchetype, getRow, moveRow, placeRow } from './rows';
+import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /** A move in one direction lists nothing for the other. */
@@ -74,6 +74,122 @@ export function moveEntity(
     return;
   }
   finishMove(ctx, entity, eid, added, removed);
+}
+
+/**
+ * The same move for every entity of some archetypes at once. It is for traits nobody listens to,
+ * so there is no query to tell and no hook to run, and steps 2 and 3 are the whole of it. A call
+ * either adds or removes. A trait stored by entity id is written where each entity stands. Then
+ * the rows of each archetype cross together to the one that holds the table traits added and
+ * lacks those removed, and each trait added is written to the rows that arrived. An entity that
+ * holds a trait added keeps its value, and an archetype that is already its target is left alone.
+ */
+export function moveArchetypeEntities(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  added: TraitInstance[],
+  values: unknown[],
+  removed: TraitInstance[]
+) {
+  const graph = ctx.archetypes;
+  // An archetype made along the way can join the list. It is a target, so nothing leaves it.
+  const length = archetypes.length;
+  let tables = false;
+  for (let i = 0; i < added.length; i++) {
+    if (added[i].splits) tables = true;
+    else holdArchetypeTrait(ctx, archetypes, length, added[i], values[i]);
+  }
+  for (let i = 0; i < removed.length; i++) {
+    if (removed[i].splits) tables = true;
+    else dropArchetypeTrait(archetypes, length, removed[i]);
+  }
+  if (!tables) return;
+  for (let n = 0; n < length; n++) {
+    const from = archetypes[n];
+    const count = from.entities.length;
+    if (count === 0) continue;
+    const to = findArchetypeTarget(graph, from, added, removed);
+    if (to === from) continue;
+    const first = moveRows(graph, from, to, removed.length === 0 ? from : to);
+    for (let i = 0; i < added.length; i++) {
+      const instance = added[i];
+      if (!instance.splits || instance.inArchetype[from.id] === true) continue;
+      const write = instance.trait[$internal].rowAccessors!.write;
+      if (write !== undefined) {
+        const value = values[i];
+        for (let row = first; row < first + count; row++) write(instance.store, to.id, row, value);
+      }
+      instance.version++;
+    }
+    for (let i = 0; i < removed.length; i++) {
+      const instance = removed[i];
+      if (!instance.splits || instance.inArchetype[from.id] !== true) continue;
+      // Leaving together is one move, so the review that weighs moves counts it once.
+      if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+      dropTableMembership(instance);
+    }
+  }
+}
+
+/** Gives a trait stored by entity id to each entity of the archetypes that lacks it. */
+function holdArchetypeTrait(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  length: number,
+  instance: TraitInstance,
+  value: unknown
+) {
+  const add = instance.trait[$internal].add;
+  const { masks, bitflag, store } = instance;
+  for (let n = 0; n < length; n++) {
+    const entities = archetypes[n].entities;
+    for (let i = 0; i < entities.length; i++) {
+      const eid = getEntityId(entities[i]);
+      if ((masks[eid >>> 10][(eid & 1023) << 2] & bitflag) !== 0) continue;
+      if (add !== noop) add(ctx, eid, store, value);
+      holdEntityMembership(eid, instance);
+    }
+  }
+}
+
+/** Takes a trait stored by entity id from each entity of the archetypes that holds it. */
+function dropArchetypeTrait(archetypes: Archetype[], length: number, instance: TraitInstance) {
+  const remove = instance.trait[$internal].remove;
+  const { masks, bitflag, store } = instance;
+  for (let n = 0; n < length; n++) {
+    const entities = archetypes[n].entities;
+    for (let i = 0; i < entities.length; i++) {
+      const eid = getEntityId(entities[i]);
+      if ((masks[eid >>> 10][(eid & 1023) << 2] & bitflag) === 0) continue;
+      if (remove !== noop) remove(eid, store);
+      dropEntityMembership(eid, instance);
+    }
+  }
+}
+
+/** The archetype the entities of one reach when all of them gain and lose the same table traits. */
+function findArchetypeTarget(
+  graph: ArchetypeGraph,
+  from: Archetype,
+  added: TraitInstance[],
+  removed: TraitInstance[]
+): Archetype {
+  // An edge leads to and from its trait, so only a trait that changes the archetype is followed.
+  let single: TraitInstance | undefined;
+  let changes = 0;
+  for (let i = 0; i < added.length; i++) {
+    if (!added[i].splits || added[i].inArchetype[from.id] === true) continue;
+    single = added[i];
+    changes++;
+  }
+  for (let i = 0; i < removed.length; i++) {
+    if (!removed[i].splits || removed[i].inArchetype[from.id] !== true) continue;
+    single = removed[i];
+    changes++;
+  }
+  if (changes === 0) return from;
+  if (changes === 1) return stepArchetype(graph, from, single!);
+  return jumpArchetype(graph, from, added, removed);
 }
 
 /** Adds several sparse traits without touching archetypes or rows. */

@@ -2,6 +2,7 @@ import { isTraitQuiet } from '../archetype/graph';
 import { unmarkRow } from '../archetype/marks';
 import {
   dropTraits,
+  moveArchetypeEntities,
   moveEntity,
   NONE,
   removeEntityTrait,
@@ -10,11 +11,12 @@ import {
   removeTraitFromEntity,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnTraitList, startList } from '../command/batch';
 import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
-import { assertAliveOrWorldDestroyed } from '../entity/entity-index';
+import { assertAliveOrWorldDestroyed, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
@@ -78,6 +80,80 @@ export function removeOneTrait(
   } finally {
     endRootDefer(ctx);
   }
+}
+
+/**
+ * The removal of traits from every entity of some archetypes at once. It applies under the
+ * conditions of the quiet removal of one trait, held for all of them: nothing is waiting to
+ * settle and each trait is a plain one nobody listens to. Then the entities of each archetype
+ * lose the traits in one move. Returns false, having changed nothing, when any of that does not
+ * hold.
+ */
+export function removeTraitsFromArchetypes(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+): boolean {
+  if (ctx.deferDepth !== 0 || ctx.unsettled || ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let removed: TraitInstance[] | undefined;
+  let quiet = true;
+  for (let i = 0; i < traits.length && quiet; i++) {
+    const trait = traits[i];
+    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
+      quiet = false;
+      continue;
+    }
+    // A trait the world has never seen is held by no entity.
+    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+    if (instance === undefined) continue;
+    if (!isTraitQuiet(instance)) quiet = false;
+    else if (removed === undefined) {
+      removed = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
+    } else if (!removed.includes(instance)) removed.push(instance);
+  }
+  if (removed === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, NONE, NONE, removed);
+  returnTraitList(batch, removed);
+  // A removal can ask for a review, which waits for the world to be at rest.
+  if (ctx.unsettled) settleWorld(ctx);
+  return quiet;
+}
+
+/** Removes traits from each entity of a list the caller owns, in its order. The list waits as one command. */
+export function removeTraitsFromEntities(
+  ctx: WorldContext,
+  entities: Entity[],
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  if (entities.length === 0 || traits.length === 0) return;
+  deferCommand(ctx, applyRemoveFromEntities, ctx.worldEntity!, entities, traits);
+  if (ctx.deferDepth === 0) settleWorld(ctx);
+}
+
+/**
+ * The removal from a list as a command. It names the world entity, which lives as long as the
+ * world. An entity that died while the list waited is passed over. One that throws does not stop
+ * the rest and the first error is rethrown at the end.
+ */
+function applyRemoveFromEntities(
+  ctx: WorldContext,
+  _world: Entity,
+  entities: Entity[],
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  let failure: { error: unknown } | undefined;
+  for (let i = 0; i < entities.length; i++) {
+    if (!isEntityAlive(ctx.entityIndex, entities[i])) continue;
+    try {
+      if (traits.length === 1) applyRemoveOne(ctx, entities[i], traits[0]);
+      else applyRemoveSeveral(ctx, entities[i], traits);
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) throw failure.error;
 }
 
 /** Removes several traits from an array already owned by the entry point. */
