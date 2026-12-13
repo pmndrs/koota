@@ -388,7 +388,7 @@ export type SelectionLayout = {
    * Column walks over tables, individual rows, gathered groups and sorted lists.
    */
   rowWalk: RowWalk | null;
-  tableWalk: RowWalk | null;
+  tableWalk: TableWalk | null;
   groupWalk: GroupWalk | null;
   listWalk: ListWalk | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
@@ -398,6 +398,8 @@ export type SelectionLayout = {
 };
 
 export type RowCallback = (...args: any[]) => void;
+/** Each nesting depth caches callbacks by archetype id. */
+export type TableWalk = RowWalk & { visits: (unknown[] | undefined)[] };
 export type RowWalk = (
   ctx: WorldContext,
   callback: RowCallback,

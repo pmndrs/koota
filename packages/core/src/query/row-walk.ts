@@ -22,6 +22,7 @@ import type {
   RowCallback,
   RowWalk,
   SelectionLayout,
+  TableWalk,
 } from './types';
 
 let walkSerial = 0;
@@ -335,7 +336,7 @@ function createPartialTablesError(query: QueryInstance) {
  * in Maglev code until then. Maglev inlines two calls deep, so the callback is called three
  * deep and is compiled on its own in the meantime.
  */
-function compileTableWalk(binding: ViewBinding): RowWalk {
+function compileTableWalk(binding: ViewBinding): TableWalk {
   const names = binding.instances.map((_, i) => `c${i}`);
   return new Function(
     'binding',
@@ -352,7 +353,7 @@ function compileTableWalk(binding: ViewBinding): RowWalk {
   function hand(visit, callback, count, offset) {
     visit(callback, count, offset);
   }
-  return function tables(ctx, callback, runs, stores) {
+  function tables(ctx, callback, runs, stores) {
     const visits = stack[binding.walkDepth - 1] ??= [];
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
@@ -361,8 +362,10 @@ function compileTableWalk(binding: ViewBinding): RowWalk {
       hand(visit, callback, count, offset);
       offset = end;
     }
-  }`
-  )(binding) as RowWalk;
+  }
+  tables.visits = stack;
+  return tables;`
+  )(binding) as TableWalk;
 }
 
 /**

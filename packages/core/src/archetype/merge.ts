@@ -59,4 +59,5 @@ export function leaveTables(
   for (let i = 0; i < graph.nodes.length; i++) graph.nodes[i].edges[edge] = undefined;
   graph.revision++;
   for (let i = 0; i < graph.merged.length; i++) graph.merged[i]();
+  return emptied;
 }

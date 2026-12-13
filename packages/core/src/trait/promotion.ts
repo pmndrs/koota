@@ -4,7 +4,7 @@ import { sharedSpace } from '../archetype/space';
 import type { Archetype } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
-import { weighRowWalks } from '../query/archetypes';
+import { releaseQueryTables, weighRowWalks } from '../query/archetypes';
 import type { QueryInstance } from '../query/types';
 import { revokeTableAccess } from '../storage/entity-access';
 import type { WorldContext } from '../world/types';
@@ -322,7 +322,7 @@ function promoteTrait(trait: Trait): boolean | void {
     instance.splits = false;
     instance.store = store;
     instance.inArchetype = [];
-    leaveTables(
+    const retired = leaveTables(
       graph,
       instance,
       (eid) => read(ctx, eid, table as never),
@@ -331,6 +331,7 @@ function promoteTrait(trait: Trait): boolean | void {
         holdTraitMembership(eid, instance);
       }
     );
+    releaseQueryTables(ctx, retired);
     graph.space.tables.delete(trait.id);
   }
   // The trait's first reader, writer and list of archetypes stay on it. Emptied, they find no row

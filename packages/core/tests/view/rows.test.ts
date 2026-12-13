@@ -11,6 +11,7 @@ import {
   trait,
   Where,
 } from '../../src';
+import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -125,6 +126,36 @@ describe('Query rows', () => {
     expect(Active.storage).toBe('table');
     expect(rows()).toBe(64);
   });
+
+  it.skipIf(!hasNativeGc())(
+    'releases columns when an unrelated tag moves to sparse storage',
+    async () => {
+      const Point = trait({ x: f32(1) });
+      const Active = trait();
+      const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
+      const all = world.query(Point);
+
+      await expect(
+        waitForFinalization((registry) => {
+          all.eachTable(() => {
+            all.eachTable(({ x }) => registry.register(x.buffer, 'positions'));
+          });
+          for (let frame = 0; frame < 4; frame++) {
+            for (const point of points) {
+              point.remove(Active);
+              point.add(Active);
+            }
+          }
+          expect(Active.storage).toBe('sparse');
+        })
+      ).resolves.toBe(true);
+
+      all.eachTable(({ x }, { count }) => {
+        expect(count).toBe(points.length);
+        expect(x[0]).toBe(1);
+      });
+    }
+  );
 
   it('rejects partial tables and optional columns', () => {
     const Point = trait({ x: 0 });
