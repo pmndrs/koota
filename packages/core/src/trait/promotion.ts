@@ -1,14 +1,17 @@
 import { findWithoutArchetype } from '../archetype/graph';
-import { leaveTables } from '../archetype/merge';
-import { sharedSpace } from '../archetype/space';
+import { enterTables, leaveTables } from '../archetype/merge';
+import { ensureTraitTable, sharedSpace } from '../archetype/space';
 import type { Archetype } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { releaseQueryTables, weighRowWalks } from '../query/archetypes';
 import type { QueryInstance } from '../query/types';
-import { revokeTableAccess } from '../storage/entity-access';
+import { noop } from '../storage/accessors';
+import { revokeEntityAccess } from '../storage/entity-access';
+import { dropColumns } from '../storage/table';
+import type { TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
-import { holdTraitMembership } from './membership';
+import { dropEntityMembership, holdTraitMembership } from './membership';
 import { getTraitInstance } from './registry';
 import { ensureSharedStore } from './shared-records';
 import { applyStorage, type WritableContext } from './trait';
@@ -290,51 +293,98 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
 }
 
 /**
- * Moves a table trait to storage by entity id in every world that uses it. Each world must be at
- * rest, with no walk or scope open and no entity dying, since rows move and every compiled reader
- * of the trait is replaced. The world that asked is, and another that is not waits for the next
- * review. The values and what each entity holds stay as they are, so no hook runs and no query
- * gains or loses an entity.
+ * Moves a plain trait between the tables and storage by entity id, in every world that uses it.
+ * A review moves a trait out and a walk of whole tables brings it back for good, so a trait moves
+ * at most twice. Each world must be at rest, with no walk or scope open and no entity dying, since
+ * rows move and every compiled reader of the trait is replaced. Nothing moves when one is not,
+ * and false is returned. The values and what each entity holds stay as they are, so no hook runs
+ * and no query gains or loses an entity.
  */
-function promoteTrait(trait: Trait): boolean | void {
+function moveTrait(trait: Trait, to: TraitStorage): boolean {
   const context = trait[$internal] as WritableContext;
-  // Another world's review may have moved it since this one was asked for.
-  if (context.storage !== 'table') return;
   const worlds: WorldContext[] = [];
   for (let i = 0; i < context.worlds.length; i++) {
     const ctx = context.worlds[i].deref();
-    if (ctx !== undefined) worlds.push(ctx);
+    if (ctx === undefined) continue;
+    if (ctx.deferDepth !== 0 || ctx.archetypes.leavingId !== -1) return false;
+    worlds.push(ctx);
   }
-  for (let i = 0; i < worlds.length; i++) {
-    if (worlds[i].deferDepth !== 0 || worlds[i].archetypes.leavingId !== -1) return true;
-  }
-  const read = context.get;
-  const tables = worlds.map((ctx) => getTraitInstance(ctx.traitInstances, trait)!.store);
-  applyStorage(trait, context, 'sparse');
+  // A value is read with the accessors of the storage it leaves and written with those of the
+  // storage it joins.
+  const { get, remove } = context;
+  applyStorage(trait, context, to);
   const add = context.add;
+  const write = context.rowAccessors?.write;
   for (let i = 0; i < worlds.length; i++) {
     const ctx = worlds[i];
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     const graph = ctx.archetypes;
-    const table = tables[i];
-    const store =
-      graph.space === sharedSpace ? (ensureSharedStore(trait) as never) : context.createStore();
-    instance.splits = false;
-    instance.store = store;
-    instance.inArchetype = [];
-    const retired = leaveTables(
-      graph,
-      instance,
-      (eid) => read(ctx, eid, table as never),
-      (eid, value) => {
-        add(ctx, eid, store, value as never);
-        holdTraitMembership(eid, instance);
+    const from = instance.store;
+    // The table stays in its space while the trait is away, and so do the reader, writer and
+    // list of archetypes the trait first took from it. They serve again when it comes back.
+    const table = ensureTraitTable(graph.space, trait);
+    if (to === 'sparse') {
+      const store =
+        graph.space === sharedSpace ? (ensureSharedStore(trait) as never) : context.createStore();
+      instance.splits = false;
+      instance.store = store;
+      instance.inArchetype = [];
+      const retired = leaveTables(
+        graph,
+        instance,
+        (eid) => get(ctx, eid, from),
+        (eid, value) => {
+          add(ctx, eid, store, value as never);
+          holdTraitMembership(eid, instance);
+        }
+      );
+      for (let j = 0; j < retired.length; j++) {
+        table.inArchetype[retired[j].id] = false;
+        dropColumns(table.store, retired[j].id);
       }
-    );
-    releaseQueryTables(ctx, retired);
-    graph.space.tables.delete(trait.id);
+      releaseQueryTables(ctx, retired);
+    } else {
+      instance.splits = true;
+      instance.store = table.store as never;
+      instance.inArchetype = table.inArchetype;
+      enterTables(
+        graph,
+        instance,
+        (eid) => {
+          const value = get(ctx, eid, from);
+          if (remove !== noop) remove(eid, from);
+          dropEntityMembership(eid, instance);
+          return value;
+        },
+        (archetype, row, value) => write?.(table.store, archetype, row, value)
+      );
+      // Every mark went with the membership it followed. The column stays, empty.
+      instance.marks = null;
+    }
   }
-  // The trait's first reader, writer and list of archetypes stay on it. Emptied, they find no row
-  // for any entity and go on to where the trait is stored now.
-  revokeTableAccess(trait, tables);
+  if (to === 'table') {
+    // Nothing is kept by entity id any more, in the store those worlds shared or through the trait.
+    context.sharedStore = undefined;
+    revokeEntityAccess(trait);
+  }
+  return true;
+}
+
+/** Moves a table trait out for a review. True when a world was not at rest, so it is asked again. */
+function promoteTrait(trait: Trait): boolean | void {
+  // Another world's review may have moved it since this one was asked for.
+  if (trait[$internal].storage === 'table' && !moveTrait(trait, 'sparse')) return true;
+}
+
+/**
+ * Keeps a trait in tables for good, as setStorage does before a world uses it. A walk of whole
+ * tables asks for this of every trait its query names, since a trait that left the tables would
+ * leave it rows to pick out. A trait a review has moved out is brought back first, and one asked
+ * for while a world is not at rest is left where it is until it is asked for again.
+ */
+export function keepTraitInTables(trait: Trait) {
+  const context = trait[$internal] as WritableContext;
+  // A declared storage is final, and a machine stores its states by entity id itself.
+  if (context.pinned || context.machine !== undefined) return;
+  if (context.storage === 'table' || moveTrait(trait, 'table')) context.pinned = true;
 }

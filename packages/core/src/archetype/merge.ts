@@ -61,3 +61,38 @@ export function leaveTables(
   for (let i = 0; i < graph.merged.length; i++) graph.merged[i]();
   return emptied;
 }
+
+/**
+ * Brings a trait back into a world's tables. Every entity that holds it moves to the archetype
+ * that has it, so its holders sit apart from the entities that lack it again. The caller takes
+ * each entity's value from where the trait was kept before the row moves and writes it into the
+ * new row. Nothing is told, since no entity gains or loses anything.
+ */
+export function enterTables(
+  graph: ArchetypeGraph,
+  instance: TraitInstance,
+  take: (eid: number) => unknown,
+  write: (archetype: number, row: number, value: unknown) => void
+) {
+  const { masks, bitflag } = instance;
+  // An archetype made here holds the trait already, so only those there now are gone through.
+  const count = graph.nodes.length;
+  for (let i = 0; i < count; i++) {
+    const from = graph.nodes[i];
+    const entities = from.entities;
+    let to: Archetype | undefined;
+    // The last row leaves first, so the row that fills a hole has been looked at.
+    for (let row = entities.length - 1; row >= 0; row--) {
+      const entity = entities[row];
+      const eid = getEntityId(entity);
+      if ((masks[eid >>> 10][(eid & 1023) << 2] & bitflag) === 0) continue;
+      const value = take(eid);
+      to ??= stepArchetype(graph, from, instance);
+      write(to.id, moveRow(graph, entity, eid, to, from, false), value);
+    }
+    // As when two archetypes merge, a list that swaps one for the other gets a higher stamp.
+    if (to !== undefined) to.version += from.version + 2;
+  }
+  graph.revision++;
+  for (let i = 0; i < graph.merged.length; i++) graph.merged[i]();
+}

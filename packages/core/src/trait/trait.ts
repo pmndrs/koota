@@ -191,14 +191,6 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
 }
 
 /**
- * Keeps a trait in the storage it has, as setStorage does before a world uses it. A walk of
- * whole tables asks for this, since a trait that left the tables would leave it rows to pick out.
- */
-export function pinTraitStorage(trait: Trait) {
-  (trait[$internal] as WritableContext).pinned = true;
-}
-
-/**
  * Stores a trait by entity id from here on, when it is still free to move: no world uses it yet
  * and setStorage has not been called on it. A machine does this to its states, which come and go
  * on an entity by design.

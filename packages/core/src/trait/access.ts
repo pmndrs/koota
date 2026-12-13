@@ -11,7 +11,7 @@ import {
 } from '../storage/accessors';
 import type { Schema } from '../storage/types';
 import type { World } from '../world/types';
-import { AccessCache } from './access-cache';
+import { AccessCache, releaseAccessCache } from './access-cache';
 import { notifyChangeSubscribers } from './hooks';
 import { createTraitMembershipError, hasTraitMembership } from './membership';
 import { storageHook } from './storage-hook';
@@ -33,22 +33,51 @@ export function access<T extends Trait>(trait: T): TraitAccess<T> {
       'Koota: access takes a trait with data. A tag has none and relation data is read through a pair.'
     );
   }
-  return (ctx.access ??= createAccess(
-    trait,
-    (ctx.accessCache = new AccessCache())
-  )) as TraitAccess<T>;
+  if (ctx.access === undefined) {
+    const cache = (ctx.accessCache = new AccessCache());
+    ctx.access = createAccess(trait, cache);
+    // A trait the world moved out of the tables may come back, so its access starts as a table
+    // access that has moved.
+    if (ctx.storage === 'sparse' && !ctx.pinned && ctx.machine === undefined) {
+      moveAccessCache(ctx, cache);
+    }
+  }
+  return ctx.access as TraitAccess<T>;
+}
+
+/** Sets the cache of a table access aside for one that finds the trait by entity id. */
+function moveAccessCache(ctx: Trait[typeof $internal], cache: AccessCache) {
+  const moved = (cache.moved = new AccessCache());
+  cache.away = true;
+  moved.table = cache;
+  ctx.accessCache = moved;
 }
 
 /**
  * Switches a trait's access after its storage changed. An unpinned table access adds a moved
  * cache once (M1 -> M2) instead of mutating the access object or existing M1 caches, preserving
- * V8 constant-field tracking for all callers and keeping destructured functions valid.
+ * V8 constant-field tracking for all callers and keeping destructured functions valid. A trait
+ * that comes back to the tables turns the away field of that cache false, and it serves again.
  */
 function rebuildAccess(trait: Trait) {
   const ctx = trait[$internal];
-  if (ctx.access === undefined) return;
-  if (ctx.storage === 'sparse' && !ctx.pinned && ctx.accessCache !== undefined) {
-    ctx.accessCache = ctx.accessCache.moved = new AccessCache();
+  const cache = ctx.accessCache;
+  if (ctx.access === undefined || cache === undefined) return;
+  if (ctx.storage === 'sparse' && !ctx.pinned) return moveAccessCache(ctx, cache);
+  const table = cache.table;
+  if (ctx.storage === 'table' && table !== undefined) {
+    table.away = false;
+    // What it remembers still stands unless its world was reset or destroyed, or another world
+    // took the trait, while it was set aside.
+    const bound = table.ctx;
+    if (
+      bound !== undefined &&
+      (bound.traitInstances[trait.id] !== table.instance ||
+        (table.settled && ctx.worlds.length !== 1))
+    ) {
+      releaseAccessCache(table);
+    }
+    ctx.accessCache = table;
     return;
   }
   Object.assign(ctx.access, createAccess(trait, (ctx.accessCache = new AccessCache())));
@@ -62,7 +91,8 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
   const schema = trait.schema as Schema;
   const check = (writing: boolean) => (assertsEnabled ? `check(world, entity, ${writing});` : '');
   const table = storage === 'table';
-  const dynamic = table && !pinned;
+  // The world may still move the trait between the tables and storage by entity id.
+  const dynamic = !pinned && traitCtx.machine === undefined;
   // Shifts extract page and slot straight from the handle without wide masks.
   const tableLocate =
     'var w = c.rows[(entity << 8) >>> 18], s = (entity << 22) >>> 21, p = w[s], o = w[s + 1], store = c.store;';
@@ -131,26 +161,22 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
     return {
       read(world, entity) {
         ${check(false)}
-        const m = cache.moved;
-        if (m !== undefined) return readSparse(m, world, entity);
+        if (cache.away === true) return readSparse(cache.moved, world, entity);
         return readTable(cache, world, entity);
       },
       readInto(world, entity, out) {
         ${check(false)}
-        const m = cache.moved;
-        if (m !== undefined) return readIntoSparse(m, world, entity, out);
+        if (cache.away === true) return readIntoSparse(cache.moved, world, entity, out);
         return readIntoTable(cache, world, entity, out);
       },
       write(world, entity, value) {
         ${check(true)}
-        const m = cache.moved;
-        if (m !== undefined) writeSparse(m, world, entity, value);
+        if (cache.away === true) writeSparse(cache.moved, world, entity, value);
         else writeTable(cache, world, entity, value);
       },
       has(world, entity) {
         ${assertsEnabled ? 'assertAlive(world[internal], entity);' : ''}
-        const m = cache.moved;
-        if (m !== undefined) return hasSparse(m, world, entity);
+        if (cache.away === true) return hasSparse(cache.moved, world, entity);
         return hasTable(cache, world, entity);
       },
     };`

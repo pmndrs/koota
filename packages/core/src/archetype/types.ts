@@ -90,7 +90,10 @@ export type ArchetypeSpace = {
    * the space has leased has a page here, the shared empty one until a row is written.
    */
   rows: Uint32Array[];
-  /** The table of each table trait used in the space, by trait id. */
+  /**
+   * The table of each table trait used in the space, by trait id. One that left the tables keeps
+   * its table here, emptied, and finds it again if it comes back.
+   */
   tables: Map<number, TraitTable>;
 };
 
@@ -125,7 +128,10 @@ export type ArchetypeGraph = {
    * to mean another archetype.
    */
   retired: number[];
-  /** Called once archetypes have been merged away, so whoever lists archetypes finds them again. */
+  /**
+   * Called once a trait has left the tables or come back to them, so whoever lists archetypes by
+   * their traits finds them again.
+   */
   merged: (() => void)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];

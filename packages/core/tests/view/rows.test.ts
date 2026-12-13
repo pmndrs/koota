@@ -10,8 +10,10 @@ import {
   relation,
   trait,
   Where,
+  type Entity,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
+import { members } from '../utils/members';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -126,6 +128,37 @@ describe('Query rows', () => {
 
     expect(Active.storage).toBe('table');
     expect(rows()).toBe(64);
+  });
+
+  it('brings traits that moved to sparse storage back to whole tables', () => {
+    const Point = trait({ x: f32(0) });
+    const Heat = trait({ value: 0 });
+    const Hidden = trait();
+    const points = Array.from({ length: 64 }, (_, i) => world.spawn(Point({ x: i })));
+    for (let frame = 0; frame < 40; frame++) {
+      for (const point of points) {
+        point.add(Hidden, Heat);
+        point.remove(Hidden, Heat);
+      }
+    }
+    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
+    points.forEach((point, i) => {
+      point.add(Heat({ value: i }));
+      if (i % 2 === 1) point.add(Hidden);
+    });
+
+    const visible: Entity[] = [];
+    world.query(Point, Heat, Not(Hidden)).eachTable((point, heat, { count, entities }) => {
+      for (let row = 0; row < count; row++) {
+        expect(heat.value[row]).toBe(point.x[row]);
+        visible.push(entities[row]);
+      }
+    });
+
+    expect([Hidden.storage, Heat.storage]).toEqual(['table', 'table']);
+    expect(members(visible)).toEqual(members(points.filter((_, i) => i % 2 === 0)));
+    expect(points[3].get(Heat)).toEqual({ value: 3 });
+    expect(points[3].has(Hidden)).toBe(true);
   });
 
   it.skipIf(!hasNativeGc())(

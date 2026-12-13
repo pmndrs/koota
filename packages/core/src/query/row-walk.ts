@@ -5,8 +5,7 @@ import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { requestFragmentationReview } from '../trait/promotion';
-import { pinTraitStorage } from '../trait/trait';
+import { keepTraitInTables, requestFragmentationReview } from '../trait/promotion';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -285,7 +284,14 @@ export function walkQueryTables(
   binding: ViewBinding,
   callback: RowCallback
 ) {
-  const layout = ensureSelectionLayout(query, binding);
+  let layout = ensureSelectionLayout(query, binding);
+  if (layout.tableWalk === null) {
+    // Whole tables stay whole only while every trait the query names stays in them. One that has
+    // left comes back here, and the query is laid out again around where its traits are now.
+    const named = query.traitInstances;
+    for (let i = 0; i < named.length; i++) keepTraitInTables(named[i].trait);
+    layout = ensureSelectionLayout(query, binding);
+  }
   if (!layout.required || layout.global) {
     throw new Error(
       'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
@@ -301,20 +307,14 @@ export function walkQueryTables(
   ) {
     throw createPartialTablesError(query);
   }
-  let walk = layout.tableWalk;
-  if (walk === null) {
-    // Whole tables stay whole only while every trait the query names stays in them.
-    const named = query.traitInstances;
-    for (let i = 0; i < named.length; i++) pinTraitStorage(named[i].trait);
-    walk = layout.tableWalk = compileTableWalk(binding);
-  }
+  const walk = (layout.tableWalk ??= compileTableWalk(binding));
   if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
   guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
 }
 
-/** Names a plain trait that left the tables, since only its storage can be set. */
+/** Names a plain trait that is out of the tables, since only its storage can be set. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
     const { kind, machine, storage } = instance.trait[$internal];

@@ -64,7 +64,7 @@ actions(world).spawnPlayer()
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` needs every selected trait to share one storage. Select the table traits or the sparse ones, or use `each`.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
-- Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. The first call pins the query's traits to table storage and throws if one is already sparse. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
+- Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. The first call pins the query's traits to table storage, moving back any Koota had made sparse, and throws if one was set to sparse. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
 

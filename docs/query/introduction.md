@@ -77,7 +77,7 @@ world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
 })
 ```
 
-The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables. The first `eachTable` on a query [pins](../trait/introduction.md#specifying-storage) its traits to table storage, and throws if one of them is already sparse. Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
+The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables. The first `eachTable` on a query [pins](../trait/introduction.md#specifying-storage) its traits to table storage and moves back any that Koota had made sparse. It throws for a trait you set to sparse, and for a moved one when that first call is inside a walk, a hook or `world.defer`. Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
 
 As with `eachRow`, writes bypass change detection. Adds, removals and destroys wait until the walk ends. Spawns are immediate and join the next walk. Use `count` even when an array has spare capacity, and read the columns again after a spawn that might grow a table. Keep the table and its columns only for the callback.
 
