@@ -14,7 +14,7 @@ import type { World } from '../world/types';
 import { AccessCache, releaseAccessCache } from './access-cache';
 import { notifyChangeSubscribers } from './hooks';
 import { createTraitMembershipError, hasTraitMembership } from './membership';
-import { storageHook } from './storage-hook';
+import { isMovable } from './trait';
 import type { Trait, TraitAccess } from './types';
 
 /**
@@ -36,11 +36,10 @@ export function access<T extends Trait>(trait: T): TraitAccess<T> {
   if (ctx.access === undefined) {
     const cache = (ctx.accessCache = new AccessCache());
     ctx.access = createAccess(trait, cache);
-    // A trait the world moved out of the tables may come back, so its access starts as a table
+    (ctx as { onStorage: typeof rebuildAccess }).onStorage = rebuildAccess;
+    // A trait that was moved out of the tables may come back, so its access starts as a table
     // access that has moved.
-    if (ctx.storage === 'sparse' && !ctx.pinned && ctx.machine === undefined) {
-      moveAccessCache(ctx, cache);
-    }
+    if (ctx.storage === 'sparse' && isMovable(ctx)) moveAccessCache(ctx, cache);
   }
   return ctx.access as TraitAccess<T>;
 }
@@ -54,45 +53,55 @@ function moveAccessCache(ctx: Trait[typeof $internal], cache: AccessCache) {
 }
 
 /**
- * Switches a trait's access after its storage changed. An unpinned table access adds a moved
- * cache once (M1 -> M2) instead of mutating the access object or existing M1 caches, preserving
- * V8 constant-field tracking for all callers and keeping destructured functions valid. A trait
- * that comes back to the tables turns the away field of that cache false, and it serves again.
+ * Switches a trait's access after its storage changed. A table access the trait domain may move
+ * adds a moved cache once (M1 -> M2) instead of mutating the access object or existing M1
+ * caches, preserving V8 constant-field tracking for all callers and keeping destructured
+ * functions valid. From then on a move only turns the away field of the table cache, and the
+ * cache of the storage the trait is in serves.
  */
 function rebuildAccess(trait: Trait) {
   const ctx = trait[$internal];
   const cache = ctx.accessCache;
   if (ctx.access === undefined || cache === undefined) return;
-  if (ctx.storage === 'sparse' && !ctx.pinned) return moveAccessCache(ctx, cache);
-  const table = cache.table;
-  if (ctx.storage === 'table' && table !== undefined) {
+  const table = cache.table ?? cache;
+  const moved = table.moved;
+  if (ctx.storage === 'sparse' && !ctx.pinned) {
+    if (moved === undefined) return moveAccessCache(ctx, table);
+    table.away = true;
+    serveAccessCache(trait, moved);
+  } else if (ctx.storage === 'table' && moved !== undefined) {
     table.away = false;
-    // What it remembers still stands unless its world was reset or destroyed, or another world
-    // took the trait, while it was set aside.
-    const bound = table.ctx;
-    if (
-      bound !== undefined &&
-      (bound.traitInstances[trait.id] !== table.instance ||
-        (table.settled && ctx.worlds.length !== 1))
-    ) {
-      releaseAccessCache(table);
-    }
-    ctx.accessCache = table;
-    return;
-  }
-  Object.assign(ctx.access, createAccess(trait, (ctx.accessCache = new AccessCache())));
+    serveAccessCache(trait, table);
+  } else Object.assign(ctx.access, createAccess(trait, (ctx.accessCache = new AccessCache())));
 }
 
-storageHook.access = rebuildAccess;
+/**
+ * Puts a cache that was set aside back in use. What it remembers still stands unless its world
+ * was reset or destroyed, the trait has another store there, or another world took the trait,
+ * while it was set aside. It is only written when it has to forget, so its fields stay constants.
+ */
+function serveAccessCache(trait: Trait, cache: AccessCache) {
+  const ctx = trait[$internal];
+  const instance = cache.ctx?.traitInstances[trait.id];
+  if (
+    cache.ctx !== undefined &&
+    (instance !== cache.instance ||
+      instance!.store !== cache.store ||
+      (cache.settled && ctx.worlds.length !== 1))
+  ) {
+    releaseAccessCache(cache);
+  }
+  ctx.accessCache = cache;
+}
 
 function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
   const traitCtx = trait[$internal];
-  const { id, storage, type, pinned } = traitCtx;
+  const { id, storage, type } = traitCtx;
   const schema = trait.schema as Schema;
   const check = (writing: boolean) => (assertsEnabled ? `check(world, entity, ${writing});` : '');
   const table = storage === 'table';
-  // The world may still move the trait between the tables and storage by entity id.
-  const dynamic = !pinned && traitCtx.machine === undefined;
+  // The trait may still move between the tables and storage by entity id.
+  const dynamic = isMovable(traitCtx);
   // Shifts extract page and slot straight from the handle without wide masks.
   const tableLocate =
     'var w = c.rows[(entity << 8) >>> 18], s = (entity << 22) >>> 21, p = w[s], o = w[s + 1], store = c.store;';

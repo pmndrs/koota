@@ -128,11 +128,6 @@ export type ArchetypeGraph = {
    * to mean another archetype.
    */
   retired: number[];
-  /**
-   * Called once a trait has left the tables or come back to them, so whoever lists archetypes by
-   * their traits finds them again.
-   */
-  merged: (() => void)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */

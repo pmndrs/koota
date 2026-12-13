@@ -65,12 +65,17 @@ export function releaseSharedRecords(
     if (shared === undefined) continue;
     const instance = instances[trait.id];
     if (instance === undefined || instance.store !== shared) continue;
-    if (Array.isArray(shared)) for (const page of ownedPages) shared[page] = undefined;
-    else {
-      for (const key in shared as Record<string, unknown[]>) {
-        const columns = (shared as Record<string, unknown[]>)[key];
-        for (const page of ownedPages) columns[page] = undefined;
-      }
+    releaseStorePages(shared, ownedPages);
+  }
+}
+
+/** Lets go of the pages of entity ids a store keeps for a world. */
+export function releaseStorePages(store: unknown, pages: number[]) {
+  if (Array.isArray(store)) for (const page of pages) store[page] = undefined;
+  else {
+    for (const key in store as Record<string, unknown[]>) {
+      const columns = (store as Record<string, unknown[]>)[key];
+      for (const page of pages) columns[page] = undefined;
     }
   }
 }

@@ -141,7 +141,7 @@ export type ViewBinding = {
   targets: (SparseSet | undefined)[];
   /** What the query last laid out for this selection, made on first use. */
   layout: SelectionLayout | null;
-  /** A row walk still needs its columns together after the layout is rebuilt. */
+  /** An eachRow has walked the selection, which needs its traits to share rows. */
   usesRows: boolean;
   /** The live view a supplier keeps for this selection, created on first use. */
   view: LiveView | null;

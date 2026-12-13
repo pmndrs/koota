@@ -80,6 +80,7 @@ export function registerQuery<T extends QueryParameter[]>(
     seenAt: -1,
     exitedAt: -1,
     stamp: -1,
+    stampBase: 0,
     sequence: null,
     counted: 0,
     walks: 0,

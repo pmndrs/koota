@@ -165,19 +165,33 @@ describe('Query rows', () => {
     }
   );
 
-  it('leaves all traits sparse when another world blocks a return to tables', () => {
+  it('walks whole tables while another world blocks the return of their traits', () => {
     const Heat = trait({ value: 0 });
     const Hidden = trait();
     toggle(world.spawn(), Heat, Hidden);
+    const hot = Array.from({ length: 4 }, (_, i) => world.spawn(Heat({ value: i })));
+    world.spawn(Heat, Hidden);
     const query = world.query(Heat, Not(Hidden));
     const other = createWorld();
     other.spawn(Hidden);
-    other.defer(() => {
-      expect(() => query.eachTable(vi.fn())).toThrow(/whole tables/);
-    });
-    expect([Heat.storage, Hidden.storage]).toEqual(['sparse', 'sparse']);
-    query.eachTable(vi.fn());
+    const double = () => {
+      const seen: Entity[] = [];
+      query.eachTable((heat, { count, entities }) => {
+        for (let row = 0; row < count; row++) {
+          heat.value[row] *= 2;
+          seen.push(entities[row]);
+        }
+      });
+      return seen;
+    };
+
+    other.defer(() => expect(members(double())).toEqual(members(hot)));
+    expect(Hidden.storage).toBe('sparse');
+    expect(hot.map((entity) => entity.get(Heat)!.value)).toEqual([0, 2, 4, 6]);
+
+    expect(members(double())).toEqual(members(hot));
     expect([Heat.storage, Hidden.storage]).toEqual(['table', 'table']);
+    expect(hot.map((entity) => entity.get(Heat)!.value)).toEqual([0, 4, 8, 12]);
     other.destroy();
   });
 
@@ -211,10 +225,10 @@ describe('Query rows', () => {
     expect(points[3].get(Heat)).toEqual({ value: 3 });
     expect(points[3].has(Hidden)).toBe(true);
 
+    // The walk held them in tables only while its query lived.
     world.reset();
-    toggle(world.spawn(), Point, Heat, Hidden);
-    expect(Point.storage).toBe('sparse');
-    expect([Heat.storage, Hidden.storage]).toEqual(['table', 'table']);
+    toggle(world.spawn(Point), Heat, Hidden);
+    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
   });
 
   it('brings a selected trait that moved to sparse storage back to share rows with table data', () => {
@@ -242,6 +256,26 @@ describe('Query rows', () => {
     expect(Heat.storage).toBe('table');
     expect(points[4].get(Heat)).toEqual({ value: 4 });
     expect(points[3].has(Heat)).toBe(false);
+  });
+
+  it('walks rows of a trait in sparse storage from inside another walk', () => {
+    const Point = trait({ x: 0 });
+    const Heat = trait({ value: 0 });
+    const points = Array.from({ length: 8 }, (_, i) => world.spawn(Point({ x: i })));
+    toggle(points[0], Heat);
+    expect(Heat.storage).toBe('sparse');
+    points.forEach((point) => point.add(Heat({ value: 1 })));
+
+    let visited = 0;
+    world.query(Point).each(() => {
+      if (visited++ !== 0) return;
+      world.query(Point, Heat).eachRow((point, heat, row) => {
+        heat.value[row] += point.x[row];
+      });
+    });
+
+    expect(points.map((point) => point.get(Heat)!.value)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(Heat.storage).toBe('table');
   });
 
   it.skipIf(!hasNativeGc())(

@@ -9,8 +9,8 @@ import type { Archetype, ArchetypeGraph } from './types';
  * Takes a trait out of a world's tables. Every archetype that holds it gives its rows to the
  * archetype without it, so the entities that differ only by the trait sit side by side again. The
  * caller reads each entity's value before its row moves and stores it afterwards, wherever the
- * trait lives now. The emptied archetypes give back their ids and columns. Nothing is told, since
- * no entity gains or loses anything.
+ * trait lives now. The emptied archetypes give back their ids and columns and are returned.
+ * No hook runs, since no entity gains or loses anything.
  */
 export function leaveTables(
   graph: ArchetypeGraph,
@@ -37,8 +37,7 @@ export function leaveTables(
       moveRow(graph, entity, eid, to, to, false);
       write(eid, value);
     }
-    // The count of rows that came and went here goes with them, plus two so merging two nodes
-    // into one still strictly raises stampArchetypes(nodes).
+    // The count of rows that came and went here goes with them.
     to.version += from.version + 2;
   }
   const space = graph.space;
@@ -46,7 +45,7 @@ export function leaveTables(
     const { id, instances, words } = emptied[i];
     for (let j = 0; j < instances.length; j++) {
       const member = instances[j];
-      // The trait that leaves drops its whole table at once.
+      // The caller decides what becomes of the columns of the trait that leaves.
       if (member === instance) continue;
       member.inArchetype[id] = false;
       dropColumns(member.store, id);
@@ -58,7 +57,6 @@ export function leaveTables(
   }
   for (let i = 0; i < graph.nodes.length; i++) graph.nodes[i].edges[edge] = undefined;
   graph.revision++;
-  for (let i = 0; i < graph.merged.length; i++) graph.merged[i]();
   return emptied;
 }
 
@@ -66,7 +64,7 @@ export function leaveTables(
  * Brings a trait back into a world's tables. Every entity that holds it moves to the archetype
  * that has it, so its holders sit apart from the entities that lack it again. The caller takes
  * each entity's value from where the trait was kept before the row moves and writes it into the
- * new row. Nothing is told, since no entity gains or loses anything.
+ * new row. No hook runs, since no entity gains or loses anything.
  */
 export function enterTables(
   graph: ArchetypeGraph,
@@ -90,9 +88,7 @@ export function enterTables(
       to ??= stepArchetype(graph, from, instance);
       write(to.id, moveRow(graph, entity, eid, to, from, false), value);
     }
-    // As when two archetypes merge, a list that swaps one for the other gets a higher stamp.
     if (to !== undefined) to.version += from.version + 2;
   }
   graph.revision++;
-  for (let i = 0; i < graph.merged.length; i++) graph.merged[i]();
 }

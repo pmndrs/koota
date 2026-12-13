@@ -3,6 +3,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
@@ -64,16 +65,16 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   destroyAll(): void;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
-   * the row, which indexes them all. The selected traits must share one storage and the query
-   * must require each of them. Writes to a column tell no one.
+   * the row, which indexes them all. The query must require each selected trait, and a trait
+   * declared sparse is only selected with others that are. The selected traits are kept in
+   * tables together for as long as the query lives. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
 
   /**
    * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. The query keeps its traits in tables until the world resets or
-   * is destroyed. Traits brought back from sparse storage stay in tables permanently.
-   * Column writes do not send change events.
+   * every selected column. Its traits are kept in tables for as long as the query lives, and
+   * one declared sparse makes the call throw. Column writes do not send change events.
    */
   eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
 
@@ -327,6 +328,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   exitedAt: number;
   /** The stamp the version of a query without a list or a hook was last moved at. */
   stamp: number;
+  /** What a stamp starts from, set when the query finds its source again. */
+  stampBase: number;
   /**
    * The query's entities as a kept sequence, for for...of and other readers that want one. It is
    * a view that owns its list and is made the first time one of them asks.
@@ -339,9 +342,9 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** A live eachTable query needs all its terms to keep matching whole tables. */
+  /** An eachTable has walked the query, which needs every trait it names in the tables. */
   usesTables: boolean;
-  /** Next walk count at which to review whether table traits fragment this query. */
+  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
@@ -356,6 +359,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
   storage: 'sparse' | 'table' | 'mixed';
+  /**
+   * Some selected traits are kept by entity id for good, by declaration or as states of a
+   * machine, and some are not. Their columns share no row, wherever the others are now.
+   */
+  apart: boolean;
   /** The query requires every selected trait, so each entity it takes holds them all. */
   required: boolean;
   /** The selection hands over a trait of the world, which has no column. */
@@ -400,6 +408,11 @@ export type SelectionLayout = {
   walkedAt: number;
   /** The compiled walks of eachRow over traits stored by entity id. */
   idWalks: IdWalks | null;
+  /**
+   * What reads and writes a row of the columns made for a gathered walk, by selected trait.
+   * Made the first time the selection is walked that way.
+   */
+  scratch: (ReturnType<typeof createLocatedAccessors> | undefined)[] | null;
 };
 
 export type RowCallback = (...args: any[]) => void;

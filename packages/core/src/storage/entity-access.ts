@@ -70,16 +70,16 @@ export function grantEntityAccess(
 }
 
 /**
- * Ends the access by entity id a trait took when it left the tables, now that it is back in
- * them. Its first reader, writer and list of archetypes were never replaced and find its rows
- * again. Only the moved flag is written, to false. The moved reader and writer keep their values
- * and the trait keeps its hidden class, so V8 goes on folding them for every other trait that
- * left the tables. The flag is written a second time, so from then on V8 reads it on each call
+ * Says whether a trait that once left the tables is away from them now. Its first reader, writer
+ * and list of archetypes were never replaced and find its rows again when it is back, and its
+ * moved reader and writer go on finding the one store it keeps by entity id. So only the moved
+ * flag is ever written, and the trait keeps its hidden class and V8 goes on folding the readers
+ * and writers of every trait. A flag written a second time is read on each call from then on,
  * for the traits that have one.
  */
-export function revokeEntityAccess(trait: Trait) {
+export function moveEntityAccess(trait: Trait, away: boolean) {
   const access = trait as EntityAccess;
-  if (access[$movedSparse] === true) access[$movedSparse] = false;
+  if (access[$movedSparse] === !away) access[$movedSparse] = away;
 }
 
 /** Resolves a callback passed to set by reading the current record from shared access. */
