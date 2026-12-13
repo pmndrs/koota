@@ -2,9 +2,10 @@ import { Not, R, type World } from 'koota';
 import { vec3 } from 'math';
 import { BlackHole } from '../../black-holes/traits';
 import { Position } from '../../bodies/traits';
+import { Pace } from '../../time/traits';
 import { G, LIGHT_SPEED } from '../../units';
 import { addSprite } from './renderer';
-import { Frame, Marker, OrbitCamera, Pace, WebGPURenderer } from './traits';
+import { Marker, OrbitCamera, WebGPURenderer } from './traits';
 
 const target = vec3.create();
 
@@ -19,7 +20,7 @@ export function followBlackHoles(world: World) {
     .select(R(Position))
     .each(({ x, y, z }, entity) => entity.add(Marker({ position: [x, y, z] })));
 
-  const blend = 1 - Math.exp(-world.get(Frame)!.seconds / 0.5);
+  const blend = 1 - Math.exp(-world.get(Pace)!.seconds / 0.5);
   world.query(Marker, R(Position), BlackHole).each((marker, { x, y, z }) => {
     vec3.set(target, x, y, z);
     vec3.lerp(marker.position, marker.position, target, blend);
@@ -61,7 +62,8 @@ export function drawBlackHoles(world: World) {
   // Compress the range of feeding rates so even a trickle shows, and ease over individual steps.
   // Disk orbits run in viewing seconds since a single galaxy step spans many orbits, and hold
   // while the simulation is paused
-  const seconds = world.get(Pace)!.speed > 0 ? world.get(Frame)!.seconds : 0;
+  const pace = world.get(Pace)!;
+  const seconds = pace.speed > 0 ? pace.seconds : 0;
   lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * (1 - Math.exp(-seconds / 0.3));
   lens.time += seconds;
 }

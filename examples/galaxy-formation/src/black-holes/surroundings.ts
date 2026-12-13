@@ -1,19 +1,17 @@
 import { access, record, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
-import { Gas } from '../gas/traits';
-import { findAround, found, gasTree } from '../gas/tree';
+import { Gas, GasTree } from '../gas/traits';
+import { findAround } from '../gas/tree';
 
 type Vector = { x: number; y: number; z: number };
-export type Neighbor = {
+type Neighbor = {
   entity: Entity;
   dx: number;
   dy: number;
   dz: number;
   r: number;
-  w: number;
   mass: number;
-  energy: number;
   density: number;
   soundSpeed: number;
   smoothing: number;
@@ -21,20 +19,6 @@ export type Neighbor = {
   vx: number;
   vy: number;
   vz: number;
-};
-
-/**
- * The gas a black hole sees, smoothed with the same kernel as the gas sees itself. Velocities are
- * relative to the black hole, and rotation is the kernel weighted speed the gas circles it at.
- */
-export const surroundings = {
-  smoothing: 0,
-  density: 0,
-  soundSpeed: 0,
-  // The bulk speed of the gas past the black hole
-  speed: 0,
-  rotation: 0,
-  neighbors: [] as Neighbor[],
 };
 
 const gases = access(Gas);
@@ -45,11 +29,16 @@ const gas = record(Gas);
 const mass = record(Mass);
 const velocity = record(Velocity);
 
-/** Gathers the NEIGHBORS nearest gas particles around a black hole and smooths over them. */
+/**
+ * The gas a black hole sees, smoothed with the same kernel as the gas sees itself. Velocities are
+ * relative to the black hole, and rotation is the kernel weighted speed the gas circles it at.
+ */
 export function survey(world: World, position: Vector, own: Vector) {
   const isGas = world.query(Position, Velocity, Mass, Gas);
   const neighbors: Neighbor[] = [];
-  findAround(position.x, position.y, position.z, NEIGHBORS, 0.5);
+  const gasTree = world.get(GasTree)!;
+  const { found } = gasTree;
+  findAround(gasTree, position.x, position.y, position.z, NEIGHBORS, 0.5);
 
   for (let n = 0; n < found.count; n++) {
     const j = found.indices[n];
@@ -67,9 +56,7 @@ export function survey(world: World, position: Vector, own: Vector) {
       dy,
       dz,
       r: Math.hypot(dx, dy, dz),
-      w: 0,
       mass: masses.readInto(world, entity, mass).value,
-      energy: gas.energy,
       density: gas.density,
       soundSpeed: gas.soundSpeed,
       smoothing: gas.smoothing,
@@ -95,8 +82,7 @@ export function survey(world: World, position: Vector, own: Vector) {
   let lz = 0;
   for (const neighbor of neighbors) {
     const { dx, dy, dz } = neighbor;
-    neighbor.w = kernel(neighbor.r, h);
-    const m = neighbor.mass * neighbor.w;
+    const m = neighbor.mass * kernel(neighbor.r, h);
     density += m;
     sound += m * neighbor.soundSpeed;
     vx += m * neighbor.vx;
@@ -107,13 +93,12 @@ export function survey(world: World, position: Vector, own: Vector) {
     lz += m * (dx * neighbor.vy - dy * neighbor.vx);
   }
 
-  surroundings.smoothing = h;
-  surroundings.neighbors = neighbors;
-  surroundings.density = density;
-  surroundings.soundSpeed = density > 0 ? sound / density : 0;
-  surroundings.speed = density > 0 ? Math.hypot(vx, vy, vz) / density : 0;
-  // The gas's angular momentum per unit mass around the black hole, over the kernel radius, as in
-  // Rosas-Guevara et al. 2015
-  surroundings.rotation = density > 0 ? Math.hypot(lx, ly, lz) / density / h : 0;
-  return surroundings;
+  return {
+    neighbors,
+    density,
+    soundSpeed: density > 0 ? sound / density : 0,
+    speed: density > 0 ? Math.hypot(vx, vy, vz) / density : 0,
+    // Angular momentum per unit mass divided by the kernel radius, Rosas-Guevara et al. 2015.
+    rotation: density > 0 ? Math.hypot(lx, ly, lz) / density / h : 0,
+  };
 }

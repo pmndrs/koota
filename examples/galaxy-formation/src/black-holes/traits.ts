@@ -12,5 +12,4 @@ export const BlackHole = trait({
 });
 
 // Where black holes heated the gas around them this step
-export type Outburst = { x: number; y: number; z: number };
-export const Outbursts = trait(() => [] as Outburst[]);
+export const Outbursts = trait(() => [] as { x: number; y: number; z: number }[]);

@@ -1,6 +1,5 @@
 import type { Entity, World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
-import { Time } from '../time/traits';
 import { G, KILOPARSEC, LIGHT_SPEED, PROTON_MASS, SOLAR_MASS, THOMSON_CROSS_SECTION } from '../units';
 import { COUPLING_EFFICIENCY, DISK_VISCOSITY, RADIATIVE_EFFICIENCY } from './config';
 import { survey } from './surroundings';
@@ -21,7 +20,7 @@ const EDDINGTON_TIME =
  * (c / V_φ)³ over the disk's viscosity, Rosas-Guevara et al. 2015. A rotating disk of gas therefore
  * feeds the black hole only a trickle. Radiation caps the rate at the Eddington limit.
  */
-function accrete(world: World, entity: Entity, delta: number) {
+export function accrete(world: World, entity: Entity, delta: number) {
   const hole = entity.get(BlackHole)!;
   const gas = survey(world, entity.get(Position)!, entity.get(Velocity)!);
   const motion2 = gas.soundSpeed ** 2 + gas.speed ** 2;
@@ -44,7 +43,7 @@ function accrete(world: World, entity: Entity, delta: number) {
  * outweighs its particle, the particle takes in the nearest gas particle whole, its mass and its
  * momentum, so the black hole's growth shows in gravity, Springel et al. 2005.
  */
-function swallow(world: World, entity: Entity) {
+export function swallow(world: World, entity: Entity) {
   const mass = entity.get(Mass)!.value;
   if (entity.get(BlackHole)!.mass <= mass) return;
   const nearest = survey(world, entity.get(Position)!, entity.get(Velocity)!).neighbors[0];
@@ -60,12 +59,4 @@ function swallow(world: World, entity: Entity) {
   });
   entity.set(Mass, { value: total });
   nearest.entity.destroy();
-}
-
-export function feedBlackHoles(world: World) {
-  const delta = world.get(Time)!.delta;
-  for (const entity of world.query(BlackHole, Position, Velocity, Mass)) {
-    accrete(world, entity, delta);
-    swallow(world, entity);
-  }
 }

@@ -1,6 +1,3 @@
-import { R, type World } from 'koota';
-import { Clock, Time } from './traits';
-
 // Bodies step on a hierarchy of steps, each half the one above, so a body on a short step always
 // meets those on longer steps at their ends, Makino 1991, as in GADGET-2. Dense gas at the center
 // of the galaxy takes steps thousands of times shorter than the halo around it, and only the
@@ -21,31 +18,4 @@ export function ticksFor(now: number, duration: number) {
   let ticks = TICKS;
   while (ticks > 1 && (ticks * TICK > duration || now % ticks !== 0)) ticks /= 2;
   return ticks;
-}
-
-/** Moves time to the soonest end of any body's step. */
-export function advanceTime(world: World) {
-  const time = world.get(Time)!;
-  let soonest = Infinity;
-  world.query(R(Clock)).eachTable(({ end }, { count }) => {
-    let least = soonest;
-    for (let row = 0; row < count; row++) if (end[row] < least) least = end[row];
-    soonest = least;
-  });
-  const now = soonest === Infinity ? time.now : soonest;
-  const delta = (now - time.now) * TICK;
-  world.set(Time, { now, delta, elapsed: time.elapsed + delta });
-}
-
-/** Starts the next step of each active body, as long as its physics allows. */
-export function assignSteps(world: World) {
-  const { now } = world.get(Time)!;
-  world.query(Clock).eachTable(({ start, end, limit }, { count }) => {
-    for (let row = 0; row < count; row++) {
-      if (end[row] !== now) continue;
-      start[row] = now;
-      end[row] = now + ticksFor(now, limit[row]);
-      limit[row] = Infinity;
-    }
-  });
 }

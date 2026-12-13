@@ -5,7 +5,7 @@ import { mat4, spherical, vec3 } from 'math';
  * down arrows move it closer or farther. Turns and zooms ease out, and with no input it
  * slowly circles on its own.
  */
-export function createCamera(canvas: HTMLCanvasElement) {
+export function createCamera() {
   const camera = {
     target: vec3.create(),
     // The way from the target to the camera, one unit long
@@ -25,51 +25,6 @@ export function createCamera(canvas: HTMLCanvasElement) {
   // across x and z
   spherical.setFromVec3(camera.orbit, [0, 12, 32]);
 
-  const drag = { active: false, x: 0, y: 0 };
-  canvas.addEventListener('pointerdown', (event) => {
-    drag.active = true;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener('pointerup', () => {
-    drag.active = false;
-  });
-  canvas.addEventListener('pointermove', (event) => {
-    if (!drag.active) return;
-    // A drag across the canvas's height turns the camera once around
-    camera.spin.theta -= (2 * Math.PI * (event.clientX - drag.x)) / canvas.clientHeight;
-    camera.spin.phi -= (2 * Math.PI * (event.clientY - drag.y)) / canvas.clientHeight;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
-  });
-  canvas.addEventListener(
-    'wheel',
-    (event) => {
-      event.preventDefault();
-      // Reversing the wheel cancels the rest of the previous scroll.
-      if (camera.spin.wheel * event.deltaY < 0) camera.spin.wheel = 0;
-      camera.spin.wheel += event.deltaY * 0.002;
-    },
-    { passive: false }
-  );
-  // Captured before the speed slider sees them, so the up and down arrows always zoom
-  const arrows: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (!(event.key in arrows)) return;
-      event.preventDefault();
-      camera.zooming = arrows[event.key];
-    },
-    true
-  );
-  window.addEventListener('keyup', (event) => {
-    if (arrows[event.key] === camera.zooming) camera.zooming = 0;
-  });
-  window.addEventListener('blur', () => {
-    camera.zooming = 0;
-  });
   return camera;
 }
 

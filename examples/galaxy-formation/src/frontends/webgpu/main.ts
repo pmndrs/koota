@@ -1,12 +1,13 @@
 import { cosmosActions } from '../../cosmos/actions';
 import { createWorld } from '../../world';
-import { spriteActions } from '../sprites';
+import { spriteActions } from './actions';
 import { createCamera } from './camera';
+import { attachCameraControls } from './controls';
 import { mountPanel } from './panel';
 import { createRenderer } from './renderer';
 import { schedule } from './schedule';
 import { shadeSprites, uploadSprites } from './systems';
-import { Frame, OrbitCamera, Pace, WebGPURenderer } from './traits';
+import { Frame, OrbitCamera, WebGPURenderer } from './traits';
 
 const world = createWorld();
 cosmosActions(world).initialize();
@@ -17,12 +18,8 @@ document.getElementById('app')!.appendChild(canvas);
 const renderer = await createRenderer(canvas);
 // Dark matter emits no light, so it stays hidden until asked for
 renderer.layers.darkMatter.visible = false;
-world.add(
-  WebGPURenderer(renderer),
-  OrbitCamera(createCamera(canvas)),
-  Frame({ now: performance.now() }),
-  Pace
-);
+world.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Frame);
+attachCameraControls(world, canvas);
 mountPanel(world);
 
 function resize() {

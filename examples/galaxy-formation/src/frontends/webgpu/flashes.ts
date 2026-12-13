@@ -1,8 +1,9 @@
 import type { World } from 'koota';
 import { Outbursts } from '../../black-holes/traits';
 import { Supernovae } from '../../stars/traits';
+import { Pace } from '../../time/traits';
 import { addSprite } from './renderer';
-import { Flash, Frame, WebGPURenderer } from './traits';
+import { Flash, WebGPURenderer } from './traits';
 
 /**
  * Starts a flash for each supernova and black hole outburst of the step the simulation just took.
@@ -23,7 +24,7 @@ export function startFlashes(world: World) {
 /** Ages each flash, adds those still alive to the glows to draw and ends the rest. */
 export function drawFlashes(world: World) {
   const renderer = world.get(WebGPURenderer)!;
-  const { seconds } = world.get(Frame)!;
+  const { seconds } = world.get(Pace)!;
   world.query(Flash).each((flash, entity) => {
     flash.age += seconds;
     const t = flash.age / flash.life;

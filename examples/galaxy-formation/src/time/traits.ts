@@ -8,3 +8,7 @@ export const Time = trait({ now: 0, delta: 0, elapsed: 0 });
 // the end of its step, and only active bodies have their forces updated. Limit is the longest next
 // step in megayears that the body's physics allows, lowered by any domain that needs it shorter
 export const Clock = trait({ start: f64(0), end: f64(0), limit: f64(Infinity) });
+
+// Current is the caller's timestamp in milliseconds. Speed and rate are the requested and
+// achieved megayears per second. A negative balance means the last step ran ahead of the clock.
+export const Pace = trait({ current: -1, seconds: 0, speed: 1, owed: 0, rate: 0 });

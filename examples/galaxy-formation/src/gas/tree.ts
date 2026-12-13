@@ -7,26 +7,30 @@ import type { Gas } from './traits';
 // particles' kernels cover, which finds the particles whose own kernel reaches a point.
 
 /** The gas particles by the order they were added this step, with their kernel radii. */
-export const gasTree = { ...createTree(), h: new Float64Array(0) };
+export function createGasTree() {
+  const kernels = {
+    // The kernel radii in the order of the leaves
+    sorted: new Float64Array(0),
+    minX: new Float64Array(0),
+    minY: new Float64Array(0),
+    minZ: new Float64Array(0),
+    maxX: new Float64Array(0),
+    maxY: new Float64Array(0),
+    maxZ: new Float64Array(0),
+  };
 
-const kernels = {
-  // The kernel radii in the order of the leaves
-  sorted: new Float64Array(0),
-  minX: new Float64Array(0),
-  minY: new Float64Array(0),
-  minZ: new Float64Array(0),
-  maxX: new Float64Array(0),
-  maxY: new Float64Array(0),
-  maxZ: new Float64Array(0),
-};
+  const stack = new Int32Array(512);
 
-const stack = new Int32Array(512);
+  // The particles a search found, as indices among the particles added
+  const found = { indices: new Int32Array(0), count: 0 };
+  return { ...createTree(), h: new Float64Array(0), kernels, stack, found };
+}
 
-// The particles a search found, as indices among the particles added
-export const found = { indices: new Int32Array(0), count: 0 };
+export type GasTree = ReturnType<typeof createGasTree>;
 
 /** Empties the tree for a number of particles, which addGas then fills. */
-export function resizeGasTree(count: number) {
+export function resizeGasTree(gasTree: GasTree, count: number) {
+  const { kernels, found } = gasTree;
   resizeTree(gasTree, count);
   const size = gasTree.x.length;
   if (gasTree.h.length >= size) return;
@@ -39,6 +43,7 @@ export function resizeGasTree(count: number) {
 
 /** Adds a table of gas particles with their kernel radii. */
 export function addGas(
+  gasTree: GasTree,
   position: ReadonlyColumns<typeof Position>,
   { smoothing }: ReadonlyColumns<typeof Gas>,
   table: Table
@@ -49,13 +54,14 @@ export function addGas(
 }
 
 /** Builds the tree again when asked or when a particle is new to it, and otherwise refits it. */
-export function updateGasTree(rebuild: boolean) {
+export function updateGasTree(gasTree: GasTree, rebuild: boolean) {
   if (rebuild || !refitTree(gasTree)) buildTree(gasTree, 32);
-  refreshReach();
+  refreshReach(gasTree);
 }
 
 /** Updates the box each node's kernels cover after the radii change. */
-export function refreshReach() {
+export function refreshReach(gasTree: GasTree) {
+  const { kernels } = gasTree;
   const { order, sortedX: x, sortedY: y, sortedZ: z } = gasTree;
   const { start, end, first, children } = gasTree.nodes;
   const { sorted: h, minX, minY, minZ, maxX, maxY, maxZ } = kernels;
@@ -103,8 +109,15 @@ export function refreshReach() {
  * shares a pair force with a particle at the point. A node is skipped when the point is farther
  * than the radius from its particles and outside the box their kernels cover.
  */
-export function findNear(x: number, y: number, z: number, radius: number, mutual = false) {
-  found.count = 0;
+export function findNear(
+  gasTree: GasTree,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  mutual = false
+) {
+  const { stack, kernels, found } = gasTree;
   const { start, end, first, children, minX, minY, minZ, maxX, maxY, maxZ } = gasTree.nodes;
   const { order, sortedX, sortedY, sortedZ } = gasTree;
   const { sorted: h } = kernels;
@@ -148,8 +161,15 @@ export function findNear(x: number, y: number, z: number, radius: number, mutual
 }
 
 /** Finds at least a number of particles around a point and returns the radius that holds them. */
-export function findAround(x: number, y: number, z: number, count: number, radius: number) {
+export function findAround(
+  gasTree: GasTree,
+  x: number,
+  y: number,
+  z: number,
+  count: number,
+  radius: number
+) {
   let r = radius;
-  while (findNear(x, y, z, r) < Math.min(count, gasTree.count)) r *= 1.5;
+  while (findNear(gasTree, x, y, z, r) < Math.min(count, gasTree.count)) r *= 1.5;
   return r;
 }

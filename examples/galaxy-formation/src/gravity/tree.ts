@@ -6,27 +6,31 @@ import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../spac
 // mass of the bodies under it, so a node far enough away pulls like a single body, and a step
 // costs about n log n instead of the n squared of summing every pair.
 
-const tree = createTree();
-const masses = {
-  // By the order bodies were added, then by their place in the leaves
-  added: new Float64Array(0),
-  sorted: new Float64Array(0),
-};
-const nodes = {
-  mass: new Float64Array(0),
-  comX: new Float64Array(0),
-  comY: new Float64Array(0),
-  comZ: new Float64Array(0),
-  // The node's cube width, or the widest side of its box once its bodies move past the cube, for
-  // the opening test
-  width: new Float64Array(0),
-};
+export function createGravityTree() {
+  const masses = {
+    // By the order bodies were added, then by their place in the leaves
+    added: new Float64Array(0),
+    sorted: new Float64Array(0),
+  };
+  const nodes = {
+    mass: new Float64Array(0),
+    comX: new Float64Array(0),
+    comY: new Float64Array(0),
+    comZ: new Float64Array(0),
+    // The node's cube width, or the widest side of its box once its bodies move past the cube, for
+    // the opening test
+    width: new Float64Array(0),
+  };
 
-// Nodes still to visit while summing the pull on a body
-const stack = new Int32Array(256);
+  // Nodes still to visit while summing the pull on a body
+  const stack = new Int32Array(256);
+  return { tree: createTree(), masses, nodes, stack };
+}
+
+type GravityTree = ReturnType<typeof createGravityTree>;
 
 /** Empties the tree for a number of bodies, which addBodies then fills. */
-export function resizeBodies(count: number) {
+export function resizeBodies({ tree, masses, nodes }: GravityTree, count: number) {
   resizeTree(tree, count);
   if (masses.added.length >= tree.x.length) return;
   const size = tree.x.length;
@@ -39,6 +43,7 @@ export function resizeBodies(count: number) {
 
 /** Adds a table of bodies with their masses. */
 export function addBodies(
+  { tree, masses }: GravityTree,
   position: ReadonlyColumns<typeof Position>,
   mass: ReadonlyColumns<typeof Mass>,
   table: Table
@@ -52,7 +57,7 @@ export function addBodies(
  * Sums the mass under each node from the bodies added. The tree is built again when asked or
  * when a body is new to it, and otherwise refit to where the bodies moved.
  */
-export function updateBodyTree(rebuild: boolean) {
+export function updateBodyTree({ tree, masses, nodes }: GravityTree, rebuild: boolean) {
   if (rebuild || !refitTree(tree)) buildTree(tree, 8);
   const { order, sortedX, sortedY, sortedZ } = tree;
   const { start, end, first, children, half, minX, minY, minZ, maxX, maxY, maxZ } = tree.nodes;
@@ -103,6 +108,7 @@ export function updateBodyTree(rebuild: boolean) {
  * comes to nothing.
  */
 export function pullAt(
+  { tree, nodes, masses, stack }: GravityTree,
   x: number,
   y: number,
   z: number,
@@ -164,6 +170,7 @@ export function pullAt(
 
 /** Sums the potential of every mass at a point, in units where G is 1, opened like pullAt. */
 export function potentialAt(
+  { tree, nodes, masses, stack }: GravityTree,
   x: number,
   y: number,
   z: number,

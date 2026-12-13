@@ -1,15 +1,77 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getEntityId, R } from 'koota';
-import { cosmosActions, createWorld, DARK_MATTER_COUNT, GAS_COUNT } from '../src';
+import {
+  cosmosActions,
+  createWorld,
+  DARK_MATTER_COUNT,
+  GAS_COUNT,
+  runSchedule,
+  Time,
+  timeActions,
+} from '../src';
+import { feedBlackHoles } from '../src/black-holes/systems';
+import { BlackHole } from '../src/black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
-import { Sprite, spriteActions } from '../src/frontends/sprites';
+import { spriteActions } from '../src/frontends/webgpu/actions';
+import { Sprite } from '../src/frontends/webgpu/traits';
+import { updateGas } from '../src/gas/systems';
 import { Gas } from '../src/gas/traits';
-import { formStars } from '../src/stars/formation';
+import { formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
-import { Clock, Time } from '../src/time/traits';
+import { LONGEST_STEP } from '../src/time/steps';
+import { Clock } from '../src/time/traits';
+
+await test('a synthetic clock can pause and resume a galaxy between adaptive steps', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const body = world.spawn(Position, Velocity({ x: 1 }), Mass({ value: 1 }), Acceleration, Clock);
+  const { setSpeed } = timeActions(world);
+  setSpeed(LONGEST_STEP);
+
+  runSchedule(world, 500);
+  assert.equal(world.get(Time)!.elapsed, 0);
+  runSchedule(world, 1000);
+  assert.equal(body.get(Position)!.x, LONGEST_STEP);
+
+  setSpeed(0);
+  runSchedule(world, 3000);
+  setSpeed(LONGEST_STEP);
+  // The last step covered a full second. The remaining half second is already paid for.
+  runSchedule(world, 3500);
+  assert.equal(body.get(Position)!.x, LONGEST_STEP);
+  runSchedule(world, 5500);
+  assert.equal(body.get(Position)!.x, 3 * LONGEST_STEP);
+});
+
+await test('a black hole can only swallow gas from its own galaxy', (t) => {
+  const world = createWorld();
+  const other = createWorld();
+  t.after(() => {
+    world.destroy();
+    other.destroy();
+  });
+  const hole = world.spawn(BlackHole({ mass: 2 }), Position, Velocity, Mass({ value: 1 }));
+  for (const galaxy of [world, other]) {
+    galaxy.spawn(
+      Gas({ smoothing: 1, energy: 1 }),
+      Position({ x: 1 }),
+      Velocity,
+      Mass({ value: 1 }),
+      Acceleration,
+      Clock
+    );
+    updateGas(galaxy);
+  }
+
+  feedBlackHoles(world);
+
+  assert.equal(hole.get(Mass)!.value, 2);
+  assert.equal(world.query(Gas).length, 0);
+  assert.equal(other.query(Gas).length, 1);
+});
 
 await test('the halo and gas start with their share of the mass and a sprite per body', (t) => {
   const world = createWorld();

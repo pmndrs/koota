@@ -1,9 +1,7 @@
 import type { Entity, World } from 'koota';
 import { Position, Velocity } from '../bodies/traits';
-import { shortenGasStep, stepForKick } from '../gas/systems';
-import { lastingEnergy } from '../cooling/systems';
-import { Gas } from '../gas/traits';
-import { ADIABATIC_INDEX } from '../units';
+import { lastingEnergy } from '../cooling/rates';
+import { gasActions } from '../gas/actions';
 import { HEATING_TEMPERATURE } from './config';
 import { survey } from './surroundings';
 import { BlackHole, Outbursts } from './traits';
@@ -15,7 +13,7 @@ import { BlackHole, Outbursts } from './traits';
  * nothing. Gas this hot rises out of the center and stops the inflow that fed the black hole, so
  * a black hole regulates its own growth, Booth & Schaye 2009.
  */
-function heat(world: World, entity: Entity) {
+export function heat(world: World, entity: Entity) {
   const hole = entity.get(BlackHole)!;
   const position = entity.get(Position)!;
   const gas = survey(world, position, entity.get(Velocity)!);
@@ -37,20 +35,11 @@ function heat(world: World, entity: Entity) {
     const neighbor = neighbors[pick];
     if (hole.reservoir < neighbor.mass * rise) break;
     hole.reservoir -= neighbor.mass * rise;
-    const energy = neighbor.energy + rise;
-    neighbor.entity.set(Gas, { energy });
-    // The particle's sound speed leaps, so its step must be short enough to follow it
-    const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
-    shortenGasStep(world, neighbor.entity, stepForKick(neighbor.smoothing, sound));
+    gasActions(world).heat(neighbor.entity, rise);
     neighbors.splice(pick, 1);
     heated = true;
   }
 
   entity.set(BlackHole, hole);
   if (heated) world.get(Outbursts)!.push({ x: position.x, y: position.y, z: position.z });
-}
-
-export function heatAroundBlackHoles(world: World) {
-  world.get(Outbursts)!.length = 0;
-  for (const entity of world.query(BlackHole, Position, Velocity)) heat(world, entity);
 }

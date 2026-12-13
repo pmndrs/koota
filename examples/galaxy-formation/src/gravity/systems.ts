@@ -3,12 +3,8 @@ import { Acceleration, Mass, Position } from '../bodies/traits';
 import { Clock, Time } from '../time/traits';
 import { G } from '../units';
 import { ACCURACY, OPENING_ANGLE, SOFTENING } from './config';
+import { Drift, GravityTree } from './traits';
 import { addBodies, pullAt, resizeBodies, updateBodyTree } from './tree';
-
-const pull = { x: 0, y: 0, z: 0 };
-// The mean leftover pull measured when every body was last active, which exact gravity would leave
-// at zero
-const drift = { x: 0, y: 0, z: 0 };
 
 /**
  * Every body pulls on every other, dark matter, gas, stars and black holes alike, and the bodies
@@ -23,25 +19,35 @@ export function updateGravity(world: World) {
   const { now } = world.get(Time)!;
 
   // The tree takes each table's columns as they are, and its points keep the order of the walk
-  resizeBodies(total);
+  const tree = world.get(GravityTree)!;
+  resizeBodies(tree, total);
   let active = 0;
   bodies.select(R(Position, Mass, Clock)).eachTable((position, mass, { end }, table) => {
-    addBodies(position, mass, table);
+    addBodies(tree, position, mass, table);
     let due = 0;
     for (let row = 0; row < table.count; row++) if (end[row] === now) due++;
     active += due;
   });
   // The tree is built again when every body is active, and refit to where they moved between
-  updateBodyTree(active === total);
+  updateBodyTree(tree, active === total);
 
   // The sum of the active bodies' forces
+  const pull = { x: 0, y: 0, z: 0 };
   const sum = { x: 0, y: 0, z: 0, mass: 0 };
   bodies
     .select(R(Position, Mass), Acceleration, R(Clock))
     .eachTable((position, mass, acceleration, { end }, { count }) => {
       for (let row = 0; row < count; row++) {
         if (end[row] !== now) continue;
-        pullAt(position.x[row], position.y[row], position.z[row], OPENING_ANGLE, SOFTENING, pull);
+        pullAt(
+          tree,
+          position.x[row],
+          position.y[row],
+          position.z[row],
+          OPENING_ANGLE,
+          SOFTENING,
+          pull
+        );
         acceleration.x[row] = G * pull.x;
         acceleration.y[row] = G * pull.y;
         acceleration.z[row] = G * pull.z;
@@ -54,10 +60,9 @@ export function updateGravity(world: World) {
       }
     });
   if (active === total) {
-    drift.x = sum.x / sum.mass;
-    drift.y = sum.y / sum.mass;
-    drift.z = sum.z / sum.mass;
+    world.set(Drift, { x: sum.x / sum.mass, y: sum.y / sum.mass, z: sum.z / sum.mass });
   }
+  const drift = world.get(Drift)!;
 
   bodies.select(Acceleration, Clock).eachTable((acceleration, { end, limit }, { count }) => {
     for (let row = 0; row < count; row++) {

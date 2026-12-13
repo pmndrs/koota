@@ -2,17 +2,19 @@ import { R, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass } from '../../bodies/traits';
 import { Star } from '../../stars/traits';
-import { Time } from '../../time/traits';
-import { Frame, Pace, WebGPURenderer } from './traits';
+import { timeActions } from '../../time/actions';
+import { Pace, Time } from '../../time/traits';
+import { spriteActions } from './actions';
+import { Readout, WebGPURenderer } from './traits';
 
 // Simulated megayears per second of real time, from paused to faster than most machines can step
 const speeds = [0, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25];
 
-const readout = document.createElement('pre');
-
 /** Shows the readout and the speed slider, and listens for the keys that change the view. */
 export function mountPanel(world: World) {
   const panel = document.createElement('div');
+  const readout = document.createElement('pre');
+  world.add(Readout(readout));
   panel.className = 'panel';
   readout.className = 'readout';
   const speed = document.createElement('label');
@@ -27,21 +29,17 @@ export function mountPanel(world: World) {
   panel.append(readout, speed);
   document.body.appendChild(panel);
 
-  function setSpeed() {
+  const { setSpeed } = timeActions(world);
+  function updateSpeed() {
     const target = speeds[Number(slider.value)];
-    world.set(Pace, { speed: target });
+    setSpeed(target);
     label.textContent = target === 0 ? 'paused' : `${target} Myr/s`;
   }
-  slider.addEventListener('input', setSpeed);
-  setSpeed();
+  slider.addEventListener('input', updateSpeed);
+  updateSpeed();
 
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'd') {
-      // Dark matter is not shaded while hidden, so its sprites are stale when it is shown
-      const { darkMatter } = world.get(WebGPURenderer)!.layers;
-      darkMatter.visible = !darkMatter.visible;
-      world.set(Frame, { stale: true });
-    }
+    if (event.key === 'd') spriteActions(world).toggleDarkMatter();
     if (event.key === 'h') panel.hidden = !panel.hidden;
   });
 }
@@ -73,5 +71,5 @@ export function updateReadout(world: World) {
   });
   const darkMatter = world.get(WebGPURenderer)!.layers.darkMatter.visible ? 'hide' : 'show';
   lines.push('', `d           ${darkMatter} dark matter`);
-  readout.textContent = lines.join('\n');
+  world.get(Readout)!.textContent = lines.join('\n');
 }

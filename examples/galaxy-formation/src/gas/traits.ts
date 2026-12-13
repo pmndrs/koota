@@ -1,4 +1,5 @@
 import { f64, trait } from 'koota';
+import { createGasTree } from './tree';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
 // change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
@@ -15,3 +16,6 @@ export const Gas = trait({
   balsara: f64(1),
   metals: f64(0),
 });
+
+// Positions and kernel radii from the start of this step, shared by gas, stars and black holes.
+export const GasTree = trait(createGasTree);

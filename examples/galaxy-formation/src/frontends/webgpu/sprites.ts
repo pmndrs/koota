@@ -1,72 +1,11 @@
-import {
-  type Columns,
-  createActions,
-  f32,
-  getEntityId,
-  R,
-  type ReadonlyColumns,
-  trait,
-  type World,
-} from 'koota';
-import { Mass, Position, Velocity } from '../bodies/traits';
-import { temperatureOf } from '../cooling/systems';
-import { DarkMatter } from '../dark-matter/traits';
-import { Gas } from '../gas/traits';
-import { Star } from '../stars/traits';
-import { HYDROGEN_FRACTION, KILOPARSEC, KM_PER_S, PROTON_MASS, SOLAR_MASS } from '../units';
-
-/**
- * What a body looks like, in single precision columns a renderer uploads as they are. The
- * simulation keeps doubles, so shading narrows them into these and nothing is packed again.
- *
- * Position and size are in kiloparsecs. Light is the body's color times its brightness. Key is a
- * number that stays with the body from frame to frame, for a renderer to scatter what it breaks
- * it into by. Drift is how far what a star cluster breaks into has spread each way along its path,
- * in kiloparsecs on each axis. Dust is how much a gas particle dims the light that passes through
- * it. Nebula is the light of the gas a young cluster ionizes around it.
- */
-export const Sprite = trait({
-  position: f32([0, 0, 0]),
-  light: f32([0, 0, 0]),
-  size: f32(0),
-  key: f32(-1),
-  drift: f32([0, 0, 0]),
-  dust: f32(0),
-  nebula: f32([0, 0, 0]),
-});
-
-// How bright what shines typically is per area, the average of each body's brightness weighted by
-// the light it sends, for a frontend to set its exposure by. It belongs to the galaxy, not the
-// view, so it stays the same as the camera moves
-export const Brightness = trait({ typical: 0 });
-
-export const spriteActions = createActions((world) => ({
-  /**
-   * Gives every body a sprite. No body is spawned once the cosmos is made, so once is enough. An
-   * entity's id is under 2^24, which a single precision float holds exactly.
-   */
-  attach: () => {
-    world.add(Brightness);
-    world.query(Position).add(Sprite);
-    world
-      .query(Position, Sprite)
-      .select(Sprite)
-      .eachTable(({ key }, { count, entities }) => {
-        for (let row = 0; row < count; row++) {
-          if (key[row] === -1) key[row] = getEntityId(entities[row]);
-        }
-      });
-    // Dark matter gives no light of its own, so it is shown the same faint blue throughout
-    world.query(Sprite, DarkMatter).eachTable(({ light, size }, { count }) => {
-      for (let row = 0; row < count; row++) {
-        light[row * 3] = 0.3 * 0.08;
-        light[row * 3 + 1] = 0.35 * 0.08;
-        light[row * 3 + 2] = 0.65 * 0.08;
-        size[row] = 0.2;
-      }
-    });
-  },
-}));
+import { type Columns, R, type ReadonlyColumns, type World } from 'koota';
+import { Mass, Position, Velocity } from '../../bodies/traits';
+import { temperatureOf } from '../../cooling/rates';
+import { DarkMatter } from '../../dark-matter/traits';
+import { Gas } from '../../gas/traits';
+import { Star } from '../../stars/traits';
+import { HYDROGEN_FRACTION, KILOPARSEC, KM_PER_S, PROTON_MASS, SOLAR_MASS } from '../../units';
+import { Brightness, Sprite } from './traits';
 
 type Stop = [at: number, r: number, g: number, b: number];
 const color = { r: 0, g: 0, b: 0 };

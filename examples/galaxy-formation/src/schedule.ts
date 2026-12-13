@@ -1,16 +1,17 @@
 import type { World } from 'koota';
-import { feedBlackHoles } from './black-holes/accretion';
-import { heatAroundBlackHoles } from './black-holes/feedback';
-import { seedBlackHoles } from './black-holes/seeding';
-import { sinkBlackHoles } from './black-holes/sinking';
-import { kickBodies, moveBodies } from './bodies/motion';
+import {
+  feedBlackHoles,
+  heatAroundBlackHoles,
+  seedBlackHoles,
+  sinkBlackHoles,
+} from './black-holes/systems';
+import { kickBodies, moveBodies } from './bodies/systems';
 import { coolGas } from './cooling/systems';
 import { heatGas, updateGas } from './gas/systems';
 import { updateGravity } from './gravity/systems';
-import { enrichGas } from './stars/enrichment';
-import { formStars } from './stars/formation';
-import { explodeSupernovae } from './stars/supernovae';
-import { advanceTime, assignSteps } from './time/steps';
+import { enrichGas, explodeSupernovae, formStars } from './stars/systems';
+import { advanceTime, assignSteps, updateTime } from './time/systems';
+import { Clock, Pace, Time } from './time/traits';
 
 /**
  * One run advances the simulation to the next time a body's step ends. Every body drifts, the
@@ -42,6 +43,40 @@ export const schedule = [
   heatGas,
 ];
 
-export function runSchedule(world: World) {
-  for (const system of schedule) system(world);
+/**
+ * Run whole steps until the galaxy catches up. A step can overshoot, so the next call waits
+ * for the clock to catch up. A frontend with a frame budget can drop time it could not cover.
+ */
+export function runSteps(world: World, systems: typeof schedule, hasTime?: () => boolean) {
+  const pace = world.get(Pace)!;
+  if (pace.seconds === 0 || world.query(Clock).length === 0) return false;
+  const asked = pace.seconds * pace.speed;
+  const start = world.get(Time)!.elapsed;
+  pace.owed += asked;
+
+  // The first step initializes forces at time zero, so elapsed time alone misses it.
+  let stepped = false;
+  let covered = 0;
+  while (covered < pace.owed && (!hasTime || hasTime())) {
+    for (const system of systems) system(world);
+    covered = world.get(Time)!.elapsed - start;
+    stepped = true;
+  }
+
+  const behind = hasTime && !hasTime();
+  const dropped = behind ? Math.max(pace.owed - covered, 0) : 0;
+  pace.owed = behind ? 0 : pace.owed - covered;
+  pace.rate += ((asked - dropped) / pace.seconds - pace.rate) * (1 - Math.exp(-pace.seconds));
+  world.set(Pace, pace);
+  return stepped;
+}
+
+/** Supply a monotonic timestamp in milliseconds, or omit it to take one adaptive step. */
+export function runSchedule(world: World, now?: number) {
+  if (now === undefined) {
+    for (const system of schedule) system(world);
+    return;
+  }
+  updateTime(world, now);
+  runSteps(world, schedule);
 }

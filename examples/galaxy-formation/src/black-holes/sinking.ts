@@ -1,13 +1,11 @@
 import type { Entity, World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
+import { GravityTree } from '../gravity/traits';
 import { potentialAt } from '../gravity/tree';
 import { survey } from './surroundings';
-import { BlackHole } from './traits';
 
 type Candidate = { entity: Entity; x: number; y: number; z: number; potential: number };
-
-const candidates: Candidate[] = [];
 
 /**
  * A black hole sinks to the bottom of its galaxy's potential well as dynamical friction from the
@@ -18,11 +16,10 @@ const candidates: Candidate[] = [];
  * lengths, and takes on its motion, Schaye et al. 2015, Bahé et al. 2022. It reads the potential
  * from the tree gravity built this step, so it runs after gravity.
  */
-function sink(world: World, hole: Entity) {
+export function sink(world: World, hole: Entity) {
   const position = hole.get(Position)!;
   const gas = survey(world, position, hole.get(Velocity)!);
-  candidates.length = 0;
-  candidates.push({ entity: hole, ...position, potential: 0 });
+  const candidates: Candidate[] = [{ entity: hole, ...position, potential: 0 }];
   for (const neighbor of gas.neighbors) {
     if (neighbor.r > 3 * SOFTENING) break;
     candidates.push({
@@ -37,13 +34,14 @@ function sink(world: World, hole: Entity) {
 
   // The potential from everything but the black hole and the candidate itself, read from the
   // tree gravity built this step
+  const tree = world.get(GravityTree)!;
   const holeMass = hole.get(Mass)!.value;
   for (const candidate of candidates) {
     const { x, y, z } = candidate;
     const own = candidate.entity.get(Mass)!.value;
     const apart = Math.hypot(x - position.x, y - position.y, z - position.z);
     candidate.potential =
-      potentialAt(x, y, z, OPENING_ANGLE, SOFTENING) +
+      potentialAt(tree, x, y, z, OPENING_ANGLE, SOFTENING) +
       own / SOFTENING +
       (candidate.entity === hole ? 0 : holeMass / Math.hypot(apart, SOFTENING));
   }
@@ -54,8 +52,4 @@ function sink(world: World, hole: Entity) {
 
   hole.set(Position, { x: deepest.x, y: deepest.y, z: deepest.z });
   hole.set(Velocity, deepest.entity.get(Velocity)!);
-}
-
-export function sinkBlackHoles(world: World) {
-  for (const entity of world.query(BlackHole, Position, Velocity)) sink(world, entity);
 }

@@ -1,21 +1,19 @@
-import { R, type Columns, type Entity, type World } from 'koota';
-import { shortenStep } from '../bodies/motion';
+import { R, type Columns, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX } from '../units';
+import { COURANT, NEIGHBOR_RATIO, VISCOSITY } from './config';
 import { kernel, kernelSlope, NEIGHBORS } from './kernel';
-import { Gas } from './traits';
-import { addGas, found, findNear, gasTree, refreshReach, resizeGasTree, updateGasTree } from './tree';
-
-// Monaghan 1997 artificial viscosity, which turns the kinetic energy of colliding flows into heat
-// in shocks the way real gas does in a thin shock front
-const VISCOSITY = 1;
-// The share of the time a signal takes to cross a kernel that one step may last, from GADGET-2
-const COURANT = 0.15;
-// How many times longer than its neighbor's a particle's step may be. A particle on a long step
-// would not notice a neighbor that a shock or a supernova just set moving, Saitoh & Makino 2009
-const NEIGHBOR_RATIO = 4;
+import { Gas, GasTree } from './traits';
+import {
+  addGas,
+  findNear,
+  type GasTree as Tree,
+  refreshReach,
+  resizeGasTree,
+  updateGasTree,
+} from './tree';
 
 // What each particle brings to its pairs this step, by its place in the neighbor tree. A pair can
 // span two tables, so the tables' columns are copied end to end here, and a particle's place is
@@ -51,11 +49,11 @@ function resizeParticles(size: number) {
 // without searching again
 const distances = { value: new Float64Array(0), count: 0 };
 
-function gather(x: number, y: number, z: number, radius: number) {
-  const count = findNear(x, y, z, radius);
+function gather(gasTree: Tree, x: number, y: number, z: number, radius: number) {
+  const count = findNear(gasTree, x, y, z, radius);
   if (distances.value.length < count) distances.value = new Float64Array(count * 2);
   for (let n = 0; n < count; n++) {
-    const j = found.indices[n];
+    const j = gasTree.found.indices[n];
     const dx = gasTree.x[j] - x;
     const dy = gasTree.y[j] - y;
     const dz = gasTree.z[j] - z;
@@ -77,7 +75,7 @@ function neighborsWithin(h: number) {
  * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995. The
  * particle is at a row of the gas columns and at place i in the tree.
  */
-function estimateDensity(gas: Columns<typeof Gas>, row: number, i: number) {
+function estimateDensity(gasTree: Tree, gas: Columns<typeof Gas>, row: number, i: number) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -86,13 +84,13 @@ function estimateDensity(gas: Columns<typeof Gas>, row: number, i: number) {
   for (let iteration = 0; iteration < 12; iteration++) {
     if (h > reach) {
       reach = h * 1.25;
-      gather(x, y, z, reach);
+      gather(gasTree, x, y, z, reach);
     }
     const held = neighborsWithin(h);
     if (Math.abs(held - NEIGHBORS) < 1) break;
     h *= Math.min(1.25, Math.max(0.8, Math.cbrt(NEIGHBORS / held)));
   }
-  if (h > reach) gather(x, y, z, h);
+  if (h > reach) gather(gasTree, x, y, z, h);
 
   let density = 0;
   let divergence = 0;
@@ -102,7 +100,7 @@ function estimateDensity(gas: Columns<typeof Gas>, row: number, i: number) {
   for (let n = 0; n < distances.count; n++) {
     const r = distances.value[n];
     if (r >= h) continue;
-    const j = found.indices[n];
+    const j = gasTree.found.indices[n];
     const m = particles.mass[j];
     density += m * kernel(r, h);
     if (r === 0) continue;
@@ -148,13 +146,13 @@ const pairs = { x: 0, y: 0, z: 0, heating: 0, step: 0 };
  * particles are active momentum is kept exactly. The step is limited to the time a sound wave or
  * shock takes to cross a fraction of the kernel, and neighbors on much longer steps are woken.
  */
-function sumPairs(i: number) {
+function sumPairs(gasTree: Tree, i: number) {
   const p = particles;
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
   const h = gasTree.h[i];
-  const count = findNear(x, y, z, h, true);
+  const count = findNear(gasTree, x, y, z, h, true);
   let ax = 0;
   let ay = 0;
   let az = 0;
@@ -162,7 +160,7 @@ function sumPairs(i: number) {
   let signal = p.sound[i];
 
   for (let n = 0; n < count; n++) {
-    const j = found.indices[n];
+    const j = gasTree.found.indices[n];
     if (j === i) continue;
     const dx = x - gasTree.x[j];
     const dy = y - gasTree.y[j];
@@ -202,7 +200,7 @@ function sumPairs(i: number) {
   // The search results still hold the neighbors
   const longest = NEIGHBOR_RATIO * pairs.step;
   for (let n = 0; n < count; n++) {
-    const j = found.indices[n];
+    const j = gasTree.found.indices[n];
     if (p.step[j] === 0) p.limit[j] = Math.min(p.limit[j], longest);
     else if (p.step[j] > longest) p.wake[j] = Math.min(p.wake[j], longest);
   }
@@ -215,7 +213,8 @@ function sumPairs(i: number) {
 export function updateGas(world: World) {
   const gas = world.query(Position, Velocity, Mass, Acceleration, Gas, Clock);
   const { now } = world.get(Time)!;
-  resizeGasTree(gas.length);
+  const gasTree = world.get(GasTree)!;
+  resizeGasTree(gasTree, gas.length);
   resizeParticles(gasTree.x.length);
   const p = particles;
 
@@ -223,7 +222,7 @@ export function updateGas(world: World) {
   gas
     .select(R(Position, Velocity, Mass, Gas, Clock))
     .eachTable((position, velocity, mass, gas, { start, end }, table) => {
-      addGas(position, gas, table);
+      addGas(gasTree, position, gas, table);
       const { count, offset } = table;
       let due = 0;
       for (let row = 0; row < count; row++) {
@@ -245,22 +244,22 @@ export function updateGas(world: World) {
       active += due;
     });
   // The tree is built again when all the gas is active, and refit to where it moved between
-  updateGasTree(active === gasTree.count);
+  updateGasTree(gasTree, active === gasTree.count);
   if (gasTree.count === 0) return;
 
   gas.select(Gas).eachTable((gas, { count, offset }) => {
     for (let row = 0; row < count; row++) {
-      if (p.step[offset + row] === 0) estimateDensity(gas, row, offset + row);
+      if (p.step[offset + row] === 0) estimateDensity(gasTree, gas, row, offset + row);
     }
   });
-  refreshReach();
+  refreshReach(gasTree);
 
   gas
     .select(Gas, Acceleration, Clock)
     .eachTable((gas, acceleration, { limit }, { count, offset }) => {
       for (let row = 0; row < count; row++) {
         if (p.step[offset + row] !== 0) continue;
-        sumPairs(offset + row);
+        sumPairs(gasTree, offset + row);
         acceleration.x[row] += pairs.x;
         acceleration.y[row] += pairs.y;
         acceleration.z[row] += pairs.z;
@@ -281,9 +280,8 @@ export function updateGas(world: World) {
         }
         if (p.wake[i] === Infinity) continue;
 
-        // A woken particle ends its step sooner, as shortenGasStep does for one entity. The
-        // half kick and half step of heating it began with assumed the longer step, so the
-        // part of each beyond the new end is taken back
+        // A woken particle ends its step sooner. Undo the part of its first half kick and
+        // heating that belongs to the discarded time.
         limit[row] = Math.min(limit[row], p.wake[i]);
         const sooner = now + ticksFor(now, p.wake[i]);
         if (sooner >= end[row]) continue;
@@ -307,17 +305,4 @@ export function heatGas(world: World) {
       energy[row] = Math.max(energy[row] + energyRate[row] * half, 0);
     }
   });
-}
-
-/** The step limit for a particle whose sound speed or speed just jumped, so it stays stable. */
-export function stepForKick(smoothing: number, signal: number) {
-  return (COURANT * smoothing) / signal;
-}
-
-/** Ends a gas particle's step sooner, taking back the heating its first half step assumed. */
-export function shortenGasStep(world: World, entity: Entity, duration: number) {
-  const cut = shortenStep(world, entity, duration);
-  if (cut === 0) return;
-  const { energy, energyRate } = entity.get(Gas)!;
-  entity.set(Gas, { energy: Math.max(energy - (energyRate * cut) / 2, 0) });
 }
