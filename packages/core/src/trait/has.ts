@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
@@ -25,7 +25,7 @@ export /* @inline */ function hasTrait(
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ): boolean {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
   }
 
   if (typeof trait !== 'function') /* @cold */ {

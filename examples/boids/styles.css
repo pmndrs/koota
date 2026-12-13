@@ -10,6 +10,18 @@ body {
   background-color: #70486d;
 }
 
+#app > p {
+  padding: 1rem;
+  color: #ededed;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+
+#app > p a {
+  color: inherit;
+}
+
 #app > canvas {
   display: block;
   touch-action: none;

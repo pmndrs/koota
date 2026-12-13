@@ -1,7 +1,7 @@
 {
   "extends": "@config/typescript/base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node", "@webgpu/types"]
   },
   "include": ["src", "tests"],
   "references": [{ "path": "./tsconfig.node.json" }]

@@ -2,7 +2,7 @@ import { syncTraitQuiet } from '../archetype/graph';
 import { holdEmit } from '../command/batch';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
-import { isEntityAlive } from '../entity/entity-index';
+import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import {
@@ -294,7 +294,7 @@ function subscribeTrait(
   input: TraitHookInput,
   callback: Subscriber<any>
 ) {
-  if (entity !== undefined && !isEntityAlive(ctx.entityIndex, entity)) return () => {};
+  if (entity !== undefined && !isEntityAllocated(ctx.entityIndex, entity)) return () => {};
   const trait = resolveHookTrait(input);
   if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
   const instance = getTraitInstance(ctx.traitInstances, trait)!;

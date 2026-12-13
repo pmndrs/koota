@@ -14,7 +14,7 @@ boidActions(world).initialize();
 
 const app = document.getElementById('app')!;
 app.append(view.renderer.domElement);
-attachPointer(world, view.renderer.domElement, view.viewHeight);
+attachPointer(world, view.renderer.domElement);
 mountControls(world, app);
 fpsActions(world).mount(app);
 

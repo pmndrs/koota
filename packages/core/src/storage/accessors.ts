@@ -200,7 +200,7 @@ export function createRowReader(
   )(rows, store, noop);
 }
 
-/** Prepare one complete value with add semantics without allocating or changing storage. */
+/** Read every field and tuple element before the row moves. */
 export function createInitializer(schema: Schema): (value: unknown) => any {
   if (typeof schema === 'function') return (value) => value ?? schema();
   const keys = Object.keys(schema);
@@ -221,9 +221,11 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
       const fallback = defaultSource(schema, key, k);
       let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
       const stride = getStride(schema, key);
+      // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
+      const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
       if (stride !== 0) {
-        read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `v${k}[${c}]`).join(', ')}];`;
-      }
+        read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}v${k}[${c}]`).join(', ')}];`;
+      } else if (numeric) read += ` v${k} = +v${k};`;
       return read;
     })
     .join('\n');
@@ -376,11 +378,7 @@ export const createRecordFunction: Record<StoreType, (schema: Schema) => () => a
   tag: () => noop,
 };
 
-/**
- * Whether a value that is absent or an object can be stored as it is. Scalar and tuple defaults
- * run no user code and nothing in them can throw, and a tag stores nothing, so such a trait can
- * be added to a new entity with nothing prepared first.
- */
+/** True when the defaults alone can be written without calling user code. */
 export function storesDirectly(schema: Schema, type: StoreType): boolean {
   if (type === 'tag') return true;
   return (

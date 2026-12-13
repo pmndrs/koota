@@ -3,9 +3,11 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
+  ConfigurableTrait,
   ExtractStore,
   IsTag,
   Stamps,
@@ -58,20 +60,30 @@ export type Table = {
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
+ * Deferred add, remove and destroyAll commands resolve matches once when each command runs.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
   /**
+   * Adds the traits to every entity in the query, respecting defer scopes. A value is given to
+   * each entity that gains its trait, and an entity that already holds the trait keeps its own.
+   */
+  add(...traits: ConfigurableTrait[]): void;
+  /** Removes the traits from every entity in the query, respecting defer scopes. */
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
+  /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
-   * the row, which indexes them all. The selected traits must share one storage and the query
-   * must require each of them. Writes to a column tell no one.
+   * the row, which indexes them all. The query must require each selected trait, and a trait
+   * declared sparse is only selected with others that are. The selected traits are kept in
+   * tables together for as long as the query lives. Writes to a column tell no one.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
 
   /**
    * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. Column writes do not send change events.
+   * every selected column. Its traits are kept in tables for as long as the query lives, and
+   * one declared sparse makes the call throw. Column writes do not send change events.
    */
   eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
 
@@ -325,6 +337,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   exitedAt: number;
   /** The stamp the version of a query without a list or a hook was last moved at. */
   stamp: number;
+  /** What a stamp starts from, set when the query finds its source again. */
+  stampBase: number;
   /**
    * The query's entities as a kept sequence, for for...of and other readers that want one. It is
    * a view that owns its list and is made the first time one of them asks.
@@ -337,7 +351,9 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** Next walk count at which to review whether table traits fragment this query. */
+  /** An eachTable has walked the query, which needs every trait it names in the tables. */
+  usesTables: boolean;
+  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
@@ -352,6 +368,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
   storage: 'sparse' | 'table' | 'mixed';
+  /**
+   * Some selected traits are kept by entity id for good, by declaration or as states of a
+   * machine, and some are not. Their columns share no row, wherever the others are now.
+   */
+  apart: boolean;
   /** The query requires every selected trait, so each entity it takes holds them all. */
   required: boolean;
   /** The selection hands over a trait of the world, which has no column. */
@@ -396,11 +417,16 @@ export type SelectionLayout = {
   walkedAt: number;
   /** The compiled walks of eachRow over traits stored by entity id. */
   idWalks: IdWalks | null;
+  /**
+   * What reads and writes a row of the columns made for a gathered walk, by selected trait.
+   * Made the first time the selection is walked that way.
+   */
+  scratch: (ReturnType<typeof createLocatedAccessors> | undefined)[] | null;
 };
 
 export type RowCallback = (...args: any[]) => void;
 /** Each nesting depth caches callbacks by archetype id. */
-export type TableWalk = RowWalk & { visits: (unknown[] | undefined)[] };
+export type TableWalk = RowWalk & { visits: unknown[] };
 export type RowWalk = (
   ctx: WorldContext,
   callback: RowCallback,
@@ -478,6 +504,18 @@ type StorePage<S> = S extends readonly unknown[]
   : { [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
 
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
+
+/**
+ * The columns eachRow and eachTable hand out for a trait, for typing a helper they are passed
+ * to. A factory trait has one column of its values. Any other has a column per field.
+ */
+export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
+
+/**
+ * The columns a read term hands out for a trait, which cannot be written. A trait's columns are
+ * assignable to it, so a helper that only reads takes either.
+ */
+export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractStore<T>>>;
 
 export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
   StoresFromParameters<T>

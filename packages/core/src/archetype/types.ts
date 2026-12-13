@@ -90,7 +90,10 @@ export type ArchetypeSpace = {
    * the space has leased has a page here, the shared empty one until a row is written.
    */
   rows: Uint32Array[];
-  /** The table of each table trait used in the space, by trait id. */
+  /**
+   * The table of each table trait used in the space, by trait id. One that left the tables keeps
+   * its table here, emptied, and finds it again if it comes back.
+   */
   tables: Map<number, TraitTable>;
 };
 
@@ -115,18 +118,11 @@ export type ArchetypeGraph = {
   /** The id of that entity, or -1. Matching reads it for every entity, so it is a number. */
   leavingId: number;
   /**
-   * The values a move makes for its table traits before the row moves, each at its trait's place
-   * in the move. A move borrows the list and hands it back empty, so it is made once.
-   */
-  records: unknown[] | undefined;
-  /**
    * The ids of archetypes that were emptied and dropped while the world lives. An id is not used
    * again until the world gives its ids back, so what a reader keeps by archetype id never comes
    * to mean another archetype.
    */
   retired: number[];
-  /** Called once archetypes have been merged away, so whoever lists archetypes finds them again. */
-  merged: (() => void)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */
@@ -166,6 +162,7 @@ export type MarkedRows = {
 export type MarkReaders = {
   count(ctx: unknown, nodes: Archetype[]): number;
   append(ctx: unknown, nodes: Archetype[], out: Entity[]): number;
+  forEach(ctx: unknown, nodes: Archetype[], callback: (entity: Entity, index: number) => void): void;
   first(ctx: unknown, nodes: Archetype[]): Entity | undefined;
 };
 

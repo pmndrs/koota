@@ -23,7 +23,13 @@ export {
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
 export { IsExcluded } from './query/terms';
-export type { QueryLayout, StoresFromParameters, PageStoresFromParameters } from './query/types';
+export type {
+  Columns,
+  QueryLayout,
+  ReadonlyColumns,
+  StoresFromParameters,
+  PageStoresFromParameters,
+} from './query/types';
 export type {
   EventType,
   IsNotModifier,

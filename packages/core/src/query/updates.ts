@@ -10,7 +10,7 @@ import type { QueryInputs, QueryInstance, QuerySubscription, QuerySubscriptions 
 /**
  * Record the inputs of one mutation, match subjects from targets to sources, then deliver events.
  * A single-entity write supplies its root. A walk can write many entities and supplies null.
- * Inside another scope the events stay queued for the delivery that scope logged. A caller may
+ * Inside another scope the events join the command log in call order. A caller may
  * skip the batch when no subscribed query can see its update. It asks the narrowest owner whose
  * count covers every query the update reaches, a query, a trait instance or the world.
  */
@@ -58,7 +58,7 @@ export function batchQueryUpdates(
   } finally {
     ctx.queryRoot = undefined;
   }
-  if (ctx.deferDepth < 2) publishQueryEvents(ctx);
+  if (ctx.queryEventCount !== start) publishQueryEvents(ctx, start);
 }
 
 function clearInputs(inputs: QueryInputs) {
@@ -124,47 +124,47 @@ function snapshotSubscriptions(subs: QuerySubscriptions): QuerySubscription {
   };
 }
 
-/**
- * Every write holds a defer scope around its hooks, so a depth of one is the outermost write and
- * its event is delivered at once. Deeper is a write made by a walk, a hook or a callback. It has
- * applied, and its event waits in the queue. The first one logs the delivery as a command, so the
- * queue is delivered in call order with the deferred changes.
- */
+/* A batch waits for all its queries to reconcile. A nested write waits for its turn in the log. */
 function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
   const subscription = (subs.delivery ??= snapshotSubscriptions(subs));
-  if (ctx.queryRoot === undefined && ctx.deferDepth < 2) {
-    subscription.callback!(entity);
+  if (ctx.queryRoot === undefined) {
+    deliverQueryEvent(ctx, subscription, entity);
     return;
   }
   const events = ctx.queryEvents;
   const count = ctx.queryEventCount;
-  if (count === 0 && ctx.deferDepth > 1) {
-    // A command needs a living entity, and the world entity lives as long as the world.
-    deferCommand(ctx, publishQueryEvents, ctx.worldEntity!, undefined, undefined);
-  }
   events[count] = subscription;
   events[count + 1] = entity;
   ctx.queryEventCount = count + 2;
 }
 
-/**
- * Delivers the waiting events in order, two slots each. Callbacks run at depth one, so the events
- * of their own writes queue behind and this pass delivers them. As with commands, a callback that
- * throws does not stop the rest and the first error is rethrown at the end.
- */
-function publishQueryEvents(ctx: WorldContext) {
+function deliverQueryEvent(ctx: WorldContext, subscription: QuerySubscription, entity: Entity) {
+  if (ctx.deferDepth < 2) subscription.callback?.(entity);
+  else deferCommand(ctx, applyQueryEvent, ctx.worldEntity!, subscription, entity);
+}
+
+function applyQueryEvent(
+  _ctx: WorldContext,
+  _world: Entity,
+  subscription: QuerySubscription,
+  entity: Entity
+) {
+  subscription.callback?.(entity);
+}
+
+function publishQueryEvents(ctx: WorldContext, start: number) {
   const events = ctx.queryEvents;
+  const end = ctx.queryEventCount;
   let failure: { error: unknown } | undefined;
-  for (let i = 0; i < ctx.queryEventCount; i += 2) {
-    const subscription = events[i] as QuerySubscription;
-    events[i] = undefined;
+  for (let i = start; i < end; i += 2) {
     try {
-      subscription.callback?.(events[i + 1] as Entity);
+      deliverQueryEvent(ctx, events[i] as QuerySubscription, events[i + 1] as Entity);
     } catch (error) {
       failure ??= { error };
     }
+    events[i] = events[i + 1] = undefined;
   }
-  ctx.queryEventCount = 0;
+  ctx.queryEventCount = start;
   if (failure) throw failure.error;
 }
 

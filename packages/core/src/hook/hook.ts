@@ -1,5 +1,5 @@
 import { createSettledListener, withdrawSettledListener } from '../command/settled';
-import { isEntityAlive } from '../entity/entity-index';
+import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity, EntityIndex } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -69,7 +69,7 @@ export function subscribeEntity(
 
   return () => {
     // A dead entity was cleared on destroy and its id may now belong to another entity.
-    if (!isEntityAlive(index, entity)) return;
+    if (!isEntityAllocated(index, entity)) return;
     const current = page[offset];
     if (current === undefined) return;
     if (current === callback) {

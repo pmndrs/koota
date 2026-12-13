@@ -5,14 +5,18 @@ import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { requestFragmentationReview } from '../trait/promotion';
-import { pinTraitStorage } from '../trait/trait';
+import { createLocatedAccessors } from '../storage/accessors';
+import { createColumn, createPage } from '../storage/stores';
+import type { Column, Schema } from '../storage/types';
+import { requestStorage } from '../trait/promotion';
+import { isMovable } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
 import type { WorldContext } from '../world/types';
+import { reviewWalks } from './archetypes';
 import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
-import { readQueryEntities, stampMembership } from './sources';
+import { gatherQuery, readQueryEntities, stampMembership } from './sources';
 import { layoutQueryTables } from './table-layout';
 import type {
   GroupWalk,
@@ -196,14 +200,16 @@ function compileListWalk(columns: number): ListWalk {
   }`)() as ListWalk;
 }
 
-/** Even an empty walk needs the selected columns to keep sharing a row. */
+/**
+ * The layout of a selection for a walk of columns, which even an empty walk asks for. Columns
+ * share a row in one storage only. A trait declared sparse shares one only with others kept by
+ * entity id for good, whatever storage the rest have now, so the answer never turns on a storage
+ * the trait domain chose. Any other selection spread over both storages asks for its traits
+ * back in the tables, which happens at once in a world at rest. A layout that comes back mixed
+ * is walked gathered, until the traits have moved.
+ */
 function requireRowLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
-  const layout = ensureSelectionLayout(query, binding);
-  if (layout.storage === 'mixed') {
-    throw new Error(
-      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
-    );
-  }
+  let layout = ensureSelectionLayout(query, binding);
   if (!layout.required) {
     throw new Error(
       'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
@@ -214,7 +220,20 @@ function requireRowLayout(query: QueryInstance, binding: ViewBinding): Selection
       'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
     );
   }
+  if (layout.apart) {
+    throw new Error(
+      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
+    );
+  }
+  // The selection says what it needs before the first trait is reviewed.
   binding.usesRows = true;
+  if (layout.storage === 'mixed') {
+    const selected = binding.instances;
+    for (let i = 0; i < selected.length; i++) {
+      if (!selected[i].splits) requestStorage(query.ctx, selected[i].trait);
+    }
+    layout = ensureSelectionLayout(query, binding);
+  }
   return layout;
 }
 
@@ -237,16 +256,21 @@ export function walkQueryRows(
   binding: ViewBinding,
   callback: RowCallback
 ) {
-  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   const layout = requireRowLayout(query, binding);
   const instances = binding.instances;
   const columns = instances.length;
+  if (layout.storage === 'mixed') {
+    const source = readQueryEntities(query);
+    walkGathered(ctx, binding, layout, source.dense as Entity[], source.length, callback, false);
+    return;
+  }
   if (columns !== 0 && layout.storage === 'sparse') {
     // The list of entities by page is made again whenever they change, so a query whose
     // entities have just changed is walked by its rows, which keeps nothing.
     const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
     if (layout.packed && !walksPages(query, layout)) {
-      layoutQueryTables(query, layout, binding.walkDepth !== 0);
+      layoutQueryTables(query, layout);
       if (layout.runs !== null)
         guardRowWalk(walks.byRow, ctx, binding, callback, layout.runs, undefined);
       return;
@@ -269,7 +293,7 @@ export function walkQueryRows(
 
 /** Both column walks borrow the same pages and the row counts from the start of the walk. */
 function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
-  layoutQueryTables(query, layout, binding.walkDepth !== 0);
+  layoutQueryTables(query, layout);
   const { runs, stores } = layout;
   if (runs === null) return null;
   for (let r = 0; r < runs.length; r += 3) {
@@ -279,42 +303,66 @@ function tableRuns(query: QueryInstance, binding: ViewBinding, layout: Selection
   return runs;
 }
 
+/**
+ * Walks a query table by table and hands the callback each selected trait's columns and the
+ * table. Every row of a table has to match, so every trait the query names has to be in the
+ * tables. One that the trait domain moved out is asked back, which happens at once in a world
+ * at rest, and the query keeps its traits in the tables for as long as it lives. Until they are
+ * there, and while a dying entity's row waits in one of the tables, the entities are walked
+ * gathered as one table.
+ */
 export function walkQueryTables(
   ctx: WorldContext,
   query: QueryInstance,
   binding: ViewBinding,
   callback: RowCallback
 ) {
-  const layout = ensureSelectionLayout(query, binding);
+  if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
+  let layout = ensureSelectionLayout(query, binding);
   if (!layout.required || layout.global) {
     throw new Error(
       'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
     );
   }
+  if (query.nodes === null) throw createPartialTablesError(query);
+  const columns = binding.instances.length;
+  if (query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table')) {
+    const named = query.traitInstances;
+    // A storage that was declared, or that a machine keeps, is not moved.
+    for (let i = 0; i < named.length; i++) {
+      if (!named[i].splits && !isMovable(named[i].trait[$internal])) {
+        throw createPartialTablesError(query);
+      }
+    }
+    // The query says what it needs before the first trait is reviewed.
+    query.usesTables = true;
+    for (let i = 0; i < named.length; i++) {
+      if (!named[i].splits) requestStorage(ctx, named[i].trait);
+    }
+    layout = ensureSelectionLayout(query, binding);
+  }
   // A dying entity's row stays in the table while removal hooks run, outside the query.
   const { leaving } = ctx.archetypes;
   if (
-    query.nodes === null ||
     query.rowFilter !== null ||
-    (binding.instances.length !== 0 && layout.storage !== 'table') ||
+    (columns !== 0 && layout.storage !== 'table') ||
     (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving)))
   ) {
-    throw createPartialTablesError(query);
+    const entities = gatherQuery(query);
+    walkGathered(ctx, binding, layout, entities, entities.length, callback, true);
+    return;
   }
   let walk = layout.tableWalk;
   if (walk === null) {
-    // Whole tables stay whole only while every trait the query names stays in them.
-    const named = query.traitInstances;
-    for (let i = 0; i < named.length; i++) pinTraitStorage(named[i].trait);
     walk = layout.tableWalk = compileTableWalk(binding);
+    query.usesTables = true;
   }
-  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
   guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
 }
 
-/** Names a plain trait that left the tables, since only its storage can be set. */
+/** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
     const { kind, machine, storage } = instance.trait[$internal];
@@ -323,13 +371,108 @@ function createPartialTablesError(query: QueryInstance) {
   return new Error(
     sparse === undefined
       ? 'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
-      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait.id} is in sparse storage. Set its storage to 'table' before a world uses it, or use eachRow().`
+      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use eachRow().`
   );
 }
 
 /**
+ * Walks columns wherever the selected traits are stored. It serves a selection whose traits do
+ * not share rows and a query whose rows are not whole tables, until the trait domain has given
+ * the traits the storage that was asked for. The entities are given as a list. Each selected
+ * trait's values are copied into columns made for the walk, the callback runs over those as one
+ * table or row by row, and every row it changed is written back when it ends. A record kept
+ * whole is handed over as it is, so a write into it lands at once.
+ */
+function walkGathered(
+  ctx: WorldContext,
+  binding: ViewBinding,
+  layout: SelectionLayout,
+  entities: readonly Entity[],
+  length: number,
+  callback: RowCallback,
+  whole: boolean
+) {
+  if (length === 0) return;
+  const { instances, written } = binding;
+  const args: unknown[] = [];
+  const gathered: unknown[] = [];
+  const stores: (Record<string, Column[]> | undefined)[] = [];
+  const scratch = (layout.scratch ??= []);
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    const { get, createStore } = instance.trait[$internal];
+    const from = instance.store;
+    if (Array.isArray(from)) {
+      const column = new Array<unknown>(length);
+      for (let row = 0; row < length; row++) column[row] = get(ctx, getEntityId(entities[row]), from);
+      args.push(column);
+      gathered.push(column.slice());
+      stores.push(undefined);
+      continue;
+    }
+    const schema = instance.schema as Record<string, unknown>;
+    const store = createStore() as Record<string, Column[]>;
+    for (const key in store) store[key][0] = createColumn(schema[key], length);
+    const { set } = (scratch[i] ??= createLocatedAccessors(
+      schema as Schema,
+      'var p = 0, o = index;'
+    ));
+    for (let row = 0; row < length; row++) {
+      set(ctx, row, store, get(ctx, getEntityId(entities[row]), from));
+    }
+    const was: Record<string, Column> = {};
+    for (const key in store) was[key] = store[key][0].slice();
+    args.push(createPage(store, 0));
+    gathered.push(was);
+    stores.push(store);
+  }
+  beginDefer(ctx);
+  binding.walkDepth++;
+  try {
+    if (whole) callback(...args, { count: length, offset: 0, entities });
+    else {
+      const at = args.push(0) - 1;
+      for (let row = 0; row < length; row++) {
+        args[at] = row;
+        callback(...args);
+      }
+    }
+  } finally {
+    for (let i = 0; i < instances.length; i++) {
+      const instance = instances[i];
+      if (!written.includes(instance)) continue;
+      const set = instance.trait[$internal].set;
+      const store = stores[i];
+      if (store === undefined) {
+        const column = args[i] as unknown[];
+        const was = gathered[i] as unknown[];
+        for (let row = 0; row < length; row++) {
+          if (column[row] === was[row]) continue;
+          set(ctx, getEntityId(entities[row]), instance.store, column[row]);
+        }
+        continue;
+      }
+      const was = gathered[i] as Record<string, Column>;
+      const read = scratch[i]!.get;
+      for (let row = 0; row < length; row++) {
+        let changed = false;
+        for (const key in store) {
+          const column = store[key][0];
+          const stride = column.length / length;
+          for (let c = row * stride, end = c + stride; c < end; c++) {
+            if (column[c] !== was[key][c]) changed = true;
+          }
+        }
+        if (changed) set(ctx, getEntityId(entities[row]), instance.store, read(ctx, row, store));
+      }
+    }
+    endRowsWalk(ctx, binding);
+  }
+}
+
+/**
  * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
- * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
+ * the callback's loop bound. Nested walks share the same rows and bindings.
  *
  * The callback loops over a whole table while the walk runs once, so V8 is slow to give the walk
  * its best compiler. Maglev gets there first, and a small callback it inlined would run its loop
@@ -339,10 +482,9 @@ function createPartialTablesError(query: QueryInstance) {
 function compileTableWalk(binding: ViewBinding): TableWalk {
   const names = binding.instances.map((_, i) => `c${i}`);
   return new Function(
-    'binding',
     `'use strict';
   // table walk ${walkSerial++}
-  const stack = [];
+  const visits = [];
   function bind(${['table', ...names].join(', ')}) {
     return function visit(callback, count, offset) {
       if (table.count !== count) table.count = count;
@@ -354,7 +496,6 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
     visit(callback, count, offset);
   }
   function tables(ctx, callback, runs, stores) {
-    const visits = stack[binding.walkDepth - 1] ??= [];
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
@@ -363,9 +504,9 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
       offset = end;
     }
   }
-  tables.visits = stack;
+  tables.visits = visits;
   return tables;`
-  )(binding) as TableWalk;
+  )() as TableWalk;
 }
 
 /**
@@ -388,6 +529,10 @@ export function walkOrderedRows(
   source.readers++;
   source.iterating++;
   try {
+    if (layout.storage === 'mixed') {
+      walkGathered(ctx, binding, layout, dense as Entity[], length, callback, false);
+      return;
+    }
     if (layout.storage === 'sparse') {
       const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
       guardRowWalk(walks.byList, ctx, binding, callback, source, undefined);
@@ -447,7 +592,6 @@ function guardRowWalk<R, S>(
   stores: S
 ) {
   beginDefer(ctx);
-  binding.walkDepth++;
   try {
     walk(ctx, callback, rows, stores);
   } finally {
@@ -459,13 +603,12 @@ function guardRowWalk<R, S>(
 function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
-  binding.walkDepth--;
   endDefer(ctx);
 }
 
 {
   const ctx = { deferDepth: 0, unsettled: false } as WorldContext;
-  const binding = { walkDepth: 0, written: [] } as unknown as ViewBinding;
+  const binding = { written: [] } as unknown as ViewBinding;
   for (let i = 0; i < 32; i++) {
     const walk = i & 1 ? function first() {} : function second() {};
     guardRowWalk(walk as RowWalk, ctx, binding, undefined!, undefined!, undefined!);

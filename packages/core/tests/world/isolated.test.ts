@@ -10,6 +10,24 @@ const ChildOf = relation({ autoDestroy: 'orphan' });
 const Name = identifier();
 
 describe('World-first entities', () => {
+  it('queues edits and relations on reserved handles in an isolated world', () => {
+    const world = createWorld();
+    const [parent, child] = world.defer(() => {
+      const parent = world.spawn();
+      const child = world.spawn(ChildOf(parent));
+      world.add(parent, Position);
+      world.upsert(child, Position, { x: 2 });
+      expect(world.has(parent)).toBe(false);
+      expect(world.get(child, Position)).toBeUndefined();
+      return [parent, child];
+    });
+
+    expect(world.has(parent, Position)).toBe(true);
+    expect(world.get(child, Position)?.x).toBe(2);
+    expect(world.has(child, ChildOf(parent))).toBe(true);
+    world.destroy();
+  });
+
   it('reads and writes traits through the world', () => {
     const world = createWorld();
     const entity = world.spawn(Position({ x: 1 }));

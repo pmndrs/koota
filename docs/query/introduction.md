@@ -4,44 +4,66 @@ description: Query API
 nav: 4
 ---
 
-A Koota query is a lot like a database query. Parameters define how to find entities and efficiently process them in batches. Queries are the primary way to update and transform your app state, similar to how you'd use SQL to filter and modify database records.
+A query describes which entities to match. Use the [query view](#query-views) it returns to work with those entities.
 
 ## Defining queries
 
-Pass traits and other conditions directly to query a world.
+Pass traits directly to `world.query`. This query matches entities with both `Position` and `Velocity`.
 
 ```js
-function updateMovement(world) {
-  world.query(Position, Velocity).each((pos, vel) => {})
-}
+world.query(Position, Velocity)
 ```
 
-Use `createQuery` to define a query once and reuse it across worlds. Each world creates its own instance on first use.
+Use [query modifiers](../advanced/query-modifiers.md) such as `Not` and `Or` to refine the match. To reuse a definition across worlds, create it once with `createQuery`.
 
 ```js
 const movementQuery = createQuery(Position, Velocity)
-
-function updateMovement(world) {
-  world.query(movementQuery).each((pos, vel) => {})
-}
 ```
 
-[Query modifiers](../advanced/query-modifiers.md) such as `Not` and `Or` refine what a query matches.
+## Query views
 
-## Walking a query
+`world.query(...)` returns a live `QueryView` over the matching rows of the query's archetypes. An **archetype** groups entities with the same set of table traits. Sparse traits can filter individual rows within each archetype.
 
-A query can be walked with `each` to get a record per trait for each entity. Writes are detected automatically.
+The ball and paddle both match `movementQuery`. The paddle's extra `IsActive` tag puts it in a different archetype, so the view reads from both tables. When the paddle loses `Velocity`, it leaves the view automatically.
 
 ```js
-// Records come in query order, then the entity and its index
-world.query(Position, Velocity).each((position, velocity, entity, index) => {
-  // onChange and Changed see this write
-  position.x += velocity.x
-})
+const moving = world.query(movementQuery)
+
+const ball = world.spawn(Position, Velocity)
+const paddle = world.spawn(Position, Velocity, IsActive)
+
+moving.has(ball) // true
+moving.has(paddle) // true
+
+paddle.remove(Velocity)
+moving.has(paddle) // false
 ```
 
-> [!NOTE]
-> The records are borrowed for the callback and are only valid inside it. Call `entity.get(Position)` to keep a snapshot.
+Use the view to walk matches one at a time or change them in a batch.
+
+| Operation                                                                      | Example                   |
+| ------------------------------------------------------------------------------ | ------------------------- |
+| [Walk the matches](#walking-a-query)                                           | `moving.each(move)`       |
+| [Add traits to every match](#adding-and-removing-traits-on-query-matches)      | `moving.add(IsActive)`    |
+| [Remove traits from every match](#adding-and-removing-traits-on-query-matches) | `moving.remove(IsActive)` |
+| [Destroy every match](#destroying-query-matches)                               | `moving.destroyAll()`     |
+
+Read `moving.length` for the count or `moving.first` for the first entity. Use `moving.toArray()` to keep a copy of the current entity handles.
+
+### Walking a query
+
+Use `each` to read or update trait records for each match. The callback receives the records in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
+
+```js
+function move(position, velocity) {
+  position.x += velocity.x
+  position.y += velocity.y
+}
+
+moving.each(move)
+```
+
+Koota detects writes to observed traits in `each`. The records are borrowed for the callback. Call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
 For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected.
 
@@ -58,11 +80,11 @@ world.query(Transform).eachRow((transform, row) => {
 ```
 
 > [!NOTE]
-> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](../trait/introduction.md#storage). The columns and the row are only good inside the callback.
+> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or a trait [set to sparse](../trait/introduction.md#specifying-storage) beside one that is not. The columns and the row are only good inside the callback.
 
 Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 
-### Whole tables
+#### Whole tables
 
 `eachTable` calls you once per nonempty matching table. The selected columns come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
 
@@ -77,11 +99,27 @@ world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
 })
 ```
 
-The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables. The first `eachTable` on a query [pins](../trait/introduction.md#specifying-storage) its traits to table storage, and throws if one of them is already sparse. Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
+The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables.
 
-As with `eachRow`, writes bypass change detection. Adds, removals and destroys wait until the walk ends. Spawns are immediate and join the next walk. Use `count` even when an array has spare capacity, and read the columns again after a spawn that might grow a table. Keep the table and its columns only for the callback.
+`eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
 
-## Select traits on queries for updates
+Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
+
+As with `eachRow`, writes bypass change detection. Spawns, adds, removals and destroys wait until the outermost walk ends, so nested walks read the same rows and columns. Use `count` even when an array has spare capacity. Keep the table and its columns only for the callback.
+
+To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
+
+```ts
+import type { Columns, ReadonlyColumns } from 'koota'
+
+const pressure = (gas: ReadonlyColumns<typeof Gas>, row: number) => gas.density[row] * gas.energy[row]
+
+const heat = (gas: Columns<typeof Gas>, row: number) => {
+  gas.energy[row] += pressure(gas, row)
+}
+```
+
+### Select traits on queries for updates
 
 `select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
 
@@ -96,6 +134,40 @@ world
     // We are going blackhole
     mass.value += 1
   })
+```
+
+### Adding and removing traits on query matches
+
+`add()` gives each match the traits it lacks and preserves existing values. `remove()` removes only the traits you name, even when that takes an entity out of the view.
+
+```js
+world.query(Position, Not(Sprite)).add(Sprite)
+// Enemies that already have Health keep their current value
+world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
+world.query(IsBurning).remove(IsBurning)
+```
+
+Koota can move whole tables together when the change uses constant defaults and no listeners need individual events. When hooks are present, they run in view order.
+
+### Destroying query matches
+
+`destroyAll()` destroys every matching entity. Removal hooks run as usual, and relation cascades can destroy entities outside the view.
+
+```js
+world.query(IsDead).destroyAll()
+```
+
+### Deferred batch operations
+
+Inside a callback walk, a hook or `world.defer`, each batch command finds its matches once when it runs. Earlier commands can change which entities match. Structural changes queued by hooks run after the commands already waiting.
+
+```js
+world.defer(() => {
+  world.spawn(IsEnemy)
+  world.query(IsEnemy).add(IsHostile) // Includes the new enemy
+  world.query(IsHostile).remove(IsEnemy) // Sees the trait just added
+  world.spawn(IsEnemy) // Too late for either command
+})
 ```
 
 ## Fast per-entity data access
@@ -128,7 +200,7 @@ if (positions.has(world, entity)) positions.readInto(world, entity, out)
 
 ## Changing the world inside a walk
 
-Structural changes made inside a walk are deferred until the walk ends. Adds, removes and destroys apply in call order once every entity has been visited, so each one is visited with its traits intact.
+Structural changes made inside a walk are deferred until the walk ends. Spawns, adds, removals and destroys apply in call order once the outermost scope ends, so each one is visited with its traits intact.
 
 ```js
 world.query(Health).each((health, entity) => {
@@ -139,10 +211,10 @@ world.query(Health).each((health, entity) => {
 })
 ```
 
-Data writes with `set` and new entities from `spawn` are not deferred. A spawned entity joins the query the next time it runs.
+Data writes with `set` apply immediately to traits the entity already holds. A `spawn` reserves an entity handle that you can use in relations and later commands. The entity joins the world when its spawn command runs. Until then, nested queries omit it and `isAlive()` returns `false`.
 
 > [!NOTE]
-> A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. Give each deferred `add` its own value object, since the value is read when the add applies.
+> A trait added inside a walk is not present until the walk ends, so pass its value to `add` or use `upsert` instead of following `add` with `set`. Give each deferred `spawn` or `add` its own value object, since the command reads the value when it runs.
 
 ## Query results are live views
 
@@ -235,17 +307,6 @@ const query = world.query(Position)
 query.toArray().includes(entity) // This will always be false
 ```
 
-## Destroying query matches
-
-`destroyAll` destroys every entity that currently matches a query.
-
-```js
-world.query(IsDead).destroyAll()
-```
-
-> [!NOTE]
-> The matches are captured once, so an entity that starts matching during the call is not destroyed. Relation cascades still run and can destroy entities outside the query. Inside a walk, a hook or `world.defer` the destroys are deferred like any other.
-
 ## Query lifecycle
 
 Entities enter a query when they start matching and exit when they stop matching. Use `world.onEnter` and `world.onExit` with a query or an array of query parameters. Both return unsubscribe functions and report future events without replaying existing matches.
@@ -302,7 +363,9 @@ sorted.each((position) => {
 > [!NOTE]
 > Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
-An ordered view walks rows with `eachRow` too, in its order. It has the same needs as a query's `eachRow`.
+Bulk changes run hooks in sorted order. `eachTable` visits tables in storage order.
+
+`sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity.
 
 ```js
 sorted.eachRow((position, row) => {

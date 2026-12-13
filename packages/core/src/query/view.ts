@@ -1,18 +1,15 @@
-import { destroyEntities } from '../entity/destroy';
-import { destroyArchetypeEntities } from '../entity/destroy-batch';
-
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
+import type { Identifier, IdentifierPair } from '../identifier/types';
 import { getRootIdentifierOwners } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
-import type { Relation } from '../relation/types';
+import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
-import { requestFragmentationReview } from '../trait/promotion';
-import type { Trait } from '../trait/types';
-import { beginDefer } from '../command/buffer';
+import type { ConfigurableTrait, Trait } from '../trait/types';
+import { beginDefer, endDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
@@ -29,7 +26,8 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { countArchetypes } from './archetypes';
+import { countArchetypes, reviewWalks } from './archetypes';
+import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
 import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
 import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
@@ -104,7 +102,15 @@ class View implements QueryView<any> {
   }
 
   destroyAll() {
-    destroyEntities(this.ctx, this.toArray());
+    destroyViewEntities(this);
+  }
+
+  add(...traits: ConfigurableTrait[]) {
+    addTraitsToView(this, traits);
+  }
+
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+    removeTraitsFromView(this, traits);
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -195,7 +201,7 @@ class RowView extends View {
 
   [Symbol.iterator](): IterableIterator<Entity> {
     if (++this.query.walks === this.query.reviewWalks) {
-      requestFragmentationReview(this.ctx, this.query);
+      reviewWalks(this.ctx, this.query);
     }
     return this.sequence()[Symbol.iterator]();
   }
@@ -211,20 +217,28 @@ class RowView extends View {
 
   forEach(callback: (entity: Entity, index: number) => void) {
     if (++this.query.walks === this.query.reviewWalks) {
-      requestFragmentationReview(this.ctx, this.query);
+      reviewWalks(this.ctx, this.query);
     }
-    this.sequence().forEach(callback);
-  }
-
-  /**
-   * A query that no test of marks narrows holds whole archetypes, whose entities can go together
-   * when nobody is told about them. Any other is destroyed entity by entity.
-   */
-  override destroyAll() {
+    // Deferred structural edits keep both the rows and their marks stable for this walk.
     const { ctx, query } = this;
-    const nodes = query.nodes;
-    if (nodes === null || query.rowFilter !== null || !destroyArchetypeEntities(ctx, nodes)) {
-      destroyEntities(ctx, this.toArray());
+    const nodes = query.nodes!;
+    beginDefer(ctx);
+    try {
+      if (query.rowFilter !== null) {
+        readMarkedRows(query).forEach(ctx, nodes, callback);
+        return;
+      }
+      const leaving = ctx.archetypes.leaving;
+      let index = 0;
+      for (let n = 0; n < nodes.length; n++) {
+        const entities = nodes[n].entities;
+        for (let i = 0; i < entities.length; i++) {
+          const entity = entities[i];
+          if (entity !== leaving) callback(entity, index++);
+        }
+      }
+    } finally {
+      endDefer(ctx);
     }
   }
 
@@ -237,7 +251,7 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
-    if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+    if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;
@@ -248,7 +262,7 @@ class RowView extends View {
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
-        layoutQueryTables(query, layout, binding.walkDepth > 1);
+        layoutQueryTables(query, layout);
       }
       beginDefer(ctx);
       const runs = layout.runs;

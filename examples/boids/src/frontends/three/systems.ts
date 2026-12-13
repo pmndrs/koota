@@ -2,7 +2,7 @@ import { R, type World } from 'koota';
 import { DynamicDrawUsage, InstancedBufferAttribute, Matrix4 } from 'three';
 import { Position, Velocity } from '../../boids/traits';
 import { Time } from '../../time/traits';
-import { createBirdColors } from './paper-bird';
+import { createBirdColorAttribute } from './paper-bird';
 import { ThreeScene } from './traits';
 
 export function syncInstances(world: World) {
@@ -15,7 +15,7 @@ export function syncInstances(world: World) {
     mesh.instanceMatrix = new InstancedBufferAttribute(new Float32Array(capacity * 16), 16).setUsage(
       DynamicDrawUsage
     );
-    mesh.instanceColor = createBirdColors(capacity);
+    mesh.instanceColor = createBirdColorAttribute(capacity);
   }
   const matrix = new Matrix4();
   // The flock moves in 3D and the view projects it onto the XY plane.

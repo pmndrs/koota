@@ -29,7 +29,7 @@ await test('coincident boids separate and an isolated stationary boid reaches cr
   runSchedule(world, 40);
 
   assert.ok(vec3.distance(a.get(Position)!.value, b.get(Position)!.value) > 0);
-  assert.ok(Math.abs(vec3.length(lone.get(Velocity)!.value) - flockSettings.minSpeed) < 1e-9);
+  assert.equal(Math.fround(vec3.length(lone.get(Velocity)!.value)), flockSettings.minSpeed);
 });
 
 await test('a zero neighbor limit clears existing relations', (t) => {

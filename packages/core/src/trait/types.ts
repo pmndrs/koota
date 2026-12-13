@@ -126,10 +126,24 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly required: RequiresInit<S>;
   /** It decides the accessor set together with the type. */
   readonly storage: TraitStorage;
-  /** Whether setStorage declared the storage, which is then final. Otherwise the world decides. */
+  /** The storage is declared, which is final. Any other is chosen by the trait domain. */
   readonly pinned: boolean;
   /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
   readonly storageKey: object;
+  /**
+   * How often the trait has changed storage. Each time out of the tables and back raises what
+   * its next moves have to show.
+   */
+  readonly moves: number;
+  /**
+   * What worlds that have since been reset or destroyed learned about the trait: what storing it
+   * by entity id saved and cost them in nanoseconds, and how often it was removed.
+   */
+  readonly saved: number;
+  readonly cost: number;
+  readonly removes: number;
+  /** The review of the trait's storage that waits for a world to be at rest, made on first use. */
+  readonly review: (() => boolean | void) | undefined;
   /**
    * The worlds that have registered the trait, which a change of storage has to reach. Held
    * weakly, since a world with ids of its own is collected once it is dropped.
@@ -137,11 +151,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly worlds: WeakRef<WorldContext>[];
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
-  /**
-   * Whether a value that is absent or an object can be stored as it is, by the trait's schema.
-   * Then storing it runs no user code and cannot fail, so a new entity can be given the trait
-   * with nothing prepared first.
-   */
+  /** A plain trait with constant defaults can initialize a row without running user code. */
   readonly direct: boolean;
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
@@ -159,6 +169,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
+  /** Called once the trait has changed storage, by whoever compiled against the storage it left. */
+  onStorage: ((trait: Trait) => void) | undefined;
   machine: MachineContext | undefined;
   relation: Relation<any> | null;
   /** Given at creation. A state machine claims its states afterwards, which keep their accessors. */
@@ -270,6 +282,11 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    */
   removes: number;
   reviewAt: number;
+  /**
+   * The membership count when the trait left the tables. Every change of who holds it since then
+   * is a row that would have moved.
+   */
+  movedAt: number;
   /** The stamps of a trait some tracking query names, or null while none does. */
   stamps: Stamps | null;
   generationId: number;

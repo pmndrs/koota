@@ -6,6 +6,8 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
+import type { weighRowWalks } from '../query/archetypes';
+import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
   InlineQueryNode,
@@ -117,6 +119,10 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
+  /** What the world's queries have to say about where a trait is stored. */
+  weighRowWalks: typeof weighRowWalks;
+  /** Has the world's queries follow a trait that changed storage. */
+  relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
   traitRegisteredSubscriptions: Set<(trait: Trait) => void>;
@@ -130,6 +136,7 @@ export type World = {
   readonly entities: Entity[];
   readonly traits: Set<Trait>;
   [$internal]: WorldContext;
+  /** During deferral, reserve a handle for commands and relations. It becomes live when the spawn runs. */
   spawn(...traits: ConfigurableTrait[]): Entity;
   /** Resolve a root key or a path of keys from outer scope to local key. */
   lookup(pair: IdentifierPair, ...path: IdentifierPair[]): Entity | undefined;
@@ -182,7 +189,7 @@ export type World = {
   reset(): void;
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
-   * Adds, removes, destroys and machine transitions made inside apply in call order when the
+   * Spawns, adds, removals, destroys and machine transitions apply in call order when the
    * outermost scope ends. Use it around for...of and indexed loops over query entities.
    */
   defer<T>(fn: () => T): T;

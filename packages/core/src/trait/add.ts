@@ -5,16 +5,18 @@ import {
   addSparseTraits,
   addTableTrait,
   addTraitToEntity,
+  moveArchetypeEntities,
   moveEntity,
   NONE,
   placeTraits,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { publishBatch, returnLists, startList } from '../command/batch';
-import { beginRootDefer, deferCommand, endRootDefer, runCommand } from '../command/buffer';
+import { publishBatch, returnLists, returnTraitList, startList } from '../command/batch';
+import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
@@ -36,65 +38,84 @@ import { getTraitInstance, registerTrait } from './registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 
 export function addOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  if (assertsEnabled) assertEntityAlive(ctx, entity);
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
+  const tuple = Array.isArray(config);
+  const trait = tuple ? config[0] : config;
+  const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
   if (ctx.deferDepth !== 0) {
-    const bare = typeof config === 'function';
-    const trait = bare ? (config as Trait) : Array.isArray(config) ? (config[0] as Trait) : undefined;
-    if (trait !== undefined && trait[$internal].kind === 'trait') {
-      deferCommand(ctx, applyAttachTrait, entity, config, undefined);
-    } else {
-      deferAddOneTrait(ctx, entity, config);
-    }
+    deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
     return;
   }
-  if (!ctx.unsettled) {
-    const bare = typeof config === 'function';
-    if (bare || Array.isArray(config)) {
-      const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
-      const value = bare ? undefined : (config as [Trait, unknown])[1];
-      const traitCtx = trait[$internal];
-      if (
-        traitCtx.kind === 'trait' &&
-        traitCtx.direct &&
-        (value === undefined || typeof value === 'object')
-      ) {
-        const instance = getTraitInstance(ctx.traitInstances, trait);
-        if (instance !== undefined && isTraitQuiet(instance)) {
-          const eid = getEntityId(entity);
-          if (instance.splits) {
-            if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
-              addTableTrait(ctx, entity, instance, value);
-            }
-          } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
-            if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
-            holdEntityMembership(eid, instance);
-          }
-          return;
+  if (plain && !ctx.unsettled && trait[$internal].direct && (!tuple || config[1] === undefined)) {
+    const instance = getTraitInstance(ctx.traitInstances, trait);
+    if (instance !== undefined && isTraitQuiet(instance)) {
+      const eid = getEntityId(entity);
+      if (instance.splits) {
+        if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
+          addTableTrait(ctx, entity, instance, undefined);
         }
+      } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
+        const add = trait[$internal].add;
+        if (add !== noop) add(ctx, eid, instance.store, undefined);
+        holdEntityMembership(eid, instance);
       }
+      return;
     }
   }
-  beginRootDefer(ctx);
-  try {
-    applyAddOne(ctx, entity, config);
-  } finally {
-    endRootDefer(ctx);
+  runRootCommand(ctx, applyAddOne, entity, config, undefined);
+}
+
+/**
+ * Only bare defaults are safe to repeat. Even a scalar override can have a getter or a proxy
+ * that must run once for each entity in view order.
+ */
+export function addTraitsToArchetypes(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  traits: ConfigurableTrait[]
+): boolean {
+  if (ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let added: TraitInstance[] | undefined;
+  let quiet = true;
+  for (let i = 0; i < traits.length; i++) {
+    const trait = traits[i];
+    if (
+      typeof trait !== 'function' ||
+      trait[$internal].kind !== 'trait' ||
+      !trait[$internal].direct
+    ) {
+      quiet = false;
+      break;
+    }
+    let instance: TraitInstance | undefined = getTraitInstance(ctx.traitInstances, trait);
+    if (instance === undefined) {
+      // Registration callbacks can observe order and install hooks on any earlier trait.
+      if (ctx.traitRegisteredSubscriptions.size !== 0 || trait[$internal].onRegister !== undefined) {
+        quiet = false;
+        break;
+      }
+      instance = registerTrait(ctx, trait);
+    }
+    if (!isTraitQuiet(instance)) {
+      quiet = false;
+      break;
+    }
+    if (added === undefined) {
+      added = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
+    } else if (!added.includes(instance)) added.push(instance);
   }
+  if (added === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, added, NONE);
+  returnTraitList(batch, added);
+  return quiet;
 }
 
 /** Adds several traits from an array already owned by the entry point. */
 export function addManyTraits(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
-  if (assertsEnabled) assertEntityAlive(ctx, entity);
-  if (ctx.deferDepth !== 0) {
-    if (traits.length !== 0) deferCommand(ctx, applyAddTrait, entity, traits, undefined);
-    return;
-  }
-  beginRootDefer(ctx);
-  try {
-    applyAddSeveral(ctx, entity, traits);
-  } finally {
-    endRootDefer(ctx);
-  }
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
+  if (traits.length !== 0) runCommand(ctx, applyAddSeveral, entity, traits, undefined);
 }
 
 export /* @inline */ function addTrait(
@@ -103,41 +124,15 @@ export /* @inline */ function addTrait(
   traits: ConfigurableTrait[]
 ) {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
   }
-  if (ctx.deferDepth !== 0) {
-    // One trait is logged as it is. More are spread again instead of handing over the rest array,
-    // which would make every immediate add allocate it once this branch has run.
-    if (traits.length === 1) deferAddOneTrait(ctx, entity, traits[0]);
-    else deferAddTrait(ctx, entity, ...traits);
-  } else {
-    beginRootDefer(ctx);
-    try {
-      // The rest array is handed to no call, so an add of one trait never allocates it.
-      if (traits.length === 1) applyAddOne(ctx, entity, traits[0]);
-      else applyAddRest(ctx, entity, ...traits);
-    } finally {
-      endRootDefer(ctx);
-    }
-  }
+  if (traits.length === 1) runCommand(ctx, applyAddOne, entity, traits[0], undefined);
+  else if (traits.length !== 0) runAddRest(ctx, entity, ...traits);
 }
 
-/** Logs the add of one trait, the common case, with no argument array. */
-export function deferAddOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  deferCommand(ctx, applyAddOne, entity, config, undefined);
-}
-
-/** Logs the add of several traits. The rest parameter is the array the command keeps. */
-export function deferAddTrait(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
-  deferCommand(ctx, applyAddTrait, entity, traits, undefined);
-}
-
-/**
- * Adds several traits. The rest parameter is an array of its own, so the caller's rest array is
- * never handed over.
- */
-export function applyAddRest(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
-  applyAddSeveral(ctx, entity, traits);
+/** Only a command with several arguments needs its own array. */
+export function runAddRest(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
+  runCommand(ctx, applyAddSeveral, entity, traits, undefined);
 }
 
 /** Adds traits to a live entity inside the caller's defer scope. */
@@ -159,7 +154,8 @@ export function applyAddOne(ctx: WorldContext, entity: Entity, config: Configura
     trait = config[0];
     params = config[1];
   } else {
-    addPair(ctx, entity, config, [config], 0, undefined);
+    if (isRelationPair(config)) addRelationPair(ctx, entity, config, undefined);
+    else addIdentifierPair(ctx, entity, config, undefined);
     return;
   }
   // One instance load serves the membership check, registration and the add.
@@ -242,8 +238,7 @@ function applyAddBatch(
   values: unknown[] | undefined
 ) {
   const batch = ctx.writeBatch;
-  // A spawn inside a hook adds while another add is still publishing. Each add works above the
-  // marks it found and returns to them.
+  // Publish only the work owned by this batch.
   const traitStart = batch.traitCount;
   const flippedStart = batch.flippedCount;
   const updateStart = batch.updateCount;
@@ -265,7 +260,7 @@ function applyAddBatch(
           added = values = undefined;
         }
         if (trait === undefined) {
-          addPair(ctx, entity, config as RelationPair | IdentifierPair, traits, i, batch);
+          addBatchPair(ctx, entity, config as RelationPair | IdentifierPair, traits, i, batch);
         } else if (!hasTraitMembership(ctx, entity, trait)) {
           addMachineTrait(ctx, entity, trait, params, traits, batch);
         }
@@ -345,7 +340,7 @@ export function attachEntityTrait(
       const bit = instance.bitflag;
       if ((mask & bit) !== 0) return;
       const traitCtx = trait[$internal];
-      if (traitCtx.direct && (value === undefined || typeof value === 'object')) {
+      if (traitCtx.direct && value === undefined) {
         const add = traitCtx.add;
         if (add !== noop) add(ctx, eid, instance.store, value);
         page[slot] = mask | bit;
@@ -357,19 +352,7 @@ export function attachEntityTrait(
       }
     }
   }
-  attachEntityTraitSlow(ctx, entity, trait, value);
-}
-
-function attachEntityTraitSlow(ctx: WorldContext, entity: Entity, trait: Trait, value: unknown) {
-  const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
-  const eid = getEntityId(entity);
-  if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
-  beginRootDefer(ctx);
-  try {
-    addEntityTrait(ctx, entity, instance, value);
-  } finally {
-    endRootDefer(ctx);
-  }
+  runCommand(ctx, applyAttachTrait, entity, config, undefined);
 }
 
 /**
@@ -389,11 +372,7 @@ function applyAttachTrait(ctx: WorldContext, entity: Entity, config: Configurabl
   }
   if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
   const traitCtx = trait[$internal];
-  if (
-    isTraitQuiet(instance) &&
-    traitCtx.direct &&
-    (value === undefined || typeof value === 'object')
-  ) {
+  if (isTraitQuiet(instance) && traitCtx.direct && value === undefined) {
     if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
     holdEntityMembership(eid, instance);
     return;
@@ -412,39 +391,28 @@ function applyAttachTableSlow(
   addTableTrait(ctx, entity, instance, value);
 }
 
-/** Pairs are the only configs that are neither a trait nor a tuple. Kept out of line as the rare case. */
-export function addPair(
+/** A scoped identifier can depend on a later relation in this batch. */
+function addBatchPair(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair | IdentifierPair,
   traits: ConfigurableTrait[],
   offset: number,
-  batch: WriteBatch | undefined
+  batch: WriteBatch
 ) {
-  if (isRelationPair(pair)) addRelationPair(ctx, entity, pair, batch);
-  else if (pair.identifier[$internal].scope !== undefined) {
-    addScopedIdentifierPair(ctx, entity, pair, traits, offset, batch);
-  } else addIdentifierPair(ctx, entity, pair, batch);
-}
-
-/**
- * Apply a following parent pair before a name can claim a temporary root key. The name then
- * resolves in whatever scope the entity holds, even when the parent pair was skipped.
- */
-function addScopedIdentifierPair(
-  ctx: WorldContext,
-  entity: Entity,
-  pair: IdentifierPair,
-  traits: ConfigurableTrait[],
-  offset: number,
-  batch: WriteBatch | undefined
-) {
-  const scope = pair.identifier[$internal].scope!;
-  for (let i = offset + 1; i < traits.length; i++) {
-    const next = traits[i];
-    if (isRelationPair(next) && next.relation === scope) {
-      addRelationPair(ctx, entity, next, batch);
-      break;
+  if (isRelationPair(pair)) {
+    addRelationPair(ctx, entity, pair, batch);
+    return;
+  }
+  // Apply a following parent first so the identifier never claims a temporary root key.
+  const scope = pair.identifier[$internal].scope;
+  if (scope !== undefined) {
+    for (let i = offset + 1; i < traits.length; i++) {
+      const next = traits[i];
+      if (isRelationPair(next) && next.relation === scope) {
+        addRelationPair(ctx, entity, next, batch);
+        break;
+      }
     }
   }
   addIdentifierPair(ctx, entity, pair, batch);
@@ -458,7 +426,7 @@ export /* @inline */ function upsertTrait(
   value: any
 ) {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
   }
 
   if (ctx.deferDepth === 0 && typeof trait === 'function' && hasTraitMembership(ctx, entity, trait)) {

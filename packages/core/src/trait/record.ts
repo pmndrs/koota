@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -32,7 +32,7 @@ export function record<T extends Trait | Relation<Trait>>(
 
 /** Validates entity liveness and trait membership before a plain trait write. */
 export function assertSetTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
-  assertEntityAlive(ctx, entity);
+  assertEntityAllocated(ctx, entity);
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined || !holdsTrait(ctx, getEntityId(entity), data)) {
     throw createTraitMembershipError(entity, trait, true);
@@ -70,7 +70,7 @@ export /* @inline */ function getTraitRecord(
   trait: Trait,
   out: Record<string, unknown> | undefined
 ) {
-  /* @cold */ if (assertsEnabled) assertEntityAlive(ctx, entity);
+  /* @cold */ if (assertsEnabled) assertEntityAllocated(ctx, entity);
   const data = getTraitInstance(ctx.traitInstances, trait);
   if (data === undefined) return undefined;
   const eid = getEntityId(entity);
@@ -119,7 +119,7 @@ export function resolveSetTraitCallback(
 ) {
   const value = callback(trait[$internal].get(ctx, index, data.store));
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
     // Trait removal retains the instance, so membership is read again.
     if (!holdsTrait(ctx, index, data)) {
       throw new Error(
@@ -133,7 +133,7 @@ export function resolveSetTraitCallback(
 /** Publishes a change to a trait whose value was written in place, outside set. */
 export function setTraitChanged(ctx: WorldContext, entity: Entity, trait: Trait) {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
     assertTraitMembership(ctx, entity, trait);
   }
   notifyChanged(ctx, entity, trait);

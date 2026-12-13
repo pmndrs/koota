@@ -2,6 +2,7 @@ import { isTraitQuiet } from '../archetype/graph';
 import { unmarkRow } from '../archetype/marks';
 import {
   dropTraits,
+  moveArchetypeEntities,
   moveEntity,
   NONE,
   removeEntityTrait,
@@ -10,11 +11,12 @@ import {
   removeTraitFromEntity,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnTraitList, startList } from '../command/batch';
-import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
-import { assertAliveOrWorldDestroyed } from '../entity/entity-index';
+import { assertAllocatedOrWorldDestroyed } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
@@ -45,13 +47,10 @@ export function removeOneTrait(
   entity: Entity,
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
-  if (assertsEnabled) assertAliveOrWorldDestroyed(ctx, entity);
+  if (assertsEnabled) assertAllocatedOrWorldDestroyed(ctx, entity);
   if (ctx.deferDepth !== 0) {
-    if (typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait') {
-      deferCommand(ctx, applyDetachTrait, entity, trait, undefined);
-    } else {
-      deferRemoveOneTrait(ctx, entity, trait);
-    }
+    const plain = typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait';
+    deferCommand(ctx, plain ? applyDetachTrait : applyRemoveOne, entity, trait, undefined);
     return;
   }
   if (!ctx.unsettled && typeof trait === 'function') {
@@ -72,12 +71,48 @@ export function removeOneTrait(
       return;
     }
   }
-  beginRootDefer(ctx);
-  try {
-    applyRemoveOne(ctx, entity, trait);
-  } finally {
-    endRootDefer(ctx);
+  runRootCommand(ctx, applyRemoveOne, entity, trait, undefined);
+}
+
+/** Move whole archetypes only when every removal is silent. */
+export function removeTraitsFromArchetypes(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+): boolean {
+  if (ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let removed: TraitInstance[] | undefined;
+  let quiet = true;
+  for (let i = 0; i < traits.length && quiet; i++) {
+    const trait = traits[i];
+    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
+      quiet = false;
+      continue;
+    }
+    // A trait the world has never seen is held by no entity.
+    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+    if (instance === undefined) continue;
+    if (!isTraitQuiet(instance)) quiet = false;
+    else if (removed === undefined) {
+      removed = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
+    } else if (!removed.includes(instance)) removed.push(instance);
   }
+  if (removed === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, NONE, removed);
+  returnTraitList(batch, removed);
+  return quiet;
+}
+
+/** Applies a removal under the scope held by the bulk command. */
+export function applyRemoveTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
+) {
+  if (traits.length === 1) applyRemoveOne(ctx, entity, traits[0]);
+  else applyRemoveSeveral(ctx, entity, traits);
 }
 
 /** Removes several traits from an array already owned by the entry point. */
@@ -86,17 +121,8 @@ export function removeManyTraits(
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  if (assertsEnabled) assertAliveOrWorldDestroyed(ctx, entity);
-  if (ctx.deferDepth !== 0) {
-    if (traits.length !== 0) deferCommand(ctx, applyRemoveSeveral, entity, traits, undefined);
-    return;
-  }
-  beginRootDefer(ctx);
-  try {
-    applyRemoveSeveral(ctx, entity, traits);
-  } finally {
-    endRootDefer(ctx);
-  }
+  if (assertsEnabled) assertAllocatedOrWorldDestroyed(ctx, entity);
+  if (traits.length !== 0) runCommand(ctx, applyRemoveSeveral, entity, traits, undefined);
 }
 
 export /* @inline */ function removeTrait(
@@ -105,53 +131,19 @@ export /* @inline */ function removeTrait(
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
   if (assertsEnabled) {
-    assertAliveOrWorldDestroyed(ctx, entity);
+    assertAllocatedOrWorldDestroyed(ctx, entity);
   }
-  if (ctx.deferDepth !== 0) {
-    // One trait is logged as it is. More are spread again so the caller's rest array never escapes.
-    if (traits.length === 1) deferRemoveOneTrait(ctx, entity, traits[0]);
-    else if (traits.length !== 0) deferRemoveTrait(ctx, entity, ...traits);
-  } else {
-    beginRootDefer(ctx);
-    try {
-      // The rest array is handed to no call, so a remove of one trait never allocates it.
-      if (traits.length === 1) applyRemoveOne(ctx, entity, traits[0]);
-      else applyRemoveRest(ctx, entity, ...traits);
-    } finally {
-      endRootDefer(ctx);
-    }
-  }
+  if (traits.length === 1) runCommand(ctx, applyRemoveOne, entity, traits[0], undefined);
+  else if (traits.length !== 0) runRemoveRest(ctx, entity, ...traits);
 }
 
-/**
- * Removes several traits as one change. A removal notifies, writes then reconciles, and the notify
- * phase covers every trait named before the first is written, so each hook sees the entity
- * whole. The rest parameter keeps the caller's array local.
- */
-export function applyRemoveRest(
+/** Only a command with several arguments needs its own array. */
+export function runRemoveRest(
   ctx: WorldContext,
   entity: Entity,
   ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  applyRemoveSeveral(ctx, entity, traits);
-}
-
-/** Logs the removal of one trait, the common case, with no argument array. */
-export function deferRemoveOneTrait(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait | RelationPair | Identifier | IdentifierPair
-) {
-  deferCommand(ctx, applyRemoveOne, entity, trait, undefined);
-}
-
-/** Logs the removal of several traits. The rest parameter is the array the command keeps. */
-export function deferRemoveTrait(
-  ctx: WorldContext,
-  entity: Entity,
-  ...traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
-) {
-  deferCommand(ctx, applyRemoveSeveral, entity, traits, undefined);
+  runCommand(ctx, applyRemoveSeveral, entity, traits, undefined);
 }
 
 /**
@@ -400,17 +392,7 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
     instance.version++;
     return;
   }
-  detachEntityTraitSlow(ctx, entity, instance);
-}
-
-function detachEntityTraitSlow(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  beginRootDefer(ctx);
-  try {
-    emit(instance.removeHook, entity);
-    removeEntityTrait(ctx, entity, instance);
-  } finally {
-    endRootDefer(ctx);
-  }
+  runCommand(ctx, applyDetachTrait, entity, trait, undefined);
 }
 
 /**

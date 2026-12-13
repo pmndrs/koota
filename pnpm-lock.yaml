@@ -164,6 +164,9 @@ importers:
       '@types/three':
         specifier: 'catalog:'
         version: 0.187.0
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
       vite:
         specifier: 'catalog:'
         version: 8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15)

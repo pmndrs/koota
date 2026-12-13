@@ -6,15 +6,16 @@ import type { Entity, EntityIndex, PageAllocator } from './types';
 export const createEntityIndex = (
   allocator: PageAllocator,
   owner: WorldContext,
-  growTables: (owner: WorldContext, pageLimit: number) => void
+  initPage: EntityIndex['initPage']
 ): EntityIndex => ({
   aliveCount: 0,
+  allocatedCount: 0,
   dense: [],
   sparse: allocator.sparse,
   ownedPages: [],
   allocator,
   owner,
-  growTables,
+  initPage,
 });
 
 /** Each fresh id appends one dense slot. Recycling a slot leaves the page offset unchanged. */
@@ -28,28 +29,37 @@ function allocateFreshEntity(index: EntityIndex): Entity {
   const entityId = (pageId << 10) | offset;
   const entity = ((index.allocator.generations[pageId][offset] << 24) | entityId) as Entity;
   index.sparse[entityId] = len;
-  index.aliveCount = len + 1;
   dense.push(entity);
   return entity;
 }
 
-/** A freed id waits past the alive entities as its next handle, so reuse reads it back. */
-export function allocateEntity(index: EntityIndex): Entity {
-  const alive = index.aliveCount;
-  const dense = index.dense;
-  if (alive === dense.length) return allocateFreshEntity(index);
-  index.aliveCount = alive + 1;
-  return dense[alive];
+/** Claim a handle without adding a row or changing the live prefix. */
+export function reserveEntity(index: EntityIndex): Entity {
+  const slot = index.allocatedCount;
+  const entity = slot === index.dense.length ? allocateFreshEntity(index) : index.dense[slot];
+  index.allocatedCount = slot + 1;
+  return entity;
+}
+
+/** A destroy earlier in the log may have moved this reservation. */
+export function activateEntity(index: EntityIndex, entity: Entity) {
+  const first = index.aliveCount++;
+  if (index.dense[first] !== entity) moveReservation(index, entity, first);
+}
+
+function moveReservation(index: EntityIndex, entity: Entity, first: number) {
+  const slot = index.sparse[getEntityId(entity)];
+  const other = index.dense[first];
+  index.dense[slot] = other;
+  index.sparse[getEntityId(other)] = slot;
+  index.dense[first] = entity;
+  index.sparse[getEntityId(entity)] = first;
 }
 
 /** Runs once per page of ids, so it stays out of the spawn path. */
 function leaseNextPage(index: EntityIndex) {
   const pid = leasePage(index.allocator, index.owner);
-  const owner = index.owner;
-  if (pid >= owner.pageLimit) {
-    owner.pageLimit = pid + 1;
-    index.growTables(owner, owner.pageLimit);
-  }
+  index.initPage(index.owner, pid);
   index.ownedPages.push(pid);
 }
 
@@ -67,11 +77,32 @@ export function freeEntity(index: EntityIndex, entity: Entity): void {
   sparse[getEntityId(lastEntity)] = denseIdx;
   dense[denseIdx] = lastEntity;
 
-  // The generation is stored too, so the id stays invalid for old handles if its page is leased again.
+  // Keep reservations contiguous when a destroy runs before a pending spawn.
+  const free = --index.allocatedCount;
+  if (free !== lastIdx) {
+    const pending = dense[free];
+    dense[lastIdx] = pending;
+    sparse[getEntityId(pending)] = lastIdx;
+  }
+  recycleEntity(index, entity, free);
+}
+
+/** Cancel a reservation without ever exposing it in the live prefix. */
+export function releaseReservation(index: EntityIndex, entity: Entity) {
+  const slot = index.sparse[getEntityId(entity)];
+  const last = --index.allocatedCount;
+  const other = index.dense[last];
+  index.dense[slot] = other;
+  index.sparse[getEntityId(other)] = slot;
+  recycleEntity(index, entity, last);
+}
+
+function recycleEntity(index: EntityIndex, entity: Entity, free: number) {
+  const entityId = getEntityId(entity);
   const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
   index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
-  sparse[entityId] = lastIdx;
-  dense[lastIdx] = ((nextGen << 24) | entityId) as Entity;
+  index.sparse[entityId] = free;
+  index.dense[free] = ((nextGen << 24) | entityId) as Entity;
 }
 
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
@@ -82,6 +113,15 @@ export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: En
   // Generation check is implicit: packed entity includes gen, so strict equality
   // catches stale handles with outdated generations.
   return index.dense[denseIdx] === entity;
+};
+
+/** Reserved handles are valid command targets but have no membership until their spawn runs. */
+export const isEntityAllocated = /* @inline @pure */ (
+  index: EntityIndex,
+  entity: Entity
+): boolean => {
+  const slot = index.sparse[getEntityId(entity)];
+  return slot < index.allocatedCount && index.dense[slot] === entity;
 };
 
 export const getAliveEntities = (index: EntityIndex): Entity[] => {
@@ -99,37 +139,28 @@ export function releaseOwnedPages(index: EntityIndex): void {
   index.ownedPages.length = 0;
 }
 
-export /* @inline */ function assertEntityAlive(
+export /* @inline */ function assertEntityAllocated(
   ctx: WorldContext | undefined | null,
   entity: Entity
 ): void {
-  if (ctx === undefined || ctx === null) {
-    throw createEntityNotAliveError(entity);
-  }
-  const index = ctx.entityIndex;
-  const denseIdx = index.sparse[getEntityId(entity)];
-  if (denseIdx === undefined || denseIdx >= index.aliveCount || index.dense[denseIdx] !== entity) {
+  if (ctx === undefined || ctx === null || !isEntityAllocated(ctx.entityIndex, entity)) {
     throw createEntityNotAliveError(entity);
   }
 }
 
 /**
- * The alive check for destroy and remove. A destroyed world passes, since destroying it already
+ * The handle check for destroy and remove. A destroyed world passes, since destroying it already
  * destroyed its entities and the call then finds nothing to do. A dead entity of a live world
  * is a stale handle and still throws.
  */
-export /* @inline */ function assertAliveOrWorldDestroyed(
+export /* @inline */ function assertAllocatedOrWorldDestroyed(
   ctx: WorldContext | undefined | null,
   entity: Entity
 ): void {
-  if (ctx === undefined || ctx === null) {
-    throw createEntityNotAliveError(entity);
-  }
-  const index = ctx.entityIndex;
-  const denseIdx = index.sparse[getEntityId(entity)];
   if (
-    (denseIdx === undefined || denseIdx >= index.aliveCount || index.dense[denseIdx] !== entity) &&
-    !ctx.destroyed
+    ctx === undefined ||
+    ctx === null ||
+    (!ctx.destroyed && !isEntityAllocated(ctx.entityIndex, entity))
   ) {
     throw createEntityNotAliveError(entity);
   }

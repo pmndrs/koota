@@ -1,16 +1,18 @@
-import { Color, Mesh, PlaneGeometry, ShaderMaterial, type Uniform } from 'three';
+import { Mesh, PlaneGeometry, ShaderMaterial, type Uniform } from 'three';
+import { getBackgroundColors } from '../colors';
 
 export function createBackground(time: Uniform<number>) {
+  const { plum, violet, rose, lilac } = getBackgroundColors();
   const material = new ShaderMaterial({
     depthTest: false,
     depthWrite: false,
     dithering: true,
     uniforms: {
       time,
-      plum: { value: new Color(getComputedStyle(document.body).backgroundColor) },
-      violet: { value: new Color('#706a98') },
-      rose: { value: new Color('#a06677') },
-      lilac: { value: new Color('#95779a') },
+      plum: { value: plum },
+      violet: { value: violet },
+      rose: { value: rose },
+      lilac: { value: lilac },
     },
     vertexShader: `
       uniform float time;

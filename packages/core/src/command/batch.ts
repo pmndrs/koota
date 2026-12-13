@@ -175,9 +175,7 @@ export function publishBatch(
   reconcile: BatchReconcile
 ) {
   try {
-    if (batch.traitCount !== traitStart || batch.updateCount !== updateStart) {
-      reconcile(ctx, entity, batch, traitStart, flippedStart, updateStart);
-    }
+    reconcile(ctx, entity, batch, traitStart, flippedStart, updateStart);
     const hookEnd = batch.hookCount;
     if (hookEnd !== hookStart) runHeldHooks(ctx, entity, batch.hooks, hookStart, hookEnd);
   } finally {

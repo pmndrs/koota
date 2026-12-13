@@ -1,11 +1,10 @@
 import { assertsEnabled } from '../build-flags';
-import { returnTraitList, startList } from '../command/batch';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
-import { emitTraitAdded } from '../trait/hooks';
+import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
   dropEntityMembership,
@@ -16,14 +15,14 @@ import {
   holdsTrait,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
-import { getTraitInstance } from '../trait/registry';
+import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isArchetypeQuiet, isTraitQuiet, jumpArchetype, stepArchetype } from './graph';
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
-import { ensureRowFill, ensureRowFillDefaults, giveRowValue } from '../storage/table';
-import { getArchetype, getRow, moveRow, placeRow } from './rows';
+import { ensureRowFillDefaults } from '../storage/table';
+import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /** A move in one direction lists nothing for the other. */
@@ -74,6 +73,120 @@ export function moveEntity(
     return;
   }
   finishMove(ctx, entity, eid, added, removed);
+}
+
+/**
+ * The same move for every entity of some archetypes at once. It is for traits nobody listens to,
+ * so there is no query to tell and no hook to run, and steps 2 and 3 are the whole of it. A call
+ * either adds or removes. A trait stored by entity id is written where each entity stands. Then
+ * the rows of each archetype cross together to the one that holds the table traits added and
+ * lacks those removed, and each trait added is written to the rows that arrived. An entity that
+ * holds a trait added keeps its value, and an archetype that is already its target is left alone.
+ */
+export function moveArchetypeEntities(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  added: TraitInstance[],
+  removed: TraitInstance[]
+) {
+  const graph = ctx.archetypes;
+  // An archetype made along the way can join the list. It is a target, so nothing leaves it.
+  const length = archetypes.length;
+  let tables = false;
+  for (let i = 0; i < added.length; i++) {
+    if (added[i].splits) tables = true;
+    else holdArchetypeTrait(ctx, archetypes, length, added[i]);
+  }
+  for (let i = 0; i < removed.length; i++) {
+    if (removed[i].splits) tables = true;
+    else dropArchetypeTrait(archetypes, length, removed[i]);
+  }
+  if (!tables) return;
+  for (let n = 0; n < length; n++) {
+    const from = archetypes[n];
+    const count = from.entities.length;
+    if (count === 0) continue;
+    const to = findArchetypeTarget(graph, from, added, removed);
+    if (to === from) continue;
+    const first = moveRows(graph, from, to, removed.length === 0 ? from : to);
+    for (let i = 0; i < added.length; i++) {
+      const instance = added[i];
+      if (!instance.splits || instance.inArchetype[from.id] === true) continue;
+      const write = instance.trait[$internal].rowAccessors!.write;
+      if (write !== undefined) {
+        for (let row = first; row < first + count; row++)
+          write(instance.store, to.id, row, undefined);
+      }
+      instance.version++;
+    }
+    for (let i = 0; i < removed.length; i++) {
+      const instance = removed[i];
+      if (!instance.splits || instance.inArchetype[from.id] !== true) continue;
+      // Leaving together is one move, so the review that weighs moves counts it once.
+      if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+      dropTableMembership(instance);
+    }
+  }
+}
+
+/** Gives a trait stored by entity id to each entity of the archetypes that lacks it. */
+function holdArchetypeTrait(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  length: number,
+  instance: TraitInstance
+) {
+  const add = instance.trait[$internal].add;
+  const { masks, bitflag, store } = instance;
+  for (let n = 0; n < length; n++) {
+    const entities = archetypes[n].entities;
+    for (let i = 0; i < entities.length; i++) {
+      const eid = getEntityId(entities[i]);
+      if ((masks[eid >>> 10][(eid & 1023) << 2] & bitflag) !== 0) continue;
+      if (add !== noop) add(ctx, eid, store, undefined);
+      holdEntityMembership(eid, instance);
+    }
+  }
+}
+
+/** Takes a trait stored by entity id from each entity of the archetypes that holds it. */
+function dropArchetypeTrait(archetypes: Archetype[], length: number, instance: TraitInstance) {
+  const remove = instance.trait[$internal].remove;
+  const { masks, bitflag, store } = instance;
+  for (let n = 0; n < length; n++) {
+    const entities = archetypes[n].entities;
+    for (let i = 0; i < entities.length; i++) {
+      const eid = getEntityId(entities[i]);
+      if ((masks[eid >>> 10][(eid & 1023) << 2] & bitflag) === 0) continue;
+      if (remove !== noop) remove(eid, store);
+      dropEntityMembership(eid, instance);
+    }
+  }
+}
+
+/** The archetype the entities of one reach when all of them gain and lose the same table traits. */
+function findArchetypeTarget(
+  graph: ArchetypeGraph,
+  from: Archetype,
+  added: TraitInstance[],
+  removed: TraitInstance[]
+): Archetype {
+  // An edge leads to and from its trait, so only a trait that changes the archetype is followed.
+  let single: TraitInstance | undefined;
+  let changes = 0;
+  for (let i = 0; i < added.length; i++) {
+    if (!added[i].splits || added[i].inArchetype[from.id] === true) continue;
+    single = added[i];
+    changes++;
+  }
+  for (let i = 0; i < removed.length; i++) {
+    if (!removed[i].splits || removed[i].inArchetype[from.id] !== true) continue;
+    single = removed[i];
+    changes++;
+  }
+  if (changes === 0) return from;
+  if (changes === 1) return stepArchetype(graph, from, single!);
+  return jumpArchetype(graph, from, added, removed);
 }
 
 /** Adds several sparse traits without touching archetypes or rows. */
@@ -183,9 +296,8 @@ function finishMove(
 }
 
 /**
- * Step 2 of a move. Values are made before anything moves, since a factory may throw or spawn and
- * then nothing has changed. The row then moves once and the values are written into it. A trait
- * stored by entity id is written where it stands.
+ * Step 2 of a move. Resolve every table field into the borrowed values list before moving
+ * the row. Reading overrides, including tuple elements, can run user code or throw.
  */
 function moveRecords(
   ctx: WorldContext,
@@ -198,7 +310,6 @@ function moveRecords(
   values: unknown[],
   removed: TraitInstance[]
 ) {
-  let records: unknown[] | undefined;
   let tableAdds = false;
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
@@ -206,22 +317,9 @@ function moveRecords(
     if (!instance.splits) context.add(ctx, eid, instance.store, values[i]);
     else {
       tableAdds = true;
-      const value = values[i];
-      // Direct traits whose value is absent or an object need no staging record made first.
-      if (
-        records === undefined &&
-        context.direct &&
-        (value === undefined || typeof value === 'object')
-      ) {
-        continue;
+      if (values[i] !== undefined || !context.direct) {
+        values[i] = context.rowAccessors!.init(values[i]);
       }
-      if (records === undefined) {
-        // Borrowed, so a move that starts inside a value being made finds none and makes its own.
-        records = graph.records ?? [];
-        graph.records = undefined;
-        for (let j = 0; j < i; j++) records[j] = values[j];
-      }
-      records[i] = context.rowAccessors!.init(value);
     }
   }
   let row = -1;
@@ -233,22 +331,10 @@ function moveRecords(
   }
   if (tableAdds) {
     if (row === -1) row = getRow(graph, eid);
-    if (records !== undefined) {
-      for (let i = 0; i < added.length; i++) {
-        const instance = added[i];
-        // Every slot is emptied, so the list that is handed back holds no value of the caller.
-        const record = records[i];
-        records[i] = undefined;
-        if (!instance.splits) continue;
-        instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, record);
-      }
-      graph.records = records;
-    } else {
-      for (let i = 0; i < added.length; i++) {
-        const instance = added[i];
-        if (!instance.splits) continue;
-        instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, values[i]);
-      }
+    for (let i = 0; i < added.length; i++) {
+      const instance = added[i];
+      if (!instance.splits) continue;
+      instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, values[i]);
     }
   }
   for (let i = 0; i < removed.length; i++) {
@@ -258,181 +344,109 @@ function moveRecords(
   }
 }
 
-/**
- * The same move for a new entity with one trait, which needs no argument array. It returns what
- * placeWithTraits does, and finishPlacedTrait is the rest of it when somebody listens.
- */
-export function placeWithOneTrait(
-  ctx: WorldContext,
-  entity: Entity,
-  config: ConfigurableTrait
-): number {
-  let trait: Trait;
-  let value: unknown;
-  if (typeof config === 'function') {
-    trait = config as Trait;
-  } else if (Array.isArray(config)) {
-    value = config[1];
-    if (value !== undefined && typeof value !== 'object') return 0;
-    trait = config[0];
-  } else return 0;
+/* Only initializers may call user code. Finish them before placing the first row. */
+export function placeWithOneTrait(ctx: WorldContext, entity: Entity, trait: Trait, value: unknown) {
   const context = trait[$internal];
-  if (context.kind !== 'trait' || !context.direct) return 0;
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return 0;
+  const instance = getTraitInstance(ctx.traitInstances, trait) ?? ensureTraitInstance(ctx, trait);
   const graph = ctx.archetypes;
   const eid = getEntityId(entity);
-  if (!instance.splits) {
-    placeRow(graph, graph.root, entity, eid);
-    context.add(ctx, eid, instance.store, value as never);
-    holdEntityMembership(eid, instance);
-    return isTraitQuiet(instance) ? 1 : 2;
-  }
+  if (!instance.splits) return placeOneSparseTrait(ctx, entity, instance, value);
+  const accessors = context.rowAccessors!;
+  const defaults = value === undefined && context.direct;
+  const record = defaults ? undefined : accessors.init(value);
   const archetype = stepArchetype(graph, graph.root, instance);
-  const row = placeRow(graph, archetype, entity, eid);
-  if (archetype.columns.columns.length !== 0) {
-    if (value == null) {
-      ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
-    } else {
-      context.rowAccessors!.write!(instance.store, archetype.id, row, value);
-    }
+  if (defaults) placeDefaultRow(graph, archetype, entity, eid);
+  else {
+    const row = placeRow(graph, archetype, entity, eid);
+    accessors.write?.(instance.store, archetype.id, row, record);
   }
   instance.version++;
-  return isArchetypeQuiet(archetype) ? 1 : 2;
+  return instance;
 }
 
-/**
- * Steps 4 and 5 for an entity placed with one trait that somebody listens to. The caller holds a
- * defer scope.
- */
-export function finishPlacedTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
-  const trait = (typeof config === 'function' ? config : (config as [Trait, unknown])[0]) as Trait;
-  const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  reconcileTraitQueries(ctx, entity, instance, 'add');
-  emitTraitAdded(entity, instance, undefined);
+/** The initializer runs before placement. Query marks need the row before membership is set. */
+function placeOneSparseTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  value: unknown
+) {
+  const eid = getEntityId(entity);
+  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  placeRow(ctx.archetypes, ctx.archetypes.root, entity, eid);
+  holdEntityMembership(eid, instance);
+  return instance;
 }
 
-/**
- * The move that gives a new entity its first traits in one step, which is steps 2 and 3. It
- * applies when every trait is one this world already knows, given no value or a plain one that
- * can be stored as it is. Then no value can fail, so the entity goes straight to its row. A table
- * trait decides which archetype the row is in and a trait stored by entity id is recorded once
- * the row is there.
- *
- * Returns 0, having changed nothing, when it does not apply. Returns 1 when the entity is placed
- * and nobody listens to any of its traits, which is the whole move. Returns 2 when somebody
- * does, and finishPlacement is then the rest of it.
- *
- * No defer scope is open while the row is filled, so a value is taken to be plain data. A getter
- * on one that changes the world would run with the row half written.
- */
+export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
+  const batch = ctx.writeBatch;
+  batch.traits[batch.traitCount++] = instance;
+  holdTraitAdded(batch, instance, undefined);
+}
+
+/** Known traits with constant defaults can be placed together without staging records. */
 export function placeWithTraits(
   ctx: WorldContext,
   entity: Entity,
   traits: ConfigurableTrait[]
-): number {
+): boolean {
   const graph = ctx.archetypes;
   let archetype = graph.root;
-  let given = false;
-  let byEntity = false;
-  let heard = false;
+  let firstSparse = traits.length;
   for (let i = 0; i < traits.length; i++) {
     const config = traits[i];
-    let trait: Trait;
-    if (typeof config === 'function') trait = config as Trait;
-    else if (Array.isArray(config)) {
-      const value = config[1];
-      if (value !== undefined) {
-        if (typeof value !== 'object') return 0;
-        given = true;
-      }
-      trait = config[0];
-    } else return 0;
+    if (typeof config !== 'function') return false;
+    const trait = config as Trait;
     const context = trait[$internal];
-    if (context.kind !== 'trait' || !context.direct) return 0;
+    if (context.kind !== 'trait' || !context.direct) return false;
     const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) return 0;
+    if (instance === undefined) return false;
     if (!instance.splits) {
-      if (!isTraitQuiet(instance)) heard = true;
-      byEntity = true;
+      if (i < firstSparse) firstSparse = i;
       continue;
     }
     // A trait named twice is rare and goes the long way, where the first config wins.
-    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return 0;
+    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
     archetype = stepArchetype(graph, archetype, instance);
   }
 
   const eid = getEntityId(entity);
-  const row = placeRow(graph, archetype, entity, eid);
-  // Storage writes the row whole, from the values that were given and the defaults of the rest.
-  if (archetype.columns.columns.length !== 0) {
-    if (given) {
-      const fill = ensureRowFill(archetype.columns, archetype.instances, archetype.id);
-      handGiven(traits);
-      fill(row);
-    } else {
-      ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
-    }
-  }
+  placeDefaultRow(graph, archetype, entity, eid);
   const instances = archetype.instances;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (byEntity) placeByEntity(ctx, eid, traits);
-  return heard || !isArchetypeQuiet(archetype) ? 2 : 1;
+  const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
+  if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, traits);
+  return true;
 }
 
-/**
- * Steps 4 and 5 for an entity placed with traits somebody listens to. The queries hear of the
- * whole placement once, and the add hooks then run in the order the traits were named. The
- * caller holds a defer scope.
- */
-export function finishPlacement(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
-  const batch = ctx.writeBatch;
-  let added: TraitInstance[] | undefined;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    const trait = (typeof config === 'function' ? config : (config as [Trait, unknown])[0]) as Trait;
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    if (added === undefined) {
-      added = startList(batch.lentTraits, instance);
-      batch.lentTraits = undefined;
-    } else if (!added.includes(instance)) added.push(instance);
-  }
-  if (added === undefined) return;
-  reconcileMove(ctx, entity, added, NONE);
-  for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
-  returnTraitList(batch, added);
-}
-
-/** Hands storage each value a spawn was given for a table trait, right before the row is filled. */
-function handGiven(traits: ConfigurableTrait[]) {
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    if (typeof config === 'function') continue;
-    const value = (config as [Trait, unknown])[1];
-    const row = (config as [Trait, unknown])[0][$internal].rowAccessors;
-    giveRowValue(row, value);
+function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: Entity, eid: number) {
+  const row = placeRow(graph, archetype, entity, eid);
+  if (archetype.columns.columns.length !== 0) {
+    ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
   }
 }
 
-/** Records the traits of a spawn that are stored by entity id, each with its value. */
-function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait[]) {
+function holdPlacedTraits(ctx: WorldContext, traits: ConfigurableTrait[]) {
   for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    const bare = typeof config === 'function';
-    const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
+    if (traits.indexOf(traits[i]) !== i) continue;
+    holdPlacedTrait(ctx, getTraitInstance(ctx.traitInstances, traits[i] as Trait)!);
+  }
+}
+
+/** Place the sparse traits after the row exists and report whether any have listeners. */
+function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait[], first: number) {
+  let heard = false;
+  for (let i = first; i < traits.length; i++) {
+    const trait = traits[i] as Trait;
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     if (instance.splits) continue;
-    const context = trait[$internal];
     // Named twice, the first config has stored its value and the entity holds the trait.
     if (holdsTrait(ctx, eid, instance)) continue;
-    context.add(
-      ctx,
-      eid,
-      instance.store,
-      (bare ? undefined : (config as [Trait, unknown])[1]) as never
-    );
-    holdTraitMembership(eid, instance);
+    trait[$internal].add(ctx, eid, instance.store, undefined);
+    holdEntityMembership(eid, instance);
+    if (!isTraitQuiet(instance)) heard = true;
   }
+  return heard;
 }
 
 /** Whether every trait of a move is stored in tables, so the archetype answers for all of them. */
@@ -496,11 +510,9 @@ export function addTableTrait(
   // A tag stores nothing, so it has no record to make or write.
   const write = accessors.write;
   const record =
-    write === undefined
+    write === undefined || (traitCtx.direct && value === undefined)
       ? undefined
-      : traitCtx.direct && (value === undefined || typeof value === 'object')
-        ? value
-        : accessors.init(value);
+      : accessors.init(value);
   // The archetype the row leaves has every column the two share.
   const before = getArchetype(graph, entity);
   const after = stepArchetype(graph, before, instance);

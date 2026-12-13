@@ -219,11 +219,11 @@ it('schedules a shared wrapper independently in nested worlds', () => {
   first.defer(() => {
     first.spawn(Tag);
     second.spawn(Tag);
-    expect(sizes).toEqual([[1, 1]]);
+    expect(sizes).toEqual([[0, 1]]);
     first.spawn(Tag);
   });
   expect(sizes).toEqual([
-    [1, 1],
+    [0, 1],
     [2, 1],
   ]);
   first.destroy();

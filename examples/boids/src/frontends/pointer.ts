@@ -1,7 +1,8 @@
 import type { World } from 'koota';
 import { pointerActions } from '../input/actions';
+import { viewHeight } from './viewport';
 
-export function attachPointer(world: World, canvas: HTMLCanvasElement, viewHeight: number) {
+export function attachPointer(world: World, canvas: HTMLCanvasElement) {
   const actions = pointerActions(world);
   let pointer: PointerEvent | undefined;
 
@@ -31,14 +32,19 @@ export function attachPointer(world: World, canvas: HTMLCanvasElement, viewHeigh
     if (event.pointerId === pointer?.pointerId) clear();
   }
 
-  canvas.addEventListener('pointerenter', track);
-  canvas.addEventListener('pointermove', track);
-  canvas.addEventListener('pointerdown', track);
-  canvas.addEventListener('pointerleave', release);
-  canvas.addEventListener('pointercancel', release);
-  canvas.addEventListener('pointerup', (event) => {
+  function lift(event: PointerEvent) {
     if (event.pointerType === 'touch') release(event);
-  });
-  window.addEventListener('blur', clear);
-  window.addEventListener('resize', project);
+  }
+
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  canvas.addEventListener('pointerenter', track, options);
+  canvas.addEventListener('pointermove', track, options);
+  canvas.addEventListener('pointerdown', track, options);
+  canvas.addEventListener('pointerleave', release, options);
+  canvas.addEventListener('pointercancel', release, options);
+  canvas.addEventListener('pointerup', lift, options);
+  window.addEventListener('blur', clear, options);
+  window.addEventListener('resize', project, options);
+  return () => controller.abort();
 }

@@ -1,4 +1,5 @@
-import { storageEpoch } from '../trait/trait';
+import { $internal } from '../internal';
+import { isMovable, storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -121,14 +122,17 @@ export function walksPages(query: QueryInstance, layout: SelectionLayout) {
 function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   const { traits, instances } = binding;
   let tables = 0;
+  let tableable = 0;
   // Every entity the query takes holds each trait it requires, wherever the trait is stored.
   let required = true;
   for (let i = 0; i < traits.length; i++) {
     if (instances[i].splits) tables++;
+    if (instances[i].splits || isMovable(traits[i][$internal])) tableable++;
     if (!requiresTrait(query.masks, instances[i])) required = false;
   }
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
+    apart: tableable !== 0 && tableable !== traits.length,
     required,
     global: binding.projection.some(
       (part) => typeof part !== 'function' && (part.mode === 'global' || part.mode === 'globalRead')
@@ -148,6 +152,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     tableWalk: null,
     walkedAt: -1,
     idWalks: null,
+    scratch: null,
     groupWalk: null,
     listWalk: null,
   };
@@ -173,7 +178,7 @@ export function layoutWalk(
   const { lists, lengths, listRuns } = buffers;
   const layout = ensureSelectionLayout(query, binding);
   if (layout.packed && buffers.iterators!.ranged) {
-    layoutQueryTables(query, layout, binding.walkDepth > 1);
+    layoutQueryTables(query, layout);
     if (layout.runs === null) return 0;
     lists[0] = buffers.changedEntities;
     lengths[0] = layout.count;
@@ -193,7 +198,6 @@ export function layoutWalk(
     listRuns[0] = null;
     return 1;
   }
-  // Lengths are read before the walk, so an entity the callback spawns waits for the next one.
   const count = collectTableLists(query, query.nodes!, lists, lengths);
   for (let i = 0; i < count; i++) listRuns[i] = null;
   return count;

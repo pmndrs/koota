@@ -183,21 +183,26 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait does not move back.
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
 
 ### Specifying storage
 
-Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too. `eachTable` pins the traits of its query to table storage as well.
+`setStorage` prevents automatic moves. It throws if a world has already used the trait or if the trait is a machine state (always sparse).
 
 ```js
 // A tag that toggles every few frames
 const IsHovered = trait().setStorage('sparse')
 
-// Data that should stay in tables whatever happens
+// Keep positions in tables
 const Position = trait({ x: 0, y: 0 }).setStorage('table')
 
 IsHovered.storage // 'sparse'
 ```
+
+- `eachTable` needs all query traits in tables, including filters. It throws if you set any to sparse.
+- `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
+
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, walks use temporary columns and write changes back on return.
 
 ## Trait record
 

@@ -15,7 +15,6 @@ import type {
   TraitInput,
   TraitKind,
 } from './types';
-import { storageHook } from './storage-hook';
 
 const tagSchema = Object.freeze({});
 let traitId = 0;
@@ -64,6 +63,11 @@ export function createTraitDefinition<S extends TraitSchema>(
     storage,
     pinned,
     storageKey: {},
+    moves: 0,
+    saved: 0,
+    cost: 0,
+    removes: 0,
+    review: undefined,
     worlds: [],
     rowAccessors: table?.rowAccessors,
     // Another kind brings accessors of its own, which say nothing of this.
@@ -77,6 +81,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     accessCache: undefined,
     createRecord: undefined,
     onRegister: undefined,
+    onStorage: undefined,
     machine: undefined,
     relation: null,
     kind,
@@ -147,10 +152,18 @@ function getTraitStorage(this: Trait): TraitStorage {
 }
 
 /**
+ * Whether the trait domain chooses the trait's storage: a plain trait with none declared. A
+ * machine stores its states by entity id itself.
+ */
+export function isMovable(context: TraitContext): boolean {
+  return context.kind === 'trait' && !context.pinned && context.machine === undefined;
+}
+
+/**
  * The setStorage method of every trait. It declares where the trait's records live and returns
  * the trait, so it can follow the definition. A storage is either declared before any world uses
- * the trait or left to the world, which may move a table trait to storage by entity id when it is
- * at rest. A declared storage is final, so nothing outside the world changes a storage in use.
+ * the trait or left to the trait domain, which moves the trait when its worlds are at rest. A
+ * declared storage is final.
  */
 function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   const context = this[$internal] as WritableContext;
@@ -165,7 +178,10 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
       `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this.id}.`
     );
   }
-  if (context.storage !== storage) applyStorage(this, context, storage);
+  if (context.storage !== storage) {
+    applyStorage(this, context, storage);
+    signalStorage(this);
+  }
   context.pinned = true;
   return this;
 }
@@ -184,18 +200,18 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
     table ?? createSchemaAccessors(schema, context.type);
   Object.assign(context, { add, set, get, getInto, remove, cursor });
   context.storage = storage;
-  context.storageKey = {};
-  storageEpoch++;
-  storageHook.access?.(trait);
   context.rowAccessors = table?.rowAccessors;
 }
 
 /**
- * Keeps a trait in the storage it has, as setStorage does before a world uses it. A walk of
- * whole tables asks for this, since a trait that left the tables would leave it rows to pick out.
+ * The one signal that a trait has changed storage, sent once its records are where they now
+ * live. The epoch says some trait moved, and the trait's new key says which.
  */
-export function pinTraitStorage(trait: Trait) {
-  (trait[$internal] as WritableContext).pinned = true;
+export function signalStorage(trait: Trait) {
+  const context = trait[$internal] as WritableContext;
+  context.storageKey = {};
+  storageEpoch++;
+  context.onStorage?.(trait);
 }
 
 /**
@@ -208,5 +224,6 @@ export function storeByEntity(trait: Trait): boolean {
   if (context.storage === 'sparse') return true;
   if (context.pinned || context.registered) return false;
   applyStorage(trait, context, 'sparse');
+  signalStorage(trait);
   return true;
 }

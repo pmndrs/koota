@@ -3,6 +3,7 @@ import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { getColumnPage } from '../storage/stores';
 import { allocateColumns, copySharedRow, growArchetypeColumns } from '../storage/table';
+import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
 import { readArchetypeId, readRow } from './row-pages';
@@ -16,22 +17,10 @@ import type { Archetype, ArchetypeGraph, RowGroup } from './types';
  * vacated.
  */
 
-/** Covers the entity pages a world has leased, so reading a row needs no check. */
-export function growRowPages(graph: ArchetypeGraph, pageLimit: number) {
-  growPageTable(graph.rows, pageLimit, EMPTY_ROW_PAGE);
-}
-
-/**
- * A new entity has no row yet. This makes the page its row goes on writable, so placing and
- * moving a row write it with no check.
- */
-export /* @inline */ function placeEntity(graph: ArchetypeGraph, entity: Entity) {
-  if (graph.rows[getEntityId(entity) >>> 10] === EMPTY_ROW_PAGE) addRowPage(graph, entity);
-}
-
-/** Exported so the inline check above can expand in other modules. */
-export function addRowPage(graph: ArchetypeGraph, entity: Entity) {
-  graph.rows[getEntityId(entity) >>> 10] = new Uint32Array(PAGE_SIZE * 2);
+/** A reused page can fill a hole below the world's highest page. */
+export function initRowPage(graph: ArchetypeGraph, page: number) {
+  growPageTable(graph.rows, page + 1, EMPTY_ROW_PAGE);
+  graph.rows[page] = new Uint32Array(PAGE_SIZE * 2);
 }
 
 /** The archetype an entity is in. A dying entity reads as the one its row still waits in. */
@@ -57,30 +46,28 @@ function appendRow(archetype: Archetype, entity: Entity): number {
   const entities = archetype.entities;
   const row = entities.length;
   // A new row almost always has room. Growing the columns is the rare case and a call.
-  if (row === archetype.capacity) growArchetype(archetype);
+  if (row === archetype.capacity) growArchetype(archetype, row === 0 ? 4 : row * 2);
   entities.push(entity);
   archetype.version++;
   return row;
 }
 
 /**
- * Makes room for more rows. Many archetypes hold a handful of entities, so the columns start with
- * room for four and double from there.
+ * Makes room for a number of rows. Many archetypes hold a handful of entities, so the columns
+ * start with room for four and double from there.
  */
-function growArchetype(archetype: Archetype) {
+function growArchetype(archetype: Archetype, capacity: number) {
   const { id, instances } = archetype;
   if (archetype.capacity === 0) {
-    archetype.capacity = 4;
-    for (let i = 0; i < instances.length; i++) allocateColumns(instances[i], id, 4);
+    for (let i = 0; i < instances.length; i++) allocateColumns(instances[i], id, capacity);
   } else {
-    archetype.capacity *= 2;
     for (let i = 0; i < instances.length; i++) {
-      if (growArchetypeColumns(instances[i], id, archetype.capacity)) {
-        archetype.columns.fill = undefined;
+      if (growArchetypeColumns(instances[i], id, capacity)) {
         archetype.columns.fillDefaults = undefined;
       }
     }
   }
+  archetype.capacity = capacity;
   if (archetype.marks.length !== 0) growMarks(archetype);
 }
 
@@ -154,6 +141,67 @@ export function moveRow(
   rows[slot + 1] = row;
   graph.revision++;
   return row;
+}
+
+/**
+ * Moves every row of an archetype to the end of another, in order, and returns the first row
+ * they take. The columns of the archetype given as shared, which both have, are copied a column
+ * at a time. Marks go with the rows when the archetype they leave has any. No row stays behind,
+ * so none is filled from the end.
+ */
+export function moveRows(
+  graph: ArchetypeGraph,
+  source: Archetype,
+  target: Archetype,
+  shared: Archetype
+): number {
+  const { id: from, entities } = source;
+  const count = entities.length;
+  const to = target.id;
+  const arrived = target.entities;
+  const first = arrived.length;
+  if (first + count > target.capacity) {
+    let capacity = target.capacity === 0 ? 4 : target.capacity;
+    while (capacity < first + count) capacity *= 2;
+    growArchetype(target, capacity);
+  }
+  const pages = graph.rows;
+  for (let i = 0; i < count; i++) {
+    const entity = entities[i];
+    const eid = getEntityId(entity);
+    const rows = pages[eid >>> 10];
+    const slot = (eid & 1023) << 1;
+    rows[slot] = to;
+    rows[slot + 1] = first + i;
+    arrived.push(entity);
+  }
+  if (source.markCount !== 0) {
+    for (let i = 0; i < count; i++) carryMarks(source, i, target, first + i);
+    clearMarks(source);
+  }
+  const { columns, strides } = shared.columns;
+  for (let k = 0; k < columns.length; k++) {
+    const read = columns[k][from];
+    const write = columns[k][to];
+    const stride = strides[k];
+    const length = count * stride;
+    const start = first * stride;
+    // A typed column is copied as one block.
+    if (!Array.isArray(read)) (write as NumericColumn).set(read.subarray(0, length), start);
+    else for (let i = 0; i < length; i++) write[start + i] = read[i];
+  }
+  // The rows left behind let go of what they held.
+  const { clears, clearStores } = source.columns;
+  for (let i = 0; i < clears.length; i++) {
+    const clear = clears[i];
+    const store = clearStores[i];
+    for (let row = 0; row < count; row++) clear(from, row, store);
+  }
+  entities.length = 0;
+  source.version++;
+  target.version++;
+  graph.revision++;
+  return first;
 }
 
 /**

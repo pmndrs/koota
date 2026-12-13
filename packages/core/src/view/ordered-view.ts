@@ -1,13 +1,15 @@
 import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
-import { destroyEntities } from '../entity/destroy';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { walkOrderedRows } from '../query/row-walk';
+import type { Identifier, IdentifierPair } from '../identifier/types';
+import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from '../query/bulk';
+import { walkOrderedRows, walkQueryTables } from '../query/row-walk';
 import type { QueryInstance, QueryParameter, RowCallback } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { RelationPair } from '../relation/types';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
 import { ensureViewBinding, matchesViewBinding } from './binding';
@@ -152,7 +154,24 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   destroyAll() {
-    destroyEntities(this.ctx, this.entities.slice());
+    destroyViewEntities(this);
+  }
+
+  add(...traits: ConfigurableTrait[]) {
+    addTraitsToView(this, traits);
+  }
+
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
+    removeTraitsFromView(this, traits);
+  }
+
+  /** A new order of the same entities, with this view's selection. */
+  sort(compare: EntityComparator, deps: readonly Trait[] = []): OrderedView<any> {
+    return sortView(this.source.base, compare, deps).select(...this.binding.params);
+  }
+
+  sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>): OrderedView<any> {
+    return sortByView(this.source.base, trait, selector).select(...this.binding.params);
   }
 
   override getSource() {
@@ -164,6 +183,12 @@ class SortedView extends ListView implements OrderedView<any> {
   eachRow(callback: RowCallback) {
     const source = this.getSource();
     walkOrderedRows(this.ctx, this.binding.scope as QueryInstance, this.binding, source, callback);
+    return this;
+  }
+
+  /** Tables are visited whole and as they are stored, so the order has no say here. */
+  eachTable(callback: RowCallback) {
+    walkQueryTables(this.ctx, this.binding.scope as QueryInstance, this.binding, callback);
     return this;
   }
 

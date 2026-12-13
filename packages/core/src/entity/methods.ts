@@ -33,7 +33,7 @@ import { getTrait, setTrait, setTraitChanged } from '../trait/record';
 import { detachEntityTrait, removeManyTraits, removeOneTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './destroy';
-import { assertEntityAlive, isEntityAlive } from './entity-index';
+import { assertEntityAllocated, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
@@ -111,7 +111,7 @@ export function installEntityMethods() {
               : undefined;
           if (
             trait !== undefined &&
-            ((trait as EntityAccess)[$movedSparse] !== undefined ||
+            ((trait as EntityAccess)[$movedSparse] === true ||
               (trait as EntityAccess)[$sparse] !== undefined)
           ) {
             attachEntityTrait(
@@ -139,7 +139,7 @@ export function installEntityMethods() {
         if (
           !assertsEnabled &&
           typeof trait === 'function' &&
-          ((trait as EntityAccess)[$movedSparse] !== undefined ||
+          ((trait as EntityAccess)[$movedSparse] === true ||
             (trait as EntityAccess)[$sparse] !== undefined)
         ) {
           detachEntityTrait(this, trait as Trait);
@@ -153,14 +153,15 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      /* @cold */ if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      /* @cold */ if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
       const page = (this << 8) >>> 18;
       // A table trait holds its archetype list on $held and has no $movedSparse. Born-sparse
       // traits have $held === undefined and promoted traits carry $movedSparse, so V8 constant-
-      // folds all three cases without a mutable length load.
+      // folds all three cases without a mutable length load. The flag is false once a promoted
+      // trait is back in the tables.
       const held = (trait as EntityAccess)[$held];
-      if (held !== undefined && (trait as EntityAccess)[$movedSparse] === undefined) {
+      if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
         return held[sharedRows[page][(this << 22) >>> 21]] === true;
       }
       // An identifier reads the same mask slot as its backing trait.
@@ -183,7 +184,9 @@ export function installEntityMethods() {
       // methods shares. Two-branch dispatch avoids a Phi node so V8 constant-folds both M1 and M2.
       if (!assertsEnabled) {
         const moved = (trait as EntityAccess)[$movedRead];
-        if (moved !== undefined) return moved(getEntityId(this), out);
+        if (moved !== undefined && (trait as EntityAccess)[$movedSparse] === true) {
+          return moved(getEntityId(this), out);
+        }
         const read = (trait as EntityAccess)[$read];
         if (read !== undefined) return read(getEntityId(this), out);
       }
@@ -208,8 +211,9 @@ export function installEntityMethods() {
               : value;
           // Promotion preserves the first writer and may happen inside the callback.
           const moved = (trait as EntityAccess)[$movedWrite];
-          if (moved !== undefined) moved(eid, next);
-          else write(eid, next);
+          if (moved !== undefined && (trait as EntityAccess)[$movedSparse] === true) {
+            moved(eid, next);
+          } else write(eid, next);
           data.version++;
           if (triggerChanged !== false && data.watched) {
             notifyChangeSubscribers(ctx!, this, data, undefined);
@@ -242,7 +246,7 @@ export function installEntityMethods() {
 
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
       if (isIdentifier(relation)) return targetForIdentifier(this, relation);
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       return firstTargetInPages(relation[$internal].sharedTargets, this);
     },
 
