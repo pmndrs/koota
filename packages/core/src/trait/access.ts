@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -252,7 +252,7 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
     notifyChangeSubscribers,
     (world: World, entity: Entity, writing: boolean) => {
       const ctx = world[$internal];
-      assertEntityAlive(ctx, entity);
+      assertEntityAllocated(ctx, entity);
       if (hasTraitMembership(ctx, entity, trait)) return;
       throw writing
         ? createTraitMembershipError(entity, trait, true)
@@ -260,6 +260,6 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
             `Koota: [TRAIT_PRESENT] Add the trait before reading it. Entity ${entity}, trait ${trait.id}.`
           );
     },
-    assertEntityAlive
+    assertEntityAllocated
   );
 }

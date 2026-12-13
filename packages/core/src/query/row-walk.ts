@@ -270,7 +270,7 @@ export function walkQueryRows(
     // entities have just changed is walked by its rows, which keeps nothing.
     const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
     if (layout.packed && !walksPages(query, layout)) {
-      layoutQueryTables(query, layout, binding.walkDepth !== 0);
+      layoutQueryTables(query, layout);
       if (layout.runs !== null)
         guardRowWalk(walks.byRow, ctx, binding, callback, layout.runs, undefined);
       return;
@@ -293,7 +293,7 @@ export function walkQueryRows(
 
 /** Both column walks borrow the same pages and the row counts from the start of the walk. */
 function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
-  layoutQueryTables(query, layout, binding.walkDepth !== 0);
+  layoutQueryTables(query, layout);
   const { runs, stores } = layout;
   if (runs === null) return null;
   for (let r = 0; r < runs.length; r += 3) {
@@ -472,7 +472,7 @@ function walkGathered(
 
 /**
  * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
- * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
+ * the callback's loop bound. Nested walks share the same rows and bindings.
  *
  * The callback loops over a whole table while the walk runs once, so V8 is slow to give the walk
  * its best compiler. Maglev gets there first, and a small callback it inlined would run its loop
@@ -482,10 +482,9 @@ function walkGathered(
 function compileTableWalk(binding: ViewBinding): TableWalk {
   const names = binding.instances.map((_, i) => `c${i}`);
   return new Function(
-    'binding',
     `'use strict';
   // table walk ${walkSerial++}
-  const stack = [];
+  const visits = [];
   function bind(${['table', ...names].join(', ')}) {
     return function visit(callback, count, offset) {
       if (table.count !== count) table.count = count;
@@ -497,7 +496,6 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
     visit(callback, count, offset);
   }
   function tables(ctx, callback, runs, stores) {
-    const visits = stack[binding.walkDepth - 1] ??= [];
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
@@ -506,9 +504,9 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
       offset = end;
     }
   }
-  tables.visits = stack;
+  tables.visits = visits;
   return tables;`
-  )(binding) as TableWalk;
+  )() as TableWalk;
 }
 
 /**
@@ -594,7 +592,6 @@ function guardRowWalk<R, S>(
   stores: S
 ) {
   beginDefer(ctx);
-  binding.walkDepth++;
   try {
     walk(ctx, callback, rows, stores);
   } finally {
@@ -606,13 +603,12 @@ function guardRowWalk<R, S>(
 function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
-  binding.walkDepth--;
   endDefer(ctx);
 }
 
 {
   const ctx = { deferDepth: 0, unsettled: false } as WorldContext;
-  const binding = { walkDepth: 0, written: [] } as unknown as ViewBinding;
+  const binding = { written: [] } as unknown as ViewBinding;
   for (let i = 0; i < 32; i++) {
     const walk = i & 1 ? function first() {} : function second() {};
     guardRowWalk(walk as RowWalk, ctx, binding, undefined!, undefined!, undefined!);

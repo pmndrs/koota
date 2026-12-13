@@ -1,5 +1,5 @@
 import { runCommand } from '../command/buffer';
-import { isEntityAlive } from '../entity/entity-index';
+import { isEntityAllocated, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -160,14 +160,14 @@ export class RelationView extends ListView implements MutableOrderedView {
 
   add(entity: Entity): this {
     this.assertActive();
-    this.assertAlive(entity);
+    this.assertAllocated(entity);
     runCommand(this.ctx, applyAdd, entity, this, undefined);
     return this;
   }
 
   insert(entity: Entity, index: number): this {
     this.assertActive();
-    this.assertAlive(entity);
+    this.assertAllocated(entity);
     runCommand(this.ctx, applyInsert, entity, this, index);
     return this;
   }
@@ -234,8 +234,8 @@ export class RelationView extends ListView implements MutableOrderedView {
     }
   }
 
-  assertAlive(entity: Entity) {
-    if (!isEntityAlive(this.ctx.entityIndex, entity)) {
+  assertAllocated(entity: Entity) {
+    if (!isEntityAllocated(this.ctx.entityIndex, entity)) {
       throw new Error('Koota: Ordered views require live entities in the same world.');
     }
   }

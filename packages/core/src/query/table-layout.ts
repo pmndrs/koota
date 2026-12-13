@@ -2,23 +2,16 @@ import { appendArchetypeRunsAround, holdsDyingRow } from '../archetype/rows';
 import type { QueryInstance, SelectionLayout } from './types';
 
 /**
- * Lays a query's archetypes out as runs of rows, one run each. The runs are the walk's record of
- * how many rows each archetype had when it started, so a row a callback adds waits for the next
- * walk. A walk that takes only marked rows passes over the others as it goes, so its runs are
- * the same. A dying entity's row waits in its archetype while nothing lists the entity, and the run
- * is cut around it.
- *
- * The runs are written again whenever a row anywhere has moved, in one pass over the
- * archetypes that allocates nothing. Only a walk nested in another of the same selection gets a
- * list of its own, since the outer walk still reads the one it started with.
+ * Nested walks borrow the same runs until a structural change moves a row. Marked walks
+ * test rows as they go. A dying entity still has a row but no longer belongs to the query.
  */
-export function layoutQueryTables(query: QueryInstance, layout: SelectionLayout, nested: boolean) {
+export function layoutQueryTables(query: QueryInstance, layout: SelectionLayout) {
   const graph = query.ctx.archetypes;
   // Most walks find the world as the last one left it, which one number says.
   if (layout.rows === graph.revision) return;
   layout.rows = graph.revision;
   const nodes = query.nodes!;
-  const runs = nested ? [] : layout.runBuffer;
+  const runs = layout.runBuffer;
   const leaving = graph.leaving;
   let count = 0;
   let n = 0;
@@ -39,7 +32,6 @@ export function layoutQueryTables(query: QueryInstance, layout: SelectionLayout,
     }
   }
   if (runs.length !== n) runs.length = n;
-  layout.runBuffer = runs;
   layout.runs = count === 0 ? null : runs;
   layout.count = count;
 }

@@ -178,7 +178,7 @@ export function layoutWalk(
   const { lists, lengths, listRuns } = buffers;
   const layout = ensureSelectionLayout(query, binding);
   if (layout.packed && buffers.iterators!.ranged) {
-    layoutQueryTables(query, layout, binding.walkDepth > 1);
+    layoutQueryTables(query, layout);
     if (layout.runs === null) return 0;
     lists[0] = buffers.changedEntities;
     lengths[0] = layout.count;
@@ -198,7 +198,6 @@ export function layoutWalk(
     listRuns[0] = null;
     return 1;
   }
-  // Lengths are read before the walk, so an entity the callback spawns waits for the next one.
   const count = collectTableLists(query, query.nodes!, lists, lengths);
   for (let i = 0; i < count; i++) listRuns[i] = null;
   return count;

@@ -268,8 +268,6 @@ export type ColumnSet = {
   strides: number[];
   /** Column kinds and strides, shared by the generated row helpers. */
   layout: string;
-  /** Reuses a typed table's compiled fill with the arrays allocated by growth. */
-  rebindFill: (() => (row: number) => void) | undefined;
   /** Copies one row to a row of another archetype. Compiled for the layout. */
   copy: (
     columns: Column[][],
@@ -283,11 +281,6 @@ export type ColumnSet = {
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];
-  /**
-   * Writes a new row of the archetype the set belongs to, every field of every trait in one call.
-   * Compiled the first time an entity is born into the archetype, since most are only moved into.
-   */
-  fill: ((row: number) => void) | undefined;
   /** Writes only schema defaults for a new row when no trait values were given on spawn. */
   fillDefaults: ((row: number) => void) | undefined;
 };
@@ -315,11 +308,6 @@ export type RowAccessors = {
   init: (value: unknown) => unknown;
   /** Stores a record at a row of an archetype. Undefined for a tag. */
   write: ((store: any, archetype: number, row: number, record: unknown) => void) | undefined;
-  /**
-   * The value a spawn handed the trait for the row being born. The fill of the row's archetype
-   * takes it, so it waits here for no longer than the call that hands it over.
-   */
-  given: unknown;
 };
 
 /** The accessor set of a table trait, with what fills and empties a row. */

@@ -60,6 +60,7 @@ export type Table = {
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
+ * Deferred add, remove and destroyAll commands resolve matches once when each command runs.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
@@ -425,7 +426,7 @@ export type SelectionLayout = {
 
 export type RowCallback = (...args: any[]) => void;
 /** Each nesting depth caches callbacks by archetype id. */
-export type TableWalk = RowWalk & { visits: (unknown[] | undefined)[] };
+export type TableWalk = RowWalk & { visits: unknown[] };
 export type RowWalk = (
   ctx: WorldContext,
   callback: RowCallback,

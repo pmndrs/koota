@@ -9,7 +9,7 @@ import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
-import { beginDefer } from '../command/buffer';
+import { beginDefer, endDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
@@ -219,7 +219,27 @@ class RowView extends View {
     if (++this.query.walks === this.query.reviewWalks) {
       reviewWalks(this.ctx, this.query);
     }
-    this.sequence().forEach(callback);
+    // Deferred structural edits keep both the rows and their marks stable for this walk.
+    const { ctx, query } = this;
+    const nodes = query.nodes!;
+    beginDefer(ctx);
+    try {
+      if (query.rowFilter !== null) {
+        readMarkedRows(query).forEach(ctx, nodes, callback);
+        return;
+      }
+      const leaving = ctx.archetypes.leaving;
+      let index = 0;
+      for (let n = 0; n < nodes.length; n++) {
+        const entities = nodes[n].entities;
+        for (let i = 0; i < entities.length; i++) {
+          const entity = entities[i];
+          if (entity !== leaving) callback(entity, index++);
+        }
+      }
+    } finally {
+      endDefer(ctx);
+    }
   }
 
   /**
@@ -242,7 +262,7 @@ class RowView extends View {
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
-        layoutQueryTables(query, layout, binding.walkDepth > 1);
+        layoutQueryTables(query, layout);
       }
       beginDefer(ctx);
       const runs = layout.runs;

@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -194,7 +194,7 @@ export /* @inline */ function getRelationTargets(
   entity: Entity
 ): readonly Entity[] {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
   }
 
   const relationCtx = relation[$internal];
@@ -234,7 +234,7 @@ export /* @inline */ function getFirstRelationTarget(
   entity: Entity
 ): Entity | undefined {
   if (assertsEnabled) {
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
   }
 
   const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);

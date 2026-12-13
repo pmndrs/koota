@@ -43,8 +43,7 @@ export type BatchReconcile = (
 
 /**
  * What a command that changes several things owes once every write is in place. The commands of
- * a world share these as stacks. Each publishes what it pushed and pops it, so a spawn made inside
- * a hook nests above the command that is still publishing.
+ * a world share these as stacks. Each publishes what it pushed and pops it before the next command.
  */
 export type WriteBatch = {
   /**

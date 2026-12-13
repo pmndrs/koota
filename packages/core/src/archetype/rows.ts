@@ -17,22 +17,10 @@ import type { Archetype, ArchetypeGraph, RowGroup } from './types';
  * vacated.
  */
 
-/** Covers the entity pages a world has leased, so reading a row needs no check. */
-export function growRowPages(graph: ArchetypeGraph, pageLimit: number) {
-  growPageTable(graph.rows, pageLimit, EMPTY_ROW_PAGE);
-}
-
-/**
- * A new entity has no row yet. This makes the page its row goes on writable, so placing and
- * moving a row write it with no check.
- */
-export /* @inline */ function placeEntity(graph: ArchetypeGraph, entity: Entity) {
-  if (graph.rows[getEntityId(entity) >>> 10] === EMPTY_ROW_PAGE) addRowPage(graph, entity);
-}
-
-/** Exported so the inline check above can expand in other modules. */
-export function addRowPage(graph: ArchetypeGraph, entity: Entity) {
-  graph.rows[getEntityId(entity) >>> 10] = new Uint32Array(PAGE_SIZE * 2);
+/** A reused page can fill a hole below the world's highest page. */
+export function initRowPage(graph: ArchetypeGraph, page: number) {
+  growPageTable(graph.rows, page + 1, EMPTY_ROW_PAGE);
+  graph.rows[page] = new Uint32Array(PAGE_SIZE * 2);
 }
 
 /** The archetype an entity is in. A dying entity reads as the one its row still waits in. */
@@ -75,7 +63,6 @@ function growArchetype(archetype: Archetype, capacity: number) {
   } else {
     for (let i = 0; i < instances.length; i++) {
       if (growArchetypeColumns(instances[i], id, capacity)) {
-        archetype.columns.fill = undefined;
         archetype.columns.fillDefaults = undefined;
       }
     }

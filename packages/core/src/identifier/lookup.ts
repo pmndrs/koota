@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -72,7 +72,7 @@ export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
   entity: Entity,
   identifier: Identifier<K>
 ): K | undefined {
-  if (assertsEnabled) assertEntityAlive(ctx, entity);
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
   const eid = getEntityId(entity);
   return ctx.traitInstances[identifier.id]?.identifier?.targets[eid >>> 10]?.[eid & 1023] as
     K | undefined;

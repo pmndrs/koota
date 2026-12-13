@@ -842,6 +842,11 @@ export function reconcileBatch(
   } else reconcileBatchWrites(ctx, entity, batch, traitStart, flippedStart, updateStart);
 }
 
+/* A new entity has no previous match, including for queries with only negative terms. */
+export function reconcileSpawn(ctx: WorldContext, entity: Entity, batch: WriteBatch) {
+  batchQueryUpdates(ctx, entity, reconcileBatchWrites, batch, 0, 0, 0, true);
+}
+
 /**
  * Membership is final here, so nothing can match a query that the whole batch does not. A query
  * without a list hears of the batch once, as a move tells it, and compares the entity before it
@@ -854,8 +859,10 @@ function reconcileBatchWrites(
   batch: WriteBatch,
   traitStart: number,
   flippedStart: number,
-  updateStart: number
+  updateStart: number,
+  spawning = false
 ) {
+  if (spawning && ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
   const updateEnd = batch.updateCount;
   if (updateEnd !== updateStart) runHeldUpdates(ctx, entity, batch.updates, updateStart, updateEnd);
   const { traits, flipped } = batch;
@@ -870,7 +877,7 @@ function reconcileBatchWrites(
       const queries = instances[i].queries;
       for (let q = 0; q < queries.length; q++) {
         const query = queries[q];
-        if (query.listed) continue;
+        if (query.listed || (spawning && query.traitless)) continue;
         if (flips === undefined) {
           flips = clearFlips(ctx);
           for (let j = traitStart; j < traitEnd; j++) {

@@ -2,18 +2,12 @@ import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { compileRowLookup } from '../archetype/row-pages';
 import { $internal } from '../internal';
-import {
-  createInitializer,
-  createRowWriter,
-  createLocatedAccessors,
-  noop,
-  storesDirectly,
-} from './accessors';
+import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { fieldDefault, NumericField } from './numeric';
 import { $pages, createColumn, createRowClearFunction, growColumns, type PageCache } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
-import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors } from './types';
+import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './types';
 
 /**
  * Accessors for a trait stored in tables. A trait's store holds one column per archetype for
@@ -24,11 +18,6 @@ import type { Column, ColumnSet, RowAccessors, Schema, StoreType, TableAccessors
  * no separate membership check. The value of a removed trait is not kept.
  */
 export function createTableAccessors(schema: Schema, type: StoreType): TableAccessors {
-  const initialize = createInitializer(schema);
-  // A record that can be stored as it is needs no record made first.
-  const direct = type === 'soa' && storesDirectly(schema, type);
-  const init = (value: unknown) =>
-    direct && (value === undefined || typeof value === 'object') ? value : initialize(value);
   // A schema trait finds its row inside the compiled accessor, so a read is one call. The index
   // it is given is the entity id, which the entity's page of rows turns into an archetype and a
   // row.
@@ -46,9 +35,8 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     cursor: type === 'soa' ? createCursorCompiler(schema, true) : undefined,
     rowAccessors: {
       clear: createRowClearFunction(schema),
-      init,
+      init: createInitializer(schema),
       write: createRowWriter(schema),
-      given: undefined,
     },
   };
 }
@@ -71,12 +59,10 @@ const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
   layout: '',
-  rebindFill: undefined,
   copy: noop,
   swap: noop,
   clears: [],
   clearStores: [],
-  fill: undefined,
   fillDefaults: undefined,
 };
 
@@ -116,124 +102,21 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     columns,
     strides,
     layout,
-    rebindFill: undefined,
     copy: ensureRowCopier(strides, layout),
     swap: ensureRowSwapper(strides, layout),
     clears,
     clearStores,
-    fill: undefined,
     fillDefaults: undefined,
   };
 }
 
-/**
- * The fill of an archetype's column set, which writes a new row whole. It is compiled the first
- * time an entity is born into the archetype.
- */
-export /* @inline */ function ensureRowFill(
-  set: ColumnSet,
-  traits: TraitInstance[],
-  archetype: number
-): (row: number) => void {
-  return set.fill ?? compileRowFill(set, traits, archetype);
-}
-
-/**
- * The default-only fill of an archetype's column set, used when a spawn passes no trait values.
- * Skips reading or branching on rowAccessors.given.
- */
+/** Compiled once per table for spawns with only constant defaults. */
 export /* @inline */ function ensureRowFillDefaults(
   set: ColumnSet,
   traits: TraitInstance[],
   archetype: number
 ): (row: number) => void {
   return set.fillDefaults ?? compileRowFillDefaults(set, traits, archetype);
-}
-
-/**
- * Hands a trait the value a spawn gave it, for the fill of the row being born to take. A trait
- * that is not stored in tables has no row, a tag stores nothing and null stands for no value, so
- * none of them is kept.
- */
-export /* @inline */ function giveRowValue(accessors: RowAccessors | undefined, value: unknown) {
-  if (accessors !== undefined && value != null && accessors.write !== undefined) {
-    accessors.given = value;
-  }
-}
-
-/**
- * Compiles the fill for an archetype whose traits all store plain values. Each field has a
- * statement of its own that names its column and its default. The fill holds the columns
- * themselves until a typed column grows. A trait takes each field from its supplied value or
- * uses the default for a field it leaves out. Every value is taken
- * off its trait before a field of any is read, since reading one can run a getter, which must
- * find nothing waiting.
- */
-export function compileRowFill(
-  set: ColumnSet,
-  traits: TraitInstance[],
-  archetype: number
-): (row: number) => void {
-  if (set.rebindFill) return (set.fill = set.rebindFill());
-  const columns: unknown[] = [];
-  const defaults: unknown[] = [];
-  const accessors: RowAccessors[] = [];
-  let typed = false;
-  const binds: string[] = [];
-  const takes: string[] = [];
-  const writes: string[] = [];
-  for (const member of traits) {
-    const store = member.store as Record<string, Column[]>;
-    const schema = member.schema as Record<string, unknown>;
-    const t = accessors.length;
-    const plain: string[] = [];
-    const taken: string[] = [];
-    for (const key in store) {
-      const k = columns.length;
-      const def = fieldDefault(schema[key]);
-      if (schema[key] instanceof NumericField) typed = true;
-      columns.push(store[key][archetype]);
-      defaults.push(def);
-      if (Array.isArray(def)) {
-        const stride = def.length;
-        const elems = Array.from({ length: stride }, (_, i) => `d${k}_${i} = d${k}[${i}]`).join(', ');
-        binds.push(`var c${k} = c[${k}], d${k} = d[${k}], ${elems};`);
-        plain.push(
-          `var b${k} = row * ${stride}; ${Array.from({ length: stride }, (_, i) => `c${k}[b${k} + ${i}] = d${k}_${i};`).join(' ')}`
-        );
-        taken.push(
-          `var b${k} = row * ${stride}, u${k} = '${key}' in v${t} ? v${t}.${key} : d${k}; ${Array.from({ length: stride }, (_, i) => `c${k}[b${k} + ${i}] = u${k}[${i}];`).join(' ')}`
-        );
-      } else {
-        binds.push(`var c${k} = c[${k}], d${k} = d[${k}];`);
-        plain.push(`c${k}[row] = d${k};`);
-        taken.push(`c${k}[row] = '${key}' in v${t} ? v${t}.${key} : d${k};`);
-      }
-    }
-    // A tag stores nothing.
-    if (plain.length === 0) continue;
-    accessors.push(member.trait[$internal].rowAccessors!);
-    binds.push(`var a${t} = a[${t}];`);
-    takes.push(`var v${t} = a${t}.given; if (v${t} !== undefined) a${t}.given = undefined;`);
-    writes.push(`if (v${t} === undefined) { ${plain.join(' ')} } else { ${taken.join(' ')} }`);
-  }
-  const factory = new Function(
-    'c',
-    'd',
-    'a',
-    `// ${set.layout}
-    ${binds.join(' ')} return function (row) { ${takes.join(' ')} ${writes.join(' ')} };`
-  );
-  // Only typed columns change identity. Reuse the compiled factory when a table doubles.
-  if (typed) {
-    set.rebindFill = () =>
-      factory(
-        set.columns.map((pages) => pages[archetype]),
-        defaults,
-        accessors
-      );
-  }
-  return (set.fill = factory(columns, defaults, accessors));
 }
 
 /** Keep distinct generated sources for layouts with different array kinds so V8 can specialize each. */

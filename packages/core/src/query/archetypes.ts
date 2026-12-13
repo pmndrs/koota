@@ -56,10 +56,7 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
       for (const { id } of retired) {
         if (layout.stores[id] === undefined) continue;
         layout.stores[id] = undefined;
-        if (layout.tableWalk === null) continue;
-        for (const visits of layout.tableWalk.visits) {
-          if (visits?.[id] !== undefined) visits[id] = undefined;
-        }
+        if (layout.tableWalk !== null) layout.tableWalk.visits[id] = undefined;
       }
     }
   }

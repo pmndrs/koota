@@ -33,7 +33,7 @@ import { getTrait, setTrait, setTraitChanged } from '../trait/record';
 import { detachEntityTrait, removeManyTraits, removeOneTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './destroy';
-import { assertEntityAlive, isEntityAlive } from './entity-index';
+import { assertEntityAllocated, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
 import { getEntityContext, sharedPageOwners } from './page-allocator';
 import type { Entity, EntityMethods } from './types';
@@ -153,7 +153,7 @@ export function installEntityMethods() {
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
-      /* @cold */ if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      /* @cold */ if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
       const page = (this << 8) >>> 18;
       // A table trait holds its archetype list on $held and has no $movedSparse. Born-sparse
@@ -246,7 +246,7 @@ export function installEntityMethods() {
 
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
       if (isIdentifier(relation)) return targetForIdentifier(this, relation);
-      if (assertsEnabled) assertEntityAlive(getEntityContext(this), this);
+      if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       return firstTargetInPages(relation[$internal].sharedTargets, this);
     },
 

@@ -93,7 +93,7 @@ describe('Query rows', () => {
     expect([first, second, third].map((entity) => entity.get(Size)!.radius)).toEqual([3, 5, 7]);
   });
 
-  it('keeps the outer table stable while a nested walk sees new rows', () => {
+  it('borrows the same stable columns and rows across nested walks', () => {
     const Point = trait({ x: f32(1) });
     const points = world.query(Point);
     const first = world.spawn(Point);
@@ -102,7 +102,8 @@ describe('Query rows', () => {
       first.remove(Point);
       for (let i = 0; i < 4; i++) world.spawn(Point);
       points.eachTable((inner, { count }) => {
-        expect(count).toBe(5);
+        expect(count).toBe(1);
+        expect(inner.x).toBe(point.x);
         inner.x[0] = 7;
       });
       expect(table.count).toBe(1);

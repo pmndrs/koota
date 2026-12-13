@@ -1,154 +1,112 @@
-import {
-  finishPlacedTrait,
-  finishPlacement,
-  placeWithOneTrait,
-  placeWithTraits,
-} from '../archetype/move';
-import { placeEntity, placeRow } from '../archetype/rows';
-import { beginDefer, endDefer } from '../command/buffer';
-import { enterTraitlessQueries } from '../query/reconciliation';
+import { holdPlacedTrait, placeWithOneTrait, placeWithTraits } from '../archetype/move';
+import { placeRow } from '../archetype/rows';
+import { publishBatch } from '../command/batch';
+import { runCommand } from '../command/buffer';
+import { $internal } from '../internal';
+import { reconcileSpawn, reconcileTraitQueries } from '../query/reconciliation';
 import { IsExcluded } from '../query/terms';
-import { applyAddOne, applyAddTrait } from '../trait/add';
+import { isDyingTarget } from '../relation/cascade';
+import { isRelationPair } from '../relation/relation';
+import { emitTraitAdded } from '../trait/hooks';
 import { hasTraitMembership } from '../trait/membership';
-import type { ConfigurableTrait } from '../trait/types';
+import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { allocateEntity } from './entity-index';
+import { releaseUnpublishedEntity } from './destroy';
+import { activateEntity, reserveEntity } from './entity-index';
 import { getEntityId } from './handle';
+import { placeMixedTraits } from './placement';
 import type { Entity } from './types';
 
-export function createEmptyEntity(ctx: WorldContext): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-  const graph = ctx.archetypes;
-  placeEntity(graph, entity);
-  placeRow(graph, graph.root, entity, getEntityId(entity));
-  if (!ctx.unsettled && ctx.notQueries.length === 0 && ctx.entitySpawnSubscriptions.size === 0) {
-    return entity;
-  }
-  return finishEmptyEntity(ctx, entity);
-}
-
-function finishEmptyEntity(ctx: WorldContext, entity: Entity): Entity {
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-    /* @cold */ if (ctx.entitySpawnSubscriptions.size > 0) {
-      for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
+/* Keep the caller's rest array local so empty and single spawns can pass their input directly. */
+export function spawnMany(ctx: WorldContext, ...traits: ConfigurableTrait[]) {
+  if (ctx.destroying !== undefined) {
+    for (let i = traits.length - 1; i >= 0; i--) {
+      if (targetsDyingEntity(ctx, traits[i])) traits.splice(i, 1);
     }
-  } finally {
-    endDefer(ctx);
   }
+  const entity = reserveEntity(ctx.entityIndex);
+  runCommand(ctx, applyMany, entity, traits, undefined);
   return entity;
 }
 
-/** Tells the spawn subscribers of a new entity once it holds its traits. An excluded one is not told of. */
+export function spawnEntity(ctx: WorldContext, config?: ConfigurableTrait): Entity {
+  if (ctx.destroying !== undefined && config && targetsDyingEntity(ctx, config)) config = undefined;
+  const entity = reserveEntity(ctx.entityIndex);
+  runCommand(ctx, applyOne, entity, config, undefined);
+  return entity;
+}
+
+// A destroy hook can name a target whose incoming relations have already been detached.
+function targetsDyingEntity(ctx: WorldContext, config: ConfigurableTrait) {
+  return (
+    isRelationPair(config) && typeof config.target === 'number' && isDyingTarget(ctx, config.target)
+  );
+}
+
+/** The world needs its own entity synchronously, including during reset. */
+export function spawnWorldEntity(ctx: WorldContext): Entity {
+  const entity = reserveEntity(ctx.entityIndex);
+  applyOne(ctx, entity, IsExcluded);
+  return entity;
+}
+
+function applyOne(ctx: WorldContext, entity: Entity, config?: ConfigurableTrait) {
+  applySpawn(ctx, entity, config, undefined);
+}
+
+function applyMany(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
+  applySpawn(ctx, entity, undefined, traits);
+}
+
+/** One publication boundary for both input forms and for immediate and deferred commands. */
+/* @inline */
+function applySpawn(
+  ctx: WorldContext,
+  entity: Entity,
+  config: ConfigurableTrait | undefined,
+  traits: ConfigurableTrait[] | undefined
+) {
+  let single: TraitInstance | undefined;
+  try {
+    if (traits !== undefined) {
+      if (!placeWithTraits(ctx, entity, traits)) placeMixedTraits(ctx, entity, traits);
+    } else if (config === undefined) {
+      placeRow(ctx.archetypes, ctx.archetypes.root, entity, getEntityId(entity));
+    } else {
+      const tuple = Array.isArray(config);
+      const trait = tuple ? config[0] : config;
+      if (typeof trait === 'function' && trait[$internal].kind === 'trait') {
+        single = placeWithOneTrait(ctx, entity, trait, tuple ? config[1] : undefined);
+      } else placeMixedTraits(ctx, entity, [config]);
+    }
+  } catch (error) {
+    releaseUnpublishedEntity(ctx, entity);
+    throw error;
+  }
+
+  // Hooks see the final row. A hook failure leaves the published entity alive.
+  activateEntity(ctx.entityIndex, entity);
+  const batch = ctx.writeBatch;
+  if (
+    ctx.notQueries.length ||
+    (single ? !single.quiet : batch.traitCount || batch.updateCount || batch.hookCount)
+  ) {
+    publishSpawn(ctx, entity, single);
+  }
+  if (ctx.entitySpawnSubscriptions.size) emitEntitySpawn(ctx, entity);
+}
+
+function publishSpawn(ctx: WorldContext, entity: Entity, single?: TraitInstance) {
+  if (single && ctx.notQueries.length === 0) {
+    reconcileTraitQueries(ctx, entity, single, 'add');
+    emitTraitAdded(entity, single, undefined);
+    return;
+  }
+  if (single) holdPlacedTrait(ctx, single);
+  publishBatch(ctx, entity, ctx.writeBatch, 0, 0, 0, 0, reconcileSpawn);
+}
+
 function emitEntitySpawn(ctx: WorldContext, entity: Entity) {
   if (hasTraitMembership(ctx, entity, IsExcluded)) return;
   for (const sub of ctx.entitySpawnSubscriptions) sub(entity);
-}
-
-export function createEntityWithOne(ctx: WorldContext, config: ConfigurableTrait): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-  const graph = ctx.archetypes;
-  placeEntity(graph, entity);
-  if (!ctx.unsettled && ctx.notQueries.length === 0) {
-    const placed = placeWithOneTrait(ctx, entity, config);
-    if (placed === 1 && ctx.entitySpawnSubscriptions.size === 0) return entity;
-    if (placed !== 0) return notifyEntityWithOne(ctx, entity, config, placed === 2);
-  }
-  return finishEntityWithOne(ctx, entity, config);
-}
-
-/** The same as notifyEntity for an entity placed with one trait. */
-function notifyEntityWithOne(
-  ctx: WorldContext,
-  entity: Entity,
-  config: ConfigurableTrait,
-  heard: boolean
-): Entity {
-  beginDefer(ctx);
-  try {
-    if (heard) finishPlacedTrait(ctx, entity, config);
-    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-  return entity;
-}
-
-function finishEntityWithOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrait): Entity {
-  placeRow(ctx.archetypes, ctx.archetypes.root, entity, getEntityId(entity));
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-    applyAddOne(ctx, entity, config);
-    /* @cold */ if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-  return entity;
-}
-
-/** Spawns an entity with several traits. The rest parameter keeps the caller's array local. */
-export function createEntityRest(ctx: WorldContext, ...traits: ConfigurableTrait[]): Entity {
-  return createEntity(ctx, traits);
-}
-
-export function createEntity(ctx: WorldContext, traits: ConfigurableTrait[]): Entity {
-  const entity = allocateEntity(ctx.entityIndex);
-  const graph = ctx.archetypes;
-  placeEntity(graph, entity);
-  // An entity goes straight to the row of its own archetype whenever its traits can be placed
-  // in one step. With nobody listening that is the whole spawn, and otherwise the queries and
-  // the hooks are told once it is in place. A world with something to settle takes the full
-  // path that does, and so does one with a query an entity without traits is in.
-  if (!ctx.unsettled && ctx.notQueries.length === 0) {
-    const placed = placeWithTraits(ctx, entity, traits);
-    if (placed === 1 && ctx.entitySpawnSubscriptions.size === 0) return entity;
-    if (placed !== 0) return notifyEntity(ctx, entity, traits, placed === 2);
-  }
-
-  return finishEntity(ctx, entity, traits);
-}
-
-/**
- * The rest of a spawn placed in one step that somebody listens to. The queries of its traits
- * reconcile, the add hooks run and the spawn subscribers are told, in the order the full path
- * tells them. Kept out of createEntity so the common spawn stays small enough to inline.
- */
-function notifyEntity(
-  ctx: WorldContext,
-  entity: Entity,
-  traits: ConfigurableTrait[],
-  heard: boolean
-): Entity {
-  beginDefer(ctx);
-  try {
-    if (heard) finishPlacement(ctx, entity, traits);
-    if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-  return entity;
-}
-
-/**
- * The full path of a spawn, for traits the short way cannot place. The entity waits in the first
- * archetype and its traits are then added.
- */
-export function finishEntity(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]): Entity {
-  // Every entity has a row. One without a table trait waits in the first archetype.
-  placeRow(ctx.archetypes, ctx.archetypes.root, entity, getEntityId(entity));
-  beginDefer(ctx);
-  try {
-    if (ctx.notQueries.length !== 0) enterTraitlessQueries(ctx, entity);
-
-    // Spawn is create then add. Plain traits that follow one another arrive in one move.
-    if (traits.length !== 0) applyAddTrait(ctx, entity, traits);
-
-    /* @cold */ if (ctx.entitySpawnSubscriptions.size > 0) emitEntitySpawn(ctx, entity);
-  } finally {
-    endDefer(ctx);
-  }
-
-  return entity;
 }

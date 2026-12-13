@@ -136,6 +136,7 @@ export type World = {
   readonly entities: Entity[];
   readonly traits: Set<Trait>;
   [$internal]: WorldContext;
+  /** During deferral, reserve a handle for commands and relations. It becomes live when the spawn runs. */
   spawn(...traits: ConfigurableTrait[]): Entity;
   /** Resolve a root key or a path of keys from outer scope to local key. */
   lookup(pair: IdentifierPair, ...path: IdentifierPair[]): Entity | undefined;
@@ -188,7 +189,7 @@ export type World = {
   reset(): void;
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
-   * Adds, removes, destroys and machine transitions made inside apply in call order when the
+   * Spawns, adds, removals, destroys and machine transitions apply in call order when the
    * outermost scope ends. Use it around for...of and indexed loops over query entities.
    */
   defer<T>(fn: () => T): T;

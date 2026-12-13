@@ -188,7 +188,7 @@ function writeScopedObject(
   return true;
 }
 
-/** Only a spawn can claim a key during a deferred move. Attaching its scope edge bumps the version. */
+/** A changed scope edge invalidates the earlier key check. */
 function canWriteScopedRecord(
   ctx: WorldContext,
   relation: Relation,

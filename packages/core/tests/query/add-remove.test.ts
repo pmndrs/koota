@@ -3,6 +3,27 @@ import { createWorld, f32, Not, relation, trait, type Entity } from '../../src';
 import { members } from '../utils/members';
 
 describe('query add and remove', () => {
+  it('reads a configured proxy once per match with or without listeners', () => {
+    const Active = trait();
+    const Value = trait({ x: 0 });
+    for (const heard of [false, true]) {
+      const world = createWorld();
+      const entities = [world.spawn(Active), world.spawn(Active)];
+      if (heard) world.onAdd(Value, () => {});
+      let reads = 0;
+      const overrides = new Proxy(
+        { x: 1 },
+        {
+          get: (object, key) => (key === 'x' ? 6 + ++reads : Reflect.get(object, key)),
+        }
+      );
+      world.query(Active).add(Value(overrides));
+      expect(entities.map((entity) => entity.get(Value)?.x)).toEqual([7, 8]);
+      expect(reads).toBe(2);
+      world.destroy();
+    }
+  });
+
   it('adds a trait to every match and keeps the values they already hold', () => {
     const world = createWorld();
     const Position = trait({ x: 0, y: 0 });
@@ -44,6 +65,33 @@ describe('query add and remove', () => {
     expect(bodies[0].get(Health)).toEqual({ current: 1, max: 20 });
     expect(bodies[11].get(Health)).toEqual({ current: 5, max: 20 });
     expect(world.query(Body, Health, IsTagged)).toHaveLength(12);
+    world.destroy();
+  });
+
+  it('initializes fields before moving each row and continues past a failed initialization', () => {
+    const world = createWorld();
+    const Unit = trait();
+    const Health = trait({ current: 0 });
+    const Ready = trait();
+    const units = [world.spawn(Unit), world.spawn(Unit), world.spawn(Unit)];
+    // Leave a vacated row with a previous value in the destination table.
+    world.spawn(Unit, Health({ current: 99 }), Ready).destroy();
+    let reads = 0;
+    const config = Health({
+      get current() {
+        const unit = units[reads++];
+        expect(unit.has(Health)).toBe(false);
+        expect(unit.has(Ready)).toBe(false);
+        if (reads === 2) throw new Error('missing health');
+        return reads;
+      },
+    });
+
+    expect(() => world.query(Unit).add(Ready, config)).toThrow('missing health');
+
+    expect(reads).toBe(3);
+    expect(units.map((unit) => unit.get(Health)?.current)).toEqual([1, undefined, 3]);
+    expect(world.query(Unit, Not(Ready)).toArray()).toEqual([units[1]]);
     world.destroy();
   });
 
@@ -90,6 +138,72 @@ describe('query add and remove', () => {
 
     expect(members(removed)).toEqual(members(units));
     expect(world.query(Selected)).toHaveLength(0);
+    world.destroy();
+  });
+
+  it('resolves each bulk edit after earlier commands and before later ones in a walk', () => {
+    const world = createWorld();
+    const Unit = trait();
+    const Selected = trait();
+    const first = world.spawn(Unit);
+    const units = world.query(Unit);
+    let early!: Entity;
+    let late!: Entity;
+
+    units.forEach(() => {
+      first.remove(Unit);
+      early = world.spawn(Unit);
+      units.add(Selected);
+      world.query(Selected).remove(Unit);
+      late = world.spawn(Unit);
+      expect(units.toArray()).toEqual([first]);
+    });
+
+    expect(units.toArray()).toEqual([late]);
+    expect(world.query(Selected).toArray()).toEqual([early]);
+    world.destroy();
+  });
+
+  it('resolves ordered changes after a spawn even while walking the same order', () => {
+    const world = createWorld();
+    const Rank = trait({ value: 0 });
+    const Selected = trait();
+    const second = world.spawn(Rank({ value: 2 }));
+    const ordered = world.query(Rank).sortBy(Rank, (rank) => rank.value);
+    const events: Entity[] = [];
+    world.onAdd(Selected, (entity) => events.push(entity));
+    let first!: Entity;
+
+    ordered.forEach(() => {
+      first = world.spawn(Rank({ value: 1 }));
+      ordered.add(Selected);
+      expect(ordered.toArray()).toEqual([second]);
+    });
+
+    expect(events).toEqual([first, second]);
+    world.destroy();
+  });
+
+  it('honors hooks installed during registration and defers their structural edits', () => {
+    const world = createWorld();
+    const Unit = trait();
+    const A = trait();
+    const B = trait();
+    const first = world.spawn(Unit);
+    const second = world.spawn(Unit);
+    const added: Entity[] = [];
+    let extra!: Entity;
+    world.onTraitRegistered((trait) => {
+      if (trait !== B) return;
+      world.onAdd(A, (entity) => added.push(entity));
+      extra = world.spawn(Unit);
+      expect(extra.isAlive()).toBe(false);
+    });
+
+    world.query(Unit).add(A, B);
+
+    expect(added).toEqual([first, second]);
+    expect(world.query(Unit, Not(A)).toArray()).toEqual([extra]);
     world.destroy();
   });
 

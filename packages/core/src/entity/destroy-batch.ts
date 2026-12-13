@@ -60,17 +60,11 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
 }
 
 /**
- * The destroy of every entity of some archetypes at once. It applies under the conditions of the
- * quiet destroy of one entity, held for all of them: nothing is waiting to settle, nobody is told
- * of a destroy, no entity was ever the target of a pair or anchors a query, and each holds only
- * plain traits nobody listens to. Then every archetype lets go of its rows in one step, and each
- * entity gives up its id and what it holds by entity id. Returns false, having changed nothing,
- * when any of that does not hold.
+ * Release whole tables only when there are no hooks, query events or dependents to process.
+ * Check every source table before releasing the first row.
  */
 export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetype[]): boolean {
   if (
-    ctx.deferDepth !== 0 ||
-    ctx.unsettled ||
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
     ctx.entitySubscribedInstances.size !== 0

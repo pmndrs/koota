@@ -1,6 +1,6 @@
 import { createArchetypeGraph } from '../archetype/graph';
 import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
-import { growRowPages } from '../archetype/rows';
+import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
@@ -8,7 +8,7 @@ import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../comman
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
 import {
-  assertEntityAlive,
+  assertEntityAllocated,
   createEntityIndex,
   createEntityNotAliveError,
   getAliveEntities,
@@ -19,7 +19,7 @@ import { getEntityId } from '../entity/handle';
 import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
-import { createEmptyEntity, createEntityRest, createEntityWithOne } from '../entity/spawn';
+import { spawnEntity, spawnMany, spawnWorldEntity } from '../entity/spawn';
 import type { Entity, PageAllocator } from '../entity/types';
 import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
@@ -155,8 +155,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-  ctx.entityIndex = createEntityIndex(allocator, ctx, growPageTables);
-  ctx.worldEntity = createEntityWithOne(ctx, IsExcluded);
+  ctx.entityIndex = createEntityIndex(allocator, ctx, initEntityPage);
+  ctx.worldEntity = spawnWorldEntity(ctx);
 
   return ctx;
 }
@@ -238,9 +238,9 @@ function setTraitSlow(
 const worldMethods: ThisType<World> = {
   spawn(...spawnTraits: ConfigurableTrait[]): Entity {
     const ctx = this[$internal];
-    if (spawnTraits.length === 0) return createEmptyEntity(ctx);
-    if (spawnTraits.length === 1) return createEntityWithOne(ctx, spawnTraits[0]);
-    return createEntityRest(ctx, ...spawnTraits);
+    if (spawnTraits.length === 1) return spawnEntity(ctx, spawnTraits[0]);
+    if (spawnTraits.length === 0) return spawnEntity(ctx);
+    return spawnMany(ctx, ...spawnTraits);
   },
 
   defer<T>(fn: () => T): T {
@@ -279,7 +279,7 @@ const worldMethods: ThisType<World> = {
       ): boolean {
         const ctx = this[$internal];
         if (typeof target === 'number' && typeof trait === 'function') {
-          assertEntityAlive(ctx, target);
+          assertEntityAllocated(ctx, target);
           const instance = ctx.traitInstances[(trait as Trait).id];
           if (instance === undefined) return false;
           return holdsTrait(ctx, getEntityId(target), instance);
@@ -478,10 +478,13 @@ const worldMethods: ThisType<World> = {
   },
 };
 
-/** Each domain that keeps tables by page extends its own to the world's new page limit. */
-function growPageTables(ctx: WorldContext, pageLimit: number) {
-  growMaskTables(ctx, pageLimit);
-  growRowPages(ctx.archetypes, pageLimit);
+/** A leased page is ready for its first row before the allocator returns any of its ids. */
+function initEntityPage(ctx: WorldContext, page: number) {
+  if (page >= ctx.pageLimit) {
+    ctx.pageLimit = page + 1;
+    growMaskTables(ctx, ctx.pageLimit);
+  }
+  initRowPage(ctx.archetypes, page);
 }
 
 /** An isolated world owns its tables outright. A retained view can still refer to its stores. */
@@ -522,7 +525,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       dropQueryEvents(ctx);
       applyDestroyEntity(ctx, worldEntity);
     }
-    ctx.entityIndex.aliveCount = 0;
+    ctx.entityIndex.aliveCount = ctx.entityIndex.allocatedCount = 0;
 
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
@@ -545,7 +548,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
       ctx,
-      growPageTables
+      initEntityPage
     );
 
     for (const query of ctx.queriesHashMap.values()) {
@@ -575,7 +578,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
-      graph.records = undefined;
       graph.leaving = undefined;
       graph.leavingId = -1;
       const batch = ctx.writeBatch;
@@ -611,7 +613,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? createEntityWithOne(ctx, IsExcluded) : null;
+    ctx.worldEntity = recreate ? spawnWorldEntity(ctx) : null;
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);

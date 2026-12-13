@@ -151,11 +151,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly worlds: WeakRef<WorldContext>[];
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
-  /**
-   * Whether a value that is absent or an object can be stored as it is, by the trait's schema.
-   * Then storing it runs no user code and cannot fail, so a new entity can be given the trait
-   * with nothing prepared first.
-   */
+  /** A plain trait with constant defaults can initialize a row without running user code. */
   readonly direct: boolean;
   registered: boolean;
   /** Shared inline value filters, keyed by predicate identity. */
