@@ -3,6 +3,8 @@ import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { $internal } from '../internal';
 import type { TraitInstance } from '../trait/types';
+import { refreshViewBinding } from '../view/binding';
+import { createRowGet } from '../view/row-get';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -56,6 +58,21 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
           if (visits?.[id] !== undefined) visits[id] = undefined;
         }
       }
+    }
+  }
+}
+
+/**
+ * A get binds the store of each trait it reads. A trait that moved to another storage has a new
+ * store, so each view that reads it has its get made again.
+ */
+export function rebindQueryGets(ctx: WorldContext, instance: TraitInstance) {
+  for (const query of ctx.queriesHashMap.values()) {
+    for (const binding of query.viewBindings) {
+      const view = binding.view;
+      if (view === null || !binding.instances.includes(instance)) continue;
+      refreshViewBinding(binding);
+      view.get = createRowGet(view);
     }
   }
 }

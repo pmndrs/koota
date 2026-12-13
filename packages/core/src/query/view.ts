@@ -15,6 +15,7 @@ import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
+import { createRowGet } from '../view/row-get';
 import type {
   Callback,
   EntityComparator,
@@ -22,6 +23,8 @@ import type {
   IterationBufferPool,
   IterationBuffers,
   OrderedView,
+  RowGet,
+  RowGetState,
   SortKeySelector,
   ViewBinding,
   WalkGuard,
@@ -61,6 +64,9 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
+  /** Reads a row by entity. Compiled when the view is made, see createRowGet. */
+  get: RowGet;
+  getState: RowGetState | undefined;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -70,6 +76,8 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
+    this.getState = undefined;
+    this.get = createRowGet(this);
   }
 
   get length() {

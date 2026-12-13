@@ -126,6 +126,28 @@ if (positions.has(world, entity)) positions.readInto(world, entity, out)
 > [!NOTE]
 > In the future, Koota will auto-optimize `entity` and `world` calls like `get`, `set` and `has` by inlining them with `access`. Until then, reach for `access` directly in hot paths.
 
+## Reading other entities from a query
+
+A query view's `get` reads the query's selected traits for one entity in it, such as a relation target or a neighbor found during a walk. Keep the view and call it with an entity. It reads as fast as `access` and reads several traits with one lookup.
+
+```js
+const bodies = world.query(Position, Mass)
+
+// One trait reads as a record, several as a tuple in query order
+const [position, mass] = bodies.get(entity)
+
+// Pass a previous result to refill it without allocating
+const out = bodies.get(entity)
+bodies.get(other, out)
+
+// Read the target of a relation during a walk
+world.query(Velocity, Orbits('*')).each((velocity, center) => {
+  const [position, mass] = bodies.get(center, out)
+})
+```
+
+`get` assumes the entity is in the query, so check with `bodies.has(entity)` when it may not be. Development builds throw `[VIEW_MEMBER]` when it is not and production builds skip the check. A query of one trait takes a `record(Trait)` as its output.
+
 ## Changing the world inside a walk
 
 Structural changes made inside a walk are deferred until the walk ends. Adds, removes and destroys apply in call order once every entity has been visited, so each one is visited with its traits intact.

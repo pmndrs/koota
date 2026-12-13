@@ -16,7 +16,14 @@ import type {
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { AoSFactory, CursorSet, Store } from '../storage/types';
-import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
+import type {
+  ExtractSchema,
+  IsTag,
+  Trait,
+  TraitInstance,
+  TraitOut,
+  TraitRecord,
+} from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -58,6 +65,88 @@ export type InstancesFromParameters<
 
 /** Read terms hand over values a callback may not write. */
 type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
+
+/** The data traits a parameter list selects, in order. Tags, Not terms and world traits select none. */
+export type RowTraitsFromParameters<T extends QueryParameter[]> = T extends [
+  infer First,
+  ...infer Rest,
+]
+  ? [
+      ...(First extends Trait
+        ? IsTag<First> extends true
+          ? []
+          : [First]
+        : First extends ReadModifier<infer R extends ReadTerm[]>
+          ? RowTraitsFromParameters<R>
+          : First extends GlobalModifier
+            ? []
+            : First extends Modifier
+              ? IsNotModifier<First> extends true
+                ? []
+                : RowTraitsFromParameters<UnwrapModifierData<First>>
+              : []),
+      ...(Rest extends QueryParameter[] ? RowTraitsFromParameters<Rest> : []),
+    ]
+  : [];
+
+/** World traits and projected relation targets come from outside the entity's row. */
+type NonRowProjection<P> =
+  P extends ReadModifier<infer R>
+    ? Extract<R[number], GlobalModifier>
+    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
+
+type SelectedRowTraits<T extends QueryParameter[]> = QueryParameter[] extends T
+  ? Trait[]
+  : NonRowProjection<T[number]> extends never
+    ? number extends T['length']
+      ? Trait[]
+      : RowTraitsFromParameters<T>
+    : never;
+
+type RowRecord<T extends Trait> =
+  ExtractSchema<T> extends AoSFactory ? ReturnType<ExtractSchema<T>> : TraitRecord<T>;
+
+type RowValue<T extends Trait[]> = number extends T['length']
+  ? unknown
+  : [] extends T
+    ? never
+    : T extends [infer Only extends Trait]
+      ? RowRecord<Only>
+      : { [K in keyof T]: RowRecord<T[K]> };
+
+/** One selected trait returns its record. Several return a tuple in selection order. */
+export type RowFromParameters<T extends QueryParameter[]> = RowValue<SelectedRowTraits<T>>;
+
+type GetRow<T extends Trait[]> =
+  RowValue<T> extends never
+    ? never
+    : [T] extends [[infer Only extends Trait]]
+      ? {
+          (entity: Entity): RowRecord<Only>;
+          <O extends TraitOut<Only>>(entity: Entity, out: O): O;
+        }
+      : (entity: Entity, out?: RowValue<T>) => RowValue<T>;
+
+/** The typed get of a view with the parameters given. */
+export type RowGetFromParameters<T extends QueryParameter[]> = GetRow<SelectedRowTraits<T>>;
+
+/** Implementation signature behind each view's typed get. */
+export type RowGet = (entity: Entity, out?: unknown) => unknown;
+
+/**
+ * What a get that may be replaced keeps. A trait that leaves the tables gets the view a new get,
+ * and the old one hands every call on to it, so a function read off the view earlier still works.
+ */
+export type RowGetState = { moved: RowGet | undefined };
+
+/** What a get is compiled from: the view's world and selection and its test of membership. */
+export type RowReader = {
+  ctx: WorldContext;
+  binding: ViewBinding;
+  get: RowGet;
+  getState: RowGetState | undefined;
+  has(entity: Entity): boolean;
+};
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
@@ -158,7 +247,7 @@ export type ViewBinding = {
 };
 
 /** What a supplier's live view tells a walk of its sequence. */
-export type LiveView = {
+export type LiveView = RowReader & {
   source: EntitySource;
   /**
    * The runs of rows that hold the whole sequence, in the placement the selection reads. Each

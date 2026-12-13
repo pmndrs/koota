@@ -20,6 +20,7 @@ import type {
   EntitySource,
   EntityView,
   OrderedView,
+  RowGetFromParameters,
   SortKeySelector,
   ViewBinding,
 } from '../view/types';
@@ -70,6 +71,14 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   add(...traits: ConfigurableTrait[]): void;
   /** Removes the traits from every entity in the query, respecting defer scopes. */
   remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
+  /**
+   * Reads the selected traits of an entity in the query, such as a neighbor found during a walk.
+   * One trait reads as its record, several as a tuple in selection order. The entity must be in
+   * the query, so check with has when it may not be. Schema traits return snapshots and factory
+   * traits return their stored values. Pass a schema record or a previous result tuple as out to
+   * reuse it. Select data traits to read a view that projects a relation target or a world trait.
+   */
+  readonly get: RowGetFromParameters<T>;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. The selected traits must share one storage and the query
