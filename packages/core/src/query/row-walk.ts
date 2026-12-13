@@ -197,7 +197,14 @@ function compileListWalk(columns: number): ListWalk {
 
 /** Even an empty walk needs the selected columns to keep sharing a row. */
 function requireRowLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
-  const layout = ensureSelectionLayout(query, binding);
+  let layout = ensureSelectionLayout(query, binding);
+  if (layout.storage === 'mixed') {
+    // Columns share a row in one storage only. A selected trait a review moved out of the tables
+    // comes back here, as it does for a walk of whole tables.
+    const selected = binding.instances;
+    for (let i = 0; i < selected.length; i++) keepTraitInTables(selected[i].trait);
+    layout = ensureSelectionLayout(query, binding);
+  }
   if (layout.storage === 'mixed') {
     throw new Error(
       'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'

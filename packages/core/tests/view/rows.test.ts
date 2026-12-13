@@ -161,6 +161,33 @@ describe('Query rows', () => {
     expect(points[3].has(Hidden)).toBe(true);
   });
 
+  it('brings a selected trait that moved to sparse storage back to share rows with table data', () => {
+    const Point = trait({ x: 0 });
+    const Heat = trait({ value: 0 });
+    const points = Array.from({ length: 64 }, (_, i) => world.spawn(Point({ x: i })));
+    for (let frame = 0; frame < 40; frame++) {
+      for (const point of points) {
+        point.add(Heat);
+        point.remove(Heat);
+      }
+    }
+    expect(Heat.storage).toBe('sparse');
+    points.forEach((point, i) => {
+      if (i % 2 === 0) point.add(Heat({ value: i }));
+    });
+
+    let rows = 0;
+    world.query(Point, Heat).eachRow((point, heat, row) => {
+      expect(heat.value[row]).toBe(point.x[row]);
+      rows++;
+    });
+
+    expect(rows).toBe(32);
+    expect(Heat.storage).toBe('table');
+    expect(points[4].get(Heat)).toEqual({ value: 4 });
+    expect(points[3].has(Heat)).toBe(false);
+  });
+
   it.skipIf(!hasNativeGc())(
     'releases columns when an unrelated tag moves to sparse storage',
     async () => {

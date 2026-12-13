@@ -187,7 +187,7 @@ Koota moves a trait to sparse storage when tables cost more than they save. That
 
 ### Specifying storage
 
-Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too. `eachTable` pins the traits of its query to table storage as well, and moves back any that Koota had already made sparse.
+Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too. `eachTable` pins the traits of its query to table storage as well, and moves back any that Koota had already made sparse. `eachRow` does the same when it selects such a trait together with table traits.
 
 ```js
 // A tag that toggles every few frames
