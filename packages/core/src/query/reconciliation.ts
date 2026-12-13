@@ -637,7 +637,14 @@ export function reconcilePairQueries(
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
     if (query.isTracking) {
-      stampTrackedPairs(ctx, query, getEntityId(entity), instance.trait.id, target, eventType);
+      stampTrackedPairs(
+        ctx,
+        query,
+        getEntityId(entity),
+        instance.trait[$internal].id,
+        target,
+        eventType
+      );
       refreshTrackingQuery(ctx, query, entity, true);
     } else if (!trackingOnly) queueQueryRecheck(ctx, query.inputs!, entity);
   }

@@ -199,8 +199,6 @@ const IsHovered = trait().setStorage('sparse')
 
 // Data that should stay in tables whatever happens
 const Position = trait({ x: 0, y: 0 }).setStorage('table')
-
-IsHovered.storage // 'sparse'
 ```
 
 ## Trait record

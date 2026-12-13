@@ -46,18 +46,20 @@ export function removeOneTrait(
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
   if (assertsEnabled) assertAliveOrWorldDestroyed(ctx, entity);
+  // A pair has no context of its own, and an identifier's is not a plain trait's.
+  const context = typeof trait === 'function' ? (trait as Trait)[$internal] : undefined;
   if (ctx.deferDepth !== 0) {
-    if (typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait') {
+    if (context !== undefined && context.kind === 'trait') {
       deferCommand(ctx, applyDetachTrait, entity, trait, undefined);
     } else {
       deferRemoveOneTrait(ctx, entity, trait);
     }
     return;
   }
-  if (!ctx.unsettled && typeof trait === 'function') {
-    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+  if (!ctx.unsettled && context !== undefined) {
+    const instance = ctx.traitInstances[context.id];
     if (instance === undefined) return;
-    if (instance.trait[$internal].kind === 'trait' && isTraitQuiet(instance)) {
+    if (context.kind === 'trait' && isTraitQuiet(instance)) {
       const eid = getEntityId(entity);
       if (instance.splits) {
         if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) {
@@ -65,7 +67,7 @@ export function removeOneTrait(
           if (ctx.unsettled) settleWorld(ctx);
         }
       } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) {
-        const remove = instance.trait[$internal].remove;
+        const remove = context.remove;
         if (remove !== noop) remove(eid, instance.store);
         dropEntityMembership(eid, instance);
       }

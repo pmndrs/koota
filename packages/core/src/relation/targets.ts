@@ -15,7 +15,7 @@ export /* @inline @pure */ function getExclusiveTarget(
   entity: Entity
 ): Entity | undefined {
   const eid = getEntityId(entity);
-  return ctx.traitInstances[relation[$internal].trait.id]?.relationTargets?.[eid >>> 10]?.[
+  return ctx.traitInstances[relation[$internal].trait[$internal].id]?.relationTargets?.[eid >>> 10]?.[
     eid & 1023
   ] as Entity | undefined;
 }
@@ -132,7 +132,7 @@ export function removeFromRelationSources(
   if (slot === -1) {
     if (assertsEnabled) {
       throw new Error(
-        `Koota: [RELATION_INDEX] A forward relation is missing its reverse source. Entity ${entity}, target ${target}, trait ${traitData.trait.id}.`
+        `Koota: [RELATION_INDEX] A forward relation is missing its reverse source. Entity ${entity}, target ${target}, trait ${traitData.trait[$internal].id}.`
       );
     }
     return;

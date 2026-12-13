@@ -20,6 +20,8 @@ export type Identifier<K extends IdentifierKey = any> = {
   readonly [$identifier]: true;
   readonly id: number;
   readonly [$internal]: {
+    /** The id of the backing trait, where a query term reads a trait's id. */
+    readonly id: number;
     readonly trait: TagTrait;
     readonly sharedMask: SharedMaskSlot;
     readonly exclusive: boolean;

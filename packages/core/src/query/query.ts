@@ -66,7 +66,7 @@ function ensureQueryHashId(hash: string): number {
  * theirs in place, since a call there slows every relation query lookup.
  */
 function hashModifierPair(pair: RelationPair, cursor: number): number {
-  const relationId = (pair.relation as Relation<Trait>)[$internal].trait.id;
+  const relationId = (pair.relation as Relation<Trait>)[$internal].trait[$internal].id;
 
   if (pair.targetQuery) {
     const subHash = hashTargetTerms(pair.targetQuery, cursor);
@@ -116,7 +116,7 @@ export const createQueryHash = (
 
     // Traits are the common case and need no modifier or relation checks.
     if (typeof param === 'function') {
-      sortBuf[cursor++] = param.id;
+      sortBuf[cursor++] = param[$internal].id;
       continue;
     }
 
@@ -129,7 +129,7 @@ export const createQueryHash = (
     }
 
     if (isRelationPair(param)) {
-      const relationId = (param.relation as Relation<Trait>)[$internal].trait.id;
+      const relationId = (param.relation as Relation<Trait>)[$internal].trait[$internal].id;
 
       if (param.targetQuery) {
         // Hash inline filters after the entries already written by this query.
@@ -148,7 +148,7 @@ export const createQueryHash = (
 
     // A global selects data and joins no membership, so only the ordered key names it.
     if (param.type === 'global') {
-      if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
+      if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait)[$internal].id + 0.125;
       continue;
     }
     // A read term joins the membership the bare term joins. The ordered key sets it apart, since
@@ -157,8 +157,9 @@ export const createQueryHash = (
       const terms = param.inputs as readonly (Trait | Modifier)[];
       for (let j = 0; j < terms.length; j++) {
         const term = terms[j];
-        if (typeof term === 'function') sortBuf[cursor++] = ordered ? term.id + 0.0625 : term.id;
-        else if (ordered) sortBuf[cursor++] = (term.inputs![0] as Trait).id + 0.1875;
+        if (typeof term === 'function')
+          sortBuf[cursor++] = ordered ? term[$internal].id + 0.0625 : term[$internal].id;
+        else if (ordered) sortBuf[cursor++] = (term.inputs![0] as Trait)[$internal].id + 0.1875;
       }
       continue;
     }

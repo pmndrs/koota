@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, createWorld, getStore, Not, trait, type World } from '../../src';
+import { $internal, access, createWorld, getStore, Not, trait, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -16,13 +16,13 @@ describe('trait storage', () => {
   it('defaults to tables and lets the app choose storage before first use', () => {
     const Position = trait({ x: 0 });
     const Selected = trait();
-    expect(Position.storage).toBe('table');
-    expect(Selected.storage).toBe('table');
+    expect(Position[$internal].storage).toBe('table');
+    expect(Selected[$internal].storage).toBe('table');
     Selected.setStorage('sparse');
 
     world.spawn(Position, Selected);
 
-    expect(Selected.storage).toBe('sparse');
+    expect(Selected[$internal].storage).toBe('sparse');
     expect(() => Position.setStorage('sparse')).toThrow('TRAIT_STORAGE');
     expect(() => getStore(world, Position)).toThrow(/eachRow/);
   });
@@ -107,8 +107,8 @@ describe('trait storage', () => {
     }
     other.destroy();
 
-    expect(Boost.storage).toBe('sparse');
-    expect(Active.storage).toBe('table');
+    expect(Boost[$internal].storage).toBe('sparse');
+    expect(Active[$internal].storage).toBe('table');
     expect(notify).not.toHaveBeenCalled();
     expect(boosts.read(world, player).speed).toBe(3);
     boosts.write(world, player, { speed: 5 });
@@ -135,7 +135,7 @@ describe('trait storage', () => {
         entity.remove(Heat);
       }
     }
-    expect([Heat.storage, Flicker.storage]).toEqual(['sparse', 'sparse']);
+    expect([Heat[$internal].storage, Flicker[$internal].storage]).toEqual(['sparse', 'sparse']);
     entities.forEach((entity, i) => {
       if (i % 2 === 0) entity.add(Heat({ value: i }), Flicker({ value: i }));
     });
@@ -156,7 +156,7 @@ describe('trait storage', () => {
       }
     }
 
-    expect([Heat.storage, Flicker.storage]).toEqual(['table', 'sparse']);
+    expect([Heat[$internal].storage, Flicker[$internal].storage]).toEqual(['table', 'sparse']);
     expect(members(heated)).toEqual(members(entities.filter((_, i) => i % 2 === 0)));
     expect(entities[4].get(Heat)).toEqual({ value: 4 });
     expect(entities[4].get(Position)).toEqual({ x: 4 });
@@ -182,9 +182,9 @@ describe('trait storage', () => {
       });
     }
 
-    expect(Position.storage).toBe('table');
-    expect(Velocity.storage).toBe('table');
-    expect(tags.filter((tag) => tag.storage === 'sparse').length).toBeGreaterThan(30);
+    expect(Position[$internal].storage).toBe('table');
+    expect(Velocity[$internal].storage).toBe('table');
+    expect(tags.filter((tag) => tag[$internal].storage === 'sparse').length).toBeGreaterThan(30);
     expect(moving).toHaveLength(400);
   });
 });

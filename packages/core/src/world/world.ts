@@ -183,7 +183,7 @@ function hasOtherForm(
 
 /** Membership check for isolated worlds whose row pages are not the shared pages. */
 function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): boolean {
-  const instance = ctx.traitInstances[trait.id];
+  const instance = ctx.traitInstances[trait[$internal].id];
   return instance !== undefined && holdsTrait(ctx, getEntityId(entity), instance);
 }
 
@@ -280,7 +280,7 @@ const worldMethods: ThisType<World> = {
         const ctx = this[$internal];
         if (typeof target === 'number' && typeof trait === 'function') {
           assertEntityAlive(ctx, target);
-          const instance = ctx.traitInstances[(trait as Trait).id];
+          const instance = ctx.traitInstances[(trait as Trait)[$internal].id];
           if (instance === undefined) return false;
           return holdsTrait(ctx, getEntityId(target), instance);
         }
@@ -345,7 +345,7 @@ const worldMethods: ThisType<World> = {
       return getOtherForm(ctx, first, second, out);
     }
     if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
+      if (ctx.traitInstances[(second as Trait)[$internal].id] === undefined) return undefined;
       const eid = getEntityId(first);
       const moved = (second as EntityAccess)[$movedRead];
       if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
@@ -363,7 +363,7 @@ const worldMethods: ThisType<World> = {
       return setOtherForm(ctx, first, second, value, flagChanged);
     }
     if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      const data = ctx.traitInstances[(second as Trait).id];
+      const data = ctx.traitInstances[(second as Trait)[$internal].id];
       if (data === undefined) return;
       const eid = getEntityId(first);
       const write = (second as EntityAccess)[$write];
@@ -491,7 +491,7 @@ function releaseIsolatedStores(ctx: WorldContext) {
   graph.rows.length = 0;
   graph.space.tables.clear();
   for (const trait of ctx.traits) {
-    const store = ctx.traitInstances[trait.id]!.store;
+    const store = ctx.traitInstances[trait[$internal].id]!.store;
     if (Array.isArray(store)) store.length = 0;
     else for (const key in store) store[key].length = 0;
   }

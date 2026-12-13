@@ -25,7 +25,7 @@ export function compileTableCursor(
     };
   }
   const source = compiler.compile(cursor, store, `tb${index}`, `to${index}`);
-  const key = JSON.stringify(Object.keys(trait.schema)[0]);
+  const key = JSON.stringify(Object.keys(trait[$internal].schema)[0]);
   return {
     column: { index, bind: source.bind, probe: `${store}[${key}][tp]` },
     source,

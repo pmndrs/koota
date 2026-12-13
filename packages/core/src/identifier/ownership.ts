@@ -52,7 +52,7 @@ export function addIdentifierPair(
   if (typeof owners === 'number' && pair.identifier[$internal].exclusive) {
     if (assertsEnabled) {
       throw new Error(
-        `Koota: [IDENTIFIER_TAKEN] Identifier ${trait.id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
+        `Koota: [IDENTIFIER_TAKEN] Identifier ${trait[$internal].id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
       );
     }
     return;

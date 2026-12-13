@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
+  $internal,
   createChanged,
   createWorld,
   f32,
@@ -135,7 +136,7 @@ describe('Query rows', () => {
       active.each(() => {});
     }
 
-    expect(Active.storage).toBe('table');
+    expect(Active[$internal].storage).toBe('table');
     expect(rows()).toBe(64);
   });
 
@@ -153,14 +154,14 @@ describe('Query rows', () => {
       world.reset();
       const point = world.spawn(Point);
       toggle(point, Hidden, Fixed);
-      expect(Hidden.storage).toBe('table');
+      expect(Hidden[$internal].storage).toBe('table');
       other.spawn(Point, Fixed);
       visible.eachTable((_, { count }) => expect(count).toBe(1));
 
       other[operation]();
       toggle(point, Hidden, Fixed);
-      expect(Hidden.storage).toBe('sparse');
-      expect(Fixed.storage).toBe('table');
+      expect(Hidden[$internal].storage).toBe('sparse');
+      expect(Fixed[$internal].storage).toBe('table');
       if (operation === 'reset') other.destroy();
     }
   );
@@ -186,11 +187,11 @@ describe('Query rows', () => {
     };
 
     other.defer(() => expect(members(double())).toEqual(members(hot)));
-    expect(Hidden.storage).toBe('sparse');
+    expect(Hidden[$internal].storage).toBe('sparse');
     expect(hot.map((entity) => entity.get(Heat)!.value)).toEqual([0, 2, 4, 6]);
 
     expect(members(double())).toEqual(members(hot));
-    expect([Heat.storage, Hidden.storage]).toEqual(['table', 'table']);
+    expect([Heat[$internal].storage, Hidden[$internal].storage]).toEqual(['table', 'table']);
     expect(hot.map((entity) => entity.get(Heat)!.value)).toEqual([0, 4, 8, 12]);
     other.destroy();
   });
@@ -206,7 +207,7 @@ describe('Query rows', () => {
         point.remove(Hidden, Heat);
       }
     }
-    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
+    expect([Hidden[$internal].storage, Heat[$internal].storage]).toEqual(['sparse', 'sparse']);
     points.forEach((point, i) => {
       point.add(Heat({ value: i }));
       if (i % 2 === 1) point.add(Hidden);
@@ -220,7 +221,7 @@ describe('Query rows', () => {
       }
     });
 
-    expect([Hidden.storage, Heat.storage]).toEqual(['table', 'table']);
+    expect([Hidden[$internal].storage, Heat[$internal].storage]).toEqual(['table', 'table']);
     expect(members(visible)).toEqual(members(points.filter((_, i) => i % 2 === 0)));
     expect(points[3].get(Heat)).toEqual({ value: 3 });
     expect(points[3].has(Hidden)).toBe(true);
@@ -228,7 +229,7 @@ describe('Query rows', () => {
     // The walk held them in tables only while its query lived.
     world.reset();
     toggle(world.spawn(Point), Heat, Hidden);
-    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
+    expect([Hidden[$internal].storage, Heat[$internal].storage]).toEqual(['sparse', 'sparse']);
   });
 
   it('brings a selected trait that moved to sparse storage back to share rows with table data', () => {
@@ -241,7 +242,7 @@ describe('Query rows', () => {
         point.remove(Heat);
       }
     }
-    expect(Heat.storage).toBe('sparse');
+    expect(Heat[$internal].storage).toBe('sparse');
     points.forEach((point, i) => {
       if (i % 2 === 0) point.add(Heat({ value: i }));
     });
@@ -253,7 +254,7 @@ describe('Query rows', () => {
     });
 
     expect(rows).toBe(32);
-    expect(Heat.storage).toBe('table');
+    expect(Heat[$internal].storage).toBe('table');
     expect(points[4].get(Heat)).toEqual({ value: 4 });
     expect(points[3].has(Heat)).toBe(false);
   });
@@ -263,7 +264,7 @@ describe('Query rows', () => {
     const Heat = trait({ value: 0 });
     const points = Array.from({ length: 8 }, (_, i) => world.spawn(Point({ x: i })));
     toggle(points[0], Heat);
-    expect(Heat.storage).toBe('sparse');
+    expect(Heat[$internal].storage).toBe('sparse');
     points.forEach((point) => point.add(Heat({ value: 1 })));
 
     let visited = 0;
@@ -275,7 +276,7 @@ describe('Query rows', () => {
     });
 
     expect(points.map((point) => point.get(Heat)!.value)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(Heat.storage).toBe('table');
+    expect(Heat[$internal].storage).toBe('table');
   });
 
   it.skipIf(!hasNativeGc())(
@@ -297,7 +298,7 @@ describe('Query rows', () => {
               point.add(Active);
             }
           }
-          expect(Active.storage).toBe('sparse');
+          expect(Active[$internal].storage).toBe('sparse');
         })
       ).resolves.toBe(true);
 
@@ -319,9 +320,9 @@ describe('Query rows', () => {
     expect(() => world.query(Or(Point, Other)).eachTable(vi.fn())).toThrow(/required traits/);
 
     toggle(world.spawn(), Point);
-    expect(Point.storage).toBe('sparse');
+    expect(Point[$internal].storage).toBe('sparse');
     expect(() => world.query(Point, Active).eachTable(vi.fn())).toThrow(/whole tables/);
-    expect(Point.storage).toBe('sparse');
+    expect(Point[$internal].storage).toBe('sparse');
   });
 
   it('follows a sparse tag as entities become active and inactive', () => {

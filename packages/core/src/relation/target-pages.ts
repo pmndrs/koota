@@ -21,7 +21,7 @@ export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pag
 export function releaseWorldTargetPages(ctx: WorldContext) {
   for (const relation of ctx.relations) {
     const def = relation[$internal];
-    const instance = ctx.traitInstances[def.trait.id]!;
+    const instance = ctx.traitInstances[def.trait[$internal].id]!;
     if (ctx.entityIndex.allocator === sharedAllocator && instance.relationTargets !== undefined) {
       const pageIds = Object.keys(instance.relationTargets);
       def.sharedTargetPageCount -= pageIds.length;

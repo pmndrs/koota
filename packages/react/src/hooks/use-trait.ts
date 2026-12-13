@@ -68,5 +68,5 @@ export function useTrait(target: Entity | World | undefined | null, trait: Trait
 
 function getTraitVersion(world: World, _entity: Entity, trait: Trait | RelationPair) {
   const sourceTrait = $relationPair in trait ? trait.relation[$internal].trait : trait;
-  return world[$internal].traitInstances[sourceTrait.id];
+  return world[$internal].traitInstances[sourceTrait[$internal].id];
 }

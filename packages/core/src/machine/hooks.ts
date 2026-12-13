@@ -1,3 +1,4 @@
+import { $internal } from '../internal';
 import { assertsEnabled } from '../build-flags';
 import { subscribeHook } from '../hook/hook';
 import { assertEntityAlive } from '../entity/entity-index';
@@ -13,7 +14,7 @@ export function subscribeTransition(
   callback: TransitionSubscriber,
   entity?: Entity
 ): () => void {
-  const instance = ctx.traitInstances[machine.id] ?? registerTrait(ctx, machine);
+  const instance = ctx.traitInstances[machine[$internal].id] ?? registerTrait(ctx, machine);
   const data = instance.machine!;
   let subscriptions = data.subscribers;
   if (entity !== undefined) {

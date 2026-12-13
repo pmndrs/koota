@@ -32,7 +32,7 @@ export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unkno
     read = (eid) => readRecordIn(rows, eid, store);
     write = (eid, value) => writeRecordIn(rows, eid, store, value);
   } else if (context.type === 'soa') {
-    const schema = trait.schema as Schema;
+    const schema = trait[$internal].schema as Schema;
     const locate = (miss: string) =>
       `${compileRowLookup('rows')} if (p === 0 || s0[p] === undefined) ${miss}`;
     read = createRowReader(schema, locate('return miss();'), rows, store);
