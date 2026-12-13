@@ -66,6 +66,7 @@ actions(world).spawnPlayer()
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. The first call pins the query's traits to table storage and throws if one is already sparse. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
+- Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
 
 **Reading and writing**

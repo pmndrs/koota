@@ -81,6 +81,18 @@ The query must match whole tables and require every selected column. Table tags 
 
 As with `eachRow`, writes bypass change detection. Adds, removals and destroys wait until the walk ends. Spawns are immediate and join the next walk. Use `count` even when an array has spare capacity, and read the columns again after a spawn that might grow a table. Keep the table and its columns only for the callback.
 
+To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
+
+```ts
+import type { Columns, ReadonlyColumns } from 'koota'
+
+const pressure = (gas: ReadonlyColumns<typeof Gas>, row: number) => gas.density[row] * gas.energy[row]
+
+const heat = (gas: Columns<typeof Gas>, row: number) => {
+  gas.energy[row] += pressure(gas, row)
+}
+```
+
 ## Select traits on queries for updates
 
 `select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
