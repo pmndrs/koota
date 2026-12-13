@@ -329,6 +329,11 @@ function createPartialTablesError(query: QueryInstance) {
 /**
  * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
  * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
+ *
+ * The callback loops over a whole table while the walk runs once, so V8 is slow to give the walk
+ * its best compiler. Maglev gets there first, and a small callback it inlined would run its loop
+ * in Maglev code until then. Maglev inlines two calls deep, so the callback is called three
+ * deep and is compiled on its own in the meantime.
  */
 function compileTableWalk(binding: ViewBinding): RowWalk {
   const names = binding.instances.map((_, i) => `c${i}`);
@@ -344,13 +349,16 @@ function compileTableWalk(binding: ViewBinding): RowWalk {
       callback(${[...names, 'table'].join(', ')});
     };
   }
+  function hand(visit, callback, count, offset) {
+    visit(callback, count, offset);
+  }
   return function tables(ctx, callback, runs, stores) {
     const visits = stack[binding.walkDepth - 1] ??= [];
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
       const visit = visits[id] ??= bind({ count, offset, entities: ctx.archetypes.byId[id].entities }, ...stores[id]);
-      visit(callback, count, offset);
+      hand(visit, callback, count, offset);
       offset = end;
     }
   }`
