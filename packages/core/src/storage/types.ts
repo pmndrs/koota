@@ -34,6 +34,47 @@ export type Store<T extends Schema = any> = T extends AoSFactory
             : T[P][][];
     };
 
+/** Typed array views share storage. Copies such as slice and map stay writable. */
+type ReadonlyNumericColumn<C> = {
+  readonly [
+    K in keyof C as K extends 'copyWithin' | 'fill' | 'reverse' | `set${string}` | 'sort' ? never : K
+  ]: K extends 'subarray' | 'valueOf'
+    ? C[K] extends (...args: infer A) => unknown
+      ? (...args: A) => ReadonlyNumericColumn<C>
+      : never
+    : K extends 'reduce' | 'reduceRight'
+      ? ColumnReduce<ReadonlyNumericColumn<C>>
+      : ReadonlyColumnMethod<C[K], C>;
+};
+
+/** Array callbacks receive the column as their last argument. */
+type ReadonlyColumnMethod<F, C> = F extends (...args: infer A) => infer R
+  ? A extends [(value: number, index: number, column: C) => infer V, ...infer Rest]
+    ? (
+        callback: (value: number, index: number, column: ReadonlyNumericColumn<C>) => V,
+        ...args: Rest
+      ) => R
+    : F
+  : F;
+
+type ColumnReduce<C> = {
+  (callback: (sum: number, value: number, index: number, column: C) => number): number;
+  <T>(callback: (sum: T, value: number, index: number, column: C) => T, initial: T): T;
+};
+
+/** Readonly removes call signatures from function-valued fields. */
+type ReadonlyValue<V> = V extends (...args: never[]) => unknown ? V : Readonly<V>;
+
+type ReadonlyColumn<C> = C extends (infer V)[]
+  ? readonly ReadonlyValue<V>[]
+  : ReadonlyNumericColumn<C>;
+
+type ReadonlyPages<P> = P extends (infer C)[] ? readonly ReadonlyColumn<C>[] : never;
+
+export type ReadonlyStore<S> = S extends unknown[]
+  ? ReadonlyPages<S>
+  : { readonly [K in keyof S]: ReadonlyPages<S[K]> };
+
 /**
  * Storage layout type.
  * - 'soa': Struct of Arrays - properties stored in separate arrays

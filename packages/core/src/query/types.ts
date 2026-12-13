@@ -3,6 +3,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
   ExtractStore,
@@ -455,7 +456,7 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
           ? []
           : [ExtractStore<First>]
         : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? StoresFromParameters<R>
+          ? ReadonlyStores<StoresFromParameters<R>>
           : First extends GlobalModifier
             ? []
             : First extends Modifier
@@ -469,10 +470,12 @@ export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer 
     ? (unknown[][] | Record<string, unknown[][]>)[]
     : [];
 
-/** The columns eachRow hands out for one trait: a list per field, or the list of records. */
-type StorePage<S> = S extends unknown[][]
+type ReadonlyStores<T extends unknown[]> = { [K in keyof T]: ReadonlyStore<T[K]> };
+
+/** The columns eachRow and eachTable hand out for one trait. */
+type StorePage<S> = S extends readonly unknown[]
   ? S[number]
-  : { [P in keyof S]: S[P] extends unknown[] ? S[P][number] : never };
+  : { [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
 
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 

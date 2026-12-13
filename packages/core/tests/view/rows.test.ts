@@ -65,7 +65,8 @@ describe('Query rows', () => {
     let written = 0;
 
     bodies.eachTable((position, size, { count, offset, entities }) => {
-      expectTypeOf(position.xy).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+      expectTypeOf(position.xy).toExtend<ArrayBufferView<ArrayBuffer>>();
+      expect(position.xy).toBeInstanceOf(Float32Array);
       expect(offset).toBe(written);
       written += count;
       counts.push(count);
@@ -277,6 +278,36 @@ describe('Query rows', () => {
     let rows = 0;
     moving.select(Position).eachRow(() => rows++);
     expect(rows).toBe(2);
+  });
+
+  it('keeps Read columns and records read-only in row and table callbacks', () => {
+    const Position = trait({ x: 0, y: f32(0), project: () => (x: number) => x });
+    const Ref = trait(() => ({ value: 1 }));
+    const query = world.query(Read(Position, Ref));
+
+    expectTypeOf(() => {
+      query.eachRow((position, refs, row) => {
+        expectTypeOf(position.x).toEqualTypeOf<readonly number[]>();
+        expectTypeOf(position.project[row](position.x[row])).toBeNumber();
+        expectTypeOf(refs).toEqualTypeOf<readonly { readonly value: number }[]>();
+        // @ts-expect-error Read also protects the field itself.
+        position.x = [];
+        // @ts-expect-error Read columns cannot be written by index.
+        position.y[row] = 1;
+      });
+      query.eachTable((position) => {
+        expectTypeOf(position.y).not.toHaveProperty('fill');
+        expectTypeOf(position.y).not.toHaveProperty('set');
+        // @ts-expect-error A subarray shares the original buffer.
+        position.y.subarray(0, 1)[0] = 1;
+        position.y.forEach((_, i, column) => {
+          // @ts-expect-error The callback receives the same read-only column.
+          column[i] = 1;
+        });
+        expectTypeOf(position.y.reduce((sum, y) => sum + y, 0)).toBeNumber();
+        position.y.slice().fill(1);
+      });
+    }).toBeFunction();
   });
 
   it('hands eachRow the column of a read trait', () => {

@@ -136,7 +136,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
 group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
   function move(
     position: { xy: Float32Array },
-    velocity: { xy: Float32Array },
+    velocity: { xy: ArrayLike<number> },
     { count }: { count: number }
   ) {
     const p = position.xy;

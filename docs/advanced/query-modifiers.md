@@ -157,6 +157,8 @@ world.query(R(Position, Velocity)).each((position, velocity) => {
 
 `Read(Velocity)` matches the same entities as `Velocity`. It only changes how the walk hands the value over.
 
+In `eachRow` and `eachTable`, TypeScript marks `Read` columns as read-only. The callback receives the original arrays without copying or freezing them. Writing through a `Read` column can leave sorted views stale. To write a column, select the trait without `Read`.
+
 `Read` can wrap a `Global` as well. The world's value is then read once, before the first entity.
 
 ```js
