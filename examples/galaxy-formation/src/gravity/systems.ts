@@ -25,14 +25,12 @@ export function updateGravity(world: World) {
   // The tree takes each table's columns as they are, and its points keep the order of the walk
   resizeBodies(total);
   let active = 0;
-  bodies
-    .select(R(Position, Mass, Clock))
-    .eachTable((position, mass, { end }, { count, entities }) => {
-      addBodies(entities, position.x, position.y, position.z, mass.value, count);
-      let due = 0;
-      for (let row = 0; row < count; row++) if (end[row] === now) due++;
-      active += due;
-    });
+  bodies.select(R(Position, Mass, Clock)).eachTable((position, mass, { end }, table) => {
+    addBodies(position, mass, table);
+    let due = 0;
+    for (let row = 0; row < table.count; row++) if (end[row] === now) due++;
+    active += due;
+  });
   // The tree is built again when every body is active, and refit to where they moved between
   updateBodyTree(active === total);
 

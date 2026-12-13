@@ -1,4 +1,5 @@
-import type { Entity } from 'koota';
+import type { ReadonlyColumns, Table } from 'koota';
+import type { Mass, Position } from '../bodies/traits';
 import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
 
 // Barnes-Hut gravity over an octree of the bodies. Every node keeps the total mass and center of
@@ -36,17 +37,15 @@ export function resizeBodies(count: number) {
   }
 }
 
-/** Adds the bodies in the first count rows of a table's columns. */
+/** Adds a table of bodies with their masses. */
 export function addBodies(
-  entities: readonly Entity[],
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  mass: ArrayLike<number>,
-  count: number
+  position: ReadonlyColumns<typeof Position>,
+  mass: ReadonlyColumns<typeof Mass>,
+  table: Table
 ) {
-  const at = addPoints(tree, entities, x, y, z, count);
-  for (let row = 0; row < count; row++) masses.added[at + row] = mass[row];
+  addPoints(tree, position, table);
+  const { count, offset } = table;
+  for (let row = 0; row < count; row++) masses.added[offset + row] = mass.value[row];
 }
 
 /**

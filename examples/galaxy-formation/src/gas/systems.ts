@@ -1,11 +1,11 @@
-import { R, type Entity, type World } from 'koota';
+import { R, type Columns, type Entity, type World } from 'koota';
 import { shortenStep } from '../bodies/motion';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX } from '../units';
 import { kernel, kernelSlope, NEIGHBORS } from './kernel';
-import { Gas, type GasColumns } from './traits';
+import { Gas } from './traits';
 import { addGas, found, findNear, gasTree, refreshReach, resizeGasTree, updateGasTree } from './tree';
 
 // Monaghan 1997 artificial viscosity, which turns the kinetic energy of colliding flows into heat
@@ -77,7 +77,7 @@ function neighborsWithin(h: number) {
  * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995. The
  * particle is at a row of the gas columns and at place i in the tree.
  */
-function estimateDensity(gas: GasColumns, row: number, i: number) {
+function estimateDensity(gas: Columns<typeof Gas>, row: number, i: number) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -222,11 +222,12 @@ export function updateGas(world: World) {
   let active = 0;
   gas
     .select(R(Position, Velocity, Mass, Gas, Clock))
-    .eachTable((position, velocity, mass, gas, { start, end }, { count, entities }) => {
-      const at = addGas(entities, position.x, position.y, position.z, gas.smoothing, count);
+    .eachTable((position, velocity, mass, gas, { start, end }, table) => {
+      addGas(position, gas, table);
+      const { count, offset } = table;
       let due = 0;
       for (let row = 0; row < count; row++) {
-        const i = at + row;
+        const i = offset + row;
         const density = gas.density[row];
         p.mass[i] = mass.value[row];
         p.vx[i] = velocity.x[row];

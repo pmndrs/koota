@@ -33,7 +33,7 @@ function formationRate(pressure: number) {
 /**
  * Cold dense gas collapses into stars at the rate the Kennicutt-Schmidt law gives for its
  * pressure. A particle turns into a star particle whole, by chance, so that on average the rate
- * holds. It keeps its mass, motion and metals. It changes tables once the walk ends.
+ * holds. It keeps its mass, motion and metals.
  */
 export function formStars(world: World) {
   const { now } = world.get(Time)!;
@@ -48,10 +48,10 @@ export function formStars(world: World) {
 
       const delta = (end[row] - start[row]) * TICK;
       if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure[row]) * delta)) {
-        const star = Star({ age: 0, birthMass: mass.value[row], metals: gas.metals[row] });
-        entities[row].remove(Gas);
-        entities[row].add(star);
+        entities[row].add(Star({ birthMass: mass.value[row], metals: gas.metals[row] }));
       }
     }
   });
+  // The walk has added Star to the particles that collapsed. They shed Gas together.
+  world.query(Star, Gas).remove(Gas);
 }

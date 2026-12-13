@@ -1,5 +1,7 @@
-import type { Entity } from 'koota';
+import type { ReadonlyColumns, Table } from 'koota';
+import type { Position } from '../bodies/traits';
 import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
+import type { Gas } from './traits';
 
 // The gas in an octree that finds the particles near a point. Each node also keeps the box its
 // particles' kernels cover, which finds the particles whose own kernel reaches a point.
@@ -35,21 +37,15 @@ export function resizeGasTree(count: number) {
   }
 }
 
-/**
- * Adds the particles in the first count rows of a table's columns, with their kernel radii, and
- * returns the index of the first among the particles added. The rest follow it in row order.
- */
+/** Adds a table of gas particles with their kernel radii. */
 export function addGas(
-  entities: readonly Entity[],
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  h: ArrayLike<number>,
-  count: number
+  position: ReadonlyColumns<typeof Position>,
+  { smoothing }: ReadonlyColumns<typeof Gas>,
+  table: Table
 ) {
-  const at = addPoints(gasTree, entities, x, y, z, count);
-  for (let row = 0; row < count; row++) gasTree.h[at + row] = h[row];
-  return at;
+  addPoints(gasTree, position, table);
+  const { count, offset } = table;
+  for (let row = 0; row < count; row++) gasTree.h[offset + row] = smoothing[row];
 }
 
 /** Builds the tree again when asked or when a particle is new to it, and otherwise refits it. */

@@ -1,10 +1,10 @@
 import {
+  type Columns,
   createActions,
   f32,
   getEntityId,
-  Not,
-  type PageStoresFromParameters,
   R,
+  type ReadonlyColumns,
   trait,
   type World,
 } from 'koota';
@@ -29,7 +29,7 @@ export const Sprite = trait({
   position: f32([0, 0, 0]),
   light: f32([0, 0, 0]),
   size: f32(0),
-  key: f32(0),
+  key: f32(-1),
   drift: f32([0, 0, 0]),
   dust: f32(0),
   nebula: f32([0, 0, 0]),
@@ -47,9 +47,15 @@ export const spriteActions = createActions((world) => ({
    */
   attach: () => {
     world.add(Brightness);
+    world.query(Position).add(Sprite);
     world
-      .query(Position, Not(Sprite))
-      .forEach((entity) => entity.add(Sprite({ key: getEntityId(entity) })));
+      .query(Position, Sprite)
+      .select(Sprite)
+      .eachTable(({ key }, { count, entities }) => {
+        for (let row = 0; row < count; row++) {
+          if (key[row] === -1) key[row] = getEntityId(entities[row]);
+        }
+      });
     // Dark matter gives no light of its own, so it is shown the same faint blue throughout
     world.query(Sprite, DarkMatter).eachTable(({ light, size }, { count }) => {
       for (let row = 0; row < count; row++) {
@@ -62,7 +68,6 @@ export const spriteActions = createActions((world) => ({
   },
 }));
 
-type SpriteColumns = PageStoresFromParameters<[typeof Sprite]>[0];
 type Stop = [at: number, r: number, g: number, b: number];
 const color = { r: 0, g: 0, b: 0 };
 
@@ -117,13 +122,7 @@ function shine(into: Float32Array, at: number, size: number, brightness: number,
 }
 
 /** Narrows the first count rows of three columns of doubles into one of single precision. */
-function narrow(
-  into: Float32Array,
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  count: number
-) {
+function narrow(into: Float32Array, { x, y, z }: ReadonlyColumns<typeof Position>, count: number) {
   for (let row = 0; row < count; row++) {
     into[row * 3] = x[row];
     into[row * 3 + 1] = y[row];
@@ -150,7 +149,7 @@ function narrow(
  * given the optical depth its clouds have when scattered over a square as wide as its kernel.
  */
 function shadeGas(
-  sprite: SpriteColumns,
+  sprite: Columns<typeof Sprite>,
   row: number,
   mass: number,
   smoothing: number,
@@ -188,7 +187,7 @@ function shadeGas(
  * ten million years as the stars that make the ultraviolet burn out.
  */
 function shadeStar(
-  sprite: SpriteColumns,
+  sprite: Columns<typeof Sprite>,
   row: number,
   age: number,
   vx: number,
@@ -221,7 +220,7 @@ export function shadeLuminous(world: World) {
   meter.light = 0;
   meter.weighted = 0;
   world.query(Sprite, R(Position, Gas, Mass)).eachTable((sprite, position, gas, mass, { count }) => {
-    narrow(sprite.position, position.x, position.y, position.z, count);
+    narrow(sprite.position, position, count);
     for (let row = 0; row < count; row++) {
       const temperature = temperatureOf(gas.density[row], gas.energy[row]);
       shadeGas(sprite, row, mass.value[row], gas.smoothing[row], temperature, gas.metals[row]);
@@ -230,7 +229,7 @@ export function shadeLuminous(world: World) {
   world
     .query(Sprite, R(Position, Velocity, Star))
     .eachTable((sprite, position, { x, y, z }, { age }, { count }) => {
-      narrow(sprite.position, position.x, position.y, position.z, count);
+      narrow(sprite.position, position, count);
       for (let row = 0; row < count; row++) shadeStar(sprite, row, age[row], x[row], y[row], z[row]);
     });
   world.set(Brightness, { typical: meter.light > 0 ? meter.weighted / meter.light : 0 });
@@ -238,7 +237,7 @@ export function shadeLuminous(world: World) {
 
 /** Moves the dark matter's sprites to where it is. A frontend skips this while it is hidden. */
 export function shadeDarkMatter(world: World) {
-  world.query(Sprite, R(Position), DarkMatter).eachTable((sprite, { x, y, z }, { count }) => {
-    narrow(sprite.position, x, y, z, count);
+  world.query(Sprite, R(Position), DarkMatter).eachTable((sprite, position, { count }) => {
+    narrow(sprite.position, position, count);
   });
 }

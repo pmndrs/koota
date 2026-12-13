@@ -1,4 +1,4 @@
-import { f64, type PageStoresFromParameters, trait } from 'koota';
+import { f64, trait } from 'koota';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
 // change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
@@ -15,6 +15,3 @@ export const Gas = trait({
   balsara: f64(1),
   metals: f64(0),
 });
-
-/** The columns a table walk hands over for the gas. */
-export type GasColumns = PageStoresFromParameters<[typeof Gas]>[0];

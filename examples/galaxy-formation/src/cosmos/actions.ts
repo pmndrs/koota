@@ -1,4 +1,4 @@
-import { createActions, R, type World } from 'koota';
+import { createActions, Not, Or, R, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { DarkMatter } from '../dark-matter/traits';
 import { NEIGHBORS } from '../gas/kernel';
@@ -16,33 +16,31 @@ import {
 } from './config';
 import { densityAt, radialDispersion2, sampleRadius, sampleSpeed, TOTAL_MASS } from './hernquist';
 
-const point = { x: 0, y: 0, z: 0 };
-
 function randomDirection(length: number) {
   const z = Math.random() * 2 - 1;
   const angle = Math.random() * 2 * Math.PI;
   const ring = Math.sqrt(1 - z * z);
-  point.x = length * ring * Math.cos(angle);
-  point.y = length * ring * Math.sin(angle);
-  point.z = length * z;
-  return point;
+  return { x: length * ring * Math.cos(angle), y: length * ring * Math.sin(angle), z: length * z };
 }
 
 /** Dark matter in balance, with speeds drawn from the halo's distribution function. */
 function seedHalo(world: World) {
-  const mass = (HALO_MASS * (1 - BARYON_FRACTION)) / DARK_MATTER_COUNT;
-  for (let i = 0; i < DARK_MATTER_COUNT; i++) {
-    const r = sampleRadius();
-    const { x, y, z } = randomDirection(r);
-    world.spawn(
-      DarkMatter,
-      Position({ x, y, z }),
-      Velocity(randomDirection(sampleSpeed(r))),
-      Mass({ value: mass }),
-      Acceleration,
-      Clock
-    );
-  }
+  const halo = world.query(DarkMatter, Position, Velocity, Mass, Not(Clock));
+  const mass = (HALO_MASS * (1 - BARYON_FRACTION)) / halo.length;
+  halo.eachTable((position, velocity, { value }, { count }) => {
+    value.fill(mass, 0, count);
+    for (let row = 0; row < count; row++) {
+      const r = sampleRadius();
+      const p = randomDirection(r);
+      position.x[row] = p.x;
+      position.y[row] = p.y;
+      position.z[row] = p.z;
+      const v = randomDirection(sampleSpeed(r));
+      velocity.x[row] = v.x;
+      velocity.y[row] = v.y;
+      velocity.z[row] = v.z;
+    }
+  });
 }
 
 /**
@@ -52,9 +50,11 @@ function seedHalo(world: World) {
  * kelvin. It is gas left from the Big Bang, so every metal in it comes from the stars that form.
  */
 function seedGas(world: World) {
-  const mass = (HALO_MASS * BARYON_FRACTION) / GAS_COUNT;
+  const particles = world.query(Gas, Position, Velocity, Mass, Not(Clock));
+  const total = particles.length;
+  const mass = (HALO_MASS * BARYON_FRACTION) / total;
   const positions: { x: number; y: number; z: number; r: number; axis: number }[] = [];
-  for (let i = 0; i < GAS_COUNT; i++) {
+  for (let i = 0; i < total; i++) {
     const r = sampleRadius();
     const { x, y, z } = randomDirection(r);
     positions.push({ x, y, z, r, axis: Math.hypot(x, z) || 1e-3 });
@@ -69,22 +69,23 @@ function seedGas(world: World) {
   const j0 = (Math.SQRT2 * SPIN * VIRIAL_SPEED * VIRIAL_RADIUS) / b;
   positions.sort((a, b) => a.axis - b.axis);
 
-  positions.forEach(({ x, y, z, r, axis }, rank) => {
-    const share = (rank + 0.5) / GAS_COUNT;
-    const speed = (j0 * share) / (mu - share) / axis;
-    // The gas density is the baryon share of the halo's, which sets the first smoothing length
-    const density = (BARYON_FRACTION * HALO_MASS * densityAt(r)) / TOTAL_MASS;
-    world.spawn(
-      Gas({
-        energy: radialDispersion2(r) / (ADIABATIC_INDEX - 1),
-        smoothing: Math.cbrt((3 * NEIGHBORS * mass) / (4 * Math.PI * density)),
-      }),
-      Position({ x, y, z }),
-      Velocity({ x: (speed * z) / axis, y: 0, z: (-speed * x) / axis }),
-      Mass({ value: mass }),
-      Acceleration,
-      Clock
-    );
+  particles.eachTable((gas, position, velocity, { value }, { count, offset }) => {
+    value.fill(mass, 0, count);
+    for (let row = 0; row < count; row++) {
+      const rank = offset + row;
+      const { x, y, z, r, axis } = positions[rank];
+      const share = (rank + 0.5) / total;
+      const speed = (j0 * share) / (mu - share) / axis;
+      position.x[row] = x;
+      position.y[row] = y;
+      position.z[row] = z;
+      velocity.x[row] = (speed * z) / axis;
+      velocity.z[row] = (-speed * x) / axis;
+      // The gas density is the baryon share of the halo's, which sets the first smoothing length
+      const density = (BARYON_FRACTION * HALO_MASS * densityAt(r)) / TOTAL_MASS;
+      gas.energy[row] = radialDispersion2(r) / (ADIABATIC_INDEX - 1);
+      gas.smoothing[row] = Math.cbrt((3 * NEIGHBORS * mass) / (4 * Math.PI * density));
+    }
   });
 }
 
@@ -122,8 +123,14 @@ function center(world: World, kind: typeof DarkMatter | typeof Gas) {
 export const cosmosActions = createActions((world) => ({
   /** Fills the world with a halo of dark matter and the hot gas held in it, both at rest. */
   initialize: () => {
+    for (let i = 0; i < DARK_MATTER_COUNT; i++) world.spawn(DarkMatter);
+    for (let i = 0; i < GAS_COUNT; i++) world.spawn(Gas);
+    // Only new particles lack a clock. Fill their initial conditions before they start stepping.
+    const particles = world.query(Or(DarkMatter, Gas), Not(Clock));
+    particles.add(Position, Velocity, Mass);
     seedHalo(world);
     seedGas(world);
+    particles.add(Acceleration, Clock);
     center(world, DarkMatter);
     center(world, Gas);
   },

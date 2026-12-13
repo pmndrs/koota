@@ -1,4 +1,5 @@
-import { type Entity, getEntityId } from 'koota';
+import { type Entity, getEntityId, type ReadonlyColumns, type Table } from 'koota';
+import type { Position } from '../bodies/traits';
 
 // An octree over points, the index gas and gravity both search. Each node is a cube split into
 // eight, and only the parts that hold points become children, until a leaf holds a few points.
@@ -69,27 +70,19 @@ export function resizeTree(tree: Tree, count: number) {
   }
 }
 
-/**
- * Adds the first count rows of a table's columns as points for the next build or refit, and
- * returns the index of the first among the points added. The rest follow it in row order.
- */
+/** Copies a table's points in query order so later walks can use the same offsets. */
 export function addPoints(
   tree: Tree,
-  entities: readonly Entity[],
-  x: ArrayLike<number>,
-  y: ArrayLike<number>,
-  z: ArrayLike<number>,
-  count: number
+  { x, y, z }: ReadonlyColumns<typeof Position>,
+  { entities, count, offset }: Table
 ) {
-  const at = tree.count;
   for (let row = 0; row < count; row++) {
-    tree.entities[at + row] = entities[row];
-    tree.x[at + row] = x[row];
-    tree.y[at + row] = y[row];
-    tree.z[at + row] = z[row];
+    tree.entities[offset + row] = entities[row];
+    tree.x[offset + row] = x[row];
+    tree.y[offset + row] = y[row];
+    tree.z[offset + row] = z[row];
   }
-  tree.count += count;
-  return at;
+  tree.count = offset + count;
 }
 
 // Moves the points from lo to hi whose key is below a split before the others, and returns where

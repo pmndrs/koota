@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "headless": "tsx src/headless.ts",
+    "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
