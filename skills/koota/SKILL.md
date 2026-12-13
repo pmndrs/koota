@@ -51,6 +51,13 @@ export const actions = createActions((world) => ({
 actions(world).spawnPlayer()
 ```
 
+## Query views
+
+`createQuery(...)` defines a reusable match. `world.query(...)` accepts that definition or inline terms and returns a live `QueryView`. Each archetype groups entities with the same table traits. One view can span several archetypes, and sparse traits can filter individual rows.
+
+- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` for a batch. Adding a trait preserves values that entities already hold.
+- Use `view.each(callback)` for per-entity trait data and `view.forEach(callback)` for entity handles. Use `view.toArray()` to keep a copy of the current handles.
+
 ## Gotchas
 
 **Walks**
@@ -58,9 +65,11 @@ actions(world).spawnPlayer()
 - The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
-- `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
+- Callback walks, hooks and `world.defer` hold structural changes until the outermost scope ends. Commands apply in call order. Bulk `add`, `remove` and `destroyAll` resolve matches when they run.
+- A deferred `spawn` reserves a handle for relations and queued commands. Until it runs, `isAlive()` and `world.has(entity)` return false and queries omit the entity. Give `spawn` or `add` an initial value or use `upsert`. An immediate `set` needs an existing trait.
+- A spawn becomes visible after all initializers succeed. An initializer failure invalidates the handle and skips its queued edits. A hook failure leaves the entity alive. Queued commands finish before the first error is rethrown.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
-- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query. An ordered view does everything a query view does, bulk `add`, `remove` and `destroyAll` included.
+- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query. Bulk changes run hooks in sorted order. `eachTable` visits tables in storage order.
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
@@ -69,7 +78,6 @@ actions(world).spawnPlayer()
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
-- Use `query.add(...traits)` and `query.remove(...traits)` to change every match at once, such as `world.query(Position, Not(Sprite)).add(Sprite)`. Prefer them to a loop of `entity.add` or `entity.remove`. A value applies to every match, so write per-entity values afterwards with a walk.
 
 **Reading and writing**
 
@@ -81,7 +89,7 @@ actions(world).spawnPlayer()
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
 - For the fastest low-level per-entity reads and writes, create `const positions = access(Position)` once at module level and call `positions.read(world, entity)`, `positions.readInto(world, entity, out)` or `positions.write(world, entity, value)`. It assumes the entity holds the trait: development builds throw `[TRAIT_PRESENT]` and production builds skip the check, so call `positions.has(world, entity)` first when it may be missing.
-- A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
+- Traits capture scalar and tuple defaults at definition time. A schema field cannot hold an object or variable-length array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
 
@@ -95,7 +103,7 @@ actions(world).spawnPlayer()
 **Storage**
 
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
-- `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Read columns again after a spawn that might grow the table.
+- `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Nested walks share stable rows. Keep columns only for the callback.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. Leave traits undeclared by default.
