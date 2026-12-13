@@ -187,21 +187,22 @@ Koota moves a trait to sparse storage when tables cost more than they save. That
 
 ### Specifying storage
 
-Set the storage before any world sees the trait and Koota never moves it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
-
-`eachTable` needs its query's traits in tables, filters included, so Koota keeps them there for as long as the query lives, which is until the world resets or is destroyed. `eachRow` does the same for the traits it selects together. If Koota had moved one of them to sparse storage, the walk brings it back. Inside a walk, a hook or `world.defer` the trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
-
-A trait set to sparse never moves. `eachTable` throws for a query that names one, and `eachRow` throws when it selects one beside a trait that is not set to sparse.
+`setStorage` prevents automatic moves. It throws if a world has already used the trait or if the trait is a machine state (always sparse).
 
 ```js
 // A tag that toggles every few frames
 const IsHovered = trait().setStorage('sparse')
 
-// Data that should stay in tables whatever happens
+// Keep positions in tables
 const Position = trait({ x: 0, y: 0 }).setStorage('table')
 
 IsHovered.storage // 'sparse'
 ```
+
+- `eachTable` needs all query traits in tables, including filters. It throws if you set any to sparse.
+- `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
+
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, walks use temporary columns and write changes back on return.
 
 ## Trait record
 

@@ -39,50 +39,16 @@ paddle.remove(Velocity)
 moving.has(paddle) // false
 ```
 
-Use the view to change all matches in a batch or walk them one at a time.
+Use the view to walk matches one at a time or change them in a batch.
 
 | Operation                                                                      | Example                   |
 | ------------------------------------------------------------------------------ | ------------------------- |
+| [Walk the matches](#walking-a-query)                                           | `moving.each(move)`       |
 | [Add traits to every match](#adding-and-removing-traits-on-query-matches)      | `moving.add(IsActive)`    |
 | [Remove traits from every match](#adding-and-removing-traits-on-query-matches) | `moving.remove(IsActive)` |
 | [Destroy every match](#destroying-query-matches)                               | `moving.destroyAll()`     |
-| [Walk the matches](#walking-a-query)                                           | `moving.each(move)`       |
 
 Read `moving.length` for the count or `moving.first` for the first entity. Use `moving.toArray()` to keep a copy of the current entity handles.
-
-### Adding and removing traits on query matches
-
-`add()` gives each match the traits it lacks and preserves existing values. `remove()` removes only the traits you name, even when that takes an entity out of the view.
-
-```js
-world.query(Position, Not(Sprite)).add(Sprite)
-// Enemies that already have Health keep their current value
-world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
-world.query(IsBurning).remove(IsBurning)
-```
-
-Koota can move whole tables together when the change uses constant defaults and no listeners need individual events. When hooks are present, they run in view order.
-
-### Destroying query matches
-
-`destroyAll()` destroys every matching entity. Removal hooks run as usual, and relation cascades can destroy entities outside the view.
-
-```js
-world.query(IsDead).destroyAll()
-```
-
-### Deferred batch operations
-
-Inside a callback walk, a hook or `world.defer`, each batch command finds its matches once when it runs. Earlier commands can change which entities match. Structural changes queued by hooks run after the commands already waiting.
-
-```js
-world.defer(() => {
-  world.spawn(IsEnemy)
-  world.query(IsEnemy).add(IsHostile) // Includes the new enemy
-  world.query(IsHostile).remove(IsEnemy) // Sees the trait just added
-  world.spawn(IsEnemy) // Too late for either command
-})
-```
 
 ### Walking a query
 
@@ -168,6 +134,40 @@ world
     // We are going blackhole
     mass.value += 1
   })
+```
+
+### Adding and removing traits on query matches
+
+`add()` gives each match the traits it lacks and preserves existing values. `remove()` removes only the traits you name, even when that takes an entity out of the view.
+
+```js
+world.query(Position, Not(Sprite)).add(Sprite)
+// Enemies that already have Health keep their current value
+world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
+world.query(IsBurning).remove(IsBurning)
+```
+
+Koota can move whole tables together when the change uses constant defaults and no listeners need individual events. When hooks are present, they run in view order.
+
+### Destroying query matches
+
+`destroyAll()` destroys every matching entity. Removal hooks run as usual, and relation cascades can destroy entities outside the view.
+
+```js
+world.query(IsDead).destroyAll()
+```
+
+### Deferred batch operations
+
+Inside a callback walk, a hook or `world.defer`, each batch command finds its matches once when it runs. Earlier commands can change which entities match. Structural changes queued by hooks run after the commands already waiting.
+
+```js
+world.defer(() => {
+  world.spawn(IsEnemy)
+  world.query(IsEnemy).add(IsHostile) // Includes the new enemy
+  world.query(IsHostile).remove(IsEnemy) // Sees the trait just added
+  world.spawn(IsEnemy) // Too late for either command
+})
 ```
 
 ## Fast per-entity data access
