@@ -335,6 +335,8 @@ sorted.each((position) => {
 > [!NOTE]
 > Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
+An ordered view is a query view that keeps an order, so it does everything a query view does. `sorted.add(IsSelected)`, `sorted.remove(IsSelected)` and `sorted.destroyAll()` reach every entity, in order wherever a hook can tell. Only `eachTable` ignores the order, since tables are visited as they are stored.
+
 An ordered view walks rows with `eachRow` too, in its order. It has the same needs as a query's `eachRow`.
 
 ```js

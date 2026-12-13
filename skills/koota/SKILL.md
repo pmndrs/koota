@@ -60,7 +60,7 @@ actions(world).spawnPlayer()
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - `add`, `remove` and `destroy` inside `each` apply when the walk ends. Until then `has` reports the old state, so `add` followed by `set` throws. Give the value on add, `entity.add(Velocity({ x: 1 }))`, or use `upsert`.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
-- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
+- Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query. An ordered view does everything a query view does, bulk `add`, `remove` and `destroyAll` included.
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.

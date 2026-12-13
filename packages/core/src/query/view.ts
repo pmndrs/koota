@@ -1,6 +1,3 @@
-import { destroyEntities } from '../entity/destroy';
-import { destroyArchetypeEntities } from '../entity/destroy-batch';
-
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -10,9 +7,7 @@ import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
-import { addTraitsToArchetypes, addTraitsToEntities } from '../trait/add';
 import { hasTraitMembership } from '../trait/membership';
-import { removeTraitsFromArchetypes, removeTraitsFromEntities } from '../trait/remove';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
@@ -32,6 +27,7 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes, reviewWalks } from './archetypes';
+import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
 import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
 import { layoutQueryTables } from './table-layout';
 import { isQuery } from './query';
@@ -106,15 +102,15 @@ class View implements QueryView<any> {
   }
 
   destroyAll() {
-    destroyEntities(this.ctx, this.toArray());
+    destroyViewEntities(this);
   }
 
   add(...traits: ConfigurableTrait[]) {
-    addTraitsToEntities(this.ctx, this.toArray(), traits);
+    addTraitsToView(this, traits);
   }
 
   remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
-    removeTraitsFromEntities(this.ctx, this.toArray(), traits);
+    removeTraitsFromView(this, traits);
   }
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
@@ -224,42 +220,6 @@ class RowView extends View {
       reviewWalks(this.ctx, this.query);
     }
     this.sequence().forEach(callback);
-  }
-
-  /**
-   * A query that no test of marks narrows holds whole archetypes, whose entities can go together
-   * when nobody is told about them. Any other is destroyed entity by entity.
-   */
-  override destroyAll() {
-    const { ctx, query } = this;
-    const nodes = query.nodes;
-    if (nodes === null || query.rowFilter !== null || !destroyArchetypeEntities(ctx, nodes)) {
-      destroyEntities(ctx, this.toArray());
-    }
-  }
-
-  /**
-   * The entities of whole archetypes gain traits together under the same conditions. Any other
-   * add reaches the entities one by one, as a list gathered now.
-   */
-  override add(...traits: ConfigurableTrait[]) {
-    const { ctx, query } = this;
-    const nodes = query.nodes;
-    if (nodes === null || query.rowFilter !== null || !addTraitsToArchetypes(ctx, nodes, traits)) {
-      addTraitsToEntities(ctx, this.toArray(), traits);
-    }
-  }
-
-  override remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) {
-    const { ctx, query } = this;
-    const nodes = query.nodes;
-    if (
-      nodes === null ||
-      query.rowFilter !== null ||
-      !removeTraitsFromArchetypes(ctx, nodes, traits)
-    ) {
-      removeTraitsFromEntities(ctx, this.toArray(), traits);
-    }
   }
 
   /**
