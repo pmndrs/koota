@@ -30,6 +30,7 @@ import type {
 } from './types';
 
 let walkSerial = 0;
+let gatheredRevision = 0;
 
 /**
  * Compiles the walk that hands a callback the columns of a row and the row. The loop over the
@@ -429,8 +430,9 @@ function walkGathered(
   beginDefer(ctx);
   binding.walkDepth++;
   try {
-    if (whole) callback(...args, { count: length, offset: 0, entities });
-    else {
+    if (whole) {
+      callback(...args, { id: 0, revision: ++gatheredRevision, count: length, offset: 0, entities });
+    } else {
       const at = args.push(0) - 1;
       for (let row = 0; row < length; row++) {
         args[at] = row;
@@ -485,8 +487,10 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
     `'use strict';
   // table walk ${walkSerial++}
   const visits = [];
-  function bind(${['table', ...names].join(', ')}) {
+  function bind(${['node', 'count', 'offset', ...names].join(', ')}) {
+    const table = { id: node.id, revision: node.version, count, offset, entities: node.entities };
     return function visit(callback, count, offset) {
+      if (table.revision !== node.version) table.revision = node.version;
       if (table.count !== count) table.count = count;
       if (table.offset !== offset) table.offset = offset;
       callback(${[...names, 'table'].join(', ')});
@@ -499,7 +503,7 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
-      const visit = visits[id] ??= bind({ count, offset, entities: ctx.archetypes.byId[id].entities }, ...stores[id]);
+      const visit = visits[id] ??= bind(ctx.archetypes.byId[id], count, offset, ...stores[id]);
       hand(visit, callback, count, offset);
       offset = end;
     }

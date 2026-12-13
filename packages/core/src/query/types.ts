@@ -50,6 +50,10 @@ export type QueryUnsubscriber = () => void;
 
 /** Borrowed for one eachTable callback. Only rows below count belong to this walk. */
 export type Table = {
+  /** Identifies this table within the world until reset. Zero denotes a temporary table. */
+  readonly id: number;
+  /** Advances when rows change, including their order. Value writes leave it alone. */
+  readonly revision: number;
   readonly count: number;
   /** Number of rows visited in earlier tables of this walk. */
   readonly offset: number;
