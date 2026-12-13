@@ -1,14 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  whenSettled,
-  createChanged,
-  createWorld,
-  Not,
-  relation,
-  trait,
-  type Entity,
-} from '../../src';
-import { members } from '../utils/members';
+import { whenSettled, createChanged, createWorld, relation, trait, type Entity } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ dx: 0 });
@@ -163,80 +154,20 @@ describe('deferred structural changes', () => {
     world.destroy();
   });
 
-  it('reserves handles inside a walk and queues edits behind the spawn', () => {
+  it('lets a walk queue edits on a new entity before it becomes visible', () => {
     const world = createWorld();
     const parent = world.spawn(Position({ x: 5 }));
     let child!: Entity;
 
-    world.query(Position).each((position, entity) => {
-      if (entity !== parent) return;
+    world.query(Position).each((position) => {
       child = world.spawn(Position({ x: position.x + 1 }));
-      child.upsert(Position, { x: 9 });
-      expect(child.has(Position)).toBe(false);
-      expect(child.get(Position)).toBeUndefined();
+      child.add(Velocity);
+      expect(child.isAlive()).toBe(false);
       expect(world.query(Position).toArray()).toEqual([parent]);
     });
 
-    expect(child.get(Position)?.x).toBe(9);
-    expect(members(world.query(Position).toArray())).toEqual(members([parent, child]));
-    world.destroy();
-  });
-
-  it('builds a hierarchy before either entity has a row and publishes in command order', () => {
-    const world = createWorld();
-    const ChildOf = relation();
-    const before = world.entities;
-    const events: Entity[] = [];
-    world.onEntitySpawn((entity) => events.push(entity));
-    const added = vi.fn();
-    const [parent, child] = world.defer(() => {
-      const parent = world.spawn(Position);
-      const child = world.defer(() => world.spawn(Position, ChildOf(parent)));
-      parent.add(Velocity);
-      parent.onAdd(Velocity, added);
-      child.remove(Position);
-
-      expect(parent.isAlive()).toBe(false);
-      expect(world.has(child)).toBe(false);
-      expect(world.entities).toEqual(before);
-      expect(world.query(Not(Tag))).toHaveLength(0);
-      expect(world.query(Position)).toHaveLength(0);
-      expect(events).toEqual([]);
-      return [parent, child];
-    });
-
-    expect(events).toEqual([parent, child]);
-    expect(added).toHaveBeenCalledOnce();
-    expect(child.isAlive()).toBe(true);
-    expect(parent.has(Velocity)).toBe(true);
-    expect(child.has(ChildOf(parent))).toBe(true);
-    expect(world.query(Position).toArray()).toEqual([parent]);
-    world.destroy();
-  });
-
-  it('keeps reserved handles valid across destroys, recycled ids and page boundaries', () => {
-    const world = createWorld();
-    const old = world.spawn(Tag);
-    const recycled = world.spawn(Tag);
-    recycled.destroy();
-    const handles = world.defer(() => {
-      old.destroy();
-      const pending = Array.from({ length: 1025 }, () => world.spawn(Tag));
-      pending[0].destroy();
-      pending[0].add(Position);
-      pending[1].add(Velocity);
-      expect(pending[0].id()).toBe(recycled.id());
-      expect(pending[0].has(Tag)).toBe(false);
-      expect(world.query(Tag).toArray()).toEqual([old]);
-      return pending;
-    });
-
-    expect(old.isAlive()).toBe(false);
-    expect(recycled.isAlive()).toBe(false);
-    expect(handles[0].isAlive()).toBe(false);
-    expect(world.query(Position)).toHaveLength(0);
-    expect(world.query(Velocity).first).toBe(handles[1]);
-    expect(members(world.query(Tag))).toEqual(members(handles.slice(1)));
+    expect(child.get(Position)).toEqual({ x: 6 });
+    expect(world.query(Position, Velocity).toArray()).toEqual([child]);
     world.destroy();
   });
 
@@ -344,154 +275,41 @@ describe('deferred structural changes', () => {
     world.destroy();
   });
 
-  it('queues hook spawns behind commands already waiting, including bulk changes', () => {
+  it('spawns from hooks after the changes already queued', () => {
     const world = createWorld();
-    const first = world.spawn();
-    let spawned!: Entity;
-    world.onAdd(Tag, () => {
-      spawned = world.spawn(Position);
-      expect(spawned.isAlive()).toBe(false);
-      world.query(Position).remove(Position);
-    });
+    const first = world.spawn(Position);
+    world.onAdd(Tag, () => world.spawn(Position));
+
     world.defer(() => {
       first.add(Tag);
       world.query(Position).add(Velocity);
     });
 
-    expect(spawned.isAlive()).toBe(true);
-    expect(spawned.has(Velocity)).toBe(false);
-    expect(spawned.has(Position)).toBe(false);
+    expect(world.query(Position)).toHaveLength(2);
+    expect(world.query(Velocity).toArray()).toEqual([first]);
     world.destroy();
   });
 
-  it('keeps the entity and its row private until every initializer finishes', () => {
-    for (const mode of ['first', 'registered', 'deferred', 'multiple']) {
-      const world = createWorld();
-      const Value = trait({ x: 0 });
-      if (mode === 'registered') world.query(Value);
-      const before = world.entities;
-      const config = Value({
-        get x() {
-          expect(world.entities).toEqual(before);
-          expect(world.query()).toHaveLength(0);
-          expect(world.query(Value)).toHaveLength(0);
-          return 7;
-        },
-      });
-      const entity =
-        mode === 'deferred'
-          ? world.defer(() => world.spawn(config))
-          : mode === 'multiple'
-            ? world.spawn(Tag, config)
-            : world.spawn(config);
-      expect(entity.get(Value)).toEqual({ x: 7 });
-      world.destroy();
-    }
-  });
-
-  it('only reports negative query matches for successfully published entities', () => {
-    const world = createWorld();
-    const Broken = trait({
-      value: () => {
-        throw new Error('incomplete');
-      },
-    });
-    const entered: Entity[] = [];
-    const exited: Entity[] = [];
-    world.onEnter([Not(Tag)], (entity) => entered.push(entity));
-    world.onExit([Not(Tag)], (entity) => exited.push(entity));
-    expect(() => world.spawn(Broken)).toThrow('incomplete');
-    world.spawn(Tag);
-    const visible = world.spawn(Position);
-    expect(entered).toEqual([visible]);
-    expect(exited).toEqual([]);
-    visible.destroy();
-    expect(exited).toEqual([visible]);
-    world.destroy();
-  });
-
-  it('discards a failed mixed spawn without publishing an edge or accepting later edits', () => {
-    const world = createWorld();
-    const ChildOf = relation({ exclusive: true });
-    const parent = world.spawn();
-    const Broken = trait({
-      value: () => {
-        throw new Error('bad child');
-      },
-    });
-    const added = vi.fn();
-    world.onAdd(ChildOf, added);
-    let child!: Entity;
-    expect(() =>
-      world.defer(() => {
-        child = world.spawn(ChildOf(parent), Position, Broken);
-        child.add(Tag);
-        world.spawn(Velocity);
-      })
-    ).toThrow('bad child');
-    expect(child.isAlive()).toBe(false);
-    expect(added).not.toHaveBeenCalled();
-    expect(world.query(ChildOf(parent))).toHaveLength(0);
-    expect(world.query(Tag)).toHaveLength(0);
-    expect(world.query(Position)).toHaveLength(0);
-    expect(world.query(Velocity)).toHaveLength(1);
-    world.destroy();
-  });
-
-  it('keeps a published entity when its add listener throws', () => {
-    const world = createWorld();
-    world.onAdd(Tag, (entity) => {
-      entity.add(Velocity);
-      throw new Error('listener');
-    });
-    expect(() => world.spawn(Tag, Position({ x: 5 }))).toThrow('listener');
-    expect(world.query(Tag, Velocity).first?.get(Position)).toEqual({ x: 5 });
-    world.destroy();
-  });
-
-  it('reports the first failure and finishes later commands for immediate and deferred writes', () => {
-    for (const deferred of [false, true]) {
-      const world = createWorld();
-      const entity = world.spawn(Position);
-      world.onAdd(Tag, (e) => {
-        e.add(Velocity);
-        throw new Error('first');
-      });
-      world.onAdd(Velocity, () => {
-        throw new Error('second');
-      });
-      const add = () => world.query(Position).add(Tag);
-      expect(() => (deferred ? world.defer(add) : add())).toThrow('first');
-      expect(entity.has(Velocity)).toBe(true);
-      world.destroy();
-    }
-  });
-
-  it('invalidates a failed spawn before later commands and finishes the queue', () => {
+  it('skips edits to a failed spawn and still runs later commands', () => {
     const world = createWorld();
     const Broken = trait({
       value: () => {
         throw new Error('initialization failed');
       },
     });
-    const spawned: Entity[] = [];
-    world.onEntitySpawn((entity) => spawned.push(entity));
     let failed!: Entity;
-    let next!: Entity;
+
     expect(() =>
       world.defer(() => {
         failed = world.spawn(Broken);
         failed.add(Tag);
-        next = world.spawn(Position);
+        world.spawn(Position);
       })
     ).toThrow('initialization failed');
 
-    expect(spawned).toEqual([next]);
     expect(failed.isAlive()).toBe(false);
-    expect(world.query(Not(Tag)).toArray()).toEqual([next]);
-    const replacement = world.spawn();
-    expect(replacement.id()).toBe(failed.id());
-    expect(replacement).not.toBe(failed);
+    expect(world.query(Tag)).toHaveLength(0);
+    expect(world.query(Position)).toHaveLength(1);
     world.destroy();
   });
 

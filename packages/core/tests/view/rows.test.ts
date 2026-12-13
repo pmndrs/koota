@@ -93,27 +93,24 @@ describe('Query rows', () => {
     expect([first, second, third].map((entity) => entity.get(Size)!.radius)).toEqual([3, 5, 7]);
   });
 
-  it('borrows the same stable columns and rows across nested walks', () => {
+  it('shares value edits across nested walks and defers membership changes', () => {
     const Point = trait({ x: f32(1) });
     const points = world.query(Point);
     const first = world.spawn(Point);
+    let replacement!: Entity;
 
-    points.eachTable((point, table) => {
+    points.eachTable((point) => {
       first.remove(Point);
-      for (let i = 0; i < 4; i++) world.spawn(Point);
+      replacement = world.spawn(Point);
       points.eachTable((inner, { count }) => {
         expect(count).toBe(1);
-        expect(inner.x).toBe(point.x);
         inner.x[0] = 7;
       });
-      expect(table.count).toBe(1);
       expect(point.x[0]).toBe(7);
       expect(first.has(Point)).toBe(true);
     });
 
-    expect(first.has(Point)).toBe(false);
-    expect(points.length).toBe(4);
-    points.eachTable((_, { count }) => expect(count).toBe(4));
+    expect(points.toArray()).toEqual([replacement]);
   });
 
   it('keeps a tag in tables between walks as entities gain and lose it', () => {

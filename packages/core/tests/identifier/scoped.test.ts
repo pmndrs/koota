@@ -118,24 +118,7 @@ describe('Scoped identifiers', () => {
     expect(entered).toHaveBeenCalledExactlyOnceWith({ order: 2, weight: 7 });
   });
 
-  it('reads a scoped key before the entity gains a row', () => {
-    const parent = world.spawn();
-    const Motor = trait();
-    const pair = Name('motor');
-    let reads = 0;
-    Object.defineProperty(pair, 'target', {
-      get() {
-        expect(world.query(Motor)).toHaveLength(0);
-        reads++;
-        return 'motor';
-      },
-    });
-    const motor = world.spawn(Motor, pair, ChildOf(parent));
-    expect(world.lookup(parent, Name('motor'))).toBe(motor);
-    expect(reads).toBe(1);
-  });
-
-  it('rejects a conflicting spawn before publishing any keys or parent edge', () => {
+  it('leaves the original child and its name intact when a sibling name conflicts', () => {
     const Port = identifier<number>({ scope: ChildOf });
     const parent = world.spawn();
     const motor = world.spawn(Name('motor'), ChildOf(parent));

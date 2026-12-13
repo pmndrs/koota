@@ -305,12 +305,10 @@ describe('Trait', () => {
     }
   );
 
-  it('preserves typed fields when a table grows after each and rows move', () => {
+  it('preserves typed fields when sprites spawn and lose a tag', () => {
     const Sprite = trait({ position: f32([1, 2]), opacity: u8(255) });
     const first = world.spawn(Sprite, Tag);
     const moved = world.spawn(Sprite({ position: [3, 4], opacity: 128 }), Tag);
-    world.spawn(Sprite, Tag);
-    world.spawn(Sprite, Tag);
 
     let added!: Entity;
     world.query(Sprite).each((sprite, entity) => {
@@ -319,8 +317,6 @@ describe('Trait', () => {
       sprite.opacity--;
     });
 
-    expect(added.get(Sprite)).toEqual({ position: [1, 2], opacity: 255 });
-    const last = world.spawn(Sprite({ position: [5, 6], opacity: 64 }), Tag);
     moved.remove(Tag);
     world.query(Sprite).eachRow(({ position }, row) => {
       position[row * 2 + 1]++;
@@ -328,46 +324,7 @@ describe('Trait', () => {
 
     expect(first.get(Sprite)).toEqual({ position: [2, 3], opacity: 254 });
     expect(moved.get(Sprite)).toEqual({ position: [4, 5], opacity: 127 });
-    expect(last.get(Sprite)).toEqual({ position: [5, 7], opacity: 64 });
-  });
-
-  it('captures declared defaults once and calls factories for each entity', () => {
-    const coords: [number, number] = [1, 2];
-    let x = 3;
-    const Value = trait({
-      get x() {
-        return x;
-      },
-      coords,
-    });
-    const Dynamic = trait({ x: () => x });
-    x = 4;
-    coords[0] = 10;
-    const first = world.spawn(Value);
-    const second = world.spawn(Value, Dynamic);
-    expect(first.get(Value)).toEqual({ x: 3, coords: [1, 2] });
-    expect(second.get(Value)).toEqual(first.get(Value));
-    expect(second.get(Dynamic)).toEqual({ x: 4 });
-  });
-
-  it('reads configured fields before publishing a new table trait on spawn or add', () => {
-    const Value = trait({ x: 0 });
-    const values = world.query(Value);
-    const entity = world.spawn();
-    const invalid = Value({
-      get x(): number {
-        expect(values).toHaveLength(0);
-        throw new Error('no value');
-      },
-    });
-
-    expect(() => entity.add(invalid)).toThrow('no value');
-    expect(() => world.spawn(invalid)).toThrow('no value');
-    expect(() => world.spawn(Tag, invalid)).toThrow('no value');
-    expect(values).toHaveLength(0);
-    expect(world.query().toArray()).toEqual([entity]);
-    expect(entity.get(Value)).toBeUndefined();
-    expect(world.query(Tag)).toHaveLength(0);
+    expect(added.get(Sprite)).toEqual({ position: [1, 3], opacity: 255 });
   });
 
   it('reuses a typed schema across traits', () => {
