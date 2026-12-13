@@ -1,4 +1,4 @@
-import { vec2, vec3 } from 'math';
+import { vec2 } from 'math';
 import { GRAVITY } from './config';
 import { Color, Position, Velocity } from './traits';
 
@@ -45,8 +45,8 @@ export function fountainLaunch(seconds: number, floor: number, start: 'at-nozzle
   const x = fountain.x + randomBetween(-9, 9) + vx * age;
   const y = floor + nozzleHeight + lift * age - 0.5 * GRAVITY * age * age;
   return [
-    Position({ value: vec3.fromValues(x, y, randomBetween(-50, 50)) }),
+    Position({ value: [x, y, randomBetween(-50, 50)] }),
     Velocity({ value: vec2.fromValues(vx, lift - GRAVITY * age) }),
-    Color({ rgb: vec3.fromValues(r, g, b) }),
+    Color({ rgba: [r, g, b, 255] }),
   ] as const;
 }

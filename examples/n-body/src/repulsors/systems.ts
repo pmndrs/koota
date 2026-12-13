@@ -27,11 +27,10 @@ export function handleRepulse(world: World) {
     const radius = circle.radius;
     const radiusSq = radius * radius;
     const force = repulse.force;
-    const rx = position.x;
-    const ry = position.y;
+    const [rx, ry] = position.xy;
     bodies.eachRow((bodyPosition, bodyVelocity, bodyMass, row) => {
-      const dx = bodyPosition.x[row] - rx;
-      const dy = bodyPosition.y[row] - ry;
+      const dx = bodyPosition.xy[row * 2] - rx;
+      const dy = bodyPosition.xy[row * 2 + 1] - ry;
       const distanceSquared = dx * dx + dy * dy;
 
       // Skip the repulsor itself (zero distance) and any body outside its blast radius.
@@ -40,8 +39,8 @@ export function handleRepulse(world: World) {
       const distance = Math.sqrt(distanceSquared);
       const forceMagnitude = (force * (radius - distance)) / radius;
       const scale = (forceMagnitude * delta) / (distance * bodyMass.value[row]);
-      bodyVelocity.x[row] += dx * scale;
-      bodyVelocity.y[row] += dy * scale;
+      bodyVelocity.xy[row * 2] += dx * scale;
+      bodyVelocity.xy[row * 2 + 1] += dy * scale;
     });
   });
 }

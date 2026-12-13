@@ -1,10 +1,12 @@
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowLookup, readArchetypeId } from '../archetype/row-pages';
-import { getArchetypeColumns, groupRows } from '../archetype/rows';
+import { getArchetype, getArchetypeColumns, groupRows } from '../archetype/rows';
 import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { $internal } from '../internal';
 import { requestFragmentationReview } from '../trait/promotion';
+import { pinTraitStorage } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -20,6 +22,7 @@ import type {
   RowCallback,
   RowWalk,
   SelectionLayout,
+  TableWalk,
 } from './types';
 
 let walkSerial = 0;
@@ -258,15 +261,111 @@ export function walkQueryRows(
     guardRowWalk(walk, ctx, binding, callback, groups, stores);
     return;
   }
-  layoutQueryTables(query, layout, binding.walkDepth !== 0);
-  const runs = layout.runs;
+  const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
-  for (let r = 0; r < runs.length; r += 3) {
-    const id = runs[r];
-    stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
-  }
   const walk = (layout.rowWalk ??= compileRowWalk(columns, query.rowFilter));
   guardRowWalk(walk, ctx, binding, callback, runs, stores);
+}
+
+/** Both column walks borrow the same pages and the row counts from the start of the walk. */
+function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
+  layoutQueryTables(query, layout, binding.walkDepth !== 0);
+  const { runs, stores } = layout;
+  if (runs === null) return null;
+  for (let r = 0; r < runs.length; r += 3) {
+    const id = runs[r];
+    stores[id] ??= binding.instances.map((instance) => getArchetypeColumns(instance, id));
+  }
+  return runs;
+}
+
+export function walkQueryTables(
+  ctx: WorldContext,
+  query: QueryInstance,
+  binding: ViewBinding,
+  callback: RowCallback
+) {
+  const layout = ensureSelectionLayout(query, binding);
+  if (!layout.required || layout.global) {
+    throw new Error(
+      'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
+    );
+  }
+  // A dying entity's row stays in the table while removal hooks run, outside the query.
+  const { leaving } = ctx.archetypes;
+  if (
+    query.nodes === null ||
+    query.rowFilter !== null ||
+    (binding.instances.length !== 0 && layout.storage !== 'table') ||
+    (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving)))
+  ) {
+    throw createPartialTablesError(query);
+  }
+  let walk = layout.tableWalk;
+  if (walk === null) {
+    // Whole tables stay whole only while every trait the query names stays in them.
+    const named = query.traitInstances;
+    for (let i = 0; i < named.length; i++) pinTraitStorage(named[i].trait);
+    walk = layout.tableWalk = compileTableWalk(binding);
+  }
+  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  const runs = tableRuns(query, binding, layout);
+  if (runs === null) return;
+  guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
+}
+
+/** Names a plain trait that left the tables, since only its storage can be set. */
+function createPartialTablesError(query: QueryInstance) {
+  const sparse = query.traitInstances.find((instance) => {
+    const { kind, machine, storage } = instance.trait[$internal];
+    return kind === 'trait' && machine === undefined && storage === 'sparse';
+  });
+  return new Error(
+    sparse === undefined
+      ? 'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
+      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait.id} is in sparse storage. Set its storage to 'table' before a world uses it, or use eachRow().`
+  );
+}
+
+/**
+ * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
+ * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
+ *
+ * The callback loops over a whole table while the walk runs once, so V8 is slow to give the walk
+ * its best compiler. Maglev gets there first, and a small callback it inlined would run its loop
+ * in Maglev code until then. Maglev inlines two calls deep, so the callback is called three
+ * deep and is compiled on its own in the meantime.
+ */
+function compileTableWalk(binding: ViewBinding): TableWalk {
+  const names = binding.instances.map((_, i) => `c${i}`);
+  return new Function(
+    'binding',
+    `'use strict';
+  // table walk ${walkSerial++}
+  const stack = [];
+  function bind(${['table', ...names].join(', ')}) {
+    return function visit(callback, count, offset) {
+      if (table.count !== count) table.count = count;
+      if (table.offset !== offset) table.offset = offset;
+      callback(${[...names, 'table'].join(', ')});
+    };
+  }
+  function hand(visit, callback, count, offset) {
+    visit(callback, count, offset);
+  }
+  function tables(ctx, callback, runs, stores) {
+    const visits = stack[binding.walkDepth - 1] ??= [];
+    let offset = 0;
+    for (let r = 0; r < runs.length; r += 3) {
+      const id = runs[r], end = runs[r + 2], count = end - offset;
+      const visit = visits[id] ??= bind({ count, offset, entities: ctx.archetypes.byId[id].entities }, ...stores[id]);
+      hand(visit, callback, count, offset);
+      offset = end;
+    }
+  }
+  tables.visits = stack;
+  return tables;`
+  )(binding) as TableWalk;
 }
 
 /**

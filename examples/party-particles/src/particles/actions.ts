@@ -19,6 +19,7 @@ export const particleActions = createActions((world) => {
         () => tags[Math.floor(Math.random() * tags.length)]
       );
       const launch = fountainLaunch(seconds, floor, start);
+      const [r, g, b] = launch[2][1].rgba!;
       const size = (1 + tagCount) * 0.2;
       const kind = i % 3;
       const extra =
@@ -36,7 +37,7 @@ export const particleActions = createActions((world) => {
                   phase: Math.random(),
                   speed: 1.6 + Math.random() * 1.6,
                   base: size,
-                  rgb: launch[2][1].rgb,
+                  rgb: [r, g, b],
                 }),
               ]
             : [];

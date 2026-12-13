@@ -1,5 +1,4 @@
 import { fpsActions } from '@examples/fps';
-import { ParticleBuffer } from '../../graphics/traits';
 import { particleActions } from '../../particles/actions';
 import { createWorld } from '../../world';
 import { mountControls } from '../controls';
@@ -15,7 +14,7 @@ async function main() {
   const canvas = document.createElement('canvas');
   const renderer = await createRenderer(canvas, device);
   const world = createWorld({ floor });
-  world.add(ParticleBuffer, WebGPURenderer(renderer));
+  world.add(WebGPURenderer(renderer));
   particleActions(world).initialize();
 
   const app = document.getElementById('app')!;

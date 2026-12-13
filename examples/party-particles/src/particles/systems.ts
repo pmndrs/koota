@@ -45,13 +45,13 @@ export function updateShimmer(world: World) {
     const glint = pulse * pulse * pulse;
     size.value[row] = shimmer.base[row] * (0.7 + 0.6 * glint);
     const flash = glint * 0.65;
-    const c = row * 3;
-    const r = shimmer.rgb[c];
-    const g = shimmer.rgb[c + 1];
-    const b = shimmer.rgb[c + 2];
-    color.rgb[c] = r + (255 - r) * flash;
-    color.rgb[c + 1] = g + (255 - g) * flash;
-    color.rgb[c + 2] = b + (255 - b) * flash;
+    const r = shimmer.rgb[row * 3];
+    const g = shimmer.rgb[row * 3 + 1];
+    const b = shimmer.rgb[row * 3 + 2];
+    const c = row * 4;
+    color.rgba[c] = r + (255 - r) * flash;
+    color.rgba[c + 1] = g + (255 - g) * flash;
+    color.rgba[c + 2] = b + (255 - b) * flash;
   });
 }
 

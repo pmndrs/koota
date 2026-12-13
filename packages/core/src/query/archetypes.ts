@@ -42,6 +42,24 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
   ctx.unlistedQueries.push(query);
 }
 
+/** A merge can retire columns even when the query never names the trait that moved. */
+export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
+  if (retired.length === 0) return;
+  for (const query of ctx.queriesHashMap.values()) {
+    for (const { layout } of query.viewBindings) {
+      if (layout === null || layout.stores.length === 0) continue;
+      for (const { id } of retired) {
+        if (layout.stores[id] === undefined) continue;
+        layout.stores[id] = undefined;
+        if (layout.tableWalk === null) continue;
+        for (const visits of layout.tableWalk.visits) {
+          if (visits?.[id] !== undefined) visits[id] = undefined;
+        }
+      }
+    }
+  }
+}
+
 /** Whether every entity of the query holds the trait, so a walk may be handed its value. */
 function requiresTrait(query: QueryInstance, instance: TraitInstance): boolean {
   const masks = query.masks;

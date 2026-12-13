@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Global, Read, trait, type Entity } from 'koota';
+import { createQuery, createWorld, f32, Global, Read, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -130,6 +130,49 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     };
     return checksum();
   });
+});
+
+/** The same counted loop over two interleaved float32 columns. */
+group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
+  function move(
+    position: { xy: Float32Array },
+    velocity: { xy: ArrayLike<number> },
+    { count }: { count: number }
+  ) {
+    const p = position.xy;
+    const v = velocity.xy;
+    for (let i = 0; i < count * 2; i++) p[i] += v[i];
+  }
+
+  bench('hand-written arrays', function* () {
+    const position = { xy: new Float32Array(COUNT * 2) };
+    const velocity = { xy: new Float32Array(COUNT * 2).fill(0.5) };
+    const table = { count: COUNT };
+    let steps = 0;
+    yield () => {
+      move(position, velocity, table);
+      steps++;
+    };
+    assert.equal(position.xy[COUNT * 2 - 1], steps * 0.5);
+    return COUNT;
+  }).batch(true);
+
+  bench('eachTable', function* () {
+    const world = createWorld();
+    const Position = trait({ xy: f32([0, 0]) });
+    const Velocity = trait({ xy: f32([0.5, 0.5]) });
+    const moving = world.query(Position, Read(Velocity));
+    let last = world.spawn(Position, Velocity);
+    for (let i = 1; i < COUNT; i++) last = world.spawn(Position, Velocity);
+    let steps = 0;
+    yield () => {
+      moving.eachTable(move);
+      steps++;
+    };
+    assert.equal(last.get(Position)!.xy[1], steps * 0.5);
+    world.destroy();
+    return COUNT;
+  }).batch(true);
 });
 
 /** Walks two traits while a subscriber watches one of them for changes. */

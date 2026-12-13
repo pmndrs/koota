@@ -1,19 +1,20 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  DynamicDrawUsage,
-  InterleavedBuffer,
-  InterleavedBufferAttribute,
-  Points,
-  ShaderMaterial,
-} from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMaterial } from 'three';
 
-export function createPointGeometry(positionSize: Float32Array, color: Uint8Array) {
-  const vertices = new InterleavedBuffer(positionSize, 4).setUsage(DynamicDrawUsage);
+// Each attribute has the layout of the particle column it is copied from.
+export function createPointGeometry(capacity: number) {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new InterleavedBufferAttribute(vertices, 3, 0));
-  geometry.setAttribute('size', new InterleavedBufferAttribute(vertices, 1, 3));
-  geometry.setAttribute('color', new BufferAttribute(color, 4, true).setUsage(DynamicDrawUsage));
+  geometry.setAttribute(
+    'position',
+    new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage)
+  );
+  geometry.setAttribute(
+    'size',
+    new BufferAttribute(new Float32Array(capacity), 1).setUsage(DynamicDrawUsage)
+  );
+  geometry.setAttribute(
+    'color',
+    new BufferAttribute(new Uint8Array(capacity * 4), 4, true).setUsage(DynamicDrawUsage)
+  );
   return geometry;
 }
 

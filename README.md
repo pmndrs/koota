@@ -1011,7 +1011,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, per-row walk of columns. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1034,11 +1034,22 @@ world
   })
 ```
 
-Neither walk promises an order, so use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks) to get the most out of either walk.
+Sometimes an entire column is needed at once, for example when uploading buffers of Koota data to a GPU or between workers. For this `eachTable` provides a per-column walk.
+
+```js
+const Position2D = trait({ xy: f32([0, 0]) })
+
+world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
+  // The destination offset is in bytes. The source length is in floats.
+  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
+})
+```
+
+Both column walks defer structural changes and skip change detection. Use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks).
 
 ### Select traits on queries for updates
 
-`select` is used to choose what traits are fetched for `each` and `eachRow`. This can be useful if your query is wider than the data you want to modify.
+`select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -1168,7 +1179,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk the inner callback is the one to create once, with the outer row's values kept in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) shows one.
+In a nested row walk, create the inner callback once and keep the outer row's values in an object for it to read. For whole tables, the [N-body example](examples/n-body/src/bodies/systems.ts) uses nested `eachTable` calls to visit each pair of tables once.
 
 #### Use `for...of` to break early
 
@@ -1665,7 +1676,7 @@ Koota moves a trait to sparse storage when tables cost more than they save. That
 
 ##### Specifying storage
 
-Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
+Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too. `eachTable` pins the traits of its query to table storage as well.
 
 ```js
 // A tag that toggles every few frames

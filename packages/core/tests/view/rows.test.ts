@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, Global, Not, Or, Read, relation, trait } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  f32,
+  Global,
+  Not,
+  Or,
+  Read,
+  relation,
+  trait,
+  Where,
+} from '../../src';
+import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 describe('Query rows', () => {
   let world: ReturnType<typeof createWorld>;
@@ -39,6 +51,123 @@ describe('Query rows', () => {
       expect(world.query(Changed(Position))).toHaveLength(0);
     }
   );
+
+  it('uploads the occupied rows of each table in selection order', () => {
+    const Position = trait({ xy: f32([0, 0]) });
+    const Size = trait({ radius: f32(2) });
+    const Active = trait();
+    const first = world.spawn(Position({ xy: [1, 2] }), Size);
+    const second = world.spawn(Position({ xy: [3, 4] }), Size, Active);
+    const third = world.spawn(Position({ xy: [5, 6] }), Size);
+    const bodies = world.query(Size, Position).select(Read(Position), Size);
+    const packed = new Float32Array(bodies.length * 2);
+    const counts: number[] = [];
+    let written = 0;
+
+    bodies.eachTable((position, size, { count, offset, entities }) => {
+      expectTypeOf(position.xy).toExtend<ArrayBufferView<ArrayBuffer>>();
+      expect(position.xy).toBeInstanceOf(Float32Array);
+      expect(offset).toBe(written);
+      written += count;
+      counts.push(count);
+      packed.set(position.xy.subarray(0, count * 2), offset * 2);
+      for (let i = 0; i < count; i++) {
+        size.radius[i] += position.xy[i * 2];
+        expect(entities[i].get(Size)!.radius).toBe(size.radius[i]);
+      }
+    });
+
+    expect(counts.toSorted((a, b) => a - b)).toEqual([1, 2]);
+    expect(packed.sort()).toEqual(Float32Array.of(1, 2, 3, 4, 5, 6));
+    expect([first, second, third].map((entity) => entity.get(Size)!.radius)).toEqual([3, 5, 7]);
+  });
+
+  it('keeps the outer table stable while a nested walk sees new rows', () => {
+    const Point = trait({ x: f32(1) });
+    const points = world.query(Point);
+    const first = world.spawn(Point);
+
+    points.eachTable((point, table) => {
+      first.remove(Point);
+      for (let i = 0; i < 4; i++) world.spawn(Point);
+      points.eachTable((inner, { count }) => {
+        expect(count).toBe(5);
+        inner.x[0] = 7;
+      });
+      expect(table.count).toBe(1);
+      expect(point.x[0]).toBe(7);
+      expect(first.has(Point)).toBe(true);
+    });
+
+    expect(first.has(Point)).toBe(false);
+    expect(points.length).toBe(4);
+    points.eachTable((_, { count }) => expect(count).toBe(4));
+  });
+
+  it('pins the traits of a query to tables, so a tag that comes and goes stays whole', () => {
+    const Point = trait({ x: f32(0) });
+    const Active = trait();
+    const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
+    const active = world.query(Point, Active);
+    const rows = () => {
+      let rows = 0;
+      active.eachTable((_, { count }) => (rows += count));
+      return rows;
+    };
+    expect(rows()).toBe(64);
+
+    for (let frame = 0; frame < 40; frame++) {
+      for (const point of points) {
+        point.remove(Active);
+        point.add(Active);
+      }
+      active.each(() => {});
+    }
+
+    expect(Active.storage).toBe('table');
+    expect(rows()).toBe(64);
+  });
+
+  it.skipIf(!hasNativeGc())(
+    'releases columns when an unrelated tag moves to sparse storage',
+    async () => {
+      const Point = trait({ x: f32(1) });
+      const Active = trait();
+      const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
+      const all = world.query(Point);
+
+      await expect(
+        waitForFinalization((registry) => {
+          all.eachTable(() => {
+            all.eachTable(({ x }) => registry.register(x.buffer, 'positions'));
+          });
+          for (let frame = 0; frame < 4; frame++) {
+            for (const point of points) {
+              point.remove(Active);
+              point.add(Active);
+            }
+          }
+          expect(Active.storage).toBe('sparse');
+        })
+      ).resolves.toBe(true);
+
+      all.eachTable(({ x }, { count }) => {
+        expect(count).toBe(points.length);
+        expect(x[0]).toBe(1);
+      });
+    }
+  );
+
+  it('rejects partial tables and optional columns', () => {
+    const Point = trait({ x: 0 });
+    const Active = trait().setStorage('sparse');
+    const Other = trait({ value: 1 });
+    expect(() => world.query(Point, Active).eachTable(vi.fn())).toThrow(/whole tables/);
+    expect(() => world.query(Where(Point, (p) => p.x > 0)).eachTable(vi.fn())).toThrow(
+      /whole tables/
+    );
+    expect(() => world.query(Or(Point, Other)).eachTable(vi.fn())).toThrow(/required traits/);
+  });
 
   it('follows a sparse tag as entities become active and inactive', () => {
     const Position = trait({ x: 0 });
@@ -149,6 +278,36 @@ describe('Query rows', () => {
     let rows = 0;
     moving.select(Position).eachRow(() => rows++);
     expect(rows).toBe(2);
+  });
+
+  it('keeps Read columns and records read-only in row and table callbacks', () => {
+    const Position = trait({ x: 0, y: f32(0), project: () => (x: number) => x });
+    const Ref = trait(() => ({ value: 1 }));
+    const query = world.query(Read(Position, Ref));
+
+    expectTypeOf(() => {
+      query.eachRow((position, refs, row) => {
+        expectTypeOf(position.x).toEqualTypeOf<readonly number[]>();
+        expectTypeOf(position.project[row](position.x[row])).toBeNumber();
+        expectTypeOf(refs).toEqualTypeOf<readonly { readonly value: number }[]>();
+        // @ts-expect-error Read also protects the field itself.
+        position.x = [];
+        // @ts-expect-error Read columns cannot be written by index.
+        position.y[row] = 1;
+      });
+      query.eachTable((position) => {
+        expectTypeOf(position.y).not.toHaveProperty('fill');
+        expectTypeOf(position.y).not.toHaveProperty('set');
+        // @ts-expect-error A subarray shares the original buffer.
+        position.y.subarray(0, 1)[0] = 1;
+        position.y.forEach((_, i, column) => {
+          // @ts-expect-error The callback receives the same read-only column.
+          column[i] = 1;
+        });
+        expectTypeOf(position.y.reduce((sum, y) => sum + y, 0)).toBeNumber();
+        position.y.slice().fill(1);
+      });
+    }).toBeFunction();
   });
 
   it('hands eachRow the column of a read trait', () => {

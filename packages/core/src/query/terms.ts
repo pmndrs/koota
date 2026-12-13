@@ -24,7 +24,9 @@ import type {
   WhereModifier,
 } from './types';
 
-export const IsExcluded: TagTrait = trait();
+// Every query excludes it. In tables it leaves out whole tables, where a sparse tag would have
+// every query test each row.
+export const IsExcluded: TagTrait = trait().setStorage('table');
 
 function resolveRelationFilter(
   pair: RelationPair,
