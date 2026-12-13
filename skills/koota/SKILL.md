@@ -62,10 +62,10 @@ actions(world).spawnPlayer()
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
-- `eachRow` needs every selected trait to share one storage. A trait Koota made sparse moves back to join selected table traits. For a trait set to sparse, select the table traits or the sparse ones, or use `each`.
+- `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
-- Even an empty `eachTable` locks all query traits, including filters, until the world resets or is destroyed. Automatic promotion can resume after the last world releases its lock. A trait Koota made sparse returns to tables permanently. A trait declared sparse makes `eachTable` throw.
+- `eachTable` keeps all query traits in tables, including filters, until the world resets or is destroyed, and brings back any Koota made sparse. A trait set to sparse makes it throw. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
 
@@ -96,8 +96,8 @@ actions(world).spawnPlayer()
 - `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Read columns again after a spawn that might grow the table.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
-- Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back once if walks that read it come to cost more. Leave traits undeclared by default.
-- Pin the storage by setting it before any world sees the trait. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
+- Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. Leave traits undeclared by default.
+- Set the storage before any world sees the trait and Koota never moves it. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
 **Relations**
 

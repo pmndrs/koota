@@ -58,7 +58,7 @@ world.query(Transform).eachRow((transform, row) => {
 ```
 
 > [!NOTE]
-> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](../trait/introduction.md#storage). The columns and the row are only good inside the callback.
+> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or a trait [set to sparse](../trait/introduction.md#specifying-storage) beside one that is not. The columns and the row are only good inside the callback.
 
 Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 
@@ -79,7 +79,7 @@ world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
 
 The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables.
 
-The first `eachTable` call [locks](../trait/introduction.md#specifying-storage) the query's traits, including filters, in tables until the world resets or is destroyed. A trait Koota made sparse returns to tables permanently. The call throws if you set a trait to sparse or if a trait needs to return while a world that uses it is inside a walk, a hook or `world.defer`.
+`eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
 
 Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
 
