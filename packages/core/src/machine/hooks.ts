@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { subscribeHook } from '../hook/hook';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { registerTrait } from '../trait/registry';
 import type { WorldContext } from '../world/types';
@@ -17,7 +17,7 @@ export function subscribeTransition(
   const data = instance.machine!;
   let subscriptions = data.subscribers;
   if (entity !== undefined) {
-    if (assertsEnabled) assertEntityAlive(ctx, entity);
+    if (assertsEnabled) assertEntityAllocated(ctx, entity);
     subscriptions = data.byEntity.get(entity)!;
     if (subscriptions === undefined) data.byEntity.set(entity, (subscriptions = new Map()));
     ctx.entitySubscribedInstances.add(instance);

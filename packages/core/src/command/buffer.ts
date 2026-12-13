@@ -1,4 +1,5 @@
-import { isEntityAlive } from '../entity/entity-index';
+import { discardReservedSpawns } from '../entity/destroy';
+import { isEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { takeSettledCallback } from './settled';
@@ -8,7 +9,7 @@ import type { Command, RestWork } from './types';
  * A defer scope holds the world's defer depth. Every structural operation opens one around its
  * work and its hooks, every callback walk opens one around its callbacks and world.defer opens
  * one around a function. Each owner is a call frame, so every scope ends. A for...of loop has no
- * such owner and opens none. While the depth is nonzero, add, remove, destroy and machine
+ * such owner and opens none. While the depth is nonzero, spawn, add, remove, destroy and machine
  * transitions append to the command log instead of running, so an operation completes before the
  * changes its hooks make and a walk never loses a row or the data under it. When the outermost
  * scope ends the log applies in call order and the settled callbacks run.
@@ -22,27 +23,23 @@ export /* @inline */ function endDefer(ctx: WorldContext) {
   if (--ctx.deferDepth === 0 && ctx.unsettled) settleWorld(ctx);
 }
 
-/**
- * The outermost scope of an entry point, which has already checked that the depth is zero, so it
- * writes the depth constants instead of counting.
- */
-export /* @inline */ function beginRootDefer(ctx: WorldContext) {
-  ctx.deferDepth = 1;
-}
-
-export /* @inline */ function endRootDefer(ctx: WorldContext) {
-  ctx.deferDepth = 0;
-  if (ctx.unsettled) settleWorld(ctx);
-}
-
 /** Runs a function inside a defer scope and returns its result. */
 export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
   beginDefer(ctx);
+  let result: T;
   try {
-    return fn();
-  } finally {
-    endDefer(ctx);
+    result = fn();
+  } catch (error) {
+    failDefer(ctx, error);
   }
+  endDefer(ctx);
+  return result;
+}
+
+/** Finish queued work without letting a later failure replace the original one. */
+export function failDefer(ctx: WorldContext, error: unknown): never {
+  if (--ctx.deferDepth === 0 && ctx.unsettled) settleWorld(ctx, { error });
+  throw error;
 }
 
 /** Logs a command for one entity. One that names no entity takes the world entity. */
@@ -64,10 +61,10 @@ export function deferCommand(
 }
 
 /**
- * The gate of an entry point off the hot path. Inside a scope the command joins the log. Outside
- * one it applies under a root scope, so a command always applies with the depth held.
+ * Inside a scope the command joins the log. Outside one it applies under a root scope,
+ * so a command always applies with the depth held.
  */
-export function runCommand(
+export /* @inline */ function runCommand(
   ctx: WorldContext,
   apply: Command,
   entity: Entity,
@@ -75,14 +72,25 @@ export function runCommand(
   b: unknown
 ) {
   if (ctx.deferDepth !== 0) deferCommand(ctx, apply, entity, a, b);
-  else {
-    beginRootDefer(ctx);
-    try {
-      apply(ctx, entity, a, b);
-    } finally {
-      endRootDefer(ctx);
-    }
+  else runRootCommand(ctx, apply, entity, a, b);
+}
+
+/** An entry point that already handled deferral can apply its command directly. */
+export /* @inline */ function runRootCommand(
+  ctx: WorldContext,
+  apply: Command,
+  entity: Entity,
+  a: unknown,
+  b: unknown
+) {
+  ctx.deferDepth = 1;
+  try {
+    apply(ctx, entity, a, b);
+  } catch (error) {
+    failDefer(ctx, error);
   }
+  ctx.deferDepth = 0;
+  if (ctx.unsettled) settleWorld(ctx);
 }
 
 /**
@@ -92,10 +100,9 @@ export function runCommand(
  * change it observes, where a recursive call would have overflowed the stack. Errors are recorded
  * while both queues finish, then the first error is rethrown.
  */
-export function settleWorld(ctx: WorldContext) {
+export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
   let waves = 0;
   let nextCallback = 0;
-  let failure: { error: unknown } | undefined;
   const { commands, settledQueue } = ctx;
   ctx.deferDepth++;
   try {
@@ -110,8 +117,8 @@ export function settleWorld(ctx: WorldContext) {
         const end = ctx.commandCount;
         for (; head < end; head += 4) {
           const entity = commands[head + 1] as Entity;
-          // A command whose entity died while it waited is dropped.
-          if (!isEntityAlive(ctx.entityIndex, entity)) continue;
+          // A spawn targets its own reservation. Later commands see the live handle or a stale id.
+          if (!isEntityAllocated(ctx.entityIndex, entity)) continue;
           try {
             (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
           } catch (error) {
@@ -141,7 +148,10 @@ export function settleWorld(ctx: WorldContext) {
       }
     }
   } finally {
-    if (ctx.commandCount !== 0) clearCommands(ctx);
+    if (ctx.commandCount !== 0) {
+      clearCommands(ctx);
+      discardReservedSpawns(ctx);
+    }
     // A limit error can leave callbacks queued for a round that never ran.
     while (nextCallback < ctx.settledCount) {
       takeSettledCallback(settledQueue, nextCallback++, ctx.settledRound);

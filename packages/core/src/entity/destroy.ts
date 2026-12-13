@@ -1,7 +1,7 @@
 import { isArchetypeQuiet } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
-import { beginRootDefer, deferCommand, endRootDefer, settleWorld } from '../command/buffer';
+import { runCommand } from '../command/buffer';
 import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
@@ -22,49 +22,37 @@ import {
 import { emitTraitRemoval } from '../trait/remove';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { assertAliveOrWorldDestroyed, freeEntity, isEntityAlive } from './entity-index';
+import {
+  releaseReservation,
+  assertAllocatedOrWorldDestroyed,
+  freeEntity,
+  isEntityAlive,
+} from './entity-index';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
 
-/** Destroys a list the caller owns, in its order. The list waits as one command. */
-export function destroyEntities(ctx: WorldContext, entities: Entity[]) {
-  if (entities.length === 0) return;
-  if (entities.length === 1) deferCommand(ctx, applyDestroyEntity, entities[0], undefined, undefined);
-  else deferCommand(ctx, applyDestroyEntities, ctx.worldEntity!, entities, undefined);
-  if (ctx.deferDepth === 0) settleWorld(ctx);
+/** A wave limit can discard spawn commands whose handles have already escaped. */
+export function discardReservedSpawns(ctx: WorldContext) {
+  const index = ctx.entityIndex;
+  while (index.allocatedCount !== index.aliveCount) {
+    const entity = index.dense[index.aliveCount];
+    releaseUnpublishedEntity(ctx, entity);
+  }
 }
 
-/**
- * The destroy of a list as a command. It names the world entity, which lives as long as the
- * world. The entities are destroyed in order. One that throws does not stop the rest and the
- * first error is rethrown at the end.
- */
-function applyDestroyEntities(ctx: WorldContext, _world: Entity, entities: Entity[]) {
-  let failure: { error: unknown } | undefined;
-  for (let i = 0; i < entities.length; i++) {
-    try {
-      applyDestroyEntity(ctx, entities[i]);
-    } catch (error) {
-      failure ??= { error };
-    }
-  }
-  if (failure) throw failure.error;
+export function releaseUnpublishedEntity(ctx: WorldContext, entity: Entity) {
+  releaseReservation(ctx.entityIndex, entity);
+  if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+  const eid = getEntityId(entity);
+  const queries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
+  if (queries) dropTargetQueries(ctx, queries, entity);
 }
 
 export function destroyEntity(ctx: WorldContext, entity: Entity) {
   if (assertsEnabled) {
-    assertAliveOrWorldDestroyed(ctx, entity);
+    assertAllocatedOrWorldDestroyed(ctx, entity);
   }
-  if (ctx.deferDepth !== 0) /* @cold */ {
-    deferCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
-  } else {
-    beginRootDefer(ctx);
-    try {
-      applyDestroyEntity(ctx, entity);
-    } finally {
-      endRootDefer(ctx);
-    }
-  }
+  runCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
 }
 
 /** The destroy as a command. Most entities leave by the short path and the rest by the cascade. */

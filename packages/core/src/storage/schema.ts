@@ -32,14 +32,18 @@ export function getStride(schema: Schema, key: string): number {
 }
 
 export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S {
-  let fields: Record<string, unknown> | undefined;
-  for (const key in schema) {
-    let value: unknown = schema[key];
+  if (typeof schema === 'function') return schema;
+  // A declaration supplies constants. Reading getters or tuple elements while writing a row
+  // would let user code see the row before the rest of the entity is ready.
+  const declared: Record<string, unknown> = { ...schema };
+  let fields = declared;
+  for (const key in declared) {
+    let value = declared[key];
     if (typeof value === 'number') {
       const field = decodeScalar(value);
       if (!field) continue;
       // A caller can reuse the literal. Keep descriptors off its numeric object shape.
-      fields ??= Object.assign(Object.create(null) as Record<string, unknown>, schema);
+      if (fields === declared) fields = Object.assign(Object.create(null), declared);
       fields[key] = field;
       value = field;
     }
@@ -49,11 +53,13 @@ export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S
       continue;
     }
     if (Array.isArray(value)) {
+      const tuple = Array.from(value);
+      fields[key] = tuple;
       // A tuple needs a fixed stride, so it holds at least one value and only primitives.
-      let isTuple = value.length > 0;
+      let isTuple = tuple.length > 0;
       let isNumeric = true;
-      for (let i = 0; i < value.length; i++) {
-        const element = value[i];
+      for (let i = 0; i < tuple.length; i++) {
+        const element = tuple[i];
         if ((element !== null && typeof element === 'object') || typeof element === 'function') {
           isTuple = false;
         }
@@ -73,5 +79,5 @@ export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S
       throw new Error(`Koota: ${key} is an object, which is not supported in traits.`);
     }
   }
-  return (fields ?? schema) as S;
+  return fields as S;
 }

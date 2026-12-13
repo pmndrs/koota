@@ -49,14 +49,7 @@ export function addIdentifierPair(
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
   const ownerMap = getIdentifierOwners(index, scope);
   const owners = ownerMap.get(pair.target);
-  if (typeof owners === 'number' && pair.identifier[$internal].exclusive) {
-    if (assertsEnabled) {
-      throw new Error(
-        `Koota: [IDENTIFIER_TAKEN] Identifier ${trait.id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
-      );
-    }
-    return;
-  }
+  if (!canClaimIdentifier(pair, owners)) return;
 
   if (previous !== undefined) releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
   if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
@@ -77,6 +70,16 @@ export function addIdentifierPair(
   reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
   if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
   notifyTraitAdded(entity, batch, data, pair.target);
+}
+
+export function canClaimIdentifier(pair: IdentifierPair, owners: Entity | Entity[] | undefined) {
+  if (typeof owners !== 'number' || !pair.identifier[$internal].exclusive) return true;
+  if (assertsEnabled) {
+    throw new Error(
+      `Koota: [IDENTIFIER_TAKEN] Identifier ${pair.identifier.id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
+    );
+  }
+  return false;
 }
 
 /** Replacing a key is rare. Releasing the last old key may have removed this scope's bucket. */

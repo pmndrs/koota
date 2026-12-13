@@ -102,7 +102,7 @@ See [events](../advanced/events.md) for trait events and [query lifecycle](../qu
 
 ## Deferring changes
 
-`world.defer` runs a function and holds its structural changes until the function returns. Use it when a loop of your own adds, removes or destroys while it reads.
+`world.defer` runs a function and holds its structural changes until the function returns. Use it when a loop of your own spawns, adds, removes or destroys while it reads.
 
 ```js
 const count = world.defer(() => {
@@ -116,7 +116,20 @@ const count = world.defer(() => {
 Callback walks such as `each` already do this for you. See [changing the world inside a walk](../query/introduction.md#changing-the-world-inside-a-walk).
 
 > [!NOTE]
-> While changes are deferred, `add`, `remove`, `upsert`, `destroy` and machine `enter` are held and apply in call order when the outermost scope ends. `spawn`, `set` and `changed` apply at once. A held command whose entity was destroyed earlier is dropped. If a command throws, the rest still apply and the first error is rethrown.
+> `spawn`, `add`, `remove`, `upsert`, `destroy` and machine `enter` apply in call order when the outermost scope ends. Bulk query commands resolve their matches when they run. A command whose entity was destroyed earlier is dropped. If a command throws, the rest still apply and the first error is rethrown.
+
+A deferred `spawn` returns a reserved handle. Use it to build relationships or queue more commands. Until the spawn runs, the handle has no traits, `world.has(entity)` and `entity.isAlive()` return `false`, and queries and `world.entities` omit it. Pass initial values to `spawn` or use `upsert` because `set` and `changed` act immediately on existing traits.
+
+```js
+const parent = world.defer(() => {
+  const parent = world.spawn(Position)
+  world.spawn(Position, ChildOf(parent))
+  parent.add(Velocity)
+  return parent
+})
+
+world.query(ChildOf(parent)).length // 1
+```
 
 ## Reset and destroy
 

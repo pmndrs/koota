@@ -1,7 +1,7 @@
 import { storeByEntity } from '../trait/trait';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
-import { assertEntityAlive } from '../entity/entity-index';
+import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { getEntityContext } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
@@ -71,7 +71,7 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
       const alone = typeof first === 'number';
       const ctx = alone ? getEntityContext(first) : first[$internal];
       const entity = alone ? first : second!;
-      if (assertsEnabled) assertEntityAlive(ctx, entity);
+      if (assertsEnabled) assertEntityAllocated(ctx, entity);
       return getCurrentState(ctx, entity, context);
     },
     enter(
@@ -83,7 +83,7 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
       const ctx = alone ? getEntityContext(first) : first[$internal];
       const entity = (alone ? first : second) as Entity;
       const state = (alone ? second : third) as Trait | [Trait, unknown];
-      if (assertsEnabled) assertEntityAlive(ctx, entity);
+      if (assertsEnabled) assertEntityAllocated(ctx, entity);
       const target = Array.isArray(state) ? state[0] : state;
       if (!members.includes(target))
         throw new Error('Koota: [MACHINE_STATE] The state is not a member.');

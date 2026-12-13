@@ -6,9 +6,9 @@ import type {
   GlobalModifier,
   IsNotModifier,
   Modifier,
-  PageStoresFromParameters,
   Query,
   QueryParameter,
+  QueryView,
   ReadModifier,
   ReadTerm,
   UnwrapModifierData,
@@ -84,20 +84,16 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   has(entity: Entity): boolean;
 }
 
-/** A walk keeps its starting order. Membership follows the base query, including during a walk. */
-export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
+/**
+ * A query view that keeps an order. It does all a query view does, and what goes entity by
+ * entity goes in the order. A walk keeps its starting order. Membership follows the base query,
+ * including during a walk.
+ */
+export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends QueryView<T> {
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-  /** Destroys the entities in the current sorted order, respecting defer scopes. */
-  destroyAll(): void;
-  /**
-   * Walks the rows in the sorted order. The callback gets each selected trait's columns and the
-   * row, which indexes them all. The query must require each selected trait. Writes to a column
-   * tell no one.
-   */
-  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
   select<U extends QueryParameter[]>(...params: U): OrderedView<U>;
   /** Refresh on the next access after active walks finish, including external comparator state. */
   invalidate(): void;

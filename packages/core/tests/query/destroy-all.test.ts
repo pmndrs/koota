@@ -26,14 +26,14 @@ describe('destroyAll', () => {
     world.destroy();
   });
 
-  it('destroys the captured matches in view order and cascades to dependents after a defer scope', () => {
+  it('resolves matches in view order at execution and cascades to dependents', () => {
     const world = createWorld();
     const Rank = trait({ value: 0 });
     const ChildOf = relation({ autoDestroy: 'source' });
     const second = world.spawn(Rank({ value: 2 }));
     const first = world.spawn(Rank({ value: 1 }));
     const child = world.spawn(ChildOf(first));
-    const survivor = world.spawn();
+    const added = world.spawn();
     const ranked = world.query(Rank).sortBy(Rank, (rank) => rank.value);
     const removed: Entity[] = [];
     world.onRemove(Rank, (entity) => {
@@ -42,13 +42,13 @@ describe('destroyAll', () => {
     });
 
     world.defer(() => {
-      survivor.add(Rank);
+      added.add(Rank);
       ranked.destroyAll();
       expect(removed).toEqual([]);
     });
 
-    expect(removed).toEqual([first, second]);
-    expect(ranked.toArray()).toEqual([survivor]);
+    expect(removed).toEqual([added, first, second]);
+    expect(ranked).toHaveLength(0);
     expect(world.has(child)).toBe(false);
     world.destroy();
   });

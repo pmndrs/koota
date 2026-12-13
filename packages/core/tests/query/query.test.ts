@@ -573,13 +573,13 @@ describe('Query', () => {
       // The starting membership is walked once with every row intact. The destroy applies when
       // the walk ends and the spawned replacement joins the next run.
       expect(members(visited)).toEqual(members([first, second]));
-      expect(members(inner)).toEqual(members([first, second, replacement]));
+      expect(members(inner)).toEqual(members([first, second]));
       expect(first.get(Position)?.x).toBe(11);
       expect(second.isAlive()).toBe(false);
       expect(replacement.get(Position)?.x).toBe(7);
       expect(members(world.query(Position))).toEqual(members([first, replacement]));
       if (tracked)
-        expect(changed.mock.calls).toEqual([[replacement], ...visited.map((entity) => [entity])]);
+        expect(changed.mock.calls).toEqual([...visited.map((entity) => [entity]), [replacement]]);
     }
   );
 

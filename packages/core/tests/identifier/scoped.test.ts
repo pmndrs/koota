@@ -118,6 +118,16 @@ describe('Scoped identifiers', () => {
     expect(entered).toHaveBeenCalledExactlyOnceWith({ order: 2, weight: 7 });
   });
 
+  it('leaves the original child and its name intact when a sibling name conflicts', () => {
+    const Port = identifier<number>({ scope: ChildOf });
+    const parent = world.spawn();
+    const motor = world.spawn(Name('motor'), ChildOf(parent));
+    expect(() => world.spawn(Port(1), Name('motor'), ChildOf(parent))).toThrow(/IDENTIFIER_TAKEN/);
+    expect(world.lookup(parent, Port(1))).toBeUndefined();
+    expect(world.lookup(parent, Name('motor'))).toBe(motor);
+    expect(world.query(ChildOf(parent)).toArray()).toEqual([motor]);
+  });
+
   it('validates every identifier before refusing a conflicting reparent', () => {
     const Port = identifier<number>({ scope: ChildOf });
     const a = world.spawn(Name('a'));

@@ -318,6 +318,10 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
         ${append(true)}
         return n;
       },
+      forEach: function forEach(ctx, nodes, callback) {
+        var n = 0, leaving = ctx.archetypes.leaving;
+        ${scan(marked.rows('var entity = entities[row]; if (entity !== leaving) callback(entity, n++);'))}
+      },
       first: function first(ctx, nodes) {
         var leaving = ctx.archetypes.leaving;
         ${scan(marked.rows('var entity = entities[row]; if (entity !== leaving) return entity;'))}

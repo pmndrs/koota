@@ -25,7 +25,6 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     revision: 0,
     leaving: undefined,
     leavingId: -1,
-    records: undefined,
     retired: [],
     created: [],
     reviewNodes: 64,

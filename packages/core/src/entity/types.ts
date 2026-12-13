@@ -78,7 +78,9 @@ export type EntityMethods = {
 export type EntityIndex = {
   /** The number of currently alive entities. */
   aliveCount: number;
-  /** Alive entities, then the next handle of each freed id. The last one freed is reused first. */
+  /** End of the allocated prefix. Reservations follow the live handles. */
+  allocatedCount: number;
+  /** Live entities, then reserved handles, then the next handle of each freed id. */
   dense: Entity[];
   /**
    * Where each entity is in dense, by entity id. It is the allocator's list, held here so a
@@ -92,8 +94,8 @@ export type EntityIndex = {
   allocator: PageAllocator;
   /** The context recorded as the owner of every page the index leases. */
   owner: WorldContext;
-  /** Extends the owner's page tables after the index leases a page past the ones they cover. */
-  growTables: (owner: WorldContext, pageLimit: number) => void;
+  /** Prepares the world's tables once per leased page, including a reused id. */
+  initPage: (owner: WorldContext, page: number) => void;
 };
 
 export type PageAllocator = {

@@ -1,4 +1,5 @@
 import { ensureTraitTable } from '../archetype/space';
+import { beginDefer, endDefer } from '../command/buffer';
 import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
@@ -92,7 +93,12 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   traitCtx.onRegister?.(ctx, data);
 
   if (ctx.traitRegisteredSubscriptions.size > 0) {
-    for (const sub of ctx.traitRegisteredSubscriptions) sub(trait);
+    beginDefer(ctx);
+    try {
+      for (const sub of ctx.traitRegisteredSubscriptions) sub(trait);
+    } finally {
+      endDefer(ctx);
+    }
   }
 
   return data;

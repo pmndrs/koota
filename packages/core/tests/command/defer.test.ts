@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { whenSettled, createChanged, createWorld, relation, trait, type Entity } from '../../src';
-import { members } from '../utils/members';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ dx: 0 });
@@ -155,21 +154,20 @@ describe('deferred structural changes', () => {
     world.destroy();
   });
 
-  it('spawns immediately inside a walk and visits the new entity on the next run', () => {
+  it('lets a walk queue edits on a new entity before it becomes visible', () => {
     const world = createWorld();
     const parent = world.spawn(Position({ x: 5 }));
     let child!: Entity;
 
-    world.query(Position).each((position, entity) => {
-      if (entity !== parent) return;
+    world.query(Position).each((position) => {
       child = world.spawn(Position({ x: position.x + 1 }));
-      child.set(Position, { x: 9 });
-      expect(child.has(Position)).toBe(true);
-      expect(world.query(Position).length).toBe(2);
+      child.add(Velocity);
+      expect(child.isAlive()).toBe(false);
+      expect(world.query(Position).toArray()).toEqual([parent]);
     });
 
-    expect(child.get(Position)?.x).toBe(9);
-    expect(members(world.query(Position).toArray())).toEqual(members([parent, child]));
+    expect(child.get(Position)).toEqual({ x: 6 });
+    expect(world.query(Position, Velocity).toArray()).toEqual([child]);
     world.destroy();
   });
 
@@ -274,6 +272,44 @@ describe('deferred structural changes', () => {
     other.onChange(Position, () => other.destroy());
     other.set(Position, { x: 2 });
     expect(other.isAlive()).toBe(false);
+    world.destroy();
+  });
+
+  it('spawns from hooks after the changes already queued', () => {
+    const world = createWorld();
+    const first = world.spawn(Position);
+    world.onAdd(Tag, () => world.spawn(Position));
+
+    world.defer(() => {
+      first.add(Tag);
+      world.query(Position).add(Velocity);
+    });
+
+    expect(world.query(Position)).toHaveLength(2);
+    expect(world.query(Velocity).toArray()).toEqual([first]);
+    world.destroy();
+  });
+
+  it('skips edits to a failed spawn and still runs later commands', () => {
+    const world = createWorld();
+    const Broken = trait({
+      value: () => {
+        throw new Error('initialization failed');
+      },
+    });
+    let failed!: Entity;
+
+    expect(() =>
+      world.defer(() => {
+        failed = world.spawn(Broken);
+        failed.add(Tag);
+        world.spawn(Position);
+      })
+    ).toThrow('initialization failed');
+
+    expect(failed.isAlive()).toBe(false);
+    expect(world.query(Tag)).toHaveLength(0);
+    expect(world.query(Position)).toHaveLength(1);
     world.destroy();
   });
 
@@ -382,9 +418,14 @@ describe('deferred structural changes', () => {
     world.add(Config);
     // The world entity is still alive while its own traits leave, so the add is logged. The new
     // world entity is a different handle, so the dead entity rule drops the command.
-    world.onRemove(Config, () => world.add(Tag));
+    let pending!: Entity;
+    world.onRemove(Config, () => {
+      world.add(Tag);
+      pending = world.spawn(Tag);
+    });
 
     world.reset();
+    expect(world.has(pending)).toBe(false);
     expect(world.has(Tag)).toBe(false);
     expect(world.entities.length).toBe(1);
     world.destroy();

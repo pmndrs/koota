@@ -7,6 +7,7 @@ import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
+  ConfigurableTrait,
   ExtractStore,
   IsTag,
   Stamps,
@@ -59,10 +60,18 @@ export type Table = {
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
+ * Deferred add, remove and destroyAll commands resolve matches once when each command runs.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
+  /**
+   * Adds the traits to every entity in the query, respecting defer scopes. A value is given to
+   * each entity that gains its trait, and an entity that already holds the trait keeps its own.
+   */
+  add(...traits: ConfigurableTrait[]): void;
+  /** Removes the traits from every entity in the query, respecting defer scopes. */
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. The query must require each selected trait, and a trait
@@ -417,7 +426,7 @@ export type SelectionLayout = {
 
 export type RowCallback = (...args: any[]) => void;
 /** Each nesting depth caches callbacks by archetype id. */
-export type TableWalk = RowWalk & { visits: (unknown[] | undefined)[] };
+export type TableWalk = RowWalk & { visits: unknown[] };
 export type RowWalk = (
   ctx: WorldContext,
   callback: RowCallback,

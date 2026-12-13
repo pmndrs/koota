@@ -58,8 +58,17 @@ export function addMachineTrait(
   batch: WriteBatch | undefined
 ) {
   const machine = member[$internal].machine!;
-  let selected: Trait | undefined;
-  let value: unknown;
+  const selected = selectMachineState(machine, configs);
+  if (member === machine.trait) {
+    if (selected === undefined && hasTraitMembership(ctx, entity, member)) return;
+    member = Array.isArray(selected) ? selected[0] : (selected ?? machine.initial);
+    params = Array.isArray(selected) ? selected[1] : undefined;
+  }
+  changeMachine(ctx, entity, machine, member, params, false, false, batch);
+}
+
+export function selectMachineState(machine: MachineContext, configs: readonly ConfigurableTrait[]) {
+  let selected: Trait | [Trait, unknown] | undefined;
   for (const config of configs) {
     const candidate = Array.isArray(config) ? config[0] : config;
     if (
@@ -68,20 +77,12 @@ export function addMachineTrait(
       candidate === machine.trait
     )
       continue;
-    if (selected !== undefined && selected !== candidate) {
+    if (selected !== undefined && (Array.isArray(selected) ? selected[0] : selected) !== candidate) {
       throw new Error('Koota: [MACHINE_MULTIPLE_STATES] Add one state per machine.');
     }
-    if (selected === undefined) {
-      selected = candidate;
-      value = Array.isArray(config) ? config[1] : undefined;
-    }
+    selected ??= config as Trait | [Trait, unknown];
   }
-  if (member === machine.trait) {
-    if (selected === undefined && hasTraitMembership(ctx, entity, member)) return;
-    member = selected ?? machine.initial;
-    params = value;
-  }
-  changeMachine(ctx, entity, machine, member, params, false, false, batch);
+  return selected;
 }
 
 /**
@@ -152,7 +153,10 @@ function changeMachine(
       ? before.trait[$internal].get(ctx, getEntityId(entity), before.store)
       : undefined;
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
-  else changeMachinePresence(ctx, entity, before, after, value, marker, dying, batch);
+  else {
+    if (after) after.trait[$internal].add(ctx, getEntityId(entity), after.store, value);
+    changeMachinePresence(ctx, entity, before, after, marker, dying, batch);
+  }
   if (subscribed) {
     notifyWrite(ctx, entity, batch, notifyTransition, data, version, from, to, previous);
   }
@@ -211,13 +215,37 @@ function advanceMachineRevision(data: MachineInstance, eid: number) {
   revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
 }
 
+/* The state record was initialized while the entity was reserved. */
+export function commitInitialState(
+  ctx: WorldContext,
+  entity: Entity,
+  after: TraitInstance,
+  batch: WriteBatch
+) {
+  const marker = ctx.traitInstances[after.trait[$internal].machine!.trait.id]!;
+  const data = marker.machine!;
+  changeMachinePresence(ctx, entity, undefined, after, marker, false, batch);
+  if (data.subscribers.size !== 0 || data.byEntity.has(entity)) {
+    notifyWrite(
+      ctx,
+      entity,
+      batch,
+      notifyTransition,
+      data,
+      data.subscriptionVersion,
+      undefined,
+      after.trait,
+      undefined
+    );
+  }
+}
+
 /** Entering the first state and leaving the last also change marker membership. */
 function changeMachinePresence(
   ctx: WorldContext,
   entity: Entity,
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
-  value: unknown,
   marker: TraitInstance,
   dying: boolean,
   batch: WriteBatch | undefined
@@ -225,7 +253,6 @@ function changeMachinePresence(
   const data = marker.machine!;
   const eid = getEntityId(entity);
   if (after) {
-    after.trait[$internal].add(ctx, eid, after.store, value);
     swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
     before.trait[$internal].remove(eid, before.store);

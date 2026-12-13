@@ -1,7 +1,11 @@
 import { assertsEnabled } from '../build-flags';
 import { holdReconcile, notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
-import { assertEntityAlive, createEntityNotAliveError, isEntityAlive } from '../entity/entity-index';
+import {
+  assertEntityAllocated,
+  createEntityNotAliveError,
+  isEntityAlive,
+} from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit, emitSubscribers, hasSubscribers } from '../hook/hook';
@@ -19,14 +23,14 @@ import {
 import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
 import {
   clearDyingTraitMembership,
-  dropTraitMembership,
+  dropEntityMembership,
   hasTraitMembership,
-  holdTraitMembership,
+  holdEntityMembership,
 } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { isDyingTarget, queueOwnedTargets } from './cascade';
+import { queueOwnedTargets } from './cascade';
 import type { RelationView } from './ordered';
 import {
   assertPairRecordParams,
@@ -66,8 +70,6 @@ export /* @inline */ function addRelationPair(
     if (assertsEnabled) throw createRelationTargetError(ctx, target);
     return;
   }
-  // A destroy hook can spawn onto the target after its relations were detached.
-  if (ctx.destroying !== undefined && isDyingTarget(ctx, target)) return;
 
   const params = pair.params;
   const relationCtx = relation[$internal];
@@ -122,7 +124,7 @@ export function replaceExclusiveTarget(
     initPairRecord(ctx, entity, relation, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
-    dropTraitMembership(getEntityId(entity), instance);
+    dropEntityMembership(getEntityId(entity), instance);
     reconcilePair(ctx, entity, batch, instance, previous, undefined, false);
     throw error;
   }
@@ -150,9 +152,9 @@ export function setScopedRelationPair(
   // Membership comes with the first edge and leaves with the last.
   let kept = present;
   if (target === undefined) {
-    dropTraitMembership(getEntityId(entity), instance);
+    dropEntityMembership(getEntityId(entity), instance);
     kept = false;
-  } else if (!present) holdTraitMembership(getEntityId(entity), instance);
+  } else if (!present) holdEntityMembership(getEntityId(entity), instance);
   reconcilePair(ctx, entity, batch, instance, previous, target, kept);
   const ordered = instance.orderedTraits;
   if (ordered) {
@@ -393,16 +395,20 @@ function finishPairRemoval(
   if (instance.orderedTraits !== undefined) /* @cold */ {
     syncOrderedViews(ctx, instance.orderedTraits, entity, target, false, batch);
   }
-  if (!kept) dropTraitMembership(getEntityId(entity), instance);
-  if (
-    instance.queries.length ||
-    instance.trackingQueries.length ||
-    instance.anchorRelations.length ||
-    instance.relationQueries.length ||
-    instance.relationQueryIdentifiers
-  ) {
+  if (!kept) dropEntityMembership(getEntityId(entity), instance);
+  if (hasRelationQueries(instance)) {
     reconcilePair(ctx, entity, batch, instance, target, undefined, kept);
   }
+}
+
+function hasRelationQueries(instance: TraitInstance): boolean {
+  return (
+    instance.queries.length !== 0 ||
+    instance.trackingQueries.length !== 0 ||
+    instance.anchorRelations.length !== 0 ||
+    instance.relationQueries.length !== 0 ||
+    instance.relationQueryIdentifiers !== undefined
+  );
 }
 
 /**
@@ -441,7 +447,7 @@ export function getRelationPairRecord(
   pair: RelationPair,
   out: Record<string, unknown> | undefined
 ) {
-  if (assertsEnabled) assertEntityAlive(ctx, entity);
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
   const relation = pair.relation as Relation<Trait>;
   const target = pair.target;
 
@@ -478,7 +484,7 @@ export function setRelationPairRecordWithAsserts(
   value: any,
   triggerChanged?: boolean
 ) {
-  assertEntityAlive(ctx, entity);
+  assertEntityAllocated(ctx, entity);
   const relation = pair.relation as Relation<Trait>;
   const target = pair.target;
 
@@ -493,7 +499,7 @@ export function setRelationPairRecordWithAsserts(
   if (typeof value === 'function') {
     value = value(getPairRecord(ctx, entity, relation, target));
     // The callback holds no defer scope, so the pair is validated again and may have moved.
-    assertEntityAlive(ctx, entity);
+    assertEntityAllocated(ctx, entity);
     assertRelationTarget(ctx, target);
     targetIndex = getTargetIndex(ctx, relation, entity, target);
     if (targetIndex === -1) {
@@ -553,7 +559,7 @@ export function commitRelationPair(
   const p = eid >>> 10,
     o = eid & 1023;
   const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) holdTraitMembership(eid, instance);
+  if (!present) holdEntityMembership(eid, instance);
 
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
   if (exclusive) page[o] = target;
@@ -561,13 +567,7 @@ export function commitRelationPair(
   instance.version++;
   addToRelationSources(ctx, instance, entity, target);
 
-  if (
-    instance.queries.length ||
-    instance.trackingQueries.length ||
-    instance.anchorRelations.length ||
-    instance.relationQueries.length ||
-    instance.relationQueryIdentifiers
-  ) /* @cold */ {
+  if (hasRelationQueries(instance)) /* @cold */ {
     reconcilePair(ctx, entity, batch, instance, previous, target, present);
   }
   if (instance.orderedTraits !== undefined) /* @cold */ {
