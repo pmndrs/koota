@@ -209,4 +209,27 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
       },
     };
   });
+
+  bench('add then remove a trait on a query', function* () {
+    warmTraits();
+    // Pinned so the removals never move the trait out of the tables.
+    const IsSelected = trait({ at: 0 }).setStorage('table');
+    const world = setup();
+    for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health, HasRender);
+    const bodies = world.query(Position, Velocity);
+
+    yield {
+      bench: () => {
+        bodies.add(IsSelected);
+        bodies.remove(IsSelected);
+        return bodies.length;
+      },
+      snapshot: () => {
+        assert.equal(world.query(IsSelected).length, 0);
+        return bodies.length;
+      },
+    };
+
+    world.destroy();
+  });
 });

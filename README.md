@@ -1818,6 +1818,23 @@ This differs from `world.entities` which includes all entities, even system ones
 world.query(IsDead).destroyAll()
 ```
 
+#### Adding and removing traits on query matches
+
+`add()` and `remove()` change the traits of every current match in one call. Entities stored together move together, so this is much faster than a loop over the entities. A match that already holds an added trait keeps its value.
+
+```js
+// Give every body a sprite
+world.query(Position, Not(Sprite)).add(Sprite)
+
+// Pass a value as you would to an entity
+world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
+
+world.query(IsBurning).remove(IsBurning)
+```
+
+> [!NOTE]
+> The matches are captured once and both respect defer scopes. When a hook or a query subscriber listens to one of the traits, the entities change one by one and every event fires as usual.
+
 #### Excluding entities from queries
 
 Any entity can be excluded from queries by adding the built-in tag `IsExcluded` to it. System entities get this tag added to them so that they do not interfere with the app.

@@ -262,6 +262,23 @@ world.query(IsDead).destroyAll()
 > [!NOTE]
 > The matches are captured once, so an entity that starts matching during the call is not destroyed. Relation cascades still run and can destroy entities outside the query. Inside a walk, a hook or `world.defer` the destroys are deferred like any other.
 
+## Adding and removing traits on query matches
+
+`add` and `remove` change the traits of every entity that currently matches a query. Entities stored together move together, so this is much faster than a loop over the entities. A match that already holds an added trait keeps its value.
+
+```js
+// Give every body a sprite
+world.query(Position, Not(Sprite)).add(Sprite)
+
+// Pass a value as you would to an entity
+world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
+
+world.query(IsBurning).remove(IsBurning)
+```
+
+> [!NOTE]
+> The matches are captured once. Inside a walk, a hook or `world.defer` the changes are deferred like any other. When a hook or a query subscriber listens to one of the traits, the entities change one by one and every event fires as usual.
+
 ## Query lifecycle
 
 Entities enter a query when they start matching and exit when they stop matching. Use `world.onEnter` and `world.onExit` with a query or an array of query parameters. Both return unsubscribe functions and report future events without replaying existing matches.

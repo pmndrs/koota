@@ -7,6 +7,7 @@ import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
+  ConfigurableTrait,
   ExtractStore,
   IsTag,
   Stamps,
@@ -63,6 +64,13 @@ export type Table = {
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
+  /**
+   * Adds the traits to every entity in the query, respecting defer scopes. A value is given to
+   * each entity that gains its trait, and an entity that already holds the trait keeps its own.
+   */
+  add(...traits: ConfigurableTrait[]): void;
+  /** Removes the traits from every entity in the query, respecting defer scopes. */
+  remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. The query must require each selected trait, and a trait

@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { createWorld, f32, Not, relation, trait, type Entity } from '../../src';
+import { members } from '../utils/members';
+
+describe('query add and remove', () => {
+  it('adds a trait to every match and keeps the values they already hold', () => {
+    const world = createWorld();
+    const Position = trait({ x: 0, y: 0 });
+    const Velocity = trait({ x: f32(0), y: f32(0) });
+    const Sprite = trait({ size: 1, tint: [1, 1, 1] });
+    const IsStatic = trait();
+    const moving = Array.from({ length: 40 }, (_, i) =>
+      world.spawn(Position({ x: i, y: -i }), Velocity({ x: i * 2, y: 0 }))
+    );
+    const still = Array.from({ length: 10 }, (_, i) => world.spawn(Position({ x: 100 + i })));
+    const other = world.spawn(Velocity);
+    still[0].add(Sprite({ size: 9 }));
+    still[1].add(IsStatic);
+
+    world.query(Position).add(Sprite);
+
+    expect(members(world.query(Sprite))).toEqual(members([...moving, ...still]));
+    expect(members(world.query(Position, Not(Sprite)))).toEqual([]);
+    expect(other.has(Sprite)).toBe(false);
+    expect(moving[7].get(Position)).toEqual({ x: 7, y: -7 });
+    expect(moving[7].get(Velocity)).toEqual({ x: 14, y: 0 });
+    expect(moving[7].get(Sprite)).toEqual({ size: 1, tint: [1, 1, 1] });
+    expect(still[0].get(Sprite)!.size).toBe(9);
+    expect(still[1].has(IsStatic)).toBe(true);
+    expect(still[3].get(Position)).toEqual({ x: 103, y: 0 });
+    world.destroy();
+  });
+
+  it('gives each entity the value passed with a trait', () => {
+    const world = createWorld();
+    const Body = trait();
+    const Health = trait({ current: 0, max: 0 });
+    const IsTagged = trait();
+    const bodies = Array.from({ length: 12 }, () => world.spawn(Body));
+
+    world.query(Body).add(Health({ current: 5, max: 20 }), IsTagged);
+    bodies[0].set(Health, { current: 1 });
+
+    expect(bodies[0].get(Health)).toEqual({ current: 1, max: 20 });
+    expect(bodies[11].get(Health)).toEqual({ current: 5, max: 20 });
+    expect(world.query(Body, Health, IsTagged)).toHaveLength(12);
+    world.destroy();
+  });
+
+  it('removes traits from every match and leaves the rest of each entity alone', () => {
+    const world = createWorld();
+    const Position = trait({ x: 0 });
+    const Burning = trait({ heat: 0 });
+    const Wet = trait();
+    const soaked = Array.from({ length: 20 }, (_, i) =>
+      world.spawn(Position({ x: i }), Burning({ heat: i }), Wet)
+    );
+    const dry = Array.from({ length: 5 }, (_, i) => world.spawn(Position, Burning({ heat: 50 + i })));
+
+    world.query(Wet).remove(Burning, Wet);
+
+    expect(world.query(Wet)).toHaveLength(0);
+    expect(members(world.query(Burning))).toEqual(members(dry));
+    expect(members(world.query(Position, Not(Burning)))).toEqual(members(soaked));
+    expect(soaked[13].get(Position)).toEqual({ x: 13 });
+    expect(dry[2].get(Burning)).toEqual({ heat: 52 });
+    world.destroy();
+  });
+
+  it('runs the hooks of each entity and waits for an open defer scope', () => {
+    const world = createWorld();
+    const Unit = trait();
+    const Selected = trait({ at: 0 });
+    const units = [world.spawn(Unit), world.spawn(Unit), world.spawn(Unit)];
+    const added: Entity[] = [];
+    const removed: Entity[] = [];
+    world.onAdd(Selected, (entity) => added.push(entity));
+    world.onRemove(Selected, (entity) => removed.push(entity));
+
+    world.defer(() => {
+      world.query(Unit).add(Selected({ at: 3 }));
+      expect(added).toEqual([]);
+      expect(units[0].has(Selected)).toBe(false);
+    });
+
+    expect(members(added)).toEqual(members(units));
+    expect(units[2].get(Selected)).toEqual({ at: 3 });
+
+    world.query(Selected).remove(Selected);
+
+    expect(members(removed)).toEqual(members(units));
+    expect(world.query(Selected)).toHaveLength(0);
+    world.destroy();
+  });
+
+  it('adds and removes a relation pair for every match', () => {
+    const world = createWorld();
+    const Unit = trait();
+    const MemberOf = relation();
+    const squad = world.spawn();
+    const units = Array.from({ length: 6 }, () => world.spawn(Unit));
+
+    world.query(Unit).add(MemberOf(squad));
+
+    expect(members(world.query(MemberOf(squad)))).toEqual(members(units));
+
+    world.query(Unit).remove(MemberOf(squad));
+
+    expect(world.query(MemberOf(squad))).toHaveLength(0);
+    expect(world.query(Unit)).toHaveLength(6);
+    world.destroy();
+  });
+});

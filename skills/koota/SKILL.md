@@ -69,6 +69,7 @@ actions(world).spawnPlayer()
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
+- Use `query.add(...traits)` and `query.remove(...traits)` to change every match at once, such as `world.query(Position, Not(Sprite)).add(Sprite)`. Prefer them to a loop of `entity.add` or `entity.remove`. A value applies to every match, so write per-entity values afterwards with a walk.
 
 **Reading and writing**
 
