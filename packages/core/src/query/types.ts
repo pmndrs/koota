@@ -479,6 +479,18 @@ type StorePage<S> = S extends readonly unknown[]
 
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
+/**
+ * The columns eachRow and eachTable hand out for a trait, for typing a helper they are passed
+ * to. A factory trait has one column of its values. Any other has a column per field.
+ */
+export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
+
+/**
+ * The columns a read term hands out for a trait, which cannot be written. A trait's columns are
+ * assignable to it, so a helper that only reads takes either.
+ */
+export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractStore<T>>>;
+
 export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
   StoresFromParameters<T>
 >;
