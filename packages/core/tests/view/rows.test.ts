@@ -102,6 +102,30 @@ describe('Query rows', () => {
     points.eachTable((_, { count }) => expect(count).toBe(4));
   });
 
+  it('pins the traits of a query to tables, so a tag that comes and goes stays whole', () => {
+    const Point = trait({ x: f32(0) });
+    const Active = trait();
+    const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
+    const active = world.query(Point, Active);
+    const rows = () => {
+      let rows = 0;
+      active.eachTable((_, { count }) => (rows += count));
+      return rows;
+    };
+    expect(rows()).toBe(64);
+
+    for (let frame = 0; frame < 40; frame++) {
+      for (const point of points) {
+        point.remove(Active);
+        point.add(Active);
+      }
+      active.each(() => {});
+    }
+
+    expect(Active.storage).toBe('table');
+    expect(rows()).toBe(64);
+  });
+
   it('rejects partial tables and optional columns', () => {
     const Point = trait({ x: 0 });
     const Active = trait().setStorage('sparse');

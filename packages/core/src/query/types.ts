@@ -336,8 +336,6 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** Moving any query term to sparse storage would split a whole-table match. */
-  usesTables: boolean;
   /** Next walk count at which to review whether table traits fragment this query. */
   reviewWalks: number;
   countedAt: number;

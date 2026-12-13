@@ -4,7 +4,9 @@ import { getArchetype, getArchetypeColumns, groupRows } from '../archetype/rows'
 import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { $internal } from '../internal';
 import { requestFragmentationReview } from '../trait/promotion';
+import { pinTraitStorage } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -296,20 +298,36 @@ export function walkQueryTables(
     (binding.instances.length !== 0 && layout.storage !== 'table') ||
     (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving)))
   ) {
-    throw new Error(
-      'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
-    );
+    throw createPartialTablesError(query);
   }
-  query.usesTables = true;
+  let walk = layout.tableWalk;
+  if (walk === null) {
+    // Whole tables stay whole only while every trait the query names stays in them.
+    const named = query.traitInstances;
+    for (let i = 0; i < named.length; i++) pinTraitStorage(named[i].trait);
+    walk = layout.tableWalk = compileTableWalk(binding);
+  }
   if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
-  const walk = (layout.tableWalk ??= compileTableWalk(binding));
   guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
 }
 
+/** Names a plain trait that left the tables, since only its storage can be set. */
+function createPartialTablesError(query: QueryInstance) {
+  const sparse = query.traitInstances.find((instance) => {
+    const { kind, machine, storage } = instance.trait[$internal];
+    return kind === 'trait' && machine === undefined && storage === 'sparse';
+  });
+  return new Error(
+    sparse === undefined
+      ? 'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
+      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait.id} is in sparse storage. Set its storage to 'table' before a world uses it, or use eachRow().`
+  );
+}
+
 /**
- * Bind each table with its columns. Leaving an unchanged count alone lets V8 specialize
+ * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
  * the callback's loop bound. Nested walks need separate bindings if a spawn adds rows.
  */
 function compileTableWalk(binding: ViewBinding): RowWalk {
