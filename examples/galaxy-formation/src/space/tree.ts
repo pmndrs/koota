@@ -69,14 +69,27 @@ export function resizeTree(tree: Tree, count: number) {
   }
 }
 
-/** Adds a point for the next build or refit and returns its index among the points added. */
-export function addPoint(tree: Tree, entity: Entity, x: number, y: number, z: number) {
-  const i = tree.count++;
-  tree.entities[i] = entity;
-  tree.x[i] = x;
-  tree.y[i] = y;
-  tree.z[i] = z;
-  return i;
+/**
+ * Adds the first count rows of a table's columns as points for the next build or refit, and
+ * returns the index of the first among the points added. The rest follow it in row order.
+ */
+export function addPoints(
+  tree: Tree,
+  entities: readonly Entity[],
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  z: ArrayLike<number>,
+  count: number
+) {
+  const at = tree.count;
+  for (let row = 0; row < count; row++) {
+    tree.entities[at + row] = entities[row];
+    tree.x[at + row] = x[row];
+    tree.y[at + row] = y[row];
+    tree.z[at + row] = z[row];
+  }
+  tree.count += count;
+  return at;
 }
 
 // Moves the points from lo to hi whose key is below a split before the others, and returns where

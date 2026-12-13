@@ -57,5 +57,5 @@ function sink(world: World, hole: Entity) {
 }
 
 export function sinkBlackHoles(world: World) {
-  for (const entity of world.query(BlackHole, Position, Velocity).toArray()) sink(world, entity);
+  for (const entity of world.query(BlackHole, Position, Velocity)) sink(world, entity);
 }

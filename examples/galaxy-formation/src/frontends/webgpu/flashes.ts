@@ -1,57 +1,41 @@
-import type { Point } from '../snapshot';
-import { addSprite, type Renderer } from './renderer';
-
-// A burst of light that changes size and fades where something happened
-type Flash = {
-  x: number;
-  y: number;
-  z: number;
-  color: Color;
-  age: number;
-  life: number;
-  from: number;
-  to: number;
-};
-type Color = readonly [r: number, g: number, b: number];
-
-const flashes: Flash[] = [];
-
-export const colors = {
-  supernova: [3, 3.6, 4],
-  outburst: [5, 3.6, 2],
-} as const satisfies Record<string, Color>;
+import type { World } from 'koota';
+import { Outbursts } from '../../black-holes/traits';
+import { Supernovae } from '../../stars/traits';
+import { addSprite } from './renderer';
+import { Flash, Frame, WebGPURenderer } from './traits';
 
 /**
- * Starts a flash at a point. It changes from one size to another over its life in seconds and
- * fades as it goes. Sizes are in the page's pixels.
+ * Starts a flash for each supernova and black hole outburst of the step the simulation just took.
+ * A supernova is a point of light that flares and fades, far smaller than the galaxy, drawn with
+ * the spikes a telescope gives a bright point so it catches the eye. What it leaves is the hot gas
+ * around it, which the gas colors show. A black hole heating its surroundings flares brighter and
+ * longer, a point too at this scale.
  */
-export function startFlash(position: Point, color: Color, life: number, from: number, to: number) {
-  flashes.push({ ...position, color, age: 0, life, from, to });
+export function startFlashes(world: World) {
+  for (const { x, y, z } of world.get(Supernovae)!) {
+    world.spawn(Flash({ position: [x, y, z], color: [3, 3.6, 4], life: 1.2, from: 40, to: 12 }));
+  }
+  for (const { x, y, z } of world.get(Outbursts)!) {
+    world.spawn(Flash({ position: [x, y, z], color: [5, 3.6, 2], life: 2, from: 90, to: 24 }));
+  }
 }
 
-/** Ages each flash and adds those still alive to the glows to draw. */
-export function drawFlashes(renderer: Renderer, seconds: number) {
-  let kept = 0;
-  for (const flash of flashes) {
+/** Ages each flash, adds those still alive to the glows to draw and ends the rest. */
+export function drawFlashes(world: World) {
+  const renderer = world.get(WebGPURenderer)!;
+  const { seconds } = world.get(Frame)!;
+  world.query(Flash).each((flash, entity) => {
     flash.age += seconds;
     const t = flash.age / flash.life;
-    if (t >= 1) continue;
-    flashes[kept++] = flash;
+    if (t >= 1) {
+      entity.destroy();
+      return;
+    }
     // Eases out, so the flash bursts open and then slows
     const grown = 1 - (1 - t) ** 3;
+    const [x, y, z] = flash.position;
     const [r, g, b] = flash.color;
-    addSprite(
-      renderer,
-      renderer.glows,
-      flash.x,
-      flash.y,
-      flash.z,
-      flash.from + (flash.to - flash.from) * grown,
-      r,
-      g,
-      b,
-      (1 - t) ** 2
-    );
-  }
-  flashes.length = kept;
+    const size = flash.from + (flash.to - flash.from) * grown;
+    addSprite(renderer, renderer.glows, x, y, z, size, r, g, b, (1 - t) ** 2);
+  });
 }

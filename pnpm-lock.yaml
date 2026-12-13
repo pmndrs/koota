@@ -36,6 +36,9 @@ catalogs:
     '@vitejs/plugin-react-swc':
       specifier: ^4.3.3
       version: 4.3.3
+    '@webgpu/types':
+      specifier: ^0.1.74
+      version: 0.1.74
     directed:
       specifier: ^0.1.6
       version: 0.1.6
@@ -197,6 +200,25 @@ importers:
         version: 6.3.1(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@webgpu/types':
         specifier: 0.1.74
+        version: 0.1.74
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15)
+
+  examples/galaxy-formation:
+    dependencies:
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      math:
+        specifier: 'catalog:'
+        version: 0.0.0-canary-20261203-14f51529
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@webgpu/types':
+        specifier: 'catalog:'
         version: 0.1.74
       vite:
         specifier: 'catalog:'

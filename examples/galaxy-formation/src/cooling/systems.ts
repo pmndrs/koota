@@ -1,7 +1,7 @@
-import type { World } from 'koota';
-import { Gas, type GasRecord } from '../gas/traits';
+import { R, type World } from 'koota';
+import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
-import { Clock, type ClockRecord, Time } from '../time/traits';
+import { Clock, Time } from '../time/traits';
 import {
   ADIABATIC_INDEX,
   energyOf,
@@ -38,7 +38,8 @@ export function temperatureOf(density: number, energy: number) {
   return equilibrium.temperature;
 }
 
-const step = { now: 0, delta: 0, start: 0, density: 0, metals: 0 };
+// The gas being cooled: how long its step lasted, and its energy, density and metals at its start
+const step = { delta: 0, start: 0, density: 0, metals: 0 };
 // Converts erg/g/s to simulation energy per unit mass per megayear
 const RATE = MEGAYEAR / (VELOCITY * 100) ** 2;
 // Converts simulation density to g/cm³
@@ -79,17 +80,20 @@ function miss(energy: number) {
   return energy - step.start + step.delta * coolingRate(step.density, energy, step.metals);
 }
 
-function cool(gas: GasRecord, clock: ClockRecord) {
-  if (clock.end !== step.now) return;
-  step.delta = (clock.end - clock.start) * TICK;
-  step.start = gas.energy;
-  step.density = gas.density;
-  step.metals = gas.metals;
+/**
+ * The internal energy per unit mass gas ends a step of delta megayears with, from the energy,
+ * density and metal mass fraction it started with.
+ */
+function cool(delta: number, start: number, density: number, metals: number) {
+  step.delta = delta;
+  step.start = start;
+  step.density = density;
+  step.metals = metals;
 
   // Brackets the answer within a factor of 1.1, below the start when the gas cools and above it
   // when it heats
-  let low = gas.energy;
-  let high = gas.energy;
+  let low = start;
+  let high = start;
   let lowMiss = miss(low);
   let highMiss = lowMiss;
   for (let i = 0; i < 100 && lowMiss > 0; i++) {
@@ -125,7 +129,7 @@ function cool(gas: GasRecord, clock: ClockRecord) {
       side = -1;
     }
   }
-  gas.energy = Math.max(energy, floorEnergy(hydrogenDensity(gas.density)));
+  return Math.max(energy, floorEnergy(hydrogenDensity(density)));
 }
 
 /**
@@ -135,6 +139,11 @@ function cool(gas: GasRecord, clock: ClockRecord) {
  * way GADGET does, Katz et al. 1996.
  */
 export function coolGas(world: World) {
-  step.now = world.get(Time)!.now;
-  world.query(Gas, Clock).each(cool);
+  const { now } = world.get(Time)!;
+  world.query(Gas, R(Clock)).eachTable(({ energy, density, metals }, { start, end }, { count }) => {
+    for (let row = 0; row < count; row++) {
+      if (end[row] !== now) continue;
+      energy[row] = cool((end[row] - start[row]) * TICK, energy[row], density[row], metals[row]);
+    }
+  });
 }

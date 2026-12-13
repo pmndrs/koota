@@ -1,41 +1,42 @@
-import { vec3, type Vec3 } from 'math';
+import { Not, R, type World } from 'koota';
+import { vec3 } from 'math';
+import { BlackHole } from '../../black-holes/traits';
+import { Position } from '../../bodies/traits';
 import { G, LIGHT_SPEED } from '../../units';
-import type { HoleData } from '../snapshot';
-import { addSprite, type Renderer } from './renderer';
+import { addSprite } from './renderer';
+import { Frame, Marker, OrbitCamera, Pace, WebGPURenderer } from './traits';
 
-// Where each black hole is shown. The simulation moves a black hole to the deepest point of the
-// potential near it each step, a stand in for the dynamical friction that keeps a real one at its
-// galaxy's center. Within the softening the well is nearly flat, so it hops between neighbors. A
-// real black hole would drift along the middle of those hops, so the marker eases after them
-const shown: Vec3[] = [];
 const target = vec3.create();
 
-// Where the view centers, the shown place of the first black hole
-export const focus = vec3.create();
+/**
+ * Eases where each black hole is shown after where it is, over about half a second, and keeps the
+ * galaxy in view as it drifts by looking at the first. Sprites are placed from there.
+ */
+export function followBlackHoles(world: World) {
+  // A black hole is first shown where it is
+  world
+    .query(Position, BlackHole, Not(Marker))
+    .select(R(Position))
+    .each(({ x, y, z }, entity) => entity.add(Marker({ position: [x, y, z] })));
 
-/** Eases where each black hole is shown after where it is, over about half a second. */
-export function followBlackHoles(holes: HoleData[], seconds: number) {
-  const blend = 1 - Math.exp(-seconds / 0.5);
-  holes.forEach((hole, i) => {
-    vec3.set(target, hole.x, hole.y, hole.z);
-    if (i >= shown.length) shown.push(vec3.clone(target));
-    else vec3.lerp(shown[i], shown[i], target, blend);
+  const blend = 1 - Math.exp(-world.get(Frame)!.seconds / 0.5);
+  world.query(Marker, R(Position), BlackHole).each((marker, { x, y, z }) => {
+    vec3.set(target, x, y, z);
+    vec3.lerp(marker.position, marker.position, target, blend);
   });
-  shown.length = holes.length;
-  if (shown.length > 0) vec3.copy(focus, shown[0]);
+
+  const first = world.queryFirst(Marker, BlackHole);
+  if (!first) return;
+  const { position } = first.get(Marker)!;
+  vec3.copy(world.get(OrbitCamera)!.target, position);
+  vec3.copy(world.get(WebGPURenderer)!.origin, position);
 }
 
-/**
- * Draws distant black holes as points and supplies the lens and disk of the one in focus.
- */
-export function drawBlackHoles(
-  renderer: Renderer,
-  holes: HoleData[],
-  distance: number,
-  seconds: number
-) {
-  holes.forEach((hole, i) => {
-    const [x, y, z] = shown[i];
+/** Draws distant black holes as points and supplies the lens and disk of the one in focus. */
+export function drawBlackHoles(world: World) {
+  const renderer = world.get(WebGPURenderer)!;
+  const distance = world.get(OrbitCamera)!.orbit[0];
+  world.query(R(BlackHole, Marker)).each((hole, { position: [x, y, z] }) => {
     // Gas falling in shines as the share of the Eddington limit it feeds at, which for a million
     // suns is 30 billion suns, so a black hole feeding at a hundredth of its limit is a bright
     // point at the galaxy's heart, one near its limit a quasar outshining the galaxy, and a quiet
@@ -48,16 +49,19 @@ export function drawBlackHoles(
   });
 
   const lens = renderer.lens;
-  const hole = holes[0];
-  if (!hole) {
+  const first = world.queryFirst(Marker, BlackHole);
+  if (!first) {
     lens.mass = 0;
     lens.heat = 0;
     return;
   }
-  [lens.x, lens.y, lens.z] = shown[0];
+  const hole = first.get(BlackHole)!;
+  [lens.x, lens.y, lens.z] = first.get(Marker)!.position;
   lens.mass = (G * hole.mass) / LIGHT_SPEED ** 2;
   // Compress the range of feeding rates so even a trickle shows, and ease over individual steps.
-  // Disk orbits run in viewing seconds since a single galaxy step spans many orbits.
+  // Disk orbits run in viewing seconds since a single galaxy step spans many orbits, and hold
+  // while the simulation is paused
+  const seconds = world.get(Pace)!.speed > 0 ? world.get(Frame)!.seconds : 0;
   lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * (1 - Math.exp(-seconds / 0.3));
   lens.time += seconds;
 }

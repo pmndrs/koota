@@ -1,7 +1,7 @@
-import type { Entity, World } from 'koota';
+import { access, record, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
-import { Gas, type GasRecord } from '../gas/traits';
+import { Gas } from '../gas/traits';
 import { findAround, found, gasTree } from '../gas/tree';
 
 type Vector = { x: number; y: number; z: number };
@@ -37,12 +37,17 @@ export const surroundings = {
   neighbors: [] as Neighbor[],
 };
 
-const velocity = Velocity.record();
-const gasRecord = Gas.record() as GasRecord;
+const gases = access(Gas);
+const masses = access(Mass);
+const velocities = access(Velocity);
+// One record of each, filled again for each neighbor
+const gas = record(Gas);
+const mass = record(Mass);
+const velocity = record(Velocity);
 
 /** Gathers the NEIGHBORS nearest gas particles around a black hole and smooths over them. */
 export function survey(world: World, position: Vector, own: Vector) {
-  const gas = world.query(Position, Velocity, Mass, Gas);
+  const isGas = world.query(Position, Velocity, Mass, Gas);
   const neighbors: Neighbor[] = [];
   findAround(position.x, position.y, position.z, NEIGHBORS, 0.5);
 
@@ -50,12 +55,12 @@ export function survey(world: World, position: Vector, own: Vector) {
     const j = found.indices[n];
     const entity = gasTree.entities[j];
     // The tree was built at the start of the step, and some of its gas has since formed stars
-    if (!gas.has(entity)) continue;
+    if (!isGas.has(entity)) continue;
     const dx = gasTree.x[j] - position.x;
     const dy = gasTree.y[j] - position.y;
     const dz = gasTree.z[j] - position.z;
-    gas.select(Velocity).get(entity, velocity);
-    gas.select(Gas).get(entity, gasRecord);
+    velocities.readInto(world, entity, velocity);
+    gases.readInto(world, entity, gas);
     neighbors.push({
       entity,
       dx,
@@ -63,12 +68,12 @@ export function survey(world: World, position: Vector, own: Vector) {
       dz,
       r: Math.hypot(dx, dy, dz),
       w: 0,
-      mass: entity.get(Mass)!.value,
-      energy: gasRecord.energy,
-      density: gasRecord.density,
-      soundSpeed: gasRecord.soundSpeed,
-      smoothing: gasRecord.smoothing,
-      metals: gasRecord.metals,
+      mass: masses.readInto(world, entity, mass).value,
+      energy: gas.energy,
+      density: gas.density,
+      soundSpeed: gas.soundSpeed,
+      smoothing: gas.smoothing,
+      metals: gas.metals,
       vx: velocity.x - own.x,
       vy: velocity.y - own.y,
       vz: velocity.z - own.z,

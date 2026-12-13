@@ -64,7 +64,7 @@ function swallow(world: World, entity: Entity) {
 
 export function feedBlackHoles(world: World) {
   const delta = world.get(Time)!.delta;
-  for (const entity of world.query(BlackHole, Position, Velocity, Mass).toArray()) {
+  for (const entity of world.query(BlackHole, Position, Velocity, Mass)) {
     accrete(world, entity, delta);
     swallow(world, entity);
   }

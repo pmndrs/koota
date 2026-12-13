@@ -1,14 +1,12 @@
-import type { Entity, World } from 'koota';
+import { R, type Entity, type World } from 'koota';
 import { shortenStep } from '../bodies/motion';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
-import { TICK } from '../time/steps';
-import { Clock, type ClockRecord, Time } from '../time/traits';
+import { TICK, ticksFor } from '../time/steps';
+import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX } from '../units';
 import { kernel, kernelSlope, NEIGHBORS } from './kernel';
-import { Gas, type GasRecord } from './traits';
+import { Gas, type GasColumns } from './traits';
 import { addGas, found, findNear, gasTree, refreshReach, resizeGasTree, updateGasTree } from './tree';
-
-type Vector = { x: number; y: number; z: number };
 
 // Monaghan 1997 artificial viscosity, which turns the kinetic energy of colliding flows into heat
 // in shocks the way real gas does in a thin shock front
@@ -19,8 +17,10 @@ const COURANT = 0.15;
 // would not notice a neighbor that a shock or a supernova just set moving, Saitoh & Makino 2009
 const NEIGHBOR_RATIO = 4;
 
-// What each particle brings to its pairs this step, by its place in the neighbor tree. Particles
-// whose step has not ended bring what they had when it last did
+// What each particle brings to its pairs this step, by its place in the neighbor tree. A pair can
+// span two tables, so the tables' columns are copied end to end here, and a particle's place is
+// its row past the rows of the tables before it. Particles whose step has not ended bring what
+// they had when it last did
 const particles = {
   mass: new Float64Array(0),
   vx: new Float64Array(0),
@@ -35,39 +35,16 @@ const particles = {
   step: new Float64Array(0),
   // The longest step the neighbors of an active particle allow it
   limit: new Float64Array(0),
+  // The longest step a particle beside it allows one whose step has not ended, which then ends
+  // sooner once the forces are done
+  wake: new Float64Array(0),
 };
-const walk = { now: 0, half: 0, active: 0 };
-// Neighbors on steps too long for a particle beside them, to wake once the forces are done
-const sleepers = new Map<Entity, number>();
 
 function resizeParticles(size: number) {
   if (particles.mass.length >= size) return;
   for (const key of Object.keys(particles) as (keyof typeof particles)[]) {
     particles[key] = new Float64Array(size);
   }
-}
-
-function place(
-  position: Vector,
-  velocity: Vector,
-  mass: { value: number },
-  gas: GasRecord,
-  clock: ClockRecord,
-  entity: Entity
-) {
-  const i = addGas(entity, position.x, position.y, position.z, gas.smoothing);
-  particles.mass[i] = mass.value;
-  particles.vx[i] = velocity.x;
-  particles.vy[i] = velocity.y;
-  particles.vz[i] = velocity.z;
-  particles.density[i] = gas.density;
-  particles.term[i] = gas.density > 0 ? gas.pressure / (gas.density * gas.density) : 0;
-  particles.sound[i] = gas.soundSpeed;
-  particles.balsara[i] = gas.balsara;
-  particles.step[i] = clock.end === walk.now ? 0 : (clock.end - clock.start) * TICK;
-  if (clock.end === walk.now) walk.active++;
-  particles.limit[i] = Infinity;
-  gas.index = i;
 }
 
 // The distances to the particles the last search found, so the kernel radius can be adjusted
@@ -97,15 +74,14 @@ function neighborsWithin(h: number) {
 /**
  * Finds the kernel radius that holds the target number of neighbors, then sums the density and
  * the divergence and curl of the velocity over them. The divergence and curl tell shocks, where
- * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995.
+ * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995. The
+ * particle is at a row of the gas columns and at place i in the tree.
  */
-function estimateDensity(gas: GasRecord) {
-  const i = gas.index;
-  if (particles.step[i] !== 0) return;
+function estimateDensity(gas: GasColumns, row: number, i: number) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
-  let h = gas.smoothing;
+  let h = gas.smoothing[row];
   let reach = 0;
   for (let iteration = 0; iteration < 12; iteration++) {
     if (h > reach) {
@@ -144,31 +120,35 @@ function estimateDensity(gas: GasRecord) {
     curlZ -= slope * (vx * dy - vy * dx);
   }
 
-  const energy = Math.max(gas.energy, 0);
-  gas.smoothing = h;
-  gas.density = density;
-  gas.pressure = (ADIABATIC_INDEX - 1) * density * energy;
-  gas.soundSpeed = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
+  const energy = Math.max(gas.energy[row], 0);
+  const pressure = (ADIABATIC_INDEX - 1) * density * energy;
+  const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
   const shock = Math.abs(divergence) / density;
   const shear = Math.hypot(curlX, curlY, curlZ) / density;
-  gas.balsara = shock / (shock + shear + (1e-4 * gas.soundSpeed) / h);
+  const balsara = shock / (shock + shear + (1e-4 * sound) / h);
+  gas.smoothing[row] = h;
+  gas.density[row] = density;
+  gas.pressure[row] = pressure;
+  gas.soundSpeed[row] = sound;
+  gas.balsara[row] = balsara;
 
   gasTree.h[i] = h;
   particles.density[i] = density;
-  particles.term[i] = gas.pressure / (density * density);
-  particles.sound[i] = gas.soundSpeed;
-  particles.balsara[i] = gas.balsara;
+  particles.term[i] = pressure / (density * density);
+  particles.sound[i] = sound;
+  particles.balsara[i] = balsara;
 }
 
+// What the pairs of one particle add up to
+const pairs = { x: 0, y: 0, z: 0, heating: 0, step: 0 };
+
 /**
- * Adds the pressure and viscous forces from every particle that shares a kernel with this one,
- * and the heating they do. Each pair's force is the same both ways, so when both particles are
- * active momentum is kept exactly. The step is limited to the time a sound wave or shock takes to
- * cross a fraction of the kernel, and neighbors on much longer steps are woken.
+ * Sums the pressure and viscous forces from every particle that shares a kernel with the one at
+ * place i, and the heating they do. Each pair's force is the same both ways, so when both
+ * particles are active momentum is kept exactly. The step is limited to the time a sound wave or
+ * shock takes to cross a fraction of the kernel, and neighbors on much longer steps are woken.
  */
-function applyPressure(gas: GasRecord, acceleration: Vector, clock: ClockRecord) {
-  const i = gas.index;
-  if (particles.step[i] !== 0) return;
+function sumPairs(i: number) {
   const p = particles;
   const x = gasTree.x[i];
   const y = gasTree.y[i];
@@ -213,28 +193,19 @@ function applyPressure(gas: GasRecord, acceleration: Vector, clock: ClockRecord)
     heating += p.mass[j] * (p.term[i] * slopeI + (viscosity * meanSlope) / 2) * closing;
   }
 
-  acceleration.x += ax;
-  acceleration.y += ay;
-  acceleration.z += az;
-  gas.energyRate = heating;
-  const step = Math.min((COURANT * h) / signal, p.limit[i]);
-  clock.limit = Math.min(clock.limit, step);
+  pairs.x = ax;
+  pairs.y = ay;
+  pairs.z = az;
+  pairs.heating = heating;
+  pairs.step = Math.min((COURANT * h) / signal, p.limit[i]);
 
   // The search results still hold the neighbors
-  const longest = NEIGHBOR_RATIO * step;
+  const longest = NEIGHBOR_RATIO * pairs.step;
   for (let n = 0; n < count; n++) {
     const j = found.indices[n];
     if (p.step[j] === 0) p.limit[j] = Math.min(p.limit[j], longest);
-    else if (p.step[j] > longest) {
-      const entity = gasTree.entities[j];
-      sleepers.set(entity, Math.min(sleepers.get(entity) ?? Infinity, longest));
-    }
+    else if (p.step[j] > longest) p.wake[j] = Math.min(p.wake[j], longest);
   }
-}
-
-function applyLimit(gas: GasRecord, clock: ClockRecord) {
-  const limit = particles.limit[gas.index];
-  if (particles.step[gas.index] === 0 && limit < clock.limit) clock.limit = limit;
 }
 
 /**
@@ -243,34 +214,98 @@ function applyLimit(gas: GasRecord, clock: ClockRecord) {
  */
 export function updateGas(world: World) {
   const gas = world.query(Position, Velocity, Mass, Acceleration, Gas, Clock);
-  walk.now = world.get(Time)!.now;
+  const { now } = world.get(Time)!;
   resizeGasTree(gas.length);
   resizeParticles(gasTree.x.length);
-  walk.active = 0;
-  gas.select(Position, Velocity, Mass, Gas, Clock).each(place);
+  const p = particles;
+
+  let active = 0;
+  gas
+    .select(R(Position, Velocity, Mass, Gas, Clock))
+    .eachTable((position, velocity, mass, gas, { start, end }, { count, entities }) => {
+      const at = addGas(entities, position.x, position.y, position.z, gas.smoothing, count);
+      let due = 0;
+      for (let row = 0; row < count; row++) {
+        const i = at + row;
+        const density = gas.density[row];
+        p.mass[i] = mass.value[row];
+        p.vx[i] = velocity.x[row];
+        p.vy[i] = velocity.y[row];
+        p.vz[i] = velocity.z[row];
+        p.density[i] = density;
+        p.term[i] = density > 0 ? gas.pressure[row] / (density * density) : 0;
+        p.sound[i] = gas.soundSpeed[row];
+        p.balsara[i] = gas.balsara[row];
+        p.step[i] = end[row] === now ? 0 : (end[row] - start[row]) * TICK;
+        if (end[row] === now) due++;
+        p.limit[i] = Infinity;
+        p.wake[i] = Infinity;
+      }
+      active += due;
+    });
   // The tree is built again when all the gas is active, and refit to where it moved between
-  updateGasTree(walk.active === gasTree.count);
+  updateGasTree(active === gasTree.count);
   if (gasTree.count === 0) return;
 
-  gas.select(Gas).each(estimateDensity);
+  gas.select(Gas).eachTable((gas, { count, offset }) => {
+    for (let row = 0; row < count; row++) {
+      if (p.step[offset + row] === 0) estimateDensity(gas, row, offset + row);
+    }
+  });
   refreshReach();
-  sleepers.clear();
-  gas.select(Gas, Acceleration, Clock).each(applyPressure);
-  // A particle that took its forces before a neighbor limited it still needs the limit
-  gas.select(Gas, Clock).each(applyLimit);
-  for (const [entity, step] of sleepers) shortenGasStep(world, entity, step);
-}
 
-function heat(gas: GasRecord, clock: ClockRecord) {
-  if (clock.end !== walk.now && clock.start !== walk.now) return;
-  const half = ((clock.end - clock.start) * TICK) / 2;
-  gas.energy = Math.max(gas.energy + gas.energyRate * half, 0);
+  gas
+    .select(Gas, Acceleration, Clock)
+    .eachTable((gas, acceleration, { limit }, { count, offset }) => {
+      for (let row = 0; row < count; row++) {
+        if (p.step[offset + row] !== 0) continue;
+        sumPairs(offset + row);
+        acceleration.x[row] += pairs.x;
+        acceleration.y[row] += pairs.y;
+        acceleration.z[row] += pairs.z;
+        gas.energyRate[row] = pairs.heating;
+        limit[row] = Math.min(limit[row], pairs.step);
+      }
+    });
+
+  gas
+    .select(Gas, Velocity, R(Acceleration), Clock)
+    .eachTable((gas, velocity, acceleration, { end, limit }, { count, offset }) => {
+      for (let row = 0; row < count; row++) {
+        const i = offset + row;
+        // A particle that took its forces before a neighbor limited it still needs the limit
+        if (p.step[i] === 0) {
+          if (p.limit[i] < limit[row]) limit[row] = p.limit[i];
+          continue;
+        }
+        if (p.wake[i] === Infinity) continue;
+
+        // A woken particle ends its step sooner, as shortenGasStep does for one entity. The
+        // half kick and half step of heating it began with assumed the longer step, so the
+        // part of each beyond the new end is taken back
+        limit[row] = Math.min(limit[row], p.wake[i]);
+        const sooner = now + ticksFor(now, p.wake[i]);
+        if (sooner >= end[row]) continue;
+        const cut = (end[row] - sooner) * TICK;
+        velocity.x[row] -= (acceleration.x[row] * cut) / 2;
+        velocity.y[row] -= (acceleration.y[row] * cut) / 2;
+        velocity.z[row] -= (acceleration.z[row] * cut) / 2;
+        gas.energy[row] = Math.max(gas.energy[row] - (gas.energyRate[row] * cut) / 2, 0);
+        end[row] = sooner;
+      }
+    });
 }
 
 /** Applies half a step of heating from compression and shocks, alongside the half kicks. */
 export function heatGas(world: World) {
-  walk.now = world.get(Time)!.now;
-  world.query(Gas, Clock).each(heat);
+  const { now } = world.get(Time)!;
+  world.query(Gas, R(Clock)).eachTable(({ energy, energyRate }, { start, end }, { count }) => {
+    for (let row = 0; row < count; row++) {
+      if (end[row] !== now && start[row] !== now) continue;
+      const half = ((end[row] - start[row]) * TICK) / 2;
+      energy[row] = Math.max(energy[row] + energyRate[row] * half, 0);
+    }
+  });
 }
 
 /** The step limit for a particle whose sound speed or speed just jumped, so it stays stable. */
@@ -282,6 +317,6 @@ export function stepForKick(smoothing: number, signal: number) {
 export function shortenGasStep(world: World, entity: Entity, duration: number) {
   const cut = shortenStep(world, entity, duration);
   if (cut === 0) return;
-  const gas = entity.get(Gas)!;
-  entity.set(Gas, { ...gas, energy: Math.max(gas.energy - (gas.energyRate * cut) / 2, 0) });
+  const { energy, energyRate } = entity.get(Gas)!;
+  entity.set(Gas, { energy: Math.max(energy - (energyRate * cut) / 2, 0) });
 }

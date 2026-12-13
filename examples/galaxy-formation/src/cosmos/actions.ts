@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { createActions, R, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { DarkMatter } from '../dark-matter/traits';
 import { NEIGHBORS } from '../gas/kernel';
@@ -95,28 +95,36 @@ function seedGas(world: World) {
 function center(world: World, kind: typeof DarkMatter | typeof Gas) {
   const sum = { mass: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   const matter = world.query(kind, Position, Velocity, Mass);
-  matter.select(Position, Velocity, Mass).each((position, velocity, mass) => {
-    sum.mass += mass.value;
-    sum.x += position.x * mass.value;
-    sum.y += position.y * mass.value;
-    sum.z += position.z * mass.value;
-    sum.vx += velocity.x * mass.value;
-    sum.vy += velocity.y * mass.value;
-    sum.vz += velocity.z * mass.value;
+  matter.select(R(Position, Velocity, Mass)).eachTable((position, velocity, mass, { count }) => {
+    for (let row = 0; row < count; row++) {
+      const m = mass.value[row];
+      sum.mass += m;
+      sum.x += position.x[row] * m;
+      sum.y += position.y[row] * m;
+      sum.z += position.z[row] * m;
+      sum.vx += velocity.x[row] * m;
+      sum.vy += velocity.y[row] * m;
+      sum.vz += velocity.z[row] * m;
+    }
   });
-  matter.select(Position, Velocity).each((position, velocity) => {
-    position.x -= sum.x / sum.mass;
-    position.y -= sum.y / sum.mass;
-    position.z -= sum.z / sum.mass;
-    velocity.x -= sum.vx / sum.mass;
-    velocity.y -= sum.vy / sum.mass;
-    velocity.z -= sum.vz / sum.mass;
+  matter.select(Position, Velocity).eachTable((position, velocity, { count }) => {
+    for (let row = 0; row < count; row++) {
+      position.x[row] -= sum.x / sum.mass;
+      position.y[row] -= sum.y / sum.mass;
+      position.z[row] -= sum.z / sum.mass;
+      velocity.x[row] -= sum.vx / sum.mass;
+      velocity.y[row] -= sum.vy / sum.mass;
+      velocity.z[row] -= sum.vz / sum.mass;
+    }
   });
 }
 
-export function initializeCosmos(world: World) {
-  seedHalo(world);
-  seedGas(world);
-  center(world, DarkMatter);
-  center(world, Gas);
-}
+export const cosmosActions = createActions((world) => ({
+  /** Fills the world with a halo of dark matter and the hot gas held in it, both at rest. */
+  initialize: () => {
+    seedHalo(world);
+    seedGas(world);
+    center(world, DarkMatter);
+    center(world, Gas);
+  },
+}));

@@ -1,5 +1,5 @@
 import type { Entity } from 'koota';
-import { addPoint, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
+import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
 
 // Barnes-Hut gravity over an octree of the bodies. Every node keeps the total mass and center of
 // mass of the bodies under it, so a node far enough away pulls like a single body, and a step
@@ -24,7 +24,7 @@ const nodes = {
 // Nodes still to visit while summing the pull on a body
 const stack = new Int32Array(256);
 
-/** Empties the tree for a number of bodies, which addBody then fills. */
+/** Empties the tree for a number of bodies, which addBodies then fills. */
 export function resizeBodies(count: number) {
   resizeTree(tree, count);
   if (masses.added.length >= tree.x.length) return;
@@ -36,8 +36,17 @@ export function resizeBodies(count: number) {
   }
 }
 
-export function addBody(entity: Entity, x: number, y: number, z: number, mass: number) {
-  masses.added[addPoint(tree, entity, x, y, z)] = mass;
+/** Adds the bodies in the first count rows of a table's columns. */
+export function addBodies(
+  entities: readonly Entity[],
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  z: ArrayLike<number>,
+  mass: ArrayLike<number>,
+  count: number
+) {
+  const at = addPoints(tree, entities, x, y, z, count);
+  for (let row = 0; row < count; row++) masses.added[at + row] = mass[row];
 }
 
 /**

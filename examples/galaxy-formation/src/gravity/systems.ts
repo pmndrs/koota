@@ -1,54 +1,14 @@
-import type { Entity, World } from 'koota';
-import { Acceleration, Mass, type MassColumns, Position, type VectorColumns } from '../bodies/traits';
-import { Clock, type ClockColumns, type ClockRecord, Time } from '../time/traits';
+import { R, type World } from 'koota';
+import { Acceleration, Mass, Position } from '../bodies/traits';
+import { Clock, Time } from '../time/traits';
 import { G } from '../units';
 import { ACCURACY, OPENING_ANGLE, SOFTENING } from './config';
-import { addBody, pullAt, resizeBodies, updateBodyTree } from './tree';
-
-type Vector = { x: number; y: number; z: number };
+import { addBodies, pullAt, resizeBodies, updateBodyTree } from './tree';
 
 const pull = { x: 0, y: 0, z: 0 };
-// The sum of the active bodies' forces, and the mean leftover pull measured when all were active,
-// which exact gravity would leave at zero
-const total = { x: 0, y: 0, z: 0, mass: 0 };
+// The mean leftover pull measured when every body was last active, which exact gravity would leave
+// at zero
 const drift = { x: 0, y: 0, z: 0 };
-const walk = { now: 0, active: 0 };
-
-function collect(position: Vector, mass: { value: number }, clock: ClockRecord, entity: Entity) {
-  addBody(entity, position.x, position.y, position.z, mass.value);
-  if (clock.end === walk.now) walk.active++;
-}
-
-function accelerate(
-  position: VectorColumns,
-  mass: MassColumns,
-  acceleration: VectorColumns,
-  clock: ClockColumns,
-  row: number
-) {
-  if (clock.end[row] !== walk.now) return;
-  pullAt(position.x[row], position.y[row], position.z[row], OPENING_ANGLE, SOFTENING, pull);
-  acceleration.x[row] = G * pull.x;
-  acceleration.y[row] = G * pull.y;
-  acceleration.z[row] = G * pull.z;
-
-  const m = mass.value[row];
-  total.x += acceleration.x[row] * m;
-  total.y += acceleration.y[row] * m;
-  total.z += acceleration.z[row] * m;
-  total.mass += m;
-  walk.active++;
-}
-
-function cancelDrift(acceleration: VectorColumns, clock: ClockColumns, row: number) {
-  if (clock.end[row] !== walk.now) return;
-  acceleration.x[row] -= drift.x;
-  acceleration.y[row] -= drift.y;
-  acceleration.z[row] -= drift.z;
-  // No body may fall more than a small share of the softening in one step
-  const pull = Math.hypot(acceleration.x[row], acceleration.y[row], acceleration.z[row]);
-  clock.limit[row] = Math.min(clock.limit[row], Math.sqrt((2 * ACCURACY * SOFTENING) / pull));
-}
 
 /**
  * Every body pulls on every other, dark matter, gas, stars and black holes alike, and the bodies
@@ -57,23 +17,59 @@ function cancelDrift(acceleration: VectorColumns, clock: ClockColumns, row: numb
  * every body is active the leftover is measured, and it is taken back from every pull.
  */
 export function updateGravity(world: World) {
-  const query = world.query(Position, Mass, Acceleration, Clock);
-  if (query.length === 0) return;
-  walk.now = world.get(Time)!.now;
+  const bodies = world.query(Position, Mass, Acceleration, Clock);
+  const total = bodies.length;
+  if (total === 0) return;
+  const { now } = world.get(Time)!;
 
-  resizeBodies(query.length);
-  walk.active = 0;
-  query.select(Position, Mass, Clock).each(collect);
+  // The tree takes each table's columns as they are, and its points keep the order of the walk
+  resizeBodies(total);
+  let active = 0;
+  bodies
+    .select(R(Position, Mass, Clock))
+    .eachTable((position, mass, { end }, { count, entities }) => {
+      addBodies(entities, position.x, position.y, position.z, mass.value, count);
+      let due = 0;
+      for (let row = 0; row < count; row++) if (end[row] === now) due++;
+      active += due;
+    });
   // The tree is built again when every body is active, and refit to where they moved between
-  updateBodyTree(walk.active === query.length);
+  updateBodyTree(active === total);
 
-  total.x = total.y = total.z = total.mass = 0;
-  walk.active = 0;
-  query.select(Position, Mass, Acceleration, Clock).eachRow(accelerate);
-  if (walk.active === query.length) {
-    drift.x = total.x / total.mass;
-    drift.y = total.y / total.mass;
-    drift.z = total.z / total.mass;
+  // The sum of the active bodies' forces
+  const sum = { x: 0, y: 0, z: 0, mass: 0 };
+  bodies
+    .select(R(Position, Mass), Acceleration, R(Clock))
+    .eachTable((position, mass, acceleration, { end }, { count }) => {
+      for (let row = 0; row < count; row++) {
+        if (end[row] !== now) continue;
+        pullAt(position.x[row], position.y[row], position.z[row], OPENING_ANGLE, SOFTENING, pull);
+        acceleration.x[row] = G * pull.x;
+        acceleration.y[row] = G * pull.y;
+        acceleration.z[row] = G * pull.z;
+
+        const m = mass.value[row];
+        sum.x += acceleration.x[row] * m;
+        sum.y += acceleration.y[row] * m;
+        sum.z += acceleration.z[row] * m;
+        sum.mass += m;
+      }
+    });
+  if (active === total) {
+    drift.x = sum.x / sum.mass;
+    drift.y = sum.y / sum.mass;
+    drift.z = sum.z / sum.mass;
   }
-  query.select(Acceleration, Clock).eachRow(cancelDrift);
+
+  bodies.select(Acceleration, Clock).eachTable((acceleration, { end, limit }, { count }) => {
+    for (let row = 0; row < count; row++) {
+      if (end[row] !== now) continue;
+      acceleration.x[row] -= drift.x;
+      acceleration.y[row] -= drift.y;
+      acceleration.z[row] -= drift.z;
+      // No body may fall more than a small share of the softening in one step
+      const fall = Math.hypot(acceleration.x[row], acceleration.y[row], acceleration.z[row]);
+      limit[row] = Math.min(limit[row], Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
+    }
+  });
 }

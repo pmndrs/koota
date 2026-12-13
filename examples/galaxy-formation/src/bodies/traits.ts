@@ -1,11 +1,10 @@
-import { trait } from 'koota';
+import { f64, trait } from 'koota';
 
-export const Position = trait({ x: 0, y: 0, z: 0 });
-export const Velocity = trait({ x: 0, y: 0, z: 0 });
-export const Mass = trait({ value: 0 });
+// Kiloparsecs, kiloparsecs per megayear and solar masses. Every number a system walks is a double
+// in a typed column, so a step reads and writes whole tables in place. A body is slowed over many
+// thousands of small steps, which single precision would round away
+export const Position = trait({ x: f64(0), y: f64(0), z: f64(0) });
+export const Velocity = trait({ x: f64(0), y: f64(0), z: f64(0) });
+export const Mass = trait({ value: f64(0) });
 // Set by gravity and added to by the forces of other domains, then applied in the kicks
-export const Acceleration = trait({ x: 0, y: 0, z: 0 });
-
-// The columns eachRow hands over for vector and mass traits
-export type VectorColumns = { x: number[]; y: number[]; z: number[] };
-export type MassColumns = { value: number[] };
+export const Acceleration = trait({ x: f64(0), y: f64(0), z: f64(0) });

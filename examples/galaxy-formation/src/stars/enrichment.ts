@@ -1,4 +1,4 @@
-import type { Entity, World } from 'koota';
+import { access, R, record, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
 import { Gas } from '../gas/traits';
@@ -25,68 +25,15 @@ function typeIa(age: number) {
   return 2e-3 * (1 - Math.exp(-age / 2000));
 }
 
-const step = { now: 0 };
-const weights: number[] = [];
-const receivers: Entity[] = [];
-
-function enrich(world: World, star: Entity) {
-  const clock = star.get(Clock)!;
-  if (clock.end !== step.now) return;
-  const record = star.get(Star)!;
-  const before = Math.max(record.age - (clock.end - clock.start) * TICK, 0);
-  const returned = record.birthMass * (shed(record.age) - shed(before));
-  const explosions = record.birthMass * (typeIa(record.age) - typeIa(before));
-  // The returned gas carries the metals the stars were born with, and the new ones they made,
-  // 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al. 2016. Each
-  // Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and other metals
-  const ejected = returned + 1.4 * explosions;
-  const metals = returned * (record.metals + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
-  if (ejected <= 0) return;
-
-  const position = star.get(Position)!;
-  const radius = findAround(position.x, position.y, position.z, NEIGHBORS, 0.5);
-  const gas = world.query(Gas);
-  weights.length = 0;
-  receivers.length = 0;
-  let total = 0;
-  for (let n = 0; n < found.count; n++) {
-    const i = found.indices[n];
-    const entity = gasTree.entities[i];
-    // The tree was built at the start of the step, and some of its gas has since formed stars
-    if (!gas.has(entity)) continue;
-    const r = Math.hypot(
-      gasTree.x[i] - position.x,
-      gasTree.y[i] - position.y,
-      gasTree.z[i] - position.z
-    );
-    // Gas at the edge of the search gets a little, so the shares never all vanish
-    const weight = kernel(r, radius * 1.01);
-    weights.push(weight);
-    receivers.push(entity);
-    total += weight;
-  }
-  if (total === 0) return;
-
-  const velocity = star.get(Velocity)!;
-  for (let n = 0; n < receivers.length; n++) {
-    const entity = receivers[n];
-    const share = weights[n] / total;
-    const mass = entity.get(Mass)!.value;
-    const gained = ejected * share;
-    const gasRecord = entity.get(Gas)!;
-    const own = entity.get(Velocity)!;
-    const sum = mass + gained;
-    // The ejecta carry the star's motion, so momentum is conserved
-    entity.set(Velocity, {
-      x: (own.x * mass + velocity.x * gained) / sum,
-      y: (own.y * mass + velocity.y * gained) / sum,
-      z: (own.z * mass + velocity.z * gained) / sum,
-    });
-    entity.set(Gas, { ...gasRecord, metals: (gasRecord.metals * mass + metals * share) / sum });
-    entity.set(Mass, { value: sum });
-  }
-  star.set(Mass, { value: star.get(Mass)!.value - ejected });
-}
+const gases = access(Gas);
+const masses = access(Mass);
+const velocities = access(Velocity);
+// One record of each for reading the gas a star reaches, filled again for each particle
+const gas = record(Gas);
+const mass = record(Mass);
+const velocity = record(Velocity);
+// The gas the last star reached and the share of its ejecta each takes
+const reached = { entities: [] as Entity[], weights: new Float64Array(0), count: 0 };
 
 /**
  * Stars return mass and metals to the gas around them as they age, shared by the kernel the gas
@@ -94,8 +41,70 @@ function enrich(world: World, star: Entity) {
  * star formation, and its metals let the gas cool faster and form stars at lower density.
  */
 export function enrichGas(world: World) {
-  step.now = world.get(Time)!.now;
-  for (const star of world.query(Star, Clock, Position, Velocity, Mass).toArray()) {
-    enrich(world, star);
-  }
+  const { now } = world.get(Time)!;
+  const isGas = world.query(Gas);
+  world
+    .query(R(Star, Clock, Position, Velocity), Mass)
+    .eachTable((star, { start, end }, position, starVelocity, starMass, { count }) => {
+      for (let row = 0; row < count; row++) {
+        if (end[row] !== now) continue;
+        const age = star.age[row];
+        const born = star.birthMass[row];
+        const before = Math.max(age - (end[row] - start[row]) * TICK, 0);
+        const returned = born * (shed(age) - shed(before));
+        const explosions = born * (typeIa(age) - typeIa(before));
+        // The returned gas carries the metals the stars were born with, and the new ones they
+        // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
+        // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
+        // other metals
+        const ejected = returned + 1.4 * explosions;
+        const metals =
+          returned * (star.metals[row] + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
+        if (ejected <= 0) continue;
+
+        const x = position.x[row];
+        const y = position.y[row];
+        const z = position.z[row];
+        const radius = findAround(x, y, z, NEIGHBORS, 0.5);
+        if (reached.weights.length < found.count) reached.weights = new Float64Array(found.count);
+        reached.count = 0;
+        let total = 0;
+        for (let n = 0; n < found.count; n++) {
+          const i = found.indices[n];
+          const entity = gasTree.entities[i];
+          // The tree was built at the start of the step, and some of its gas has since formed
+          // stars
+          if (!isGas.has(entity)) continue;
+          const r = Math.hypot(gasTree.x[i] - x, gasTree.y[i] - y, gasTree.z[i] - z);
+          // Gas at the edge of the search gets a little, so the shares never all vanish
+          const weight = kernel(r, radius * 1.01);
+          reached.entities[reached.count] = entity;
+          reached.weights[reached.count++] = weight;
+          total += weight;
+        }
+        if (total === 0) continue;
+
+        // The gas is in other tables than the star, each particle wherever its row is now, so it
+        // is read and written through its entity
+        for (let n = 0; n < reached.count; n++) {
+          const entity = reached.entities[n];
+          const share = reached.weights[n] / total;
+          const gained = ejected * share;
+          const own = masses.readInto(world, entity, mass).value;
+          const sum = own + gained;
+          // The ejecta carry the star's motion, so momentum is conserved
+          velocities.readInto(world, entity, velocity);
+          velocity.x = (velocity.x * own + starVelocity.x[row] * gained) / sum;
+          velocity.y = (velocity.y * own + starVelocity.y[row] * gained) / sum;
+          velocity.z = (velocity.z * own + starVelocity.z[row] * gained) / sum;
+          velocities.write(world, entity, velocity);
+          gases.readInto(world, entity, gas);
+          gas.metals = (gas.metals * own + metals * share) / sum;
+          gases.write(world, entity, gas);
+          mass.value = sum;
+          masses.write(world, entity, mass);
+        }
+        starMass.value[row] -= ejected;
+      }
+    });
 }

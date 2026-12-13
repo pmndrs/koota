@@ -38,7 +38,7 @@ function heat(world: World, entity: Entity) {
     if (hole.reservoir < neighbor.mass * rise) break;
     hole.reservoir -= neighbor.mass * rise;
     const energy = neighbor.energy + rise;
-    neighbor.entity.set(Gas, { ...neighbor.entity.get(Gas)!, energy });
+    neighbor.entity.set(Gas, { energy });
     // The particle's sound speed leaps, so its step must be short enough to follow it
     const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
     shortenGasStep(world, neighbor.entity, stepForKick(neighbor.smoothing, sound));
@@ -52,5 +52,5 @@ function heat(world: World, entity: Entity) {
 
 export function heatAroundBlackHoles(world: World) {
   world.get(Outbursts)!.length = 0;
-  for (const entity of world.query(BlackHole, Position, Velocity).toArray()) heat(world, entity);
+  for (const entity of world.query(BlackHole, Position, Velocity)) heat(world, entity);
 }

@@ -1,13 +1,11 @@
-import type { Entity, World } from 'koota';
+import { R, type World } from 'koota';
 import { Mass } from '../bodies/traits';
 import { equationOfState } from '../cooling/systems';
-import { Gas, type GasRecord } from '../gas/traits';
+import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
-import { Clock, type ClockRecord, Time } from '../time/traits';
+import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX, G, hydrogenDensity } from '../units';
 import { Star } from './traits';
-
-const step = { now: 0 };
 
 /**
  * The hydrogen density in atoms per cm³ above which gas of a metal mass fraction turns cold and
@@ -32,27 +30,28 @@ function formationRate(pressure: number) {
   return (151.5 / surface) * (surface / 1e6) ** 1.4;
 }
 
-function form(gas: GasRecord, clock: ClockRecord, mass: { value: number }, entity: Entity) {
-  if (clock.end !== step.now) return;
-  const hydrogen = hydrogenDensity(gas.density);
-  if (hydrogen < threshold(gas.metals)) return;
-  // Gas well above the equation of state, such as gas a supernova just heated, cannot collapse
-  if (gas.energy > 10 ** 0.5 * equationOfState(hydrogen)) return;
-
-  const delta = (clock.end - clock.start) * TICK;
-  if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure) * delta)) {
-    const metals = gas.metals;
-    entity.remove(Gas);
-    entity.add(Star({ age: 0, birthMass: mass.value, metals }));
-  }
-}
-
 /**
  * Cold dense gas collapses into stars at the rate the Kennicutt-Schmidt law gives for its
  * pressure. A particle turns into a star particle whole, by chance, so that on average the rate
- * holds. It keeps its mass, motion and metals.
+ * holds. It keeps its mass, motion and metals. It changes tables once the walk ends.
  */
 export function formStars(world: World) {
-  step.now = world.get(Time)!.now;
-  world.query(Gas, Clock, Mass).each(form);
+  const { now } = world.get(Time)!;
+  world.query(R(Gas, Clock, Mass)).eachTable((gas, { start, end }, mass, { count, entities }) => {
+    for (let row = 0; row < count; row++) {
+      if (end[row] !== now) continue;
+      const hydrogen = hydrogenDensity(gas.density[row]);
+      if (hydrogen < threshold(gas.metals[row])) continue;
+      // Gas well above the equation of state, such as gas a supernova just heated, cannot
+      // collapse
+      if (gas.energy[row] > 10 ** 0.5 * equationOfState(hydrogen)) continue;
+
+      const delta = (end[row] - start[row]) * TICK;
+      if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure[row]) * delta)) {
+        const star = Star({ age: 0, birthMass: mass.value[row], metals: gas.metals[row] });
+        entities[row].remove(Gas);
+        entities[row].add(star);
+      }
+    }
+  });
 }

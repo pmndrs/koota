@@ -1,4 +1,4 @@
-import type { Entity, World } from 'koota';
+import { R, type Entity, type World } from 'koota';
 import { Mass, Position } from '../bodies/traits';
 import { lastingEnergy } from '../cooling/systems';
 import { NEIGHBORS } from '../gas/kernel';
@@ -7,7 +7,7 @@ import { Gas } from '../gas/traits';
 import { findAround, found, gasTree } from '../gas/tree';
 import { Time } from '../time/traits';
 import { ADIABATIC_INDEX, ENERGY } from '../units';
-import { Star, type StarRecord, type Supernova, Supernovae } from './traits';
+import { Star, Supernovae } from './traits';
 
 // A Chabrier initial mass function puts enough mass in stars of 6 to 100 solar masses for one
 // supernova per 58 solar masses of stars formed, Dalla Vecchia & Schaye 2012
@@ -21,20 +21,10 @@ const HEATING_TEMPERATURE = 10 ** 7.5;
 
 type Cluster = { x: number; y: number; z: number; mass: number };
 
-const step = { delta: 0, clusters: [] as Cluster[] };
-
-function age(star: StarRecord, position: Supernova) {
-  const before = star.age;
-  star.age += step.delta;
-  if (before < DELAY && star.age >= DELAY) {
-    step.clusters.push({ x: position.x, y: position.y, z: position.z, mass: star.birthMass });
-  }
-}
-
 function heat(world: World, entity: Entity, rise: number) {
   const gas = entity.get(Gas)!;
   const energy = gas.energy + rise;
-  entity.set(Gas, { ...gas, energy });
+  entity.set(Gas, { energy });
   // The particle's sound speed leaps, so its step must be short enough to follow it
   const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
   shortenGasStep(world, entity, stepForKick(gas.smoothing, sound));
@@ -84,14 +74,22 @@ function explode(world: World, cluster: Cluster) {
 
 /** Star clusters age, and their massive stars blow up once they burn out. */
 export function explodeSupernovae(world: World) {
-  step.delta = world.get(Time)!.delta;
-  step.clusters = [];
-  world.query(Star, Position).each(age);
+  const { delta } = world.get(Time)!;
+  const supernovae = world.get(Supernovae)!;
+  supernovae.length = 0;
+  const clusters: Cluster[] = [];
+  world.query(Star, R(Position)).eachTable(({ age, birthMass }, { x, y, z }, { count }) => {
+    for (let row = 0; row < count; row++) {
+      const before = age[row];
+      age[row] += delta;
+      if (before < DELAY && age[row] >= DELAY) {
+        clusters.push({ x: x[row], y: y[row], z: z[row], mass: birthMass[row] });
+      }
+    }
+  });
 
-  const events = world.get(Supernovae)!;
-  events.length = 0;
-  for (const cluster of step.clusters) {
+  for (const cluster of clusters) {
     explode(world, cluster);
-    events.push(cluster);
+    supernovae.push(cluster);
   }
 }

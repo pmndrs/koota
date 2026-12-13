@@ -1,4 +1,4 @@
-import { type LayerData, type Snapshot, STRIDE } from '../snapshot';
+import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
 import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 
@@ -102,9 +102,16 @@ const frameCode = /* wgsl */ `
 // are drawn together first, so the dust can dim and redden stars and nebulae behind it
 const pointCode = /* wgsl */ `
   ${frameCode}
-  struct Layer { smallest: f32, sharpness: f32, shape: f32, leaves: f32 };
+  // Size is what every particle of the layer measures across, or zero where each has its own
+  struct Layer { smallest: f32, sharpness: f32, shape: f32, leaves: f32, size: f32 };
   @group(1) @binding(0) var<uniform> layer: Layer;
-  @group(1) @binding(1) var<storage, read> points: array<f32>;
+  // A particle's sprite, one array for each of its columns: where it is, its light, its size,
+  // the number that stays with it or for gas how much its dust dims, and how far it has drifted
+  @group(1) @binding(1) var<storage, read> positions: array<f32>;
+  @group(1) @binding(2) var<storage, read> lights: array<f32>;
+  @group(1) @binding(3) var<storage, read> sizes: array<f32>;
+  @group(1) @binding(4) var<storage, read> details: array<f32>;
+  @group(1) @binding(5) var<storage, read> drifts: array<f32>;
   @group(2) @binding(0) var dust: texture_2d<f32>;
 
   struct Varyings {
@@ -188,12 +195,17 @@ const pointCode = /* wgsl */ `
   ) -> Varyings {
     var out: Varyings;
     let leaves = u32(layer.leaves);
-    let at = (instance / leaves) * ${STRIDE}u;
+    let particle = instance / leaves;
+    let at = 3u * particle;
     let leaf = instance % leaves;
     let star = layer.shape > 1.5;
-    var center = vec3f(points[at], points[at + 1u], points[at + 2u]);
-    var tint = vec3f(points[at + 3u], points[at + 4u], points[at + 5u]);
-    var size = points[at + 6u];
+    var center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
+    var tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
+    var size = select(sizes[particle], layer.size, layer.size > 0.0);
+    // A layer drawn from the columns of another kind of particle skips those that give it no light
+    if (all(tint == vec3f(0.0))) {
+      return out;
+    }
     if (leaves > 1u) {
       // How many times the square has halved, none up to eight of the page's pixels across and
       // three by sixty four, or half those for stars. Its leaves are numbered by the quarter they
@@ -215,7 +227,7 @@ const pointCode = /* wgsl */ `
       // A cluster's stars also drift apart along its path, as far as the drift packed with it,
       // half of what is left at each level, so an old cluster is a streak of the field's stars
       // rather than a knot
-      var key = mixBits(u32(points[at + 7u]));
+      var key = mixBits(u32(details[particle]));
       var offset = vec3f(0.0);
       var along = 0.0;
       var share = 1.0;
@@ -234,7 +246,7 @@ const pointCode = /* wgsl */ `
         offset += scatter(key) * size * select(1.5 * exp2(-f32(j)), exp2(-0.5 * f32(j)), star) * opening;
         along += (2.0 * roll(key, 0x27d4eb2fu) - 1.0) * exp2(-f32(j)) * opening;
       }
-      center += offset + along * vec3f(points[at + 8u], points[at + 9u], points[at + 10u]);
+      center += offset + along * vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
       if (star) {
         // The color changes and the brightness stays
         let bright = max(luminance(tint), 1e-12);
@@ -297,13 +309,13 @@ const pointCode = /* wgsl */ `
     @builtin(vertex_index) index: u32,
     @builtin(instance_index) instance: u32,
   ) -> GasVaryings {
-    let at = instance * ${STRIDE}u;
-    let view = frame.view * vec4f(points[at], points[at + 1u], points[at + 2u], 1.0);
+    let at = 3u * instance;
+    let view = frame.view * vec4f(positions[at], positions[at + 1u], positions[at + 2u], 1.0);
     let corner = cornerOf(index);
-    let placed = placeQuad(frame.projection * view, corner, points[at + 6u] * frame.scale / -view.z, layer.smallest);
-    let tint = vec3f(points[at + 3u], points[at + 4u], points[at + 5u]);
+    let placed = placeQuad(frame.projection * view, corner, sizes[instance] * frame.scale / -view.z, layer.smallest);
+    let tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
     // The glow averages 0.179 over its square. Normalize it so the column holds all the dust.
-    let thickness = points[at + 7u] * placed.kept / 0.179;
+    let thickness = details[instance] * placed.kept / 0.179;
     let light = split(tint * placed.kept, thickness, -view.z);
     let past = pastFocus(-view.z);
     let moments = thickness * vec3f(1.0, past, past * past);
@@ -515,8 +527,11 @@ const toneCode = /* wgsl */ `
 // Each sprite is eight numbers in a row: its position, its size, its color and opacity
 export const SPRITE_STRIDE = 8;
 export type SpriteBatch = { data: Float32Array; count: number; buffer: GPUBuffer };
+// The sprite columns of a layer's particles, each uploaded from the table column of its name,
+// but for detail, which takes the key of a particle that breaks apart and the dust of gas
+type Columns = Record<'position' | 'light' | 'size' | 'detail' | 'drift', GPUBuffer>;
 type PointLayer = {
-  buffer: GPUBuffer;
+  columns: Columns;
   group: GPUBindGroup;
   count: number;
   leaves: number;
@@ -528,7 +543,7 @@ const additive: GPUBlendState = {
   alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
 };
 
-export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapshot) {
+export async function createRenderer(canvas: HTMLCanvasElement) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('This browser has no WebGPU');
   const device = await adapter.requestDevice();
@@ -555,7 +570,11 @@ export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapsh
   const layerLayout = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
-      { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      ...[1, 2, 3, 4, 5].map((binding) => ({
+        binding,
+        visibility: GPUShaderStage.VERTEX,
+        buffer: { type: 'read-only-storage' as const },
+      })),
     ],
   });
 
@@ -579,34 +598,55 @@ export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapsh
     primitive: { topology: 'triangle-strip' },
   });
 
+  /** A buffer for one sprite column of a number of particles, four bytes a number. */
+  function createColumn(capacity: number, width: number) {
+    return device.createBuffer({
+      size: capacity * width * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+  }
+
+  function createColumns(capacity: number): Columns {
+    return {
+      position: createColumn(capacity, 3),
+      light: createColumn(capacity, 3),
+      size: createColumn(capacity, 1),
+      detail: createColumn(capacity, 1),
+      drift: createColumn(capacity, 3),
+    };
+  }
+
+  /**
+   * A layer draws the particles its columns hold. Given a size, every particle measures that
+   * across in kiloparsecs instead of its own.
+   */
   function createLayer(
-    layer: LayerData,
+    columns: Columns,
     shape: 'glow' | 'square' | 'star',
     smallest = 0,
-    sharpness = 0
+    sharpness = 0,
+    size = 0
   ): PointLayer {
     // A square or a cluster of stars breaks into up to sixty four
     const leaves = shape === 'glow' ? 1 : 64;
     const uniforms = device.createBuffer({
-      size: 16,
+      size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     device.queue.writeBuffer(
       uniforms,
       0,
-      new Float32Array([smallest, sharpness, ['glow', 'square', 'star'].indexOf(shape), leaves])
+      new Float32Array([smallest, sharpness, ['glow', 'square', 'star'].indexOf(shape), leaves, size])
     );
-    const buffer = device.createBuffer({
-      size: layer.data.byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
     return {
-      buffer,
+      columns,
       group: device.createBindGroup({
         layout: layerLayout,
         entries: [
           { binding: 0, resource: { buffer: uniforms } },
-          { binding: 1, resource: { buffer } },
+          ...[columns.position, columns.light, columns.size, columns.detail, columns.drift].map(
+            (buffer, i) => ({ binding: i + 1, resource: { buffer } })
+          ),
         ],
       }),
       count: 0,
@@ -614,6 +654,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapsh
       visible: true,
     };
   }
+
+  // Each initial gas particle can become one star cluster
+  const stars = createColumns(GAS_COUNT);
 
   const spriteModule = device.createShaderModule({ code: spriteCode });
   const spriteBatch = (): SpriteBatch => ({
@@ -712,11 +755,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapsh
       primitive: { topology: 'triangle-strip' },
     }),
     layers: {
-      darkMatter: createLayer(snapshot.darkMatter, 'square', 1.5),
+      darkMatter: createLayer(createColumns(DARK_MATTER_COUNT), 'square', 1.5),
       // Three samples across even a distant cloud keep it visible as it moves between texels.
-      gas: createLayer(snapshot.gas, 'glow', 6, 3),
-      nebulae: createLayer(snapshot.nebulae, 'glow', 1, 3),
-      stars: createLayer(snapshot.stars, 'star'),
+      gas: createLayer(createColumns(GAS_COUNT), 'glow', 6, 3),
+      // The ionized gas around each young cluster, drawn from the stars' columns with the light
+      // of their nebulae in place of their own, each 0.8 kiloparsecs across
+      nebulae: createLayer({ ...stars, light: createColumn(GAS_COUNT, 3) }, 'glow', 1, 3, 0.8),
+      stars: createLayer(stars, 'star'),
     },
     // Glows add their light before the lens bends it
     glowPipeline: device.createRenderPipeline({
@@ -753,14 +798,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, snapshot: Snapsh
 }
 
 export type Renderer = Awaited<ReturnType<typeof createRenderer>>;
-
-/** Uploads a snapshot's particles for a layer, only the part in use. */
-export function uploadLayer(renderer: Renderer, layer: PointLayer, data: LayerData) {
-  layer.count = data.count;
-  if (data.count > 0) {
-    renderer.device.queue.writeBuffer(layer.buffer, 0, data.data, 0, data.count * STRIDE);
-  }
-}
 
 /** Adds a point of light to a batch, growing it when full. */
 export function addSprite(
