@@ -5,7 +5,7 @@ import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { keepTraitInTables, requestWalkReview } from '../trait/promotion';
+import { requestWalkReview, restoreTableTraits } from '../trait/promotion';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -198,18 +198,6 @@ function compileListWalk(columns: number): ListWalk {
 /** Even an empty walk needs the selected columns to keep sharing a row. */
 function requireRowLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   let layout = ensureSelectionLayout(query, binding);
-  if (layout.storage === 'mixed') {
-    // Columns share a row in one storage only. A selected trait a review moved out of the tables
-    // comes back here, as it does for a walk of whole tables.
-    const selected = binding.instances;
-    for (let i = 0; i < selected.length; i++) keepTraitInTables(selected[i].trait);
-    layout = ensureSelectionLayout(query, binding);
-  }
-  if (layout.storage === 'mixed') {
-    throw new Error(
-      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
-    );
-  }
   if (!layout.required) {
     throw new Error(
       'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
@@ -218,6 +206,17 @@ function requireRowLayout(query: QueryInstance, binding: ViewBinding): Selection
   if (layout.global) {
     throw new Error(
       'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
+    );
+  }
+  if (layout.storage === 'mixed') {
+    // Columns share a row in one storage only. A selected trait a review moved out of the tables
+    // comes back here, as it does for a walk of whole tables.
+    restoreTableTraits(binding.instances);
+    layout = ensureSelectionLayout(query, binding);
+  }
+  if (layout.storage === 'mixed') {
+    throw new Error(
+      'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
     );
   }
   binding.usesRows = true;
@@ -292,17 +291,15 @@ export function walkQueryTables(
   callback: RowCallback
 ) {
   let layout = ensureSelectionLayout(query, binding);
-  if (layout.tableWalk === null) {
-    // Whole tables stay whole only while every trait the query names stays in them. One that has
-    // left comes back here, and the query is laid out again around where its traits are now.
-    const named = query.traitInstances;
-    for (let i = 0; i < named.length; i++) keepTraitInTables(named[i].trait);
-    layout = ensureSelectionLayout(query, binding);
-  }
   if (!layout.required || layout.global) {
     throw new Error(
       'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
     );
+  }
+  if (query.rowFilter !== null) {
+    // A sparse filter also needs to come back for the query to match whole tables.
+    restoreTableTraits(query.sparseTerms);
+    layout = ensureSelectionLayout(query, binding);
   }
   // A dying entity's row stays in the table while removal hooks run, outside the query.
   const { leaving } = ctx.archetypes;
@@ -314,7 +311,11 @@ export function walkQueryTables(
   ) {
     throw createPartialTablesError(query);
   }
-  const walk = (layout.tableWalk ??= compileTableWalk(binding));
+  let walk = layout.tableWalk;
+  if (walk === null) {
+    walk = layout.tableWalk = compileTableWalk(binding);
+    query.usesTables = true;
+  }
   if (++query.walks === query.reviewWalks) requestWalkReview(ctx, query);
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;

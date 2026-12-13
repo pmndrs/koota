@@ -130,6 +130,8 @@ export function weighRowWalks(
     const nodes = query.nodes;
     if (query.walks === 0 || nodes === null) continue;
     if (query.traitInstances.includes(instance)) {
+      // Even a filter such as Not(Tag) must stay in tables while this query is live.
+      if (query.usesTables) return { saved: 0, cost: Infinity };
       const required = requiresTrait(query, instance);
       let matched = 0;
       let scanned = 0;

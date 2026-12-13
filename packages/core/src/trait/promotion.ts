@@ -54,7 +54,7 @@ export function requestWalkReview(ctx: WorldContext, query: QueryInstance) {
     for (let i = 0; i < named.length; i++) {
       const trait = named[i].trait;
       // A world in the middle of a walk cannot move its rows, so the review is run again.
-      if (isMovedOut(trait) && earnsTables(trait) && !keepTraitInTables(trait)) return true;
+      if (isMovedOut(trait) && earnsTables(trait) && !moveTrait(trait, 'table')) return true;
     }
     const nodes = query.nodes;
     if (nodes === null || nodes.length < 16) return;
@@ -235,7 +235,7 @@ function weighRowMove(values: number, rows: number, marked: number): number {
 /**
  * Weighs whether a table trait earns sparse storage across all live worlds. Returns 0 when it
  * should promote, a positive removal count when it only needs more churn observations, or -1
- * when table storage wins (or a multi-trait table eachRow vetoes promotion).
+ * when table storage wins or a column walk requires it.
  *
  * One cost model governs both triggers (churn and fragmentation):
  * - Churn: a removal represents half of a toggle that moves a row with all carried data columns
@@ -245,7 +245,7 @@ function weighRowMove(values: number, rows: number, marked: number): number {
  *   split archetype on average, >= 8 merged pairs) slows walks of other traits.
  *
  * Promotion proceeds only when total estimated savings exceed twice the walk cost across all live
- * worlds and no live world depends on the trait in a multi-trait table eachRow.
+ * worlds and no eachTable or multi-trait eachRow needs the trait in tables.
  */
 function weighEntityStorage(trait: Trait, fragmented: boolean): number {
   const context = trait[$internal];
@@ -350,6 +350,10 @@ function earnsTables(trait: Trait): boolean {
   return cost > 2 * saved;
 }
 
+function atRest(ctx: WorldContext) {
+  return ctx.deferDepth === 0 && ctx.archetypes.leavingId === -1;
+}
+
 /**
  * Moves a plain trait between the tables and storage by entity id, in every world that uses it.
  * A review moves a trait out and a walk of whole tables brings it back for good, so a trait moves
@@ -364,7 +368,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
   for (let i = 0; i < context.worlds.length; i++) {
     const ctx = context.worlds[i].deref();
     if (ctx === undefined) continue;
-    if (ctx.deferDepth !== 0 || ctx.archetypes.leavingId !== -1) return false;
+    if (!atRest(ctx)) return false;
     worlds.push(ctx);
   }
   // A value is read with the accessors of the storage it leaves and written with those of the
@@ -423,6 +427,8 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
     }
   }
   if (to === 'table') {
+    // Only a trait that actually returns stays in tables for good.
+    context.pinned = true;
     // Nothing is kept by entity id any more, in the store those worlds shared or through the trait.
     context.sharedStore = undefined;
     revokeEntityAccess(trait);
@@ -436,17 +442,17 @@ function promoteTrait(trait: Trait): boolean | void {
   if (trait[$internal].storage === 'table' && !moveTrait(trait, 'sparse')) return true;
 }
 
-/**
- * Keeps a trait in tables for good, as setStorage does before a world uses it. A walk of whole
- * tables asks for this of every trait its query names, since a trait that left the tables would
- * leave it rows to pick out. A trait a review has moved out is brought back first, and one asked
- * for while a world is not at rest is left where it is until it is asked for again. Returns
- * whether the trait is in tables.
- */
-export function keepTraitInTables(trait: Trait): boolean {
-  const context = trait[$internal] as WritableContext;
-  // A declared storage is final, and a machine stores its states by entity id itself.
-  if (context.pinned || context.machine !== undefined) return context.storage === 'table';
-  if (context.storage !== 'table' && !moveTrait(trait, 'table')) return false;
-  return (context.pinned = true);
+/** A return is permanent, so check the whole walk before moving any of its traits. */
+export function restoreTableTraits(instances: TraitInstance[]) {
+  for (const { splits, trait } of instances) {
+    if (splits) continue;
+    if (!isMovedOut(trait)) return;
+    for (const ref of trait[$internal].worlds) {
+      const ctx = ref.deref();
+      if (ctx !== undefined && !atRest(ctx)) return;
+    }
+  }
+  for (const instance of instances) {
+    if (!instance.splits) moveTrait(instance.trait, 'table');
+  }
 }

@@ -71,7 +71,9 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
 
   /**
    * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. Column writes do not send change events.
+   * every selected column. The query keeps its traits in tables until the world resets or
+   * is destroyed. Traits brought back from sparse storage stay in tables permanently.
+   * Column writes do not send change events.
    */
   eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
 
@@ -337,6 +339,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
+  /** A live eachTable query needs all its terms to keep matching whole tables. */
+  usesTables: boolean;
   /** Next walk count at which to review whether table traits fragment this query. */
   reviewWalks: number;
   countedAt: number;
