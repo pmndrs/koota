@@ -109,18 +109,22 @@ export function weighRowWalks(
   ctx: WorldContext,
   instance: TraitInstance
 ): { saved: number; cost: number } {
-  const { generationId, bitflag, edge } = instance;
+  const { generationId, bitflag, edge, splits } = instance;
   const isTag = instance.trait[$internal].type === 'tag';
   const graph = ctx.archetypes;
+  // A trait already stored by entity id is weighed from its marks, which count its holders in
+  // each archetype. It has them once a walk of rows tests it.
+  const slot = splits || instance.marks === null ? -1 : instance.marks.slot;
   let saved = 0;
   let cost = 0;
   for (const query of ctx.queriesHashMap.values()) {
-    // A multi-trait eachRow needs its selected columns to keep sharing rows.
+    // A multi-trait eachRow needs its selected columns to keep sharing rows, in the storage
+    // they share now.
     const bindings = query.viewBindings;
     for (let b = 0; b < bindings.length; b++) {
       const binding = bindings[b];
       if (binding.usesRows && binding.instances.length > 1 && binding.instances.includes(instance)) {
-        return { saved: 0, cost: Infinity };
+        return splits ? { saved: 0, cost: Infinity } : { saved: Infinity, cost: 0 };
       }
     }
     const nodes = query.nodes;
@@ -133,8 +137,12 @@ export function weighRowWalks(
         const node = nodes[i];
         const len = node.entities.length;
         if (len === 0) continue;
-        matched += len;
         scanned += len;
+        if (!splits) {
+          matched += required && slot !== -1 ? node.markCounts[slot] : len;
+          continue;
+        }
+        matched += len;
         if (required) {
           const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
           if (without !== undefined) scanned += without.entities.length;
@@ -148,6 +156,12 @@ export function weighRowWalks(
       let merged = 0;
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
+        if (!splits) {
+          // An archetype only some of whose entities hold the trait is two in tables.
+          const held = slot === -1 ? 0 : node.markCounts[slot];
+          if (held !== 0 && held !== node.entities.length) merged++;
+          continue;
+        }
         if (node.entities.length === 0 || (node.words[generationId] & bitflag) === 0) continue;
         const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
         if (without !== undefined && without.entities.length !== 0) merged++;

@@ -5,7 +5,7 @@ import type { MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { keepTraitInTables, requestFragmentationReview } from '../trait/promotion';
+import { keepTraitInTables, requestWalkReview } from '../trait/promotion';
 import type { TraitInstance } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
@@ -236,7 +236,7 @@ export function walkQueryRows(
   binding: ViewBinding,
   callback: RowCallback
 ) {
-  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  if (++query.walks === query.reviewWalks) requestWalkReview(ctx, query);
   const layout = requireRowLayout(query, binding);
   const instances = binding.instances;
   const columns = instances.length;
@@ -308,7 +308,7 @@ export function walkQueryTables(
     throw createPartialTablesError(query);
   }
   const walk = (layout.tableWalk ??= compileTableWalk(binding));
-  if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+  if (++query.walks === query.reviewWalks) requestWalkReview(ctx, query);
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
   guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);

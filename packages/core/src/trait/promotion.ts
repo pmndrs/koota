@@ -34,15 +34,28 @@ export function requestReview(ctx: WorldContext, instance: TraitInstance) {
 }
 
 /**
- * Reviews the tags that split a frequently walked query into many sparsely populated archetypes,
- * even when they are never removed. Only a tag is moved on that ground. It has no column, so no
- * walk of rows reads it, where a data trait that left its table would leave an eachRow over it
- * and another table trait with no row the two share.
+ * Reviews what a query's walks say about storage, each time their count doubles.
+ *
+ * A trait a review moved out is weighed again when a query that names it is walked. The review
+ * that moved it could only count the walks made until then, so a query first walked afterwards
+ * was never in the sum. A trait whose walks now outweigh what the move saves comes back for good.
+ *
+ * The tags that split a frequently walked query into many sparsely populated archetypes are
+ * reviewed too, even when they are never removed. Only a tag is moved on that ground. It has no
+ * column, so no walk of rows reads it, where a data trait that left its table would leave an
+ * eachRow over it and another table trait with no row the two share.
  */
-export function requestFragmentationReview(ctx: WorldContext, query: QueryInstance) {
+export function requestWalkReview(ctx: WorldContext, query: QueryInstance) {
   query.reviewWalks *= 2;
-  if (query.nodes === null || query.nodes.length < 16) return;
+  const named = query.traitInstances;
+  const fragmented = query.nodes !== null && query.nodes.length >= 16;
+  if (!fragmented && !named.some((instance) => isMovedOut(instance.trait))) return;
   runAtRest(ctx, () => {
+    for (let i = 0; i < named.length; i++) {
+      const trait = named[i].trait;
+      // A world in the middle of a walk cannot move its rows, so the review is run again.
+      if (isMovedOut(trait) && earnsTables(trait) && !keepTraitInTables(trait)) return true;
+    }
     const nodes = query.nodes;
     if (nodes === null || nodes.length < 16) return;
     const tags: Trait[] = [];
@@ -214,6 +227,11 @@ function promoteCombinatorialTags(nodes: Archetype[], unqueriedOnly: boolean): b
   }
 }
 
+/** What a row move costs: 18, 6.5 for each value column it carries and 4 for each marked trait. */
+function weighRowMove(values: number, rows: number, marked: number): number {
+  return 18 + (6.5 * values) / Math.max(rows, 1) + 4 * marked;
+}
+
 /**
  * Weighs whether a table trait earns sparse storage across all live worlds. Returns 0 when it
  * should promote, a positive removal count when it only needs more churn observations, or -1
@@ -271,8 +289,7 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
     }
     const walks = weighRowWalks(ctx, instance);
     if (walks.cost === Infinity) return -1;
-    // A row move is 18, 6.5 for each carried value column and 4 for each marked trait.
-    const move = 18 + (6.5 * values) / Math.max(rows, 1) + 4 * graph.marked.length;
+    const move = weighRowMove(values, rows, graph.marked.length);
     totalSaved += walks.saved + instance.removes * 2 * move;
     totalCost += walks.cost;
     totalRows += rows;
@@ -290,6 +307,47 @@ function weighEntityStorage(trait: Trait, fragmented: boolean): number {
     if (totalRemoves < minRemoves) return minRemoves;
   }
   return totalSaved > 2 * totalCost ? 0 : -1;
+}
+
+/**
+ * Whether a review moved the trait out of the tables. Only then is a plain trait stored by
+ * entity id with no declaration.
+ */
+function isMovedOut(trait: Trait): boolean {
+  const context = trait[$internal];
+  return context.storage === 'sparse' && !context.pinned && context.machine === undefined;
+}
+
+/**
+ * Weighs a trait a review moved out again, across all live worlds and with every walk counted
+ * since. The sums are those of the move out, read the other way: the trait earns its place in
+ * the tables back when the walks that name it cost more than twice what the move saves. Every
+ * change of who holds it since the move counts as a row that would have moved, a spawn or a
+ * destroy included, which leans towards leaving the trait where it is.
+ */
+function earnsTables(trait: Trait): boolean {
+  const context = trait[$internal];
+  let saved = 0;
+  let cost = 0;
+  for (let w = 0; w < context.worlds.length; w++) {
+    const ctx = context.worlds[w].deref();
+    if (ctx === undefined) continue;
+    const instance = getTraitInstance(ctx.traitInstances, trait);
+    if (instance === undefined) continue;
+    const graph = ctx.archetypes;
+    let rows = 0;
+    let values = 0;
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const node = graph.nodes[i];
+      rows += node.entities.length;
+      values += node.entities.length * node.columns.columns.length;
+    }
+    const walks = weighRowWalks(ctx, instance);
+    const changes = instance.removes * 2 + instance.membership - instance.movedAt;
+    saved += walks.saved + changes * weighRowMove(values, rows, graph.marked.length);
+    cost += walks.cost;
+  }
+  return cost > 2 * saved;
 }
 
 /**
@@ -342,6 +400,8 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
         table.inArchetype[retired[j].id] = false;
         dropColumns(table.store, retired[j].id);
       }
+      // Changes of who holds it are counted from here when it is weighed again.
+      instance.movedAt = instance.membership;
       releaseQueryTables(ctx, retired);
     } else {
       instance.splits = true;
@@ -380,11 +440,13 @@ function promoteTrait(trait: Trait): boolean | void {
  * Keeps a trait in tables for good, as setStorage does before a world uses it. A walk of whole
  * tables asks for this of every trait its query names, since a trait that left the tables would
  * leave it rows to pick out. A trait a review has moved out is brought back first, and one asked
- * for while a world is not at rest is left where it is until it is asked for again.
+ * for while a world is not at rest is left where it is until it is asked for again. Returns
+ * whether the trait is in tables.
  */
-export function keepTraitInTables(trait: Trait) {
+export function keepTraitInTables(trait: Trait): boolean {
   const context = trait[$internal] as WritableContext;
   // A declared storage is final, and a machine stores its states by entity id itself.
-  if (context.pinned || context.machine !== undefined) return;
-  if (context.storage === 'table' || moveTrait(trait, 'table')) context.pinned = true;
+  if (context.pinned || context.machine !== undefined) return context.storage === 'table';
+  if (context.storage !== 'table' && !moveTrait(trait, 'table')) return false;
+  return (context.pinned = true);
 }

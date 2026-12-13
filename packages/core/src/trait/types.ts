@@ -270,6 +270,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    */
   removes: number;
   reviewAt: number;
+  /** The membership count when a review moved the trait out of the tables. */
+  movedAt: number;
   /** The stamps of a trait some tracking query names, or null while none does. */
   stamps: Stamps | null;
   generationId: number;

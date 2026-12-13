@@ -10,7 +10,7 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
-import { requestFragmentationReview } from '../trait/promotion';
+import { requestWalkReview } from '../trait/promotion';
 import type { Trait } from '../trait/types';
 import { beginDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
@@ -195,7 +195,7 @@ class RowView extends View {
 
   [Symbol.iterator](): IterableIterator<Entity> {
     if (++this.query.walks === this.query.reviewWalks) {
-      requestFragmentationReview(this.ctx, this.query);
+      requestWalkReview(this.ctx, this.query);
     }
     return this.sequence()[Symbol.iterator]();
   }
@@ -211,7 +211,7 @@ class RowView extends View {
 
   forEach(callback: (entity: Entity, index: number) => void) {
     if (++this.query.walks === this.query.reviewWalks) {
-      requestFragmentationReview(this.ctx, this.query);
+      requestWalkReview(this.ctx, this.query);
     }
     this.sequence().forEach(callback);
   }
@@ -237,7 +237,7 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
-    if (++query.walks === query.reviewWalks) requestFragmentationReview(ctx, query);
+    if (++query.walks === query.reviewWalks) requestWalkReview(ctx, query);
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;

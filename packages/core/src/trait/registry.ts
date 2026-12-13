@@ -41,6 +41,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     version: 0,
     removes: 0,
     reviewAt: 64,
+    movedAt: 0,
     stamps: null,
     generationId,
     edge: generationId * 31 + (slot % 31),
