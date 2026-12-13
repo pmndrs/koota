@@ -1,37 +1,18 @@
 import {
+  BufferAttribute,
   BufferGeometry,
-  Color,
-  Float32BufferAttribute,
   InstancedBufferAttribute,
   MeshLambertMaterial,
   type Uniform,
 } from 'three';
-
-const wingRootY = 0.32;
+import { createBirdColors } from '../colors';
+import { createBirdShape, wingRootY } from '../paper-bird';
 
 export function createBirdGeometry() {
+  const { vertices, indices } = createBirdShape();
   const geometry = new BufferGeometry();
-  // The raised spine points along +X. The shoulders and hips form each wing's hinge.
-  const vertices = [
-    [1.6, 0, 0.3], // Beak
-    [-1.35, 0, 0.2], // Tail
-    [0.65, wingRootY, 0], // Left shoulder
-    [-0.55, wingRootY, 0], // Left hip
-    [-1.05, 2, 0], // Left wingtip
-    [0.65, -wingRootY, 0], // Right shoulder
-    [-0.55, -wingRootY, 0], // Right hip
-    [-1.05, -2, 0], // Right wingtip
-  ];
-  const faces = [
-    [0, 2, 3],
-    [0, 3, 1], // Left body
-    [2, 4, 3], // Left wing
-    [0, 6, 5],
-    [0, 1, 6], // Right body
-    [5, 6, 7], // Right wing
-  ];
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices.flat(), 3));
-  geometry.setIndex(faces.flat());
+  geometry.setAttribute('position', new BufferAttribute(vertices, 3));
+  geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -72,13 +53,6 @@ export function createBirdMaterial(wingTime: Uniform<number>) {
   return material;
 }
 
-export function createBirdColors(capacity: number) {
-  const palette = ['#ffccad', '#f5bccc', '#cbc0f6', '#aed9f0', '#b7e3cd'].map(
-    (hex) => new Color(hex)
-  );
-  const colors = new Float32Array(capacity * 3);
-  for (let i = 0; i < capacity; i++) {
-    palette[i % palette.length].toArray(colors, i * 3);
-  }
-  return new InstancedBufferAttribute(colors, 3);
+export function createBirdColorAttribute(capacity: number) {
+  return new InstancedBufferAttribute(createBirdColors(capacity), 3);
 }

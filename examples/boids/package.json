@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:three": "vite --open /",
+    "dev:webgpu": "vite --open /webgpu/",
     "headless": "tsx src/headless.ts",
     "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@types/three": "catalog:",
+    "@webgpu/types": "0.1.74",
     "vite": "catalog:"
   }
 }
