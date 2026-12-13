@@ -1045,18 +1045,6 @@ world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
 })
 ```
 
-To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
-
-```ts
-import type { Columns, ReadonlyColumns } from 'koota'
-
-const pressure = (gas: ReadonlyColumns<typeof Gas>, row: number) => gas.density[row] * gas.energy[row]
-
-const heat = (gas: Columns<typeof Gas>, row: number) => {
-  gas.energy[row] += pressure(gas, row)
-}
-```
-
 Both column walks defer structural changes and skip change detection. Use `sortBy`, `sort` or an ordered relation when order matters. See [Write fast walk callbacks](#write-fast-walk-callbacks).
 
 ### Select traits on queries for updates
