@@ -110,4 +110,29 @@ describe('query add and remove', () => {
     expect(world.query(Unit)).toHaveLength(6);
     world.destroy();
   });
+
+  it('changes every match through an ordered view, in its order where a hook can tell', () => {
+    const world = createWorld();
+    const Position = trait({ x: 0 });
+    const Sprite = trait({ size: 1 });
+    const IsSelected = trait();
+    const byX = (position: Readonly<{ x: number }>) => position.x;
+    const entities = [3, 1, 2].map((x) => world.spawn(Position({ x })));
+    const ordered = world.query(Position).sortBy(Position, byX);
+
+    ordered.add(Sprite({ size: 4 }));
+    expect(entities.map((entity) => entity.get(Sprite)!.size)).toEqual([4, 4, 4]);
+
+    const seen: number[] = [];
+    world.onAdd(IsSelected, (entity) => seen.push(entity.get(Position)!.x));
+    ordered.add(IsSelected);
+    expect(seen).toEqual([1, 2, 3]);
+
+    ordered.remove(Sprite, IsSelected);
+    expect(members(world.query(Sprite))).toEqual([]);
+    expect(members(world.query(IsSelected))).toEqual([]);
+    expect(ordered.sortBy(Position, byX)).toBe(ordered);
+    expect(ordered.length).toBe(3);
+    world.destroy();
+  });
 });
