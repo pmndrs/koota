@@ -1,12 +1,17 @@
 import { compileMarkReaders, ensureMarks } from '../archetype/marks';
 import { appendArchetypeEntities } from '../archetype/rows';
-import type { MarkReaders, MarkTest } from '../archetype/types';
+import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { TraitInstance } from '../trait/types';
 import type { EntitySource } from '../view/types';
 import type { WorldContext } from '../world/types';
-import { countArchetypeRows, joinArchetypes, stampArchetypes } from './archetypes';
+import {
+  countArchetypeRows,
+  joinArchetypes,
+  releaseQueryTables,
+  stampArchetypes,
+} from './archetypes';
 import { matchesQuery } from './matching';
 import type { QueryInstance } from './types';
 
@@ -44,6 +49,9 @@ export function findQuerySource(ctx: WorldContext, query: QueryInstance) {
       rowsDecide ? 0 : masks[i + 3] & bits
     );
   }
+  // A source found again gives stamps above every one the last source gave, so nothing kept at
+  // an earlier stamp is taken for current.
+  const last = query.nodes === null ? -1 : stampMembership(query);
   query.rowMasks = rowMasks;
   query.sparseTerms = sparse;
   query.nodes = [];
@@ -57,17 +65,21 @@ export function findQuerySource(ctx: WorldContext, query: QueryInstance) {
     query.rowReaders = null;
   }
   joinArchetypes(ctx, query);
-  // A trait that leaves the tables takes archetypes with it and is tested by marks from then on.
-  // The graph says when that has happened, and each of these queries finds its source again. One
-  // listener serves the world.
-  const merged = ctx.archetypes.merged;
-  if (merged.length === 0) {
-    merged.push(() => {
-      const queries = ctx.unlistedQueries.slice();
-      ctx.unlistedQueries.length = 0;
-      for (let i = 0; i < queries.length; i++) findQuerySource(ctx, queries[i]);
-    });
-  }
+  query.stampBase = 0;
+  query.stampBase = last + 1 - stampMembership(query);
+}
+
+/**
+ * Follows a trait that has changed storage in a world. A trait that leaves the tables takes
+ * archetypes with it and is tested by marks from then on, and one that comes back is tested by
+ * archetype again. So every query that keeps no list finds its source again, and what a
+ * selection kept by the id of a retired archetype is let go.
+ */
+export function relocateQueries(ctx: WorldContext, retired: Archetype[]) {
+  const queries = ctx.unlistedQueries.slice();
+  ctx.unlistedQueries.length = 0;
+  for (let i = 0; i < queries.length; i++) findQuerySource(ctx, queries[i]);
+  releaseQueryTables(ctx, retired);
 }
 
 /**
@@ -127,11 +139,12 @@ export function requiresTrait(masks: number[], instance: TraitInstance): boolean
 /**
  * A number that changes whenever the query's entities may have. For a query with a list it is
  * the version. For any other it adds up counts that only rise: the rows that came and went in
- * its archetypes and the entities that gained or lost a trait it tests by entity id.
+ * its archetypes and the entities that gained or lost a trait it tests by entity id. The base
+ * carries it on from the last stamp of the source the query had before a trait changed storage.
  */
 export function stampMembership(query: QueryInstance): number {
   if (query.listed) return query.version;
-  let stamp = stampArchetypes(query.nodes!);
+  let stamp = query.stampBase + stampArchetypes(query.nodes!);
   const sparse = query.sparseTerms;
   for (let i = 0; i < sparse.length; i++) stamp += sparse[i].membership;
   return stamp;

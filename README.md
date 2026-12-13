@@ -1011,7 +1011,7 @@ world.query(Position, Velocity).each((position, velocity, entity, index) => {
 })
 ```
 
-For a dense walk of data, iterating columns is faster. `eachRow` is a lean, per-row walk of columns. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or traits of different [storage](#storage). Structural changes are deferred as in `each`.
+For a dense walk of data, iterating columns is faster. `eachRow` is a lean, per-row walk of columns. It passes no entity and its writes are not detected. The query must require each selected trait, so it cannot select a trait under `Or` or `Not`, a `Global`, or a trait [set to sparse](#specifying-storage) beside one that is not. Structural changes are deferred as in `each`.
 
 ```js
 // Columns come in query order, then the row that indexes them all
@@ -1672,11 +1672,15 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait does not move back.
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
 
 ##### Specifying storage
 
-Pin the storage by setting it before any world sees it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too. `eachTable` pins the traits of its query to table storage as well.
+Set the storage before any world sees the trait and Koota never moves it. `setStorage` throws once a world has seen the trait. Machine states are always sparse, so it throws for them too.
+
+`eachTable` needs its query's traits in tables, filters included, so Koota keeps them there for as long as the query lives, which is until the world resets or is destroyed. `eachRow` does the same for the traits it selects together. If Koota had moved one of them to sparse storage, the walk brings it back. Inside a walk, a hook or `world.defer` the trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
+
+A trait set to sparse never moves. `eachTable` throws for a query that names one, and `eachRow` throws when it selects one beside a trait that is not set to sparse.
 
 ```js
 // A tag that toggles every few frames

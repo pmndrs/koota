@@ -21,6 +21,10 @@ export class AccessCache {
   declare settled: boolean | undefined;
   /** Added once if an unpinned table trait promotes to sparse storage, preserving kConst on M1. */
   declare moved: AccessCache | undefined;
+  /** Added with the moved cache. True while the trait is out of the tables and that cache serves. */
+  declare away: boolean | undefined;
+  /** On a moved cache, the table cache it stands in for, which serves again if the trait returns. */
+  declare table: AccessCache | undefined;
 }
 
 /** Lets go of the world an access remembers, so its next call looks again. */

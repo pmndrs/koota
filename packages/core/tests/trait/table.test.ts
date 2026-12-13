@@ -117,6 +117,51 @@ describe('trait storage', () => {
     expect(notify).toHaveBeenCalledExactlyOnceWith(player);
   });
 
+  it('returns a trait that moved to sparse storage to tables once a walk that reads it outweighs its changes', () => {
+    const Position = trait({ x: 0 });
+    const Heat = trait({ value: 0 });
+    const Flicker = trait({ value: 0 });
+    const entities = Array.from({ length: 64 }, (_, x) => world.spawn(Position({ x })));
+    const flicker = () => {
+      for (const entity of entities) {
+        entity.add(Flicker);
+        entity.remove(Flicker);
+      }
+    };
+    for (let frame = 0; frame < 3; frame++) {
+      flicker();
+      for (const entity of entities) {
+        entity.add(Heat);
+        entity.remove(Heat);
+      }
+    }
+    expect([Heat.storage, Flicker.storage]).toEqual(['sparse', 'sparse']);
+    entities.forEach((entity, i) => {
+      if (i % 2 === 0) entity.add(Heat({ value: i }), Flicker({ value: i }));
+    });
+
+    // Heat stops changing and is read every frame. Flicker goes on changing while it is read.
+    const heated = world.query(Position, Heat);
+    const flickering = world.query(Position, Flicker);
+    for (let frame = 0; frame < 5000; frame++) {
+      heated.each((position, heat) => {
+        position.x = heat.value;
+      });
+      flickering.each((position, flickered) => {
+        position.x = flickered.value;
+      });
+      for (let i = 1; i < 64; i += 2) {
+        entities[i].add(Flicker);
+        entities[i].remove(Flicker);
+      }
+    }
+
+    expect([Heat.storage, Flicker.storage]).toEqual(['table', 'sparse']);
+    expect(members(heated)).toEqual(members(entities.filter((_, i) => i % 2 === 0)));
+    expect(entities[4].get(Heat)).toEqual({ value: 4 });
+    expect(entities[4].get(Position)).toEqual({ x: 4 });
+  });
+
   it('auto-promotes combinatorial unqueried tags that fragment a shared data core', () => {
     const Position = trait({ x: 0, y: 0 });
     const Velocity = trait({ x: 1, y: 2 });

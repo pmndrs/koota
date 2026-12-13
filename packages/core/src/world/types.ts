@@ -6,6 +6,8 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
+import type { weighRowWalks } from '../query/archetypes';
+import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
   InlineQueryNode,
@@ -117,6 +119,10 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
+  /** What the world's queries have to say about where a trait is stored. */
+  weighRowWalks: typeof weighRowWalks;
+  /** Has the world's queries follow a trait that changed storage. */
+  relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
   traitRegisteredSubscriptions: Set<(trait: Trait) => void>;

@@ -1,5 +1,5 @@
 import { createArchetypeGraph } from '../archetype/graph';
-import { requestGraphFragmentationReview } from '../trait/promotion';
+import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
 import { growRowPages } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
@@ -30,6 +30,8 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
+import { weighRowWalks } from '../query/archetypes';
+import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
@@ -145,6 +147,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
+    weighRowWalks,
+    relocateQueries,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
     traitRegisteredSubscriptions: new Set(),
@@ -294,7 +298,7 @@ const worldMethods: ThisType<World> = {
           if (ctx.archetypes.rows === sharedRows) {
             const page = (target << 8) >>> 18;
             const held = (trait as EntityAccess)[$held];
-            if (held !== undefined && (trait as EntityAccess)[$movedSparse] === undefined) {
+            if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
               return held[sharedRows[page][(target << 22) >>> 21]] === true;
             }
             const mask = (trait as Trait)[$internal].sharedMask;
@@ -344,7 +348,9 @@ const worldMethods: ThisType<World> = {
       if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
       const eid = getEntityId(first);
       const moved = (second as EntityAccess)[$movedRead];
-      if (moved !== undefined) return moved(eid, out);
+      if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
+        return moved(eid, out);
+      }
       const read = (second as EntityAccess)[$read];
       if (read !== undefined) return read(eid, out);
     }
@@ -367,8 +373,9 @@ const worldMethods: ThisType<World> = {
             ? resolveSharedSetValue(second as EntityAccess, eid, value)
             : value;
         const moved = (second as EntityAccess)[$movedWrite];
-        if (moved !== undefined) moved(eid, next);
-        else write(eid, next);
+        if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
+          moved(eid, next);
+        } else write(eid, next);
         data.version++;
         if (flagChanged !== false && data.watched) {
           notifyChangeSubscribers(ctx, first, data, undefined);
@@ -498,6 +505,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
     ctx.atRest.length = 0;
+    keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
       const worldEntity = ctx.worldEntity!;
@@ -566,7 +574,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.nodes.length = 0;
       graph.byKey.clear();
       graph.created.length = 0;
-      graph.merged.length = 0;
       graph.marked.length = 0;
       graph.records = undefined;
       graph.leaving = undefined;

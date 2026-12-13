@@ -19,7 +19,8 @@ import type { EntityAccess, Schema } from './types';
  * methods see one hidden class and V8 keeps constant-field tracking on every slot. When a table
  * trait later promotes to sparse storage, its sparse slots are added on separate moved symbols
  * (Map M2) instead of overwriting the M1 slots, preserving constant-field tracking on all
- * unpromoted traits while letting promoted traits inline directly without indirection.
+ * unpromoted traits while letting promoted traits inline directly without indirection. A trait
+ * that returns to the tables turns its moved flag false, and its M1 slots serve again.
  */
 
 export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unknown, held: boolean[]) {
@@ -69,17 +70,16 @@ export function grantEntityAccess(
 }
 
 /**
- * Ends a trait's table access once it has left the tables. Empties its table columns and
- * membership list in place without mutating any M1 properties on the trait.
+ * Says whether a trait that once left the tables is away from them now. Its first reader, writer
+ * and list of archetypes were never replaced and find its rows again when it is back, and its
+ * moved reader and writer go on finding the one store it keeps by entity id. So only the moved
+ * flag is ever written, and the trait keeps its hidden class and V8 goes on folding the readers
+ * and writers of every trait. A flag written a second time is read on each call from then on,
+ * for the traits that have one.
  */
-export function revokeTableAccess(trait: Trait, stores: unknown[]) {
-  for (let i = 0; i < stores.length; i++) {
-    const store = stores[i];
-    if (Array.isArray(store)) store.fill(undefined);
-    else for (const key in store as Record<string, unknown[]>) (store as any)[key].fill(undefined);
-  }
-  const held = (trait as EntityAccess)[$held];
-  if (held !== undefined) held.length = 0;
+export function moveEntityAccess(trait: Trait, away: boolean) {
+  const access = trait as EntityAccess;
+  if (access[$movedSparse] === !away) access[$movedSparse] = away;
 }
 
 /** Resolves a callback passed to set by reading the current record from shared access. */
@@ -89,7 +89,11 @@ export function resolveSharedSetValue(
   callback: (previous: unknown) => unknown
 ): unknown {
   const moved = trait[$movedRead];
-  return callback(moved !== undefined ? moved(eid, undefined) : trait[$read]!(eid, undefined));
+  return callback(
+    moved !== undefined && trait[$movedSparse] === true
+      ? moved(eid, undefined)
+      : trait[$read]!(eid, undefined)
+  );
 }
 
 /**
