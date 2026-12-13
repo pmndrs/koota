@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Entity, Machine, Trait, World } from '@koota/core';
+  import { $internal as internal, type Entity, type Machine, type Trait, type World } from '@koota/core';
   import { untrack } from 'svelte';
   import { useMachine } from '../../src';
 
@@ -27,5 +27,5 @@
   $effect.pre(() => beforeEffects?.());
 </script>
 
-<span data-testid="state">{result.current?.id ?? 'undefined'}</span>
+<span data-testid="state">{result.current?.[internal].id ?? 'undefined'}</span>
 <span data-testid="data">{JSON.stringify(data?.(result.current)) ?? 'undefined'}</span>

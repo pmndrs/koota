@@ -1,3 +1,4 @@
+import { $internal } from '../internal';
 import { isArchetypeQuiet } from '../archetype/graph';
 import { releaseRows } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
@@ -43,7 +44,7 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
     }
   }
   for (const trait of ctx.traits) {
-    const instance = ctx.traitInstances[trait.id]!;
+    const instance = ctx.traitInstances[trait[$internal].id]!;
     if (instance.removeHook.count !== 0 && needsNotification(instance.removeHook.all)) return false;
     if (instance.orderedTraits !== undefined) return false;
     if (instance.relationFilterHooks !== null && instance.relationFilterHooks.size !== 0) {

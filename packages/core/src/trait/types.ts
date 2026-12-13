@@ -113,7 +113,10 @@ export type TraitAccessors<S extends Schema = any> = {
 export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 
 export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> & {
+  /** Read-only id for fast array lookups. */
   readonly id: number;
+  /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
+  readonly schema: S;
   readonly sharedMask: SharedMaskSlot;
   /**
    * For a trait stored by entity id, the one store every world that shares entity ids uses.
@@ -124,7 +127,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
   readonly required: RequiresInit<S>;
-  /** It decides the accessor set together with the type. */
+  /**
+   * Where the trait's records live. A plain trait starts in the tables unless declared otherwise.
+   * It decides the accessor set together with the type.
+   */
   readonly storage: TraitStorage;
   /** The storage is declared, which is final. Any other is chosen by the trait domain. */
   readonly pinned: boolean;
@@ -184,12 +190,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
 };
 
 export type Trait<TSchema extends Schema = any> = {
-  /** Public read-only ID for fast array lookups */
-  readonly id: number;
-  /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
-  readonly schema: TSchema;
-  /** Where the trait's records live. A plain trait starts in the tables unless declared otherwise. */
-  readonly storage: TraitStorage;
   /**
    * Sets where the trait's records live and returns the trait. In a table a record sits in the
    * entity's row, packed with those of the entities that hold the same traits. With sparse
@@ -249,7 +249,7 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
  * For AoS it is the state instance for a single entity.
  */
 export type TraitRecord<T extends Trait | Schema> = T extends Trait
-  ? TraitRecordFromSchema<T['schema']>
+  ? TraitRecordFromSchema<T[typeof $internal]['schema']>
   : TraitRecordFromSchema<T>;
 
 /**
@@ -265,7 +265,7 @@ export type ExtractSchema<T extends Trait | Relation<Trait> | RelationPair> =
     ? ExtractSchema<R>
     : T extends Relation<infer R>
       ? ExtractSchema<R>
-      : T extends Trait<infer S extends Schema>
+      : T extends { [$internal]: { schema: infer S extends Schema } }
         ? S
         : never;
 export type ExtractStore<T extends Trait> = T extends {

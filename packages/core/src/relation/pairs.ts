@@ -81,7 +81,8 @@ export /* @inline */ function addRelationPair(
   if (relationCtx.exclusive ? held === target : held !== undefined && held.includes(target)) return;
 
   if (assertsEnabled) {
-    if (relationTrait[$internal].required) assertPairRecordParams(relationTrait.schema, params);
+    if (relationTrait[$internal].required)
+      assertPairRecordParams(relationTrait[$internal].schema, params);
   }
 
   if (relationCtx.scopedIdentifiers !== undefined) {
@@ -486,7 +487,7 @@ export function setRelationPairRecordWithAsserts(
   let targetIndex = getTargetIndex(ctx, relation, entity, target);
   if (targetIndex === -1) {
     throw new Error(
-      `Koota: [RELATION_PRESENT] Add the relation pair before setting it. Entity ${entity}, target ${target}, trait ${relation[$internal].trait.id}.`
+      `Koota: [RELATION_PRESENT] Add the relation pair before setting it. Entity ${entity}, target ${target}, trait ${relation[$internal].trait[$internal].id}.`
     );
   }
 
@@ -498,7 +499,7 @@ export function setRelationPairRecordWithAsserts(
     targetIndex = getTargetIndex(ctx, relation, entity, target);
     if (targetIndex === -1) {
       throw new Error(
-        `Koota: [RELATION_PRESENT] The relation pair was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, target ${target}, trait ${relation[$internal].trait.id}.`
+        `Koota: [RELATION_PRESENT] The relation pair was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, target ${target}, trait ${relation[$internal].trait[$internal].id}.`
       );
     }
   }

@@ -44,6 +44,9 @@ export function createTraitDefinition<S extends TraitSchema>(
   const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
 
   schema = resolveSchema(schema, kind === 'relation');
+  if (type === 'soa' && Object.hasOwn(schema, 'setStorage')) {
+    throw new Error('Koota: [TRAIT_FIELD] A trait field cannot be named setStorage.');
+  }
 
   const id = traitId++;
   const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
@@ -51,6 +54,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     accessors ?? table ?? createSchemaAccessors(schema, type);
   const context: TraitContext<S> = {
     id,
+    schema,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
     createStore: createStoreFactory(schema),
@@ -94,27 +98,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     { [$internal]: context }
   ) as unknown as Trait<Norm<S>>;
 
-  Object.defineProperty(Trait, 'id', {
-    value: context.id,
-    writable: false,
-    enumerable: true,
-    configurable: false,
-  });
-
-  Object.defineProperty(Trait, 'schema', {
-    value: schema,
-    writable: false,
-    enumerable: true,
-    configurable: false,
-  });
-
-  // Shared getter keeps fast properties and the same hidden class when storage promotes.
-  Object.defineProperty(Trait, 'storage', {
-    get: getTraitStorage,
-    enumerable: true,
-    configurable: false,
-  });
-
+  // The trait's own name. Its id, schema and storage are read from its context, so every other
+  // name is free.
   Object.defineProperty(Trait, 'setStorage', {
     value: setTraitStorage,
     writable: false,
@@ -147,10 +132,6 @@ export const pairTraitAccessors: TraitAccessors = {
 
 export type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
 
-function getTraitStorage(this: Trait): TraitStorage {
-  return this[$internal].storage;
-}
-
 /**
  * Whether the trait domain chooses the trait's storage: a plain trait with none declared. A
  * machine stores its states by entity id itself.
@@ -170,12 +151,12 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   // A machine stores its states by entity id itself.
   if (context.kind !== 'trait' || context.machine !== undefined) {
     throw new Error(
-      `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this.id}.`
+      `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this[$internal].id}.`
     );
   }
   if (context.registered) {
     throw new Error(
-      `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this.id}.`
+      `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this[$internal].id}.`
     );
   }
   if (context.storage !== storage) {
@@ -194,7 +175,7 @@ export let storageEpoch = 0;
 
 /** Swaps the accessors of a trait for those of another storage. */
 export function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
-  const schema = trait.schema as TraitSchema;
+  const schema = trait[$internal].schema as TraitSchema;
   const table = storage === 'table' ? createTableAccessors(schema, context.type) : undefined;
   const { add, set, get, getInto, remove, cursor } =
     table ?? createSchemaAccessors(schema, context.type);

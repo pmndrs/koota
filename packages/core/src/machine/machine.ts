@@ -59,7 +59,9 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
     members,
     initial: options.initial,
     transitions,
-    initializers: new Map(members.map((member) => [member, createInitializer(member.schema)])),
+    initializers: new Map(
+      members.map((member) => [member, createInitializer(member[$internal].schema)])
+    ),
     revision(world, entity) {
       return getMachineRevision(world[$internal], marker, getEntityId(entity));
     },

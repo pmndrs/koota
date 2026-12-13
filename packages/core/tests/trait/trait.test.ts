@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
+  $internal,
   createChanged,
   createWorld,
   f32,
@@ -370,7 +371,9 @@ describe('Trait', () => {
       const transform = a.get(Transform)!;
       expectTypeOf(transform.position).toEqualTypeOf<[number, number, number]>();
       expectTypeOf(transform.scale).toEqualTypeOf<Vec3>();
-      expectTypeOf(trait({ value: [0, 0] as const }).schema.value).toEqualTypeOf<[number, number]>();
+      expectTypeOf(trait({ value: [0, 0] as const })[$internal].schema.value).toEqualTypeOf<
+        [number, number]
+      >();
       expect(transform).toEqual({
         position: [1, 2, 3],
         rotation: [0, 0, 0, 1],

@@ -26,7 +26,7 @@ export function ensureSharedStore(trait: Trait): unknown {
   let read: EntityAccess[typeof $read];
   let write: EntityAccess[typeof $write];
   if (context.type === 'soa') {
-    const schema = trait.schema as Schema;
+    const schema = trait[$internal].schema as Schema;
     // Cold miss() keeps V8 from merging undefined with the returned snapshot, enabling scalar replacement.
     const locateRead =
       'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return miss();';
@@ -63,7 +63,7 @@ export function releaseSharedRecords(
   for (const trait of traits) {
     const shared: unknown = trait[$internal].sharedStore;
     if (shared === undefined) continue;
-    const instance = instances[trait.id];
+    const instance = instances[trait[$internal].id];
     if (instance === undefined || instance.store !== shared) continue;
     releaseStorePages(shared, ownedPages);
   }

@@ -603,7 +603,7 @@ export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: 
     const targets = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
     if (typeof targets === 'number' || (targets !== undefined && targets.length > 0)) {
       throw new Error(
-        `Koota: [RELATION_INDEX] Remove relation targets before removing their trait membership. Entity ${entity}, trait ${trait.id}.`
+        `Koota: [RELATION_INDEX] Remove relation targets before removing their trait membership. Entity ${entity}, trait ${trait[$internal].id}.`
       );
     }
   }

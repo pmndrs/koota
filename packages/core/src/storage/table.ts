@@ -384,7 +384,7 @@ export function createTableStore(trait: Trait, ids: number): unknown {
   if (Array.isArray(store)) store.push([]);
   else {
     for (const key in store) {
-      const column = createColumn(trait.schema[key], 1);
+      const column = createColumn(trait[$internal].schema[key], 1);
       store[key].push(column);
       if (!Array.isArray(column)) store[$pages] ??= [undefined];
     }

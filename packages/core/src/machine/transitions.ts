@@ -39,9 +39,9 @@ export function getCurrentState(
 /** A revision belongs to one entity so a callback may safely transition other entities. */
 export function getMachineRevision(ctx: WorldContext, state: Trait, eid: number): number {
   return (
-    ctx.traitInstances[state[$internal].machine!.trait.id]?.machine?.revisions[eid >>> 10]?.[
-      eid & 1023
-    ] ?? 0
+    ctx.traitInstances[state[$internal].machine!.trait[$internal].id]?.machine?.revisions[
+      eid >>> 10
+    ]?.[eid & 1023] ?? 0
   );
 }
 
@@ -94,8 +94,8 @@ export function emitMachineRemoval(ctx: WorldContext, entity: Entity, member: Tr
   const state = getCurrentState(ctx, entity, machine);
   if (state === undefined) return;
   const instances = ctx.traitInstances;
-  emit(instances[state.id]!.removeHook, entity);
-  emit(instances[member.id]!.removeHook, entity);
+  emit(instances[state[$internal].id]!.removeHook, entity);
+  emit(instances[member[$internal].id]!.removeHook, entity);
 }
 
 /**
@@ -140,11 +140,11 @@ function changeMachine(
     }
     return;
   }
-  let marker = ctx.traitInstances[machine.trait.id];
+  let marker = ctx.traitInstances[machine.trait[$internal].id];
   const version = marker === undefined ? 0 : marker.machine!.subscriptionVersion;
   if (marker === undefined) marker = registerTrait(ctx, machine.trait);
   const after = to === undefined ? undefined : ensureTraitInstance(ctx, to);
-  const before = from === undefined ? undefined : ctx.traitInstances[from.id]!;
+  const before = from === undefined ? undefined : ctx.traitInstances[from[$internal].id]!;
   const data = marker.machine!;
   const subscribed = version !== 0 && (data.subscribers.size !== 0 || data.byEntity.has(entity));
   const previous =

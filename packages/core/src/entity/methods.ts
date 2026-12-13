@@ -202,7 +202,7 @@ export function installEntityMethods() {
         if (write !== undefined) {
           const eid = getEntityId(this);
           const ctx = sharedPageOwners[eid >>> 10];
-          const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait).id];
+          const data = ctx === null ? undefined : ctx.traitInstances[(trait as Trait)[$internal].id];
           // A world that is gone or never held the trait has no record to write.
           if (data === undefined) return;
           const next =

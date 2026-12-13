@@ -371,7 +371,7 @@ function createPartialTablesError(query: QueryInstance) {
   return new Error(
     sparse === undefined
       ? 'Koota: eachTable() requires whole tables. Use eachRow() when only some rows match.'
-      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use eachRow().`
+      : `Koota: eachTable() requires whole tables, and trait ${sparse.trait[$internal].id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use eachRow().`
   );
 }
 

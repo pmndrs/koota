@@ -122,7 +122,7 @@ export function dropDeclinedMembership(ctx: WorldContext, generation: number, bi
 export function getMembershipLoudness(ctx: WorldContext): number {
   let loudness = 0;
   for (const trait of ctx.traits) {
-    const instance = ctx.traitInstances[trait.id]!;
+    const instance = ctx.traitInstances[trait[$internal].id]!;
     if (instance.splits) continue;
     if (trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return 2;
     loudness = 1;
@@ -182,7 +182,7 @@ export /* @inline */ function assertTraitMembership(ctx: WorldContext, entity: E
 
 export const createTraitMembershipError = (entity: Entity, trait: Trait, setting = false): Error => {
   return new Error(
-    `Koota: [TRAIT_PRESENT] Add the trait before ${setting ? 'setting it' : 'changing or writing it'}. Entity ${entity}, trait ${trait.id}.`
+    `Koota: [TRAIT_PRESENT] Add the trait before ${setting ? 'setting it' : 'changing or writing it'}. Entity ${entity}, trait ${trait[$internal].id}.`
   );
 };
 

@@ -21,6 +21,7 @@ export function identifier<K extends IdentifierKey = string>(
     },
     {
       [$internal]: {
+        id: backing[$internal].id,
         trait: backing,
         sharedMask: backing[$internal].sharedMask,
         exclusive: options?.exclusive ?? true,
@@ -30,7 +31,7 @@ export function identifier<K extends IdentifierKey = string>(
   ) as Identifier<K>;
   Object.defineProperties(Identifier, {
     [$identifier]: { value: true },
-    id: { value: backing.id, enumerable: true },
+    id: { value: backing[$internal].id, enumerable: true },
   });
   backing[$internal].identifier = Identifier;
   backing[$internal].onRegister = registerIdentifier;

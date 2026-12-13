@@ -409,7 +409,7 @@ export function stampTrackedPairs(
     if (pairs === null) continue;
     for (let p = 0; p < pairs.length; p++) {
       const pair = pairs[p];
-      if (pair.relation[$internal].trait.id !== traitId) continue;
+      if (pair.relation[$internal].trait[$internal].id !== traitId) continue;
       const matches = pair.targetQueryMatches;
       if (matches !== undefined ? matches.has(target) : pair.target === target) {
         stampEvent(ctx, pair.stamps!, eid, type);

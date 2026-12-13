@@ -71,7 +71,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],
-    schema: trait.schema,
+    schema: trait[$internal].schema,
     changeHook: createHook(),
     addHook: createHook(),
     removeHook: createHook(),
@@ -131,14 +131,14 @@ export /* @inline @pure */ function getTraitInstance<T extends Trait>(
   traitData: TraitInstanceArray,
   trait: T
 ): TraitInstance<T> | undefined {
-  return traitData[trait.id] as TraitInstance<T> | undefined;
+  return traitData[trait[$internal].id] as TraitInstance<T> | undefined;
 }
 
 /**
  * Set TraitInstance by trait ID
  */
 function setTraitInstance(traitData: TraitInstanceArray, trait: Trait, data: TraitInstance): void {
-  const traitId = trait.id;
+  const traitId = trait[$internal].id;
   // Ensure array is large enough
   if (traitId >= traitData.length) {
     traitData.length = traitId + 1;
@@ -153,7 +153,7 @@ export /* @inline @pure */ function hasTraitInstance(
   traitData: TraitInstanceArray,
   trait: Trait
 ): boolean {
-  const traitId = trait.id;
+  const traitId = trait[$internal].id;
   return traitId < traitData.length && traitData[traitId] !== undefined;
 }
 

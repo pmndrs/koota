@@ -58,7 +58,7 @@ export function addOneTrait(ctx: WorldContext, entity: Entity, config: Configura
         traitCtx.direct &&
         (value === undefined || typeof value === 'object')
       ) {
-        const instance = getTraitInstance(ctx.traitInstances, trait);
+        const instance = ctx.traitInstances[traitCtx.id];
         if (instance !== undefined && isTraitQuiet(instance)) {
           const eid = getEntityId(entity);
           if (instance.splits) {

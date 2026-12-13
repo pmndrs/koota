@@ -1,3 +1,4 @@
+import { $internal } from '../internal';
 import { grantTableAccess } from '../storage/entity-access';
 import { createColumnSet, createTableStore, dropColumns, padTableStore } from '../storage/table';
 import type { Trait, TraitInstance } from '../trait/types';
@@ -45,14 +46,14 @@ export const sharedRows: Uint32Array[] = sharedSpace.rows;
  * entity methods find them.
  */
 export function ensureTraitTable(space: ArchetypeSpace, trait: Trait): TraitTable {
-  let table = space.tables.get(trait.id);
+  let table = space.tables.get(trait[$internal].id);
   if (table === undefined) {
     const ids = space.byId.length;
     const store = createTableStore(trait, ids);
     const inArchetype: boolean[] = [];
     for (let id = 0; id < ids; id++) inArchetype.push(false);
     table = { inArchetype, store };
-    space.tables.set(trait.id, table);
+    space.tables.set(trait[$internal].id, table);
     // Only the shared space is reached by entity id alone.
     if (space === sharedSpace) grantTableAccess(trait, space.rows, store, inArchetype);
   }

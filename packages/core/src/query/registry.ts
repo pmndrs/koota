@@ -206,7 +206,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     if (all.indexOf(instance) !== i) continue;
     // The key lists reconcile a static query for every identifier it filters by key.
-    if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
+    if (keyFilters?.some((pair) => pair.identifier.id === instance.trait[$internal].id)) continue;
     if (anchorRelation === undefined) {
       joinList(getQueryList(query, instance), query, i);
       instance.quiet = false;

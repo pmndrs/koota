@@ -25,9 +25,9 @@ export function record<T extends Trait | Relation<Trait>>(
   const resolved = resolveTrait(trait);
   const ctx = resolved[$internal];
   // Most traits never build a record, so the builder compiles on first use.
-  return (ctx.createRecord ??= createRecordFunction[ctx.type](resolved.schema))() as TraitRecord<
-    ExtractSchema<T>
-  >;
+  return (ctx.createRecord ??= createRecordFunction[ctx.type](
+    resolved[$internal].schema
+  ))() as TraitRecord<ExtractSchema<T>>;
 }
 
 /** Validates entity liveness and trait membership before a plain trait write. */
@@ -123,7 +123,7 @@ export function resolveSetTraitCallback(
     // Trait removal retains the instance, so membership is read again.
     if (!holdsTrait(ctx, index, data)) {
       throw new Error(
-        `Koota: [TRAIT_PRESENT] The trait was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, trait ${trait.id}.`
+        `Koota: [TRAIT_PRESENT] The trait was removed during its set callback. Wrap the set in world.defer to apply the removal after the write. Entity ${entity}, trait ${trait[$internal].id}.`
       );
     }
   }

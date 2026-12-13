@@ -82,7 +82,7 @@ function rebuildAccess(trait: Trait) {
  */
 function serveAccessCache(trait: Trait, cache: AccessCache) {
   const ctx = trait[$internal];
-  const instance = cache.ctx?.traitInstances[trait.id];
+  const instance = cache.ctx?.traitInstances[trait[$internal].id];
   if (
     cache.ctx !== undefined &&
     (instance !== cache.instance ||
@@ -97,7 +97,7 @@ function serveAccessCache(trait: Trait, cache: AccessCache) {
 function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
   const traitCtx = trait[$internal];
   const { id, storage, type } = traitCtx;
-  const schema = trait.schema as Schema;
+  const schema = traitCtx.schema as Schema;
   const check = (writing: boolean) => (assertsEnabled ? `check(world, entity, ${writing});` : '');
   const table = storage === 'table';
   // The trait may still move between the tables and storage by entity id.
@@ -257,7 +257,7 @@ function createAccess(trait: Trait, cache: AccessCache): TraitAccess {
       throw writing
         ? createTraitMembershipError(entity, trait, true)
         : new Error(
-            `Koota: [TRAIT_PRESENT] Add the trait before reading it. Entity ${entity}, trait ${trait.id}.`
+            `Koota: [TRAIT_PRESENT] Add the trait before reading it. Entity ${entity}, trait ${trait[$internal].id}.`
           );
     },
     assertEntityAlive
