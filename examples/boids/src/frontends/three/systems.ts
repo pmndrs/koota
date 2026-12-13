@@ -18,14 +18,16 @@ export function syncInstances(world: World) {
     mesh.instanceColor = createBirdColors(capacity);
   }
   const matrix = new Matrix4();
-  let index = 0;
   // The flock moves in 3D and the view projects it onto the XY plane.
-  boids.eachRow((position, velocity, row) => {
-    const i = row * 3;
-    matrix
-      .makeRotationZ(Math.atan2(velocity.value[i + 1], velocity.value[i]))
-      .setPosition(position.value[i], position.value[i + 1], 0);
-    mesh.setMatrixAt(index++, matrix);
+  // A table's offset counts the rows of the tables before it, so it is the first instance to fill.
+  boids.eachTable((position, velocity, { offset, count }) => {
+    for (let row = 0; row < count; row++) {
+      const i = row * 3;
+      matrix
+        .makeRotationZ(Math.atan2(velocity.value[i + 1], velocity.value[i]))
+        .setPosition(position.value[i], position.value[i + 1], 0);
+      mesh.setMatrixAt(offset + row, matrix);
+    }
   });
   mesh.count = boids.length;
   mesh.instanceMatrix.needsUpdate = true;

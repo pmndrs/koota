@@ -6,7 +6,8 @@ export function createVertexBuffers(device: GPUDevice, capacity: number) {
   const usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
   return {
     capacity,
-    vertices: device.createBuffer({ size: Math.max(4, capacity * 16), usage }),
+    positions: device.createBuffer({ size: Math.max(4, capacity * 12), usage }),
+    sizes: device.createBuffer({ size: Math.max(4, capacity * 4), usage }),
     colors: device.createBuffer({ size: Math.max(4, capacity * 4), usage }),
   };
 }
@@ -26,13 +27,18 @@ export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevic
       buffers: [
         {
           stepMode: 'instance',
-          arrayStride: 16,
-          attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }],
+          arrayStride: 12,
+          attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }],
         },
         {
           stepMode: 'instance',
           arrayStride: 4,
-          attributes: [{ shaderLocation: 1, offset: 0, format: 'unorm8x4' }],
+          attributes: [{ shaderLocation: 1, offset: 0, format: 'float32' }],
+        },
+        {
+          stepMode: 'instance',
+          arrayStride: 4,
+          attributes: [{ shaderLocation: 2, offset: 0, format: 'unorm8x4' }],
         },
       ],
     },
@@ -83,5 +89,6 @@ export async function createRenderer(canvas: HTMLCanvasElement, device: GPUDevic
       return depthView;
     },
     buffers: createVertexBuffers(device, PARTICLE_COUNT),
+    count: 0,
   };
 }
