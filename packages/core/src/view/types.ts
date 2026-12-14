@@ -96,8 +96,8 @@ export type LookupState = { moved: boolean };
 export type LookupView = {
   ctx: WorldContext;
   binding: ViewBinding;
-  /** The view's lookup and its state, made the first time get is read. */
-  lookup: Lookup | undefined;
+  /** The view's lookup, made with the view, and its state, which is gone once it is retired. */
+  get: Lookup;
   lookupState: LookupState | undefined;
   has(entity: Entity): boolean;
 };
@@ -202,7 +202,6 @@ export type ViewBinding = {
 
 /** What a supplier's live view tells a walk of its sequence. */
 export type LiveView = LookupView & {
-  readonly get: Lookup;
   source: EntitySource;
   /**
    * The runs of rows that hold the whole sequence, in the placement the selection reads. Each

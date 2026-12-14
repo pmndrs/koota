@@ -63,8 +63,8 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
 }
 
 /**
- * Retires the lookup of each selection that reads a trait whose store has changed. A retired
- * lookup hands its calls on to its view, which makes a new one the next time its get is read.
+ * Retires the lookup of each selection that reads a trait whose store has changed. The first
+ * call to a retired lookup gives its view a new one.
  */
 export function retireQueryLookups(ctx: WorldContext) {
   for (const query of ctx.queriesHashMap.values()) {
@@ -74,7 +74,6 @@ export function retireQueryLookups(ctx: WorldContext) {
         if (instances[i].store === stores[i]) continue;
         view.lookupState.moved = true;
         view.lookupState = undefined;
-        view.lookup = undefined;
         break;
       }
     }

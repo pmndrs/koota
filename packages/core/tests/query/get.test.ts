@@ -71,7 +71,7 @@ describe('query get', () => {
     const Follows = relation({ exclusive: true });
     const leader = world.spawn(Position({ x: 10 }), Hits);
     const follower = world.spawn(Position({ x: 0 }), Follows(leader));
-    // A hot loop takes get off the view once.
+    // The get of a view is a function of its own.
     const positionOf = world.query(Read(Position)).get;
     const hits = world.query(Hits);
 

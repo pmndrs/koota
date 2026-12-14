@@ -63,7 +63,12 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
-  lookup: Lookup | undefined;
+  /**
+   * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
+   * is a function of the view's own, so a call site that reads one view sees one function. See
+   * createLookup.
+   */
+  get: Lookup;
   lookupState: LookupState | undefined;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
@@ -74,16 +79,8 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
-    this.lookup = undefined;
     this.lookupState = undefined;
-  }
-
-  /**
-   * The view's lookup by entity, compiled the first time it is read. It is a function of the
-   * view's own, so a call site that reads one view sees one function. See createLookup.
-   */
-  get get(): Lookup {
-    return this.lookup ?? (this.lookup = createLookup(this));
+    this.get = createLookup(this);
   }
 
   get length() {

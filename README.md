@@ -1217,7 +1217,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 
 Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
 
-`get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be. In a hot loop, take it off the view once with `const positionOf = positions.get`.
+`get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
 ### Fast per-entity data access
 
