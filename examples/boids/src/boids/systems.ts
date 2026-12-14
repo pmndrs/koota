@@ -1,4 +1,4 @@
-import { access, R, record, type World } from 'koota';
+import { R, type World } from 'koota';
 import { vec3 } from 'math';
 import { Pointer } from '../input/traits';
 import { NeighborOf } from '../neighbors/traits';
@@ -6,19 +6,16 @@ import { Time } from '../time/traits';
 import { flockSettings } from './config';
 import { Acceleration, FlockBounds, Position, Velocity } from './traits';
 
-const positions = access(Position);
-const velocities = access(Velocity);
-
 export function applyCohesion(world: World) {
   const center = vec3.create();
-  const neighborPosition = record(Position);
+  const positions = world.query(R(Position));
 
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors) => {
       vec3.zero(center);
       for (const neighbor of neighbors) {
-        vec3.add(center, center, positions.readInto(world, neighbor, neighborPosition).value);
+        vec3.add(center, center, positions.get(neighbor).value);
       }
       vec3.scale(center, center, 1 / neighbors.length);
       vec3.subtract(center, center, position);
@@ -28,14 +25,14 @@ export function applyCohesion(world: World) {
 
 export function applySeparation(world: World) {
   const offset = vec3.create();
-  const neighborPosition = record(Position);
+  const positions = world.query(R(Position));
   const { personalSpace, separation } = flockSettings;
 
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
       for (const neighbor of neighbors) {
-        vec3.subtract(offset, position, positions.readInto(world, neighbor, neighborPosition).value);
+        vec3.subtract(offset, position, positions.get(neighbor).value);
         const distance = vec3.length(offset);
         if (distance >= personalSpace) continue;
         if (distance === 0) {
@@ -51,14 +48,14 @@ export function applySeparation(world: World) {
 
 export function applyAlignment(world: World) {
   const mean = vec3.create();
-  const neighborVelocity = record(Velocity);
+  const velocities = world.query(R(Velocity));
 
   world
     .query(Acceleration, R(Velocity), NeighborOf('*'))
     .each(({ value: acceleration }, { value: velocity }, neighbors) => {
       vec3.zero(mean);
       for (const neighbor of neighbors) {
-        vec3.add(mean, mean, velocities.readInto(world, neighbor, neighborVelocity).value);
+        vec3.add(mean, mean, velocities.get(neighbor).value);
       }
       vec3.scale(mean, mean, 1 / neighbors.length);
       vec3.subtract(mean, mean, velocity);

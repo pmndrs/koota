@@ -72,7 +72,6 @@ export type {
   RelationTarget,
 } from './relation/types';
 export { getStore } from './trait/registry';
-export { access } from './trait/access';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
@@ -97,7 +96,6 @@ export type {
   SetTraitCallback,
   TagTrait,
   Trait,
-  TraitAccess,
   TraitOut,
   TraitInit,
   TraitRecord,
