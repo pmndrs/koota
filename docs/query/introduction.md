@@ -88,7 +88,7 @@ Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relat
 
 `eachTable` calls you once per nonempty matching table. The selected columns come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
 
-To reuse a mapping from rows to entities, save the table's `id` and `revision`. Within a world, the same pair means the same entities occupy the same rows. Replacing an entity advances the revision even if the count stays the same. Editing component values leaves it unchanged. Check `offset` separately if you pack several tables together, and clear the cache on world reset.
+`id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows. Temporary tables use ID zero and a fresh revision per visit.
 
 For example, upload [typed columns](../trait/introduction.md#typed-numeric-columns) to a WebGPU buffer without packing a second array.
 
@@ -104,8 +104,6 @@ world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
 The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables.
 
 `eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
-
-When Koota gathers rows into a temporary table, its `id` is zero and each visit gets a fresh `revision`.
 
 Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
 
