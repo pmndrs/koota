@@ -59,6 +59,10 @@ export type Table = {
   readonly offset: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
+  /** Queues destruction of up to count entities from the end of this table. */
+  destroy(this: void, count: number): void;
+  /** Queues destruction of every entity in this table. */
+  destroyAll(this: void): void;
 };
 
 /**

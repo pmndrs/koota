@@ -67,6 +67,7 @@ actions(world).spawnPlayer()
 - Pass frame values with `R(Global(Time))` in `each`, `eachRow` and `eachTable`. The world value is read once per walk and passed in selection order. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts a writable `Global(Time)`.
 - Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
 - `eachTable` keeps all row traits in tables, including filters, until the world resets or is destroyed, and brings back any Koota made sparse. A trait set to sparse makes it throw. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
+- In `eachTable`, use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.

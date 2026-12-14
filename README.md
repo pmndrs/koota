@@ -1068,6 +1068,8 @@ world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
 })
 ```
 
+Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
+
 Both column walks skip change detection. Keep columns and row indices only for the callback. See [Write fast walk callbacks](#write-fast-walk-callbacks).
 
 #### Select traits on queries for updates

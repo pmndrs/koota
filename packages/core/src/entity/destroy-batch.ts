@@ -60,10 +60,14 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
 }
 
 /**
- * Release whole tables only when there are no hooks, query events or dependents to process.
- * Check every source table before releasing the first row.
+ * Release rows from first to the end of each table when there are no hooks, query events or
+ * dependents to process. Check every source table before releasing the first row.
  */
-export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetype[]): boolean {
+export function destroyArchetypeEntities(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  first = 0
+): boolean {
   if (
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
@@ -79,10 +83,10 @@ export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetyp
   for (let n = 0; n < archetypes.length; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
-    if (entities.length === 0) continue;
+    if (entities.length <= first) continue;
     if (!isArchetypeQuiet(archetype)) return false;
     if (!targeted && loudness !== 2) continue;
-    for (let i = 0; i < entities.length; i++) {
+    for (let i = first; i < entities.length; i++) {
       const eid = getEntityId(entities[i]);
       const pageId = eid >>> 10;
       const offset = eid & 1023;
@@ -100,10 +104,10 @@ export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetyp
   for (let n = 0; n < archetypes.length; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
-    if (entities.length === 0) continue;
+    if (entities.length <= first) continue;
     const instances = archetype.instances;
     for (let i = 0; i < instances.length; i++) instances[i].version++;
-    for (let i = 0; i < entities.length; i++) {
+    for (let i = first; i < entities.length; i++) {
       const entity = entities[i];
       if (loudness !== 0) {
         const eid = getEntityId(entity);
@@ -111,7 +115,7 @@ export function destroyArchetypeEntities(ctx: WorldContext, archetypes: Archetyp
       }
       freeEntity(index, entity);
     }
-    releaseRows(graph, archetype);
+    releaseRows(graph, archetype, first);
   }
   return true;
 }
