@@ -12,7 +12,7 @@ import { requiresTrait } from '../query/sources';
 import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
-import { $pages, createPage } from '../storage/stores';
+import { $pages, $tuples, createPage } from '../storage/stores';
 import {
   compileTableCursor,
   compileTableLoop,
@@ -145,7 +145,10 @@ function compileViewIterators(
         `var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init} if (observed${j}) ${source.changed} = false;`
       );
       seek.push(source.seek);
-      // Scalar fields are written in place. Only tuple copies are stored after the callback.
+      if (source.snapshot) {
+        snapshot.push(`if (observed${j}) { ${source.snapshot} }`);
+        detect.push(`if (observed${j}) { ${source.compare} }`);
+      }
       if (source.flush.plain) write.push(source.flush.plain);
       detect.push(
         `${source.flush.write} if (observed${j} && ${source.changed}) { ${source.changed} = false; ${record} }`
@@ -214,9 +217,9 @@ function compileViewIterators(
       globals.push(
         `var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store; ${source.hoist} ${source.init}`
       );
-      globalBind.push(`${source.bind} ${source.changed} = false; ${source.seek}`);
+      globalBind.push(`${source.bind} ${source.changed} = false; ${source.seek} ${source.snapshot}`);
       globalFlush.push(
-        `${source.flush.write} if (${source.changed}) commitGlobal(ctx, instances[${j}]);`
+        `${source.compare} ${source.flush.write} if (${source.changed}) commitGlobal(ctx, instances[${j}]);`
       );
       return c;
     }
@@ -433,6 +436,7 @@ function compileViewIterators(
     'commitAtomicGlobal',
     '$pages',
     'createPage',
+    '$tuples',
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -464,7 +468,8 @@ function compileViewIterators(
     commitGlobal,
     commitAtomicGlobal,
     $pages,
-    createPage
+    createPage,
+    $tuples
   ) as ViewIterators;
 }
 

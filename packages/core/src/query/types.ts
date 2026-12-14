@@ -21,6 +21,7 @@ import type {
   EntitySource,
   EntityView,
   OrderedView,
+  ReadonlyInstance,
   SortKeySelector,
   ViewBinding,
   ViewGet,
@@ -86,10 +87,9 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * traits, such as a neighbor found during a walk. One trait comes alone and several as a list
    * in selection order. A cursor writes in place and stands for the entity until the next get on
    * this view or the next add, remove or destroy in the world. An assignment that changes a
-   * field of a watched trait is told at once, as set tells it. Assign a tuple field whole to
-   * write it. The entity must be in the query and hold the selected traits, which development
-   * builds check. Select data traits to use a view that projects a relation target or a world
-   * trait.
+   * field of a watched trait is reported at once. Edit typed tuples by index or assign a whole
+   * tuple. Plain tuples require whole assignment. The entity must match the query and hold the
+   * selected traits. Select only data traits when the view projects a target or a world trait.
    */
   readonly get: ViewGet<T>;
   /**
@@ -186,7 +186,9 @@ export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = st
 };
 
 /** Reads one borrowed trait value. The predicate must be pure and must not retain the value. */
-export type ValuePredicate<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => boolean;
+export type ValuePredicate<T extends Trait = Trait> = (
+  value: ReadonlyInstance<TraitRecord<T>>
+) => boolean;
 
 export type WhereModifier = Modifier<[], 'where'> & {
   inputs: readonly [Trait, ValuePredicate];
@@ -516,7 +518,7 @@ type StoreArguments<
           ? StoreArguments<R, Pages, true>
           : First extends GlobalModifier<infer G>
             ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [Readonly<TraitRecord<G>>]
+              ? [ReadonlyInstance<TraitRecord<G>>]
               : []
             : First extends Modifier
               ? IsNotModifier<First> extends true

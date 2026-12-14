@@ -1215,7 +1215,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`. You can edit a typed tuple in place (`point.xy[0]++`). Assign an ordinary tuple as a whole.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
@@ -1622,7 +1622,7 @@ const Transform = trait({
 
 entity.set(Transform, { position: [1, 2, 3] })
 
-// Tuples are copied in and out, so this array never aliases the store
+// entity.get returns a snapshot, so this array never aliases the store
 const { position } = entity.get(Transform)
 
 // Mutating a tuple in each is detected per component

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createChanged, createWorld, Or, Read, relation, trait } from '../../src';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { createChanged, createWorld, f32, Or, Read, relation, trait, u8 } from '../../src';
 
 describe('query get', () => {
   it('reads and writes the selected trait of an entity', () => {
@@ -105,7 +105,114 @@ describe('query get', () => {
     world.destroy();
   });
 
-  it('reads a tuple field as a copy and writes it by assignment', () => {
+  it.each(['table', 'sparse'] as const)(
+    'shares %s typed tuples with each and nested reads',
+    (storage) => {
+      const world = createWorld();
+      const Point = trait({ xy: f32([0, 0]) }).setStorage(storage);
+      const first = world.spawn(Point);
+      const second = world.spawn(Point({ xy: [3, 4] }));
+      const points = world.query(Point);
+      const read = world.query(Read(Point));
+      const snapshot = first.get(Point)!;
+
+      points.each(({ xy }, entity) => {
+        if (entity !== first) return;
+        xy[0] = 0.1;
+        expect(entity.get(Point)!.xy[0]).toBe(Math.fround(0.1));
+        const point = read.get(entity);
+        expectTypeOf(point.xy).toEqualTypeOf<readonly [number, number]>();
+        read.each((point, other) => {
+          if (other === entity) expect(point.xy[0]).toBe(Math.fround(0.1));
+        });
+        points.get(entity).xy[1] = 2;
+        expect(xy[1]).toBe(2);
+        expect(point.xy[1]).toBe(2);
+      });
+
+      expect(first.get(Point)!.xy).toEqual([Math.fround(0.1), 2]);
+      expect(snapshot.xy).toEqual([0, 0]);
+      const next = points.get(second);
+      next.xy = [5, 6];
+      next.xy[0]++;
+      expect(second.get(Point)!.xy).toEqual([6, 6]);
+      world.destroy();
+    }
+  );
+
+  it('reports changed typed tuple components and whole assignments at stored precision', () => {
+    const world = createWorld();
+    const Color = trait({ rgb: u8([0, 0, 0]) });
+    const first = world.spawn(Color);
+    const second = world.spawn(Color);
+    const colors = world.query(Color);
+    const seen: number[][] = [];
+    world.onChange(Color, (entity) => seen.push(entity.get(Color)!.rgb));
+
+    const color = colors.get(first);
+    color.rgb[0] = 256;
+    color.rgb[1] = 5;
+    color.rgb = [1, 2, 3];
+    expect(seen).toEqual([
+      [0, 5, 0],
+      [1, 2, 3],
+    ]);
+    colors.get(second).rgb[2]++;
+    expect(seen[2]).toEqual([0, 0, 1]);
+    expect(first.get(Color)!.rgb).toEqual([1, 2, 3]);
+    world.destroy();
+  });
+
+  it('batches observed typed tuple writes and preserves nested changes', () => {
+    const world = createWorld();
+    const Transform = trait({ xy: f32([0.1, 0]), angle: 0 });
+    const entity = world.spawn(Transform);
+    const transforms = world.query(Transform);
+    const seen: number[][] = [];
+    world.onChange(Transform, (changed) => seen.push(changed.get(Transform)!.xy));
+
+    transforms.each((t) => {
+      t.xy[0] = 0.1;
+    });
+    expect(seen).toEqual([]);
+    transforms.each((t) => {
+      t.xy = [1, 2];
+      expect(seen).toEqual([]);
+      transforms.each((inner) => {
+        inner.xy[1]++;
+      });
+      expect(t.xy[1]).toBe(3);
+      expect(entity.get(Transform)!.xy).toEqual([1, 3]);
+      t.xy[0]++;
+    });
+    expect(entity.get(Transform)!.xy).toEqual([2, 3]);
+    expect(seen.at(-1)).toEqual([2, 3]);
+    world.destroy();
+  });
+
+  it('finds the current typed columns after a table grows or a row moves', () => {
+    const world = createWorld();
+    const Point = trait({ xy: f32.shared([1, 2]) });
+    const Marker = trait();
+    const first = world.spawn(Point);
+    const points = world.query(Point);
+    points.get(first).xy[0]++;
+    for (let i = 0; i < 1023; i++) world.spawn(Point);
+    const last = world.spawn(Point);
+    points.get(last).xy[1] = 7;
+    points.each(({ xy }) => {
+      xy[1]++;
+    });
+    expect(last.get(Point)!.xy).toEqual([1, 8]);
+    points.get(first).xy[0]++;
+    first.add(Marker);
+    points.get(first).xy[0]++;
+    expect(first.get(Point)!.xy).toEqual([4, 3]);
+    expect(points.get(last).xy[1]).toBe(8);
+    world.destroy();
+  });
+
+  it('reads a plain tuple as a copy and writes it by assignment', () => {
     const world = createWorld();
     const Color = trait({ rgb: [0, 0, 0] });
     const entity = world.spawn(Color({ rgb: [9, 8, 7] }));

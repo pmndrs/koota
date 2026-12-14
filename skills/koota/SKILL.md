@@ -82,7 +82,7 @@ actions(world).spawnPlayer()
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
 - To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
-- What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`, and write a tuple field by assigning it whole. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
+- What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`. Assign ordinary tuples as a whole. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
 - A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
@@ -100,6 +100,7 @@ actions(world).spawnPlayer()
 **Storage**
 
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
+- In `each` and `view.get(entity)`, typed tuple writes such as `point.xy[0]++` update storage immediately. Never mutate a tuple borrowed through `R`.
 - `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Keep columns only for the callback.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.

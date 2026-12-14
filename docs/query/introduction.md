@@ -206,7 +206,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`. You can edit a typed tuple in place (`point.xy[0]++`). Assign an ordinary tuple as a whole.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 

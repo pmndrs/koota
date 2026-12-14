@@ -105,7 +105,7 @@ const Transform = trait({
 
 entity.set(Transform, { position: [1, 2, 3] })
 
-// Tuples are copied in and out, so this array never aliases the store
+// entity.get returns a snapshot, so this array never aliases the store
 const { position } = entity.get(Transform)
 
 // Mutating a tuple in each is detected per component
@@ -152,7 +152,7 @@ const store = {
 
 ### Typed numeric columns
 
-Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. Records still hold ordinary numbers and tuples.
+Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. In `each` and `view.get(entity)`, typed tuples borrow the column and component writes are visible immediately. Use `entity.get(Trait)` for a snapshot.
 
 Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before the walk callback returns.
 

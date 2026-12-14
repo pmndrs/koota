@@ -57,7 +57,10 @@ export type InstancesFromParameters<
   : [];
 
 /** Read terms hand over values a callback may not write. */
-type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
+export type ReadonlyInstance<T> = {
+  readonly [K in keyof T]: T[K] extends readonly [unknown, ...unknown[]] ? Readonly<T[K]> : T[K];
+};
+type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: ReadonlyInstance<T[K]> };
 
 /** World traits and projected relation targets come from outside the entity's row. */
 type OutsideRow<P> =
@@ -104,7 +107,9 @@ export type LookupView = {
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
-export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
+export type SortKeySelector<T extends Trait = Trait> = (
+  value: ReadonlyInstance<TraitRecord<T>>
+) => number;
 
 /** An entity sequence with access to its selected trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
@@ -313,7 +318,7 @@ export type Iterate<R = void> = (
 ) => R;
 
 export type ViewIterators = {
-  /** Flushes borrowed tuples after each callback. */
+  /** Writes back plain tuples after each callback. */
   each: Iterate;
   /**
    * Also records changes to observed traits, after the ones already recorded, and returns the

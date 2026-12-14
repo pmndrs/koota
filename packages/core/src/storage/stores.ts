@@ -148,6 +148,31 @@ function ensureObjectTemplate(field: unknown): unknown[] {
   return template;
 }
 
+export const $tuples = Symbol('tuple views');
+const tupleDescriptors = new Map<number, PropertyDescriptor>();
+
+/**
+ * The first cursor to read a typed tuple builds the row views for its column. Replacing
+ * the getter with its result keeps cache checks out of the loop. Growing a column replaces
+ * it, so the views always belong to the buffer they address.
+ */
+function prepareTuples(column: NumericColumn, stride: number) {
+  let descriptor = tupleDescriptors.get(stride);
+  if (!descriptor) {
+    descriptor = {
+      configurable: true,
+      get(this: NumericColumn) {
+        const rows = [];
+        for (let i = 0; i < this.length; i += stride) rows.push(this.subarray(i, i + stride));
+        Object.defineProperty(this, $tuples, { value: rows });
+        return rows;
+      },
+    };
+    tupleDescriptors.set(stride, descriptor);
+  }
+  Object.defineProperty(column, $tuples, descriptor);
+}
+
 /** Create a packed column, interleaving tuple elements for each row. */
 export function createColumn(field: unknown, capacity = PAGE_SIZE): Column {
   if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
@@ -159,6 +184,7 @@ export function createColumn(field: unknown, capacity = PAGE_SIZE): Column {
       field.shared && typeof SharedArrayBuffer !== 'undefined'
         ? new SharedView(new SharedArrayBuffer(length * field.array.BYTES_PER_ELEMENT))
         : new field.array(length);
+    if (typeof field.value !== 'number') prepareTuples(column, stride);
     // A missing table term reads the single default row at archetype zero.
     if (capacity === 1) {
       if (typeof field.value === 'number') column[0] = field.value;

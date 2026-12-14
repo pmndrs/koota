@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, Global, trait } from '../../src';
+import { createWorld, f32, Global, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ x: 1 });
@@ -45,6 +45,24 @@ describe('Global', () => {
     });
 
     expect(world.get(Time)!.elapsed).toBe(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares a typed world tuple immediately and reports its changes once', () => {
+    const Total = trait({ xy: f32([0, 0]) });
+    world.add(Total);
+    world.spawn(Position({ x: 2 }));
+    world.spawn(Position({ x: 3 }));
+    const changed = vi.fn();
+    world.onChange(Total, changed);
+
+    world.query(Position, Global(Total)).each((position, { xy }) => {
+      xy[0] += position.x;
+      expect(world.get(Total)!.xy[0]).toBe(xy[0]);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    expect(world.get(Total)!.xy).toEqual([5, 0]);
     expect(changed).toHaveBeenCalledTimes(1);
   });
 

@@ -177,7 +177,7 @@ moving.eachRow((position, velocity, time, row) => {
 
 > [!NOTE]
 >
-> - A tuple field arrives as a copy, so a write to its elements is dropped.
+> - Treat `Read` tuples as read-only. Typed tuples borrow storage, so mutating an element in JavaScript can change the data without notifying listeners.
 > - A trait made from a callback arrives as its stored value, and a change made to that object goes unnoticed.
 > - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`, and when it has tuple fields. For other traits the walk runs at the same speed.
 > - `Read` is ignored inside `Not`, `Or` and tracking modifiers.

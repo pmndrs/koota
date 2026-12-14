@@ -207,6 +207,9 @@ export type CursorSource = {
   init: string;
   bind: string;
   seek: string;
+  /** Save and compare typed tuple components only when a walk observes changes. */
+  snapshot: string;
+  compare: string;
   /** Empty for schemas whose fields are all written in place. */
   flush: Record<CursorKind, string>;
   /** Expression for the flag a write cursor raises when it changes anything. The walk lowers it. */
@@ -272,10 +275,9 @@ export type TableCursor = { index: number; bind: string; probe: string };
 export type CursorKind = 'write' | 'plain';
 
 /**
- * A cursor stands in for a SoA record during a walk. Scalar fields read and write the bound page
- * at the current offset, so nothing is copied per entity. A tuple field is an array the cursor
- * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
- * setters and nothing of it is stored back.
+ * A cursor borrows a SoA record for a walk. Scalars and typed tuples access the bound row
+ * directly. Plain tuples use a copy written back after the callback. Read cursors have no
+ * setters and skip writeback.
  */
 export type CursorSet = Record<CursorKind | 'read', object>;
 
