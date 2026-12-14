@@ -88,6 +88,8 @@ Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relat
 
 `eachTable` calls you once per nonempty matching table. The selected columns come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
 
+`id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows. Temporary tables use ID zero and a fresh revision per visit.
+
 For example, upload [typed columns](../trait/introduction.md#typed-numeric-columns) to a WebGPU buffer without packing a second array.
 
 ```js

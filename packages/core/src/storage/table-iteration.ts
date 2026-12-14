@@ -42,6 +42,9 @@ export function compileTableCursor(
  * Marks limit the walk to the rows of the run that are in it. They bring a bind that runs once
  * per run and the loops over those rows, and the index then counts the rows visited.
  *
+ * The first row of a run is stepped before the loop, for the reason the walk of rows calls it
+ * there.
+ *
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its
  * entity's page there and binds again when the page is another one.
@@ -64,9 +67,13 @@ export function compileTableRunLoop(
   const rows =
     marks === null
       ? `var shift = (delta + first0) | 0;
-      for (var row = start; row < limit; row = (row + 1) | 0) {
-        var i = (row + shift) | 0;
+      if (start < limit) {
+        var row = start, i = (row + shift) | 0;
         ${row}
+        for (row = (start + 1) | 0; row < limit; row = (row + 1) | 0) {
+          i = (row + shift) | 0;
+          ${row}
+        }
       }`
       : `${marks.bind}
       ${marks.rows(`var i = n; n = (n + 1) | 0;
