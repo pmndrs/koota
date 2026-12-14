@@ -12,10 +12,15 @@ export function updateFrame(world: World, now: number) {
 
 export function interpolateSprites(world: World) {
   const { seconds, speed } = world.get(Pace)!;
-  const { device, layers } = world.get(WebGPURenderer)!;
-  world.get(Playback)!.advance(seconds, speed, ({ layer, column, values }) => {
-    device.queue.writeBuffer(layers[layer].columns[column], 0, values);
-  });
+  const renderer = world.get(WebGPURenderer)!;
+  renderer.elapsed = world.get(Playback)!.advance(
+    seconds,
+    speed,
+    ({ layer, column, values }) => {
+      renderer.device.queue.writeBuffer(renderer.layers[layer].columns[column], 0, values);
+    },
+    renderer.uploadVolume
+  );
 }
 
 export function moveCamera(world: World) {
@@ -23,15 +28,13 @@ export function moveCamera(world: World) {
   updateCamera(world.get(OrbitCamera)!, world.get(Pace)!.seconds, canvas.width / canvas.height);
 }
 
-/**
- * Exposure adapts to the galaxy over about a second, as an eye or a camera does, so an old galaxy
- * hundreds of times fainter than a young one still shows. It never drops below the exposure that
- * shows the first halo of gas, so it only opens up once the galaxy fades below that.
- */
+// Hold exposure while the halo cools so a brightening core can't dim the outskirts.
+// Once stars form, let the camera adapt to the fading galaxy over about a second.
 export function adaptExposure(world: World) {
   const renderer = world.get(WebGPURenderer)!;
   const brightness = world.get(Brightness)!.typical;
-  const exposure = Math.min(Math.max(0.0027 / (brightness || 1), 1 / 0.6), 400);
+  const target = renderer.layers.stars.count > 0 && brightness > 0 ? 0.0027 / brightness : 0;
+  const exposure = Math.min(Math.max(target, 1 / 0.6), 400);
   renderer.exposure *= (exposure / renderer.exposure) ** (1 - Math.exp(-world.get(Pace)!.seconds));
 }
 

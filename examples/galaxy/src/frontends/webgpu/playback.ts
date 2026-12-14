@@ -1,3 +1,4 @@
+import { FLOW_LENGTH } from './gas-flow';
 import type { Snapshot } from './snapshot';
 
 type Upload = Snapshot['uploads'][number];
@@ -106,10 +107,15 @@ export function createPlayback() {
   let ahead = 0;
   let delay = 0;
   let elapsed = -1;
+  let displayed = 0;
+  const flow = new Float32Array(FLOW_LENGTH);
+  const targetFlow = new Float32Array(FLOW_LENGTH);
   let previousGas = 0;
   let dirty = false;
 
   function receive(frame: Snapshot) {
+    if (elapsed < 0) flow.set(frame.flow);
+    targetFlow.set(frame.flow);
     for (const upload of frame.uploads) {
       const { layer, column, values } = upload;
       const group = layers[layer === 'nebulae' ? 'stars' : layer];
@@ -142,11 +148,22 @@ export function createPlayback() {
     return clouds;
   }
 
-  function advance(seconds: number, speed: number, upload: (column: Upload) => void) {
-    if (!dirty && (!speed || (!ahead && !delay))) return;
+  // Keep the halo, its clock in Myr and the visible particles on the same step.
+  function advance(
+    seconds: number,
+    speed: number,
+    upload: (column: Upload) => void,
+    uploadVolume?: (field: Float32Array, positions?: Float32Array, ages?: Float32Array) => void
+  ) {
+    if (!dirty && (!speed || (!ahead && !delay))) return displayed;
     const dt = speed > 0 ? seconds : 0;
     const travel = speed > 0 ? ahead / speed : 0;
     const blend = dt > 0 ? Math.min(dt / (travel + delay), 1) : 0;
+    displayed += (elapsed - displayed) * blend;
+    if (blend === 1) flow.set(targetFlow);
+    else if (blend > 0) {
+      for (let i = 0; i < flow.length; i++) flow[i] += (targetFlow[i] - flow[i]) * blend;
+    }
     for (const group of Object.values(layers)) {
       for (const track of group) {
         const { column, values, target } = track;
@@ -161,9 +178,15 @@ export function createPlayback() {
         upload(track);
       }
     }
+    uploadVolume?.(
+      flow,
+      layers.stars.find((c) => c.column === 'position')?.values,
+      layers.stars.find((c) => c.column === 'age')?.values
+    );
     ahead = Math.max(0, ahead - dt * speed);
     delay = Math.max(0, delay - Math.max(0, dt - travel));
     dirty = false;
+    return displayed;
   }
 
   return { receive, advance };

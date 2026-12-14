@@ -56,21 +56,31 @@ export const starlightCode = /* wgsl */ `
     return 1.0 + 0.09 * sin(t + phase + angle) + 0.055 * sin(2.3 * t + 2.0 * phase - angle);
   }
 
-  // These are luminous samples of a population. Exaggerate their angular size
-  // on approach, keeping the distant points and the faintest members small.
-  fn stellarRadius(across: f32, light: f32) -> f32 {
-    let growth = max(across / 42.0 - 1.0, 0.0) * sqrt(light / (light + 6.0));
-    return 12.0 * growth / (12.0 + growth);
+  // Only a pass within 30 pc reveals a surface. Exaggerate the radius of
+  // a stellar sample up to 0.14 pc, then project it in two-pixel blocks.
+  fn stellarRadius(distance: f32, light: f32) -> f32 {
+    let flyby = 1.0 - smoothstep(0.01, 0.03, distance);
+    let radius = 0.00014 * sqrt(light / (light + 6.0));
+    return flyby * radius * frame.scale / (2.0 * frame.pixel * distance);
   }
 
   // Dither the surface in the star's own blocks so the pattern travels with it.
-  fn resolvedStar(delta: vec2f, radius: f32, tint: vec3f, spike: f32) -> vec3f {
+  fn resolvedStar(delta: vec2f, radius: f32, tint: vec3f, spike: f32, seed: vec3f) -> vec3f {
     let r = length(delta);
     let white = vec3f(luminance(tint));
     let rim = max(0.05 * white, mix(white, tint, 2.2));
     let threshold = dither(delta);
     let level = floor(4.0 * smoothstep(0.0, radius + 0.5, r) + threshold);
-    let disk = mix(mix(tint, white, 0.55), 0.32 * rim, level * 0.25);
+    var disk = mix(mix(tint, white, 0.55), 0.32 * rim, level * 0.25);
+    // A flyby resolves mottling on the visible hemisphere and a darker limb.
+    if (radius > 8.0 && r < radius) {
+      let xy = delta * vec2f(1.0, -1.0) / radius;
+      let z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+      let normal = (vec4f(xy, z, 0.0) * frame.view).xyz;
+      let mip = log2(0.55 * f32(textureDimensions(clouds).x) / radius);
+      let grain = textureSampleLevel(clouds, repeating, seed + 0.55 * normal, mip).g;
+      disk *= mix(1.0, (0.5 + 0.5 * z) * (0.86 + 0.56 * grain), smoothstep(8.0, 28.0, radius));
+    }
     let gap = max(r - radius, 0.0);
     let halo = floor(4.0 * exp2(-3.5 * gap / (radius + 0.5)) + threshold);
     let ray = floor(4.0 * max(1.0 - gap / (radius + 3.0), 0.0));

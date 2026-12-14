@@ -8,6 +8,7 @@ import { createPool } from '../../workers/pool';
 import { Workers } from '../../workers/traits';
 import { createWorld } from '../../world';
 import { spriteActions } from './actions';
+import { FLOW_LENGTH } from './gas-flow';
 import { simulationSchedule } from './schedule';
 import { snapshot, type Snapshot } from './snapshot';
 
@@ -53,8 +54,9 @@ self.onmessage = ({ data: request }: MessageEvent<FrameRequest>) => {
   const reply: FrameResponse = { rate: world.get(Pace)!.rate, behind, data };
   if (stepped || visible !== darkMatter || !data.length) {
     // At most 16 floats per star (12 while still gas) and 8 per dark matter particle.
-    if (!data.length) reply.data = new Float32Array(16 * GAS_COUNT + 8 * DARK_MATTER_COUNT);
-    reply.frame = snapshot(world, visible, reply.data);
+    const capacity = 16 * GAS_COUNT + 8 * DARK_MATTER_COUNT;
+    if (!data.length) reply.data = new Float32Array(capacity + FLOW_LENGTH);
+    reply.frame = snapshot(world, visible, reply.data, reply.data.subarray(capacity));
     darkMatter = visible;
   }
   self.postMessage(reply, { transfer: [reply.data.buffer] });

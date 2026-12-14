@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Entity, getEntityId, R } from 'koota';
+import { vec4 } from 'math';
 import {
   cosmosActions,
   createWorld,
@@ -17,9 +18,14 @@ import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
+import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
+import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
 import { createPlayback } from '../src/frontends/webgpu/playback';
+import type { Renderer } from '../src/frontends/webgpu/renderer';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
-import { Flash, Sprite } from '../src/frontends/webgpu/traits';
+import { adaptExposure } from '../src/frontends/webgpu/systems';
+import { Brightness, Flash, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
+import { lightClouds } from '../src/frontends/webgpu/volume';
 import { gasActions } from '../src/gas/actions';
 import { updateGas } from '../src/gas/systems';
 import { Gas } from '../src/gas/traits';
@@ -37,9 +43,31 @@ import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
 import { advanceTime, assignSteps } from '../src/time/systems';
 import { Clock } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
-import { energyOf, NEUTRAL_WEIGHT } from '../src/units';
+import { energyOf, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
+
+await test('the approach passes nearby stars and keeps magnifying the distant field', () => {
+  const camera = createCamera();
+  function project(distance: number, x: number, z: number) {
+    camera.orbit = [distance, 0, Math.PI / 2];
+    updateCamera(camera, 0, 1);
+    const point = vec4.create();
+    vec4.transformMat4(point, [x, 0, z, 1], camera.view);
+    return vec4.transformMat4(point, point, camera.projection);
+  }
+
+  // A star one parsec ahead is still visible until the camera passes it.
+  const nearby = project(0.2, 0.0001, 0.199);
+  assert.ok(nearby[2] > 0 && nearby[2] < nearby[3]);
+  assert.ok(project(0.198, 0.0001, 0.199)[3] < 0);
+
+  // A distant star moves outward even when the remaining travel is tiny.
+  const far = project(0.001, 0.1, -1);
+  const close = project(1e-6, 0.1, -1);
+  assert.ok(close[0] / close[3] > 1.2 * (far[0] / far[3]));
+  assert.equal(project(1e-6, 0, 0)[0], 0);
+});
 
 await test('a synthetic clock can pause and resume a galaxy between adaptive steps', (t) => {
   const world = createWorld();
@@ -476,8 +504,9 @@ await test('playback follows a particle through a table swap, pause and speed ch
   const playback = createPlayback();
   const data = new Float32Array(32);
   let x = 0;
+  let elapsed = 0;
   function draw(seconds: number, speed: number) {
-    playback.advance(seconds, speed, ({ column, values }) => {
+    elapsed = playback.advance(seconds, speed, ({ column, values }) => {
       if (column === 'position') x = values[0];
     });
     return x;
@@ -492,9 +521,12 @@ await test('playback follows a particle through a table swap, pause and speed ch
   playback.receive(snapshot(world, false, data));
   data.fill(0);
   assert.equal(draw(0.5, 1), 11);
+  assert.equal(elapsed, 0.5);
   assert.equal(draw(1, 0), 11);
+  assert.equal(elapsed, 0.5);
   assert.ok(draw(0.1, 2) > 11);
   assert.equal(draw(0.5, 2), 12);
+  assert.equal(elapsed, 1);
   assert.equal(moving.get(Position)!.x, 12);
 });
 
@@ -525,6 +557,132 @@ await test('a new snapshot continues from the displayed position without jumping
   send(2);
   assert.equal(advance(0), between);
   assert.equal(advance(1), 2);
+});
+
+await test('exposure stays steady during collapse and can follow fading stars', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const renderer = { exposure: 1, layers: { stars: { count: 0 } } } as Renderer;
+  world.add(WebGPURenderer(renderer), Brightness({ typical: 0.003 }));
+  world.set(Pace, { seconds: 60 });
+  adaptExposure(world);
+  const initial = renderer.exposure;
+  world.set(Brightness, { typical: 0.0008 });
+  adaptExposure(world);
+  assert.equal(renderer.exposure, initial);
+
+  renderer.layers.stars.count = 1;
+  adaptExposure(world);
+  assert.ok(renderer.exposure > initial);
+});
+
+await test('cooling brings out cloud structure and reheating leaves the diffuse glow', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const hot = energyOf(1e6, IONIZED_WEIGHT);
+  const body = world.spawn(
+    Position,
+    Velocity,
+    Mass({ value: 1e6 }),
+    Gas({ smoothing: 1, density: 1e7, energy: hot })
+  );
+  spriteActions(world).attach();
+  const data = new Float32Array(12);
+  const flow = new Float32Array(FLOW_LENGTH);
+  const capture = () => snapshot(world, false, data, flow);
+
+  assert.ok(!capture().flow.some(Boolean));
+  body.set(Gas, { energy: energyOf(8000, NEUTRAL_WEIGHT) });
+  assert.ok(capture().flow.some(Boolean));
+  body.set(Gas, { energy: hot });
+  const reheated = capture();
+  assert.ok(!reheated.flow.some(Boolean));
+  const glow = reheated.uploads.find(({ column }) => column === 'light');
+  assert.ok(glow?.values.some((value) => value > 0));
+});
+
+await test('cloud highlights follow the displayed cluster and fade as it ages', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const cluster = world.spawn(Position({ z: -5 }), Velocity, Mass({ value: 1e6 }), Star({ age: 4 }));
+  spriteActions(world).attach();
+  const playback = createPlayback();
+  const data = new Float32Array(16);
+  const light = new Float16Array(FLOW_SIZE ** 3);
+  function draw(seconds: number) {
+    playback.advance(
+      seconds,
+      1,
+      () => {},
+      (_, positions, ages) => {
+        assert.ok(positions && ages);
+        lightClouds(positions, ages, light);
+      }
+    );
+  }
+
+  playback.receive(snapshot(world, false, data));
+  draw(1);
+  const start = light.slice();
+  assert.ok(start.some(Boolean));
+  cluster.set(Position, { z: 5 });
+  world.set(Time, { elapsed: 1 });
+  playback.receive(snapshot(world, false, data));
+  draw(0.03);
+  const halfway = light.slice();
+  assert.ok(halfway.some(Boolean));
+  assert.ok(halfway.every((v, i) => !v || !start[i]));
+  draw(1);
+  assert.ok(light.some(Boolean));
+  assert.ok(light.every((v, i) => !v || (!start[i] && !halfway[i])));
+
+  cluster.set(Star, { age: 50 });
+  world.set(Time, { elapsed: 47 });
+  playback.receive(snapshot(world, false, data));
+  draw(1);
+  assert.ok(!light.some(Boolean));
+});
+
+await test('overlapping gas streams blend by mass and follow playback through a reversal', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const stream = (mass: number, x: number) =>
+    world.spawn(
+      Position,
+      Velocity({ x }),
+      Mass({ value: mass }),
+      Gas({ smoothing: 1, density: 1e7, energy: energyOf(8000, NEUTRAL_WEIGHT) })
+    );
+  const heavy = stream(3e6, 0.25);
+  stream(1e6, -0.25);
+  spriteActions(world).attach();
+  const playback = createPlayback();
+  const data = new Float32Array(24 + FLOW_LENGTH);
+  const field = data.subarray(24);
+  playback.receive(snapshot(world, false, data, field));
+  // All occupied cells see the same two streams at the same position.
+  const at = field.findIndex((v, i) => i % 4 === 3 && v > 0) - 3;
+  assert.ok(at >= 0);
+  let velocity = 0;
+  function draw(seconds: number, speed = 1) {
+    playback.advance(
+      seconds,
+      speed,
+      () => {},
+      (flow) => {
+        velocity = flow[at];
+      }
+    );
+    return velocity;
+  }
+  assert.equal(draw(0), 0.125);
+  heavy.set(Velocity, { x: -0.25 });
+  world.set(Time, { elapsed: 1 });
+  playback.receive(snapshot(world, false, data, field));
+  data.fill(0);
+  assert.equal(draw(0.03), -0.0625);
+  assert.equal(draw(1, 0), -0.0625);
+  assert.equal(draw(1), -0.25);
 });
 
 await test('a cloud follows its young stars as it clears while the remaining gas keeps moving', (t) => {

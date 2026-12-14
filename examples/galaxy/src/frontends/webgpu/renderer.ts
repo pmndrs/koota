@@ -1,11 +1,11 @@
 import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
-import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { createDustTexture } from './dust';
 import { gasCloudCode } from './gas-clouds';
-import { inflowCode } from './inflow';
+import { FLOW_LENGTH, FLOW_SIZE } from './gas-flow';
 import { NEBULA_DIAMETER } from './sprites';
 import { starlightCode } from './starlight';
+import { haloCode, lightClouds, volumeCode } from './volume';
 
 // What every shader sees each frame: the camera's matrices, the canvas size in pixels, how many
 // pixels a kiloparsec spans one unit in front of the camera, the largest a point may grow and how
@@ -14,7 +14,8 @@ import { starlightCode } from './starlight';
 // nothing bends light, and its distance. Then how much the light is scaled before it is mapped to
 // the screen, how far the camera is from what it looks at, the disk's heat, viewing time in seconds
 // and gas supply. The outer flow uses the gas kernel radius, circulation, inward
-// flux and its angular distribution.
+// flux and its angular distribution. The halo follows displayed simulation time in Myr,
+// stellar population count, a distance fade and the camera target in kpc.
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -38,6 +39,10 @@ const frameCode = /* wgsl */ `
     flux: f32,
     pattern: vec4f,
     phase: f32,
+    elapsed: f32,
+    stars: f32,
+    halo: f32,
+    origin: vec3f,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -313,15 +318,16 @@ const pointCode = /* wgsl */ `
     out.corner = corner;
     out.depth = -view.z;
     if (star) {
-      // Cap surface brightness as the point resolves. Its apparent radius still grows
-      // with its own projected diameter, even when the camera is inside the population.
+      // Measure the distance to each star even when it is off the optical axis.
       let across = wanted / (2.0 * frame.pixel);
       let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
       out.block = blockAt(uv * frame.viewport);
       let light = tint * pow(min(across, 16.0), 2.0);
       out.tint = light * throughDust(uv, out.depth);
-      out.radius = stellarRadius(across, luminance(light));
-      let ray = normalize(view.xyz).xy;
+      let distance = length(view.xyz);
+      out.radius = stellarRadius(distance, luminance(light));
+      out.cloud = vec4f(scatter(key), 0.0);
+      let ray = view.xy / distance;
       out.twinkle = twinkle(key, ray);
       out.spikes = diffraction(ray);
       let lit = luminance(out.tint) * frame.exposure;
@@ -371,15 +377,19 @@ const pointCode = /* wgsl */ `
       let peak = in.tint * min(1.0, 2.0 / max(lit, 1e-6));
       var light = select(in.tint * spilled, peak, r2 < 0.5);
       if (in.radius > 0.0) {
-        let disk = resolvedStar(delta, in.radius, peak, strength);
+        let disk = resolvedStar(delta, in.radius, peak, strength, in.cloud.xyz);
         light = mix(light, disk, smoothstep(0.0, 1.0, in.radius));
       }
       if (lit > 2.0 || in.radius > 0.0) {
         let aura = exp2(-dot(in.corner, in.corner));
         light += 0.033 * aura * max(vec3f(0.0), mix(vec3f(luminance(peak)), peak, 1.5));
       }
-      // Modulate the finished light so the disk and spikes keep their shape.
-      return split(light * in.twinkle, 0.0, in.depth);
+      // A star has a single depth. Keep its core in front of the disk as
+      // it flies past, with a short transition across the plane of the lens.
+      let star = light * in.twinkle;
+      let near = smoothstep(0.0, 0.02, 1.0 - in.depth / frame.lensDepth);
+      let cover = near * smoothstep(0.0, 0.35, luminance(star) * frame.exposure);
+      return Light(vec4f(star * (1.0 - near), 0.0), vec4f(star * near, cover));
     }
     if (layer.shape > 0.5) {
       return split(in.tint, 0.0, in.depth);
@@ -452,6 +462,23 @@ const spriteCode = /* wgsl */ `
   }
 `;
 
+// The sky and the accretion flow share the same light rays at different resolutions.
+const lensCode = /* wgsl */ `
+  const shadowRadius = 5.196;
+  struct LensRay { direction: vec3f, hole: vec3f, along: f32, side: vec3f, b: f32 };
+
+  // From a camera x away, a ray at θ to the hole passes at b = x sin θ / √(1 - 2 / x)
+  // in units of GM / c².
+  fn lensRay(pixel: vec2f, x: f32) -> LensRay {
+    let offset = (pixel - frame.viewport * 0.5) * vec2f(1.0, -1.0);
+    let d = normalize(vec3f(offset, -frame.scale));
+    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ);
+    let along = dot(d, hole);
+    let side = d - hole * along;
+    return LensRay(d, hole, along, side, x * length(side) / sqrt(1.0 - 2.0 / x));
+  }
+`;
+
 // Light adds up in linear color in half float targets, which can hold far more than white. This
 // pass bends the light from behind the black hole, adds the light from in front, exposes it, maps
 // it to what a screen shows and encodes it as sRGB. Lit gas is then shown in a few coarse steps
@@ -464,6 +491,7 @@ const toneCode = /* wgsl */ `
   @group(1) @binding(3) var gasFront: texture_2d<f32>;
   @group(1) @binding(4) var linear: sampler;
   @group(1) @binding(5) var inflow: texture_2d<f32>;
+  @group(1) @binding(6) var halo: texture_2d<f32>;
 
   // The fraction of light that escapes a mixture of emitters and absorbers. Near zero,
   // use the first two terms of the series to keep faint glows accurate.
@@ -488,21 +516,7 @@ const toneCode = /* wgsl */ `
     return min(wrapped, 2.0 * size - wrapped);
   }
 
-  // The sky and disk share the same light rays, sampled at different resolutions. From a camera
-  // x away, a ray at θ to the black hole passes at b = x sin θ / √(1 - 2 / x) in units of GM / c².
-  const shadowRadius = 5.196;
-  struct LensRay { hole: vec3f, along: f32, side: vec3f, b: f32 };
-
-  fn lensRay(pixel: vec2f, x: f32) -> LensRay {
-    let offset = (pixel - frame.viewport * 0.5) * vec2f(1.0, -1.0);
-    let d = normalize(vec3f(offset, -frame.scale));
-    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ);
-    let along = dot(d, hole);
-    let side = d - hole * along;
-    return LensRay(hole, along, side, x * length(side) / sqrt(1.0 - 2.0 / x));
-  }
-
-  ${diskCode}
+  ${lensCode}
 
   // The pixel a pixel's light came from past the black hole, and one when any light came, zero
   // when the black hole swallowed it. A ray passing b from a black
@@ -545,10 +559,17 @@ const toneCode = /* wgsl */ `
     // Lensing keeps surface brightness, so each pixel only shows light from somewhere else
     let bent = bend(position.xy);
     // Interpolate the diffuse gas between blocks and keep points sharp.
-    let glow = gasLight(textureSampleLevel(gasBehind, linear, bent.xy / frame.viewport, 0.0)) * bent.z
+    var glow = gasLight(textureSampleLevel(gasBehind, linear, bent.xy / frame.viewport, 0.0)) * bent.z
       + gasLight(textureSampleLevel(gasFront, linear, position.xy / frame.viewport, 0.0));
-    let light = glow + textureLoad(behind, vec2i(bent.xy), 0).rgb * bent.z
-      + textureLoad(front, vec2i(position.xy), 0).rgb;
+    // The halo modulates only the simulated gas, before adding starlight.
+    if (frame.halo > 0.0) {
+      let cloud = textureSampleLevel(halo, linear, position.xy / frame.viewport, 0.0);
+      glow += glow * cloud.a + luminance(glow) * cloud.rgb;
+    }
+    let foreground = textureLoad(front, vec2i(position.xy), 0);
+    let cover = min(1.0, foreground.a);
+    let distant = glow + textureLoad(behind, vec2i(bent.xy), 0).rgb * bent.z;
+    let light = distant * (1.0 - cover) + foreground.rgb;
     let color = encode(aces(light * frame.exposure));
     // Fewer steps of brightness the brighter the gas, from smooth in the dark to a handful in the
     // light. Stars and glows stay solid, so only pixels whose light is mostly gas step. Only the
@@ -560,7 +581,14 @@ const toneCode = /* wgsl */ `
     let threshold = dither(block);
     let stepped = floor(brightness * steps + threshold) / steps;
     let sky = min(color * stepped / max(brightness, 1e-4), vec3f(1.0));
-    return vec4f(accretionDisk((block + 0.5) * 2.0 * frame.pixel, threshold, sky), 1.0);
+    if (frame.heat <= 0.0) { return vec4f(sky, 1.0); }
+    // Adjust to the bright nucleus and preserve stars crossing in front of it.
+    let distance = frame.lensDepth / frame.lensMass;
+    let near = frame.heat * (1.0 - smoothstep(12.0, 22.0, log(distance)));
+    let starlight = smoothstep(0.45, 0.95, luminance(sky));
+    let background = sky * (1.0 - 0.72 * near * (1.0 - starlight));
+    let flow = textureLoad(inflow, vec2i(block), 0);
+    return vec4f(mix(flow.rgb + (1.0 - flow.a) * background, sky, cover), 1.0);
   }
 `;
 
@@ -595,7 +623,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const target = { format: 'rgba16float', blend: additive } as const;
 
   // The uniform struct ends on a 16 byte boundary
-  const frameData = new Float32Array(60);
+  const frameData = new Float32Array(64);
   const frameBuffer = device.createBuffer({
     size: frameData.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -628,7 +656,35 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     },
     { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
   ];
-  const cloudLayout = device.createBindGroupLayout({ entries: cloudBindings });
+  const cloudLayout = device.createBindGroupLayout({
+    entries: [
+      ...cloudBindings,
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
+    ],
+  });
+  function grid(format: GPUTextureFormat) {
+    return device.createTexture({
+      dimension: '3d',
+      size: [FLOW_SIZE, FLOW_SIZE, FLOW_SIZE],
+      format,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+  }
+  const flow = grid('rgba16float');
+  const youngStars = grid('r16float');
+  const haloField = device.createTexture({
+    dimension: '3d',
+    size: [96, 96, 96],
+    format: 'rgba16float',
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  const haloPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: device.createShaderModule({ code: frameCode + haloCode }) },
+  });
+  const flowData = new Float16Array(FLOW_LENGTH);
+  const lightData = new Float16Array(FLOW_SIZE ** 3);
   const pointModule = device.createShaderModule({ code: pointCode });
   const pointPipeline = device.createRenderPipeline({
     layout: device.createPipelineLayout({
@@ -748,6 +804,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
             })),
             { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
             { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+            { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: {} },
           ],
         }),
       ],
@@ -776,6 +833,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     const dust = view(columns, rows);
     // Only the point pass reads dust. Reuse its storage for the inflow before tone mapping.
     const inflow = dust;
+    const halo = view(columns, rows);
     const attachment = (view: GPUTextureView): GPURenderPassColorAttachment => ({
       view,
       loadOp: 'clear',
@@ -788,14 +846,14 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       rows,
       gasPass: { colorAttachments: [...gas, dust].map(attachment) },
       pointPass: { colorAttachments: points.map(attachment) },
-      inflowPass: { colorAttachments: [attachment(inflow)] },
+      volumePass: { colorAttachments: [attachment(inflow), attachment(halo)] },
       dustGroup: device.createBindGroup({
         layout: pointPipeline.getBindGroupLayout(2),
         entries: [{ binding: 0, resource: dust }, ...clouds, { binding: 3, resource: linear }],
       }),
       group: device.createBindGroup({
         layout: tonePipeline.getBindGroupLayout(1),
-        entries: [...points, ...gas, linear, inflow].map((resource, binding) => ({
+        entries: [...points, ...gas, linear, inflow, halo].map((resource, binding) => ({
           binding,
           resource,
         })),
@@ -818,6 +876,22 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     { binding: 1, resource: createDustTexture(device) },
     { binding: 2, resource: repeating },
   ];
+  const haloBindings = [
+    ...clouds,
+    { binding: 3, resource: flow.createView() },
+    { binding: 4, resource: haloField.createView() },
+  ];
+  const shapeGroup = device.createBindGroup({
+    layout: haloPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: frameBuffer } },
+      ...haloBindings,
+      { binding: 5, resource: youngStars.createView() },
+    ],
+  });
+  const center = frameData.subarray(60, 63);
+  const haloCenter = new Float32Array(3);
+  let haloTime: number | undefined;
   return {
     canvas,
     cssWidth: canvas.width,
@@ -831,15 +905,47 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     frameGroup,
     frameData,
     pointPipeline,
-    inflowPipeline: device.createRenderPipeline({
+    volumePipeline: device.createRenderPipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, cloudLayout] }),
       vertex: { module: toneModule },
       fragment: {
-        module: device.createShaderModule({ code: frameCode + inflowCode }),
-        targets: [{ format: target.format }],
+        module: device.createShaderModule({ code: frameCode + lensCode + volumeCode }),
+        targets: [{ format: target.format }, { format: target.format }],
       },
     }),
-    cloudGroup: device.createBindGroup({ layout: cloudLayout, entries: clouds }),
+    cloudGroup: device.createBindGroup({
+      layout: cloudLayout,
+      entries: haloBindings,
+    }),
+    // The gas and young clusters share a volume that an orbit can reuse.
+    shapeHalo(encoder: GPUCommandEncoder) {
+      if (haloTime === frameData[57] && center.every((x, i) => x === haloCenter[i])) return;
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(haloPipeline);
+      pass.setBindGroup(0, shapeGroup);
+      const groups = haloField.width / 4;
+      pass.dispatchWorkgroups(groups, groups, groups);
+      pass.end();
+      haloTime = frameData[57];
+      haloCenter.set(center);
+    },
+    uploadVolume: (field: Float32Array, positions?: Float32Array, ages?: Float32Array) => {
+      haloTime = undefined;
+      flowData.set(field);
+      device.queue.writeTexture(
+        { texture: flow },
+        flowData,
+        { bytesPerRow: 8 * FLOW_SIZE, rowsPerImage: FLOW_SIZE },
+        [FLOW_SIZE, FLOW_SIZE, FLOW_SIZE]
+      );
+      if (!positions || !ages || !lightClouds(positions, ages, lightData)) return;
+      device.queue.writeTexture(
+        { texture: youngStars },
+        lightData,
+        { bytesPerRow: 2 * FLOW_SIZE, rowsPerImage: FLOW_SIZE },
+        [FLOW_SIZE, FLOW_SIZE, FLOW_SIZE]
+      );
+    },
     gasPipeline: device.createRenderPipeline({
       layout: device.createPipelineLayout({
         bindGroupLayouts: [frameLayout, layerLayout, cloudLayout],
@@ -892,6 +998,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     // How much light is scaled before it is mapped to the screen, set by the frontend
     exposure: 1 / 0.6,
     viewTime: 0,
+    elapsed: 0,
     // Where the black hole that bends light is, and its mass as GM / c² in kiloparsecs, zero to
     // bend nothing
     lens: {
@@ -966,11 +1073,13 @@ function placeLens(renderer: Renderer, camera: Camera) {
   frameData.set([seen[0] / distance, seen[1] / distance, seen[2] / distance], 37);
   frameData[40] = lens.mass;
   frameData[41] = distance;
-  // Skip the volume when both the inner disk and the incoming gas are unresolved.
+  // The inner disk can still glow after the incoming gas thins out.
   const pixels = (lens.radius * frameData[34]) / (distance * frameData[36]);
   const flux = lens.flux * Math.min(1, Math.max(0, (pixels - 6) / 24));
-  const visible = distance < 1e11 * lens.mass || flux > 0.001;
-  frameData[46] = lens.supply > 1e-4 && distance > 9 * lens.mass && visible ? lens.supply : 0;
+  const disk = distance > 3 * lens.mass && distance < 1e11 * lens.mass;
+  const volume = lens.supply > 1e-4 && distance > 9 * lens.mass && (disk || flux > 0.001);
+  frameData[44] = disk || volume ? lens.heat : 0;
+  frameData[46] = volume ? lens.supply : 0;
   frameData[47] = lens.radius;
   frameData.set(lens.spin, 48);
   frameData[51] = flux;
@@ -989,14 +1098,19 @@ export function draw(renderer: Renderer, camera: Camera) {
   frameData[32] = canvas.width;
   frameData[33] = canvas.height;
   frameData[34] = canvas.height / (2 * Math.tan(camera.fov / 2));
-  // Cap the diffuse halo to limit overdraw. Dense clouds can expand beyond this.
-  frameData[35] = 511;
+  // Keep the halo's angular size limit fixed as the lens narrows.
+  frameData[35] = 511 * camera.magnification;
   frameData[36] = canvas.width / renderer.cssWidth;
   placeLens(renderer, camera);
   frameData[42] = renderer.exposure;
   frameData[43] = camera.orbit[0];
-  frameData[44] = renderer.lens.heat;
   frameData[45] = renderer.viewTime;
+  frameData[57] = renderer.elapsed;
+  frameData[58] = layers.stars.count;
+  const distance = camera.orbit[0];
+  // Keep the halo through the disk and let individual clouds take over near the nucleus.
+  frameData[59] = Math.max(0, Math.min(1, (distance - 0.6) / 1.3, (170 - distance) / 100));
+  frameData.set(camera.target, 60);
   device.queue.writeBuffer(renderer.frameBuffer, 0, frameData);
   if (renderer.glows.count > 0) {
     const { glows } = renderer;
@@ -1044,13 +1158,14 @@ export function draw(renderer: Renderer, camera: Camera) {
   }
   pass.end();
 
-  if (frameData[46] > 0) {
-    const inflow = encoder.beginRenderPass(light.inflowPass);
-    inflow.setPipeline(renderer.inflowPipeline);
-    inflow.setBindGroup(0, renderer.frameGroup);
-    inflow.setBindGroup(1, renderer.cloudGroup);
-    inflow.draw(3);
-    inflow.end();
+  if (frameData[44] > 0 || frameData[59] > 0) {
+    if (frameData[59] > 0) renderer.shapeHalo(encoder);
+    const volume = encoder.beginRenderPass(light.volumePass);
+    volume.setPipeline(renderer.volumePipeline);
+    volume.setBindGroup(0, renderer.frameGroup);
+    volume.setBindGroup(1, renderer.cloudGroup);
+    volume.draw(3);
+    volume.end();
   }
 
   const tone = encoder.beginRenderPass({

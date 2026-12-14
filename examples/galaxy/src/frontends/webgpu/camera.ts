@@ -19,7 +19,10 @@ export function createCamera() {
     zooming: 0,
     view: mat4.create(),
     projection: mat4.create(),
-    fov: (50 * Math.PI) / 180,
+    magnification: 1,
+    get fov() {
+      return 2 * Math.atan(Math.tan((25 * Math.PI) / 180) / this.magnification);
+    },
   };
   // Looks across the disk at a low angle. The halo spins about the y axis, so the disk forms flat
   // across x and z
@@ -63,5 +66,10 @@ export function updateCamera(camera: Camera, seconds: number, aspect: number) {
     view[12 + row] = -(view[row] * x + view[4 + row] * y + view[8 + row] * z);
   }
   view[14] -= orbit[0];
-  mat4.perspectiveZO(camera.projection, camera.fov, aspect, Math.min(0.01, 0.1 * orbit[0]), 5000);
+  // Inside the star field the remaining trip produces very little parallax.
+  // Gradually narrow the lens from 200 pc down to a few AU.
+  const focus = Math.min(1, Math.max(0, Math.log10(0.2 / orbit[0]) / 7));
+  camera.magnification = 1 + 1.4 * focus * focus * (3 - 2 * focus);
+  // Keep passing stars in view inside the last parsec.
+  mat4.perspectiveZO(camera.projection, camera.fov, aspect, Math.min(0.0001, 0.01 * orbit[0]), 5000);
 }

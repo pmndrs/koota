@@ -5,6 +5,7 @@ import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
+import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { shadeDarkMatter, shadeLuminous } from './sprites';
 import { Brightness, Flash, Frame, Playback, Sprite, WebGPURenderer } from './traits';
@@ -22,7 +23,12 @@ export type Snapshot = ReturnType<typeof snapshot>;
  * Only the worker walks the galaxy. Copy live sprite rows into a single transferable buffer
  * that comes back once playback has its copy. A gas particle can turn into at most one star.
  */
-export function snapshot(world: World, visible: boolean, data: Float32Array<ArrayBuffer>) {
+export function snapshot(
+  world: World,
+  visible: boolean,
+  data: Float32Array<ArrayBuffer>,
+  flow?: Float32Array<ArrayBuffer>
+) {
   shadeLuminous(world);
   if (visible) shadeDarkMatter(world);
   const uploads: Upload[] = [];
@@ -99,6 +105,7 @@ export function snapshot(world: World, visible: boolean, data: Float32Array<Arra
 
   return {
     uploads,
+    flow: gasFlow(world, flow),
     ahead: Math.max(0, -world.get(Pace)!.owed),
     gas: gas.length,
     stars: stars.length,
