@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
@@ -11,11 +11,8 @@ import { cool } from './rates';
  * way GADGET does, Katz et al. 1996.
  */
 export function coolGas(world: World) {
-  const { now } = world.get(Time)!;
-  world.query(Gas, R(Clock)).eachTable(({ energy, density, metals }, { start, end }, { count }) => {
-    for (let row = 0; row < count; row++) {
-      if (end[row] !== now) continue;
-      energy[row] = cool((end[row] - start[row]) * TICK, energy[row], density[row], metals[row]);
-    }
+  world.query(Gas, R(Clock, Global(Time))).each((gas, { start, end }, { now }) => {
+    if (end !== now) return;
+    gas.energy = cool((end - start) * TICK, gas.energy, gas.density, gas.metals);
   });
 }

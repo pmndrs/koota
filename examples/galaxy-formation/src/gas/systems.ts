@@ -1,4 +1,4 @@
-import { R, type Columns, type World } from 'koota';
+import { Global, R, type Columns, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
@@ -299,12 +299,9 @@ export function updateGas(world: World) {
 
 /** Applies half a step of heating from compression and shocks, alongside the half kicks. */
 export function heatGas(world: World) {
-  const { now } = world.get(Time)!;
-  world.query(Gas, R(Clock)).eachTable(({ energy, energyRate }, { start, end }, { count }) => {
-    for (let row = 0; row < count; row++) {
-      if (end[row] !== now && start[row] !== now) continue;
-      const half = ((end[row] - start[row]) * TICK) / 2;
-      energy[row] = Math.max(energy[row] + energyRate[row] * half, 0);
-    }
+  world.query(Gas, R(Clock, Global(Time))).each((gas, { start, end }, { now }) => {
+    if (end !== now && start !== now) return;
+    const half = ((end - start) * TICK) / 2;
+    gas.energy = Math.max(gas.energy + gas.energyRate * half, 0);
   });
 }

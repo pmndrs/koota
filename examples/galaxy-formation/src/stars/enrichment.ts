@@ -1,4 +1,4 @@
-import { access, record, type Entity, type ReadonlyColumns, type World } from 'koota';
+import { access, record, type Entity, type TraitRecord, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
 import { Gas, GasTree } from '../gas/traits';
@@ -35,15 +35,11 @@ const reached = { entities: [] as Entity[], weights: new Float64Array(0), count:
 /** Returns the mass received by gas particles still present after star formation. */
 export function distributeEjecta(
   world: World,
-  position: ReadonlyColumns<typeof Position>,
-  starVelocity: ReadonlyColumns<typeof Velocity>,
-  row: number,
+  { x, y, z }: Readonly<TraitRecord<typeof Position>>,
+  starVelocity: Readonly<TraitRecord<typeof Velocity>>,
   ejected: number,
   metals: number
 ) {
-  const x = position.x[row];
-  const y = position.y[row];
-  const z = position.z[row];
   const gasTree = world.get(GasTree)!;
   const { found } = gasTree;
   const radius = findAround(gasTree, x, y, z, NEIGHBORS, 0.5);
@@ -74,9 +70,9 @@ export function distributeEjecta(
     const sum = own + gained;
     // The ejecta carry the star's motion, so momentum is conserved
     velocities.readInto(world, entity, velocity);
-    velocity.x = (velocity.x * own + starVelocity.x[row] * gained) / sum;
-    velocity.y = (velocity.y * own + starVelocity.y[row] * gained) / sum;
-    velocity.z = (velocity.z * own + starVelocity.z[row] * gained) / sum;
+    velocity.x = (velocity.x * own + starVelocity.x * gained) / sum;
+    velocity.y = (velocity.y * own + starVelocity.y * gained) / sum;
+    velocity.z = (velocity.z * own + starVelocity.z * gained) / sum;
     velocities.write(world, entity, velocity);
     gases.readInto(world, entity, gas);
     gas.metals = (gas.metals * own + metals * share) / sum;

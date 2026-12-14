@@ -14,19 +14,15 @@ export const spriteActions = createActions((world) => ({
     world
       .query(Position, Sprite)
       .select(Sprite)
-      .eachTable(({ key }, { count, entities }) => {
-        for (let row = 0; row < count; row++) {
-          if (key[row] === -1) key[row] = getEntityId(entities[row]);
-        }
+      .each((sprite, entity) => {
+        if (sprite.key === -1) sprite.key = getEntityId(entity);
       });
     // Dark matter gives no light of its own, so it is shown the same faint blue throughout
-    world.query(Sprite, DarkMatter).eachTable(({ light, size }, { count }) => {
-      for (let row = 0; row < count; row++) {
-        light[row * 3] = 0.3 * 0.08;
-        light[row * 3 + 1] = 0.35 * 0.08;
-        light[row * 3 + 2] = 0.65 * 0.08;
-        size[row] = 0.2;
-      }
+    world.query(Sprite, DarkMatter).eachRow(({ light, size }, row) => {
+      light[row * 3] = 0.3 * 0.08;
+      light[row * 3 + 1] = 0.35 * 0.08;
+      light[row * 3 + 2] = 0.65 * 0.08;
+      size[row] = 0.2;
     });
   },
 

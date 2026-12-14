@@ -54,10 +54,8 @@ export function updateReadout(world: World) {
   world
     .query(Mass, Star)
     .select(R(Mass))
-    .eachTable(({ value }, { count }) => {
-      let sum = 0;
-      for (let row = 0; row < count; row++) sum += value[row];
-      stellarMass += sum;
+    .each(({ value }) => {
+      stellarMass += value;
     });
 
   const lines = [

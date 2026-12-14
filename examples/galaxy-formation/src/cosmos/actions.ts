@@ -26,20 +26,18 @@ function randomDirection(length: number) {
 /** Dark matter in balance, with speeds drawn from the halo's distribution function. */
 function seedHalo(world: World) {
   const halo = world.query(DarkMatter, Position, Velocity, Mass, Not(Clock));
-  const mass = (HALO_MASS * (1 - BARYON_FRACTION)) / halo.length;
-  halo.eachTable((position, velocity, { value }, { count }) => {
-    value.fill(mass, 0, count);
-    for (let row = 0; row < count; row++) {
-      const r = sampleRadius();
-      const p = randomDirection(r);
-      position.x[row] = p.x;
-      position.y[row] = p.y;
-      position.z[row] = p.z;
-      const v = randomDirection(sampleSpeed(r));
-      velocity.x[row] = v.x;
-      velocity.y[row] = v.y;
-      velocity.z[row] = v.z;
-    }
+  const share = (HALO_MASS * (1 - BARYON_FRACTION)) / halo.length;
+  halo.each((position, velocity, mass) => {
+    mass.value = share;
+    const r = sampleRadius();
+    const p = randomDirection(r);
+    position.x = p.x;
+    position.y = p.y;
+    position.z = p.z;
+    const v = randomDirection(sampleSpeed(r));
+    velocity.x = v.x;
+    velocity.y = v.y;
+    velocity.z = v.z;
   });
 }
 
@@ -52,7 +50,7 @@ function seedHalo(world: World) {
 function seedGas(world: World) {
   const particles = world.query(Gas, Position, Velocity, Mass, Not(Clock));
   const total = particles.length;
-  const mass = (HALO_MASS * BARYON_FRACTION) / total;
+  const each = (HALO_MASS * BARYON_FRACTION) / total;
   const positions: { x: number; y: number; z: number; r: number; axis: number }[] = [];
   for (let i = 0; i < total; i++) {
     const r = sampleRadius();
@@ -69,23 +67,20 @@ function seedGas(world: World) {
   const j0 = (Math.SQRT2 * SPIN * VIRIAL_SPEED * VIRIAL_RADIUS) / b;
   positions.sort((a, b) => a.axis - b.axis);
 
-  particles.eachTable((gas, position, velocity, { value }, { count, offset }) => {
-    value.fill(mass, 0, count);
-    for (let row = 0; row < count; row++) {
-      const rank = offset + row;
-      const { x, y, z, r, axis } = positions[rank];
-      const share = (rank + 0.5) / total;
-      const speed = (j0 * share) / (mu - share) / axis;
-      position.x[row] = x;
-      position.y[row] = y;
-      position.z[row] = z;
-      velocity.x[row] = (speed * z) / axis;
-      velocity.z[row] = (-speed * x) / axis;
-      // The gas density is the baryon share of the halo's, which sets the first smoothing length
-      const density = (BARYON_FRACTION * HALO_MASS * densityAt(r)) / TOTAL_MASS;
-      gas.energy[row] = radialDispersion2(r) / (ADIABATIC_INDEX - 1);
-      gas.smoothing[row] = Math.cbrt((3 * NEIGHBORS * mass) / (4 * Math.PI * density));
-    }
+  particles.each((gas, position, velocity, mass, _entity, rank) => {
+    mass.value = each;
+    const { x, y, z, r, axis } = positions[rank];
+    const share = (rank + 0.5) / total;
+    const speed = (j0 * share) / (mu - share) / axis;
+    position.x = x;
+    position.y = y;
+    position.z = z;
+    velocity.x = (speed * z) / axis;
+    velocity.z = (-speed * x) / axis;
+    // The gas density is the baryon share of the halo's, which sets the first smoothing length
+    const density = (BARYON_FRACTION * HALO_MASS * densityAt(r)) / TOTAL_MASS;
+    gas.energy = radialDispersion2(r) / (ADIABATIC_INDEX - 1);
+    gas.smoothing = Math.cbrt((3 * NEIGHBORS * each) / (4 * Math.PI * density));
   });
 }
 
@@ -96,27 +91,22 @@ function seedGas(world: World) {
 function center(world: World, kind: typeof DarkMatter | typeof Gas) {
   const sum = { mass: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   const matter = world.query(kind, Position, Velocity, Mass);
-  matter.select(R(Position, Velocity, Mass)).eachTable((position, velocity, mass, { count }) => {
-    for (let row = 0; row < count; row++) {
-      const m = mass.value[row];
-      sum.mass += m;
-      sum.x += position.x[row] * m;
-      sum.y += position.y[row] * m;
-      sum.z += position.z[row] * m;
-      sum.vx += velocity.x[row] * m;
-      sum.vy += velocity.y[row] * m;
-      sum.vz += velocity.z[row] * m;
-    }
+  matter.select(R(Position, Velocity, Mass)).each((position, velocity, mass) => {
+    sum.mass += mass.value;
+    sum.x += position.x * mass.value;
+    sum.y += position.y * mass.value;
+    sum.z += position.z * mass.value;
+    sum.vx += velocity.x * mass.value;
+    sum.vy += velocity.y * mass.value;
+    sum.vz += velocity.z * mass.value;
   });
-  matter.select(Position, Velocity).eachTable((position, velocity, { count }) => {
-    for (let row = 0; row < count; row++) {
-      position.x[row] -= sum.x / sum.mass;
-      position.y[row] -= sum.y / sum.mass;
-      position.z[row] -= sum.z / sum.mass;
-      velocity.x[row] -= sum.vx / sum.mass;
-      velocity.y[row] -= sum.vy / sum.mass;
-      velocity.z[row] -= sum.vz / sum.mass;
-    }
+  matter.select(Position, Velocity).each((position, velocity) => {
+    position.x -= sum.x / sum.mass;
+    position.y -= sum.y / sum.mass;
+    position.z -= sum.z / sum.mass;
+    velocity.x -= sum.vx / sum.mass;
+    velocity.y -= sum.vy / sum.mass;
+    velocity.z -= sum.vz / sum.mass;
   });
 }
 

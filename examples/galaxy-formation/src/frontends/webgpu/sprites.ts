@@ -60,13 +60,11 @@ function shine(into: Float32Array, at: number, size: number, brightness: number,
   into[at + 2] = color.b * brightness;
 }
 
-/** Narrows the first count rows of three columns of doubles into one of single precision. */
-function narrow(into: Float32Array, { x, y, z }: ReadonlyColumns<typeof Position>, count: number) {
-  for (let row = 0; row < count; row++) {
-    into[row * 3] = x[row];
-    into[row * 3 + 1] = y[row];
-    into[row * 3 + 2] = z[row];
-  }
+/** Narrows a row of three columns of doubles into one of single precision. */
+function narrow(into: Float32Array, { x, y, z }: ReadonlyColumns<typeof Position>, row: number) {
+  into[row * 3] = x[row];
+  into[row * 3 + 1] = y[row];
+  into[row * 3 + 2] = z[row];
 }
 
 /**
@@ -158,25 +156,23 @@ function shadeStar(
 export function shadeLuminous(world: World) {
   meter.light = 0;
   meter.weighted = 0;
-  world.query(Sprite, R(Position, Gas, Mass)).eachTable((sprite, position, gas, mass, { count }) => {
-    narrow(sprite.position, position, count);
-    for (let row = 0; row < count; row++) {
-      const temperature = temperatureOf(gas.density[row], gas.energy[row]);
-      shadeGas(sprite, row, mass.value[row], gas.smoothing[row], temperature, gas.metals[row]);
-    }
+  world.query(Sprite, R(Position, Gas, Mass)).eachRow((sprite, position, gas, mass, row) => {
+    narrow(sprite.position, position, row);
+    const temperature = temperatureOf(gas.density[row], gas.energy[row]);
+    shadeGas(sprite, row, mass.value[row], gas.smoothing[row], temperature, gas.metals[row]);
   });
   world
     .query(Sprite, R(Position, Velocity, Star))
-    .eachTable((sprite, position, { x, y, z }, { age }, { count }) => {
-      narrow(sprite.position, position, count);
-      for (let row = 0; row < count; row++) shadeStar(sprite, row, age[row], x[row], y[row], z[row]);
+    .eachRow((sprite, position, { x, y, z }, { age }, row) => {
+      narrow(sprite.position, position, row);
+      shadeStar(sprite, row, age[row], x[row], y[row], z[row]);
     });
   world.set(Brightness, { typical: meter.light > 0 ? meter.weighted / meter.light : 0 });
 }
 
 /** Moves the dark matter's sprites to where it is. A frontend skips this while it is hidden. */
 export function shadeDarkMatter(world: World) {
-  world.query(Sprite, R(Position), DarkMatter).eachTable((sprite, position, { count }) => {
-    narrow(sprite.position, position, count);
+  world.query(Sprite, R(Position), DarkMatter).eachRow((sprite, position, row) => {
+    narrow(sprite.position, position, row);
   });
 }

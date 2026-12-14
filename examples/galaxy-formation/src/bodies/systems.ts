@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { Acceleration, Position, Velocity } from './traits';
@@ -14,28 +14,22 @@ import { Acceleration, Position, Velocity } from './traits';
  * start them.
  */
 export function kickBodies(world: World) {
-  const { now } = world.get(Time)!;
   world
-    .query(Velocity, R(Acceleration, Clock))
-    .eachTable((velocity, acceleration, { start, end }, { count }) => {
-      for (let row = 0; row < count; row++) {
-        if (end[row] !== now && start[row] !== now) continue;
-        const half = ((end[row] - start[row]) * TICK) / 2;
-        velocity.x[row] += acceleration.x[row] * half;
-        velocity.y[row] += acceleration.y[row] * half;
-        velocity.z[row] += acceleration.z[row] * half;
-      }
+    .query(Velocity, R(Acceleration, Clock, Global(Time)))
+    .each((velocity, acceleration, { start, end }, { now }) => {
+      if (end !== now && start !== now) return;
+      const half = ((end - start) * TICK) / 2;
+      velocity.x += acceleration.x * half;
+      velocity.y += acceleration.y * half;
+      velocity.z += acceleration.z * half;
     });
 }
 
 /** Moves every body along its velocity for the time that just passed. */
 export function moveBodies(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Position, R(Velocity)).eachTable(({ x, y, z }, velocity, { count }) => {
-    for (let row = 0; row < count; row++) {
-      x[row] += velocity.x[row] * delta;
-      y[row] += velocity.y[row] * delta;
-      z[row] += velocity.z[row] * delta;
-    }
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
+    position.x += velocity.x * delta;
+    position.y += velocity.y * delta;
+    position.z += velocity.z * delta;
   });
 }

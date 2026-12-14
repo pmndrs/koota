@@ -16,12 +16,10 @@ export function seedBlackHoles(world: World) {
   if (world.queryFirst(BlackHole)) return;
   let densest: Entity | undefined;
   let most = 0;
-  world.query(R(Gas)).eachTable(({ density }, { count, entities }) => {
-    for (let row = 0; row < count; row++) {
-      if (density[row] <= most) continue;
-      most = density[row];
-      densest = entities[row];
-    }
+  world.query(R(Gas)).each(({ density }, entity) => {
+    if (density <= most) return;
+    most = density;
+    densest = entity;
   });
   if (!densest) return;
 

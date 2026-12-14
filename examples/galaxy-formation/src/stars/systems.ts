@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { Global, R, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { equationOfState } from '../cooling/rates';
 import { Gas } from '../gas/traits';
@@ -38,22 +38,21 @@ function formationRate(pressure: number) {
  * holds. It keeps its mass, motion and metals.
  */
 export function formStars(world: World) {
-  const { now } = world.get(Time)!;
-  world.query(R(Gas, Clock, Mass)).eachTable((gas, { start, end }, mass, { count, entities }) => {
-    for (let row = 0; row < count; row++) {
-      if (end[row] !== now) continue;
-      const hydrogen = hydrogenDensity(gas.density[row]);
-      if (hydrogen < threshold(gas.metals[row])) continue;
+  world
+    .query(R(Gas, Clock, Mass, Global(Time)))
+    .each((gas, { start, end }, mass, { now }, entity) => {
+      if (end !== now) return;
+      const hydrogen = hydrogenDensity(gas.density);
+      if (hydrogen < threshold(gas.metals)) return;
       // Gas well above the equation of state, such as gas a supernova just heated, cannot
       // collapse
-      if (gas.energy[row] > 10 ** 0.5 * equationOfState(hydrogen)) continue;
+      if (gas.energy > 10 ** 0.5 * equationOfState(hydrogen)) return;
 
-      const delta = (end[row] - start[row]) * TICK;
-      if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure[row]) * delta)) {
-        entities[row].add(Star({ birthMass: mass.value[row], metals: gas.metals[row] }));
+      const delta = (end - start) * TICK;
+      if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure) * delta)) {
+        entity.add(Star({ birthMass: mass.value, metals: gas.metals }));
       }
-    }
-  });
+    });
   // The walk has added Star to the particles that collapsed. They shed Gas together.
   world.query(Star, Gas).remove(Gas);
 }
@@ -63,17 +62,12 @@ const DELAY = 30;
 
 /** Star clusters age, and their massive stars blow up once they burn out. */
 export function explodeSupernovae(world: World) {
-  const { delta } = world.get(Time)!;
   const supernovae = world.get(Supernovae)!;
   supernovae.length = 0;
-  world.query(Star, R(Position)).eachTable(({ age, birthMass }, { x, y, z }, { count }) => {
-    for (let row = 0; row < count; row++) {
-      const before = age[row];
-      age[row] += delta;
-      if (before < DELAY && age[row] >= DELAY) {
-        supernovae.push({ x: x[row], y: y[row], z: z[row], mass: birthMass[row] });
-      }
-    }
+  world.query(Star, R(Position, Global(Time))).each((star, { x, y, z }, { delta }) => {
+    const before = star.age;
+    star.age += delta;
+    if (before < DELAY && star.age >= DELAY) supernovae.push({ x, y, z, mass: star.birthMass });
   });
 
   for (const cluster of supernovae) explode(world, cluster);
@@ -85,28 +79,21 @@ export function explodeSupernovae(world: World) {
  * star formation, and its metals let the gas cool faster and form stars at lower density.
  */
 export function enrichGas(world: World) {
-  const { now } = world.get(Time)!;
   world
-    .query(R(Star, Clock, Position, Velocity), Mass)
-    .eachTable((star, { start, end }, position, starVelocity, starMass, { count }) => {
-      for (let row = 0; row < count; row++) {
-        if (end[row] !== now) continue;
-        const age = star.age[row];
-        const born = star.birthMass[row];
-        const before = Math.max(age - (end[row] - start[row]) * TICK, 0);
-        const returned = born * (shed(age) - shed(before));
-        const explosions = born * (typeIa(age) - typeIa(before));
-        // The returned gas carries the metals the stars were born with, and the new ones they
-        // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
-        // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
-        // other metals
-        const ejected = returned + 1.4 * explosions;
-        const metals =
-          returned * (star.metals[row] + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
-        if (ejected <= 0) continue;
+    .query(R(Star, Clock, Position, Velocity, Global(Time)), Mass)
+    .each((star, { start, end }, position, velocity, { now }, mass) => {
+      if (end !== now) return;
+      const before = Math.max(star.age - (end - start) * TICK, 0);
+      const returned = star.birthMass * (shed(star.age) - shed(before));
+      const explosions = star.birthMass * (typeIa(star.age) - typeIa(before));
+      // The returned gas carries the metals the stars were born with, and the new ones they
+      // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
+      // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
+      // other metals
+      const ejected = returned + 1.4 * explosions;
+      const metals = returned * (star.metals + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
+      if (ejected <= 0) return;
 
-        const lost = distributeEjecta(world, position, starVelocity, row, ejected, metals);
-        starMass.value[row] -= lost;
-      }
+      mass.value -= distributeEjecta(world, position, velocity, ejected, metals);
     });
 }

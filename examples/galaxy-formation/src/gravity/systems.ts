@@ -1,10 +1,23 @@
-import { R, type World } from 'koota';
+import { Global, R, type TraitRecord, type World } from 'koota';
 import { Acceleration, Mass, Position } from '../bodies/traits';
 import { Clock, Time } from '../time/traits';
 import { G } from '../units';
 import { ACCURACY, OPENING_ANGLE, SOFTENING } from './config';
 import { Drift, GravityTree } from './traits';
 import { addBodies, pullAt, resizeBodies, updateBodyTree } from './tree';
+
+// The pull on all the bodies together. The walk's callback is created once and sums into an
+// object, which lets the walk run without a check or an allocation at each body
+const sum = { x: 0, y: 0, z: 0, mass: 0 };
+const addPull = (
+  mass: Readonly<TraitRecord<typeof Mass>>,
+  acceleration: Readonly<TraitRecord<typeof Acceleration>>
+) => {
+  sum.x += acceleration.x * mass.value;
+  sum.y += acceleration.y * mass.value;
+  sum.z += acceleration.z * mass.value;
+  sum.mass += mass.value;
+};
 
 /**
  * Every body pulls on every other, dark matter, gas, stars and black holes alike, and the bodies
@@ -56,29 +69,20 @@ export function updateGravity(world: World) {
 
   if (active === total) {
     // Sum in table order to keep floating point rounding in the drift correction reproducible.
-    const sum = { x: 0, y: 0, z: 0, mass: 0 };
-    bodies.select(R(Mass, Acceleration)).eachTable((mass, acceleration, { count }) => {
-      for (let row = 0; row < count; row++) {
-        const m = mass.value[row];
-        sum.x += acceleration.x[row] * m;
-        sum.y += acceleration.y[row] * m;
-        sum.z += acceleration.z[row] * m;
-        sum.mass += m;
-      }
-    });
+    sum.x = sum.y = sum.z = sum.mass = 0;
+    bodies.select(R(Mass, Acceleration)).each(addPull);
     world.set(Drift, { x: sum.x / sum.mass, y: sum.y / sum.mass, z: sum.z / sum.mass });
   }
-  const drift = world.get(Drift)!;
 
-  bodies.select(Acceleration, Clock).eachTable((acceleration, { end, limit }, { count }) => {
-    for (let row = 0; row < count; row++) {
-      if (end[row] !== now) continue;
-      acceleration.x[row] -= drift.x;
-      acceleration.y[row] -= drift.y;
-      acceleration.z[row] -= drift.z;
+  bodies
+    .select(Acceleration, Clock, R(Global(Time), Global(Drift)))
+    .each((acceleration, clock, time, drift) => {
+      if (clock.end !== time.now) return;
+      acceleration.x -= drift.x;
+      acceleration.y -= drift.y;
+      acceleration.z -= drift.z;
       // No body may fall more than a small share of the softening in one step
-      const fall = Math.hypot(acceleration.x[row], acceleration.y[row], acceleration.z[row]);
-      limit[row] = Math.min(limit[row], Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
-    }
-  });
+      const fall = Math.hypot(acceleration.x, acceleration.y, acceleration.z);
+      clock.limit = Math.min(clock.limit, Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
+    });
 }
