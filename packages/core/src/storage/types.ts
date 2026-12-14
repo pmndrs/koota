@@ -213,11 +213,27 @@ export type CursorSource = {
   changed: string;
 };
 
+export type LookupSource = {
+  /** Statements that capture cursor-owned data once, when the lookup is made. */
+  init: string;
+  /** Statements that put the cursor on its row and fill its tuple copies. */
+  seek: string;
+  /** Expression for the slot a write cursor keeps its entity in. */
+  entity: string;
+};
+
 /** Creates runtime cursors and compiles the storage code that drives them during a walk. */
 export type CursorCompiler = {
   create(): CursorSet;
   /** A write cursor for one row that stays bound for a whole walk. */
   createFixed(): object;
+  /**
+   * A cursor a read by entity hands out, which stays on its row until the next lookup. A write
+   * cursor calls tell with its entity after each write that changes a value.
+   */
+  createLookup(kind: CursorKind | 'read', store: Store<any>, tell?: (entity: Entity) => void): object;
+  /** Source that moves a lookup cursor to the row the page and offset name. */
+  compileLookup(cursor: string, page: string, offset: string): LookupSource;
   /** Reads one borrowed schema record per entity, in the given order. */
   createReader(
     store: Store<any>,

@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { access, createQuery, createWorld, record, trait, type Entity } from 'koota';
+import { access, createQuery, createWorld, Read, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
@@ -100,6 +100,22 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
     return sums.x;
   });
 
+  bench('each + view.get', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const positionOf = world.query(query).select(Read(Position)).get;
+      world.query(query).each((_position, link) => {
+        const other = positionOf(entities[link.to]);
+        sums.x += other.x + other.y;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
   bench('each + access.read of two traits', function* () {
     warmWalks();
     const { world, query, entities } = setup();
@@ -110,6 +126,22 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
         const entity = entities[link.to];
         const other = positions.read(world, entity);
         sums.x += other.x + other.y + links.read(world, entity).to;
+      });
+    };
+    world.destroy();
+    return sums.x;
+  });
+
+  bench('each + view.get of two traits', function* () {
+    warmWalks();
+    const { world, query, entities } = setup();
+    const sums = { x: 0 };
+    yield () => {
+      sums.x = 0;
+      const linkedOf = world.query(query).select(Read(Position, Link)).get;
+      world.query(query).each((_position, link) => {
+        const [other, otherLink] = linkedOf(entities[link.to]);
+        sums.x += other.x + other.y + otherLink.to;
       });
     };
     world.destroy();

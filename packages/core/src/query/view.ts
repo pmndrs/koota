@@ -13,6 +13,7 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
   Callback,
@@ -20,6 +21,8 @@ import type {
   EntitySource,
   IterationBufferPool,
   IterationBuffers,
+  Lookup,
+  LookupState,
   OrderedView,
   SortKeySelector,
   ViewBinding,
@@ -60,6 +63,13 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
+  /**
+   * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
+   * is a function of the view's own, so a call site that reads one view sees one function. See
+   * createLookup.
+   */
+  get: Lookup;
+  lookupState: LookupState | undefined;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -69,6 +79,8 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
+    this.lookupState = undefined;
+    this.get = createLookup(this);
   }
 
   get length() {

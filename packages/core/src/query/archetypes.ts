@@ -62,6 +62,24 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   }
 }
 
+/**
+ * Retires the lookup of each selection that reads a trait whose store has changed. The first
+ * call to a retired lookup gives its view a new one.
+ */
+export function retireQueryLookups(ctx: WorldContext) {
+  for (const query of ctx.queriesHashMap.values()) {
+    for (const { view, instances, stores } of query.viewBindings) {
+      if (view === null || view.lookupState === undefined) continue;
+      for (let i = 0; i < instances.length; i++) {
+        if (instances[i].store === stores[i]) continue;
+        view.lookupState.moved = true;
+        view.lookupState = undefined;
+        break;
+      }
+    }
+  }
+}
+
 /** Whether every entity of the query holds the trait, so a walk may be handed its value. */
 function requiresTrait(query: QueryInstance, instance: TraitInstance): boolean {
   const masks = query.masks;

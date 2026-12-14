@@ -10,6 +10,7 @@ import {
   countArchetypeRows,
   joinArchetypes,
   releaseQueryTables,
+  retireQueryLookups,
   stampArchetypes,
 } from './archetypes';
 import { matchesQuery } from './matching';
@@ -72,14 +73,15 @@ export function findQuerySource(ctx: WorldContext, query: QueryInstance) {
 /**
  * Follows a trait that has changed storage in a world. A trait that leaves the tables takes
  * archetypes with it and is tested by marks from then on, and one that comes back is tested by
- * archetype again. So every query that keeps no list finds its source again, and what a
- * selection kept by the id of a retired archetype is let go.
+ * archetype again. So every query that keeps no list finds its source again, what a selection
+ * kept by the id of a retired archetype is let go, and a lookup that read the trait is retired.
  */
 export function relocateQueries(ctx: WorldContext, retired: Archetype[]) {
   const queries = ctx.unlistedQueries.slice();
   ctx.unlistedQueries.length = 0;
   for (let i = 0; i < queries.length; i++) findQuerySource(ctx, queries[i]);
   releaseQueryTables(ctx, retired);
+  retireQueryLookups(ctx);
 }
 
 /**

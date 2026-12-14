@@ -1195,6 +1195,30 @@ for (let i = 0, length = entities.length; i < length; i++) {
 
 Treat the array as read-only. Finish reading before accessing the view again or changing membership or sort data. Use the view's traversal methods for guarded walks, or `toArray()` for an independent copy.
 
+### Reading other entities in a query
+
+A query view's `get` finds one entity in the query, such as a relation target or a neighbor met during a walk. It hands over what `each` hands its callback for the selected traits.
+
+```js
+const bodies = world.query(Position, Mass)
+
+// One selected trait comes alone, several as a list in selection order
+const [position, mass] = bodies.get(entity)
+position.x += mass.value
+
+// Select what you need. Read marks a trait you will not write
+const positions = bodies.select(Read(Position))
+
+// Targeting is an exclusive relation, so each passes its one target
+world.query(Position, Targeting('*')).each((position, target) => {
+  position.x += positions.get(target).x
+})
+```
+
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+
+`get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
+
 ### Fast per-entity data access
 
 `access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.

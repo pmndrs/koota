@@ -59,6 +59,49 @@ export type InstancesFromParameters<
 /** Read terms hand over values a callback may not write. */
 type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
 
+/** World traits and projected relation targets come from outside the entity's row. */
+type OutsideRow<P> =
+  P extends ReadModifier<infer R>
+    ? Extract<R[number], GlobalModifier>
+    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
+
+type LookupValue<I extends unknown[]> = number extends I['length']
+  ? unknown
+  : I extends []
+    ? never
+    : I extends [infer Only]
+      ? Only
+      : I;
+
+/**
+ * What a view's get hands over for an entity: what each hands its callback for the selected
+ * traits. One trait comes alone and several as a list in selection order. A selection that
+ * takes a value from outside the entity's row has no get.
+ */
+export type ViewGet<T extends QueryParameter[]> = QueryParameter[] extends T
+  ? (entity: Entity) => unknown
+  : OutsideRow<T[number]> extends never
+    ? LookupValue<InstancesFromParameters<T>> extends never
+      ? never
+      : (entity: Entity) => LookupValue<InstancesFromParameters<T>>
+    : never;
+
+/** Implementation signature behind each view's typed get. */
+export type Lookup = (entity: Entity) => unknown;
+
+/** Whether a trait the lookup reads has changed storage since. Written once, when it has. */
+export type LookupState = { moved: boolean };
+
+/** What a lookup is compiled from: the view's world and selection and its test of membership. */
+export type LookupView = {
+  ctx: WorldContext;
+  binding: ViewBinding;
+  /** The view's lookup, made with the view, and its state, which is gone once it is retired. */
+  get: Lookup;
+  lookupState: LookupState | undefined;
+  has(entity: Entity): boolean;
+};
+
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
 export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
@@ -158,7 +201,7 @@ export type ViewBinding = {
 };
 
 /** What a supplier's live view tells a walk of its sequence. */
-export type LiveView = {
+export type LiveView = LookupView & {
   source: EntitySource;
   /**
    * The runs of rows that hold the whole sequence, in the placement the selection reads. Each

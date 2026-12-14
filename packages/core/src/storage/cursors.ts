@@ -39,18 +39,21 @@ export function compileSparseRecord(index: number, store: string, record: string
   };
 }
 
-/** Compare the value after the typed array has rounded or wrapped it. */
-function trackedWrite(target: string, value: string, changed: string, narrows: boolean) {
+/**
+ * A write that runs a statement when it changes the stored value. The value is compared after
+ * the typed array has rounded or wrapped it.
+ */
+function trackedWrite(target: string, value: string, then: string, narrows: boolean) {
   if (narrows) {
     return `{
       const before = ${target};
       if (before !== ${value}) {
         ${target} = ${value};
-        if (before !== ${target}) ${changed} = true;
+        if (before !== ${target}) { ${then} }
       }
     }`;
   }
-  return `if (${target} !== ${value}) { ${target} = ${value}; ${changed} = true; }`;
+  return `if (${target} !== ${value}) { ${target} = ${value}; ${then} }`;
 }
 
 export function createCursorCompiler(schema: Schema, table = false): CursorCompiler {
@@ -68,6 +71,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let Cursors: (new () => CursorSet) | undefined;
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
+  const Lookups: Partial<Record<CursorKind | 'read', new (...bound: unknown[]) => object>> = {};
   let readCopy: CursorCompiler['readCopy'] | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
   let tableReader: CursorCompiler['createTableReader'] | undefined;
@@ -83,6 +87,27 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
         return Fixed;`
       )() as new () => object;
       return new Fixed();
+    },
+    createLookup(kind, store, tell) {
+      const Lookup = (Lookups[kind] ??= compileLookupClass(keys, strides, columns, prefix, kind));
+      const lists = store as Record<string, unknown>;
+      return new Lookup(tell, ...keys.map((key) => lists[key]));
+    },
+    compileLookup(cursor, page, offset) {
+      const init: string[] = [];
+      const seek = [`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset};`];
+      keys.forEach((_, k) => {
+        const stride = strides[k];
+        if (stride === 0) return;
+        init.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k};`);
+        seek.push(
+          `var ${cursor}c${k} = ${cursor}.${prefix}${k}[${page}], ${cursor}b${k} = ${offset} * ${stride};`
+        );
+        for (let c = 0; c < stride; c++) {
+          seek.push(`${cursor}t${k}[${c}] = ${cursor}c${k}[${cursor}b${k}${c ? ` + ${c}` : ''}];`);
+        }
+      });
+      return { init: init.join(' '), seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
     },
     createCopy() {
       Copy ??= compileCopyClass(keys, strides, prefix);
@@ -237,7 +262,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
           const copy = `${cursor}t${k}[${c}]`;
           seek.push(`${copy} = ${stored};`);
           plain.push(`${stored} = ${copy};`);
-          write.push(trackedWrite(stored, copy, changed, columns[k].narrows));
+          write.push(trackedWrite(stored, copy, `${changed} = true;`, columns[k].narrows));
         }
       });
 
@@ -301,6 +326,88 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
   )();
 }
 
+/**
+ * A lookup cursor is one a read by entity hands out. It stays on its row until the next lookup,
+ * with no callback to end after, so every write goes straight to storage.
+ *
+ * The cursor keeps each field's columns, as the store lists them, and names its row by a place
+ * in that list and an offset there: the archetype and the row for a table trait and the page and
+ * slot of the entity id for any other. So one class serves both storages, a lookup stores two
+ * numbers however many fields the trait has, and a column that grows under the cursor is still
+ * found.
+ *
+ * A tuple field is read as a copy filled at the lookup and written by assigning it whole. A
+ * write cursor tells of each write that changes a value, for the entity the lookup left on it.
+ *
+ * The lists of columns and what a write cursor tells are given once, to the constructor, so V8
+ * takes them as constants of the cursor.
+ */
+function compileLookupClass(
+  keys: string[],
+  strides: number[],
+  columns: CursorColumn[],
+  prefix: string,
+  kind: CursorKind | 'read'
+): new (...bound: unknown[]) => object {
+  const tell = `this.${prefix}tell(this.${prefix}e);`;
+  const slots = keys.map((_, k) => hidden(`${prefix}${k}`, `l${k}`));
+  const accessors = keys.map((key, k) => {
+    const narrows = columns[k].narrows;
+    const column = `this.${prefix}${k}[this.${prefix}p]`;
+    const stride = strides[k];
+    let get = `return ${column}[this.${prefix}o];`;
+    let set =
+      kind === 'write'
+        ? `var p = ${column}, o = this.${prefix}o; ${trackedWrite('p[o]', 'v', tell, narrows)}`
+        : `${column}[this.${prefix}o] = v;`;
+    if (stride !== 0) {
+      slots.push(hidden(`${prefix}t${k}`, `[${'0,'.repeat(stride)}]`));
+      get = `return this.${prefix}t${k};`;
+      const locals = `var t = this.${prefix}t${k}, p = ${column}, b = this.${prefix}o * ${stride}`;
+      const elements = Array.from({ length: stride }, (_, c) => c);
+      const stored = (c: number) => `p[b${c ? ` + ${c}` : ''}]`;
+      // The copy takes what the column stored, which is read back where a typed array may have
+      // rounded it.
+      if (kind === 'write') {
+        set = `${locals}, d = false; ${elements
+          .map(
+            (c) =>
+              `${trackedWrite(stored(c), `v[${c}]`, 'd = true;', narrows)} t[${c}] = ${stored(c)};`
+          )
+          .join(' ')} if (d) ${tell}`;
+      } else {
+        set = `${locals}; ${elements
+          .map((c) =>
+            narrows
+              ? `${stored(c)} = v[${c}]; t[${c}] = ${stored(c)};`
+              : `t[${c}] = ${stored(c)} = v[${c}];`
+          )
+          .join(' ')}`;
+      }
+    }
+    // A read cursor has no setter, so a write to one of its fields throws in strict code.
+    return `this[${JSON.stringify(key)}] = {
+      get: function () { ${get} },${kind === 'read' ? '' : `\n      set: function (v) { ${set} },`}
+      enumerable: true,
+    };`;
+  });
+  // What a lookup stores sits past the first three slots, clear of the offsets V8 uses for array
+  // length and typed array buffers.
+  while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
+  slots.push(hidden(`${prefix}p`, '0'), hidden(`${prefix}o`, '0'));
+  if (kind === 'write') slots.push(hidden(`${prefix}e`, '0'), hidden(`${prefix}tell`, 'tell'));
+  return new Function(
+    `'use strict';
+    function LookupFieldSet() { ${accessors.join(' ')} }
+    var LookupFields = new LookupFieldSet();
+    function Lookup(tell, ${keys.map((_, k) => `l${k}`).join(', ')}) {
+      ${slots.join(' ')}
+      Object.defineProperties(this, LookupFields);
+    }
+    return Lookup;`
+  )();
+}
+
 /** Source that gives the object under construction a slot its field names cannot reach. */
 function hidden(slot: string, value: string) {
   return `Object.defineProperty(this, '${slot}', { value: ${value}, writable: true, enumerable: false, configurable: false });`;
@@ -324,7 +431,7 @@ function createCursorClassSource(
     let get = `return ${data}[this.${prefix}o];`;
     let set =
       kind === 'write'
-        ? `var p = ${data}, o = this.${prefix}o; ${trackedWrite('p[o]', 'v', `this.${prefix}changed`, columns[k].narrows)}`
+        ? `var p = ${data}, o = this.${prefix}o; ${trackedWrite('p[o]', 'v', `this.${prefix}changed = true;`, columns[k].narrows)}`
         : `${data}[this.${prefix}o] = v;`;
     if (strides[k] === 0) {
       if (!columns[k].growing) slots.push(hidden(`${prefix}${k}`, 'null'));

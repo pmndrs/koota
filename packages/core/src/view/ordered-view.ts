@@ -6,7 +6,7 @@ import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from '../query/bulk';
 import { walkOrderedRows, walkQueryTables } from '../query/row-walk';
-import type { QueryInstance, QueryParameter, RowCallback } from '../query/types';
+import type { QueryInstance, QueryParameter, QueryView, RowCallback } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -17,6 +17,7 @@ import { EntityView } from './entity-view';
 import type {
   EntityComparator,
   EntitySource,
+  Lookup,
   OrderedView,
   SortKeySelector,
   ViewBinding,
@@ -149,6 +150,13 @@ export class ListView extends EntityView {
 class SortedView extends ListView implements OrderedView<any> {
   declare source: SortedSource;
 
+  constructor(ctx: WorldContext, source: SortedSource, binding: ViewBinding) {
+    super(ctx, source, binding);
+    // Only a query sorts, so the base is a query view. The query view with this selection has
+    // the get, so it is made with the sorted one.
+    if (binding.view === null) (source.base as unknown as QueryView).select(...binding.params);
+  }
+
   get entities(): readonly Entity[] {
     return this.source.ensure();
   }
@@ -184,6 +192,14 @@ class SortedView extends ListView implements OrderedView<any> {
     const source = this.getSource();
     walkOrderedRows(this.ctx, this.binding.scope as QueryInstance, this.binding, source, callback);
     return this;
+  }
+
+  /**
+   * The get of the query view with this selection. An entity is found where it is stored, so the
+   * order has no say, and the query view is the one a change of storage gives a new lookup.
+   */
+  get get(): Lookup {
+    return this.binding.view!.get;
   }
 
   /** Tables are visited whole and as they are stored, so the order has no say here. */
