@@ -1,5 +1,5 @@
 import { f64, trait } from 'koota';
-import { createGasTree } from './tree';
+import { doubles, indices } from '../workers/buffers';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
 // change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
@@ -17,5 +17,33 @@ export const Gas = trait({
   metals: f64(0),
 });
 
-// Positions and kernel radii from the start of this step, shared by gas, stars and black holes.
-export const GasTree = trait(createGasTree);
+// Pairs can span tables. These arrays follow the points added to the tree, including
+// the last known state of sleeping particles.
+export const GasParticles = trait(() => ({
+  mass: doubles(0),
+  vx: doubles(0),
+  vy: doubles(0),
+  vz: doubles(0),
+  energy: doubles(0),
+  density: doubles(0),
+  pressure: doubles(0),
+  term: doubles(0),
+  sound: doubles(0),
+  balsara: doubles(0),
+}));
+
+// Each active particle writes one force and its neighbors for the ordered step limits.
+export const GasForces = trait(() => ({
+  ax: doubles(0),
+  ay: doubles(0),
+  az: doubles(0),
+  heating: doubles(0),
+  courant: doubles(0),
+  neighbors: indices(0),
+}));
+
+export const GasSteps = trait(() => ({
+  active: indices(0),
+  step: new Float64Array(0),
+  limit: new Float64Array(0),
+}));

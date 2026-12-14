@@ -1,8 +1,8 @@
 import type { Entity, World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
-import { GravityTree } from '../gravity/traits';
-import { potentialAt } from '../gravity/tree';
+import { gravityTree } from '../gravity/tree/build';
+import { potentialAt, withGravityNodes } from '../gravity/tree/search';
 import { survey } from './surroundings';
 
 type Candidate = { entity: Entity; x: number; y: number; z: number; potential: number };
@@ -34,17 +34,18 @@ export function sink(world: World, hole: Entity) {
 
   // The potential from everything but the black hole and the candidate itself, read from the
   // tree gravity built this step
-  const tree = world.get(GravityTree)!;
   const holeMass = hole.get(Mass)!.value;
-  for (const candidate of candidates) {
-    const { x, y, z } = candidate;
-    const own = candidate.entity.get(Mass)!.value;
-    const apart = Math.hypot(x - position.x, y - position.y, z - position.z);
-    candidate.potential =
-      potentialAt(tree, x, y, z, OPENING_ANGLE, SOFTENING) +
-      own / SOFTENING +
-      (candidate.entity === hole ? 0 : holeMass / Math.hypot(apart, SOFTENING));
-  }
+  withGravityNodes(gravityTree(world), (view) => {
+    for (const candidate of candidates) {
+      const { x, y, z } = candidate;
+      const own = candidate.entity.get(Mass)!.value;
+      const apart = Math.hypot(x - position.x, y - position.y, z - position.z);
+      candidate.potential =
+        potentialAt(view, x, y, z, OPENING_ANGLE, SOFTENING) +
+        own / SOFTENING +
+        (candidate.entity === hole ? 0 : holeMass / Math.hypot(apart, SOFTENING));
+    }
+  });
   let deepest = candidates[0];
   for (const candidate of candidates)
     if (candidate.potential < deepest.potential) deepest = candidate;

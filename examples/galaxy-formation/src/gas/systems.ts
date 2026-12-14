@@ -3,11 +3,14 @@ import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { copyColumn } from '../space/tree';
 import { TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
+import { doubles, indices } from '../workers/buffers';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { limitSteps } from './forces';
-import { Gas, GasTree } from './traits';
-import { addGas, gasSources, refreshReach, resizeGasTree, updateGasTree } from './tree';
+import { NEIGHBOR_STRIDE } from './kernel';
+import { Gas, GasForces, GasParticles, GasSteps } from './traits';
+import { addGas, gasTree, refreshReach, resizeGasTree, updateGasTree } from './tree/build';
+import { gasSources } from './tree/search';
 
 /**
  * Updates the neighbor tree over all the gas, then finds the density of each particle whose step
@@ -16,15 +19,28 @@ import { addGas, gasSources, refreshReach, resizeGasTree, updateGasTree } from '
 export function updateGas(world: World) {
   const gas = world.query(Position, Velocity, Mass, Acceleration, Gas, Clock);
   const { now } = world.get(Time)!;
-  const gasTree = world.get(GasTree)!;
-  resizeGasTree(gasTree, gas.length);
-  const { particles: p, step, limit: limits } = gasTree;
+  const tree = gasTree(world);
+  resizeGasTree(tree, gas.length);
+  const { entity, points, spatial } = tree;
+  const p = entity.get(GasParticles)!;
+  const forces = entity.get(GasForces)!;
+  const steps = entity.get(GasSteps)!;
+  const size = points.x.length;
+  if (p.mass.length < size) {
+    for (const key of Object.keys(p) as (keyof typeof p)[]) p[key] = doubles(size);
+    for (const key of ['ax', 'ay', 'az', 'heating', 'courant'] as const) forces[key] = doubles(size);
+    forces.neighbors = indices(size * NEIGHBOR_STRIDE);
+    steps.active = indices(size);
+    steps.step = new Float64Array(size);
+    steps.limit = new Float64Array(size);
+  }
+  const { step, limit: limits } = steps;
 
   let active = 0;
   gas
     .select(R(Position, Velocity, Mass, Gas, Clock))
     .eachTable((position, velocity, mass, gas, { start, end }, table) => {
-      addGas(gasTree, position, gas, table);
+      addGas(tree, position, gas, table);
       copyColumn(table, mass.value, p.mass);
       copyColumn(table, velocity.x, p.vx);
       copyColumn(table, velocity.y, p.vy);
@@ -46,22 +62,21 @@ export function updateGas(world: World) {
       active += due;
     });
   // The tree is built again when all the gas is active, and refit to where it moved between
-  updateGasTree(gasTree, active === gasTree.count);
-  if (gasTree.count === 0) return;
+  updateGasTree(tree, active === points.count, (view) => {
+    // Search nearby targets together, regardless of which table owns them.
+    let count = 0;
+    for (let n = 0; n < spatial.builtCount; n++) {
+      const i = spatial.order[n];
+      if (i >= 0 && step[i] === 0) steps.active[count++] = i;
+    }
+    const pool = world.get(Workers);
+    const sources = gasSources(view);
+    run(pool, { kind: 'density', sources, particles: p, active: steps.active, count });
+    refreshReach(view);
+    run(pool, { kind: 'pairs', sources, particles: p, active: steps.active, forces, count });
 
-  // Search nearby targets together, regardless of which table owns them.
-  let count = 0;
-  for (let n = 0; n < gasTree.builtCount; n++) {
-    const i = gasTree.order[n];
-    if (i >= 0 && step[i] === 0) p.active[count++] = i;
-  }
-  const pool = world.get(Workers);
-  const sources = gasSources(gasTree);
-  run(pool, { kind: 'density', sources, particles: p, count });
-  refreshReach(gasTree);
-  run(pool, { kind: 'pairs', sources, particles: p, count });
-
-  limitSteps(gasTree);
+    limitSteps(view, forces, steps);
+  });
 
   gas
     .select(Gas, Velocity, Acceleration, Clock)
@@ -69,15 +84,15 @@ export function updateGas(world: World) {
       for (let row = 0; row < count; row++) {
         const i = offset + row;
         if (step[i] === 0) {
-          gas.smoothing[row] = gasTree.h[i];
+          gas.smoothing[row] = tree.kernels.h[i];
           gas.density[row] = p.density[i];
           gas.pressure[row] = p.pressure[i];
           gas.soundSpeed[row] = p.sound[i];
           gas.balsara[row] = p.balsara[i];
-          gas.energyRate[row] = p.heating[i];
-          acceleration.x[row] += p.ax[i];
-          acceleration.y[row] += p.ay[i];
-          acceleration.z[row] += p.az[i];
+          gas.energyRate[row] = forces.heating[i];
+          acceleration.x[row] += forces.ax[i];
+          acceleration.y[row] += forces.ay[i];
+          acceleration.z[row] += forces.az[i];
           limit[row] = Math.min(limit[row], limits[i]);
           continue;
         }

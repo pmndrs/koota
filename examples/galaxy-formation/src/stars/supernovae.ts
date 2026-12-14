@@ -1,11 +1,13 @@
-import type { Entity, World } from 'koota';
+import type { Entity, TraitRecord, World } from 'koota';
 import { Mass } from '../bodies/traits';
 import { lastingEnergy } from '../cooling/rates';
 import { gasActions } from '../gas/actions';
 import { NEIGHBORS } from '../gas/kernel';
-import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/search';
+import { Gas } from '../gas/traits';
+import { gasTree } from '../gas/tree/build';
+import { findAround } from '../gas/tree/search';
 import { ENERGY } from '../units';
+import type { Supernovae } from './traits';
 
 // A Chabrier initial mass function puts enough mass in stars of 6 to 100 solar masses for one
 // supernova per 58 solar masses of stars formed, Dalla Vecchia & Schaye 2012
@@ -15,8 +17,6 @@ const SUPERNOVA_ENERGY = 1e44 / ENERGY;
 // Supernovae heat the gas they reach by at least this many kelvin, Dalla Vecchia & Schaye 2012
 const HEATING_TEMPERATURE = 10 ** 7.5;
 
-export type Cluster = { x: number; y: number; z: number; mass: number };
-
 /**
  * Heats the gas around a cluster with the energy of its supernovae. Spread over all the gas a
  * particle this coarse holds, the energy would warm it only to where it radiates the heat away at
@@ -24,17 +24,17 @@ export type Cluster = { x: number; y: number; z: number; mass: number };
  * neighbors chosen at random instead, hot enough to expand and drive the gas around them as
  * remnants do before it can radiate, Dalla Vecchia & Schaye 2012.
  */
-export function explode(world: World, cluster: Cluster) {
+export function explode(world: World, cluster: TraitRecord<typeof Supernovae>[number]) {
   const gas = world.query(Gas);
-  const gasTree = world.get(GasTree)!;
-  const { found } = gasTree;
-  findAround(gasTree, cluster.x, cluster.y, cluster.z, NEIGHBORS, 0.5);
+  const tree = gasTree(world);
+  const { points, found } = tree;
+  findAround(tree, cluster.x, cluster.y, cluster.z, NEIGHBORS, 0.5);
   const neighbors: { entity: Entity; mass: number }[] = [];
   let density = 0;
   let smoothing = 0;
   let metals = 0;
   for (let n = 0; n < found.count; n++) {
-    const entity = gasTree.entities[found.indices[n]];
+    const entity = points.entities[found.indices[n]];
     // The tree was built at the start of the step, and some of its gas has since formed stars
     if (!gas.has(entity)) continue;
     neighbors.push({ entity, mass: entity.get(Mass)!.value });

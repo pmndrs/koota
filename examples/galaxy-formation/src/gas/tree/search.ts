@@ -1,6 +1,46 @@
-import type { GasTree, gasSources } from './tree';
+import type { Columns } from 'koota';
+import type { OctreeNode } from '../../space/traits';
+import type { GasTree } from './build';
+import type { GasNode } from './traits';
 
-export type Search = ReturnType<typeof gasSources> & { found: GasTree['found'] };
+export type GasView = GasTree & {
+  nodes: Columns<typeof OctreeNode>;
+  bounds: Columns<typeof GasNode>;
+};
+
+export function withGasNodes(tree: GasTree, visit: (view: GasView) => void) {
+  if (tree.spatial.nodeCount === 0) return;
+  tree.pool.eachTable((nodes, bounds, table) => {
+    if (table.count !== tree.pool.length) throw new Error('Octree nodes must share one table');
+    visit({ ...tree, nodes, bounds });
+  });
+}
+
+/** Only the search data crosses threads. Each thread keeps its own search results. */
+export function gasSources({ points, spatial, nodes, kernels, bounds }: GasView) {
+  const { x, y, z } = points;
+  const { sortedX, sortedY, sortedZ, order } = spatial;
+  return {
+    x,
+    y,
+    z,
+    sortedX,
+    sortedY,
+    sortedZ,
+    order,
+    h: kernels.h,
+    radius2: kernels.radius2,
+    bounds,
+    nodes,
+    nodeCount: spatial.nodeCount,
+  };
+}
+
+export function gasSearch(tree: GasView) {
+  return { ...gasSources(tree), found: tree.found };
+}
+
+export type Search = ReturnType<typeof gasSearch>;
 
 /**
  * Finds the particles closer to a point than a radius, or, when mutual is set, closer than the
@@ -16,25 +56,25 @@ export function findNear(
   radius: number,
   mutual = false
 ) {
-  const { kernels, found } = gasTree;
+  const { bounds, found } = gasTree;
   const { start, end, first, children, minX, minY, minZ, maxX, maxY, maxZ } = gasTree.nodes;
   const { order, sortedX, sortedY, sortedZ } = gasTree;
   const { indices, distances } = found;
   const radius2 = radius * radius;
   let count = 0;
-  let next = gasTree.nodes.count > 0 ? 0 : -1;
+  let next = gasTree.nodeCount > 0 ? 0 : -1;
   while (next >= 0) {
     const node = next;
-    next = gasTree.skip[node];
+    next = bounds.skip[node];
     // The distance from the point to the node's box along each axis, zero inside it
     const dx = Math.max(minX[node] - x, x - maxX[node], 0);
     const dy = Math.max(minY[node] - y, y - maxY[node], 0);
     const dz = Math.max(minZ[node] - z, z - maxZ[node], 0);
     if (dx * dx + dy * dy + dz * dz >= radius2) {
       if (!mutual) continue;
-      if (x <= kernels.minX[node] || x >= kernels.maxX[node]) continue;
-      if (y <= kernels.minY[node] || y >= kernels.maxY[node]) continue;
-      if (z <= kernels.minZ[node] || z >= kernels.maxZ[node]) continue;
+      if (x <= bounds.minX[node] || x >= bounds.maxX[node]) continue;
+      if (y <= bounds.minY[node] || y >= bounds.maxY[node]) continue;
+      if (z <= bounds.minZ[node] || z >= bounds.maxZ[node]) continue;
     }
 
     if (children[node] > 0) {
@@ -49,7 +89,7 @@ export function findNear(
       const r2 = ex * ex + ey * ey + ez * ez;
       indices[count] = order[n];
       distances[count] = r2;
-      count += Number(r2 < (mutual ? Math.max(radius2, kernels.radius2[n]) : radius2));
+      count += Number(r2 < (mutual ? Math.max(radius2, gasTree.radius2[n]) : radius2));
     }
   }
   for (let n = 0; n < count; n++) distances[n] = Math.sqrt(distances[n]);
@@ -59,7 +99,7 @@ export function findNear(
 
 /** Finds at least a number of particles around a point and returns the radius that holds them. */
 export function findAround(
-  gasTree: GasTree,
+  tree: GasTree,
   x: number,
   y: number,
   z: number,
@@ -67,6 +107,10 @@ export function findAround(
   radius: number
 ) {
   let r = radius;
-  while (findNear(gasTree, x, y, z, r) < Math.min(count, gasTree.count)) r *= 1.5;
+  tree.found.count = 0;
+  withGasNodes(tree, (view) => {
+    const search = gasSearch(view);
+    while (findNear(search, x, y, z, r) < Math.min(count, tree.points.count)) r *= 1.5;
+  });
   return r;
 }

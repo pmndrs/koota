@@ -1,8 +1,9 @@
 import { access, record, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
-import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/search';
+import { Gas } from '../gas/traits';
+import { gasTree } from '../gas/tree/build';
+import { findAround } from '../gas/tree/search';
 
 type Vector = { x: number; y: number; z: number };
 type Neighbor = {
@@ -36,18 +37,18 @@ const velocity = record(Velocity);
 export function survey(world: World, position: Vector, own: Vector) {
   const isGas = world.query(Position, Velocity, Mass, Gas);
   const neighbors: Neighbor[] = [];
-  const gasTree = world.get(GasTree)!;
-  const { found } = gasTree;
-  findAround(gasTree, position.x, position.y, position.z, NEIGHBORS, 0.5);
+  const tree = gasTree(world);
+  const { points, found } = tree;
+  findAround(tree, position.x, position.y, position.z, NEIGHBORS, 0.5);
 
   for (let n = 0; n < found.count; n++) {
     const j = found.indices[n];
-    const entity = gasTree.entities[j];
+    const entity = points.entities[j];
     // The tree was built at the start of the step, and some of its gas has since formed stars
     if (!isGas.has(entity)) continue;
-    const dx = gasTree.x[j] - position.x;
-    const dy = gasTree.y[j] - position.y;
-    const dz = gasTree.z[j] - position.z;
+    const dx = points.x[j] - position.x;
+    const dy = points.y[j] - position.y;
+    const dz = points.z[j] - position.z;
     velocities.readInto(world, entity, velocity);
     gases.readInto(world, entity, gas);
     neighbors.push({

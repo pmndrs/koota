@@ -1,8 +1,9 @@
 import { access, record, type Entity, type TraitRecord, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
-import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/search';
+import { Gas } from '../gas/traits';
+import { gasTree } from '../gas/tree/build';
+import { findAround } from '../gas/tree/search';
 
 /**
  * The share of a cluster's birth mass its stars have shed by an age in megayears, through winds,
@@ -40,18 +41,18 @@ export function distributeEjecta(
   ejected: number,
   metals: number
 ) {
-  const gasTree = world.get(GasTree)!;
-  const { found } = gasTree;
-  const radius = findAround(gasTree, x, y, z, NEIGHBORS, 0.5);
+  const tree = gasTree(world);
+  const { points, found } = tree;
+  const radius = findAround(tree, x, y, z, NEIGHBORS, 0.5);
   if (reached.weights.length < found.count) reached.weights = new Float64Array(found.count);
   reached.count = 0;
   let total = 0;
   for (let n = 0; n < found.count; n++) {
     const i = found.indices[n];
-    const entity = gasTree.entities[i];
+    const entity = points.entities[i];
     // Some gas particles have formed stars since the tree was built.
     if (!gases.has(world, entity)) continue;
-    const r = Math.hypot(gasTree.x[i] - x, gasTree.y[i] - y, gasTree.z[i] - z);
+    const r = Math.hypot(points.x[i] - x, points.y[i] - y, points.z[i] - z);
     // Gas at the edge of the search gets a little, so the shares never all vanish
     const weight = kernel(r, radius * 1.01);
     reached.entities[reached.count] = entity;

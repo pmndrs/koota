@@ -1,28 +1,33 @@
+import type { TraitRecord } from 'koota';
 import { ADIABATIC_INDEX } from '../units';
 import { COURANT, NEIGHBOR_RATIO, VISCOSITY } from './config';
 import { kernel, kernelSlope, NEIGHBORS, NEIGHBOR_STRIDE } from './kernel';
-import { findNear, type Search } from './search';
-import type { GasTree, gasSources } from './tree';
+import type { GasForces, GasParticles, GasSteps } from './traits';
+import { findNear, gasSearch, type gasSources, type GasView, type Search } from './tree/search';
+
+type Particles = TraitRecord<typeof GasParticles>;
+type Forces = TraitRecord<typeof GasForces>;
 
 export type GasWork = {
-  kind: 'density' | 'pairs';
   sources: ReturnType<typeof gasSources>;
-  particles: GasTree['particles'];
+  particles: Particles;
   count: number;
-};
+  active: Int32Array;
+} & ({ kind: 'density' } | { kind: 'pairs'; forces: Forces });
 
 const found = { indices: new Int32Array(0), distances: new Float64Array(0), count: 0 };
 
-export function solveGas({ kind, sources, particles }: GasWork, start: number, end: number) {
+export function solveGas(work: GasWork, start: number, end: number) {
+  const { sources, particles, active } = work;
   if (found.indices.length < sources.x.length) {
     found.indices = new Int32Array(sources.x.length);
     found.distances = new Float64Array(sources.x.length);
   }
   const tree = { ...sources, found };
   for (let n = start; n < end; n++) {
-    const i = particles.active[n];
-    if (kind === 'density') estimateDensity(tree, particles, i);
-    else sumPairs(tree, particles, i);
+    const i = active[n];
+    if (work.kind === 'density') estimateDensity(tree, particles, i);
+    else sumPairs(tree, particles, work.forces, i);
   }
 }
 
@@ -39,7 +44,7 @@ function neighborsWithin({ distances, count }: Search['found'], h: number) {
  * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995. The
  * particle is at place i in the tree.
  */
-function estimateDensity(gasTree: Search, particles: GasTree['particles'], i: number) {
+function estimateDensity(gasTree: Search, particles: Particles, i: number) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -104,7 +109,7 @@ function estimateDensity(gasTree: Search, particles: GasTree['particles'], i: nu
  * particles are active momentum is kept exactly. The step is limited to the time a sound wave or
  * shock takes to cross a fraction of the kernel, and neighbors on much longer steps are woken.
  */
-function sumPairs(gasTree: Search, p: GasTree['particles'], i: number) {
+function sumPairs(gasTree: Search, p: Particles, forces: Forces, i: number) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -156,33 +161,37 @@ function sumPairs(gasTree: Search, p: GasTree['particles'], i: number) {
     heating += p.mass[j] * (pressure + viscous / 2) * closing;
   }
 
-  p.ax[i] = ax;
-  p.ay[i] = ay;
-  p.az[i] = az;
-  p.heating[i] = heating;
-  p.courant[i] = (COURANT * h) / signal;
+  forces.ax[i] = ax;
+  forces.ay[i] = ay;
+  forces.az[i] = az;
+  forces.heating[i] = heating;
+  forces.courant[i] = (COURANT * h) / signal;
 
   const at = i * NEIGHBOR_STRIDE;
-  p.neighbors[at] = count;
+  forces.neighbors[at] = count;
   if (count < NEIGHBOR_STRIDE) {
-    for (let n = 0; n < count; n++) p.neighbors[at + 1 + n] = indices[n];
+    for (let n = 0; n < count; n++) forces.neighbors[at + 1 + n] = indices[n];
   }
 }
 
 /** Propagate limits in table order so later neighbors see the limits from earlier ones. */
-export function limitSteps(gasTree: GasTree) {
-  const { particles: p, step, limit: limits } = gasTree;
-  for (let i = 0; i < gasTree.count; i++) {
+export function limitSteps(
+  tree: GasView,
+  forces: Forces,
+  { step, limit: limits }: TraitRecord<typeof GasSteps>
+) {
+  const search = gasSearch(tree);
+  for (let i = 0; i < tree.points.count; i++) {
     if (step[i] !== 0) continue;
-    limits[i] = Math.min(p.courant[i], limits[i]);
+    limits[i] = Math.min(forces.courant[i], limits[i]);
     const longest = NEIGHBOR_RATIO * limits[i];
     const at = i * NEIGHBOR_STRIDE;
-    const length = p.neighbors[at];
-    let indices = p.neighbors;
+    const length = forces.neighbors[at];
+    let indices = forces.neighbors;
     let start = at + 1;
     if (length >= NEIGHBOR_STRIDE) {
-      findNear(gasTree, gasTree.x[i], gasTree.y[i], gasTree.z[i], gasTree.h[i], true);
-      indices = gasTree.found.indices;
+      findNear(search, search.x[i], search.y[i], search.z[i], search.h[i], true);
+      indices = search.found.indices;
       start = 0;
     }
     for (let n = start; n < start + length; n++) {
