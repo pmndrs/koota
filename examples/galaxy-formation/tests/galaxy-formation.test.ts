@@ -18,7 +18,9 @@ import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
 import { Sprite } from '../src/frontends/webgpu/traits';
 import { updateGas } from '../src/gas/systems';
-import { Gas } from '../src/gas/traits';
+import { Gas, GasTree } from '../src/gas/traits';
+import { findNear } from '../src/gas/tree';
+import { updateGravity } from '../src/gravity/systems';
 import { formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
 import { LONGEST_STEP } from '../src/time/steps';
@@ -44,6 +46,46 @@ await test('a synthetic clock can pause and resume a galaxy between adaptive ste
   assert.equal(body.get(Position)!.x, LONGEST_STEP);
   runSchedule(world, 5500);
   assert.equal(body.get(Position)!.x, 3 * LONGEST_STEP);
+});
+
+await test('gravity follows active bodies across tables when one becomes a star', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = (x: number, end: number) =>
+    world.spawn(Position({ x }), Mass({ value: 1 }), Acceleration, Clock({ end }));
+  const left = spawn(-10, 1);
+  const right = spawn(10, 1);
+  const sleeping = Array.from({ length: 9 }, (_, i) => spawn(i - 4, 2));
+  updateGravity(world);
+
+  left.add(Star);
+  world.set(Time, { now: 1 });
+  updateGravity(world);
+
+  assert.ok(left.get(Acceleration)!.x > 0);
+  assert.ok(right.get(Acceleration)!.x < 0);
+  for (const body of sleeping) assert.equal(body.get(Acceleration)!.x, 0);
+});
+
+await test('a gas search follows the remaining particles when one becomes a star', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = (x: number) =>
+    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, Clock({ end: 1 }));
+  const first = spawn(0);
+  spawn(10);
+  const last = spawn(20);
+  updateGas(world);
+
+  first.remove(Gas);
+  first.add(Star);
+  last.set(Position, { x: 1 });
+  updateGas(world);
+
+  const tree = world.get(GasTree)!;
+  assert.equal(findNear(tree, 0, 0, 0, 2), 1);
+  assert.equal(tree.entities[tree.found.indices[0]], last);
+  assert.equal(findNear(tree, 20, 0, 0, 2), 0);
 });
 
 await test('a black hole can only swallow gas from its own galaxy', (t) => {

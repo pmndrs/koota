@@ -53,10 +53,9 @@ export function addGas(
   for (let row = 0; row < count; row++) gasTree.h[offset + row] = smoothing[row];
 }
 
-/** Builds the tree again when asked or when a particle is new to it, and otherwise refits it. */
+/** Update positions for density searches. Mutual searches need refreshReach after density sets the radii. */
 export function updateGasTree(gasTree: GasTree, rebuild: boolean) {
   if (rebuild || !refitTree(gasTree)) buildTree(gasTree, 32);
-  refreshReach(gasTree);
 }
 
 /** Updates the box each node's kernels cover after the radii change. */

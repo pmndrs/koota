@@ -24,6 +24,12 @@ export function createTree() {
     sortedX: new Float64Array(0),
     sortedY: new Float64Array(0),
     sortedZ: new Float64Array(0),
+    // Each table's span holds its own row numbers in leaf order
+    spatialRows: new Int32Array(0),
+    tableOffsets: new Int32Array(0),
+    cursors: new Int32Array(0),
+    needsRows: true,
+    needsBuild: true,
     // The entity at each place as of the build, and the place of each entity by its id
     builtCount: 0,
     built: [] as Entity[],
@@ -49,15 +55,21 @@ export function createTree() {
   };
 }
 
-/** Sizes the tree for a number of points and empties it for the caller to add them. */
+/** Size the point buffers for the next walk and forget rows past the new count. */
 export function resizeTree(tree: Tree, count: number) {
-  tree.count = 0;
+  if (tree.entities.length > count) tree.entities.length = count;
+  if (tree.count !== count) tree.needsRows = true;
+  tree.count = count;
   if (tree.x.length >= count) return;
+  tree.needsBuild = true;
   const size = Math.max(count, 1024) * 2;
   tree.x = new Float64Array(size);
   tree.y = new Float64Array(size);
   tree.z = new Float64Array(size);
   tree.order = new Int32Array(size);
+  tree.spatialRows = new Int32Array(size);
+  tree.tableOffsets = new Int32Array(size);
+  tree.cursors = new Int32Array(size);
   tree.sortedX = new Float64Array(size);
   tree.sortedY = new Float64Array(size);
   tree.sortedZ = new Float64Array(size);
@@ -70,19 +82,32 @@ export function resizeTree(tree: Tree, count: number) {
   }
 }
 
-/** Copies a table's points in query order so later walks can use the same offsets. */
+/**
+ * Positions change every step. Repair the link from a leaf to its row only when a different
+ * entity occupies that row. Check the full handle since a new entity can reuse an id.
+ */
 export function addPoints(
   tree: Tree,
   { x, y, z }: ReadonlyColumns<typeof Position>,
   { entities, count, offset }: Table
 ) {
+  tree.x.set(x.subarray(0, count), offset);
+  tree.y.set(y.subarray(0, count), offset);
+  tree.z.set(z.subarray(0, count), offset);
+  const { places, built, order, tableOffsets } = tree;
+  tree.cursors[offset] = offset;
   for (let row = 0; row < count; row++) {
-    tree.entities[offset + row] = entities[row];
-    tree.x[offset + row] = x[row];
-    tree.y[offset + row] = y[row];
-    tree.z[offset + row] = z[row];
+    const i = offset + row;
+    const entity = entities[row];
+    if (tree.entities[i] === entity && tableOffsets[i] === offset) continue;
+    tree.needsRows = true;
+    tableOffsets[i] = offset;
+    tree.entities[i] = entity;
+    if (tree.needsBuild) continue;
+    const n = places[getEntityId(entity)];
+    if (built[n] === entity) order[n] = i;
+    else tree.needsBuild = true;
   }
-  tree.count = offset + count;
 }
 
 // Moves the points from lo to hi whose key is below a split before the others, and returns where
@@ -203,28 +228,15 @@ export function buildTree(tree: Tree, leafSize: number) {
     }
     tree.places[id] = n;
   }
+  tree.needsBuild = false;
+  tree.needsRows = true;
   refitTree(tree);
 }
 
-/**
- * Moves each point to where it was added this time, keeping its place, and fits the boxes to
- * them. Returns false when a point is new to the tree, which then needs a build.
- */
+/** Fits the boxes to the points in their leaves. A new point needs a build. */
 export function refitTree(tree: Tree) {
-  const { count, entities, order, places, built, builtCount, sortedX, sortedY, sortedZ } = tree;
-  order.fill(-1, 0, builtCount);
-  for (let i = 0; i < count; i++) {
-    const entity = entities[i];
-    const id = getEntityId(entity);
-    if (id >= places.length) return false;
-    const n = places[id];
-    if (n >= builtCount || built[n] !== entity) return false;
-    order[n] = i;
-    sortedX[n] = tree.x[i];
-    sortedY[n] = tree.y[i];
-    sortedZ[n] = tree.z[i];
-  }
-
+  if (tree.needsBuild) return false;
+  const { order, sortedX, sortedY, sortedZ, entities, built } = tree;
   const { start, end, first, children, minX, minY, minZ, maxX, maxY, maxZ } = tree.nodes;
   // Children come after their parent, so walking backward finishes them first. A node whose
   // points all left keeps an empty box, which no search enters
@@ -246,10 +258,15 @@ export function refitTree(tree: Tree) {
       }
     } else {
       for (let n = start[node]; n < end[node]; n++) {
-        if (order[n] < 0) {
+        const i = order[n];
+        if (i < 0 || entities[i] !== built[n]) {
+          order[n] = -1;
           sortedX[n] = sortedY[n] = sortedZ[n] = NaN;
           continue;
         }
+        sortedX[n] = tree.x[i];
+        sortedY[n] = tree.y[i];
+        sortedZ[n] = tree.z[i];
         x0 = Math.min(x0, sortedX[n]);
         y0 = Math.min(y0, sortedY[n]);
         z0 = Math.min(z0, sortedZ[n]);
@@ -264,6 +281,19 @@ export function refitTree(tree: Tree) {
     maxX[node] = x1;
     maxY[node] = y1;
     maxZ[node] = z1;
+  }
+
+  // Nearby targets search many of the same nodes. Keep their order across refits until the
+  // leaves or table rows change, skipping any points that left the tree.
+  if (tree.needsRows) {
+    const { tableOffsets, spatialRows, cursors } = tree;
+    for (let n = 0; n < tree.builtCount; n++) {
+      const i = order[n];
+      if (i < 0) continue;
+      const offset = tableOffsets[i];
+      spatialRows[cursors[offset]++] = i - offset;
+    }
+    tree.needsRows = false;
   }
   return true;
 }

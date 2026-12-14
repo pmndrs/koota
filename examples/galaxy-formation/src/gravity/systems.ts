@@ -19,28 +19,28 @@ export function updateGravity(world: World) {
   const { now } = world.get(Time)!;
 
   // The tree takes each table's columns as they are, and its points keep the order of the walk
-  const tree = world.get(GravityTree)!;
-  resizeBodies(tree, total);
+  const gravity = world.get(GravityTree)!;
+  resizeBodies(gravity, total);
   let active = 0;
   bodies.select(R(Position, Mass, Clock)).eachTable((position, mass, { end }, table) => {
-    addBodies(tree, position, mass, table);
+    addBodies(gravity, position, mass, table);
     let due = 0;
     for (let row = 0; row < table.count; row++) if (end[row] === now) due++;
     active += due;
   });
   // The tree is built again when every body is active, and refit to where they moved between
-  updateBodyTree(tree, active === total);
+  updateBodyTree(gravity, active === total);
 
-  // The sum of the active bodies' forces
+  const { spatialRows } = gravity.tree;
   const pull = { x: 0, y: 0, z: 0 };
-  const sum = { x: 0, y: 0, z: 0, mass: 0 };
   bodies
-    .select(R(Position, Mass), Acceleration, R(Clock))
-    .eachTable((position, mass, acceleration, { end }, { count }) => {
-      for (let row = 0; row < count; row++) {
+    .select(R(Position), Acceleration, R(Clock))
+    .eachTable((position, acceleration, { end }, { count, offset }) => {
+      for (let n = offset; n < offset + count; n++) {
+        const row = spatialRows[n];
         if (end[row] !== now) continue;
         pullAt(
-          tree,
+          gravity,
           position.x[row],
           position.y[row],
           position.z[row],
@@ -51,7 +51,14 @@ export function updateGravity(world: World) {
         acceleration.x[row] = G * pull.x;
         acceleration.y[row] = G * pull.y;
         acceleration.z[row] = G * pull.z;
+      }
+    });
 
+  if (active === total) {
+    // Sum in table order to keep floating point rounding in the drift correction reproducible.
+    const sum = { x: 0, y: 0, z: 0, mass: 0 };
+    bodies.select(R(Mass, Acceleration)).eachTable((mass, acceleration, { count }) => {
+      for (let row = 0; row < count; row++) {
         const m = mass.value[row];
         sum.x += acceleration.x[row] * m;
         sum.y += acceleration.y[row] * m;
@@ -59,7 +66,6 @@ export function updateGravity(world: World) {
         sum.mass += m;
       }
     });
-  if (active === total) {
     world.set(Drift, { x: sum.x / sum.mass, y: sum.y / sum.mass, z: sum.z / sum.mass });
   }
   const drift = world.get(Drift)!;

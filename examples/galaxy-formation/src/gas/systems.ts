@@ -248,12 +248,14 @@ export function updateGas(world: World) {
   if (gasTree.count === 0) return;
 
   gas.select(Gas).eachTable((gas, { count, offset }) => {
-    for (let row = 0; row < count; row++) {
+    for (let n = offset; n < offset + count; n++) {
+      const row = gasTree.spatialRows[n];
       if (p.step[offset + row] === 0) estimateDensity(gasTree, gas, row, offset + row);
     }
   });
   refreshReach(gasTree);
 
+  // A particle passes on step limits from earlier neighbors, so pairs stay in table order.
   gas
     .select(Gas, Acceleration, Clock)
     .eachTable((gas, acceleration, { limit }, { count, offset }) => {
