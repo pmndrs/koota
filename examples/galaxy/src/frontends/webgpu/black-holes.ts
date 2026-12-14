@@ -1,9 +1,10 @@
 import { Not, R, type World } from 'koota';
 import { vec3 } from 'math';
+import { RADIATIVE_EFFICIENCY, SEED_MASS } from '../../black-holes/config';
 import { BlackHole } from '../../black-holes/traits';
 import { Position } from '../../bodies/traits';
 import { Pace } from '../../time/traits';
-import { G, LIGHT_SPEED } from '../../units';
+import { G, LIGHT_SPEED, MEGAYEAR, SOLAR_MASS, VELOCITY } from '../../units';
 import { addSprite } from './renderer';
 import { Marker, OrbitCamera, WebGPURenderer } from './traits';
 
@@ -69,8 +70,8 @@ export function drawBlackHoles(world: World) {
   if (!first) {
     lens.mass = 0;
     lens.heat = 0;
-    lens.supply = 0;
-    lens.radius = lens.flux = lens.phase = 0;
+    lens.supply = lens.diskRadius = lens.dustRadius = 0;
+    lens.radius = lens.flux = lens.phase = lens.rotation = lens.orbits = 0;
     lens.spin.fill(0);
     lens.pattern.fill(0);
     return;
@@ -78,21 +79,42 @@ export function drawBlackHoles(world: World) {
   const hole = first.get(BlackHole)!;
   [lens.x, lens.y, lens.z] = first.get(Marker)!.position;
   lens.mass = (G * hole.mass) / LIGHT_SPEED ** 2;
+  // Show the seed's innermost stable orbit in two viewing seconds.
+  // At fixed r in GM/c² the period scales with mass. Integrate to keep the phase continuous.
+  if (hole.mass > 0) lens.orbits += (0.5 * seconds * SEED_MASS) / hole.mass;
   // Compress the range of feeding rates so even a trickle shows, and ease over individual steps.
   lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * follow;
   // Smooth the gas measurements across changes in the black hole's neighbors.
   const fill = 1 - Math.exp(-seconds / 1.5);
   lens.supply += (Math.cbrt(hole.eddingtonRatio) - lens.supply) * fill;
   lens.radius += (hole.inflowRadius - lens.radius) * fill;
+
+  // Fade the hot disk near 2500 K using the outer thin disk law (Shakura & Sunyaev 1973).
+  // Convert the Stefan-Boltzmann constant to solar masses per Myr³ per K⁴.
+  const sigma = (5.670374419e-8 * MEGAYEAR ** 3) / SOLAR_MASS;
+  const disk = Math.cbrt(
+    (3 * G * hole.mass * hole.accretionRate) / (8 * Math.PI * sigma * 2500 ** 4)
+  );
+  // Illuminated dust starts much farther out. Nenkova et al. (2008) give 0.4 pc at 10³⁸ W.
+  const watts =
+    RADIATIVE_EFFICIENCY *
+    hole.accretionRate *
+    (SOLAR_MASS / MEGAYEAR) *
+    (LIGHT_SPEED * VELOCITY) ** 2;
+  lens.diskRadius += (disk - lens.diskRadius) * fill;
+  lens.dustRadius += (0.0004 * Math.sqrt(watts / 1e38) - lens.dustRadius) * fill;
+
   // Compress the flux around 10 M☉/yr and the crossing time into viewing seconds.
   lens.flux += (hole.inflowRate / (hole.inflowRate + 1e7) - lens.flux) * fill;
-  if (hole.inflowRadius > 0) {
-    lens.phase += seconds * Math.sqrt(hole.inflowSpeed / hole.inflowRadius);
-  }
   const speed = Math.hypot(...hole.gasRotation, 0.25 * hole.inflowSpeed);
   for (let i = 0; i < 3; i++) {
     const spin = speed > 0 ? hole.gasRotation[i] / speed : 0;
     lens.spin[i] += (spin - lens.spin[i]) * fill;
+  }
+  if (hole.inflowRadius > 0) {
+    const step = seconds * Math.sqrt(hole.inflowSpeed / hole.inflowRadius);
+    lens.phase += step;
+    lens.rotation += 0.4 * lens.spin[1] * step;
   }
   for (let i = 0; i < 4; i++) {
     lens.pattern[i] += (hole.inflowPattern[i] - lens.pattern[i]) * fill;

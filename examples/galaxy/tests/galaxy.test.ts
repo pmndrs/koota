@@ -12,19 +12,28 @@ import {
   Time,
   timeActions,
 } from '../src';
+import { SEED_MASS } from '../src/black-holes/config';
 import { feedBlackHoles, heatAroundBlackHoles } from '../src/black-holes/systems';
 import { BlackHole, Outbursts } from '../src/black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
+import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
 import { createPlayback } from '../src/frontends/webgpu/playback';
 import type { Renderer } from '../src/frontends/webgpu/renderer';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
 import { adaptExposure } from '../src/frontends/webgpu/systems';
-import { Brightness, Flash, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
+import {
+  Brightness,
+  Flash,
+  Marker,
+  OrbitCamera,
+  Sprite,
+  WebGPURenderer,
+} from '../src/frontends/webgpu/traits';
 import { lightClouds } from '../src/frontends/webgpu/volume';
 import { gasActions } from '../src/gas/actions';
 import { updateGas } from '../src/gas/systems';
@@ -354,6 +363,71 @@ await test('a short gas step reaches every sleeping neighbor in separate dense c
   assert.ok(hotEnd < coldEnd && coldEnd < later);
   assert.ok(hot.every((body) => body.get(Clock)!.end === hotEnd));
   assert.ok(cold.every((body) => body.get(Clock)!.end === coldEnd));
+});
+
+function observeNucleus(world: ReturnType<typeof createWorld>) {
+  const camera = createCamera();
+  camera.orbit[0] = 1e-10;
+  const renderer = {
+    cssHeight: 500,
+    lens: {
+      orbits: 0,
+      diskRadius: 0,
+      dustRadius: 0,
+      rotation: 0,
+      phase: 0,
+      heat: 0,
+      supply: 0,
+      radius: 0,
+      flux: 0,
+      spin: [0, 0, 0],
+      pattern: [0, 0, 0, 0],
+    },
+  } as Renderer;
+  world.add(WebGPURenderer(renderer), OrbitCamera(camera));
+  return renderer.lens;
+}
+
+await test('a growing black hole has a larger shadow and longer disk orbits', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const lens = observeNucleus(world);
+  const hole = world.spawn(BlackHole({ mass: SEED_MASS, eddingtonRatio: 0.1 }), Marker);
+  world.set(Pace, { speed: 1, seconds: 0.1 });
+  drawBlackHoles(world);
+  const { mass, orbits } = lens;
+  assert.ok(mass > 0 && orbits > 0);
+
+  hole.set(BlackHole, { mass: 2 * SEED_MASS });
+  drawBlackHoles(world);
+  assert.equal(lens.mass, 2 * mass);
+  assert.equal(lens.orbits, orbits + orbits / 2);
+
+  world.set(Pace, { speed: 0 });
+  drawBlackHoles(world);
+  assert.equal(lens.orbits, orbits + orbits / 2);
+});
+
+await test('a young nucleus lights dust much farther out than its hot disk', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const lens = observeNucleus(world);
+  const hole = world.spawn(
+    BlackHole({ mass: 190000, accretionRate: 265, eddingtonRatio: 0.063 }),
+    Marker
+  );
+  world.set(Pace, { seconds: 60 });
+  drawBlackHoles(world);
+
+  // At 6.3% of Eddington the disk cools to 2500 K around 19 AU and dust survives near 0.016 pc.
+  const { diskRadius, dustRadius } = lens;
+  assert.ok(diskRadius > 9e-8 && diskRadius < 1e-7);
+  assert.ok(dustRadius > 1.5e-5 && dustRadius < 1.7e-5);
+
+  hole.set(BlackHole, { accretionRate: 4 * 265, eddingtonRatio: 4 * 0.063 });
+  drawBlackHoles(world);
+  assert.ok(Math.abs(lens.diskRadius / diskRadius - Math.cbrt(4)) < 1e-6);
+  assert.ok(Math.abs(lens.dustRadius / dustRadius - 2) < 1e-6);
 });
 
 await test('inflow counts both opposing streams relative to a moving black hole', (t) => {

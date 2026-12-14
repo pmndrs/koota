@@ -41,7 +41,7 @@ export function adaptExposure(world: World) {
 export function render(world: World) {
   const renderer = world.get(WebGPURenderer)!;
   const { speed, seconds } = world.get(Pace)!;
-  // Disk orbits and stellar glints run in viewing seconds at every playback speed.
+  // Stellar glints run in viewing seconds at every playback speed.
   if (speed > 0) renderer.viewTime += seconds;
   draw(renderer, world.get(OrbitCamera)!);
 }

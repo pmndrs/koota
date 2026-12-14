@@ -16,6 +16,7 @@ import { haloCode, lightClouds, volumeCode } from './volume';
 // and gas supply. The outer flow uses the gas kernel radius, circulation, inward
 // flux and its angular distribution. The halo follows displayed simulation time in Myr,
 // stellar population count, a distance fade and the camera target in kpc.
+// Then the orbit count at the inner edge, the glowing disk radius and dust radius in kpc, and cloud rotation in radians.
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -43,6 +44,10 @@ const frameCode = /* wgsl */ `
     stars: f32,
     halo: f32,
     origin: vec3f,
+    orbits: f32,
+    diskRadius: f32,
+    dustRadius: f32,
+    rotation: f32,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -85,17 +90,6 @@ const frameCode = /* wgsl */ `
     return dot(color, vec3f(0.2126, 0.7152, 0.0722));
   }
 
-  // Follow the same winding ridges through the volume and the lensed disk.
-  // The pattern turns while highlights run down it toward smaller radii.
-  fn plunge(angle: f32, lane: f32) -> f32 {
-    let time = frame.viewTime;
-    let phase = angle + 1.65 * lane - 0.42 * time;
-    let crest = 0.5 + 0.5 * cos(3.0 * phase + 0.75 * sin(phase + lane));
-    let rush = 3.4 + 1.2 * sin(11.0 * lane + 3.6 * time + phase);
-    let weight = smoothstep(2.1, 3.0, lane) * (1.0 - smoothstep(5.0, 7.5, lane));
-    return mix(1.0, 0.24 + rush * crest * crest * crest * crest, weight);
-  }
-
   // Encodes linear color as sRGB
   fn encode(c: vec3f) -> vec3f {
     let low = c * 12.92;
@@ -119,6 +113,21 @@ const frameCode = /* wgsl */ `
   fn diffraction(ray: vec2f) -> vec2f {
     let offset = ray * ray;
     return exp2(-4.0 * offset - 15.0 * offset.yx);
+  }
+
+  // Mixes a number into one that looks random, the PCG hash
+  fn mixBits(value: u32) -> u32 {
+    let state = value * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+  }
+
+  // An offset from -0.5 to 0.5 on each axis, the same every frame for the same key
+  fn scatter(key: u32) -> vec3f {
+    let a = mixBits(key);
+    let b = mixBits(a);
+    let c = mixBits(b);
+    return vec3f(f32(a), f32(b), f32(c)) / 4294967295.0 - 0.5;
   }
 
   // The 4 by 4 Bayer pattern is fixed to the sky or to the center of a star.
@@ -214,21 +223,6 @@ const pointCode = /* wgsl */ `
     let spread = sqrt(max(sums.z / sums.x - mean * mean, 1e-4));
     let nearer = smoothstep(mean - 2.0 * spread, mean + 2.0 * spread, pastFocus(depth));
     return exp(-dustDepth(sums.x * nearer, 3.0));
-  }
-
-  // Mixes a number into one that looks random, the PCG hash
-  fn mixBits(value: u32) -> u32 {
-    let state = value * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-  }
-
-  // An offset from -0.5 to 0.5 on each axis, the same every frame for the same key
-  fn scatter(key: u32) -> vec3f {
-    let a = mixBits(key);
-    let b = mixBits(a);
-    let c = mixBits(b);
-    return vec3f(f32(a), f32(b), f32(c)) / 4294967295.0 - 0.5;
   }
 
   // The key of one quarter of a broken square
@@ -452,7 +446,12 @@ const spriteCode = /* wgsl */ `
       let core = exp2(-260.0 * r2);
       let halo = exp2(-10.0 * r2);
       let grain = floor(4.0 * halo + dither(delta)) * 0.25;
-      let glow = vec3f(0.112, 0.055, 0.021) * mix(halo, grain, 0.76);
+      // Let each bright block shimmer in its own rhythm, keeping the core steady.
+      let seed = scatter(pack2x16float(delta));
+      let t = frame.viewTime * (4.0 + 2.0 * seed.x);
+      let shimmer = 0.54 * sin(t + 6.283185 * seed.y) + 0.28 * sin(1.83 * t + 6.283185 * seed.z);
+      let flecks = grain * (1.0 + (1.0 - halo * halo) * shimmer);
+      let glow = vec3f(0.112, 0.055, 0.021) * mix(halo, flecks, 0.76);
       return split(in.color * (core + glow), 0.0, in.depth);
     }
     let along = min(across / max(in.half, 1e-3), vec2f(1.0));
@@ -623,7 +622,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const target = { format: 'rgba16float', blend: additive } as const;
 
   // The uniform struct ends on a 16 byte boundary
-  const frameData = new Float32Array(64);
+  const frameData = new Float32Array(68);
   const frameBuffer = device.createBuffer({
     size: frameData.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -1011,6 +1010,10 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       radius: 0,
       flux: 0,
       phase: 0,
+      rotation: 0,
+      orbits: 0,
+      diskRadius: 0,
+      dustRadius: 0,
       spin: [0, 0, 0],
       pattern: [0, 0, 0, 0],
     },
@@ -1085,6 +1088,10 @@ function placeLens(renderer: Renderer, camera: Camera) {
   frameData[51] = flux;
   frameData.set(lens.pattern, 52);
   frameData[56] = lens.phase;
+  frameData[63] = lens.orbits;
+  frameData[64] = lens.diskRadius;
+  frameData[65] = lens.dustRadius;
+  frameData[66] = lens.rotation;
 }
 
 /**
