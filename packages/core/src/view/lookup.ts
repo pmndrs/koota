@@ -131,6 +131,9 @@ const factories = new Map<string, LookupFactory>();
  *
  * The lookup of watched traits is a function of its own, so a call site that inlines get takes
  * in only the path nobody watches.
+ *
+ * The key line keeps every source distinct, since V8 hands identical sources one shared function
+ * and feedback vector, and lookups of other traits would then be read as one.
  */
 function ensureLookupFactory(
   key: string,
@@ -211,6 +214,7 @@ function ensureLookupFactory(
       ? `return ${handed[0]};`
       : `${handed.map((value, t) => (traits[t][$internal].cursor === undefined ? `${out}[${t}] = ${value};` : '')).join(' ')} return ${out};`;
   const body = `'use strict';
+  // ${key}
   ${hoist.join('\n  ')}
   ${single ? '' : `var out = ${list(values)};`}
   ${single || told.length === 0 ? '' : `var outWatched = ${list(watchedValues)};`}
