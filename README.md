@@ -1038,12 +1038,17 @@ Koota detects writes to observed traits in `each`. The records are borrowed for 
 
 #### Walking columns
 
-`eachRow` passes the selected columns and a row index for each match. The query must require every selected trait. Use `each` for terms under `Or`, for `Global` or when only some selected traits are [set to sparse](#specifying-storage).
+`eachRow` passes the selected columns and a row index for each match. The query must require every selected column.
 
 ```js
 // Columns come in query order, then the row that indexes them all
 world.query(Position, Velocity).eachRow((position, velocity, row) => {
   position.x[row] += velocity.x[row]
+})
+
+// The world supplies one clock value for the entire walk
+world.query(Position, R(Velocity, Global(Time))).eachRow((position, velocity, { delta }, row) => {
+  position.x[row] += velocity.x[row] * delta
 })
 
 // A tuple field is written in place, starting at the row times its length
@@ -1168,7 +1173,7 @@ Active view walks keep their starting order. During a walk, `sorted.has(entity)`
 
 Bulk changes run hooks in sorted order. `eachTable` visits tables in storage order.
 
-`sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
+`sorted.eachRow` visits rows in sorted order. Each selected column must belong to a trait the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 
 ```js
 sorted.eachRow((position, row) => {
@@ -1241,8 +1246,7 @@ function updateMovement(world) {
 const total = { distance: 0 }
 
 // ✅ Create the callback once
-// Global hands each the frame value as an argument
-// eachRow takes no Global, so it reads such values from an object like total
+// R(Global(Time)) passes the frame value to each, eachRow and eachTable
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step

@@ -8,7 +8,7 @@ import { appendArchetypeLists } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
 import { layoutQueryTables } from './table-layout';
-import type { QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
+import type { ColumnGlobals, QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
 
 /** The first of offsets that follow one another, which a walk can count through. */
 function consecutiveStart(rows: Uint16Array | Uint32Array): number | undefined {
@@ -130,13 +130,25 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     if (instances[i].splits || isMovable(traits[i][$internal])) tableable++;
     if (!requiresTrait(query.masks, instances[i])) required = false;
   }
+  let globals: ColumnGlobals | null = null;
+  let argument = 0;
+  for (const part of binding.projection) {
+    if (typeof part === 'function' || part.mode === 'read') argument++;
+    else if (part.mode === 'global' || part.mode === 'globalRead') {
+      globals ??= { writable: false, terms: [], buffers: [] };
+      if (part.mode === 'global') globals.writable = true;
+      const { instance } = part;
+      globals.terms.push({
+        instance,
+        at: instance.trait[$internal].type === 'tag' ? -1 : argument++,
+      });
+    }
+  }
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
     apart: tableable !== 0 && tableable !== traits.length,
     required,
-    global: binding.projection.some(
-      (part) => typeof part !== 'function' && (part.mode === 'global' || part.mode === 'globalRead')
-    ),
+    globals,
     packed: required && query.nodes !== null,
     rows: -1,
     runs: null,
