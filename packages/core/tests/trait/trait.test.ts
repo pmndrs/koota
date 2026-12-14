@@ -308,8 +308,8 @@ describe('Trait', () => {
   it.each(['table', 'sparse'] as const)('shares only the selected %s columns', (storage) => {
     const Body = trait({
       mass: f64(0),
-      speed: f64(0, { shared: true }),
-      position: f32([1, 2], { shared: true }),
+      speed: f64.shared(0),
+      position: f32.shared([1, 2]),
     }).setStorage(storage);
     const body = world.spawn(Body({ speed: 3 }));
 
@@ -327,7 +327,7 @@ describe('Trait', () => {
   });
 
   it('keeps a shared column and its values when the table grows', () => {
-    const Pixel = trait({ rgba: u8([0, 0, 0, 255], { shared: true }) });
+    const Pixel = trait({ rgba: u8.shared([0, 0, 0, 255]) });
     const first = world.spawn(Pixel({ rgba: [1, 2, 3, 4] }));
     const pixels = world.query(Pixel);
     let capacity = 0;
@@ -346,7 +346,7 @@ describe('Trait', () => {
   it('rejects a request for shared memory when unavailable', () => {
     vi.stubGlobal('SharedArrayBuffer', undefined);
     try {
-      expect(() => f64(0, { shared: true })).toThrow(/SharedArrayBuffer/);
+      expect(() => f64.shared(0)).toThrow(/SharedArrayBuffer/);
       expect(() => f64(0)).not.toThrow();
     } finally {
       vi.unstubAllGlobals();
