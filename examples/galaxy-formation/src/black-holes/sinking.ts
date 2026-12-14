@@ -1,10 +1,10 @@
 import type { Entity, World } from 'koota';
-import { Mass, Position, Velocity } from '../bodies/traits';
+import { Mass, Position } from '../bodies/traits';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
 import { gravityTree } from '../gravity/tree/build';
 import { potentialAt } from '../gravity/tree/search';
 import { withTree } from '../tree/view';
-import { survey } from './surroundings';
+import { nearestGas } from './surroundings';
 
 type Candidate = { entity: Entity; x: number; y: number; z: number; potential: number };
 
@@ -17,11 +17,10 @@ type Candidate = { entity: Entity; x: number; y: number; z: number; potential: n
  * lengths, and takes on its motion, Schaye et al. 2015, Bahé et al. 2022. It reads the potential
  * from the tree gravity built this step, so it runs after gravity.
  */
-export function sink(world: World, hole: Entity) {
+export function findDeepest(world: World, hole: Entity) {
   const position = hole.get(Position)!;
-  const gas = survey(world, position, hole.get(Velocity)!);
   const candidates: Candidate[] = [{ entity: hole, ...position, potential: 0 }];
-  for (const neighbor of gas.neighbors) {
+  for (const neighbor of nearestGas(world, position)) {
     if (neighbor.r > 3 * SOFTENING) break;
     candidates.push({
       entity: neighbor.entity,
@@ -50,8 +49,5 @@ export function sink(world: World, hole: Entity) {
   let deepest = candidates[0];
   for (const candidate of candidates)
     if (candidate.potential < deepest.potential) deepest = candidate;
-  if (deepest.entity === hole) return;
-
-  hole.set(Position, { x: deepest.x, y: deepest.y, z: deepest.z });
-  hole.set(Velocity, deepest.entity.get(Velocity)!);
+  if (deepest.entity !== hole) return deepest;
 }

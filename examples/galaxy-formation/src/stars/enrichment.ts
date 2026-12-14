@@ -1,16 +1,12 @@
-import { access, record, type Entity, type TraitRecord, type World } from 'koota';
-import { Mass, Position, Velocity } from '../bodies/traits';
-import { kernel, NEIGHBORS } from '../gas/kernel';
-import { Gas } from '../gas/traits';
-import { gasTree } from '../gas/tree/build';
-import { findAround } from '../gas/tree/search';
+import type { TraitRecord } from 'koota';
+import type { Star } from './traits';
 
 /**
  * The share of a cluster's birth mass its stars have shed by an age in megayears, through winds,
  * supernovae and planetary nebulae, for a Chabrier initial mass function. A fifth is gone within
  * 30 million years and half within 10 billion, Leitner & Kravtsov 2011.
  */
-export function shed(age: number) {
+function shed(age: number) {
   return 0.046 * Math.log(age / 0.276 + 1);
 }
 
@@ -19,61 +15,19 @@ export function shed(age: number) {
  * dwarfs pulled over the Chandrasekhar mass by a companion explode after an exponential spread of
  * delays, Schaye et al. 2015, near the observed 2 per 1000 solar masses, Maoz & Mannucci 2012.
  */
-export function typeIa(age: number) {
+function typeIa(age: number) {
   return 2e-3 * (1 - Math.exp(-age / 2000));
 }
 
-const gases = access(Gas);
-const masses = access(Mass);
-const velocities = access(Velocity);
-// One record of each for reading the gas a star reaches, filled again for each particle
-const gas = record(Gas);
-const mass = record(Mass);
-const velocity = record(Velocity);
-// The gas the last star reached and the share of its ejecta each takes
-const reached = { entities: [] as Entity[], weights: [] as number[], count: 0 };
-
-/** Returns the mass received by gas particles still present after star formation. */
-export function distributeEjecta(
-  world: World,
-  { x, y, z }: Readonly<TraitRecord<typeof Position>>,
-  starVelocity: Readonly<TraitRecord<typeof Velocity>>,
-  ejected: number,
-  metals: number
-) {
-  reached.count = 0;
-  let total = 0;
-  findAround(gasTree(world), x, y, z, NEIGHBORS, 0.5, (entity, dx, dy, dz, radius) => {
-    // Some gas particles have formed stars since the tree was built.
-    if (!gases.has(world, entity)) return;
-    const r = Math.hypot(dx, dy, dz);
-    // Gas at the edge of the search gets a little, so the shares never all vanish
-    const weight = kernel(r, radius * 1.01);
-    reached.entities[reached.count] = entity;
-    reached.weights[reached.count++] = weight;
-    total += weight;
-  });
-  if (total === 0) return 0;
-
-  // The gas is in other tables than the star, each particle wherever its row is now, so it
-  // is read and written through its entity
-  for (let n = 0; n < reached.count; n++) {
-    const entity = reached.entities[n];
-    const share = reached.weights[n] / total;
-    const gained = ejected * share;
-    const own = masses.readInto(world, entity, mass).value;
-    const sum = own + gained;
-    // The ejecta carry the star's motion, so momentum is conserved
-    velocities.readInto(world, entity, velocity);
-    velocity.x = (velocity.x * own + starVelocity.x * gained) / sum;
-    velocity.y = (velocity.y * own + starVelocity.y * gained) / sum;
-    velocity.z = (velocity.z * own + starVelocity.z * gained) / sum;
-    velocities.write(world, entity, velocity);
-    gases.readInto(world, entity, gas);
-    gas.metals = (gas.metals * own + metals * share) / sum;
-    gases.write(world, entity, gas);
-    mass.value = sum;
-    masses.write(world, entity, mass);
-  }
-  return ejected;
+export function ejecta(star: Readonly<TraitRecord<typeof Star>>, duration: number) {
+  const before = Math.max(star.age - duration, 0);
+  const returned = star.birthMass * (shed(star.age) - shed(before));
+  const explosions = star.birthMass * (typeIa(star.age) - typeIa(before));
+  // The returned gas carries the metals the stars were born with, and the new ones they
+  // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
+  // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
+  // other metals
+  const ejected = returned + 1.4 * explosions;
+  const metals = returned * (star.metals + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
+  return { ejected, metals };
 }

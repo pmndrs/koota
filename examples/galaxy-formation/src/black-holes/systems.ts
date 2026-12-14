@@ -2,10 +2,7 @@ import { R, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { Gas } from '../gas/traits';
 import { Time } from '../time/traits';
-import { accrete, swallow } from './accretion';
-import { SEED_MASS } from './config';
-import { heat } from './feedback';
-import { sink } from './sinking';
+import { blackHoleActions } from './actions';
 import { BlackHole, Outbursts } from './traits';
 
 /**
@@ -21,25 +18,22 @@ export function seedBlackHoles(world: World) {
     most = density;
     densest = entity;
   });
-  if (!densest) return;
-
-  densest.remove(Gas);
-  densest.add(BlackHole({ mass: SEED_MASS }));
+  if (densest) blackHoleActions(world).seed(densest);
 }
 
 export function sinkBlackHoles(world: World) {
-  for (const entity of world.query(BlackHole, Position, Velocity)) sink(world, entity);
+  const holes = blackHoleActions(world);
+  for (const entity of world.query(BlackHole, Position, Velocity, Mass)) holes.sink(entity);
 }
 
 export function feedBlackHoles(world: World) {
-  const delta = world.get(Time)!.delta;
-  for (const entity of world.query(BlackHole, Position, Velocity, Mass)) {
-    accrete(world, entity, delta);
-    swallow(world, entity);
-  }
+  const holes = blackHoleActions(world);
+  const { delta } = world.get(Time)!;
+  for (const entity of world.query(BlackHole, Position, Velocity, Mass)) holes.feed(entity, delta);
 }
 
 export function heatAroundBlackHoles(world: World) {
   world.get(Outbursts)!.length = 0;
-  for (const entity of world.query(BlackHole, Position, Velocity)) heat(world, entity);
+  const holes = blackHoleActions(world);
+  for (const entity of world.query(BlackHole, Position)) holes.heat(entity);
 }

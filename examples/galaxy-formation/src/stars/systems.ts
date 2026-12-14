@@ -5,8 +5,7 @@ import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX, G, hydrogenDensity } from '../units';
-import { distributeEjecta, shed, typeIa } from './enrichment';
-import { explode } from './supernovae';
+import { starActions } from './actions';
 import { Star, Supernovae } from './traits';
 
 /**
@@ -70,7 +69,8 @@ export function explodeSupernovae(world: World) {
     if (before < DELAY && star.age >= DELAY) supernovae.push({ x, y, z, mass: star.birthMass });
   });
 
-  for (const cluster of supernovae) explode(world, cluster);
+  const stars = starActions(world);
+  for (const cluster of supernovae) stars.explode(cluster);
 }
 
 /**
@@ -79,21 +79,11 @@ export function explodeSupernovae(world: World) {
  * star formation, and its metals let the gas cool faster and form stars at lower density.
  */
 export function enrichGas(world: World) {
+  const stars = starActions(world);
   world
     .query(R(Star, Clock, Position, Velocity, Global(Time)), Mass)
     .each((star, { start, end }, position, velocity, { now }, mass) => {
       if (end !== now) return;
-      const before = Math.max(star.age - (end - start) * TICK, 0);
-      const returned = star.birthMass * (shed(star.age) - shed(before));
-      const explosions = star.birthMass * (typeIa(star.age) - typeIa(before));
-      // The returned gas carries the metals the stars were born with, and the new ones they
-      // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
-      // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
-      // other metals
-      const ejected = returned + 1.4 * explosions;
-      const metals = returned * (star.metals + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
-      if (ejected <= 0) return;
-
-      mass.value -= distributeEjecta(world, position, velocity, ejected, metals);
+      mass.value -= stars.enrich(star, position, velocity, (end - start) * TICK);
     });
 }
