@@ -210,34 +210,6 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
-## Fast per-entity data access
-
-`access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.
-
-```js
-import { access, record } from 'koota'
-
-const positions = access(Position)
-
-// Read a snapshot for schema traits, or the stored value for factory traits
-const position = positions.read(world, entity)
-
-// Fill a record you own without allocating
-const out = record(Position)
-positions.readInto(world, entity, out)
-
-// Write a value and emit a change event, as set does
-positions.write(world, entity, { x: 4, y: 0 })
-
-// Check membership when the trait may be missing
-if (positions.has(world, entity)) positions.readInto(world, entity, out)
-```
-
-`read`, `readInto` and `write` assume the entity holds the trait. Development builds throw `[TRAIT_PRESENT]` when it does not and production builds skip the check.
-
-> [!NOTE]
-> In the future, Koota will auto-optimize `entity` and `world` calls like `get`, `set` and `has` by inlining them with `access`. Until then, reach for `access` directly in hot paths.
-
 ## Changing the world inside a walk
 
 Structural changes made inside a walk are deferred until the walk ends. Spawns, adds, removals and destroys apply in call order once the outermost scope ends, so each one is visited with its traits intact.

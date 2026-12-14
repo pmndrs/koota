@@ -7,21 +7,20 @@
  * object-valued Mesh (AoS). A frame spawns and destroys one transient Spark (forcing layout
  * rebuilds across all matching archetypes), toggles a rare Highlighted outline tag on a few
  * entities, updates movement, transforms, meshes, and outlines, and inspects a handful of
- * entities by handle and through access.
+ * entities by handle and through a query view.
  *
  * The second group adds four permanent spawn-time level tags (CastsShadow, Flammable,
  * BlocksLight, Climbable) that are never removed, exercising the fragmentation heuristic on
  * static orthogonal flags.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { access, createWorld, R, trait, type Entity } from 'koota';
+import { createWorld, R, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
 import { behaviors, Mesh, Position, roles, Spark, Transform, Velocity } from './traits';
 
 const MASK = COUNT - 1;
-const meshes = access(Mesh);
 
 type Vec2 = { x: number; y: number };
 type TransformView = { pos: [number, number, number]; scale: number };
@@ -126,6 +125,7 @@ function createDungeon(withLevelFlags: boolean) {
     world.query(R(Position), Highlighted).each(collectOutline);
   };
 
+  const meshes = world.query(Mesh);
   const inspectCount = COUNT / 16;
   const inspect = () => {
     let sum = 0;
@@ -134,7 +134,7 @@ function createDungeon(withLevelFlags: boolean) {
       const index = ((base + i) * 2731) & MASK;
       const entity = entities[index];
       sum += entity.get(Transform)!.pos[0];
-      if (hasMesh[index] === 1) sum += meshes.read(world, entity).px;
+      if (hasMesh[index] === 1) sum += meshes.get(entity).px;
       if (entity.has(Highlighted)) sum += 1;
     }
     lastInspectSum = sum;
@@ -162,7 +162,7 @@ function createDungeon(withLevelFlags: boolean) {
         assert.equal(transform.pos[0], expectedX);
         assert.equal(transform.pos[1], expectedY);
         if (hasMesh[i] === 1) {
-          const mesh = meshes.read(world, entity);
+          const mesh = meshes.get(entity);
           assert.equal(mesh.px, expectedX);
           assert.equal(mesh.py, expectedY);
         }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { access, createWorld, getStore, Not, trait, type World } from '../../src';
+import { createWorld, getStore, Not, trait, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -88,12 +88,12 @@ describe('trait storage', () => {
     const Position = trait({ x: 0 });
     const Boost = trait({ speed: 1 });
     const Active = trait().setStorage('table');
-    const boosts = access(Boost);
     const player = world.spawn(Position, Boost({ speed: 3 }), Active);
+    const boostOf = world.query(Boost).get;
     const moving = world.query(Position, Boost, Active);
     const move = () => moving.each((position, boost) => (position.x += boost.speed));
     move();
-    expect(boosts.read(world, player).speed).toBe(3);
+    expect(boostOf(player).speed).toBe(3);
     const notify = vi.fn();
     world.onEnter([Boost], notify);
     world.onExit([Boost], notify);
@@ -110,8 +110,8 @@ describe('trait storage', () => {
     expect(Boost.storage).toBe('sparse');
     expect(Active.storage).toBe('table');
     expect(notify).not.toHaveBeenCalled();
-    expect(boosts.read(world, player).speed).toBe(3);
-    boosts.write(world, player, { speed: 5 });
+    expect(boostOf(player).speed).toBe(3);
+    boostOf(player).speed = 5;
     move();
     expect(player.get(Position)!.x).toBe(8);
     expect(notify).toHaveBeenCalledExactlyOnceWith(player);

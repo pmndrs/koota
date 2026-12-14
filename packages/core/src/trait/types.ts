@@ -29,8 +29,7 @@ import type {
   StoreType,
   TraitStorage,
 } from '../storage/types';
-import type { World, WorldContext } from '../world/types';
-import type { AccessCache } from './access-cache';
+import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
@@ -161,16 +160,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** The Read of this trait alone and the Read of its Global alone, created on first use. */
   readModifier: ReadModifier | undefined;
   globalReadModifier: ReadModifier | undefined;
-  /** The trait's compiled reads and writes by entity, created on first use. */
-  access: TraitAccess | undefined;
-  /** Where access last found the trait's storage. */
-  accessCache: AccessCache | undefined;
   /** Builds a record of the schema defaults, compiled on first use. See record. */
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
-  /** Called once the trait has changed storage, by whoever compiled against the storage it left. */
-  onStorage: ((trait: Trait) => void) | undefined;
   machine: MachineContext | undefined;
   relation: Relation<any> | null;
   /** Given at creation. A state machine claims its states afterwards, which keep their accessors. */
@@ -213,18 +206,6 @@ export type ConfigurableTrait<T extends Trait = Trait> =
 export type SetTraitCallback<T extends Trait | RelationPair> = (
   prev: TraitRecord<ExtractSchema<T>>
 ) => TraitValue<ExtractSchema<T>>;
-
-/** Reads, writes and checks one trait of any entity in a world. See access. */
-export type TraitAccess<T extends Trait = Trait> = {
-  /** Schema traits return a snapshot and factory traits return the stored value. */
-  read: (world: World, entity: Entity) => TraitRecord<T>;
-  /** Fills a schema record the caller owns and returns it, so the read allocates nothing. */
-  readInto: <O extends TraitOut<T>>(world: World, entity: Entity, out: O) => O;
-  /** Writes the value and reports the change, as set does. */
-  write: (world: World, entity: Entity, value: TraitValue<ExtractSchema<T>>) => void;
-  /** Whether the entity holds the trait. A read or write takes this as given. */
-  has: (world: World, entity: Entity) => boolean;
-};
 
 // A tag has no data, so it has no record.
 type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory

@@ -81,8 +81,8 @@ actions(world).spawnPlayer()
 - `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`.
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
-- To read or write other entities of a query, such as a relation target or a neighbor met during a walk, call `get` on the query view: `const [position, mass] = bodies.get(entity)`. It hands over what `each` hands its callback, one selected trait alone and several as a list. A value stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy` in the world, so use it right away. Narrow it with `select` and mark traits you only read with `Read`: `bodies.select(Read(Position)).get(entity)`. Assign a tuple field whole to write it. The entity must be in the query, so check with `bodies.has(entity)` when it may not be.
-- For the fastest low-level per-entity reads and writes, create `const positions = access(Position)` once at module level and call `positions.read(world, entity)`, `positions.readInto(world, entity, out)` or `positions.write(world, entity, value)`. It assumes the entity holds the trait: development builds throw `[TRAIT_PRESENT]` and production builds skip the check, so call `positions.has(world, entity)` first when it may be missing.
+- To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
+- What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`, and write a tuple field by assigning it whole. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
 - A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
@@ -115,7 +115,7 @@ actions(world).spawnPlayer()
 
 The project's own conventions come first. Without any, use these.
 
-- **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`). An access takes the lowercase plural of its trait (`positions`).
+- **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`).
 - **Systems.** A system takes `world: World` and does one job. Run systems from a frame loop or an event handler.
 - **Actions and systems.** An action is a command on the world, either a mutation or a structural change, and can be called from anywhere. "When X happens, do Y" is a system.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.

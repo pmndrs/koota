@@ -19,9 +19,10 @@ function unroll(stride: number, statement: (c: number) => string): string {
 
 // Keys only appear as property names, so shared scratch locals cannot collide.
 // Set runs only for members, so add has already created their pages.
-/** Source that writes the keys a value has at page p and offset o. */
-export function compileSoASetBody(
+/** Source that finds page p and offset o, then writes the keys a value has there. */
+function compileSoASet(
   schema: Schema,
+  locate: string,
   column: (key: string, k: number) => string = (key) => `store.${key}`
 ): string {
   const keys = Object.keys(schema);
@@ -41,17 +42,8 @@ export function compileSoASetBody(
     })
     .join('\n    ');
 
-  // The names are its own, so the body can sit in any function that has p, o and value.
-  return `${hasTuple ? 'var tc, tv, tb;\n        ' : ''}${writes}`;
-}
-
-function compileSoASet(
-  schema: Schema,
-  locate: string,
-  column?: (key: string, k: number) => string
-): string {
   return `${locate}
-        ${compileSoASetBody(schema, column)}`;
+        ${hasTuple ? 'var tc, tv, tb;\n        ' : ''}${writes}`;
 }
 
 function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
@@ -235,7 +227,7 @@ export function createInitializerReads(schema: Schema, keys: string[]) {
  * Source that returns a new record of the values at page p and offset o. Tuples are copied into
  * fresh arrays, so the result never aliases storage.
  */
-export function compileSoASnapshot(
+function compileSoASnapshot(
   schema: Schema,
   column: (key: string, k: number) => string = (key) => `store.${key}`
 ): string {
@@ -259,7 +251,7 @@ export function compileSoASnapshot(
  * Source that fills the caller's record out with the values at page p and offset o and returns
  * it. Tuples are copied into the arrays it already holds, so nothing is allocated.
  */
-export function compileSoAFill(
+function compileSoAFill(
   schema: Schema,
   column: (key: string, k: number) => string = (key) => `store.${key}`
 ): string {

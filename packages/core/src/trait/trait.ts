@@ -77,11 +77,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     globalModifier: undefined,
     readModifier: undefined,
     globalReadModifier: undefined,
-    access: undefined,
-    accessCache: undefined,
     createRecord: undefined,
     onRegister: undefined,
-    onStorage: undefined,
     machine: undefined,
     relation: null,
     kind,
@@ -211,7 +208,6 @@ export function signalStorage(trait: Trait) {
   const context = trait[$internal] as WritableContext;
   context.storageKey = {};
   storageEpoch++;
-  context.onStorage?.(trait);
 }
 
 /**
