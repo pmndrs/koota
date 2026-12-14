@@ -156,7 +156,7 @@ Measured on 2026-12-04. Each walk is held against the same work written as a loo
 
 - **A nested walk is level with the loop by hand once its inner callback is declared once and its sum is kept in an object.** The outer callback hands the inner one its row through an object too. An inner callback made per row reads its row from its scope, and a sum kept in a variable it writes is boxed for every pair.
 - **`each` costs about 0.25 ns an entity more**, for the entity, the index and the place of each cursor.
-- **A callback that closes over a `const` takes close to five times as long as the loop by hand.** `Global` hands `each` the value as an argument instead. `eachRow` takes no `Global`, so its callback is declared once and reads the step from an object.
+- **A callback that closes over a `const` takes close to five times as long as the loop by hand.** `Global` hands `each` the value as an argument instead. These measurements used an `eachRow` callback declared once that read the step from an object. Column walks now also accept `R(Global(Time))`.
 - **A term that can be written is checked on every row once its trait has a change hook.** `R` leaves the check out.
 
 The scenarios mark what they only read with `R`. None of them had a change hook or a closed over constant, so their times moved by a few percent at most. N-body carries the loop by hand as its floor, and its frame went from 5.8 to 4.0 ms with `each` and from 5.1 to 4.2 ms with `eachRow` when its walks took this form.

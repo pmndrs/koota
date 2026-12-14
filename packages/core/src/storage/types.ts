@@ -15,25 +15,9 @@ import type { NumericArray, NumericDescriptor, NumericInfo } from './numeric';
 export type NumericColumn = NumericArray['prototype'];
 export type Column = unknown[] | NumericColumn;
 
-// The last overload of a typed array constructor always returns an ArrayBuffer view.
-// Select the shared view by array kind instead, even with libs that omit Float16Array.
-declare const half: typeof globalThis extends { Float16Array: infer A }
-  ? A
-  : new <B extends ArrayBufferLike>(buffer: B) => never;
-type SharedColumns = {
-  Int8Array: Int8Array<SharedArrayBuffer>;
-  Uint8Array: Uint8Array<SharedArrayBuffer>;
-  Int16Array: Int16Array<SharedArrayBuffer>;
-  Uint16Array: Uint16Array<SharedArrayBuffer>;
-  Int32Array: Int32Array<SharedArrayBuffer>;
-  Uint32Array: Uint32Array<SharedArrayBuffer>;
-  Float16Array: InstanceType<typeof half<SharedArrayBuffer>>;
-  Float32Array: Float32Array<SharedArrayBuffer>;
-  Float64Array: Float64Array<SharedArrayBuffer>;
-};
-
+// The prototype accepts either backing buffer. The length constructor always uses ArrayBuffer.
 type NumericStorage<A extends NumericArray, S extends boolean> = S extends true
-  ? SharedColumns[A['prototype'][typeof Symbol.toStringTag]]
+  ? A['prototype']
   : InstanceType<A>;
 
 /**
@@ -255,6 +239,8 @@ export type CursorCompiler = {
   compilePool(cursor: string, store: string, pool: string): string | undefined;
   /** A read only copy of one row, which holds the values themselves. */
   createCopy(): object;
+  /** Fills a read-only copy when the walk knows the entity id instead of the row. */
+  readCopy(ctx: WorldContext, index: number, store: Store<any>, copy: object): void;
   /** Statements that fill a copy from the row the page and offset locals name. */
   compileCopy(copy: string, store: string, page: string, offset: string): string;
 };

@@ -14,15 +14,13 @@ import {
 } from './traits';
 
 export function applyGravity(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Velocity).eachRow((velocity, row) => {
+  world.query(Velocity, R(Global(Time))).eachRow((velocity, { delta }, row) => {
     velocity.value[row * 2 + 1] -= GRAVITY * delta;
   });
 }
 
 export function applyFlutter(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Velocity, Flutter).eachRow((velocity, flutter, row) => {
+  world.query(Velocity, Flutter, R(Global(Time))).eachRow((velocity, flutter, { delta }, row) => {
     const v = row * 2;
     const vy = velocity.value[v + 1];
     // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
@@ -37,27 +35,27 @@ export function applyFlutter(world: World) {
 }
 
 export function updateShimmer(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Size, Color, Shimmer).eachRow((size, color, shimmer, row) => {
-    const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
-    shimmer.phase[row] = phase;
-    const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
-    const glint = pulse * pulse * pulse;
-    size.value[row] = shimmer.base[row] * (0.7 + 0.6 * glint);
-    const flash = glint * 0.65;
-    const r = shimmer.rgb[row * 3];
-    const g = shimmer.rgb[row * 3 + 1];
-    const b = shimmer.rgb[row * 3 + 2];
-    const c = row * 4;
-    color.rgba[c] = r + (255 - r) * flash;
-    color.rgba[c + 1] = g + (255 - g) * flash;
-    color.rgba[c + 2] = b + (255 - b) * flash;
-  });
+  world
+    .query(Size, Color, Shimmer, R(Global(Time)))
+    .eachRow((size, color, shimmer, { delta }, row) => {
+      const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
+      shimmer.phase[row] = phase;
+      const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+      const glint = pulse * pulse * pulse;
+      size.value[row] = shimmer.base[row] * (0.7 + 0.6 * glint);
+      const flash = glint * 0.65;
+      const r = shimmer.rgb[row * 3];
+      const g = shimmer.rgb[row * 3 + 1];
+      const b = shimmer.rgb[row * 3 + 2];
+      const c = row * 4;
+      color.rgba[c] = r + (255 - r) * flash;
+      color.rgba[c + 1] = g + (255 - g) * flash;
+      color.rgba[c + 2] = b + (255 - b) * flash;
+    });
 }
 
 export function moveParticles(world: World) {
-  const { delta } = world.get(Time)!;
-  world.query(Position, R(Velocity)).eachRow((position, velocity, row) => {
+  world.query(Position, R(Velocity, Global(Time))).eachRow((position, velocity, { delta }, row) => {
     position.value[row * 3] += velocity.value[row * 2] * delta;
     position.value[row * 3 + 1] += velocity.value[row * 2 + 1] * delta;
   });
@@ -67,8 +65,10 @@ export function markExpiredParticles(world: World) {
   world
     .query(Position, Velocity, Size, Color)
     .select(R(Position, Global(ParticleCycle)))
-    .each((position, { floor }, entity) => {
-      if (position.value[1] < floor) entity.add(IsExpired);
+    .eachTable((position, { floor }, { count, entities }) => {
+      for (let row = 0; row < count; row++) {
+        if (position.value[row * 3 + 1] < floor) entities[row].add(IsExpired);
+      }
     });
 }
 

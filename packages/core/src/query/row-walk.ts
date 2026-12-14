@@ -8,6 +8,7 @@ import { $internal } from '../internal';
 import { createLocatedAccessors } from '../storage/accessors';
 import { createColumn, createPage } from '../storage/stores';
 import type { Column, Schema } from '../storage/types';
+import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
@@ -19,6 +20,8 @@ import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
 import { gatherQuery, readQueryEntities, stampMembership } from './sources';
 import { layoutQueryTables } from './table-layout';
 import type {
+  ColumnGlobals,
+  ColumnWalk,
   GroupWalk,
   IdWalks,
   ListWalk,
@@ -33,6 +36,52 @@ let walkSerial = 0;
 let gatheredRevision = 0;
 
 /**
+ * A walk with no world terms needs no buffer. If a required term is missing, undefined skips
+ * the walk. Otherwise each nesting depth reuses its own records and their tuples.
+ */
+function readGlobals(ctx: WorldContext, binding: ViewBinding) {
+  const { globals } = binding.layout!;
+  if (globals === null) return null;
+  if (ctx.worldEntity === null) return;
+  const eid = getEntityId(ctx.worldEntity);
+  const values = (globals.buffers[binding.walkDepth] ??= []);
+  for (let i = 0; i < globals.terms.length; i++) {
+    const { instance, at } = globals.terms[i];
+    if (!holdsTrait(ctx, eid, instance)) return;
+    if (at < 0) continue;
+    const { cursor, get } = instance.trait[$internal];
+    if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
+    else {
+      const copy = (values[i] ??= cursor.createCopy());
+      cursor.readCopy(ctx, eid, instance.store, copy);
+    }
+  }
+  return values;
+}
+
+/** Insert world values in selection order, leaving the column indices alone. */
+function columnArguments<T>(columns: T[], globals: ColumnGlobals, values: T[]): T[] {
+  const args = columns.slice();
+  for (let i = 0; i < globals.terms.length; i++) {
+    const { at } = globals.terms[i];
+    if (at >= 0) args.splice(at, 0, values[i]);
+  }
+  return args;
+}
+
+/** Keep world values in locals outside the row loop. */
+function compileColumns(binding: ViewBinding) {
+  const names = binding.instances.map((_, i) => `c${i}`);
+  const { globals } = binding.layout!;
+  if (globals === null) return { names, args: names, load: '' };
+  const values = globals.terms.map((_, i) => `g${i}`);
+  const load = values
+    .map((name, i) => (globals.terms[i].at < 0 ? '' : `var ${name} = globals[${i}];`))
+    .join(' ');
+  return { names, args: columnArguments(names, globals, values), load };
+}
+
+/**
  * Compiles the walk that hands a callback the columns of a row and the row. The loop over the
  * runs of a query's archetypes is the one each uses, and with a test of marks so are the loops
  * over the marked rows, so nothing is gathered first. The serial line keeps every source
@@ -42,13 +91,14 @@ let gatheredRevision = 0;
  * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
  * every check and load of the run on each row. A call ahead of the loop lets V8 drop them.
  */
-function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
-  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
-  const call = `callback(${[...names, 'row'].join(', ')});`;
+function compileRowWalk(binding: ViewBinding, test: MarkTest | null): RowWalk {
+  const { names, args, load } = compileColumns(binding);
+  const call = `callback(${[...args, 'row'].join(', ')});`;
   const marks = test === null ? null : compileMarkedRows(test);
   return new Function(`'use strict';
   // row walk ${walkSerial++}
-  return function rows(ctx, callback, runs, stores) {
+  return function rows(ctx, callback, runs, stores, globals) {
+    ${load}
     var first = 0;
     for (var r = 0; r < runs.length; r += 3) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
@@ -88,8 +138,9 @@ function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
  * so the objects of the world's own pages with columns are made before it starts. A page of
  * another world is left out, since it may come to this one later with other columns.
  */
-function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWalks {
-  const names = instances.map((_, i) => `c${i}`);
+function compileIdWalks(binding: ViewBinding, test: MarkTest | null): IdWalks {
+  const { names, args, load } = compileColumns(binding);
+  const { instances } = binding;
   const take: string[] = [];
   const make: string[] = [];
   const fill: string[] = [];
@@ -115,7 +166,7 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
   const marks = test === null ? null : compileMarkedRows(test);
   const body = `var eid = members[row] & ${ENTITY_ID_MASK}, page = eid >>> 10;
         if (page !== previous) { previous = page; ${take.join(' ')} }
-        callback(${[...names, 'eid & 1023'].join(', ')});`;
+        callback(${[...args, 'eid & 1023'].join(', ')});`;
   return new Function(
     ...instances.map((_, i) => `s${i}`),
     `'use strict';
@@ -125,7 +176,8 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
     for (var n = 0; n < owned.length; n++) { var page = owned[n]; ${fill.join(' ')} }
   }
   return {
-    byPage: function rowsByPage(ctx, callback, sparse) {
+    byPage: function rowsByPage(ctx, callback, sparse, stores, globals) {
+      ${load}
       var offsets = sparse.offsets, starts = sparse.pageStarts, counts = sparse.pageCounts;
       var ids = sparse.pageIds, firsts = sparse.pageFirsts, ${names.join(', ')};
       for (var p = 0, total = sparse.pageCount; p < total; p++) {
@@ -133,16 +185,17 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
         ${take.join(' ')} ${make.join(' ')}
         if (first >= 0) {
           for (var row = first, limit = first + counts[p]; row < limit; row = (row + 1) | 0) {
-            callback(${[...names, 'row'].join(', ')});
+            callback(${[...args, 'row'].join(', ')});
           }
         } else {
           for (var i = starts[p], end = i + counts[p]; i < end; i = (i + 1) | 0) {
-            callback(${[...names, 'offsets[i]'].join(', ')});
+            callback(${[...args, 'offsets[i]'].join(', ')});
           }
         }
       }
     },
-    byRow: function rowsByRow(ctx, callback, runs) {
+    byRow: function rowsByRow(ctx, callback, runs, stores, globals) {
+      ${load}
       fill(ctx.entityIndex.ownedPages);
       var first = 0, previous = -1, ${names.join(', ')};
       for (var r = 0; r < runs.length; r += 3) {
@@ -158,12 +211,13 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
         first = end;
       }
     },
-    byList: function rowsInOrder(ctx, callback, list) {
+    byList: function rowsInOrder(ctx, callback, list, stores, globals) {
+      ${load}
       var dense = list.dense, previous = -1, ${names.join(', ')};
       for (var i = 0, length = list.length; i < length; i = (i + 1) | 0) {
         var eid = dense[i] & ${ENTITY_ID_MASK}, page = eid >>> 10;
         if (page !== previous) { previous = page; ${take.join(' ')} ${make.join(' ')} }
-        callback(${[...names, 'eid & 1023'].join(', ')});
+        callback(${[...args, 'eid & 1023'].join(', ')});
       }
     },
   };`
@@ -171,16 +225,17 @@ function compileIdWalks(instances: TraitInstance[], test: MarkTest | null): IdWa
 }
 
 /** The same callback over rows gathered entity by entity and grouped by their archetype. */
-function compileGroupWalk(columns: number): GroupWalk {
-  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
+function compileGroupWalk(binding: ViewBinding): GroupWalk {
+  const { names, args, load } = compileColumns(binding);
   return new Function(`'use strict';
   // group walk ${walkSerial++}
-  return function rowsOfGroups(ctx, callback, groups, stores) {
+  return function rowsOfGroups(ctx, callback, groups, stores, globals) {
+    ${load}
     for (var g = 0; g < groups.length; g++) {
       var group = groups[g], rows = group.rows, columns = stores[group.archetype];
       ${names.map((name, i) => `var ${name} = columns[${i}];`).join(' ')}
       for (var i = 0; i < rows.length; i = (i + 1) | 0) {
-        callback(${[...names, 'rows[i]'].join(', ')});
+        callback(${[...args, 'rows[i]'].join(', ')});
       }
     }
   }`)() as GroupWalk;
@@ -190,12 +245,13 @@ function compileGroupWalk(columns: number): GroupWalk {
  * The same callback over the entities of a list in its order. Each entity's row is found in the
  * row pages, and the columns change only when the archetype does.
  */
-function compileListWalk(columns: number): ListWalk {
-  const names = Array.from({ length: columns }, (_, i) => `c${i}`);
+function compileListWalk(binding: ViewBinding): ListWalk {
+  const { names, args, load } = compileColumns(binding);
   return new Function(`'use strict';
   // list walk ${walkSerial++}
-  return function rowsInOrder(ctx, callback, list, stores) {
-    var dense = list.dense, rows = ctx.archetypes.rows, previous = -1, ${names.join(', ')};
+  return function rowsInOrder(ctx, callback, list, stores, globals) {
+    ${load}
+    var dense = list.dense, rows = ctx.archetypes.rows, ${[...names, 'previous = -1'].join(', ')};
     for (var i = 0, length = list.length; i < length; i = (i + 1) | 0) {
       var index = dense[i] & ${ENTITY_ID_MASK};
       ${compileRowLookup('rows')}
@@ -204,7 +260,7 @@ function compileListWalk(columns: number): ListWalk {
         var columns = stores[p];
         ${names.map((name, i) => `${name} = columns[${i}];`).join(' ')}
       }
-      callback(${[...names, 'o'].join(', ')});
+      callback(${[...args, 'o'].join(', ')});
     }
   }`)() as ListWalk;
 }
@@ -224,11 +280,7 @@ function requireRowLayout(query: QueryInstance, binding: ViewBinding): Selection
       'Koota: eachRow() reads a column at every row, so the query must require each selected trait. Select the required ones, or use each().'
     );
   }
-  if (layout.global) {
-    throw new Error(
-      'Koota: eachRow() hands over columns, and a trait of the world has none. Read it from the world before the walk, or use each().'
-    );
-  }
+  if (layout.globals?.writable) throw writableGlobalError();
   if (layout.apart) {
     throw new Error(
       'Koota: eachRow() reads columns that share a row, so the selected traits must all have the same storage. Select the table traits or the sparse ones, or use each().'
@@ -277,7 +329,7 @@ export function walkQueryRows(
   if (columns !== 0 && layout.storage === 'sparse') {
     // The list of entities by page is made again whenever they change, so a query whose
     // entities have just changed is walked by its rows, which keeps nothing.
-    const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
+    const walks = (layout.idWalks ??= compileIdWalks(binding, query.rowFilter));
     if (layout.packed && !walksPages(query, layout)) {
       layoutQueryTables(query, layout);
       if (layout.runs !== null)
@@ -290,13 +342,13 @@ export function walkQueryRows(
   const stores = layout.stores;
   if (!layout.packed) {
     const groups = groupQueryRows(query, layout, instances);
-    const walk = (layout.groupWalk ??= compileGroupWalk(columns));
+    const walk = (layout.groupWalk ??= compileGroupWalk(binding));
     guardRowWalk(walk, ctx, binding, callback, groups, stores);
     return;
   }
   const runs = tableRuns(query, binding, layout);
   if (runs === null) return;
-  const walk = (layout.rowWalk ??= compileRowWalk(columns, query.rowFilter));
+  const walk = (layout.rowWalk ??= compileRowWalk(binding, query.rowFilter));
   guardRowWalk(walk, ctx, binding, callback, runs, stores);
 }
 
@@ -328,7 +380,8 @@ export function walkQueryTables(
 ) {
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   let layout = ensureSelectionLayout(query, binding);
-  if (!layout.required || layout.global) {
+  if (layout.globals?.writable) throw writableGlobalError();
+  if (!layout.required) {
     throw new Error(
       'Koota: eachTable() requires a table column for every selected trait. Use select() to choose required traits.'
     );
@@ -371,6 +424,12 @@ export function walkQueryTables(
   guardRowWalk(walk, ctx, binding, callback, runs, layout.stores);
 }
 
+function writableGlobalError() {
+  return new Error(
+    'Koota: eachRow() and eachTable() can only read a trait of the world. Use R(Global(T)) to read it, or each() to write it.'
+  );
+}
+
 /** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
@@ -403,7 +462,9 @@ function walkGathered(
 ) {
   if (length === 0) return;
   const { instances, written } = binding;
-  const args: unknown[] = [];
+  const values = readGlobals(ctx, binding);
+  if (values === undefined) return;
+  const columns: unknown[] = [];
   const gathered: unknown[] = [];
   const stores: (Record<string, Column[]> | undefined)[] = [];
   const scratch = (layout.scratch ??= []);
@@ -414,7 +475,7 @@ function walkGathered(
     if (Array.isArray(from)) {
       const column = new Array<unknown>(length);
       for (let row = 0; row < length; row++) column[row] = get(ctx, getEntityId(entities[row]), from);
-      args.push(column);
+      columns.push(column);
       gathered.push(column.slice());
       stores.push(undefined);
       continue;
@@ -431,10 +492,11 @@ function walkGathered(
     }
     const was: Record<string, Column> = {};
     for (const key in store) was[key] = store[key][0].slice();
-    args.push(createPage(store, 0));
+    columns.push(createPage(store, 0));
     gathered.push(was);
     stores.push(store);
   }
+  const args = values === null ? columns : columnArguments(columns, layout.globals!, values);
   beginDefer(ctx);
   binding.walkDepth++;
   try {
@@ -454,7 +516,7 @@ function walkGathered(
       const set = instance.trait[$internal].set;
       const store = stores[i];
       if (store === undefined) {
-        const column = args[i] as unknown[];
+        const column = columns[i] as unknown[];
         const was = gathered[i] as unknown[];
         for (let row = 0; row < length; row++) {
           if (column[row] === was[row]) continue;
@@ -490,29 +552,30 @@ function walkGathered(
  * deep and is compiled on its own in the meantime.
  */
 function compileTableWalk(binding: ViewBinding): TableWalk {
-  const names = binding.instances.map((_, i) => `c${i}`);
+  const { names, args, load } = compileColumns(binding);
   return new Function(
     `'use strict';
   // table walk ${walkSerial++}
   const visits = [];
   function bind(${['node', 'count', 'offset', ...names].join(', ')}) {
     const table = { id: node.id, revision: node.version, count, offset, entities: node.entities };
-    return function visit(callback, count, offset) {
+    return function visit(callback, count, offset, globals) {
+      ${load}
       if (table.revision !== node.version) table.revision = node.version;
       if (table.count !== count) table.count = count;
       if (table.offset !== offset) table.offset = offset;
-      callback(${[...names, 'table'].join(', ')});
+      callback(${[...args, 'table'].join(', ')});
     };
   }
-  function hand(visit, callback, count, offset) {
-    visit(callback, count, offset);
+  function hand(visit, callback, count, offset, globals) {
+    visit(callback, count, offset, globals);
   }
-  function tables(ctx, callback, runs, stores) {
+  function tables(ctx, callback, runs, stores, globals) {
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
       const visit = visits[id] ??= bind(ctx.archetypes.byId[id], count, offset, ...stores[id]);
-      hand(visit, callback, count, offset);
+      hand(visit, callback, count, offset, globals);
       offset = end;
     }
   }
@@ -537,7 +600,7 @@ export function walkOrderedRows(
   const layout = requireRowLayout(query, binding);
   const { dense, length } = source;
   const instances = binding.instances;
-  if (length === 0 || instances.length === 0) return;
+  if (length === 0 || (instances.length === 0 && layout.globals === null)) return;
   source.readers++;
   source.iterating++;
   try {
@@ -545,8 +608,8 @@ export function walkOrderedRows(
       walkGathered(ctx, binding, layout, dense as Entity[], length, callback, false);
       return;
     }
-    if (layout.storage === 'sparse') {
-      const walks = (layout.idWalks ??= compileIdWalks(instances, query.rowFilter));
+    if (instances.length !== 0 && layout.storage === 'sparse') {
+      const walks = (layout.idWalks ??= compileIdWalks(binding, query.rowFilter));
       guardRowWalk(walks.byList, ctx, binding, callback, source, undefined);
       return;
     }
@@ -556,7 +619,7 @@ export function walkOrderedRows(
       const id = readArchetypeId(rows, getEntityId(dense[i] as Entity));
       stores[id] ??= instances.map((instance) => getArchetypeColumns(instance, id));
     }
-    const walk = (layout.listWalk ??= compileListWalk(instances.length));
+    const walk = (layout.listWalk ??= compileListWalk(binding));
     guardRowWalk(walk, ctx, binding, callback, source, stores);
   } finally {
     source.iterating--;
@@ -596,16 +659,19 @@ function groupQueryRows(query: QueryInstance, layout: SelectionLayout, instances
  * calls below show it two before any walk runs.
  */
 function guardRowWalk<R, S>(
-  walk: (ctx: WorldContext, callback: RowCallback, rows: R, stores: S) => void,
+  walk: ColumnWalk<R, S>,
   ctx: WorldContext,
   binding: ViewBinding,
   callback: RowCallback,
   rows: R,
   stores: S
 ) {
+  const values = readGlobals(ctx, binding);
+  if (values === undefined) return;
   beginDefer(ctx);
+  binding.walkDepth++;
   try {
-    walk(ctx, callback, rows, stores);
+    walk(ctx, callback, rows, stores, values);
   } finally {
     endRowsWalk(ctx, binding);
   }
@@ -613,6 +679,7 @@ function guardRowWalk<R, S>(
 
 /** Marks the walked traits as possibly written, since a column write tells no one. */
 function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
+  binding.walkDepth--;
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
   endDefer(ctx);
@@ -620,7 +687,7 @@ function endRowsWalk(ctx: WorldContext, binding: ViewBinding) {
 
 {
   const ctx = { deferDepth: 0, unsettled: false } as WorldContext;
-  const binding = { written: [] } as unknown as ViewBinding;
+  const binding = { written: [], walkDepth: 0, layout: { globals: null } } as unknown as ViewBinding;
   for (let i = 0; i < 32; i++) {
     const walk = i & 1 ? function first() {} : function second() {};
     guardRowWalk(walk as RowWalk, ctx, binding, undefined!, undefined!, undefined!);

@@ -1,3 +1,4 @@
+import { compileRowLookup } from '../archetype/row-pages';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { NumericField } from './numeric';
 import { getStride } from './schema';
@@ -67,6 +68,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let Cursors: (new () => CursorSet) | undefined;
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
+  let readCopy: CursorCompiler['readCopy'] | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
   let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
@@ -85,6 +87,17 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
     createCopy() {
       Copy ??= compileCopyClass(keys, strides, prefix);
       return new Copy();
+    },
+    readCopy(ctx, index, store, copy) {
+      readCopy ??= new Function(
+        'ctx',
+        'index',
+        'store',
+        'copy',
+        `${table ? compileRowLookup('ctx.archetypes.rows') : 'var p = index >>> 10, o = index & 1023;'}
+         ${this.compileCopy('copy', 'store', 'p', 'o')}`
+      ) as CursorCompiler['readCopy'];
+      readCopy(ctx, index, store, copy);
     },
     compileCopy(copy, store, page, offset) {
       return keys

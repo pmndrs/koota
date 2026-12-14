@@ -78,16 +78,17 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
-   * the row, which indexes them all. The query must require each selected trait, and a trait
-   * declared sparse is only selected with others that are. The selected traits are kept in
-   * tables together for as long as the query lives. Writes to a column tell no one.
+   * the row, which indexes them all. Read(Global(T)) supplies one world value for the walk.
+   * The query must require each selected column. A column declared sparse can only be
+   * selected with others that are. Column writes do not send change events.
    */
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
 
   /**
    * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. Its traits are kept in tables for as long as the query lives, and
-   * one declared sparse makes the call throw. Column writes do not send change events.
+   * every selected column. Its row traits stay in tables for the life of the query, and
+   * one declared sparse makes the call throw. Read(Global(T)) supplies one world value for
+   * the walk. Column writes do not send change events.
    */
   eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
 
@@ -379,8 +380,8 @@ export type SelectionLayout = {
   apart: boolean;
   /** The query requires every selected trait, so each entity it takes holds them all. */
   required: boolean;
-  /** The selection hands over a trait of the world, which has no column. */
-  global: boolean;
+  /** World values are independent of the storage and rows of the selected columns. */
+  globals: ColumnGlobals | null;
   /**
    * The same of a query whose entities are rows of its archetypes, so the selection can be
    * walked row by row. A table trait is read from its column in the row's archetype and a trait
@@ -429,35 +430,31 @@ export type SelectionLayout = {
 };
 
 export type RowCallback = (...args: any[]) => void;
-/** Each nesting depth caches callbacks by archetype id. */
-export type TableWalk = RowWalk & { visits: unknown[] };
-export type RowWalk = (
-  ctx: WorldContext,
-  callback: RowCallback,
-  runs: number[],
-  stores: unknown[]
-) => void;
-/**
- * The walks of traits stored by entity id: by page of ids, by the rows of archetypes and through
- * a sorted list.
- */
-export type IdWalks = {
-  byPage: (ctx: WorldContext, callback: RowCallback, sparse: QueryLayoutCache) => void;
-  byRow: (ctx: WorldContext, callback: RowCallback, runs: number[]) => void;
-  byList: (ctx: WorldContext, callback: RowCallback, list: EntitySource) => void;
+/** A world tag gates the walk without taking an argument. Nested walks borrow separate records. */
+export type ColumnGlobals = {
+  writable: boolean;
+  terms: { instance: TraitInstance; at: number }[];
+  buffers: unknown[][];
 };
-export type ListWalk = (
+
+export type ColumnWalk<R, S = unknown[]> = (
   ctx: WorldContext,
   callback: RowCallback,
-  list: EntitySource,
-  stores: unknown[]
+  rows: R,
+  stores: S,
+  globals: unknown[] | null
 ) => void;
-export type GroupWalk = (
-  ctx: WorldContext,
-  callback: RowCallback,
-  groups: RowGroup[],
-  stores: unknown[]
-) => void;
+
+export type TableWalk = RowWalk & { visits: unknown[] };
+export type RowWalk = ColumnWalk<number[]>;
+export type ListWalk = ColumnWalk<EntitySource>;
+export type GroupWalk = ColumnWalk<RowGroup[]>;
+/** Walks of traits stored by entity id, by page, by archetype row and in sorted order. */
+export type IdWalks = {
+  byPage: ColumnWalk<QueryLayoutCache, undefined>;
+  byRow: ColumnWalk<number[], undefined>;
+  byList: ColumnWalk<EntitySource, undefined>;
+};
 
 export type EventType = 'add' | 'remove' | 'change';
 
@@ -479,28 +476,42 @@ export type QueryLayout = {
 
 export type QueryLayoutCache = QueryLayout & { version: number };
 
-export type StoresFromParameters<T extends QueryParameter[]> = T extends [infer First, ...infer Rest]
+export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, false>;
+
+type StoreArgument<S, Pages extends boolean> = Pages extends true ? StorePage<S> : S;
+
+/** Column walks interleave world values with pages. Only row traits have backing stores. */
+type StoreArguments<
+  T extends QueryParameter[],
+  Pages extends boolean,
+  Read extends boolean = false,
+> = T extends [infer First, ...infer Rest]
   ? [
       ...(First extends Trait
         ? IsTag<First> extends true
           ? []
-          : [ExtractStore<First>]
+          : [
+              StoreArgument<
+                Read extends true ? ReadonlyStore<ExtractStore<First>> : ExtractStore<First>,
+                Pages
+              >,
+            ]
         : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? ReadonlyStores<StoresFromParameters<R>>
-          : First extends GlobalModifier
-            ? []
+          ? StoreArguments<R, Pages, true>
+          : First extends GlobalModifier<infer G>
+            ? [Pages, Read, IsTag<G>] extends [true, true, false]
+              ? [Readonly<TraitRecord<G>>]
+              : []
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
-                : StoresFromParameters<UnwrapModifierData<First>>
+                : StoreArguments<UnwrapModifierData<First>, Pages, Read>
               : []),
-      ...(Rest extends QueryParameter[] ? StoresFromParameters<Rest> : []),
+      ...(Rest extends QueryParameter[] ? StoreArguments<Rest, Pages, Read> : []),
     ]
   : number extends T['length']
-    ? (unknown[][] | Record<string, unknown[][]>)[]
+    ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
-
-type ReadonlyStores<T extends unknown[]> = { [K in keyof T]: ReadonlyStore<T[K]> };
 
 /** The columns eachRow and eachTable hand out for one trait. */
 type StorePage<S> = S extends readonly unknown[]
@@ -521,9 +532,7 @@ export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
  */
 export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractStore<T>>>;
 
-export type PageStoresFromParameters<T extends QueryParameter[]> = PageStores<
-  StoresFromParameters<T>
->;
+export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
 
 /**
  * A step in the tree of resolved inline parameter lists. The list ending here holds its query. A
