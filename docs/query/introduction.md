@@ -119,6 +119,10 @@ Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results.
 
 As with `eachRow`, writes bypass change detection. Spawns, adds, removals and destroys wait until the outermost walk ends, so nested walks read the same rows and columns. Use `count` even when an array has spare capacity. Keep the table and its columns only for the callback.
 
+`table.destroy(n)` queues the last `n` entities in this table for destruction, starting from the end. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
+
+Both table methods target the entities visible in the callback. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.
+
 To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
 
 ```ts

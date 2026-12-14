@@ -24,4 +24,9 @@ await test('changing the body count preserves existing orbits and ignores repuls
   assert.equal(world.query(Mass).length, 101);
   assert.equal(world.queryFirst(IsCentralMass), center);
   assert.ok(repulsor.isAlive());
+
+  setCount(1);
+  assert.equal(world.query(Mass).length, 2);
+  assert.ok(center.isAlive());
+  assert.ok(repulsor.isAlive());
 });

@@ -231,16 +231,13 @@ export function releaseRow(graph: ArchetypeGraph, eid: number) {
   graph.revision++;
 }
 
-/**
- * Lets go of every row of an archetype at once, for entities that are destroyed together. Each
- * entity loses its record of where it is, the values the rows held are let go and no mark stays.
- */
-export function releaseRows(graph: ArchetypeGraph, archetype: Archetype) {
+/** Releases a trailing run of rows without moving any of the survivors. */
+export function releaseRows(graph: ArchetypeGraph, archetype: Archetype, first: number) {
   const { id, entities } = archetype;
   const count = entities.length;
-  if (count === 0) return;
+  if (first >= count) return;
   const pages = graph.rows;
-  for (let i = 0; i < count; i++) {
+  for (let i = first; i < count; i++) {
     const eid = getEntityId(entities[i]);
     const rows = pages[eid >>> 10];
     const slot = (eid & 1023) << 1;
@@ -251,10 +248,13 @@ export function releaseRows(graph: ArchetypeGraph, archetype: Archetype) {
   for (let i = 0; i < clears.length; i++) {
     const clear = clears[i];
     const store = clearStores[i];
-    for (let row = 0; row < count; row++) clear(id, row, store);
+    for (let row = first; row < count; row++) clear(id, row, store);
   }
-  if (archetype.markCount !== 0) clearMarks(archetype);
-  entities.length = 0;
+  if (archetype.markCount !== 0) {
+    if (first === 0) clearMarks(archetype);
+    else for (let row = count - 1; row >= first; row--) swapMarks(archetype, row, row);
+  }
+  entities.length = first;
   archetype.version++;
   graph.revision++;
 }

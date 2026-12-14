@@ -1,7 +1,7 @@
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowLookup, readArchetypeId } from '../archetype/row-pages';
 import { getArchetype, getArchetypeColumns, groupRows } from '../archetype/rows';
-import type { MarkTest } from '../archetype/types';
+import type { Archetype, MarkTest } from '../archetype/types';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -16,6 +16,7 @@ import { beginDefer, endDefer } from '../command/buffer';
 import type { EntitySource, ViewBinding, WalkGuard } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
+import { destroyTableEntities } from './bulk';
 import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
 import { gatherQuery, readQueryEntities, stampMembership } from './sources';
 import { layoutQueryTables } from './table-layout';
@@ -29,6 +30,7 @@ import type {
   RowCallback,
   RowWalk,
   SelectionLayout,
+  Table,
   TableWalk,
 } from './types';
 
@@ -501,7 +503,7 @@ function walkGathered(
   binding.walkDepth++;
   try {
     if (whole) {
-      callback(...args, { id: 0, revision: ++gatheredRevision, count: length, offset: 0, entities });
+      callback(...args, createTable(ctx, entities, 0));
     } else {
       const at = args.push(0) - 1;
       for (let row = 0; row < length; row++) {
@@ -542,6 +544,27 @@ function walkGathered(
   }
 }
 
+function createTable(
+  ctx: WorldContext,
+  entities: readonly Entity[],
+  offset: number,
+  node?: Archetype
+): Table {
+  return {
+    id: node?.id ?? 0,
+    revision: node?.version ?? ++gatheredRevision,
+    count: entities.length,
+    offset,
+    entities,
+    destroy(count) {
+      destroyTableEntities(ctx, node, entities, count);
+    },
+    destroyAll() {
+      destroyTableEntities(ctx, node, entities, entities.length);
+    },
+  };
+}
+
 /**
  * Binds each table with its columns once. Leaving an unchanged count alone lets V8 specialize
  * the callback's loop bound. Nested walks share the same rows and bindings.
@@ -554,11 +577,12 @@ function walkGathered(
 function compileTableWalk(binding: ViewBinding): TableWalk {
   const { names, args, load } = compileColumns(binding);
   return new Function(
+    'createTable',
     `'use strict';
   // table walk ${walkSerial++}
   const visits = [];
-  function bind(${['node', 'count', 'offset', ...names].join(', ')}) {
-    const table = { id: node.id, revision: node.version, count, offset, entities: node.entities };
+  function bind(${['ctx', 'node', 'offset', ...names].join(', ')}) {
+    const table = createTable(ctx, node.entities, offset, node);
     return function visit(callback, count, offset, globals) {
       ${load}
       if (table.revision !== node.version) table.revision = node.version;
@@ -574,14 +598,14 @@ function compileTableWalk(binding: ViewBinding): TableWalk {
     let offset = 0;
     for (let r = 0; r < runs.length; r += 3) {
       const id = runs[r], end = runs[r + 2], count = end - offset;
-      const visit = visits[id] ??= bind(ctx.archetypes.byId[id], count, offset, ...stores[id]);
+      const visit = visits[id] ??= bind(ctx, ctx.archetypes.byId[id], offset, ...stores[id]);
       hand(visit, callback, count, offset, globals);
       offset = end;
     }
   }
   tables.visits = visits;
   return tables;`
-  )() as TableWalk;
+  )(createTable) as TableWalk;
 }
 
 /**
