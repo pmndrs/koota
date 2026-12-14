@@ -305,6 +305,54 @@ describe('Trait', () => {
     }
   );
 
+  it.each(['table', 'sparse'] as const)('shares only the selected %s columns', (storage) => {
+    const Body = trait({
+      mass: f64(0),
+      speed: f64(0, { shared: true }),
+      position: f32([1, 2], { shared: true }),
+    }).setStorage(storage);
+    const body = world.spawn(Body({ speed: 3 }));
+
+    world.query(Body).eachRow(({ mass, speed, position }, row) => {
+      expectTypeOf(mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
+      expectTypeOf(speed).toEqualTypeOf<Float64Array<SharedArrayBuffer>>();
+      expectTypeOf(position).toEqualTypeOf<Float32Array<SharedArrayBuffer>>();
+      const copy = structuredClone({ mass, speed, position });
+      copy.mass[row] = 10;
+      copy.speed[row]++;
+      copy.position[row * 2] += copy.speed[row];
+    });
+
+    expect(body.get(Body)).toEqual({ mass: 0, speed: 4, position: [5, 2] });
+  });
+
+  it('keeps a shared column and its values when the table grows', () => {
+    const Pixel = trait({ rgba: u8([0, 0, 0, 255], { shared: true }) });
+    const first = world.spawn(Pixel({ rgba: [1, 2, 3, 4] }));
+    const pixels = world.query(Pixel);
+    let capacity = 0;
+    pixels.eachTable(({ rgba }) => {
+      capacity = rgba.length / 4;
+    });
+    for (let i = 0; i < capacity; i++) world.spawn(Pixel);
+
+    pixels.eachTable(({ rgba }, { count }) => {
+      expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
+      expect(rgba[count * 4 - 1]).toBe(255);
+    });
+    expect(first.get(Pixel)!.rgba).toEqual([1, 2, 3, 4]);
+  });
+
+  it('rejects a request for shared memory when unavailable', () => {
+    vi.stubGlobal('SharedArrayBuffer', undefined);
+    try {
+      expect(() => f64(0, { shared: true })).toThrow(/SharedArrayBuffer/);
+      expect(() => f64(0)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preserves typed fields when sprites spawn and lose a tag', () => {
     const Sprite = trait({ position: f32([1, 2]), opacity: u8(255) });
     const first = world.spawn(Sprite, Tag);

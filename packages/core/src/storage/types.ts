@@ -12,8 +12,29 @@ import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { NumericArray, NumericDescriptor, NumericInfo } from './numeric';
 
-export type NumericColumn = InstanceType<NumericArray>;
+export type NumericColumn = NumericArray['prototype'];
 export type Column = unknown[] | NumericColumn;
+
+// The last overload of a typed array constructor always returns an ArrayBuffer view.
+// Select the shared view by array kind instead, even with libs that omit Float16Array.
+declare const half: typeof globalThis extends { Float16Array: infer A }
+  ? A
+  : new <B extends ArrayBufferLike>(buffer: B) => never;
+type SharedColumns = {
+  Int8Array: Int8Array<SharedArrayBuffer>;
+  Uint8Array: Uint8Array<SharedArrayBuffer>;
+  Int16Array: Int16Array<SharedArrayBuffer>;
+  Uint16Array: Uint16Array<SharedArrayBuffer>;
+  Int32Array: Int32Array<SharedArrayBuffer>;
+  Uint32Array: Uint32Array<SharedArrayBuffer>;
+  Float16Array: InstanceType<typeof half<SharedArrayBuffer>>;
+  Float32Array: Float32Array<SharedArrayBuffer>;
+  Float64Array: Float64Array<SharedArrayBuffer>;
+};
+
+type NumericStorage<A extends NumericArray, S extends boolean> = S extends true
+  ? SharedColumns[A['prototype'][typeof Symbol.toStringTag]]
+  : InstanceType<A>;
 
 /**
  * Paged storage type for trait data.
@@ -26,7 +47,7 @@ export type Store<T extends Schema = any> = T extends AoSFactory
   ? ReturnType<T>[][]
   : {
       [P in keyof T]: T[P] extends NumericDescriptor
-        ? InstanceType<NumericInfo<T[P]>['array']>[]
+        ? NumericStorage<NumericInfo<T[P]>['array'], NumericInfo<T[P]>['shared']>[]
         : T[P] extends (...args: never[]) => unknown
           ? ReturnType<T[P]>[][]
           : T[P] extends Tuple

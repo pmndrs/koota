@@ -15,21 +15,31 @@ type NumericValue<T extends NumericDefault> = T extends number
   ? number
   : { -readonly [I in keyof T]: number };
 
+type NumericOptions<S extends boolean> = {
+  /** Back the column with a SharedArrayBuffer. Defaults to false. */
+  shared?: S;
+};
+
 declare const numericField: unique symbol;
 
 /** The field's representation is private. Records expose its value and eachRow its column. */
 export type NumericDescriptor<
   T extends NumericDefault = NumericDefault,
   A extends NumericArray = NumericArray,
-> = { readonly [numericField]: { value: NumericValue<T>; array: A } };
+  S extends boolean = boolean,
+> = { readonly [numericField]: { value: NumericValue<T>; array: A; shared: S } };
 export type NumericInfo<T extends NumericDescriptor> = T[typeof numericField];
 
 /** A numeric default and the array constructor for its column. */
 export class NumericField {
   readonly value: number | number[];
   readonly array: NumericArray;
+  readonly shared: boolean;
 
-  constructor(value: NumericDefault, array: NumericArray) {
+  constructor(value: NumericDefault, array: NumericArray, shared: boolean) {
+    if (shared && typeof SharedArrayBuffer === 'undefined') {
+      throw new Error('Koota: Shared numeric fields require SharedArrayBuffer support.');
+    }
     const values = typeof value === 'number' ? [value] : value;
     if (!Array.isArray(values) || !values.length || values.some((n) => typeof n !== 'number')) {
       throw new TypeError('Koota: A numeric field needs a number or a nonempty tuple of numbers.');
@@ -37,29 +47,38 @@ export class NumericField {
     const defaults = new array(values);
     this.value = typeof value === 'number' ? defaults[0] : Array.from(defaults);
     this.array = array;
+    this.shared = shared;
   }
 }
 
 // Keep scalar schema literals numeric so V8 can still unbox ordinary records with the same keys.
-// Reuse one token per array type and stored default, even across traits and worlds.
+// Reuse one token per array type, backing buffer kind and stored default.
 // Reserve consecutive doubles just below -2^-970. Scaling by a power of two is exact.
 const scalarBase = -(2 ** -970);
 const scalars: NumericField[] = [];
-const tokens = new Map<NumericArray, Map<number | '-0', number>>();
+type Tokens = Map<NumericArray, Map<number | '-0', number>>;
+const tokens: Tokens = new Map();
+const sharedTokens: Tokens = new Map();
 
-function descriptor<T extends NumericDefault, A extends NumericArray>(
+function descriptor<T extends NumericDefault, A extends NumericArray, S extends boolean>(
   value: T,
-  array: A
-): NumericDescriptor<T, A>;
-function descriptor(value: NumericDefault, array: NumericArray): unknown {
-  const field = new NumericField(value, array);
+  array: A,
+  options?: NumericOptions<S>
+): NumericDescriptor<T, A, S>;
+function descriptor(
+  value: NumericDefault,
+  array: NumericArray,
+  options?: NumericOptions<boolean>
+): unknown {
+  const field = new NumericField(value, array, options?.shared ?? false);
   // A tuple already occupies an object slot. Keep it owned by the schema.
   if (typeof field.value !== 'number') return field;
 
-  let defaults = tokens.get(array);
+  const cache = field.shared ? sharedTokens : tokens;
+  let defaults = cache.get(array);
   if (!defaults) {
     defaults = new Map();
-    tokens.set(array, defaults);
+    cache.set(array, defaults);
   }
   // A Map treats the two zeros as equal, but a floating-point column preserves their sign.
   const key = Object.is(field.value, -0) ? '-0' : field.value;
@@ -80,51 +99,78 @@ export function decodeScalar(value: number) {
 }
 
 /** Store a number or tuple in an Int8Array. */
-export function i8<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Int8Array);
+export function i8<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Int8Array, options);
 }
 
 /** Store a number or tuple in a Uint8Array. */
-export function u8<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Uint8Array);
+export function u8<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Uint8Array, options);
 }
 
 /** Store a number or tuple in an Int16Array. */
-export function i16<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Int16Array);
+export function i16<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Int16Array, options);
 }
 
 /** Store a number or tuple in a Uint16Array. */
-export function u16<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Uint16Array);
+export function u16<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Uint16Array, options);
 }
 
 /** Store a number or tuple in an Int32Array. */
-export function i32<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Int32Array);
+export function i32<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Int32Array, options);
 }
 
 /** Store a number or tuple in a Uint32Array. */
-export function u32<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Uint32Array);
+export function u32<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Uint32Array, options);
 }
 
 /** Store a number or tuple in a Float16Array. */
-export function f16<const T extends NumericDefault>(value: T): NumericDescriptor<T, HalfArray> {
+export function f16<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+): NumericDescriptor<T, HalfArray, S> {
   if (typeof Float16Array === 'undefined') {
     throw new Error('Koota: f16 requires Float16Array support.');
   }
-  return descriptor(value, Float16Array);
+  return descriptor(value, Float16Array, options);
 }
 
 /** Store a number or tuple in a Float32Array. */
-export function f32<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Float32Array);
+export function f32<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Float32Array, options);
 }
 
 /** Store a number or tuple in a Float64Array. */
-export function f64<const T extends NumericDefault>(value: T) {
-  return descriptor(value, Float64Array);
+export function f64<const T extends NumericDefault, S extends boolean = false>(
+  value: T,
+  options?: NumericOptions<S>
+) {
+  return descriptor(value, Float64Array, options);
 }
 
 export function fieldDefault(field: unknown) {

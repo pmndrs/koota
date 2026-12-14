@@ -154,6 +154,8 @@ const store = {
 
 Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. Records still hold ordinary numbers and tuples.
 
+Pass `{ shared: true }` to any numeric descriptor, as in `f32([0, 0], { shared: true })`, to back its column with a `SharedArrayBuffer`. The descriptor throws if shared memory is unavailable. Synchronize worker access and finish using the column before the walk callback returns.
+
 > [!NOTE]
 > Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. To use a plain default in that range, wrap it in a function, as in `trait({ x: () => value })`. Values passed to `spawn` or `set` have no such restriction.
 
