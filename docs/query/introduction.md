@@ -186,6 +186,29 @@ world.defer(() => {
 })
 ```
 
+## Reading other entities in a query
+
+A query view's `get` finds one entity in the query, such as a relation target or a neighbor met during a walk. It hands over what `each` hands its callback for the selected traits.
+
+```js
+const bodies = world.query(Position, Mass)
+
+// One selected trait comes alone, several as a list in selection order
+const [position, mass] = bodies.get(entity)
+position.x += mass.value
+
+// Select what you need. Read marks a trait you will not write
+const positionOf = bodies.select(Read(Position)).get
+
+world.query(Position, ChildOf('*')).each((position, parent) => {
+  position.x += positionOf(parent).x
+})
+```
+
+A value stays on its entity until the next `get` on the same view, so copy out what you need before finding another entity. A write is detected like a write in `each`. Assign a tuple field whole to write it.
+
+`get` assumes the entity is in the query, so check with `bodies.has(entity)` when it may not be. Development builds throw `[VIEW_MEMBER]` when it is not and production builds skip the check.
+
 ## Fast per-entity data access
 
 `access` is a low-level, lean API for reading, writing and checking one trait per entity as fast as possible. Create it once at module level for a data trait and pass the world on each call. One access works across worlds.

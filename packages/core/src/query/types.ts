@@ -23,6 +23,7 @@ import type {
   OrderedView,
   SortKeySelector,
   ViewBinding,
+  ViewGet,
 } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
@@ -80,6 +81,15 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   add(...traits: ConfigurableTrait[]): void;
   /** Removes the traits from every entity in the query, respecting defer scopes. */
   remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
+  /**
+   * Finds an entity in the query and hands over what each hands its callback for the selected
+   * traits, such as a neighbor found during a walk. One trait comes alone and several as a list
+   * in selection order. A cursor stays on the entity until the next get on this view, and a
+   * write to it is detected like a write in each. Assign a tuple field whole to write it. The
+   * entity must be in the query, so check with has when it may not be. Select data traits to
+   * use a view that projects a relation target or a world trait.
+   */
+  readonly get: ViewGet<T>;
   /**
    * Walks the query row by row. The callback is handed the columns of each selected trait and
    * the row, which indexes them all. Read(Global(T)) supplies one world value for the walk.

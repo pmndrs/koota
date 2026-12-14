@@ -18,7 +18,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { access, createWorld, record, type Entity, type World } from 'koota';
+import { access, createWorld, Read, record, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -340,10 +340,95 @@ function frameAccess(world: World, particles: Entity[]) {
   return stars;
 }
 
+/**
+ * A system takes the get of each selection once. A cursor stays on its entity until the next get
+ * on the same selection, so the particle's own position is copied out before its neighbors are
+ * found.
+ */
+function frameViewGet(world: World, particles: Entity[]) {
+  groupByCell(world);
+  const { start, order, visited } = grid;
+  const bodies = world.query(Position, Velocity, Acceleration, Gas);
+  const positionOf = bodies.select(Read(Position)).get;
+  const velocityOf = bodies.select(Read(Velocity)).get;
+  const gasOf = bodies.select(Read(Gas)).get;
+  const stateOf = bodies.select(Gas, Acceleration).get;
+
+  for (let p = 0; p < COUNT; p++) {
+    const particle = order[p];
+    const { x, y, z } = positionOf(particle);
+    const cellX = Math.floor(x);
+    const cellY = Math.floor(y);
+    const cellZ = Math.floor(z);
+    let weight = 0;
+    let flowX = 0;
+    let flowY = 0;
+    let flowZ = 0;
+    let speed2 = 0;
+    let pushX = 0;
+    let pushY = 0;
+    let pushZ = 0;
+    let read = 0;
+
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        for (let k = -1; k <= 1; k++) {
+          const bucket = bucketOf(cellX + i, cellY + j, cellZ + k);
+          let seen = false;
+          for (let v = 0; v < read; v++) if (visited[v] === bucket) seen = true;
+          if (seen) continue;
+          visited[read++] = bucket;
+
+          for (let n = start[bucket], end = start[bucket + 1]; n < end; n++) {
+            const neighbor = order[n];
+            const other = positionOf(neighbor);
+            const dx = other.x - x;
+            const dy = other.y - y;
+            const dz = other.z - z;
+            const r2 = dx * dx + dy * dy + dz * dz;
+            if (r2 >= 1) continue;
+
+            const { x: vx, y: vy, z: vz } = velocityOf(neighbor);
+            const closeness = 1 - r2;
+            const w = closeness * closeness;
+            weight += w;
+            flowX += w * vx;
+            flowY += w * vy;
+            flowZ += w * vz;
+            speed2 += w * (vx * vx + vy * vy + vz * vz);
+            if (r2 > 0) {
+              const r = Math.sqrt(r2);
+              const push = (1 - r) / r;
+              pushX -= dx * push;
+              pushY -= dy * push;
+              pushZ -= dz * push;
+            }
+          }
+        }
+      }
+    }
+
+    settle(weight, flowX, flowY, flowZ, speed2, pushX, pushY, pushZ, velocityOf(particle));
+    const [state, acceleration] = stateOf(particle);
+    state.density = gasOut.density;
+    state.heat = gasOut.heat;
+    acceleration.x = accelerationOut.x;
+    acceleration.y = accelerationOut.y;
+    acceleration.z = accelerationOut.z;
+  }
+
+  let stars = 0;
+  for (let p = 0; p < COUNT; p += 8) {
+    if (gasOf(particles[p]).density > 3) stars++;
+  }
+  return stars;
+}
+
 const runs = [
   { name: 'entity.get', frame: frameEntityGet },
   { name: 'world.get', frame: frameWorldGet },
   { name: 'access', frame: frameAccess },
+  { name: 'view.get', frame: frameViewGet },
 ];
 
 group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, () => {
