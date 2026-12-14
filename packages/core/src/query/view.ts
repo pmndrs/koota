@@ -1,3 +1,4 @@
+import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -427,12 +428,16 @@ export function findIdentifiedEntity(
   if (!matches) return;
   if (entity === undefined) return null;
   if (hasTraitMembership(ctx, entity, IsExcluded)) return;
+  let held = false;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
+    if (typeof param !== 'function') continue;
     // Identifiers share their backing trait's id, which is all the membership check needs.
-    if (typeof param === 'function' && !hasTraitMembership(ctx, entity, param as Trait)) return;
+    if (!hasTraitMembership(ctx, entity, param as Trait)) return;
+    held = true;
   }
-  return entity;
+  // Keys alone can name an entity whose command has not applied, which matches nothing yet.
+  return held || isEntityAlive(ctx.entityIndex, entity) ? entity : undefined;
 }
 
 /** A one-off first match can stop at the first visible source in the query's seed order. */

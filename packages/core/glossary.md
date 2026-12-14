@@ -14,7 +14,7 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Relation](src/relation/)**. A directed link from one entity to another. The link can carry its own record, such as the quantity of an item in a particular inventory.
 
-**[Identifier](src/identifier/)**. A namespace of keys for looking up entities in a world. Within a scope, an exclusive identifier gives each key at most one owner. A shared identifier allows several entities to use the same key.
+**[Identifier](src/identifier/)**. A namespace of keys for looking up entities in a world. Within a scope, an exclusive identifier gives each key at most one owner. A shared identifier allows several entities to use the same key. A command waiting in the buffer **reserves** the free exclusive keys it assigns, so a lookup resolves them before the command runs.
 
 **[Machine](src/machine/)**. A finite state machine, an explicit set of states and the transitions allowed between them. Each state is a trait, and an entity using the machine has exactly one at a time. A **transition** moves it to another state, and a query can match a state like any other trait. A machine hook reports each transition.
 

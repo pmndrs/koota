@@ -21,6 +21,7 @@ import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { addIdentifierPair } from '../identifier/ownership';
+import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait } from '../machine/transitions';
@@ -43,6 +44,7 @@ export function addOneTrait(ctx: WorldContext, entity: Entity, config: Configura
   const trait = tuple ? config[0] : config;
   const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
   if (ctx.deferDepth !== 0) {
+    if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
     deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
     return;
   }
@@ -115,7 +117,11 @@ export function addTraitsToArchetypes(
 /** Adds several traits from an array already owned by the entry point. */
 export function addManyTraits(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
   if (assertsEnabled) assertEntityAllocated(ctx, entity);
-  if (traits.length !== 0) runCommand(ctx, applyAddSeveral, entity, traits, undefined);
+  if (traits.length === 0) return;
+  if (ctx.deferDepth !== 0) {
+    reserveIdentifiers(ctx, entity, traits);
+    deferCommand(ctx, applyAddSeveral, entity, traits, undefined);
+  } else runRootCommand(ctx, applyAddSeveral, entity, traits, undefined);
 }
 
 export /* @inline */ function addTrait(
@@ -126,13 +132,13 @@ export /* @inline */ function addTrait(
   if (assertsEnabled) {
     assertEntityAllocated(ctx, entity);
   }
-  if (traits.length === 1) runCommand(ctx, applyAddOne, entity, traits[0], undefined);
+  if (traits.length === 1) addOneTrait(ctx, entity, traits[0]);
   else if (traits.length !== 0) runAddRest(ctx, entity, ...traits);
 }
 
 /** Only a command with several arguments needs its own array. */
 export function runAddRest(ctx: WorldContext, entity: Entity, ...traits: ConfigurableTrait[]) {
-  runCommand(ctx, applyAddSeveral, entity, traits, undefined);
+  addManyTraits(ctx, entity, traits);
 }
 
 /** Adds traits to a live entity inside the caller's defer scope. */

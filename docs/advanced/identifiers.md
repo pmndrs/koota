@@ -46,8 +46,21 @@ A key that another entity already owns is refused, and throws `[IDENTIFIER_TAKEN
 const player = world.lookup(Name('kris')) ?? world.spawn(Name('kris'), Position)
 ```
 
+This holds inside a walk, hook or `world.defer` too, where structural changes are deferred until the scope ends. A deferred `spawn` or `add` takes its free exclusive keys at the call, so `lookup` returns that entity for the rest of the scope and a repeated find or create makes one entity.
+
+```ts
+world.query(NeedsCamera).each(() => {
+  // The first row spawns and every later row finds the same handle
+  const camera = world.lookup(Name('camera')) ?? world.spawn(Name('camera'), Position)
+})
+```
+
 > [!NOTE]
 >
+> - Only the key is taken early. Until the scope ends the entity does not have the identifier, matches no query by it and runs no hooks for it.
+> - Removals and destroys apply when the scope ends, so a key held at the call stays with its owner until then.
+> - A [scoped](#scoped-identifiers) key is reserved under the parent the entity was given earlier in the scope, or else its current parent. Name the parent before or with the key.
+> - Shared keys are not reserved.
 > - Destroying an entity or resetting the world frees its keys. A key can then belong to a new entity.
 > - `player.remove(WireId(123))` only removes the key if it is the current one.
 > - Keys are compared exactly. Numbers and strings are distinct, and `'*'` is a literal key. Objects, `null`, `undefined`, `NaN` and infinities are rejected.

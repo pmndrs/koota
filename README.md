@@ -637,6 +637,8 @@ Taken keys are refused and throw `[IDENTIFIER_TAKEN]` with assertions enabled. L
 const player = world.lookup(Name('kris')) ?? world.spawn(Name('kris'), Position)
 ```
 
+This holds inside a walk, hook or `world.defer` too. A [deferred](#deferred-structural-changes) `spawn` or `add` takes its exclusive keys at the call, so a later `lookup` in the same scope returns that entity.
+
 For values that multiple entities can share, such as user-entered names, set `exclusive: false`:
 
 ```ts

@@ -404,4 +404,16 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(second, Name('motor'))).toBe(motor);
     expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
   });
+
+  it('finds or creates each level of a path once inside a deferred scope', () => {
+    const arms: Entity[] = [];
+    world.defer(() => {
+      for (let i = 0; i < 3; i++) {
+        const robot = world.lookup(Name('robot')) ?? world.spawn(Name('robot'));
+        arms.push(world.lookup(robot, Name('arm')) ?? world.spawn(Name('arm'), ChildOf(robot)));
+      }
+    });
+    expect(new Set(arms).size).toBe(1);
+    expect(world.lookup(Name('robot'), Name('arm'))).toBe(arms[0]);
+  });
 });
