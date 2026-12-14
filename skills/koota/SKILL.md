@@ -66,7 +66,6 @@ actions(world).spawnPlayer()
 - `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
 - In a system that runs every frame, pass frame values to the `each` callback with `Global(Trait)`. A callback that reads a `const` from outside it walks several times slower.
 - Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
-- Cache row mappings by table `id` and `revision` within a world until reset. Value edits leave the revision unchanged. Check `offset` separately. Temporary tables have id zero and a fresh revision on every visit.
 - `eachTable` keeps all query traits in tables, including filters, until the world resets or is destroyed, and brings back any Koota made sparse. A trait set to sparse makes it throw. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
 - Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
