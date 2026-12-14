@@ -11,7 +11,7 @@ export const diskCode = /* wgsl */ `
   // lanes so knots shear apart without winding the whole texture tighter with every orbit.
   fn orbit(turn: f32, lane: f32, lanes: f32, knots: f32) -> f32 {
     let rate = 0.43 * exp(-1.5 * lane / lanes);
-    let at = fract(turn - frame.diskTime * rate) * knots;
+    let at = fract(turn - frame.viewTime * rate) * knots;
     let i = floor(at);
     let next = select(i + 1.0, 0.0, i + 1.0 >= knots);
     return mix(knot(lane + knots, i), knot(lane + knots, next), smoothstep(0.0, 1.0, fract(at)));
@@ -26,18 +26,21 @@ export const diskCode = /* wgsl */ `
 
   // Gas moving toward the eye beams more light into it than gas moving away.
   fn plasma(u: f32, direction: vec3f, momentum: f32) -> f32 {
-    if (u <= 1.0 / 26.0 || u >= 1.0 / 4.8) {
+    if (u <= 1.0 / 56.0 || u >= 1.0 / 4.8) {
       return 0.0;
     }
     let r = 1.0 / u;
     let radius = log(r / 6.0);
-    let turn = atan2(direction.x, direction.z) / 6.283185;
-    let eddies = flow(turn, radius, 6.0, 9.0) - 0.5;
-    let streaks = flow(turn, radius + 0.12 * eddies, 18.0, 23.0) - 0.5;
+    let angle = atan2(direction.x, direction.z);
+    let spiral = angle / 6.283185 + 0.27 * radius;
+    let eddies = flow(spiral, radius, 6.0, 9.0) - 0.5;
+    let streaks = flow(spiral, radius + 0.12 * eddies, 18.0, 23.0) - 0.5;
     let density = exp2(3.5 * eddies + 3.8 * streaks);
-    let fade = smoothstep(4.8, 6.2, r) * (1.0 - smoothstep(14.0, 26.0, r));
+    // Hot streams overlap the inner edge of the volume before joining the disk.
+    let fade = smoothstep(4.8, 6.2, r) * (1.0 - smoothstep(27.0, 56.0, r));
+    let streams = 0.2 * smoothstep(9.0, 22.0, r) * frame.heat * plunge(angle, log(r));
     let boost = 1.0 / (1.0 + momentum * u * sqrt(u));
-    return density * fade * pow(7.0 * u, 2.8) * boost * boost;
+    return density * fade * (pow(7.0 * u, 2.8) + streams) * boost * boost;
   }
 
   // Trace a Schwarzschild light ray through an angle in its orbital plane. The two components
@@ -58,18 +61,25 @@ export const diskCode = /* wgsl */ `
   }
 
   // Sample at the centers of the same two pixel blocks that dither the galaxy.
-  fn accretionDisk(pixel: vec2f, threshold: f32, sky: vec3f) -> vec3f {
+  fn accretionDisk(pixel: vec2f, threshold: f32, background: vec3f) -> vec3f {
     if (frame.lensMass <= 0.0 || frame.heat <= 0.0) {
-      return sky;
+      return background;
     }
     let distance = frame.lensDepth / frame.lensMass;
+    if (distance >= 1e11 || distance <= 3.0) { return background; }
     let shadow = frame.scale * shadowRadius / (distance * frame.pixel);
-    if (shadow < 1.0 || distance <= 3.0) {
-      return sky;
-    }
+    // Adjust to the bright nucleus and crossfade as the inner disk resolves.
+    let near = frame.heat * (1.0 - smoothstep(12.0, 22.0, log(distance)));
+    let starlight = smoothstep(0.45, 0.95, luminance(background));
+    var sky = background * (1.0 - 0.72 * near * (1.0 - starlight));
     let ray = lensRay(pixel, distance);
     let b = ray.b;
-    if (b <= 0.0 || b > 28.0) {
+    if (frame.supply > 0.0) {
+      let gas = textureLoad(inflow, vec2i(blockAt(pixel)), 0);
+      let weight = smoothstep(9.0, 28.0, distance) * (1.0 - smoothstep(1e10, 1e11, distance));
+      sky += weight * smoothstep(shadowRadius, 11.0, b) * (gas.rgb - gas.a * sky);
+    }
+    if (shadow < 1.0 || b <= 0.0 || b > 58.0) {
       return sky;
     }
 

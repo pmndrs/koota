@@ -37,6 +37,6 @@ export function drawFlashes(world: World) {
     const [x, y, z] = flash.position;
     const [r, g, b] = flash.color;
     const size = flash.from + (flash.to - flash.from) * grown;
-    addSprite(renderer, renderer.glows, x, y, z, size, r, g, b, (1 - t) ** 2);
+    addSprite(renderer, 'flash', x, y, z, size, r, g, b, (1 - t) ** 2);
   });
 }

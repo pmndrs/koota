@@ -2,6 +2,7 @@ import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
 import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { createDustTexture } from './dust';
+import { inflowCode } from './inflow';
 import { starlightCode } from './starlight';
 
 // What every shader sees each frame: the camera's matrices, the canvas size in pixels, how many
@@ -9,7 +10,8 @@ import { starlightCode } from './starlight';
 // many pixels make one of the page's, so pixel sizes look the same on any screen. Then the black
 // hole: its direction from the camera, its mass as the length GM / c² in kiloparsecs, zero when
 // nothing bends light, and its distance. Then how much the light is scaled before it is mapped to
-// the screen, how far the camera is from what it looks at, and the disk's heat and time in seconds
+// the screen, how far the camera is from what it looks at, the disk's heat, viewing time in seconds
+// and gas supply
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -26,7 +28,8 @@ const frameCode = /* wgsl */ `
     exposure: f32,
     distance: f32,
     heat: f32,
-    diskTime: f32,
+    viewTime: f32,
+    supply: f32,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -69,6 +72,17 @@ const frameCode = /* wgsl */ `
     return dot(color, vec3f(0.2126, 0.7152, 0.0722));
   }
 
+  // Follow the same winding ridges through the volume and the lensed disk.
+  // The pattern turns while highlights run down it toward smaller radii.
+  fn plunge(angle: f32, lane: f32) -> f32 {
+    let time = frame.viewTime;
+    let phase = angle + 1.65 * lane - 0.42 * time;
+    let crest = 0.5 + 0.5 * cos(3.0 * phase + 0.75 * sin(phase + lane));
+    let rush = 3.4 + 1.2 * sin(11.0 * lane + 3.6 * time + phase);
+    let weight = smoothstep(2.1, 3.0, lane) * (1.0 - smoothstep(5.0, 7.5, lane));
+    return mix(1.0, 0.24 + rush * crest * crest * crest * crest, weight);
+  }
+
   // Encodes linear color as sRGB
   fn encode(c: vec3f) -> vec3f {
     let low = c * 12.92;
@@ -85,6 +99,20 @@ const frameCode = /* wgsl */ `
   // of light keep to. This is the block a pixel is in
   fn blockAt(pixel: vec2f) -> vec2f {
     return floor(pixel / (2.0 * frame.pixel));
+  }
+
+  // Stylized lens falloff. Both spike pairs peak on axis. Moving toward
+  // the sides dims the vertical pair first, and moving up or down reverses it.
+  fn diffraction(ray: vec2f) -> vec2f {
+    let offset = ray * ray;
+    return exp2(-4.0 * offset - 15.0 * offset.yx);
+  }
+
+  // The 4 by 4 Bayer pattern is fixed to the sky or to the center of a star.
+  fn dither(block: vec2f) -> f32 {
+    let bayer = array(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    let place = vec2u(vec2i(block)) & vec2u(3u);
+    return (bayer[place.y * 4u + place.x] + 0.5) / 16.0;
   }
 
   // The block a point in clip space lands in
@@ -104,9 +132,8 @@ const frameCode = /* wgsl */ `
 // pixel or so across. Dark matter is a hard square that stands for much matter, so a square that
 // grows past eight of the page's pixels breaks into four half as wide, scattered about it, and each
 // of those again, three times over. Each stellar population has four associations
-// of sixteen samples. A star stays one block however close the camera comes and is told from
-// the rest by its light, as through a telescope. A bright one spills into a glare around it, and
-// the brightest show the four spikes a mirror's supports spread a point into. Gas and its dust
+// of sixteen samples. A distant star fits in one block. On approach it resolves into a disk.
+// Bright ones spill into a glare with four spikes from the mirror supports. Gas and its dust
 // are drawn together first, so the dust can dim and redden stars and nebulae behind it
 const pointCode = /* wgsl */ `
   ${frameCode}
@@ -133,6 +160,9 @@ const pointCode = /* wgsl */ `
     @location(1) corner: vec2f,
     @location(2) depth: f32,
     @location(3) @interpolate(flat) block: vec2f,
+    @location(4) @interpolate(flat) radius: f32,
+    @location(5) @interpolate(flat) twinkle: f32,
+    @location(6) @interpolate(flat) spikes: vec2f,
   };
 
   // A corner of a particle's quad, as wide as wanted in pixels but no smaller than the smallest
@@ -216,7 +246,7 @@ const pointCode = /* wgsl */ `
     if (all(tint == vec3f(0.0))) {
       return out;
     }
-    let root = mixBits(u32(keys[particle]));
+    var key = mixBits(u32(keys[particle]));
     if (star || layer.shape < 0.5) {
       let age = ages[particle];
       let member = leaf / 4u;
@@ -227,10 +257,10 @@ const pointCode = /* wgsl */ `
         if (share == 0.0) { return out; }
       }
       let radius = birthRadii[particle];
-      let group = quarterKey(root, leaf % 4u);
+      let group = quarterKey(key, leaf % 4u);
       center += association(group, radius, age);
       if (star) {
-        let key = quarterKey(group, member);
+        key = quarterKey(group, member);
         let visible = transmission(group, key, age);
         if (visible == 0.0) { return out; }
         // Birth offsets and relative velocities remain fixed for each member. Its position
@@ -251,7 +281,6 @@ const pointCode = /* wgsl */ `
       if ((leaf & ((1u << (2u * (3u - broken))) - 1u)) != 0u) {
         return out;
       }
-      var key = root;
       for (var j = 1u; j <= broken; j++) {
         key = quarterKey(key, (leaf >> (2u * (3u - j))) & 3u);
         let opening = clamp(level - f32(j - 1u), 0.0, 1.0);
@@ -262,24 +291,31 @@ const pointCode = /* wgsl */ `
     }
     let corner = cornerOf(index);
     let view = frame.view * vec4f(center, 1.0);
+    if (view.z >= 0.0) { return out; }
     let clip = frame.projection * view;
     let wanted = size * frame.scale / -view.z;
     out.corner = corner;
     out.depth = -view.z;
     if (star) {
-      // A star's light is its share of its cluster's, which grows as the square of how near the
-      // cluster is, as a point's does, until the reference diameter spans sixteen blocks.
-      // From there it holds, as through a telescope, which spreads stars apart without brightening
-      // them, so a close view keeps its faint stars among the bright
+      // Cap surface brightness as the point resolves. Its apparent radius still grows
+      // with its own projected diameter, even when the camera is inside the population.
       let across = wanted / (2.0 * frame.pixel);
       let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
       out.block = blockAt(uv * frame.viewport);
-      out.tint = tint * pow(min(across, 16.0), 2.0) * throughDust(uv, out.depth);
-      // How many blocks out its spikes and its glare still show, twelve at most
+      let light = tint * pow(min(across, 16.0), 2.0);
+      out.tint = light * throughDust(uv, out.depth);
+      out.radius = stellarRadius(across, luminance(light));
+      let ray = normalize(view.xyz).xy;
+      out.twinkle = twinkle(key, ray);
+      out.spikes = diffraction(ray);
       let lit = luminance(out.tint) * frame.exposure;
       let spikes = ceil(log2(lit / 15.0));
       let glare = floor(sqrt(max(log(lit / 0.15) / log(6.0), 0.0)));
-      out.position = blockCorner(out.block, corner, clamp(max(spikes, glare), 0.0, 12.0), clip);
+      // Interpolate the distance in aura radii at full resolution across the quad.
+      let aura = 1.9 * out.radius + 2.6 * smoothstep(2.0, 14.0, lit);
+      let reach = max(clamp(max(spikes, glare), 0.0, 12.0), ceil(2.7 * aura));
+      out.corner = corner * ((reach + 0.5) / max(aura, 0.001));
+      out.position = blockCorner(out.block, corner, reach, clip);
       return out;
     }
     let placed = placeQuad(clip, corner, wanted, layer.smallest);
@@ -404,19 +440,29 @@ const pointCode = /* wgsl */ `
   @fragment
   fn fragmentMain(in: Varyings) -> Light {
     if (layer.shape > 1.5) {
-      // A star's own block shows its light. The glare around it falls to a sixth with each block
-      // of distance squared, and the spikes along each axis start at a hundredth and halve with
-      // each block. Whatever would show fainter than 0.15 on the screen is left out, so a faint
-      // star is one crisp block and a brighter one grows block by block. The block shows no
-      // brighter than 2 and the glare than 0.8, past which any color washes out to white, so a
-      // bright star keeps the color of its age
-      let apart = abs(blockAt(in.position.xy) - in.block);
+      // A distant point spills into adjacent blocks and four spikes. Cap the
+      // brightness of the center and glare separately to preserve the star's color.
+      let delta = blockAt(in.position.xy) - in.block;
+      let apart = abs(delta);
       let r2 = dot(apart, apart);
       let glare = pow(6.0, -r2);
-      let spike = select(0.0, 0.01 * exp2(1.0 - max(apart.x, apart.y)), min(apart.x, apart.y) < 0.5);
+      let strength = select(0.0, in.spikes.x, delta.y == 0.0)
+                   + select(0.0, in.spikes.y, delta.x == 0.0);
+      let spike = 0.01 * strength * exp2(1.0 - max(apart.x, apart.y));
       let lit = luminance(in.tint) * frame.exposure;
       let spilled = min(max(max(glare, spike) - 0.15 / max(lit, 1e-6), 0.0), 0.8 / max(lit, 1e-6));
-      return split(in.tint * select(spilled, min(1.0, 2.0 / max(lit, 1e-6)), r2 < 0.5), 0.0, in.depth);
+      let peak = in.tint * min(1.0, 2.0 / max(lit, 1e-6));
+      var light = select(in.tint * spilled, peak, r2 < 0.5);
+      if (in.radius > 0.0) {
+        let disk = resolvedStar(delta, in.radius, peak, strength);
+        light = mix(light, disk, smoothstep(0.0, 1.0, in.radius));
+      }
+      if (lit > 2.0 || in.radius > 0.0) {
+        let aura = exp2(-dot(in.corner, in.corner));
+        light += 0.033 * aura * max(vec3f(0.0), mix(vec3f(luminance(peak)), peak, 1.5));
+      }
+      // Modulate the finished light so the disk and spikes keep their shape.
+      return split(light * in.twinkle, 0.0, in.depth);
     }
     if (layer.shape > 0.5) {
       return split(in.tint, 0.0, in.depth);
@@ -427,9 +473,7 @@ const pointCode = /* wgsl */ `
   }
 `;
 
-// Points of light are quads facing the camera, sized in the page's pixels, with the four thin
-// spikes a telescope's mirror supports spread a bright star into. They are drawn in blocks, as
-// the stars are
+// Flashes and unresolved galactic nuclei share the same grid as the stars.
 const spriteCode = /* wgsl */ `
   ${frameCode}
   struct Varyings {
@@ -438,6 +482,8 @@ const spriteCode = /* wgsl */ `
     @location(1) depth: f32,
     @location(2) half: f32,
     @location(3) @interpolate(flat) block: vec2f,
+    @location(4) @interpolate(flat) spikes: vec2f,
+    @location(5) @interpolate(flat) nucleus: f32,
   };
 
   @vertex
@@ -445,7 +491,8 @@ const spriteCode = /* wgsl */ `
     @builtin(vertex_index) index: u32,
     @location(0) center: vec3f,
     @location(1) size: f32,
-    @location(2) color: vec4f,
+    @location(2) color: vec3f,
+    @location(3) nucleus: f32,
   ) -> Varyings {
     let corner = cornerOf(index);
     var out: Varyings;
@@ -453,11 +500,14 @@ const spriteCode = /* wgsl */ `
     // within a fraction of a black hole's size, far finer than single precision holds far from
     // the galaxy's middle
     let view = vec4f((frame.view * vec4f(center, 0.0)).xyz - vec3f(0.0, 0.0, frame.distance), 1.0);
+    if (view.z >= 0.0) { return out; }
     // A point's light falls as the square of its distance, and its spikes shrink with it. Within
     // forty kiloparsecs, about the first view, it shows in full
     let near = min(1.0, 40.0 / max(-view.z, 1e-3));
     out.half = size * 0.5 * near;
-    out.color = color.rgb * color.a * near * near;
+    out.color = color * near * near;
+    out.nucleus = nucleus;
+    out.spikes = diffraction(normalize(view.xyz).xy);
     let clip = frame.projection * view;
     out.block = blockOf(clip);
     out.position = blockCorner(out.block, corner, ceil(out.half * 0.5), clip);
@@ -465,16 +515,23 @@ const spriteCode = /* wgsl */ `
     return out;
   }
 
-  // A core about two pixels across and a spike along each axis about one pixel thick, both
-  // measured in the page's pixels from the middle of each block, the spikes fading toward their tips
   @fragment
   fn fragmentMain(in: Varyings) -> Light {
-    let across = abs(blockAt(in.position.xy) - in.block) * 2.0;
+    let delta = blockAt(in.position.xy) - in.block;
+    let across = abs(delta) * 2.0;
+    if (in.nucleus > 0.5) {
+      // A hot core spills into a warm halo. Anchor its dither to the source.
+      let r2 = dot(across, across) / max(in.half * in.half, 1e-6);
+      let core = exp2(-260.0 * r2);
+      let halo = exp2(-10.0 * r2);
+      let grain = floor(4.0 * halo + dither(delta)) * 0.25;
+      let glow = vec3f(0.112, 0.055, 0.021) * mix(halo, grain, 0.76);
+      return split(in.color * (core + glow), 0.0, in.depth);
+    }
     let along = min(across / max(in.half, 1e-3), vec2f(1.0));
     let core = exp(-dot(across, across) / 2.0);
-    let spikes = (1.0 - along.x) * (1.0 - along.x) * exp(-across.y * across.y * 2.0)
-      + (1.0 - along.y) * (1.0 - along.y) * exp(-across.x * across.x * 2.0);
-    return split(in.color * min(core + 0.6 * spikes, 1.0), 0.0, in.depth);
+    let spikes = (1.0 - along) * (1.0 - along) * exp(-2.0 * across.yx * across.yx);
+    return split(in.color * min(core + 0.6 * dot(in.spikes, spikes), 1.0), 0.0, in.depth);
   }
 `;
 
@@ -489,6 +546,7 @@ const toneCode = /* wgsl */ `
   @group(1) @binding(2) var gasBehind: texture_2d<f32>;
   @group(1) @binding(3) var gasFront: texture_2d<f32>;
   @group(1) @binding(4) var linear: sampler;
+  @group(1) @binding(5) var inflow: texture_2d<f32>;
 
   // The fraction of light that escapes a mixture of emitters and absorbers. Near zero,
   // use the first two terms of the series to keep faint glows accurate.
@@ -581,19 +639,15 @@ const toneCode = /* wgsl */ `
     let brightness = luminance(color);
     let gas = smoothstep(0.6, 1.0, luminance(glow) / max(luminance(light), 1e-6));
     let steps = mix(64.0, 24.0, smoothstep(0.12, 0.5, brightness) * gas);
-    // Each block of two by two of the page's pixels rounds up or down by its place in a 4 by 4
-    // Bayer matrix
-    let bayer = array(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
     let block = blockAt(position.xy);
-    let place = vec2u(block) % 4u;
-    let threshold = (bayer[place.y * 4u + place.x] + 0.5) / 16.0;
+    let threshold = dither(block);
     let stepped = floor(brightness * steps + threshold) / steps;
     let sky = min(color * stepped / max(brightness, 1e-4), vec3f(1.0));
     return vec4f(accretionDisk((block + 0.5) * 2.0 * frame.pixel, threshold, sky), 1.0);
   }
 `;
 
-// Each sprite is eight numbers in a row: its position, its size, its color and opacity
+// Each sprite is eight numbers in a row: position, size, color and shape.
 export const SPRITE_STRIDE = 8;
 export type SpriteBatch = { data: Float32Array; count: number; buffer: GPUBuffer };
 // The sprite columns of a layer's particles, each uploaded from the table column of its name
@@ -766,6 +820,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
               texture: {},
             })),
             { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+            { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
           ],
         }),
       ],
@@ -792,6 +847,8 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     const points = [view(width, height), view(width, height)];
     const gas = [view(columns, rows), view(columns, rows)];
     const dust = view(columns, rows);
+    // Only the point pass reads dust. Reuse its storage for the inflow before tone mapping.
+    const inflow = dust;
     const attachment = (view: GPUTextureView): GPURenderPassColorAttachment => ({
       view,
       loadOp: 'clear',
@@ -804,6 +861,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       rows,
       gasPass: { colorAttachments: [...gas, dust].map(attachment) },
       pointPass: { colorAttachments: points.map(attachment) },
+      inflowPass: { colorAttachments: [attachment(inflow)] },
       dustGroup: device.createBindGroup({
         layout: pointPipeline.getBindGroupLayout(2),
         entries: [
@@ -813,7 +871,10 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       }),
       group: device.createBindGroup({
         layout: tonePipeline.getBindGroupLayout(1),
-        entries: [...points, ...gas, linear].map((resource, binding) => ({ binding, resource })),
+        entries: [...points, ...gas, linear, inflow].map((resource, binding) => ({
+          binding,
+          resource,
+        })),
       }),
       destroy() {
         for (const texture of textures) texture.destroy();
@@ -848,6 +909,14 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     frameGroup,
     frameData,
     pointPipeline,
+    inflowPipeline: device.createRenderPipeline({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, cloudLayout] }),
+      vertex: { module: toneModule },
+      fragment: {
+        module: device.createShaderModule({ code: frameCode + inflowCode }),
+        targets: [{ format: target.format }],
+      },
+    }),
     cloudGroup: device.createBindGroup({
       layout: cloudLayout,
       entries: [
@@ -887,7 +956,8 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
             attributes: [
               { shaderLocation: 0, offset: 0, format: 'float32x3' },
               { shaderLocation: 1, offset: 12, format: 'float32' },
-              { shaderLocation: 2, offset: 16, format: 'float32x4' },
+              { shaderLocation: 2, offset: 16, format: 'float32x3' },
+              { shaderLocation: 3, offset: 28, format: 'float32' },
             ],
           },
         ],
@@ -900,9 +970,10 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     }),
     // How much light is scaled before it is mapped to the screen, set by the frontend
     exposure: 1 / 0.6,
+    viewTime: 0,
     // Where the black hole that bends light is, and its mass as GM / c² in kiloparsecs, zero to
     // bend nothing
-    lens: { x: 0, y: 0, z: 0, mass: 0, heat: 0, time: 0 },
+    lens: { x: 0, y: 0, z: 0, mass: 0, heat: 0, supply: 0 },
     // What the camera looks at, which sprites are placed from
     origin: [0, 0, 0] as [number, number, number],
     glows: spriteBatch(),
@@ -914,7 +985,7 @@ export type Renderer = Awaited<ReturnType<typeof createRenderer>>;
 /** Adds a point of light to a batch, growing it when full. */
 export function addSprite(
   renderer: Renderer,
-  batch: SpriteBatch,
+  shape: 'flash' | 'nucleus',
   x: number,
   y: number,
   z: number,
@@ -924,6 +995,7 @@ export function addSprite(
   b: number,
   opacity: number
 ) {
+  const batch = renderer.glows;
   if ((batch.count + 1) * SPRITE_STRIDE > batch.data.length) {
     const data = new Float32Array(batch.data.length * 2);
     data.set(batch.data);
@@ -940,10 +1012,10 @@ export function addSprite(
   data[at + 1] = y - renderer.origin[1];
   data[at + 2] = z - renderer.origin[2];
   data[at + 3] = size;
-  data[at + 4] = r;
-  data[at + 5] = g;
-  data[at + 6] = b;
-  data[at + 7] = opacity;
+  data[at + 4] = r * opacity;
+  data[at + 5] = g * opacity;
+  data[at + 6] = b * opacity;
+  data[at + 7] = shape === 'nucleus' ? 1 : 0;
 }
 
 /** Puts the black hole in the camera's frame: its direction and its distance. */
@@ -961,6 +1033,8 @@ function placeLens(renderer: Renderer, camera: Camera) {
   frameData.set([seen[0] / distance, seen[1] / distance, seen[2] / distance], 37);
   frameData[40] = lens.mass;
   frameData[41] = distance;
+  // Only march the volume between the galaxy view and the lensed inner disk.
+  frameData[46] = distance > 9 * lens.mass && distance < 1e11 * lens.mass ? lens.supply : 0;
 }
 
 /**
@@ -981,7 +1055,7 @@ export function draw(renderer: Renderer, camera: Camera) {
   frameData[42] = renderer.exposure;
   frameData[43] = camera.orbit[0];
   frameData[44] = renderer.lens.heat;
-  frameData[45] = renderer.lens.time;
+  frameData[45] = renderer.viewTime;
   device.queue.writeBuffer(renderer.frameBuffer, 0, frameData);
   if (renderer.glows.count > 0) {
     const { glows } = renderer;
@@ -1028,6 +1102,15 @@ export function draw(renderer: Renderer, camera: Camera) {
     pass.draw(4, renderer.glows.count);
   }
   pass.end();
+
+  if (frameData[46] > 0) {
+    const inflow = encoder.beginRenderPass(light.inflowPass);
+    inflow.setPipeline(renderer.inflowPipeline);
+    inflow.setBindGroup(0, renderer.frameGroup);
+    inflow.setBindGroup(1, renderer.cloudGroup);
+    inflow.draw(3);
+    inflow.end();
+  }
 
   const tone = encoder.beginRenderPass({
     colorAttachments: [

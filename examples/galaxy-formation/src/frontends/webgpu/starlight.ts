@@ -41,4 +41,36 @@ export const starlightCode = /* wgsl */ `
     let color = max(mix(vec3f(1.0), tint / bright, hue) * vec3f(1.0 + warmth, 1.0, 1.0 - warmth), vec3f(0.05));
     return share * bright * color / luminance(color);
   }
+
+  // Two slow rhythms per star. Use the unsnapped sightline so a camera turn
+  // shifts their phases smoothly, even while the star stays in one block.
+  fn twinkle(key: u32, ray: vec2f) -> f32 {
+    let seed = scatter(key ^ 0x5bd1e995u);
+    let phase = 6.283185 * seed.z;
+    let angle = 28.0 * dot(ray, seed.xy);
+    let t = frame.viewTime * (2.4 + 2.0 * seed.x);
+    return 1.0 + 0.09 * sin(t + phase + angle) + 0.055 * sin(2.3 * t + 2.0 * phase - angle);
+  }
+
+  // These are luminous samples of a population. Exaggerate their angular size
+  // on approach, keeping the distant points and the faintest members small.
+  fn stellarRadius(across: f32, light: f32) -> f32 {
+    let growth = max(across / 42.0 - 1.0, 0.0) * sqrt(light / (light + 6.0));
+    return 12.0 * growth / (12.0 + growth);
+  }
+
+  // Dither the surface in the star's own blocks so the pattern travels with it.
+  fn resolvedStar(delta: vec2f, radius: f32, tint: vec3f, spike: f32) -> vec3f {
+    let r = length(delta);
+    let white = vec3f(luminance(tint));
+    let rim = max(0.05 * white, mix(white, tint, 2.2));
+    let threshold = dither(delta);
+    let level = floor(4.0 * smoothstep(0.0, radius + 0.5, r) + threshold);
+    let disk = mix(mix(tint, white, 0.55), 0.32 * rim, level * 0.25);
+    let gap = max(r - radius, 0.0);
+    let halo = floor(4.0 * exp2(-3.5 * gap / (radius + 0.5)) + threshold);
+    let ray = floor(4.0 * max(1.0 - gap / (radius + 3.0), 0.0));
+    let glow = rim * (0.025 * halo + 0.055 * ray * spike);
+    return mix(disk, glow, smoothstep(0.0, 1.0, gap));
+  }
 `;

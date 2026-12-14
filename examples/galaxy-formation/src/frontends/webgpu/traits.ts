@@ -15,7 +15,7 @@ export const Frame = trait({ stellarMass: 0 });
 // galaxy's center. Within the softening the well is nearly flat, so it hops between neighbors. A
 // real black hole would drift along the middle of those hops, so the marker eases after them. The
 // camera closes in to the size of the black hole, so it is kept in doubles
-export const Marker = trait({ position: [0, 0, 0], velocity: [0, 0, 0] });
+export const Marker = trait({ position: [0, 0, 0], velocity: [0, 0, 0], glow: 0 });
 
 // A burst of light that changes size and fades where something happened. It changes from one
 // size to another, in the page's pixels, over its life in seconds

@@ -41,20 +41,27 @@ export function followBlackHoles(world: World) {
   vec3.copy(world.get(WebGPURenderer)!.origin, position);
 }
 
-/** Draws distant black holes as points and supplies the lens and disk of the one in focus. */
+/** Draws unresolved nuclei and supplies the lens and disk of the one in focus. */
 export function drawBlackHoles(world: World) {
   const renderer = world.get(WebGPURenderer)!;
-  const distance = world.get(OrbitCamera)!.orbit[0];
-  world.query(R(BlackHole, Marker)).each((hole, { position: [x, y, z] }) => {
-    // Gas falling in shines as the share of the Eddington limit it feeds at, which for a million
-    // suns is 30 billion suns, so a black hole feeding at a hundredth of its limit is a bright
-    // point at the galaxy's heart, one near its limit a quasar outshining the galaxy, and a quiet
-    // one nothing at all. Most of that light comes from within a few shadows of the black hole,
-    // each of radius 3√3 GM / c². The point fades as the shadow comes into view
+  const { orbit, fov } = world.get(OrbitCamera)!;
+  const scale = renderer.cssHeight / (2 * Math.tan(fov / 2) * orbit[0]);
+  const pace = world.get(Pace)!;
+  const seconds = pace.speed > 0 ? pace.seconds : 0;
+  const follow = 1 - Math.exp(-seconds / 0.3);
+  world.query(R(BlackHole), Marker).each((hole, marker) => {
+    // Luminosity scales with mass and Eddington ratio. Compress the range to show faint nuclei.
+    const light = 2 * Math.log1p(Math.cbrt((hole.mass * hole.eddingtonRatio) / 80));
+    marker.glow += (light - marker.glow) * follow;
+    const {
+      position: [x, y, z],
+      glow,
+    } = marker;
+    // Fade into the lensed disk as the shadow reaches two pixels in radius.
     const shadow = (3 * Math.sqrt(3) * G * hole.mass) / LIGHT_SPEED ** 2;
-    const resolved = Math.min(Math.max((shadow / distance - 2e-4) / 2e-3, 0), 1);
-    const light = 200 * hole.eddingtonRatio * (hole.mass / 1e6) * (1 - resolved);
-    addSprite(renderer, renderer.glows, x, y, z, 16, light, light, 1.1 * light, 1);
+    const fade = 1 - Math.min(1, (shadow * scale) / 2);
+    if (fade === 0 || glow < 1e-4) return;
+    addSprite(renderer, 'nucleus', x, y, z, 28 + 5 * glow, glow, 0.86 * glow, 0.65 * glow, fade);
   });
 
   const lens = renderer.lens;
@@ -62,16 +69,15 @@ export function drawBlackHoles(world: World) {
   if (!first) {
     lens.mass = 0;
     lens.heat = 0;
+    lens.supply = 0;
     return;
   }
   const hole = first.get(BlackHole)!;
   [lens.x, lens.y, lens.z] = first.get(Marker)!.position;
   lens.mass = (G * hole.mass) / LIGHT_SPEED ** 2;
   // Compress the range of feeding rates so even a trickle shows, and ease over individual steps.
-  // Disk orbits run in viewing seconds since a single galaxy step spans many orbits, and hold
-  // while the simulation is paused
-  const pace = world.get(Pace)!;
-  const seconds = pace.speed > 0 ? pace.seconds : 0;
-  lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * (1 - Math.exp(-seconds / 0.3));
-  lens.time += seconds;
+  lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * follow;
+  // Let the outer flow fill and drain more slowly than the core brightens.
+  // Use the feeding rate relative to the hole's mass as a proxy for the gas supply.
+  lens.supply += (Math.cbrt(hole.eddingtonRatio) - lens.supply) * (1 - Math.exp(-seconds / 1.5));
 }
