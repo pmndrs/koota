@@ -198,13 +198,16 @@ describe('Query rows', () => {
     const hot = Array.from({ length: 4 }, (_, i) => world.spawn(Heat({ value: i })));
     world.spawn(Heat, Hidden);
     const query = world.query(Heat, Not(Hidden));
+    const Scale = trait({ factor: 2 });
+    world.add(Scale);
+    const scaled = query.select(Read(Global(Scale)), Heat);
     const other = createWorld();
     other.spawn(Hidden);
     const double = () => {
       const seen: Entity[] = [];
-      query.eachTable((heat, { count, entities }) => {
+      scaled.eachTable(({ factor }, heat, { count, entities }) => {
         for (let row = 0; row < count; row++) {
-          heat.value[row] *= 2;
+          heat.value[row] *= factor;
           seen.push(entities[row]);
         }
       });
@@ -509,14 +512,130 @@ describe('Query rows', () => {
     expect(entity.get(Position)!.x).toBe(3);
   });
 
-  it('refuses a world trait, which has no column', () => {
+  it.each(['table', 'sparse'] as const)(
+    'passes the same world value between %s columns for the entire walk',
+    (storage) => {
+      const Position = trait({ x: 0 }).setStorage(storage);
+      const Velocity = trait({ x: 2 }).setStorage(storage);
+      const Time = trait({ delta: 1 }).setStorage(storage === 'table' ? 'sparse' : 'table');
+      world.add(Time);
+      const a = world.spawn(Position, Velocity);
+      const b = world.spawn(Position, Velocity);
+      const moving = world.query(Position, Read(Global(Time), Velocity));
+
+      for (let step = 1; step <= 3; step++) {
+        moving.eachRow((position, time, velocity, row) => {
+          expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
+          expectTypeOf(velocity.x).toEqualTypeOf<readonly number[]>();
+          expect(time.delta).toBe(step);
+          position.x[row] += velocity.x[row] * time.delta;
+          world.set(Time, { delta: step + 1 });
+        });
+      }
+      expect([a.get(Position)!.x, b.get(Position)!.x]).toEqual([12, 12]);
+    }
+  );
+
+  it('reads multiple world values on filtered rows and refreshes tuples on the next walk', () => {
+    const Point = trait({ x: 0 });
+    const Scale = trait({ factor: 2 });
+    const Origin = trait({ xy: f32([1, 0]) });
+    world.add(Scale, Origin);
+    world.spawn(Point({ x: -1 }));
+    world.spawn(Point({ x: 3 }));
+    const positive = world
+      .query(
+        Point,
+        Where(Point, (point) => point.x > 0)
+      )
+      .select(Read(Global(Origin), Point, Global(Scale)));
+    const seen: number[] = [];
+    const project = () =>
+      positive.eachRow((origin, point, scale, row) => {
+        seen.push((point.x[row] - origin.xy[0]) * scale.factor);
+      });
+    project();
+    world.set(Origin, { xy: [2, 0] });
+    project();
+    expect(seen).toEqual([4, 2]);
+  });
+
+  it('rejects writes to a shared world record and lets the next walk read it again', () => {
+    const Position = trait({ x: 0 });
+    const Time = trait({ delta: 1 });
+    world.add(Time);
+    world.spawn(Position);
+    const moving = world.query(Position, Read(Global(Time)));
+    expect(() =>
+      moving.eachRow((_, time) => {
+        // @ts-expect-error A read-only world value also rejects assignment at runtime.
+        time.delta = 5;
+      })
+    ).toThrow(TypeError);
+    expect(world.get(Time)!.delta).toBe(1);
+    world.set(Time, { delta: 2 });
+    moving.eachTable((_, time) => expect(time.delta).toBe(2));
+  });
+
+  it('keeps the outer world value across tables and nested walks', () => {
+    const Position = trait({ x: 0 });
+    const Time = trait({ delta: 1 }).setStorage('sparse');
+    world.add(Time);
+    world.spawn(Position);
+    world.spawn(Position, trait());
+    const moving = world.query(Position).select(Read(Global(Time)), Position);
+    const seen: number[] = [];
+
+    moving.eachTable((time, position, { count }) => {
+      expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
+      world.set(Time, { delta: 3 });
+      moving.eachRow((inner, _, row) => {
+        expect(inner.delta).toBe(3);
+        expect(row).toBe(0);
+      });
+      for (let row = 0; row < count; row++) seen.push(position.x[row] + time.delta);
+    });
+    expect(seen).toEqual([1, 1]);
+    moving.eachTable((time) => expect(time.delta).toBe(3));
+  });
+
+  it('skips column walks while a world value or tag is missing without changing membership', () => {
+    const Position = trait({ x: 1 });
+    const Running = trait();
+    const Config = trait(() => ({ scale: 2 }));
+    const entity = world.spawn(Position);
+    const moving = world.query(Read(Global(Running)), Position, Read(Global(Config)));
+    const skipped = vi.fn();
+    moving.eachRow(skipped).eachTable(skipped);
+    world.add(Running);
+    moving.eachRow(skipped).eachTable(skipped);
+    expect(moving).toHaveLength(1);
+    expect(skipped).not.toHaveBeenCalled();
+
+    world.add(Config);
+    moving.eachRow((position, config, row) => {
+      expectTypeOf(config).toEqualTypeOf<Readonly<{ scale: number }>>();
+      expect(config).toBe(world.get(Config));
+      position.x[row] *= config.scale;
+    });
+    moving.eachTable((position, config, { count }) => {
+      for (let row = 0; row < count; row++) position.x[row] *= config.scale;
+    });
+    expect(entity.get(Position)!.x).toBe(4);
+    world.remove(Running);
+    moving.eachRow(skipped).eachTable(skipped);
+    expect(skipped).not.toHaveBeenCalled();
+  });
+
+  it('refuses writable world traits in column walks', () => {
     const Position = trait({ x: 0 });
     const Time = trait({ delta: 1 });
     world.add(Time);
     world.spawn(Position);
     const moving = world.query(Position, Global(Time));
 
-    expect(() => moving.eachRow(() => {})).toThrow(/trait of the world/);
+    expect(() => moving.eachRow(() => {})).toThrow(/R\(Global/);
+    expect(() => moving.eachTable(() => {})).toThrow(/R\(Global/);
 
     let rows = 0;
     moving.select(Position).eachRow(() => rows++);
@@ -560,6 +679,18 @@ describe('Sorted rows', () => {
       entities.map((_, i) => entities.length - 1 - i)
     );
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('passes a world value in sorted order with or without selected columns', () => {
+    const Time = trait({ delta: 2 });
+    world.add(Time);
+    world.spawn(Position({ x: 3 }));
+    world.spawn(Position({ x: 1 }));
+    const sorted = world.query(Position, Read(Global(Time))).sortBy(Position, byX);
+    const seen: number[] = [];
+    sorted.eachRow((position, time, row) => seen.push(position.x[row] * time.delta));
+    sorted.select(Read(Global(Time))).eachRow((time, row) => seen.push(time.delta, row));
+    expect(seen).toEqual([2, 6, 2, 1, 2, 0]);
   });
 
   it('refreshes the order after a walk writes the key', () => {

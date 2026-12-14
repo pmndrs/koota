@@ -255,6 +255,8 @@ export type CursorCompiler = {
   compilePool(cursor: string, store: string, pool: string): string | undefined;
   /** A read only copy of one row, which holds the values themselves. */
   createCopy(): object;
+  /** Fills a read-only copy when the walk knows the entity id instead of the row. */
+  readCopy(ctx: WorldContext, index: number, store: Store<any>, copy: object): void;
   /** Statements that fill a copy from the row the page and offset locals name. */
   compileCopy(copy: string, store: string, page: string, offset: string): string;
 };

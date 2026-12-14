@@ -80,13 +80,23 @@ world.query(Transform).eachRow((transform, row) => {
 ```
 
 > [!NOTE]
-> `eachRow` needs every selected trait on every entity, so it cannot select a trait under `Or` or `Not`, a `Global`, or a trait [set to sparse](../trait/introduction.md#specifying-storage) beside one that is not. The columns and the row are only good inside the callback.
+> `eachRow` needs every selected column on every entity, so it cannot select a trait under `Or` or `Not`, or a trait [set to sparse](../trait/introduction.md#specifying-storage) beside one that is not. The columns and the row are only good inside the callback.
+
+Use [`R(Global(Time))`](../advanced/query-modifiers.md#global) to pass a world value to `eachRow` or `eachTable`. Koota reads it once per walk. The same value goes to every callback, in selection order, regardless of how the world trait is stored.
+
+```js
+world
+  .query(Position, R(Velocity, Global(Time)))
+  .eachTable((position, velocity, { delta }, { count }) => {
+    for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * delta
+  })
+```
 
 Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 
 #### Whole tables
 
-`eachTable` calls you once per nonempty matching table. The selected columns come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
+`eachTable` calls you once per nonempty matching table. The selected columns and world values come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
 
 `id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows. Temporary tables use ID zero and a fresh revision per visit.
 
@@ -103,9 +113,9 @@ world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
 
 The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables.
 
-`eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
+`eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's row traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
 
-Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results. Read a `Global` from the world before the walk.
+Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results.
 
 As with `eachRow`, writes bypass change detection. Spawns, adds, removals and destroys wait until the outermost walk ends, so nested walks read the same rows and columns. Use `count` even when an array has spare capacity. Keep the table and its columns only for the callback.
 

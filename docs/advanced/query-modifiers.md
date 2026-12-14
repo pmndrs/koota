@@ -134,8 +134,9 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 > [!NOTE]
 >
 > - `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
-> - The value is the world's own and can be written like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
-> - `Global` is ignored inside `Not`, `Or` and tracking modifiers, and `eachRow` throws for a selection that has one.
+> - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
+> - `eachRow` and `eachTable` accept `R(Global(T))` and throw for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
+> - `Global` is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Read
 
@@ -159,11 +160,18 @@ world.query(R(Position, Velocity)).each((position, velocity) => {
 
 In `eachRow` and `eachTable`, TypeScript marks `Read` columns as read-only. The callback receives the original arrays without copying or freezing them. Writing through a `Read` column can leave sorted views stale. To write a column, select the trait without `Read`.
 
-`Read` can wrap a `Global` as well. The world's value is then read once, before the first entity.
+`Read` can wrap a `Global` as well. `each`, `eachRow` and `eachTable` read the world's value once before the first callback. Every callback in that walk gets the same value. A nested walk reads the world again.
 
 ```js
-world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+const moving = world.query(Position, R(Velocity, Global(Time)))
+
+moving.each((position, velocity, time) => {
   position.x += velocity.x * time.delta
+})
+
+// The same selection with columns and a row index
+moving.eachRow((position, velocity, time, row) => {
+  position.x[row] += velocity.x[row] * time.delta
 })
 ```
 
