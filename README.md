@@ -1207,14 +1207,17 @@ const [position, mass] = bodies.get(entity)
 position.x += mass.value
 
 // Select what you need. Read marks a trait you will not write
-const positionOf = bodies.select(Read(Position)).get
+const positions = bodies.select(Read(Position))
 
-world.query(Position, ChildOf('*')).each((position, parent) => {
-  position.x += positionOf(parent).x
+// Targeting is an exclusive relation, so each passes its one target
+world.query(Position, Targeting('*')).each((position, target) => {
+  position.x += positions.get(target).x
 })
 ```
 
 A value stays on its entity until the next `get` on the same view, so copy out what you need before finding another entity. A write is detected like a write in `each`. Assign a tuple field whole to write it.
+
+`get` is a function of its own, so a hot loop can take it off the view once with `const positionOf = positions.get` and call `positionOf(target)`.
 
 `get` assumes the entity is in the query, so check with `bodies.has(entity)` when it may not be. Development builds throw `[VIEW_MEMBER]` when it is not and production builds skip the check.
 
