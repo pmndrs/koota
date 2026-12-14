@@ -7,29 +7,37 @@ import { G, LIGHT_SPEED } from '../../units';
 import { addSprite } from './renderer';
 import { Marker, OrbitCamera, WebGPURenderer } from './traits';
 
-const target = vec3.create();
-
 /**
- * Eases where each black hole is shown after where it is, over about half a second, and keeps the
- * galaxy in view as it drifts by looking at the first. Sprites are placed from there.
+ * Sinking can move the black hole to a different gas neighbor in one step. Follow it with
+ * a critically damped spring so the camera keeps its velocity across those jumps.
  */
 export function followBlackHoles(world: World) {
-  // A black hole is first shown where it is
   world
     .query(Position, BlackHole, Not(Marker))
     .select(R(Position))
     .each(({ x, y, z }, entity) => entity.add(Marker({ position: [x, y, z] })));
 
-  const blend = 1 - Math.exp(-world.get(Pace)!.seconds / 0.5);
-  world.query(Marker, R(Position), BlackHole).each((marker, { x, y, z }) => {
-    vec3.set(target, x, y, z);
-    vec3.lerp(marker.position, marker.position, target, blend);
+  const camera = world.get(OrbitCamera)!;
+  const { seconds, speed } = world.get(Pace)!;
+  const dt = speed > 0 ? seconds : 0;
+  const decay = Math.exp(-3 * dt);
+  world.query(Marker, R(Position), BlackHole).each(({ position, velocity }, { x, y, z }) => {
+    // Bound the pull in view space. A small hop can span the screen when zoomed in.
+    const distance = Math.hypot(x - position[0], y - position[1], z - position[2]);
+    const pull = Math.min(1, (camera.orbit[0] * 0.08) / Math.max(distance, 1e-15));
+    for (let axis = 0; axis < 3; axis++) {
+      const target = axis === 0 ? x : axis === 1 ? y : z;
+      const gap = (target - position[axis]) * pull;
+      const change = (velocity[axis] - 3 * gap) * dt;
+      position[axis] += gap * (1 - decay) + change * decay;
+      velocity[axis] = (velocity[axis] - 3 * change) * decay;
+    }
   });
 
   const first = world.queryFirst(Marker, BlackHole);
   if (!first) return;
   const { position } = first.get(Marker)!;
-  vec3.copy(world.get(OrbitCamera)!.target, position);
+  vec3.copy(camera.target, position);
   vec3.copy(world.get(WebGPURenderer)!.origin, position);
 }
 

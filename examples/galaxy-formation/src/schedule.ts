@@ -49,7 +49,7 @@ export const schedule = [
  */
 export function runSteps(world: World, systems: typeof schedule, hasTime?: () => boolean) {
   const pace = world.get(Pace)!;
-  if (pace.seconds === 0 || world.query(Clock).length === 0) return false;
+  if (pace.seconds === 0 || world.query(Clock).length === 0) return { stepped: false, behind: false };
   const asked = pace.seconds * pace.speed;
   const start = world.get(Time)!.elapsed;
   pace.owed += asked;
@@ -63,12 +63,13 @@ export function runSteps(world: World, systems: typeof schedule, hasTime?: () =>
     stepped = true;
   }
 
-  const behind = hasTime && !hasTime();
-  const dropped = behind ? Math.max(pace.owed - covered, 0) : 0;
-  pace.owed = behind ? 0 : pace.owed - covered;
+  // A slow step can also overshoot. Keep that credit even if the budget ran out.
+  const balance = pace.owed - covered;
+  const dropped = Math.max(balance, 0);
+  pace.owed = Math.min(balance, 0);
   pace.rate += ((asked - dropped) / pace.seconds - pace.rate) * (1 - Math.exp(-pace.seconds));
   world.set(Pace, pace);
-  return stepped;
+  return { stepped, behind: dropped > 0 };
 }
 
 /** Supply a monotonic timestamp in milliseconds, or omit it to take one adaptive step. */

@@ -6,7 +6,7 @@ type Helper = { postMessage(message: Assignment): void; terminate(): void };
 type Assignment = { work: Work; control: Int32Array };
 export type Pool = ReturnType<typeof createPool>;
 
-const CHUNK = 64;
+const CHUNK = 16;
 const NEXT = 0;
 const PENDING = 1;
 const FAILED = 2;

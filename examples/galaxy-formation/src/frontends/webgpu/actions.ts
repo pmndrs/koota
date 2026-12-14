@@ -1,6 +1,8 @@
 import { createActions, getEntityId } from 'koota';
 import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
+import { Gas } from '../../gas/traits';
+import { Star } from '../../stars/traits';
 import { Brightness, OrbitCamera, Sprite, WebGPURenderer } from './traits';
 
 export const spriteActions = createActions((world) => ({
@@ -9,7 +11,14 @@ export const spriteActions = createActions((world) => ({
    * entity's id is under 2^24, which a single precision float holds exactly.
    */
   attach: () => {
-    world.add(Brightness);
+    // Star is added before the batch sheds Gas. Keep its last kernel even between snapshots.
+    if (!world.has(Brightness)) {
+      world.add(Brightness);
+      world.onAdd(Star, (entity) => {
+        const gas = entity.get(Gas);
+        if (gas && entity.has(Sprite)) entity.set(Sprite, { birthRadius: gas.smoothing });
+      });
+    }
     world.query(Position).add(Sprite);
     world
       .query(Position, Sprite)

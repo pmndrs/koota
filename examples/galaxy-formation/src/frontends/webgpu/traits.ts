@@ -1,11 +1,11 @@
 import { f32, required, trait } from 'koota';
 import type { Camera } from './camera';
+import { createPlayback } from './playback';
 import type { Renderer } from './renderer';
 
 export const WebGPURenderer = trait(required<Renderer>());
+export const Playback = trait(createPlayback);
 export const OrbitCamera = trait(required<Camera>());
-
-export const Readout = trait(required<HTMLElement>());
 
 // Total mass of the stars in the most recent simulation snapshot, in solar masses.
 export const Frame = trait({ stellarMass: 0 });
@@ -15,7 +15,7 @@ export const Frame = trait({ stellarMass: 0 });
 // galaxy's center. Within the softening the well is nearly flat, so it hops between neighbors. A
 // real black hole would drift along the middle of those hops, so the marker eases after them. The
 // camera closes in to the size of the black hole, so it is kept in doubles
-export const Marker = trait({ position: [0, 0, 0] });
+export const Marker = trait({ position: [0, 0, 0], velocity: [0, 0, 0] });
 
 // A burst of light that changes size and fades where something happened. It changes from one
 // size to another, in the page's pixels, over its life in seconds
@@ -32,17 +32,19 @@ export const Flash = trait({
  * What a body looks like, in single precision columns a renderer uploads as they are. The
  * simulation keeps doubles, so shading narrows them into these and nothing is packed again.
  *
- * Position and size are in kiloparsecs. Light is the body's color times its brightness. Key is a
- * number that stays with the body from frame to frame, for a renderer to scatter what it breaks
- * it into by. Drift is how far what a star cluster breaks into has spread each way along its path,
- * in kiloparsecs on each axis. Dust is how much a gas particle dims the light that passes through
- * it. Nebula is the light of the gas a young cluster ionizes around it.
+ * Position and size are in kiloparsecs. For stars, size is the random spread and drift adds
+ * shear in kpc along the orbit. Gas uses its velocity in kpc/Myr to stretch clouds along the flow.
+ * Key seeds the same light samples and cloud structure every frame. Dust attenuates
+ * background light and nebula is the emission from ionized gas around young stars.
  */
 export const Sprite = trait({
   position: f32([0, 0, 0]),
   light: f32([0, 0, 0]),
   size: f32(0),
   key: f32(-1),
+  // Stellar age in Myr and the radius of the parent gas kernel in kpc.
+  age: f32(0),
+  birthRadius: f32(0.3),
   drift: f32([0, 0, 0]),
   dust: f32(0),
   nebula: f32([0, 0, 0]),

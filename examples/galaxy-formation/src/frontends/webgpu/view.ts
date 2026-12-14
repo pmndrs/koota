@@ -1,0 +1,101 @@
+import { timeActions } from '../../time/actions';
+import { Pace } from '../../time/traits';
+import { createWorld } from '../../world';
+import { cameraActions, spriteActions } from './actions';
+import { createCamera } from './camera';
+import { formatReadout } from './readout';
+import { createRenderer } from './renderer';
+import { schedule } from './schedule';
+import type { FrameRequest, FrameResponse } from './simulation-worker';
+import { present } from './snapshot';
+import { Brightness, Frame, OrbitCamera, Playback, WebGPURenderer } from './traits';
+
+type Input =
+  | { type: 'resize'; width: number; height: number; ratio: number }
+  | { type: 'visibility'; hidden: boolean }
+  | { type: 'turn'; theta: number; phi: number }
+  | { type: 'zoom'; amount: number }
+  | { type: 'zoomDirection'; direction: number }
+  | { type: 'speed'; speed: number }
+  | { type: 'darkMatter' };
+
+export type SendInput = (input: Input) => void;
+
+/** The rendering world owns the GPU and exchanges a single upload buffer with the simulation. */
+export async function startView(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  report: (text: string) => void
+): Promise<SendInput> {
+  const renderer = await createRenderer(canvas);
+  renderer.layers.darkMatter.visible = false;
+  const world = createWorld();
+  world.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Frame, Brightness);
+  const camera = cameraActions(world);
+  const simulation = new Worker(new URL('./simulation-worker.ts', import.meta.url), {
+    type: 'module',
+  });
+  let hidden = false;
+  let data: Float32Array<ArrayBuffer> | undefined = new Float32Array(0);
+  let lastReadout = '';
+
+  function requestSnapshot() {
+    if (!data || hidden) return;
+    const request: FrameRequest = {
+      now: performance.now(),
+      data,
+      speed: world.get(Pace)!.speed,
+      visible: renderer.layers.darkMatter.visible,
+    };
+    simulation.postMessage(request, [data.buffer]);
+    data = undefined;
+  }
+
+  simulation.onmessage = ({ data: reply }: MessageEvent<FrameResponse>) => {
+    if (reply.frame) present(world, reply.frame);
+    world.set(Pace, { rate: reply.rate });
+    data = reply.data;
+    // When physics is behind, return the buffer as soon as the upload finishes.
+    if (reply.behind) requestSnapshot();
+    const text = formatReadout(world);
+    if (text !== lastReadout) report(text);
+    lastReadout = text;
+  };
+
+  function frame(now: number) {
+    if (!hidden) {
+      for (const system of schedule) system(world, now);
+      requestSnapshot();
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  return (input) => {
+    switch (input.type) {
+      case 'resize':
+        renderer.cssWidth = input.width;
+        renderer.cssHeight = input.height;
+        canvas.width = Math.floor(input.width * input.ratio);
+        canvas.height = Math.floor(input.height * input.ratio);
+        break;
+      case 'visibility':
+        hidden = input.hidden;
+        break;
+      case 'turn':
+        camera.turn(input.theta, input.phi);
+        break;
+      case 'zoom':
+        camera.zoom(input.amount);
+        break;
+      case 'zoomDirection':
+        camera.setZoomDirection(input.direction);
+        break;
+      case 'speed':
+        timeActions(world).setSpeed(input.speed);
+        break;
+      case 'darkMatter':
+        spriteActions(world).toggleDarkMatter();
+        break;
+    }
+  };
+}

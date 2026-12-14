@@ -1,9 +1,11 @@
-import type { World } from 'koota';
-import { cameraActions } from './actions';
-import { OrbitCamera } from './traits';
+import type { SendInput } from './view';
 
-export function attachCameraControls(world: World, canvas: HTMLCanvasElement) {
-  const { turn, zoom, setZoomDirection } = cameraActions(world);
+export function attachCameraControls(canvas: HTMLCanvasElement, send: SendInput) {
+  let zooming = 0;
+  function setZoomDirection(direction: number) {
+    zooming = direction;
+    send({ type: 'zoomDirection', direction });
+  }
   const drag = { active: false, x: 0, y: 0 };
   canvas.addEventListener('pointerdown', (event) => {
     drag.active = true;
@@ -18,7 +20,11 @@ export function attachCameraControls(world: World, canvas: HTMLCanvasElement) {
     if (!drag.active) return;
     // A drag across the canvas's height turns the camera once around
     const scale = (2 * Math.PI) / canvas.clientHeight;
-    turn((drag.x - event.clientX) * scale, (drag.y - event.clientY) * scale);
+    send({
+      type: 'turn',
+      theta: (drag.x - event.clientX) * scale,
+      phi: (drag.y - event.clientY) * scale,
+    });
     drag.x = event.clientX;
     drag.y = event.clientY;
   });
@@ -26,7 +32,7 @@ export function attachCameraControls(world: World, canvas: HTMLCanvasElement) {
     'wheel',
     (event) => {
       event.preventDefault();
-      zoom(event.deltaY * 0.002);
+      send({ type: 'zoom', amount: event.deltaY * 0.002 });
     },
     { passive: false }
   );
@@ -42,7 +48,7 @@ export function attachCameraControls(world: World, canvas: HTMLCanvasElement) {
     true
   );
   window.addEventListener('keyup', (event) => {
-    if (arrows[event.key] === world.get(OrbitCamera)!.zooming) setZoomDirection(0);
+    if (arrows[event.key] === zooming) setZoomDirection(0);
   });
   window.addEventListener('blur', () => {
     setZoomDirection(0);

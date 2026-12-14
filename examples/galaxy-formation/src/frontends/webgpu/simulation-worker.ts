@@ -19,6 +19,7 @@ export type FrameRequest = {
 };
 export type FrameResponse = {
   rate: number;
+  behind: boolean;
   frame?: Snapshot;
   data: Float32Array<ArrayBuffer>;
 };
@@ -39,18 +40,20 @@ if (typeof SharedArrayBuffer !== 'undefined' && typeof Worker !== 'undefined') {
 }
 cosmosActions(world).initialize();
 spriteActions(world).attach();
+// The initial force solve seeds the camera target and establishes the first step at time zero.
+for (const system of simulationSchedule) system(world);
 let darkMatter = false;
 
 self.onmessage = ({ data: request }: MessageEvent<FrameRequest>) => {
   const { now, speed, visible, data } = request;
   timeActions(world).setSpeed(speed);
   updateTime(world, now, 0.1);
-  const start = performance.now();
-  const stepped = runSteps(world, simulationSchedule, () => performance.now() - start < 12);
-  const reply: FrameResponse = { rate: world.get(Pace)!.rate, data };
+  const deadline = performance.now() + 30;
+  const { stepped, behind } = runSteps(world, simulationSchedule, () => performance.now() < deadline);
+  const reply: FrameResponse = { rate: world.get(Pace)!.rate, behind, data };
   if (stepped || visible !== darkMatter || !data.length) {
-    // At most 14 floats per star (8 while still gas) and 8 per dark matter particle.
-    if (!data.length) reply.data = new Float32Array(14 * GAS_COUNT + 8 * DARK_MATTER_COUNT);
+    // At most 16 floats per star (12 while still gas) and 8 per dark matter particle.
+    if (!data.length) reply.data = new Float32Array(16 * GAS_COUNT + 8 * DARK_MATTER_COUNT);
     reply.frame = snapshot(world, visible, reply.data);
     darkMatter = visible;
   }

@@ -3,11 +3,19 @@ import { updateTime } from '../../time/systems';
 import { Pace } from '../../time/traits';
 import { updateCamera } from './camera';
 import { draw } from './renderer';
-import { Brightness, OrbitCamera, WebGPURenderer } from './traits';
+import { Brightness, OrbitCamera, Playback, WebGPURenderer } from './traits';
 
 /** Starts a frame at a time in milliseconds. A long gap between frames counts as a tenth of a second. */
 export function updateFrame(world: World, now: number) {
   updateTime(world, now, 0.1);
+}
+
+export function interpolateSprites(world: World) {
+  const { seconds, speed } = world.get(Pace)!;
+  const { device, layers } = world.get(WebGPURenderer)!;
+  world.get(Playback)!.advance(seconds, speed, ({ layer, column, values }) => {
+    device.queue.writeBuffer(layers[layer].columns[column], 0, values);
+  });
 }
 
 export function moveCamera(world: World) {

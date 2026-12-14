@@ -6,6 +6,7 @@ import {
   createWorld,
   DARK_MATTER_COUNT,
   GAS_COUNT,
+  Pace,
   runSchedule,
   Time,
   timeActions,
@@ -16,6 +17,7 @@ import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
+import { createPlayback } from '../src/frontends/webgpu/playback';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
 import { Flash, Sprite } from '../src/frontends/webgpu/traits';
 import { gasActions } from '../src/gas/actions';
@@ -28,11 +30,14 @@ import { updateGravity } from '../src/gravity/systems';
 import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
+import { runSteps } from '../src/schedule';
 import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
 import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
+import { advanceTime, assignSteps } from '../src/time/systems';
 import { Clock } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
+import { energyOf, NEUTRAL_WEIGHT } from '../src/units';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
 
@@ -56,6 +61,27 @@ await test('a synthetic clock can pause and resume a galaxy between adaptive ste
   assert.equal(body.get(Position)!.x, LONGEST_STEP);
   runSchedule(world, 5500);
   assert.equal(body.get(Position)!.x, 3 * LONGEST_STEP);
+});
+
+await test('a slow step keeps its time credit and only requests more work when behind', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.spawn(Clock({ end: ticksFor(0, LONGEST_STEP) }));
+  world.set(Pace, { seconds: 1, speed: LONGEST_STEP / 2 });
+  const frame = () => {
+    let budget = 1;
+    return runSteps(world, [advanceTime, assignSteps], () => budget-- > 0);
+  };
+
+  assert.deepEqual(frame(), { stepped: true, behind: false });
+  assert.deepEqual(frame(), { stepped: false, behind: false });
+  assert.equal(world.get(Time)!.elapsed, LONGEST_STEP);
+
+  timeActions(world).setSpeed(2 * LONGEST_STEP);
+  assert.deepEqual(frame(), { stepped: true, behind: true });
+  timeActions(world).setSpeed(0);
+  assert.deepEqual(frame(), { stepped: false, behind: false });
+  assert.equal(world.get(Time)!.elapsed, 2 * LONGEST_STEP);
 });
 
 await test('all gas clocks can be active while another body sleeps', (t) => {
@@ -274,6 +300,34 @@ await test('gas feels pressure from a sleeping neighbor whose kernel reaches it 
   assert.equal(neighbor.get(Acceleration)!.x, 0);
 });
 
+await test('a short gas step reaches every sleeping neighbor in separate dense clouds', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const later = ticksFor(0, LONGEST_STEP);
+  function cloud(x: number, count: number, energy: number) {
+    const spawn = (offset: number, end: number) =>
+      world.spawn(
+        Gas({ smoothing: 2, energy }),
+        Position({ x: x + offset }),
+        Velocity,
+        Mass({ value: 1 }),
+        Acceleration,
+        Clock({ end })
+      );
+    spawn(0, 0);
+    return Array.from({ length: count }, (_, i) => spawn(1 + i / count, later));
+  }
+  const hot = cloud(10, 200, 1000);
+  const cold = cloud(-10, 600, 1);
+  updateGas(world);
+
+  const hotEnd = hot[0].get(Clock)!.end;
+  const coldEnd = cold[0].get(Clock)!.end;
+  assert.ok(hotEnd < coldEnd && coldEnd < later);
+  assert.ok(hot.every((body) => body.get(Clock)!.end === hotEnd));
+  assert.ok(cold.every((body) => body.get(Clock)!.end === coldEnd));
+});
+
 await test('a black hole can only swallow gas from its own galaxy', (t) => {
   const world = createWorld();
   const other = createWorld();
@@ -377,11 +431,218 @@ await test('a frame keeps its sprite data and sends each flash once', (t) => {
   assert.equal(next.bursts.length, 0);
 });
 
+await test('playback follows a particle through a table swap, pause and speed change', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const first = world.spawn(Star, Position({ x: -50 }), Velocity);
+  const moving = world.spawn(Star, Position({ x: 10 }), Velocity);
+  spriteActions(world).attach();
+  const playback = createPlayback();
+  const data = new Float32Array(32);
+  let x = 0;
+  function draw(seconds: number, speed: number) {
+    playback.advance(seconds, speed, ({ column, values }) => {
+      if (column === 'position') x = values[0];
+    });
+    return x;
+  }
+
+  playback.receive(snapshot(world, false, data));
+  assert.equal(draw(0, 1), -50);
+  first.destroy();
+  moving.set(Position, { x: 12 });
+  world.set(Time, { elapsed: 1 });
+  world.set(Pace, { owed: -0.94 });
+  playback.receive(snapshot(world, false, data));
+  data.fill(0);
+  assert.equal(draw(0.5, 1), 11);
+  assert.equal(draw(1, 0), 11);
+  assert.ok(draw(0.1, 2) > 11);
+  assert.equal(draw(0.5, 2), 12);
+  assert.equal(moving.get(Position)!.x, 12);
+});
+
+await test('a new snapshot continues from the displayed position without jumping ahead', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const body = world.spawn(DarkMatter, Position);
+  spriteActions(world).attach();
+  const playback = createPlayback();
+  const data = new Float32Array(8);
+  let shown = 0;
+  function advance(seconds: number) {
+    playback.advance(seconds, 1, ({ column, values }) => {
+      if (column === 'position') shown = values[0];
+    });
+    return shown;
+  }
+  function send(x: number) {
+    body.set(Position, { x });
+    world.set(Time, { elapsed: x });
+    playback.receive(snapshot(world, true, data));
+  }
+
+  send(0);
+  send(1);
+  const between = advance(1 / 60);
+  assert.ok(between > 0 && between < 1);
+  send(2);
+  assert.equal(advance(0), between);
+  assert.equal(advance(1), 2);
+});
+
+await test('a cloud fades where it formed stars while the remaining gas keeps moving', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const cloud = (x: number) =>
+    world.spawn(
+      Position({ x }),
+      Velocity,
+      Mass({ value: 1e6 }),
+      Gas({ smoothing: 0.5, energy: energyOf(8000, NEUTRAL_WEIGHT), density: 1e8, metals: 0.0134 })
+    );
+  const forming = cloud(-5);
+  const moving = cloud(1);
+  spriteActions(world).attach();
+  const playback = createPlayback();
+  const data = new Float32Array(32);
+  function draw(seconds: number) {
+    const gas = new Map<string, Float32Array>();
+    playback.advance(seconds, 1, ({ layer, column, values }) => {
+      if (layer === 'gas') gas.set(column, values.slice());
+    });
+    return gas;
+  }
+
+  playback.receive(snapshot(world, false, data));
+  const start = draw(0);
+  forming.add(Star);
+  forming.remove(Gas);
+  moving.set(Position, { x: 3 });
+  world.set(Time, { elapsed: 1 });
+  const frame = snapshot(world, false, data);
+  assert.equal(frame.gas, 1);
+  assert.equal(playback.receive(frame), 2);
+  const halfway = draw(0.03);
+  assert.deepEqual([...halfway.get('position')!], [2, 0, 0, -5, 0, 0]);
+  assert.equal(halfway.get('dust')![1], start.get('dust')![0] / 2);
+  assert.equal(halfway.get('light')![3], start.get('light')![0] / 2);
+  assert.equal(playback.receive(frame), 2);
+  assert.equal(draw(0.1).get('dust')![1], 0);
+  assert.equal(playback.receive(frame), 1);
+});
+
+await test('dust follows enriched gas and spreads across the full kernel as it expands', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const cloud = world.spawn(
+    Position,
+    Velocity({ x: 0.25 }),
+    Mass({ value: 1e6 }),
+    Gas({ smoothing: 0.5, energy: energyOf(8000, NEUTRAL_WEIGHT), density: 1e8 })
+  );
+  spriteActions(world).attach();
+  const data = new Float32Array(12);
+  snapshot(world, false, data);
+  assert.equal(cloud.get(Sprite)!.dust, 0);
+
+  cloud.set(Gas, { metals: 0.0134 });
+  snapshot(world, false, data);
+  const dense = cloud.get(Sprite)!;
+  assert.equal(dense.size, 1);
+  assert.ok(dense.dust > 0);
+
+  cloud.set(Gas, { smoothing: 1 });
+  cloud.set(Velocity, { x: 0, z: 0.25 });
+  const frame = snapshot(world, false, data);
+  const expanded = cloud.get(Sprite)!;
+  assert.equal(expanded.size, 2);
+  assert.equal(expanded.dust, dense.dust / 4);
+  assert.equal(expanded.light[0], dense.light[0] / 4);
+  assert.equal(frame.uploads.find((u) => u.column === 'key')!.values[0], dense.key);
+  assert.deepEqual([...frame.uploads.find((u) => u.column === 'drift')!.values], [0, 0, 0.25]);
+});
+
+await test('stars spread with age and local spacing while keeping their intrinsic light', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = (x: number) =>
+    world.spawn(Star({ age: 1 }), Position({ x }), Velocity({ z: 0.2 }), Mass({ value: 10 }));
+  const isolated = spawn(10);
+  const crowded = spawn(0);
+  for (let i = 0; i < 32; i++) spawn(i / 100);
+  spriteActions(world).attach();
+  const data = new Float32Array(16 * world.query(Star).length);
+  const young = snapshot(world, false, data);
+  const initial = isolated.get(Sprite)!;
+  assert.ok(initial.nebula[0] > 0);
+
+  world.query(Star).each((star) => {
+    star.age = 100;
+  });
+  const old = snapshot(world, false, data);
+  const field = isolated.get(Sprite)!;
+  const core = crowded.get(Sprite)!;
+  assert.ok(field.size > core.size && core.size > initial.size);
+  assert.ok(field.drift[2] > initial.drift[2]);
+  assert.equal(field.nebula[0], 0);
+  assert.deepEqual(field.light, core.light);
+  assert.equal(old.stellarMass, young.stellarMass);
+  assert.equal(isolated.get(Position)!.x, 10);
+  const repeat = snapshot(world, false, new Float32Array(data.length));
+  assert.deepEqual(repeat.uploads, old.uploads);
+});
+
+await test('a velocity kick turns the stellar spread gradually in simulated time', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const star = world.spawn(Star({ age: 60 }), Position, Velocity({ x: 0.1 }), Mass);
+  spriteActions(world).attach();
+  const data = new Float32Array(16);
+  function sample() {
+    snapshot(world, false, data);
+    return star.get(Sprite)!.drift;
+  }
+
+  const [initial] = sample();
+  star.set(Velocity, { x: 0, z: 0.1 });
+  star.set(Star, { age: 60 + 1 / 60 });
+  const turned = sample();
+  assert.ok(turned[0] > 0.98 * initial);
+  assert.ok(turned[2] > 0 && turned[2] < 0.02 * initial);
+  assert.deepEqual(sample(), turned);
+
+  star.set(Star, { age: 70 });
+  const [x, , z] = sample();
+  assert.ok(x < 0.02 * initial && z > 0.98 * initial);
+});
+
+await test('new stars narrow the surrounding stellar field gradually', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const neighbor = world.spawn(Star({ age: 100 }), Position, Velocity, Mass);
+  const newborn = world.spawn(Position, Velocity, Mass);
+  spriteActions(world).attach();
+  const data = new Float32Array(32);
+  function spread() {
+    snapshot(world, false, data);
+    return neighbor.get(Sprite)!.size;
+  }
+
+  const before = spread();
+  newborn.add(Star);
+  assert.equal(spread(), before);
+  newborn.set(Star, { age: 0.5 });
+  const between = spread();
+  newborn.set(Star, { age: 1 });
+  assert.ok(before > between && between > spread());
+});
+
 await test('only collapsing gas becomes stars and each cluster keeps its birth properties', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   world.set(Time, { now: 1 });
-  const dense = { density: 1e10, pressure: 1e6 };
+  const dense = { density: 1e10, pressure: 1e6, smoothing: 0.625 };
   const first = world.spawn(Clock({ end: 1 }), Gas(dense), Mass({ value: 100 }), Position);
   const second = world.spawn(
     Clock({ end: 1 }),
@@ -402,6 +663,8 @@ await test('only collapsing gas becomes stars and each cluster keeps its birth p
   assert.deepEqual(second.get(Star), { age: 0, birthMass: 50, metals: 0.01 });
   assert.equal(first.get(Sprite)!.key, getEntityId(first));
   assert.equal(second.get(Sprite)!.key, 42);
+  assert.equal(first.get(Sprite)!.birthRadius, dense.smoothing);
+  assert.equal(second.get(Sprite)!.birthRadius, dense.smoothing);
   assert.deepEqual(new Set(world.query(Gas)), new Set([waiting, diffuse]));
   assert.equal(world.query(Star).length, 2);
 });

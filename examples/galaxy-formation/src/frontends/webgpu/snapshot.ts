@@ -1,18 +1,18 @@
-import { R, type World } from 'koota';
+import { R, type ReadonlyColumns, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { Star } from '../../stars/traits';
-import { Time } from '../../time/traits';
+import { Pace, Time } from '../../time/traits';
 import type { Renderer } from './renderer';
 import { shadeDarkMatter, shadeLuminous } from './sprites';
-import { Brightness, Flash, Frame, Sprite, WebGPURenderer } from './traits';
+import { Brightness, Flash, Frame, Playback, Sprite, WebGPURenderer } from './traits';
 
 type Upload = {
   layer: keyof Renderer['layers'];
   column: keyof Renderer['layers']['gas']['columns'];
-  offset: number;
+  width: number;
   values: Float32Array<ArrayBuffer>;
 };
 
@@ -20,7 +20,7 @@ export type Snapshot = ReturnType<typeof snapshot>;
 
 /**
  * Only the worker walks the galaxy. Copy live sprite rows into a single transferable buffer
- * that comes back after the GPU upload. A gas particle can turn into at most one star.
+ * that comes back once playback has its copy. A gas particle can turn into at most one star.
  */
 export function snapshot(world: World, visible: boolean, data: Float32Array<ArrayBuffer>) {
   shadeLuminous(world);
@@ -28,45 +28,55 @@ export function snapshot(world: World, visible: boolean, data: Float32Array<Arra
   const uploads: Upload[] = [];
   let cursor = 0;
 
-  function write(
+  // Concatenate each field across tables so playback can follow a key between rows.
+  function collect(
     layer: Upload['layer'],
-    column: Upload['column'],
-    offset: number,
-    source: { subarray(start: number, end: number): ArrayLike<number> },
-    length: number
+    length: number,
+    fields: (keyof ReadonlyColumns<typeof Sprite>)[]
   ) {
-    const values = data.subarray(cursor, cursor + length);
-    values.set(source.subarray(0, length));
-    uploads.push({ layer, column, offset: offset * 4, values });
-    cursor += length;
+    const columns = fields.map((field) => {
+      const width =
+        field === 'position' || field === 'light' || field === 'drift' || field === 'nebula' ? 3 : 1;
+      const values = data.subarray(cursor, cursor + length * width);
+      cursor += length * width;
+      if (length) {
+        if (field === 'nebula') uploads.push({ layer: 'nebulae', column: 'light', width, values });
+        else uploads.push({ layer, column: field, width, values });
+      }
+      return { field, width, values };
+    });
+    return (
+      sprite: ReadonlyColumns<typeof Sprite>,
+      { count, offset }: { count: number; offset: number }
+    ) => {
+      for (const { field, width, values } of columns) {
+        values.set(sprite[field].subarray(0, count * width), offset * width);
+      }
+    };
   }
 
   const gas = world.query(Sprite, Gas).select(R(Sprite));
-  gas.eachTable(({ position, light, size, dust }, { count, offset }) => {
-    write('gas', 'position', offset * 3, position, count * 3);
-    write('gas', 'light', offset * 3, light, count * 3);
-    write('gas', 'size', offset, size, count);
-    write('gas', 'detail', offset, dust, count);
-  });
+  gas.eachTable(collect('gas', gas.length, ['key', 'position', 'light', 'size', 'dust', 'drift']));
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
-  stars.eachTable(({ position, light, size, key, drift, nebula }, { count, offset }) => {
-    write('stars', 'position', offset * 3, position, count * 3);
-    write('stars', 'light', offset * 3, light, count * 3);
-    write('stars', 'size', offset, size, count);
-    write('stars', 'detail', offset, key, count);
-    write('stars', 'drift', offset * 3, drift, count * 3);
-    write('nebulae', 'light', offset * 3, nebula, count * 3);
-  });
+  stars.eachTable(
+    collect('stars', stars.length, [
+      'key',
+      'position',
+      'light',
+      'size',
+      'age',
+      'birthRadius',
+      'drift',
+      'nebula',
+    ])
+  );
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
   if (visible) {
-    darkMatter.eachTable(({ position, light, size, key }, { count, offset }) => {
-      write('darkMatter', 'position', offset * 3, position, count * 3);
-      write('darkMatter', 'light', offset * 3, light, count * 3);
-      write('darkMatter', 'size', offset, size, count);
-      write('darkMatter', 'detail', offset, key, count);
-    });
+    darkMatter.eachTable(
+      collect('darkMatter', darkMatter.length, ['key', 'position', 'light', 'size'])
+    );
   }
 
   let stellarMass = 0;
@@ -89,6 +99,7 @@ export function snapshot(world: World, visible: boolean, data: Float32Array<Arra
 
   return {
     uploads,
+    ahead: Math.max(0, -world.get(Pace)!.owed),
     gas: gas.length,
     stars: stars.length,
     darkMatter: visible ? darkMatter.length : 0,
@@ -101,11 +112,8 @@ export function snapshot(world: World, visible: boolean, data: Float32Array<Arra
 }
 
 export function present(world: World, frame: Snapshot) {
-  const { device, layers } = world.get(WebGPURenderer)!;
-  for (const { layer, column, offset, values } of frame.uploads) {
-    device.queue.writeBuffer(layers[layer].columns[column], offset, values);
-  }
-  layers.gas.count = frame.gas;
+  const { layers } = world.get(WebGPURenderer)!;
+  layers.gas.count = world.get(Playback)!.receive(frame);
   layers.stars.count = layers.nebulae.count = frame.stars;
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);

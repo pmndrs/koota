@@ -1,5 +1,5 @@
 import { f64, i32, trait } from 'koota';
-import { NEIGHBOR_STRIDE } from './kernel';
+import { NEIGHBORS } from './kernel';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
 // change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
@@ -39,7 +39,9 @@ export const GasForce = trait({
   az: f64.shared(0),
   heating: f64.shared(0),
   courant: f64.shared(0),
-  neighbors: i32.shared([0, ...Array<number>(NEIGHBOR_STRIDE - 1).fill(0)]),
+  // Each point owns an offset. Only active points need space for a count and indices.
+  neighborStart: i32.shared(-1),
+  neighbors: i32.shared([0, ...Array<number>(2 * NEIGHBORS - 2).fill(0)]),
 });
 
 export const GasStep = trait({

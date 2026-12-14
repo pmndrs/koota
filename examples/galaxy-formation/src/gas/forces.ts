@@ -1,7 +1,7 @@
 import type { Columns } from 'koota';
 import { ADIABATIC_INDEX } from '../units';
 import { COURANT, NEIGHBOR_RATIO, VISCOSITY } from './config';
-import { kernel, kernelSlope, NEIGHBORS, NEIGHBOR_STRIDE } from './kernel';
+import { kernel, kernelSlope, NEIGHBORS } from './kernel';
 import type { GasForce, GasParticle, GasStep } from './traits';
 import { findNear, gasSearch, gasSources, type GasView, type Search } from './tree/search';
 
@@ -18,10 +18,16 @@ export type GasWork = {
 export function solveGas(work: GasWork, start: number, end: number) {
   const { sources, particles, active } = work;
   const tree = gasSearch(sources);
+  if (work.kind === 'density') {
+    for (let n = start; n < end; n++) estimateDensity(tree, particles, active[n]);
+    return;
+  }
+
+  // Each active point owns a slice by its index in the work list, independent of which
+  // thread claims it. Keep slices close together when only a few points are active.
+  const stride = Math.min(8 * NEIGHBORS, Math.floor(work.forces.neighbors.length / work.count));
   for (let n = start; n < end; n++) {
-    const i = active[n];
-    if (work.kind === 'density') estimateDensity(tree, particles, i);
-    else sumPairs(tree, particles, work.forces, i);
+    sumPairs(tree, particles, work.forces, active[n], n * stride, stride);
   }
 }
 
@@ -103,7 +109,14 @@ function estimateDensity(gasTree: Search, particles: Particles, i: number) {
  * particles are active momentum is kept exactly. The step is limited to the time a sound wave or
  * shock takes to cross a fraction of the kernel, and neighbors on much longer steps are woken.
  */
-function sumPairs(gasTree: Search, p: Particles, forces: Forces, i: number) {
+function sumPairs(
+  gasTree: Search,
+  p: Particles,
+  forces: Forces,
+  i: number,
+  at: number,
+  stride: number
+) {
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -161,11 +174,13 @@ function sumPairs(gasTree: Search, p: Particles, forces: Forces, i: number) {
   forces.heating[i] = heating;
   forces.courant[i] = (COURANT * h) / signal;
 
-  const at = i * NEIGHBOR_STRIDE;
-  forces.neighbors[at] = count;
-  if (count < NEIGHBOR_STRIDE) {
-    for (let n = 0; n < count; n++) forces.neighbors[at + 1 + n] = indices[n];
+  if (count >= stride) {
+    forces.neighborStart[i] = -1;
+    return;
   }
+  forces.neighborStart[i] = at;
+  forces.neighbors[at] = count;
+  for (let n = 0; n < count; n++) forces.neighbors[at + 1 + n] = indices[n];
 }
 
 /** Propagate limits in table order so later neighbors see the limits from earlier ones. */
@@ -180,15 +195,16 @@ export function limitSteps(
     if (step[i] !== 0) continue;
     limits[i] = Math.min(forces.courant[i], limits[i]);
     const longest = NEIGHBOR_RATIO * limits[i];
-    const at = i * NEIGHBOR_STRIDE;
-    const length = forces.neighbors[at];
+    const at = forces.neighborStart[i];
+    let length: number;
     let indices = forces.neighbors;
     let start = at + 1;
-    if (length >= NEIGHBOR_STRIDE) {
-      findNear(search, search.x[i], search.y[i], search.z[i], search.h[i], true);
+    if (at < 0) {
+      // An unusually crowded neighborhood did not fit. Repeat just this search.
+      length = findNear(search, search.x[i], search.y[i], search.z[i], search.h[i], true);
       indices = search.found.indices;
       start = 0;
-    }
+    } else length = indices[at];
     for (let n = start; n < start + length; n++) {
       const j = indices[n];
       if (step[j] === 0 || longest < step[j]) limits[j] = Math.min(limits[j], longest);

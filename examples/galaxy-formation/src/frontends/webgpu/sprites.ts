@@ -5,6 +5,7 @@ import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { Star } from '../../stars/traits';
 import { HYDROGEN_FRACTION, KILOPARSEC, KM_PER_S, PROTON_MASS, SOLAR_MASS } from '../../units';
+import { measureStars, stellarWidth } from './stellar-density';
 import { Brightness, Sprite } from './traits';
 
 type Stop = [at: number, r: number, g: number, b: number];
@@ -49,11 +50,18 @@ const meter = { light: 0, weighted: 0 };
  * Writes the current color at a brightness into three numbers of a column, and meters the light
  * something that size shows, counted no brighter than most.
  */
-function shine(into: Float32Array, at: number, size: number, brightness: number, most: number) {
+function shine(
+  into: Float32Array,
+  at: number,
+  size: number,
+  brightness: number,
+  most: number,
+  visible = 1
+) {
   const shown = Math.min((0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) * brightness, most);
   if (shown > 0) {
-    meter.light += shown * size * size;
-    meter.weighted += shown * shown * size * size;
+    meter.light += shown * size * size * visible;
+    meter.weighted += shown * shown * size * size * visible;
   }
   into[at] = color.r * brightness;
   into[at + 1] = color.g * brightness;
@@ -95,33 +103,20 @@ function shadeGas(
 ) {
   const heat = Math.log10(temperature);
   gradient(temperatures, heat);
-  shine(sprite.light, row * 3, smoothing, 0.3 / smoothing ** 2, 0.25);
-  sprite.size[row] = smoothing;
+  const diameter = 2 * smoothing;
+  shine(sprite.light, row * 3, diameter, 0.48 / diameter ** 2, 0.12);
+  sprite.size[row] = diameter;
   // Hydrogen atoms per square centimeter in a solar mass per square kiloparsec
   const atoms = (HYDROGEN_FRACTION * SOLAR_MASS) / PROTON_MASS / (KILOPARSEC * 100) ** 2;
   // The optical depth of a solar mass of this gas per square kiloparsec, and of one of its clouds
   const dust = (atoms / 1.87e21 / 1.086) * (metals / 0.0134) * Math.min(Math.max(6 - heat, 0), 1);
   const cloud = dust * 1.7e8;
-  sprite.dust[row] = cloud > 0 ? (-Math.expm1(-cloud) / 1.7e8) * (mass / smoothing ** 2) : 0;
+  sprite.dust[row] = cloud > 0 ? (-Math.expm1(-cloud) / 1.7e8) * (mass / diameter ** 2) : 0;
 }
 
 /**
- * A newborn cluster grows from nothing to its full size over its first megayear. Its light holds
- * until its most massive stars start to die at about three million years, then falls about as the
- * -0.8 power of its age, as models of aging star populations find, Bruzual & Charlot 2003. That is
- * a hundredfold dimmer by a billion years, so young clusters outshine the old ones far more massive.
- *
- * Stars form in groups that do not hold together. They leave with the random motion of the gas
- * that made them, about 10 km/s, Tamburro et al. 2009, and those on slightly wider or tighter
- * orbits fall behind or pull ahead, so a group stretches along its orbit at about that speed over
- * the square root of two. The knots of young stars seen in nearby galaxies have blended into the
- * field by about a hundred million years, Gieles et al. 2008, Bastian et al. 2009. A particle's
- * stars drift each way along its path the same way, up to half a kiloparsec, about as far as the
- * particles are apart, past which the particles themselves show where the stars went.
- *
- * A young cluster's massive stars also ionize the gas around them, and its hydrogen glows pink as
- * it recombines, the H II regions that trace where stars are forming. The glow fades over about
- * ten million years as the stars that make the ultraviolet burn out.
+ * The stellar population fades as its massive stars die, Bruzual & Charlot 2003. Its intrinsic
+ * light uses a fixed reference diameter. The shader divides it between the visible samples.
  */
 function shadeStar(
   sprite: Columns<typeof Sprite>,
@@ -132,14 +127,33 @@ function shadeStar(
   vz: number
 ) {
   gradient(ages, Math.log10(Math.max(age, 1)));
-  const size = 0.15 * Math.min(age, 1);
-  shine(sprite.light, row * 3, size, 1.5 * Math.min(1, (age / 3) ** -0.8), Infinity);
-  sprite.size[row] = size;
-  const drift =
-    Math.min(0.5, ((10 * KM_PER_S) / Math.SQRT2) * age) / Math.max(Math.hypot(vx, vy, vz), 1e-9);
-  sprite.drift[row * 3] = vx * drift;
-  sprite.drift[row * 3 + 1] = vy * drift;
-  sprite.drift[row * 3 + 2] = vz * drift;
+  // Estimate the exposed fraction for the light meter. Each sample clears its own dust on the GPU.
+  const t = Math.min(age / 4, 1);
+  shine(
+    sprite.light,
+    row * 3,
+    0.15,
+    1.5 * Math.min(1, (age / 3) ** -0.8),
+    Infinity,
+    t * t * (3 - 2 * t)
+  );
+
+  // Start with the gas velocity dispersion of about 10 km/s, Tamburro et al. 2009.
+  // Blend into the local stellar field as the association dissolves.
+  const at = row * 3;
+  const width = stellarWidth(sprite.position[at], sprite.position[at + 1], sprite.position[at + 2]);
+  const travel = 10 * KM_PER_S * age;
+  const spread = (travel * width) / Math.hypot(travel, width);
+  sprite.size[row] = spread;
+  // Velocity changes in discrete kicks. Let the shear follow the orbit over two
+  // simulated Myr so each kick doesn't swing the whole population at once.
+  const previous = sprite.age[row];
+  sprite.age[row] = age;
+  const follow = previous === 0 ? 1 : -Math.expm1((previous - sprite.age[row]) / 2);
+  const drift = spread / Math.SQRT2 / Math.max(Math.hypot(vx, vy, vz), 1e-9);
+  sprite.drift[at] += (vx * drift - sprite.drift[at]) * follow;
+  sprite.drift[at + 1] += (vy * drift - sprite.drift[at + 1]) * follow;
+  sprite.drift[at + 2] += (vz * drift - sprite.drift[at + 2]) * follow;
 
   if (age >= 10) {
     sprite.nebula.fill(0, row * 3, row * 3 + 3);
@@ -148,19 +162,23 @@ function shadeStar(
   color.r = 1;
   color.g = 0.15;
   color.b = 0.35;
-  // One at birth, falling to zero at ten million years as the massive stars burn out
-  shine(sprite.nebula, row * 3, 0.8, 0.5 * (1 - age / 10) ** 2, Infinity);
+  // Ionized gas lights up as the clouds clear and fades as the massive stars burn out.
+  shine(sprite.nebula, at, 0.8, 0.5 * Math.min(age, 1) * (1 - age / 10) ** 2, Infinity);
 }
 
 /** Shades everything that gives light, the gas and the stars, and meters how bright they are. */
 export function shadeLuminous(world: World) {
   meter.light = 0;
   meter.weighted = 0;
-  world.query(Sprite, R(Position, Gas, Mass)).eachRow((sprite, position, gas, mass, row) => {
-    narrow(sprite.position, position, row);
-    const temperature = temperatureOf(gas.density[row], gas.energy[row]);
-    shadeGas(sprite, row, mass.value[row], gas.smoothing[row], temperature, gas.metals[row]);
-  });
+  world
+    .query(Sprite, R(Position, Gas, Mass, Velocity))
+    .eachRow((sprite, position, gas, mass, velocity, row) => {
+      narrow(sprite.position, position, row);
+      narrow(sprite.drift, velocity, row);
+      const temperature = temperatureOf(gas.density[row], gas.energy[row]);
+      shadeGas(sprite, row, mass.value[row], gas.smoothing[row], temperature, gas.metals[row]);
+    });
+  measureStars(world);
   world
     .query(Sprite, R(Position, Velocity, Star))
     .eachRow((sprite, position, { x, y, z }, { age }, row) => {
