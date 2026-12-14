@@ -9,6 +9,14 @@ export const BlackHole = trait({
   accretionRate: f64(0),
   eddingtonRatio: f64(0),
   reservoir: f64(0),
+  // Inward flux (M☉/Myr) in the outer half of the gas kernel, its outer radius (kpc)
+  // and the mean inward speed (kpc/Myr). Only a fraction reaches the black hole.
+  inflowRate: f64(0),
+  inflowRadius: f64(0),
+  inflowSpeed: f64(0),
+  // Rotation vector in kpc/Myr and the first two angular modes of the incoming gas.
+  gasRotation: f64([0, 0, 0]),
+  inflowPattern: f64([0, 0, 0, 0]),
 });
 
 // Where black holes heated the gas around them this step

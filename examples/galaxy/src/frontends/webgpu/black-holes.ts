@@ -70,6 +70,9 @@ export function drawBlackHoles(world: World) {
     lens.mass = 0;
     lens.heat = 0;
     lens.supply = 0;
+    lens.radius = lens.flux = lens.phase = 0;
+    lens.spin.fill(0);
+    lens.pattern.fill(0);
     return;
   }
   const hole = first.get(BlackHole)!;
@@ -77,7 +80,21 @@ export function drawBlackHoles(world: World) {
   lens.mass = (G * hole.mass) / LIGHT_SPEED ** 2;
   // Compress the range of feeding rates so even a trickle shows, and ease over individual steps.
   lens.heat += (hole.eddingtonRatio ** 0.1 - lens.heat) * follow;
-  // Let the outer flow fill and drain more slowly than the core brightens.
-  // Use the feeding rate relative to the hole's mass as a proxy for the gas supply.
-  lens.supply += (Math.cbrt(hole.eddingtonRatio) - lens.supply) * (1 - Math.exp(-seconds / 1.5));
+  // Smooth the gas measurements across changes in the black hole's neighbors.
+  const fill = 1 - Math.exp(-seconds / 1.5);
+  lens.supply += (Math.cbrt(hole.eddingtonRatio) - lens.supply) * fill;
+  lens.radius += (hole.inflowRadius - lens.radius) * fill;
+  // Compress the flux around 10 M☉/yr and the crossing time into viewing seconds.
+  lens.flux += (hole.inflowRate / (hole.inflowRate + 1e7) - lens.flux) * fill;
+  if (hole.inflowRadius > 0) {
+    lens.phase += seconds * Math.sqrt(hole.inflowSpeed / hole.inflowRadius);
+  }
+  const speed = Math.hypot(...hole.gasRotation, 0.25 * hole.inflowSpeed);
+  for (let i = 0; i < 3; i++) {
+    const spin = speed > 0 ? hole.gasRotation[i] / speed : 0;
+    lens.spin[i] += (spin - lens.spin[i]) * fill;
+  }
+  for (let i = 0; i < 4; i++) {
+    lens.pattern[i] += (hole.inflowPattern[i] - lens.pattern[i]) * fill;
+  }
 }

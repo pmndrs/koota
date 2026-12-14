@@ -57,47 +57,57 @@ function dustVolume(size: number) {
     }
   }
 
-  // A byte value of four represents the mean density at every level of detail.
+  // Store the density and thin folds in the same volume. The folds trace
+  // surfaces of constant log density inside the turbulent cloud.
+  const folds = new Float32Array(field.length);
   let sum = 0;
   for (let i = 0; i < field.length; i++) {
+    folds[i] = 255 * Math.exp(-0.5 * field[i] ** 2);
     field[i] = Math.min(2048, Math.exp(field[i]));
     sum += field[i];
   }
+  // A byte value of four represents the mean density at every level of detail.
   const scale = (4 * field.length) / sum;
   for (let i = 0; i < field.length; i++) field[i] *= scale;
-  return field;
+  return { density: field, folds };
 }
 
 export function createDustTexture(device: GPUDevice) {
   const size = 128;
-  const density = dustVolume(size);
+  const { density, folds } = dustVolume(size);
   const texture = device.createTexture({
     dimension: '3d',
     size: [size, size, size],
-    format: 'r8unorm',
+    format: 'rg8unorm',
     mipLevelCount: Math.log2(size) + 1,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
   for (let width = size, mipLevel = 0; width >= 1; width /= 2, mipLevel++) {
-    const data = new Uint8ClampedArray(density.subarray(0, width ** 3));
+    const data = new Uint8ClampedArray(2 * width ** 3);
+    for (let i = 0; i < width ** 3; i++) {
+      data[2 * i] = density[i];
+      data[2 * i + 1] = folds[i];
+    }
     device.queue.writeTexture(
       { texture, mipLevel },
       data,
-      { bytesPerRow: width, rowsPerImage: width },
+      { bytesPerRow: 2 * width, rowsPerImage: width },
       [width, width, width]
     );
     if (width === 1) break;
     // Average each 2 × 2 × 2 block in place before encoding the next mip.
-    let at = 0;
-    const plane = width * width;
-    for (let z = 0; z < width; z += 2) {
-      for (let y = 0; y < width; y += 2) {
-        for (let x = 0; x < width; x += 2) {
-          const i = z * plane + y * width + x;
-          const j = i + plane;
-          const near = density[i] + density[i + 1] + density[i + width] + density[i + width + 1];
-          const far = density[j] + density[j + 1] + density[j + width] + density[j + width + 1];
-          density[at++] = (near + far) / 8;
+    for (const field of [density, folds]) {
+      let at = 0;
+      const plane = width * width;
+      for (let z = 0; z < width; z += 2) {
+        for (let y = 0; y < width; y += 2) {
+          for (let x = 0; x < width; x += 2) {
+            const i = z * plane + y * width + x;
+            const j = i + plane;
+            const near = field[i] + field[i + 1] + field[i + width] + field[i + width + 1];
+            const far = field[j] + field[j + 1] + field[j + width] + field[j + width + 1];
+            field[at++] = (near + far) / 8;
+          }
         }
       }
     }

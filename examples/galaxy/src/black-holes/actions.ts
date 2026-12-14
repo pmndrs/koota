@@ -32,8 +32,9 @@ export const blackHoleActions = createActions((world) => ({
     const hole = entity.get(BlackHole)!;
     const velocity = entity.get(Velocity)!;
     const neighbors = nearestGas(world, entity.get(Position)!);
-    accrete(hole, survey(world, neighbors, velocity), delta);
-    entity.set(BlackHole, hole);
+    const gas = survey(world, neighbors, velocity);
+    accrete(hole, gas, delta);
+    entity.set(BlackHole, { ...hole, ...gas.inflow });
 
     const mass = entity.get(Mass)!.value;
     if (hole.mass <= mass || neighbors.length === 0) return;

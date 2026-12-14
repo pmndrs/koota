@@ -14,8 +14,12 @@ export const starlightCode = /* wgsl */ `
 
   // The exposed phase starts within a few Myr, Ramambason et al. 2025 (PHANGS-JWST).
   // Part of the clearing time is shared by the association and part varies within it.
+  fn clearingTime(group: u32) -> f32 {
+    return 2.0 * roll(group, 0xa511e9b3u);
+  }
+
   fn transmission(group: u32, key: u32, age: f32) -> f32 {
-    let delay = 2.0 * roll(group, 0xa511e9b3u) + roll(key, 0x213c735fu);
+    let delay = clearingTime(group) + roll(key, 0x213c735fu);
     return smoothstep(delay, delay + 1.0, age);
   }
 

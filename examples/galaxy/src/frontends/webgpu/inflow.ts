@@ -26,13 +26,50 @@ export const inflowCode = /* wgsl */ `
     return min(8.0, cloud) * smoothstep(0.02, 0.13, rise) * (1.0 - smoothstep(0.23, 0.70, rise));
   }
 
+  // Extrapolate the measured angular distribution inward from the sampling shell.
+  // The pitch, fine structure and colors below the kernel scale are illustrative.
+  fn feedingGas(p: vec3f, angle: f32, lane: f32, reach: f32, mip: f32) -> vec4f {
+    let depth = -log(reach);
+    // Blend the measured twist into the inner disk's pitch. A change in the
+    // outer flow then only turns the inner knots by a fraction of an orbit.
+    let twist = 1.0 - exp(-depth);
+    let azimuth = angle - 1.45 * (frame.spin.y * twist + 0.86 * (depth - twist));
+    let a = vec2f(cos(azimuth), sin(azimuth));
+    let b = vec2f(a.x * a.x - a.y * a.y, 2.0 * a.x * a.y);
+    let contrast = dot(frame.pattern, vec4f(a, b));
+    let arms = exp2(clamp(5.6 * contrast, -4.0, 2.65));
+    // Warp the outer gas toward its measured plane and join the disk in the inner parsec.
+    let tilt = smoothstep(0.0, 0.38, reach) * dot(frame.spin.xz, p.xz);
+    let height = p.y + frame.spin.y * tilt + 0.055 * sin(azimuth * 2.0 + lane);
+    let width = 0.064 + 0.085 * (1.0 - abs(frame.spin.y)) + 0.04 * reach;
+    let z = height / width;
+    if (abs(z) > 3.5) { return vec4f(0.0); }
+    let core = exp(-z * z);
+    // A knot drifts to smaller log radius along its winding stream.
+    let t = lane + frame.phase;
+    let at = vec3f(2.0 * azimuth / 6.283185, 0.45 * t, 0.055 * z);
+    let gas = textureSampleLevel(clouds, repeating, at, mip - 0.8).rg;
+    let knots = min(5.0, sqrt(64.0 * gas.r));
+    let fine = textureSampleLevel(clouds, repeating, 3.0 * at + 0.25, mip + 0.5).rg;
+    let folds = fine.g + 0.2 * sqrt(64.0 * fine.r);
+    let veil = (0.1 + gas.g) * exp(-0.23 * z * z);
+    let stream = core * arms * (0.02 + knots + 1.18 * gas.g) * (0.12 + 1.8 * folds);
+    let heat = smoothstep(0.75, 5.6, depth);
+    let tint = mix(vec3f(0.29, 0.49, 0.76), vec3f(0.93, 0.39, 0.27), heat);
+    let glow = mix(tint, vec3f(1.0, 0.77, 0.59), 0.75 * smoothstep(1.6, 7.0, stream));
+    return vec4f(glow, (0.13 * stream + 0.025 * veil) * frame.flux * frame.supply / width);
+  }
+
   @fragment
   fn fragmentMain(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let uv = (pixel.xy * 2.0 * frame.pixel - 0.5 * frame.viewport) * vec2f(1.0, -1.0) / frame.scale;
     let ray = normalize(vec3f(uv, -1.0));
     let distance = frame.lensDepth / frame.lensMass;
     // Exaggerate the extent in units of GM / c² and expand as gas arrives.
-    let outer = 3e8 * frame.supply;
+    let diskEdge = 3e8 * frame.supply;
+    let reach = frame.radius / frame.lensMass;
+    let feeding = frame.flux > 0.001 && reach > diskEdge && distance > 0.1 * diskEdge;
+    let outer = select(diskEdge, reach, feeding);
     let impact = max(length(ray.xy), frame.pixel / frame.scale);
     let closest = impact * distance;
     if (closest >= outer) { return vec4f(0.0); }
@@ -42,7 +79,7 @@ export const inflowCode = /* wgsl */ `
     let dir = (vec4f(ray, 0.0) * frame.view).xyz;
     let mid = (vec4f(vec3f(0.0, 0.0, 1.0) - ray * ray.z, 0.0) * frame.view).xyz / impact;
     let thickness = 0.04 + 0.09 * frame.supply;
-    let extent = 0.70 + 0.45 * thickness + 0.21 * sqrt(80.0 / max(closest + 40.0, 80.0));
+    let extent = select(0.70 + 0.45 * thickness + 0.21 * sqrt(80.0 / max(closest + 40.0, 80.0)), 1.0, feeding);
     let plane = (abs(mid.y) + extent) / max(abs(dir.y) - extent, 0.001);
     let bound = min(2.0 / impact, min(plane, sqrt(outer * outer / (closest * closest) - 1.0)));
 
@@ -66,9 +103,19 @@ export const inflowCode = /* wgsl */ `
       q *= stride;
       if (abs(p.y) > radius * extent) { continue; }
       let r = radius * closest;
+      let visible = (1.0 - smoothstep(0.45, 1.4, radius * impact)) * smoothstep(0.0, 0.55, along * impact - ray.z);
+      if (visible <= 0.0) { continue; }
       let lane = log(r);
-      let hot = 1.0 - smoothstep(6.0, 22.0, lane);
       let angle = atan2(p.x, p.z);
+      if (feeding && r > 0.18 * diskEdge) {
+        let gas = feedingGas(p / radius, angle, lane, r / reach, mip);
+        let taper = smoothstep(0.18, 0.85, r / diskEdge) * (1.0 - smoothstep(0.35, 1.0, r / reach));
+        let alpha = 1.0 - exp(-gas.a * taper * visible * step);
+        light += through * alpha * gas.rgb;
+        through *= 1.0 - alpha;
+      }
+      if (r >= diskEdge) { continue; }
+      let hot = 1.0 - smoothstep(6.0, 22.0, lane);
       let turn = angle / 6.283185;
       // Exaggerate the slope of the final turn down into the lensed disk.
       let slope = 0.21 * smoothstep(14.0, 60.0, r) * sqrt(80.0 / (r + 40.0));
@@ -82,8 +129,7 @@ export const inflowCode = /* wgsl */ `
         gas = streams(turn, lane, height, hot, mip) * sqrt(ridge);
       }
       // Fade gas at the eye so flying through a bright knot leaves the well visible.
-      let envelope = smoothstep(6.0, 15.0, r) * (1.0 - smoothstep(0.18, 1.0, r / outer))
-        * (1.0 - smoothstep(0.45, 1.4, radius * impact)) * smoothstep(0.0, 0.55, along * impact - ray.z);
+      let envelope = smoothstep(6.0, 15.0, r) * (1.0 - smoothstep(0.18, 1.0, r / diskEdge)) * visible;
       let core = exp(-0.7 * height * height);
       let disk = (0.08 + gas * gas) * core * smoothstep(14.0, 50.0, r) * resolved / thickness;
       let haze = 1.25 * corona(turn, lane, altitude, mip) * (0.6 + 0.4 * ridge);

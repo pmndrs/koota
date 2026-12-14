@@ -66,7 +66,7 @@ export const diskCode = /* wgsl */ `
       return background;
     }
     let distance = frame.lensDepth / frame.lensMass;
-    if (distance >= 1e11 || distance <= 3.0) { return background; }
+    if (distance <= 3.0 || (distance >= 1e11 && frame.supply <= 0.0)) { return background; }
     let shadow = frame.scale * shadowRadius / (distance * frame.pixel);
     // Adjust to the bright nucleus and crossfade as the inner disk resolves.
     let near = frame.heat * (1.0 - smoothstep(12.0, 22.0, log(distance)));
@@ -76,7 +76,7 @@ export const diskCode = /* wgsl */ `
     let b = ray.b;
     if (frame.supply > 0.0) {
       let gas = textureLoad(inflow, vec2i(blockAt(pixel)), 0);
-      let weight = smoothstep(9.0, 28.0, distance) * (1.0 - smoothstep(1e10, 1e11, distance));
+      let weight = smoothstep(9.0, 28.0, distance);
       sky += weight * smoothstep(shadowRadius, 11.0, b) * (gas.rgb - gas.a * sky);
     }
     if (shadow < 1.0 || b <= 0.0 || b > 58.0) {

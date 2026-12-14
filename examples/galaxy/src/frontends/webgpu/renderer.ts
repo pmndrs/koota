@@ -2,7 +2,9 @@ import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
 import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { createDustTexture } from './dust';
+import { gasCloudCode } from './gas-clouds';
 import { inflowCode } from './inflow';
+import { NEBULA_DIAMETER } from './sprites';
 import { starlightCode } from './starlight';
 
 // What every shader sees each frame: the camera's matrices, the canvas size in pixels, how many
@@ -11,7 +13,8 @@ import { starlightCode } from './starlight';
 // hole: its direction from the camera, its mass as the length GM / c² in kiloparsecs, zero when
 // nothing bends light, and its distance. Then how much the light is scaled before it is mapped to
 // the screen, how far the camera is from what it looks at, the disk's heat, viewing time in seconds
-// and gas supply
+// and gas supply. The outer flow uses the gas kernel radius, circulation, inward
+// flux and its angular distribution.
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -30,6 +33,11 @@ const frameCode = /* wgsl */ `
     heat: f32,
     viewTime: f32,
     supply: f32,
+    radius: f32,
+    spin: vec3f,
+    flux: f32,
+    pattern: vec4f,
+    phase: f32,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -48,10 +56,10 @@ const frameCode = /* wgsl */ `
     return Light(vec4f(color * behind, thickness), vec4f(color * (1.0 - behind), thickness));
   }
 
-  // Thin dust dims light in proportion to its column. In dense clouds, exaggerate
-  // the light that escapes through gaps below the resolution of the texture.
-  fn dustDepth(column: f32) -> f32 {
-    return 3.0 * log(1.0 + column / 3.0);
+  // Thin dust dims light in proportion to its column. Fewer overlapping layers
+  // leave more gaps for light to escape through dense, unresolved clouds.
+  fn dustDepth(column: f32, layers: f32) -> vec3f {
+    return vec3f(0.72, 1.0, 1.4) * (layers * log(1.0 + column / layers));
   }
 
   // Maps exposed linear light to what a screen shows with the ACES filmic curve, as three.js does,
@@ -163,6 +171,9 @@ const pointCode = /* wgsl */ `
     @location(4) @interpolate(flat) radius: f32,
     @location(5) @interpolate(flat) twinkle: f32,
     @location(6) @interpolate(flat) spikes: vec2f,
+    @location(7) @interpolate(flat) cloud: vec4f,
+    @location(8) offset: vec2f,
+    @location(9) @interpolate(flat) clearing: vec4f,
   };
 
   // A corner of a particle's quad, as wide as wanted in pixels but no smaller than the smallest
@@ -197,8 +208,7 @@ const pointCode = /* wgsl */ `
     let mean = sums.y / sums.x;
     let spread = sqrt(max(sums.z / sums.x - mean * mean, 1e-4));
     let nearer = smoothstep(mean - 2.0 * spread, mean + 2.0 * spread, pastFocus(depth));
-    let depthInFront = dustDepth(sums.x * nearer);
-    return exp(-depthInFront * vec3f(0.72, 1.0, 1.4));
+    return exp(-dustDepth(sums.x * nearer, 3.0));
   }
 
   // Mixes a number into one that looks random, the PCG hash
@@ -247,6 +257,7 @@ const pointCode = /* wgsl */ `
       return out;
     }
     var key = mixBits(u32(keys[particle]));
+    var nursery = vec3f(0.0);
     if (star || layer.shape < 0.5) {
       let age = ages[particle];
       let member = leaf / 4u;
@@ -272,6 +283,11 @@ const pointCode = /* wgsl */ `
         tint = starlight(tint, key, share) * visible;
         // Fixed photometric reference, independent of how far the stars have spread.
         size = 0.15;
+      } else {
+        // The four pockets of ionized gas share a direction across the stellar nursery.
+        nursery = normalize(scatter(key ^ 0x3f25c0b3u));
+        center += nursery * (f32(leaf) - 1.5) * 0.065 * size;
+        key = group;
       }
     } else {
       // A dark matter square splits into four at each doubling of its projected width.
@@ -318,124 +334,25 @@ const pointCode = /* wgsl */ `
       out.position = blockCorner(out.block, corner, reach, clip);
       return out;
     }
-    let placed = placeQuad(clip, corner, wanted, layer.smallest);
+    var projected = vec3f(corner, 1.0);
+    if (layer.shape < 0.5) {
+      let pixels = wanted / frame.pixel;
+      let resolved = smoothstep(2.0, 22.0, pixels);
+      let axis = normalize(nursery + 1.2 * scatter(key ^ 0x7b923d21u));
+      // The gas starts to glow before the stars inside it are fully exposed.
+      out.clearing = vec4f(axis, ages[particle] - 0.55 * clearingTime(key));
+      let width = cloudSpread(pixels, 1.0) * mix(1.0, 0.69 + 0.26 * roll(key, 0x6c8e9cf5u), resolved);
+      projected = footprint(corner, axis, width, resolved * (0.61 + roll(key, 0x3f92511cu)));
+      out.cloud = vec4f(scatter(key), pixels);
+      out.offset = projected.xy * cloudExtent(pixels);
+    }
+    let placed = placeQuad(clip, projected.xy, wanted, layer.smallest);
     out.position = placed.position;
-    out.tint = tint * placed.kept;
+    out.tint = tint * placed.kept / projected.z;
     return out;
   }
 
-  // Gas and dust share the projected kernel and move together.
-  struct GasVaryings {
-    @builtin(position) position: vec4f,
-    @location(0) corner: vec2f,
-    @location(1) @interpolate(flat) behind: vec4f,
-    @location(2) @interpolate(flat) front: vec4f,
-    @location(3) @interpolate(flat) depth: vec2f,
-    @location(4) offset: vec3f,
-    @location(5) @interpolate(flat) toCenter: vec3f,
-    @location(6) @interpolate(flat) seed: vec3f,
-    @location(7) @interpolate(flat) flow: vec3f,
-    @location(8) @interpolate(flat) detail: vec2f,
-  };
-
-  struct GasLight {
-    @location(0) behind: vec4f,
-    @location(1) front: vec4f,
-    @location(2) moments: vec4f,
-  };
-
-  @vertex
-  fn gasVertex(
-    @builtin(vertex_index) index: u32,
-    @builtin(instance_index) instance: u32,
-  ) -> GasVaryings {
-    let at = 3u * instance;
-    let view = frame.view * vec4f(positions[at], positions[at + 1u], positions[at + 2u], 1.0);
-    // The inner 80% of the radius contains over 99.9% of the projected mass.
-    let corner = 0.8 * cornerOf(index);
-    let wanted = sizes[instance] * frame.scale / max(-view.z, 1e-8);
-    let placed = placeQuad(frame.projection * view, corner, wanted, layer.smallest);
-    let tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
-    // (1 - r²)^6 approximates the projected Wendland C2 kernel. Its mean over the
-    // square is π/28. Dust is the mean column and tint is the peak brightness.
-    let thickness = opacities[instance] * placed.kept * (28.0 / 3.14159265);
-    let light = split(tint * placed.kept, thickness, -view.z);
-    let past = pastFocus(-view.z);
-    // Include the depth spread of each cloud as well as the spacing between clouds.
-    let sigma = sizes[instance] / (8.0 * 16.0);
-    // Measure the viewing ray in cloud radii along the galaxy's axes.
-    let pixels = wanted / frame.pixel;
-    let extent = min(1.0, frame.largest / max(pixels, 1e-8));
-    let offset = (vec4f(corner * extent, 0.0, 0.0) * frame.view).xyz;
-    let toCenter = (vec4f(view.xyz, 0.0) * frame.view).xyz * (2.0 / sizes[instance]);
-    let seed = scatter(mixBits(u32(keys[instance])));
-    // Stretch gently along the flow. Slow gas approaches an isotropic cloud.
-    let velocity = vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
-    let flow = velocity * inverseSqrt(dot(velocity, velocity) + 0.0016);
-    // One gas texel spans two page pixels. Store its width in cloud radii.
-    let detail = vec2f(smoothstep(20.0, 100.0, pixels), 4.0 / max(pixels, 1.0));
-    return GasVaryings(placed.position, corner, light.behind, light.front,
-      vec2f(past, sigma), offset, toCenter, seed, flow, detail);
-  }
-
-  fn stretch(p: vec3f, flow: vec3f) -> vec3f {
-    return p - 0.68 * dot(p, flow) * flow;
-  }
-
-  fn density(p: vec3f, mip: f32) -> f32 {
-    return textureSampleLevel(clouds, repeating, p, mip).r * (255.0 / 4.0);
-  }
-
-  fn glow(corner: vec2f) -> f32 {
-    let r2 = dot(corner, corner);
-    if (r2 > 1.0) {
-      discard;
-    }
-    return exp(-r2 * layer.sharpness) * (1.0 - r2);
-  }
-
-  @fragment
-  fn gasFragment(in: GasVaryings) -> GasLight {
-    let r = 1.0 - dot(in.corner, in.corner);
-    if (r <= 0.36) { discard; }
-    let cube = r * r * r;
-    let weight = cube * cube * smoothstep(0.36, 0.44, r);
-    let past = in.depth.x;
-    let sigma = in.depth.y;
-    var moments = vec3f(1.0, past, past * past + sigma * sigma);
-    let detail = in.detail.x * smoothstep(0.0005, 0.008, weight * in.front.a);
-    if (detail > 0.0) {
-      // March along the viewing ray on either side of its closest point to the core.
-      let ray = normalize(in.toCenter + in.offset);
-      let along = -dot(in.offset, ray);
-      let closest = in.offset + along * ray;
-      let halfChord = sqrt(max(0.0, 1.0 - dot(closest, closest)));
-      let frequency = 0.48;
-      let p = in.seed + frequency * stretch(closest, in.flow);
-      let step = frequency * stretch(halfChord * ray, in.flow);
-      let mip = log2(frequency * f32(textureDimensions(clouds).x) * in.detail.y);
-
-      // A profile of (1 - t²)^5.5 along the chord projects to the sixth power above.
-      // Accumulate depth as well as mass so clumps behind a star leave it visible.
-      let scale = -4.0 * sigma * (frame.view * vec4f(ray, 0.0)).z;
-      let center = past + scale * along;
-      var sampled = vec3f(0.0);
-      var total = 0.0;
-      for (var i = -3; i <= 3; i++) {
-        let t = f32(i) / 5.0;
-        let w = pow(1.0 - t * t, 5.5);
-        let at = center + scale * halfChord * t;
-        let mass = w * density(p + t * step, mip);
-        sampled += mass * vec3f(1.0, at, at * at);
-        total += w;
-      }
-      moments = mix(moments, sampled / total, 0.97 * detail);
-    }
-    // Dust traces the clumps more closely than the diffuse gas glow.
-    let profile = vec4f(vec3f(mix(1.0, moments.x, 0.25)), moments.x) * weight;
-    let dustMoments = moments * (in.front.a * weight);
-    return GasLight(in.behind * profile, in.front * profile, vec4f(dustMoments, 0.0));
-  }
+  ${gasCloudCode}
 
   @fragment
   fn fragmentMain(in: Varyings) -> Light {
@@ -469,7 +386,7 @@ const pointCode = /* wgsl */ `
     }
     // The near edge and the far edge of a nebula can be behind different dust lanes.
     let dustFilter = throughDust(in.position.xy / frame.viewport, in.depth);
-    return split(in.tint * dustFilter * glow(in.corner), 0.0, in.depth);
+    return split(dustFilter * nebula(in), 0.0, in.depth);
   }
 `;
 
@@ -557,12 +474,12 @@ const toneCode = /* wgsl */ `
     return (1.0 - exp(-depth)) / depth;
   }
 
-  // Saturate the diffuse glow and give dense lanes a warmer tint. Stars and nebulae
-  // have already passed through their foreground dust.
+  // Diffuse glow comes from the cloud itself. Mix it with a single dusty
+  // layer so bright gas on the near side still shows through a thick column.
   fn gasLight(gas: vec4f) -> vec3f {
-    let visible = gas.rgb * transmission(luminance(gas.rgb) / 0.12);
-    let reddening = mix(vec3f(1.0), vec3f(1.70, 0.80, 0.59), smoothstep(0.0, 12.0, gas.a));
-    return visible * transmission(dustDepth(gas.a)) * reddening;
+    let visible = 0.62 * gas.rgb * transmission(luminance(gas.rgb) / 0.135);
+    let depth = dustDepth(gas.a, 1.0);
+    return visible * vec3f(transmission(depth.r), transmission(depth.g), transmission(depth.b));
   }
 
   // Folds a coordinate back into 0 to size, as if the screen were mirrored at its edges
@@ -678,7 +595,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const target = { format: 'rgba16float', blend: additive } as const;
 
   // The uniform struct ends on a 16 byte boundary
-  const frameData = new Float32Array(48);
+  const frameData = new Float32Array(60);
   const frameBuffer = device.createBuffer({
     size: frameData.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -703,6 +620,15 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     ],
   });
 
+  const cloudBindings: GPUBindGroupLayoutEntry[] = [
+    {
+      binding: 1,
+      visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+      texture: { viewDimension: '3d' },
+    },
+    { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+  ];
+  const cloudLayout = device.createBindGroupLayout({ entries: cloudBindings });
   const pointModule = device.createShaderModule({ code: pointCode });
   const pointPipeline = device.createRenderPipeline({
     layout: device.createPipelineLayout({
@@ -712,6 +638,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
         device.createBindGroupLayout({
           entries: [
             { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: {} },
+            ...cloudBindings,
             { binding: 3, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: {} },
           ],
         }),
@@ -864,10 +791,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       inflowPass: { colorAttachments: [attachment(inflow)] },
       dustGroup: device.createBindGroup({
         layout: pointPipeline.getBindGroupLayout(2),
-        entries: [
-          { binding: 0, resource: dust },
-          { binding: 3, resource: linear },
-        ],
+        entries: [{ binding: 0, resource: dust }, ...clouds, { binding: 3, resource: linear }],
       }),
       group: device.createBindGroup({
         layout: tonePipeline.getBindGroupLayout(1),
@@ -882,12 +806,6 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     };
   }
 
-  const cloudLayout = device.createBindGroupLayout({
-    entries: [
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
-      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-    ],
-  });
   const repeating = device.createSampler({
     addressModeU: 'repeat',
     addressModeV: 'repeat',
@@ -896,6 +814,10 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     minFilter: 'linear',
     mipmapFilter: 'linear',
   });
+  const clouds = [
+    { binding: 1, resource: createDustTexture(device) },
+    { binding: 2, resource: repeating },
+  ];
   return {
     canvas,
     cssWidth: canvas.width,
@@ -917,13 +839,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
         targets: [{ format: target.format }],
       },
     }),
-    cloudGroup: device.createBindGroup({
-      layout: cloudLayout,
-      entries: [
-        { binding: 1, resource: createDustTexture(device) },
-        { binding: 2, resource: repeating },
-      ],
-    }),
+    cloudGroup: device.createBindGroup({ layout: cloudLayout, entries: clouds }),
     gasPipeline: device.createRenderPipeline({
       layout: device.createPipelineLayout({
         bindGroupLayouts: [frameLayout, layerLayout, cloudLayout],
@@ -940,8 +856,13 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       darkMatter: createLayer(createColumns(DARK_MATTER_COUNT, 'darkMatter'), 'square', 1.5),
       // Three samples across even a distant cloud keep it visible as it moves between texels.
       gas: createLayer(createColumns(GAS_COUNT, 'gas'), 'glow', 6),
-      // Four nebulae of half the diameter preserve the emitting area of the parent glow.
-      nebulae: createLayer({ ...stars, light: createColumn(GAS_COUNT, 3) }, 'glow', 1, 3, 0.4),
+      nebulae: createLayer(
+        { ...stars, light: createColumn(GAS_COUNT, 3) },
+        'glow',
+        1,
+        3,
+        NEBULA_DIAMETER
+      ),
       stars: createLayer(stars, 'star'),
     },
     // Glows add their light before the lens bends it
@@ -973,7 +894,19 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     viewTime: 0,
     // Where the black hole that bends light is, and its mass as GM / c² in kiloparsecs, zero to
     // bend nothing
-    lens: { x: 0, y: 0, z: 0, mass: 0, heat: 0, supply: 0 },
+    lens: {
+      x: 0,
+      y: 0,
+      z: 0,
+      mass: 0,
+      heat: 0,
+      supply: 0,
+      radius: 0,
+      flux: 0,
+      phase: 0,
+      spin: [0, 0, 0],
+      pattern: [0, 0, 0, 0],
+    },
     // What the camera looks at, which sprites are placed from
     origin: [0, 0, 0] as [number, number, number],
     glows: spriteBatch(),
@@ -1033,8 +966,16 @@ function placeLens(renderer: Renderer, camera: Camera) {
   frameData.set([seen[0] / distance, seen[1] / distance, seen[2] / distance], 37);
   frameData[40] = lens.mass;
   frameData[41] = distance;
-  // Only march the volume between the galaxy view and the lensed inner disk.
-  frameData[46] = distance > 9 * lens.mass && distance < 1e11 * lens.mass ? lens.supply : 0;
+  // Skip the volume when both the inner disk and the incoming gas are unresolved.
+  const pixels = (lens.radius * frameData[34]) / (distance * frameData[36]);
+  const flux = lens.flux * Math.min(1, Math.max(0, (pixels - 6) / 24));
+  const visible = distance < 1e11 * lens.mass || flux > 0.001;
+  frameData[46] = lens.supply > 1e-4 && distance > 9 * lens.mass && visible ? lens.supply : 0;
+  frameData[47] = lens.radius;
+  frameData.set(lens.spin, 48);
+  frameData[51] = flux;
+  frameData.set(lens.pattern, 52);
+  frameData[56] = lens.phase;
 }
 
 /**
@@ -1048,7 +989,7 @@ export function draw(renderer: Renderer, camera: Camera) {
   frameData[32] = canvas.width;
   frameData[33] = canvas.height;
   frameData[34] = canvas.height / (2 * Math.tan(camera.fov / 2));
-  // The largest point WebGL drew, so the hot halo's wide particles fade into a haze the same way
+  // Cap the diffuse halo to limit overdraw. Dense clouds can expand beyond this.
   frameData[35] = 511;
   frameData[36] = canvas.width / renderer.cssWidth;
   placeLens(renderer, camera);

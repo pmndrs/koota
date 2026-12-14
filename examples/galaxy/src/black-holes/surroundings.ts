@@ -35,8 +35,13 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
   let lx = 0;
   let ly = 0;
   let lz = 0;
+  let incoming = 0;
+  let inwardMass = 0;
+  const pattern: [number, number, number, number] = [0, 0, 0, 0];
   for (const { entity, dx, dy, dz, r } of neighbors) {
-    const m = masses.readInto(world, entity, mass).value * kernel(r, h);
+    if (h === 0) break;
+    const bodyMass = masses.readInto(world, entity, mass).value;
+    const m = bodyMass * kernel(r, h);
     velocities.readInto(world, entity, velocity);
     const x = velocity.x - own.x;
     const y = velocity.y - own.y;
@@ -49,13 +54,42 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
     lx += m * (dy * z - dz * y);
     ly += m * (dz * x - dx * z);
     lz += m * (dx * y - dy * x);
+
+    // Instantaneous shell flux Σ m |v_r| / Δr, Muratov et al. 2015.
+    // Measure only inward motion in the black hole's rest frame.
+    if (r < 0.5 * h) continue;
+    const radial = (dx * x + dy * y + dz * z) / r;
+    if (radial >= 0) continue;
+    const weight = -bodyMass * radial;
+    incoming += weight;
+    inwardMass += bodyMass;
+    // Project onto the galaxy's xz plane. The second harmonic preserves opposing
+    // streams even when their mean direction cancels. Polar infall adds no bias.
+    const cos = dz / r;
+    const sin = dx / r;
+    pattern[0] += weight * cos;
+    pattern[1] += weight * sin;
+    pattern[2] += weight * (cos * cos - sin * sin);
+    pattern[3] += weight * 2 * cos * sin;
   }
 
+  if (incoming > 0) {
+    for (let i = 0; i < pattern.length; i++) pattern[i] /= incoming;
+  }
+  const scale = density > 0 ? 1 / (density * h) : 0;
+  const gasRotation: [number, number, number] = [lx * scale, ly * scale, lz * scale];
   return {
     density,
     soundSpeed: density > 0 ? sound / density : 0,
     speed: density > 0 ? Math.hypot(vx, vy, vz) / density : 0,
     // Angular momentum per unit mass divided by the kernel radius, Rosas-Guevara et al. 2015.
     rotation: density > 0 ? Math.hypot(lx, ly, lz) / density / h : 0,
+    inflow: {
+      inflowRate: h > 0 ? incoming / (0.5 * h) : 0,
+      inflowRadius: h,
+      inflowSpeed: inwardMass > 0 ? incoming / inwardMass : 0,
+      gasRotation,
+      inflowPattern: pattern,
+    },
   };
 }

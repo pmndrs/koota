@@ -328,6 +328,42 @@ await test('a short gas step reaches every sleeping neighbor in separate dense c
   assert.ok(cold.every((body) => body.get(Clock)!.end === coldEnd));
 });
 
+await test('inflow counts both opposing streams relative to a moving black hole', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const hole = world.spawn(BlackHole({ mass: 1 }), Position, Velocity({ x: 3 }), Mass({ value: 2 }));
+  const stream = (x: number, vx: number) =>
+    world.spawn(
+      Gas({ smoothing: 1, soundSpeed: 0.02 }),
+      Position({ x }),
+      Velocity({ x: vx, z: -x }),
+      Mass({ value: 2 }),
+      Acceleration,
+      Clock
+    );
+  const left = stream(-1, 5);
+  const right = stream(1, 1);
+  stream(0.25, 1); // Inside the shell
+  gasActions(world).refreshTree();
+
+  feedBlackHoles(world);
+
+  const feeding = hole.get(BlackHole)!;
+  assert.equal(feeding.inflowSpeed, 2);
+  assert.equal(feeding.inflowRate, 8 / (0.5 * feeding.inflowRadius));
+  assert.deepEqual([...feeding.inflowPattern], [0, 0, -1, 0]);
+  assert.ok(feeding.gasRotation[1] > 0);
+
+  left.set(Velocity, { x: 3 }); // Orbiting
+  right.set(Velocity, { x: 4 }); // Moving away
+  feedBlackHoles(world);
+
+  const quiet = hole.get(BlackHole)!;
+  assert.equal(quiet.inflowRate, 0);
+  assert.equal(quiet.inflowSpeed, 0);
+  assert.deepEqual([...quiet.inflowPattern], [0, 0, 0, 0]);
+});
+
 await test('a black hole can only swallow gas from its own galaxy', (t) => {
   const world = createWorld();
   const other = createWorld();
@@ -491,7 +527,7 @@ await test('a new snapshot continues from the displayed position without jumping
   assert.equal(advance(1), 2);
 });
 
-await test('a cloud fades where it formed stars while the remaining gas keeps moving', (t) => {
+await test('a cloud follows its young stars as it clears while the remaining gas keeps moving', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const cloud = (x: number) =>
@@ -506,30 +542,42 @@ await test('a cloud fades where it formed stars while the remaining gas keeps mo
   spriteActions(world).attach();
   const playback = createPlayback();
   const data = new Float32Array(32);
-  function draw(seconds: number) {
-    const gas = new Map<string, Float32Array>();
-    playback.advance(seconds, 1, ({ layer, column, values }) => {
-      if (layer === 'gas') gas.set(column, values.slice());
+  const displayed = new Map<string, Float32Array>();
+  function draw(seconds: number, speed = 1) {
+    playback.advance(seconds, speed, ({ layer, column, values }) => {
+      if (layer === 'gas') displayed.set(column, values.slice());
+      if (layer === 'stars' && column === 'position') displayed.set('cluster', values.slice());
+      if (layer === 'nebulae') displayed.set('glow', values.slice());
     });
-    return gas;
+    return new Map(displayed);
   }
 
   playback.receive(snapshot(world, false, data));
   const start = draw(0);
-  forming.add(Star);
+  forming.add(Star({ age: 1 }));
   forming.remove(Gas);
+  forming.set(Position, { x: -3 });
   moving.set(Position, { x: 3 });
   world.set(Time, { elapsed: 1 });
   const frame = snapshot(world, false, data);
   assert.equal(frame.gas, 1);
   assert.equal(playback.receive(frame), 2);
+  assert.equal(draw(0).get('glow')![0], 0);
   const halfway = draw(0.03);
-  assert.deepEqual([...halfway.get('position')!], [2, 0, 0, -5, 0, 0]);
-  assert.equal(halfway.get('dust')![1], start.get('dust')![0] / 2);
-  assert.equal(halfway.get('light')![3], start.get('light')![0] / 2);
-  assert.equal(playback.receive(frame), 2);
+  assert.deepEqual([...halfway.get('position')!], [2, 0, 0, -4, 0, 0]);
+  assert.equal(halfway.get('cluster')![0], -4);
+  assert.equal(draw(1, 0).get('dust')![1], halfway.get('dust')![1]);
+  const clearing = draw(0.1);
+  assert.ok(clearing.get('glow')![0] > halfway.get('glow')![0]);
+  assert.ok(clearing.get('dust')![1] > 0 && clearing.get('dust')![1] < halfway.get('dust')![1]);
+  assert.ok(clearing.get('light')![3] > 0 && clearing.get('light')![3] < start.get('light')![0]);
+  assert.equal(clearing.get('position')![3], -3);
+  forming.set(Star, { age: 2 });
+  world.set(Time, { elapsed: 2 });
+  const next = snapshot(world, false, data);
+  assert.equal(playback.receive(next), 2);
   assert.equal(draw(0.1).get('dust')![1], 0);
-  assert.equal(playback.receive(frame), 1);
+  assert.equal(playback.receive(next), 1);
 });
 
 await test('dust follows enriched gas and spreads across the full kernel as it expands', (t) => {
@@ -546,6 +594,14 @@ await test('dust follows enriched gas and spreads across the full kernel as it e
   snapshot(world, false, data);
   assert.equal(cloud.get(Sprite)!.dust, 0);
 
+  // The first metals produce much less dust per metal than enriched gas.
+  cloud.set(Gas, { metals: 0.025 * 0.0134 });
+  snapshot(world, false, data);
+  const early = cloud.get(Sprite)!.dust;
+  cloud.set(Gas, { metals: 0.25 * 0.0134 });
+  snapshot(world, false, data);
+  assert.ok(early > 0 && early < cloud.get(Sprite)!.dust / 10);
+
   cloud.set(Gas, { metals: 0.0134 });
   snapshot(world, false, data);
   const dense = cloud.get(Sprite)!;
@@ -561,6 +617,27 @@ await test('dust follows enriched gas and spreads across the full kernel as it e
   assert.equal(expanded.light[0], dense.light[0] / 4);
   assert.equal(frame.uploads.find((u) => u.column === 'key')!.values[0], dense.key);
   assert.deepEqual([...frame.uploads.find((u) => u.column === 'drift')!.values], [0, 0, 0.25]);
+});
+
+await test('a young cluster lights up its nebula briefly as the stars emerge', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const cluster = world.spawn(Star, Position, Velocity, Mass);
+  spriteActions(world).attach();
+  const data = new Float32Array(16);
+  const glow = (age: number) => {
+    cluster.set(Star, { age });
+    snapshot(world, false, data);
+    return cluster.get(Sprite)!.nebula[0];
+  };
+
+  assert.equal(glow(0), 0);
+  const emerging = glow(1);
+  const bright = glow(2);
+  assert.ok(emerging > 0 && bright > emerging);
+  assert.ok(glow(6) < bright / 10);
+  assert.equal(glow(10), 0);
+  assert.ok(cluster.get(Sprite)!.light[0] > 0);
 });
 
 await test('stars spread with age and local spacing while keeping their intrinsic light', (t) => {

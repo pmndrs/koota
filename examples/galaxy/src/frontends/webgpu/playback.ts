@@ -4,7 +4,7 @@ type Upload = Snapshot['uploads'][number];
 type Column = Upload & { target: Float32Array<ArrayBuffer> };
 
 /** A body swapped into a vacated row keeps moving from its own last position. */
-function align(columns: Column[], count: number) {
+function align(columns: Column[], count: number, stars?: Column[], previousGas = 0) {
   const keys = columns.find((c) => c.column === 'key');
   if (!keys) return 0;
   const previous = keys.values.length;
@@ -28,17 +28,42 @@ function align(columns: Column[], count: number) {
     moved.delete(key);
     return source;
   });
-  // The gas layer only shrinks. Fade clouds in the vacated rows when they
-  // form stars or fall into the black hole.
-  if (keys.layer === 'gas' && moved.size) {
+  // The gas layer only shrinks. Reuse vacated rows for the last wisps of
+  // the parent cloud while the young stars inside it become visible.
+  if (stars && moved.size) {
+    const clusters = stars.find((c) => c.column === 'key');
+    const age = stars.find((c) => c.column === 'age');
+    const position = stars.find((c) => c.column === 'position');
+    const glow = stars.find((c) => c.layer === 'nebulae');
+    const origin = columns.find((c) => c.column === 'position')!.values;
     const light = columns.find((c) => c.column === 'light')!.values;
     const dust = columns.find((c) => c.column === 'dust')!.values;
-    for (const source of moved.values()) {
+    for (const [key, source] of moved) {
       if (light[3 * source] < 1e-5 && dust[source] < 1e-5) continue;
+      // New clusters append to the stellar table. Gas swallowed by a black
+      // hole has no matching star and fades in place over one snapshot.
+      const star = clusters?.values.lastIndexOf(key) ?? -1;
+      let keep = 0;
+      if (star >= 0 && age && position && age.target[star] < 2) {
+        // Only live gas rows start a transition. The rows after them are
+        // already clearing and continue from their displayed age.
+        if (source < previousGas) {
+          age.values[star] = 0;
+          glow?.values.fill(0, 3 * star, 3 * star + 3);
+          position.values.set(origin.subarray(3 * source, 3 * source + 3), 3 * star);
+        }
+        // Apply only the change since the displayed age. A cubic falloff clears
+        // even optically thick gas gently over the first two Myr.
+        keep = ((2 - age.target[star]) / (2 - age.values[star])) ** 3;
+      }
       for (const { column, target, values, width } of columns) {
-        if (column === 'light' || column === 'dust')
-          target.fill(0, count * width, (count + 1) * width);
-        else target.set(values.subarray(source * width, (source + 1) * width), count * width);
+        if (column === 'position' && keep && position) {
+          target.set(position.target.subarray(3 * star, 3 * star + 3), 3 * count);
+        } else {
+          const scale = column === 'light' || column === 'dust' ? keep : 1;
+          for (let j = 0; j < width; j++)
+            target[count * width + j] = values[source * width + j] * scale;
+        }
       }
       changed.push(count++);
       sources.push(source);
@@ -81,6 +106,7 @@ export function createPlayback() {
   let ahead = 0;
   let delay = 0;
   let elapsed = -1;
+  let previousGas = 0;
   let dirty = false;
 
   function receive(frame: Snapshot) {
@@ -101,8 +127,9 @@ export function createPlayback() {
       }
       track.target.set(values);
     }
-    const clouds = align(layers.gas, frame.gas);
     align(layers.stars, frame.stars);
+    const clouds = align(layers.gas, frame.gas, layers.stars, previousGas);
+    previousGas = frame.gas;
     align(layers.darkMatter, frame.darkMatter);
     // The solver can run a full step ahead. Allow a few display frames for the worker
     // round trip, including when several short steps arrive together.
