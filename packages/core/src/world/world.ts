@@ -131,6 +131,9 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     targetQueries: [],
     commands: [],
     commandCount: 0,
+    reservedKeys: [],
+    reservedKeyCount: 0,
+    pendingScopes: [],
     unsettled: false,
     atRest: [],
     ref: null,
@@ -508,6 +511,9 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
     ctx.atRest.length = 0;
+    ctx.reservedKeys = [];
+    ctx.reservedKeyCount = 0;
+    ctx.pendingScopes = [];
     keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;

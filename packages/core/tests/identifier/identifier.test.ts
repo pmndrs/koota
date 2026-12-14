@@ -416,6 +416,50 @@ describe('Identifiers', () => {
     expect(world.spawn(WireId(1)).has(WireId(1))).toBe(true);
   });
 
+  it('finds or creates one owner per key inside a walk', () => {
+    for (let i = 0; i < 3; i++) world.spawn(Position);
+    const found: Entity[] = [];
+    world.query(Position).each(() => {
+      found.push(world.lookup(Name('camera')) ?? world.spawn(Name('camera'), Position));
+    });
+    expect(new Set(found).size).toBe(1);
+    expect(world.lookup(Name('camera'))).toBe(found[0]);
+    expect(found[0].has(Name('camera'))).toBe(true);
+    expect(members(world.query(Name))).toEqual([found[0]]);
+  });
+
+  it('finds or creates once when the key is added after the spawn', () => {
+    for (let i = 0; i < 3; i++) world.spawn(Position);
+    const found: Entity[] = [];
+    world.query(Position).each(() => {
+      let camera = world.lookup(Name('camera'));
+      if (camera === undefined) {
+        camera = world.spawn(Position);
+        camera.add(Name('camera'));
+      }
+      found.push(camera);
+    });
+    expect(new Set(found).size).toBe(1);
+    expect(world.lookup(Name('camera'))).toBe(found[0]);
+    expect(found[0].has(Name('camera'))).toBe(true);
+  });
+
+  it('keeps a key reserved by a deferred spawn out of queries until the spawn applies', () => {
+    const entered = vi.fn();
+    world.onEnter([Name('camera')], entered);
+    world.defer(() => {
+      const camera = world.spawn(Name('camera'), Position);
+      expect(world.lookup(Name('camera'))).toBe(camera);
+      expect(camera.isAlive()).toBe(false);
+      expect(world.queryFirst(Name('camera'))).toBeUndefined();
+      expect(world.queryFirst(Name('camera'), Position)).toBeUndefined();
+      expect(world.query(Name('camera'))).toHaveLength(0);
+      expect(entered).not.toHaveBeenCalled();
+    });
+    expect(entered).toHaveBeenCalledTimes(1);
+    expect(world.queryFirst(Name('camera'))).toBe(world.lookup(Name('camera')));
+  });
+
   describe('non-exclusive identifiers', () => {
     const DisplayName = identifier({ exclusive: false });
 

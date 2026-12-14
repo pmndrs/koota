@@ -1,7 +1,8 @@
 import { holdPlacedTrait, placeWithOneTrait, placeWithTraits } from '../archetype/move';
 import { placeRow } from '../archetype/rows';
 import { publishBatch } from '../command/batch';
-import { runCommand } from '../command/buffer';
+import { deferCommand, runRootCommand } from '../command/buffer';
+import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
 import { $internal } from '../internal';
 import { reconcileSpawn, reconcileTraitQueries } from '../query/reconciliation';
 import { IsExcluded } from '../query/terms';
@@ -25,14 +26,20 @@ export function spawnMany(ctx: WorldContext, ...traits: ConfigurableTrait[]) {
     }
   }
   const entity = reserveEntity(ctx.entityIndex);
-  runCommand(ctx, applyMany, entity, traits, undefined);
+  if (ctx.deferDepth !== 0) {
+    reserveIdentifiers(ctx, entity, traits);
+    deferCommand(ctx, applyMany, entity, traits, undefined);
+  } else runRootCommand(ctx, applyMany, entity, traits, undefined);
   return entity;
 }
 
 export function spawnEntity(ctx: WorldContext, config?: ConfigurableTrait): Entity {
   if (ctx.destroying !== undefined && config && targetsDyingEntity(ctx, config)) config = undefined;
   const entity = reserveEntity(ctx.entityIndex);
-  runCommand(ctx, applyOne, entity, config, undefined);
+  if (ctx.deferDepth !== 0) {
+    if (typeof config === 'object' && !Array.isArray(config)) reserveIdentifier(ctx, entity, config);
+    deferCommand(ctx, applyOne, entity, config, undefined);
+  } else runRootCommand(ctx, applyOne, entity, config, undefined);
   return entity;
 }
 

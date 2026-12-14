@@ -404,4 +404,37 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(second, Name('motor'))).toBe(motor);
     expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
   });
+
+  it('finds or creates each level of a path once inside a deferred scope', () => {
+    const arms: Entity[] = [];
+    world.defer(() => {
+      for (let i = 0; i < 3; i++) {
+        const robot = world.lookup(Name('robot')) ?? world.spawn(Name('robot'));
+        arms.push(world.lookup(robot, Name('arm')) ?? world.spawn(Name('arm'), ChildOf(robot)));
+        expect(world.lookup(Name('robot'), Name('arm'))).toBe(arms[0]);
+        expect(world.lookup(Name('arm'))).toBeUndefined();
+      }
+    });
+    expect(new Set(arms).size).toBe(1);
+    expect(world.lookup(Name('robot'), Name('arm'))).toBe(arms[0]);
+    expect(arms[0].targetFor(ChildOf)).toBe(world.lookup(Name('robot')));
+  });
+
+  it('reserves a key added after the spawn under the parent the spawn named', () => {
+    const robot = world.spawn(Name('robot'));
+    const arms: Entity[] = [];
+    world.defer(() => {
+      for (let i = 0; i < 3; i++) {
+        let arm = world.lookup(robot, Name('arm'));
+        if (arm === undefined) {
+          arm = world.spawn(ChildOf(robot));
+          arm.add(Name('arm'));
+        }
+        arms.push(arm);
+        expect(world.lookup(Name('arm'))).toBeUndefined();
+      }
+    });
+    expect(new Set(arms).size).toBe(1);
+    expect(world.lookup(Name('robot'), Name('arm'))).toBe(arms[0]);
+  });
 });

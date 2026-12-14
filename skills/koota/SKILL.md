@@ -60,6 +60,7 @@ actions(world).spawnPlayer()
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - In callback walks, hooks and `world.defer`, structural changes apply in call order when the outermost scope ends. `set` needs an existing trait, so pass initial values to `spawn` or `add`, or use `upsert`.
 - A deferred `spawn` returns a handle you can use in relations and queued commands. Until it runs, `isAlive()` returns false and queries omit the entity.
+- A deferred `spawn` or `add` takes its exclusive identifier keys at the call, so `world.lookup(Name('camera')) ?? world.spawn(Name('camera'))` makes one entity when repeated in a scope.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
