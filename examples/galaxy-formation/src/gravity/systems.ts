@@ -1,10 +1,11 @@
 import { Global, R, type TraitRecord, type World } from 'koota';
 import { Acceleration, Mass, Position } from '../bodies/traits';
 import { Clock, Time } from '../time/traits';
-import { G } from '../units';
-import { ACCURACY, OPENING_ANGLE, SOFTENING } from './config';
+import { run } from '../workers/pool';
+import { Workers } from '../workers/traits';
+import { ACCURACY, SOFTENING } from './config';
 import { Drift, GravityTree } from './traits';
-import { addBodies, pullAt, resizeBodies, updateBodyTree } from './tree';
+import { addBodies, gravitySources, resizeBodies, updateBodyTree } from './tree';
 
 // The pull on all the bodies together. The walk's callback is created once and sums into an
 // object, which lets the walk run without a check or an allocation at each body
@@ -44,27 +45,21 @@ export function updateGravity(world: World) {
   // The tree is built again when every body is active, and refit to where they moved between
   updateBodyTree(gravity, active === total);
 
-  const { spatialRows } = gravity.tree;
-  const pull = { x: 0, y: 0, z: 0 };
+  const pool = world.get(Workers);
+  const sources = gravitySources(gravity);
+  const {
+    activeRows,
+    tree: { spatialRows },
+  } = gravity;
   bodies
     .select(R(Position), Acceleration, R(Clock))
     .eachTable((position, acceleration, { end }, { count, offset }) => {
+      let due = 0;
       for (let n = offset; n < offset + count; n++) {
         const row = spatialRows[n];
-        if (end[row] !== now) continue;
-        pullAt(
-          gravity,
-          position.x[row],
-          position.y[row],
-          position.z[row],
-          OPENING_ANGLE,
-          SOFTENING,
-          pull
-        );
-        acceleration.x[row] = G * pull.x;
-        acceleration.y[row] = G * pull.y;
-        acceleration.z[row] = G * pull.z;
+        if (end[row] === now) activeRows[due++] = row;
       }
+      run(pool, { kind: 'gravity', sources, position, acceleration, rows: activeRows, count: due });
     });
 
   if (active === total) {

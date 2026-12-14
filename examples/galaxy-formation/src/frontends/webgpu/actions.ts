@@ -1,7 +1,7 @@
 import { createActions, getEntityId } from 'koota';
 import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
-import { Brightness, Frame, OrbitCamera, Sprite, WebGPURenderer } from './traits';
+import { Brightness, OrbitCamera, Sprite, WebGPURenderer } from './traits';
 
 export const spriteActions = createActions((world) => ({
   /**
@@ -29,8 +29,6 @@ export const spriteActions = createActions((world) => ({
   toggleDarkMatter: () => {
     const { darkMatter } = world.get(WebGPURenderer)!.layers;
     darkMatter.visible = !darkMatter.visible;
-    // Hidden dark matter skips shading, so its positions need refreshing when shown.
-    world.set(Frame, { stale: true });
   },
 }));
 

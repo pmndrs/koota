@@ -2,7 +2,7 @@ import { access, record, type Entity, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
 import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/tree';
+import { findAround } from '../gas/search';
 
 type Vector = { x: number; y: number; z: number };
 type Neighbor = {

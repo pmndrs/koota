@@ -1,6 +1,8 @@
 import type { ReadonlyColumns, Table } from 'koota';
 import type { Position } from '../bodies/traits';
-import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
+import { addPoints, buildTree, copyColumn, createTree, refitTree, resizeTree } from '../space/tree';
+import { doubles, indices } from '../workers/buffers';
+import { NEIGHBOR_STRIDE } from './kernel';
 import type { Gas } from './traits';
 
 // The gas in an octree that finds the particles near a point. Each node also keeps the box its
@@ -9,21 +11,55 @@ import type { Gas } from './traits';
 /** The gas particles by the order they were added this step, with their kernel radii. */
 export function createGasTree() {
   const kernels = {
-    // The kernel radii in the order of the leaves
-    sorted: new Float64Array(0),
-    minX: new Float64Array(0),
-    minY: new Float64Array(0),
-    minZ: new Float64Array(0),
-    maxX: new Float64Array(0),
-    maxY: new Float64Array(0),
-    maxZ: new Float64Array(0),
+    // Squared kernel radii in leaf order
+    radius2: doubles(0),
+    minX: doubles(0),
+    minY: doubles(0),
+    minZ: doubles(0),
+    maxX: doubles(0),
+    maxY: doubles(0),
+    maxZ: doubles(0),
   };
 
-  const stack = new Int32Array(512);
+  // The next node to search after each subtree
+  const skip = indices(0);
 
-  // The particles a search found, as indices among the particles added
-  const found = { indices: new Int32Array(0), count: 0 };
-  return { ...createTree(), h: new Float64Array(0), kernels, stack, found };
+  // The last search's point indices and distances, valid up to count
+  const found = { indices: new Int32Array(0), distances: new Float64Array(0), count: 0 };
+  return {
+    ...createTree(),
+    h: doubles(0),
+    kernels,
+    skip,
+    found,
+    particles: createParticles(0),
+    step: new Float64Array(0),
+    limit: new Float64Array(0),
+  };
+}
+
+// A pair can span tables. These arrays follow the points added to the tree, including
+// the last known state of sleeping particles.
+function createParticles(size: number) {
+  return {
+    active: indices(size),
+    mass: doubles(size),
+    vx: doubles(size),
+    vy: doubles(size),
+    vz: doubles(size),
+    energy: doubles(size),
+    density: doubles(size),
+    pressure: doubles(size),
+    term: doubles(size),
+    sound: doubles(size),
+    balsara: doubles(size),
+    ax: doubles(size),
+    ay: doubles(size),
+    az: doubles(size),
+    heating: doubles(size),
+    courant: doubles(size),
+    neighbors: indices(size * NEIGHBOR_STRIDE),
+  };
 }
 
 export type GasTree = ReturnType<typeof createGasTree>;
@@ -34,10 +70,15 @@ export function resizeGasTree(gasTree: GasTree, count: number) {
   resizeTree(gasTree, count);
   const size = gasTree.x.length;
   if (gasTree.h.length >= size) return;
-  gasTree.h = new Float64Array(size);
+  gasTree.particles = createParticles(size);
+  gasTree.step = new Float64Array(size);
+  gasTree.limit = new Float64Array(size);
+  gasTree.h = doubles(size);
+  gasTree.skip = indices(size);
   found.indices = new Int32Array(size);
+  found.distances = new Float64Array(size);
   for (const key of Object.keys(kernels) as (keyof typeof kernels)[]) {
-    kernels[key] = new Float64Array(size);
+    kernels[key] = doubles(size);
   }
 }
 
@@ -49,13 +90,26 @@ export function addGas(
   table: Table
 ) {
   addPoints(gasTree, position, table);
-  const { count, offset } = table;
-  for (let row = 0; row < count; row++) gasTree.h[offset + row] = smoothing[row];
+  copyColumn(table, smoothing, gasTree.h);
 }
 
-/** Update positions for density searches. Mutual searches need refreshReach after density sets the radii. */
+/** Update positions for density searches. Call refreshReach once density sets the radii. */
 export function updateGasTree(gasTree: GasTree, rebuild: boolean) {
-  if (rebuild || !refitTree(gasTree)) buildTree(gasTree, 32);
+  if (!rebuild && refitTree(gasTree)) return;
+  buildTree(gasTree, 32);
+
+  // Visit siblings last to first. After the first child's subtree, skip past its parent too.
+  // The links stay valid across refits, so every search can follow them without a stack.
+  const { first, children, count } = gasTree.nodes;
+  const { skip } = gasTree;
+  if (count === 0) return;
+  skip[0] = -1;
+  for (let node = 0; node < count; node++) {
+    if (children[node] === 0) continue;
+    const base = first[node];
+    skip[base] = skip[node];
+    for (let n = base + 1; n < base + children[node]; n++) skip[n] = n - 1;
+  }
 }
 
 /** Updates the box each node's kernels cover after the radii change. */
@@ -63,8 +117,7 @@ export function refreshReach(gasTree: GasTree) {
   const { kernels } = gasTree;
   const { order, sortedX: x, sortedY: y, sortedZ: z } = gasTree;
   const { start, end, first, children } = gasTree.nodes;
-  const { sorted: h, minX, minY, minZ, maxX, maxY, maxZ } = kernels;
-  for (let n = 0; n < gasTree.builtCount; n++) h[n] = order[n] < 0 ? 0 : gasTree.h[order[n]];
+  const { radius2, minX, minY, minZ, maxX, maxY, maxZ } = kernels;
   // Children come after their parent, so walking backward finishes them first
   for (let node = gasTree.nodes.count - 1; node >= 0; node--) {
     let x0 = Infinity;
@@ -85,12 +138,14 @@ export function refreshReach(gasTree: GasTree) {
     } else {
       for (let n = start[node]; n < end[node]; n++) {
         if (order[n] < 0) continue;
-        x0 = Math.min(x0, x[n] - h[n]);
-        y0 = Math.min(y0, y[n] - h[n]);
-        z0 = Math.min(z0, z[n] - h[n]);
-        x1 = Math.max(x1, x[n] + h[n]);
-        y1 = Math.max(y1, y[n] + h[n]);
-        z1 = Math.max(z1, z[n] + h[n]);
+        const radius = gasTree.h[order[n]];
+        radius2[n] = radius * radius;
+        x0 = Math.min(x0, x[n] - radius);
+        y0 = Math.min(y0, y[n] - radius);
+        z0 = Math.min(z0, z[n] - radius);
+        x1 = Math.max(x1, x[n] + radius);
+        y1 = Math.max(y1, y[n] + radius);
+        z1 = Math.max(z1, z[n] + radius);
       }
     }
     minX[node] = x0;
@@ -102,73 +157,8 @@ export function refreshReach(gasTree: GasTree) {
   }
 }
 
-/**
- * Finds the particles closer to a point than a radius, or, when mutual is set, closer than the
- * larger of that radius and their own kernel radius. The mutual search finds every particle that
- * shares a pair force with a particle at the point. A node is skipped when the point is farther
- * than the radius from its particles and outside the box their kernels cover.
- */
-export function findNear(
-  gasTree: GasTree,
-  x: number,
-  y: number,
-  z: number,
-  radius: number,
-  mutual = false
-) {
-  const { stack, kernels, found } = gasTree;
-  const { start, end, first, children, minX, minY, minZ, maxX, maxY, maxZ } = gasTree.nodes;
-  const { order, sortedX, sortedY, sortedZ } = gasTree;
-  const { sorted: h } = kernels;
-  const indices = found.indices;
-  const radius2 = radius * radius;
-  let count = 0;
-  let top = 0;
-  if (gasTree.nodes.count > 0) stack[top++] = 0;
-  while (top > 0) {
-    const node = stack[--top];
-    // The distance from the point to the node's box along each axis, zero inside it
-    let dx = minX[node] - x;
-    if (dx < 0) dx = Math.max(x - maxX[node], 0);
-    let dy = minY[node] - y;
-    if (dy < 0) dy = Math.max(y - maxY[node], 0);
-    let dz = minZ[node] - z;
-    if (dz < 0) dz = Math.max(z - maxZ[node], 0);
-    if (dx * dx + dy * dy + dz * dz >= radius2) {
-      if (!mutual) continue;
-      if (x <= kernels.minX[node] || x >= kernels.maxX[node]) continue;
-      if (y <= kernels.minY[node] || y >= kernels.maxY[node]) continue;
-      if (z <= kernels.minZ[node] || z >= kernels.maxZ[node]) continue;
-    }
-
-    if (children[node] > 0) {
-      for (let child = first[node], last = child + children[node]; child < last; child++) {
-        stack[top++] = child;
-      }
-      continue;
-    }
-    for (let n = start[node], last = end[node]; n < last; n++) {
-      const ex = sortedX[n] - x;
-      const ey = sortedY[n] - y;
-      const ez = sortedZ[n] - z;
-      const r2 = ex * ex + ey * ey + ez * ez;
-      if (r2 < radius2 || (mutual && r2 < h[n] * h[n])) indices[count++] = order[n];
-    }
-  }
-  found.count = count;
-  return count;
-}
-
-/** Finds at least a number of particles around a point and returns the radius that holds them. */
-export function findAround(
-  gasTree: GasTree,
-  x: number,
-  y: number,
-  z: number,
-  count: number,
-  radius: number
-) {
-  let r = radius;
-  while (findNear(gasTree, x, y, z, r) < Math.min(count, gasTree.count)) r *= 1.5;
-  return r;
+/** Only the search data crosses threads. Each thread keeps its own search results. */
+export function gasSources(tree: GasTree) {
+  const { x, y, z, sortedX, sortedY, sortedZ, order, h, kernels, skip, nodes } = tree;
+  return { x, y, z, sortedX, sortedY, sortedZ, order, h, kernels, skip, nodes };
 }

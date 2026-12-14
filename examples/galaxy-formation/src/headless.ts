@@ -2,9 +2,12 @@ import { cosmosActions } from './cosmos/actions';
 import { runSchedule } from './schedule';
 import { Star } from './stars/traits';
 import { Time } from './time/traits';
+import { createNodePool } from './workers/node';
+import { Workers } from './workers/traits';
 import { createWorld } from './world';
 
 const world = createWorld();
+world.add(Workers(createNodePool()));
 cosmosActions(world).initialize();
 
 setInterval(() => runSchedule(world, performance.now()), 1000 / 60);

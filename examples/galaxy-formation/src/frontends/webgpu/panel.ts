@@ -1,11 +1,9 @@
 import { R, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
-import { Mass } from '../../bodies/traits';
-import { Star } from '../../stars/traits';
 import { timeActions } from '../../time/actions';
 import { Pace, Time } from '../../time/traits';
 import { spriteActions } from './actions';
-import { Readout, WebGPURenderer } from './traits';
+import { Frame, Readout, WebGPURenderer } from './traits';
 
 // Simulated megayears per second of real time, from paused to faster than most machines can step
 const speeds = [0, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25];
@@ -50,14 +48,7 @@ function format(mass: number) {
 }
 
 export function updateReadout(world: World) {
-  let stellarMass = 0;
-  world
-    .query(Mass, Star)
-    .select(R(Mass))
-    .each(({ value }) => {
-      stellarMass += value;
-    });
-
+  const { stellarMass } = world.get(Frame)!;
   const lines = [
     `${(world.get(Time)!.elapsed / 1000).toFixed(2)} Gyr`,
     `running at  ${world.get(Pace)!.rate.toFixed(2)} Myr/s`,

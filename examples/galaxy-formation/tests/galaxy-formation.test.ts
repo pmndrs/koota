@@ -16,15 +16,18 @@ import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
-import { Sprite } from '../src/frontends/webgpu/traits';
+import { snapshot } from '../src/frontends/webgpu/snapshot';
+import { Flash, Sprite } from '../src/frontends/webgpu/traits';
+import { findNear } from '../src/gas/search';
 import { updateGas } from '../src/gas/systems';
 import { Gas, GasTree } from '../src/gas/traits';
-import { findNear } from '../src/gas/tree';
 import { updateGravity } from '../src/gravity/systems';
 import { formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
-import { LONGEST_STEP } from '../src/time/steps';
+import { LONGEST_STEP, ticksFor } from '../src/time/steps';
 import { Clock } from '../src/time/traits';
+import { createNodePool } from '../src/workers/node';
+import { Workers } from '../src/workers/traits';
 
 await test('a synthetic clock can pause and resume a galaxy between adaptive steps', (t) => {
   const world = createWorld();
@@ -46,6 +49,42 @@ await test('a synthetic clock can pause and resume a galaxy between adaptive ste
   assert.equal(body.get(Position)!.x, LONGEST_STEP);
   runSchedule(world, 5500);
   assert.equal(body.get(Position)!.x, 3 * LONGEST_STEP);
+});
+
+await test('workers match serial forces and clocks across full and partial steps', (t) => {
+  const pool = createNodePool(2);
+  t.after(() => pool.close());
+
+  function galaxy(parallel: boolean) {
+    const world = createWorld();
+    t.after(() => world.destroy());
+    if (parallel) world.add(Workers(pool));
+    const bodies = Array.from({ length: 1536 }, (_, i) =>
+      world.spawn(
+        Position({ x: i % 16, y: (i >> 4) % 12, z: Math.floor(i / 192) }),
+        Velocity({ x: Math.sin(i), y: Math.cos(i) }),
+        Mass({ value: 1 + (i % 3) }),
+        Gas({ smoothing: 3, energy: 1 + (i % 5) }),
+        Acceleration,
+        Clock
+      )
+    );
+    updateGravity(world);
+    updateGas(world);
+
+    // Move one body to another table and leave a third of the gas asleep on the refit.
+    bodies[0].remove(Gas);
+    bodies[0].add(Star);
+    world.set(Time, { now: 1 });
+    for (const [i, body] of bodies.entries()) {
+      body.set(Clock, { end: i % 3 ? 1 : ticksFor(0, LONGEST_STEP), limit: Infinity });
+    }
+    updateGravity(world);
+    updateGas(world);
+    return bodies.map((body) => [body.get(Acceleration), body.get(Gas), body.get(Clock)]);
+  }
+
+  assert.deepEqual(galaxy(true), galaxy(false));
 });
 
 await test('gravity follows active bodies across tables when one becomes a star', (t) => {
@@ -86,6 +125,36 @@ await test('a gas search follows the remaining particles when one becomes a star
   assert.equal(findNear(tree, 0, 0, 0, 2), 1);
   assert.equal(tree.entities[tree.found.indices[0]], last);
   assert.equal(findNear(tree, 20, 0, 0, 2), 0);
+});
+
+await test('gas feels pressure from a sleeping neighbor whose kernel reaches it and wakes it', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = (x: number, smoothing: number, end: number) =>
+    world.spawn(
+      Gas({ smoothing, energy: 1, density: 1, pressure: 1 }),
+      Position({ x }),
+      Velocity,
+      Mass({ value: 1 }),
+      Acceleration,
+      Clock({ end })
+    );
+  const later = ticksFor(0, LONGEST_STEP);
+  const active = spawn(-0.5, 0.02, 0);
+  const neighbor = spawn(0.5, 2, later);
+  neighbor.add(Sprite);
+  // Spread the particles across leaves on either side of the pair.
+  for (let i = 2; i <= 32; i++) {
+    spawn(-i, 0.1, later);
+    spawn(i, 0.1, later);
+  }
+
+  updateGas(world);
+
+  assert.ok(active.get(Gas)!.smoothing < 1);
+  assert.ok(active.get(Acceleration)!.x < 0);
+  assert.ok(neighbor.get(Clock)!.end < later);
+  assert.equal(neighbor.get(Acceleration)!.x, 0);
 });
 
 await test('a black hole can only swallow gas from its own galaxy', (t) => {
@@ -135,6 +204,28 @@ await test('the halo and gas start with their share of the mass and a sprite per
       }
     });
   }
+});
+
+await test('a frame keeps its sprite data and sends each flash once', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const star = world.spawn(Star, Position({ x: 3 }), Velocity, Mass({ value: 42 }));
+  world.spawn(DarkMatter, Position);
+  world.spawn(Flash({ life: 1 }));
+  spriteActions(world).attach();
+
+  const data = new Float32Array(32);
+  const frame = snapshot(world, false, data);
+  star.set(Position, { x: 9 });
+  const sent = structuredClone({ frame, data }, { transfer: [data.buffer] });
+  assert.equal(sent.frame.stellarMass, 42);
+  assert.equal(sent.frame.darkMatter, 0);
+  assert.equal(sent.frame.bursts.length, 1);
+  assert.equal(sent.frame.uploads.find((upload) => upload.column === 'position')!.values[0], 3);
+
+  const next = snapshot(world, true, sent.data);
+  assert.equal(next.darkMatter, 1);
+  assert.equal(next.bursts.length, 0);
 });
 
 await test('only collapsing gas becomes stars and each cluster keeps its birth properties', (t) => {

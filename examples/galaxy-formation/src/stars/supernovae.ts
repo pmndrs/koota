@@ -4,7 +4,7 @@ import { lastingEnergy } from '../cooling/rates';
 import { gasActions } from '../gas/actions';
 import { NEIGHBORS } from '../gas/kernel';
 import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/tree';
+import { findAround } from '../gas/search';
 import { ENERGY } from '../units';
 
 // A Chabrier initial mass function puts enough mass in stars of 6 to 100 solar masses for one

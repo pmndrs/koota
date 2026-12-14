@@ -7,8 +7,8 @@ export const OrbitCamera = trait(required<Camera>());
 
 export const Readout = trait(required<HTMLElement>());
 
-// Set when sprites need to be shaded and uploaded before the next draw.
-export const Frame = trait({ stale: true });
+// Total mass of the stars in the most recent simulation snapshot, in solar masses.
+export const Frame = trait({ stellarMass: 0 });
 
 // Where a black hole is shown. The simulation moves a black hole to the deepest point of the
 // potential near it each step, a stand in for the dynamical friction that keeps a real one at its

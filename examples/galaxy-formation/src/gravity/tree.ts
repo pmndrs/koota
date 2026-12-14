@@ -1,6 +1,7 @@
 import type { ReadonlyColumns, Table } from 'koota';
 import type { Mass, Position } from '../bodies/traits';
-import { addPoints, buildTree, createTree, refitTree, resizeTree } from '../space/tree';
+import { addPoints, buildTree, copyColumn, createTree, refitTree, resizeTree } from '../space/tree';
+import { doubles, indices } from '../workers/buffers';
 
 // Barnes-Hut gravity over an octree of the bodies. Every node keeps the total mass and center of
 // mass of the bodies under it, so a node far enough away pulls like a single body, and a step
@@ -10,34 +11,34 @@ export function createGravityTree() {
   const masses = {
     // By the order bodies were added, then by their place in the leaves
     added: new Float64Array(0),
-    sorted: new Float64Array(0),
+    sorted: doubles(0),
   };
   const nodes = {
-    mass: new Float64Array(0),
-    comX: new Float64Array(0),
-    comY: new Float64Array(0),
-    comZ: new Float64Array(0),
+    mass: doubles(0),
+    comX: doubles(0),
+    comY: doubles(0),
+    comZ: doubles(0),
     // The node's cube width, or the widest side of its box once its bodies move past the cube, for
     // the opening test
-    width: new Float64Array(0),
+    width: doubles(0),
   };
 
-  // Nodes still to visit while summing the pull on a body
-  const stack = new Int32Array(256);
-  return { tree: createTree(), masses, nodes, stack };
+  return { tree: createTree(), masses, nodes, activeRows: indices(0), stack: new Int32Array(256) };
 }
 
 type GravityTree = ReturnType<typeof createGravityTree>;
 
 /** Empties the tree for a number of bodies, which addBodies then fills. */
-export function resizeBodies({ tree, masses, nodes }: GravityTree, count: number) {
+export function resizeBodies(gravity: GravityTree, count: number) {
+  const { tree, masses, nodes } = gravity;
   resizeTree(tree, count);
   if (masses.added.length >= tree.x.length) return;
   const size = tree.x.length;
+  gravity.activeRows = indices(size);
   masses.added = new Float64Array(size);
-  masses.sorted = new Float64Array(size);
+  masses.sorted = doubles(size);
   for (const key of ['mass', 'comX', 'comY', 'comZ', 'width'] as const) {
-    nodes[key] = new Float64Array(size);
+    nodes[key] = doubles(size);
   }
 }
 
@@ -49,8 +50,7 @@ export function addBodies(
   table: Table
 ) {
   addPoints(tree, position, table);
-  const { count, offset } = table;
-  for (let row = 0; row < count; row++) masses.added[offset + row] = mass.value[row];
+  copyColumn(table, mass.value, masses.added);
 }
 
 /**
@@ -101,71 +101,22 @@ export function updateBodyTree({ tree, masses, nodes }: GravityTree, rebuild: bo
   }
 }
 
-/**
- * Sums the pull of every mass on a point, in units where G is 1. A node is taken whole when its
- * width over its distance is under the opening angle, the Barnes & Hut 1986 criterion, and a leaf
- * that is not sums its bodies one by one. A body sits at no distance from itself, so its own pull
- * comes to nothing.
- */
-export function pullAt(
-  { tree, nodes, masses, stack }: GravityTree,
-  x: number,
-  y: number,
-  z: number,
-  openingAngle: number,
-  softening: number,
-  out: { x: number; y: number; z: number }
-) {
-  const { first, children, start, end } = tree.nodes;
-  const { mass, comX, comY, comZ, width } = nodes;
+// Workers only need the populated tree. Entity handles and refit bookkeeping stay local.
+export function gravitySources({ tree, nodes, masses }: GravityTree) {
   const { sortedX, sortedY, sortedZ } = tree;
-  const sorted = masses.sorted;
-  const opening2 = openingAngle * openingAngle;
-  const softening2 = softening * softening;
-  let ax = 0;
-  let ay = 0;
-  let az = 0;
-  let top = 0;
-  if (tree.nodes.count > 0) stack[top++] = 0;
-
-  while (top > 0) {
-    const node = stack[--top];
-    let dx = comX[node] - x;
-    let dy = comY[node] - y;
-    let dz = comZ[node] - z;
-    let r2 = dx * dx + dy * dy + dz * dz;
-    if (width[node] * width[node] > opening2 * r2) {
-      if (children[node] > 0) {
-        for (let child = first[node], last = child + children[node]; child < last; child++) {
-          if (mass[child] > 0) stack[top++] = child;
-        }
-        continue;
-      }
-      for (let n = start[node]; n < end[node]; n++) {
-        const m = sorted[n];
-        if (m === 0) continue;
-        dx = sortedX[n] - x;
-        dy = sortedY[n] - y;
-        dz = sortedZ[n] - z;
-        r2 = dx * dx + dy * dy + dz * dz + softening2;
-        const strength = m / (r2 * Math.sqrt(r2));
-        ax += dx * strength;
-        ay += dy * strength;
-        az += dz * strength;
-      }
-      continue;
-    }
-
-    r2 += softening2;
-    const strength = mass[node] / (r2 * Math.sqrt(r2));
-    ax += dx * strength;
-    ay += dy * strength;
-    az += dz * strength;
-  }
-
-  out.x = ax;
-  out.y = ay;
-  out.z = az;
+  const { first, children, start, end, count } = tree.nodes;
+  return {
+    sortedX,
+    sortedY,
+    sortedZ,
+    first,
+    children,
+    start,
+    end,
+    count,
+    nodes,
+    sorted: masses.sorted,
+  };
 }
 
 /** Sums the potential of every mass at a point, in units where G is 1, opened like pullAt. */

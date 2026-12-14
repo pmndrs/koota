@@ -2,7 +2,7 @@ import { access, record, type Entity, type TraitRecord, type World } from 'koota
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { kernel, NEIGHBORS } from '../gas/kernel';
 import { Gas, GasTree } from '../gas/traits';
-import { findAround } from '../gas/tree';
+import { findAround } from '../gas/search';
 
 /**
  * The share of a cluster's birth mass its stars have shed by an age in megayears, through winds,

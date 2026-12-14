@@ -1,5 +1,6 @@
 import { type Entity, getEntityId, type ReadonlyColumns, type Table } from 'koota';
 import type { Position } from '../bodies/traits';
+import { doubles, indices } from '../workers/buffers';
 
 // An octree over points, the index gas and gravity both search. Each node is a cube split into
 // eight, and only the parts that hold points become children, until a leaf holds a few points.
@@ -15,15 +16,15 @@ export function createTree() {
     // The points as the caller adds them, with the entity each stands for
     count: 0,
     entities: [] as Entity[],
-    x: new Float64Array(0),
-    y: new Float64Array(0),
-    z: new Float64Array(0),
+    x: doubles(0),
+    y: doubles(0),
+    z: doubles(0),
     // The points in the order of the leaves. Order maps a place there back to the point added, or
     // is -1 for a point whose entity left since the build, which then lies nowhere
-    order: new Int32Array(0),
-    sortedX: new Float64Array(0),
-    sortedY: new Float64Array(0),
-    sortedZ: new Float64Array(0),
+    order: indices(0),
+    sortedX: doubles(0),
+    sortedY: doubles(0),
+    sortedZ: doubles(0),
     // Each table's span holds its own row numbers in leaf order
     spatialRows: new Int32Array(0),
     tableOffsets: new Int32Array(0),
@@ -38,19 +39,19 @@ export function createTree() {
       count: 0,
       // A node's points are at places start to end, and its children are the count of nodes
       // from first on, none for a leaf
-      start: new Int32Array(0),
-      end: new Int32Array(0),
-      first: new Int32Array(0),
-      children: new Int32Array(0),
+      start: indices(0),
+      end: indices(0),
+      first: indices(0),
+      children: indices(0),
       // Half the width of the node's cube
-      half: new Float64Array(0),
+      half: doubles(0),
       // The box the node's points fill
-      minX: new Float64Array(0),
-      minY: new Float64Array(0),
-      minZ: new Float64Array(0),
-      maxX: new Float64Array(0),
-      maxY: new Float64Array(0),
-      maxZ: new Float64Array(0),
+      minX: doubles(0),
+      minY: doubles(0),
+      minZ: doubles(0),
+      maxX: doubles(0),
+      maxY: doubles(0),
+      maxZ: doubles(0),
     },
   };
 }
@@ -63,37 +64,43 @@ export function resizeTree(tree: Tree, count: number) {
   if (tree.x.length >= count) return;
   tree.needsBuild = true;
   const size = Math.max(count, 1024) * 2;
-  tree.x = new Float64Array(size);
-  tree.y = new Float64Array(size);
-  tree.z = new Float64Array(size);
-  tree.order = new Int32Array(size);
+  tree.x = doubles(size);
+  tree.y = doubles(size);
+  tree.z = doubles(size);
+  tree.order = indices(size);
   tree.spatialRows = new Int32Array(size);
   tree.tableOffsets = new Int32Array(size);
   tree.cursors = new Int32Array(size);
-  tree.sortedX = new Float64Array(size);
-  tree.sortedY = new Float64Array(size);
-  tree.sortedZ = new Float64Array(size);
+  tree.sortedX = doubles(size);
+  tree.sortedY = doubles(size);
+  tree.sortedZ = doubles(size);
   const { nodes } = tree;
   for (const key of ['start', 'end', 'first', 'children'] as const) {
-    nodes[key] = new Int32Array(size);
+    nodes[key] = indices(size);
   }
   for (const key of ['half', 'minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'] as const) {
-    nodes[key] = new Float64Array(size);
+    nodes[key] = doubles(size);
   }
+}
+
+/** Copy a table's live values into the same span of a per-point buffer. */
+export function copyColumn(
+  { count, offset }: Table,
+  source: { subarray(start: number, end: number): ArrayLike<number> },
+  target: Float64Array
+) {
+  target.set(source.subarray(0, count), offset);
 }
 
 /**
  * Positions change every step. Repair the link from a leaf to its row only when a different
  * entity occupies that row. Check the full handle since a new entity can reuse an id.
  */
-export function addPoints(
-  tree: Tree,
-  { x, y, z }: ReadonlyColumns<typeof Position>,
-  { entities, count, offset }: Table
-) {
-  tree.x.set(x.subarray(0, count), offset);
-  tree.y.set(y.subarray(0, count), offset);
-  tree.z.set(z.subarray(0, count), offset);
+export function addPoints(tree: Tree, { x, y, z }: ReadonlyColumns<typeof Position>, table: Table) {
+  copyColumn(table, x, tree.x);
+  copyColumn(table, y, tree.y);
+  copyColumn(table, z, tree.z);
+  const { entities, count, offset } = table;
   const { places, built, order, tableOffsets } = tree;
   tree.cursors[offset] = offset;
   for (let row = 0; row < count; row++) {

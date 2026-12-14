@@ -3,6 +3,9 @@
 // radius adapts so it holds about this many neighbors
 export const NEIGHBORS = 64;
 
+// Space per particle for its neighbor count and indices. Longer lists are searched again.
+export const NEIGHBOR_STRIDE = 2 * NEIGHBORS;
+
 const NORM = 21 / (2 * Math.PI);
 
 /** The kernel at distance r for a sphere of radius h. */

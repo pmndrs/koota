@@ -1,27 +1,13 @@
-import type { World } from 'koota';
-import { runSteps, schedule as appSchedule } from '../../schedule';
+import { schedule as appSchedule } from '../../schedule';
 import { drawBlackHoles, followBlackHoles } from './black-holes';
 import { drawFlashes, startFlashes } from './flashes';
 import { updateReadout } from './panel';
-import {
-  adaptExposure,
-  moveCamera,
-  render,
-  shadeSprites,
-  updateFrame,
-  uploadSprites,
-} from './systems';
-import { Frame } from './traits';
+import { adaptExposure, moveCamera, render, updateFrame } from './systems';
 
-// Each step replaces the lists of outbursts and supernovae. Capture them before the next one.
-const step = [...appSchedule, startFlashes];
+// The worker captures events after every step, including steps between two draws.
+export const simulationSchedule = [...appSchedule, startFlashes];
 
-function stepGalaxy(world: World, now: number) {
-  if (runSteps(world, step, () => performance.now() - now < 12)) world.set(Frame, { stale: true });
-}
-
-// A frame draws the sprites the frame before uploaded, then steps the simulation and uploads
-// those the next will draw. Each system takes the world and the frame's time in milliseconds
+// The camera and effects advance every frame, even while physics is busy.
 export const schedule = [
   updateFrame,
   followBlackHoles,
@@ -31,8 +17,4 @@ export const schedule = [
   adaptExposure,
   render,
   updateReadout,
-
-  stepGalaxy,
-  shadeSprites,
-  uploadSprites,
 ];
