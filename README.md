@@ -1215,11 +1215,11 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-A value stays on its entity until the next `get` on the same view, so copy out what you need before finding another entity. A write is detected like a write in `each`. Assign a tuple field whole to write it.
+A value stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy` in the world, so use it right away and copy out what you need. An assignment that changes a field is detected at once, as with `set`. Assign a tuple field whole to write it.
 
 `get` is a function of its own, so a hot loop can take it off the view once with `const positionOf = positions.get` and call `positionOf(target)`.
 
-`get` assumes the entity is in the query, so check with `bodies.has(entity)` when it may not be. Development builds throw `[VIEW_MEMBER]` when it is not and production builds skip the check.
+`get` assumes the entity is in the query and holds the selected traits, so check with `bodies.has(entity)` when it may not be. Development builds throw `[VIEW_MEMBER]` or `[TRAIT_PRESENT]` and production builds skip the checks.
 
 ### Fast per-entity data access
 

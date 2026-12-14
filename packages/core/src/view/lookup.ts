@@ -1,3 +1,4 @@
+import { compileRowAt } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -16,11 +17,16 @@ import type { Lookup, LookupView } from './types';
  * entity's row names its archetype and its place there, which the lookup finds once for every
  * selected table trait. A trait stored by entity id is found at the entity's id.
  *
- * There is no callback to end after, so a cursor stays on its row until the next lookup and
- * writes in place. A trait nobody watches is counted as written by the lookup itself, and its
- * cursor has setters small enough that V8 always inlines them. A watched trait gets a cursor
- * that tells of each write that changes a value, after the write. A read trait gets a cursor
- * without setters and is never counted.
+ * There is no callback to end after and no walk to hold structural changes back. A cursor names
+ * a row and writes in place, so it stands for its entity until the next lookup on the view or
+ * the next add, remove or destroy in the world.
+ *
+ * A trait nobody watches is counted as written when its cursor is handed out, and its cursor has
+ * setters small enough that V8 always inlines them. What orders by the trait is read after the
+ * write. A watched trait gets a cursor that tells of each assignment that changes a field, at
+ * once, as set does. Whether a trait is watched is asked at the lookup. A read trait gets a
+ * cursor without setters and is never counted. A value that is no cursor is handed over as
+ * stored, and a change made inside it is not seen.
  *
  * The source is compiled once for each list of traits and where they are stored, and each view
  * binds its own function from it. A call site that reads one view sees one function, which V8
@@ -31,12 +37,14 @@ import type { Lookup, LookupView } from './types';
  * read off the view earlier still works. Its state is written once, when it is retired, which
  * lets V8 take the test as settled until then.
  *
- * A trait the view does not guarantee is checked on every lookup. Development builds also check
- * that the entity is in the view. Production lookups of guaranteed traits go straight to storage.
+ * The lookup takes the entity to be in the view and to hold every selected trait. Development
+ * builds check both.
  */
 export function createLookup(view: LookupView): Lookup {
   const { ctx, binding } = view;
-  const { traits, instances, stores, projection, scope } = binding;
+  const { traits, instances, stores, projection } = binding;
+  // Only a query view has a get, so its scope is the query.
+  const scope = binding.scope!;
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   // Whether each selected trait is only read, in trait order. Anything else a walk is handed
   // comes from outside the entity's row.
@@ -46,10 +54,9 @@ export function createLookup(view: LookupView): Lookup {
     else if (part.mode === 'read') reads.push(true);
     else return unreadable;
   }
-  if (scope === null || traits.length === 0) return unreadable;
+  if (traits.length === 0) return unreadable;
 
-  let key = assertsEnabled ? 'a' : '';
-  let dynamic = false;
+  let key = '';
   const guaranteed: boolean[] = [];
   const bound: unknown[] = [];
   for (let i = 0; i < traits.length; i++) {
@@ -60,7 +67,6 @@ export function createLookup(view: LookupView): Lookup {
     // An exposed tracking batch can outlive changes to the traits an entity holds.
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
-    if (isMovable(context)) dynamic = true;
     key += `${trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
     const cursor = context.cursor;
     bound.push(
@@ -73,15 +79,14 @@ export function createLookup(view: LookupView): Lookup {
       // A written trait that is watched hands out the cursor that tells of its writes.
       reads[i]
         ? undefined
-        : cursor?.createLookup('write', stores[i], (entity) => {
-            if (instance.watched) notifyChangeSubscribers(ctx, entity, instance);
-          })
+        : cursor?.createLookup('write', stores[i], (entity) =>
+            notifyChangeSubscribers(ctx, entity, instance)
+          )
     );
   }
-  if (dynamic) key += 'd';
 
   view.lookupState = { moved: false };
-  return ensureLookupFactory(key, traits, reads, guaranteed, dynamic)(
+  return ensureLookupFactory(key, traits, reads, guaranteed)(
     ctx,
     ctx.archetypes.rows,
     view,
@@ -113,7 +118,7 @@ type LookupFactory = (...bound: unknown[]) => Lookup;
 const factories = new Map<string, LookupFactory>();
 
 /**
- * Compiles the source of a lookup for a list of traits. Table traits share the archetype tp and
+ * Compiles the source of a lookup for a list of traits. Table traits share the archetype ta and
  * the row. Traits stored by entity id share the page pg and the offset off. Every check runs
  * before a cursor moves, so a lookup that throws leaves the last one as it was.
  *
@@ -124,8 +129,7 @@ function ensureLookupFactory(
   key: string,
   traits: Trait[],
   reads: boolean[],
-  guaranteed: boolean[],
-  dynamic: boolean
+  guaranteed: boolean[]
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
@@ -133,6 +137,7 @@ function ensureLookupFactory(
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
+  const told: number[] = [];
   // The steps and the values handed over for the path nobody watches and for the watched one.
   const plain: string[] = [];
   const watched: string[] = [];
@@ -148,13 +153,13 @@ function ensureLookupFactory(
     // The store, the instance, what tells whether an entity has the trait, the accessor of a
     // value kept another way and the two cursors.
     names.push(`s${t}`, `i${t}`, `h${t}`, `f${t}`, `g${t}`, `c${t}`, `x${t}`);
-    const page = table ? 'tp' : 'pg';
-    const offset = table ? 'row' : 'off';
-    if (!guaranteed[t]) {
+    const at = table ? 'ta' : 'pg';
+    const slot = table ? 'row' : 'off';
+    if (assertsEnabled && !guaranteed[t]) {
       checks.push(
         table
-          ? `if (h${t}[tp] !== true) throw missingError(entity, ${traits[t].id});`
-          : `if ((h${t}[pg][(entity << 22) >>> 20] & f${t}) === 0) throw missingError(entity, ${traits[t].id});`
+          ? `if (h${t}[ta] !== true) throw missingError(entity, ${traits[t].id});`
+          : `if ((h${t}[pg][off << 2] & f${t}) === 0) throw missingError(entity, ${traits[t].id});`
       );
     }
     if (!reads[t]) written.push(t);
@@ -163,13 +168,13 @@ function ensureLookupFactory(
       // The stored value itself is handed over, as a walk hands it.
       const value =
         table || context.get === readAoS
-          ? `s${t}[${page}][${offset}]`
+          ? `s${t}[${at}][${slot}]`
           : `g${t}(ctx, entity & ${ENTITY_ID_MASK}, s${t})`;
       values.push(value);
       watchedValues.push(value);
       continue;
     }
-    const held = cursor.compileLookup(`c${t}`, page, offset);
+    const held = cursor.compileLookup(`c${t}`, at, slot);
     hoist.push(held.init);
     plain.push(held.seek);
     values.push(`c${t}`);
@@ -179,39 +184,45 @@ function ensureLookupFactory(
       watchedValues.push(`c${t}`);
       continue;
     }
-    const told = cursor.compileLookup(`x${t}`, page, offset);
-    hoist.push(told.init);
-    watched.push(told.seek, `${told.entity} = entity;`);
+    told.push(t);
+    const telling = cursor.compileLookup(`x${t}`, at, slot);
+    hoist.push(telling.init);
+    watched.push(telling.seek, `${telling.entity} = entity;`);
     watchedValues.push(`x${t}`);
   }
+  // An entity's page and its offset there, read off the handle.
+  const page = '(entity << 8) >>> 18';
+  const offset = '(entity & 1023)';
   const single = traits.length === 1;
-  const place = [tables ? 'tp, row' : '', sparse ? 'pg, off' : ''].filter(Boolean).join(', ');
+  const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');
   // Several values are handed over in one list for each path, which holds its cursors for good.
-  const hand = (list: string, handed: string[]) =>
+  const list = (handed: string[]) =>
+    `[${handed.map((value, t) => (traits[t][$internal].cursor === undefined ? 'undefined' : value)).join(', ')}]`;
+  const hand = (out: string, handed: string[]) =>
     single
       ? `return ${handed[0]};`
-      : `${handed.map((value, t) => (traits[t][$internal].cursor === undefined ? `${list}[${t}] = ${value};` : '')).join(' ')} return ${list};`;
+      : `${handed.map((value, t) => (traits[t][$internal].cursor === undefined ? `${out}[${t}] = ${value};` : '')).join(' ')} return ${out};`;
   const body = `'use strict';
   ${hoist.join('\n  ')}
-  ${single ? '' : `var out = [${values.map((value, t) => (traits[t][$internal].cursor === undefined ? 'undefined' : value)).join(', ')}];`}
-  ${single || written.length === 0 ? '' : `var outWatched = [${watchedValues.map((value, t) => (traits[t][$internal].cursor === undefined ? 'undefined' : value)).join(', ')}];`}
+  ${single ? '' : `var out = ${list(values)};`}
+  ${single || told.length === 0 ? '' : `var outWatched = ${list(watchedValues)};`}
   ${
-    written.length === 0
+    told.length === 0
       ? ''
-      : `function watch(entity${place ? `, ${place}` : ''}) {
+      : `function watch(entity${place}) {
     ${watched.join('\n    ')}
     ${counts}
     ${hand('outWatched', watchedValues)}
   }`
   }
   return function get(entity) {
-    ${dynamic ? 'if (state.moved) return view.get(entity);' : ''}
+    ${traits.some((trait) => isMovable(trait[$internal])) ? 'if (state.moved) return view.get(entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
-    ${tables ? 'var w = rows[(entity << 8) >>> 18], s = (entity << 22) >>> 21, tp = w[s], row = w[s + 1];' : ''}
-    ${sparse ? 'var pg = (entity << 8) >>> 18, off = entity & 1023;' : ''}
+    ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
+    ${tables ? `var w = rows[${sparse ? 'pg' : page}]; ${compileRowAt('w', sparse ? 'off' : offset)}` : ''}
     ${checks.join('\n    ')}
-    ${written.length === 0 ? '' : `if (${written.map((t) => `i${t}.watched`).join(' || ')}) return watch(entity${place ? `, ${place}` : ''});`}
+    ${told.length === 0 ? '' : `if (${told.map((t) => `i${t}.watched`).join(' || ')}) return watch(entity${place});`}
     ${plain.join('\n    ')}
     ${counts}
     ${hand('out', values)}
