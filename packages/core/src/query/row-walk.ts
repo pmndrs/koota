@@ -37,6 +37,10 @@ let gatheredRevision = 0;
  * runs of a query's archetypes is the one each uses, and with a test of marks so are the loops
  * over the marked rows, so nothing is gathered first. The serial line keeps every source
  * distinct, since V8 hands identical sources one shared function and its record of the callback.
+ *
+ * The first row of a run is called before the loop. A callback that reads a const, a let or an
+ * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
+ * every check and load of the run on each row. A call ahead of the loop lets V8 drop them.
  */
 function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
   const names = Array.from({ length: columns }, (_, i) => `c${i}`);
@@ -53,7 +57,11 @@ function compileRowWalk(columns: number, test: MarkTest | null): RowWalk {
       ${names.map((name, i) => `var ${name} = columns[${i}];`).join(' ')}
       ${
         marks === null
-          ? `for (var row = start; row < limit; row = (row + 1) | 0) { ${call} }`
+          ? `if (start < limit) {
+        var row = start;
+        ${call}
+        for (row = (start + 1) | 0; row < limit; row = (row + 1) | 0) { ${call} }
+      }`
           : `${marks.bind}
       ${marks.rows(call)}`
       }
