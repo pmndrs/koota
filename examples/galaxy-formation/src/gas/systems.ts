@@ -1,6 +1,7 @@
 import { Global, R, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
-import { allActive, TICK, ticksFor } from '../time/steps';
+import { timeActions } from '../time/actions';
+import { TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { gather } from '../tree/order';
 import { updateTree } from '../tree/pool';
@@ -18,9 +19,8 @@ import { gasSources } from './tree/search';
  */
 export function updateGas(world: World) {
   const gas = world.query(Position, Velocity, Mass, Acceleration, Gas, Clock);
-  const { now } = world.get(Time)!;
   const tree = gasTree(world);
-  const full = allActive(gas.select(R(Clock)), now);
+  const full = timeActions(world).allActive(gas);
   const built = updateTree(tree, gas.select(R(Position)), full);
 
   withTree(tree, (view) => {
@@ -29,8 +29,8 @@ export function updateGas(world: World) {
     tree.points.select(GasParticle, GasForce, GasStep).eachTable((p, forces, steps) => {
       const { step, limit: limits } = steps;
       gas
-        .select(R(Velocity, Mass, Gas, Clock))
-        .eachTable((velocity, mass, gas, { start, end }, table) => {
+        .select(R(Velocity, Mass, Gas, Clock, Global(Time)))
+        .eachTable((velocity, mass, gas, { start, end }, { now }, table) => {
           gather(order, table, mass.value, p.mass);
           gather(order, table, velocity.x, p.vx);
           gather(order, table, velocity.y, p.vy);
@@ -64,8 +64,8 @@ export function updateGas(world: World) {
       limitSteps(view, forces, steps);
 
       gas
-        .select(Gas, Velocity, Acceleration, Clock)
-        .eachTable((gas, velocity, acceleration, { end, limit }, { count, offset }) => {
+        .select(Gas, Velocity, Acceleration, Clock, R(Global(Time)))
+        .eachTable((gas, velocity, acceleration, { end, limit }, { now }, { count, offset }) => {
           for (let row = 0; row < count; row++) {
             const i = order.pointIndex[offset + row];
             if (step[i] === 0) {

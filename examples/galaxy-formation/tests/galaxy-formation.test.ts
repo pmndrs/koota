@@ -22,7 +22,9 @@ import { updateGas } from '../src/gas/systems';
 import { Gas } from '../src/gas/traits';
 import { gasTree } from '../src/gas/tree/build';
 import { findAround, findNear, gasSearch, gasSources } from '../src/gas/tree/search';
+import { gravityActions } from '../src/gravity/actions';
 import { updateGravity } from '../src/gravity/systems';
+import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
 import { formStars } from '../src/stars/systems';
@@ -53,6 +55,24 @@ await test('a synthetic clock can pause and resume a galaxy between adaptive ste
   assert.equal(body.get(Position)!.x, LONGEST_STEP);
   runSchedule(world, 5500);
   assert.equal(body.get(Position)!.x, 3 * LONGEST_STEP);
+});
+
+await test('all gas clocks can be active while another body sleeps', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const time = timeActions(world);
+  const gas = world.query(Gas, Clock);
+  const particle = world.spawn(Clock({ end: 1 }), Gas);
+  world.spawn(Clock({ end: 2 }), DarkMatter);
+
+  world.set(Time, { now: 1 });
+  assert.equal(time.allActive(gas), true);
+  assert.equal(time.allActive(), false);
+
+  particle.set(Clock, { end: 2 });
+  assert.equal(time.allActive(gas), false);
+  world.set(Time, { now: 2 });
+  assert.equal(time.allActive(), true);
 });
 
 await test('workers match serial forces and clocks across full and partial steps', (t) => {
@@ -91,7 +111,7 @@ await test('workers match serial forces and clocks across full and partial steps
   assert.deepEqual(galaxy(true), galaxy(false));
 });
 
-await test('gravity matches a direct sum as the tree grows', (t) => {
+await test('refreshing gravity gives the potential across tables without applying forces', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   let expected = 0;
@@ -101,17 +121,29 @@ await test('gravity matches a direct sum as the tree grows', (t) => {
       const x = i % 20;
       const y = Math.floor(i / 20) % 20;
       const z = Math.floor(i / 400);
-      world.spawn(Position({ x, y, z }), Mass({ value: 1 }), Acceleration, Clock({ end: 1 }));
-      expected -= 1 / Math.sqrt(x * x + y * y + z * z + 1);
+      const mass = 1 + (i % 3);
+      const body = world.spawn(Position({ x, y, z }), Mass({ value: mass }), Acceleration, Clock);
+      if (i % 2 === 0) body.add(Star);
+      expected -= mass / Math.sqrt(x * x + y * y + z * z + 1);
     }
-    updateGravity(world);
     // A zero opening angle visits every mass, with one unit of softening.
     let potential = 0;
-    withTree(gravityTree(world), (view) => {
+    gravityActions(world).refreshTree(false, (view) => {
       potential = potentialAt(view, 0, 0, 0, 0, 1);
     });
     assert.ok(Math.abs(potential - expected) < 1e-10);
+    assert.deepEqual(world.queryFirst(Acceleration)!.get(Acceleration), { x: 0, y: 0, z: 0 });
   }
+});
+
+await test('gravity drift is the mass-weighted mean acceleration', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.spawn(Position, Mass({ value: 3 }), Acceleration({ x: 2 }), Clock);
+  world.spawn(Position, Mass({ value: 1 }), Acceleration({ x: -2, y: 4 }), Clock, Star);
+
+  gravityActions(world).measureDrift();
+  assert.deepEqual(world.get(Drift), { x: 1, y: 1, z: 0 });
 });
 
 await test('the trees grow for coincident bodies and forget them when the galaxy empties', (t) => {
