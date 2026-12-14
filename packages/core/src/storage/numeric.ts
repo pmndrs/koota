@@ -32,9 +32,6 @@ export class NumericField {
   readonly shared: boolean;
 
   constructor(value: NumericDefault, array: NumericArray, shared: boolean) {
-    if (shared && typeof SharedArrayBuffer === 'undefined') {
-      throw new Error('Koota: Shared numeric fields require SharedArrayBuffer support.');
-    }
     const values = typeof value === 'number' ? [value] : value;
     if (!Array.isArray(values) || !values.length || values.some((n) => typeof n !== 'number')) {
       throw new TypeError('Koota: A numeric field needs a number or a nonempty tuple of numbers.');
@@ -91,7 +88,7 @@ export function decodeScalar(value: number) {
 
 type NumericFactory<A extends NumericArray> = {
   <const T extends NumericDefault>(value: T): NumericDescriptor<T, A, false>;
-  /** Back this column with a SharedArrayBuffer. */
+  /** Use a SharedArrayBuffer when available, otherwise an ArrayBuffer. */
   shared<const T extends NumericDefault>(value: T): NumericDescriptor<T, A, true>;
 };
 
