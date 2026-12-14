@@ -315,8 +315,8 @@ describe('Trait', () => {
 
     world.query(Body).eachRow(({ mass, speed, position }, row) => {
       expectTypeOf(mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
-      expectTypeOf(speed).toEqualTypeOf<Float64Array<SharedArrayBuffer>>();
-      expectTypeOf(position).toEqualTypeOf<Float32Array<SharedArrayBuffer>>();
+      expectTypeOf(speed).toEqualTypeOf<Float64Array<ArrayBufferLike>>();
+      expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBufferLike>>();
       const copy = structuredClone({ mass, speed, position });
       copy.mass[row] = 10;
       copy.speed[row]++;
@@ -343,15 +343,28 @@ describe('Trait', () => {
     expect(first.get(Pixel)!.rgba).toEqual([1, 2, 3, 4]);
   });
 
-  it('rejects a request for shared memory when unavailable', () => {
-    vi.stubGlobal('SharedArrayBuffer', undefined);
-    try {
-      expect(() => f64.shared(0)).toThrow(/SharedArrayBuffer/);
-      expect(() => f64(0)).not.toThrow();
-    } finally {
-      vi.unstubAllGlobals();
+  it.each(['table', 'sparse'] as const)(
+    'uses local %s columns when shared memory is unavailable',
+    (storage) => {
+      vi.stubGlobal('SharedArrayBuffer', undefined);
+      try {
+        const Body = trait({ speed: f64.shared(0), position: f32.shared([1, 2]) }).setStorage(
+          storage
+        );
+        const body = world.spawn(Body({ speed: 3 }));
+
+        world.query(Body).eachRow(({ speed, position }, row) => {
+          expect(speed.buffer).toBeInstanceOf(ArrayBuffer);
+          expect(position.buffer).toBeInstanceOf(ArrayBuffer);
+          position[row * 2] += speed[row];
+        });
+
+        expect(body.get(Body)).toEqual({ speed: 3, position: [4, 2] });
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }
-  });
+  );
 
   it('preserves typed fields when sprites spawn and lose a tag', () => {
     const Sprite = trait({ position: f32([1, 2]), opacity: u8(255) });

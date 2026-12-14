@@ -155,9 +155,10 @@ export function createColumn(field: unknown, capacity = PAGE_SIZE): Column {
     const stride = typeof field.value === 'number' ? 1 : field.value.length;
     const length = capacity * stride;
     const SharedView: new (buffer: SharedArrayBuffer) => NumericColumn = field.array;
-    const column = field.shared
-      ? new SharedView(new SharedArrayBuffer(length * field.array.BYTES_PER_ELEMENT))
-      : new field.array(length);
+    const column =
+      field.shared && typeof SharedArrayBuffer !== 'undefined'
+        ? new SharedView(new SharedArrayBuffer(length * field.array.BYTES_PER_ELEMENT))
+        : new field.array(length);
     // A missing table term reads the single default row at archetype zero.
     if (capacity === 1) {
       if (typeof field.value === 'number') column[0] = field.value;
