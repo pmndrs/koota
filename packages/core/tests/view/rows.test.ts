@@ -93,6 +93,34 @@ describe('Query rows', () => {
     expect([first, second, third].map((entity) => entity.get(Size)!.radius)).toEqual([3, 5, 7]);
   });
 
+  it('advances the revision of a table when one entity replaces another', () => {
+    const Point = trait({ x: 0 });
+    const Fixed = trait();
+    const first = world.spawn(Point);
+    const fixed = world.spawn(Point, Fixed);
+    const points = world.query(Point);
+    const revisions = () => {
+      const rows = new Map<Entity, { id: number; revision: number }>();
+      points.eachTable((_, { id, revision, entities }) => {
+        rows.set(entities[0], { id, revision });
+      });
+      return rows;
+    };
+
+    const before = revisions();
+    const original = before.get(first)!;
+    expect(original.id).not.toBe(before.get(fixed)!.id);
+    first.set(Point, { x: 1 });
+    expect(revisions()).toEqual(before);
+
+    first.destroy();
+    const replacement = world.spawn(Point);
+    const after = revisions();
+    expect(after.get(replacement)!.id).toBe(original.id);
+    expect(after.get(replacement)!.revision).toBeGreaterThan(original.revision);
+    expect(after.get(fixed)).toEqual(before.get(fixed));
+  });
+
   it('shares value edits across nested walks and defers membership changes', () => {
     const Point = trait({ x: f32(1) });
     const points = world.query(Point);
@@ -183,7 +211,13 @@ describe('Query rows', () => {
       return seen;
     };
 
-    other.defer(() => expect(members(double())).toEqual(members(hot)));
+    other.defer(() => {
+      query.eachTable((_, { id, revision }) => {
+        expect(id).toBe(0);
+        query.eachTable((_, table) => expect(table.revision).toBeGreaterThan(revision));
+      });
+      expect(members(double())).toEqual(members(hot));
+    });
     expect(Hidden.storage).toBe('sparse');
     expect(hot.map((entity) => entity.get(Heat)!.value)).toEqual([0, 2, 4, 6]);
 
