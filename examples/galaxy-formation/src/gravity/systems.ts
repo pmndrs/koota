@@ -1,13 +1,16 @@
 import { Global, R, type TraitRecord, type World } from 'koota';
 import { Acceleration, Mass, Position } from '../bodies/traits';
+import { allActive } from '../time/steps';
 import { Clock, Time } from '../time/traits';
+import { gather } from '../tree/order';
+import { updateTree } from '../tree/pool';
+import { withTree } from '../tree/view';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { ACCURACY, SOFTENING } from './config';
 import { Drift } from './traits';
-import { addBodies, gravityTree, resizeBodies, updateBodyTree } from './tree/build';
+import { gravityTree, sumMass } from './tree/build';
 import { gravitySources } from './tree/search';
-import { GravityTargets } from './tree/traits';
 
 // The pull on all the bodies together. The walk's callback is created once and sums into an
 // object, which lets the walk run without a check or an allocation at each body
@@ -33,36 +36,40 @@ export function updateGravity(world: World) {
   const total = bodies.length;
   const { now } = world.get(Time)!;
 
-  // The tree takes each table's columns as they are, and its points keep the order of the walk
-  const gravity = gravityTree(world);
-  resizeBodies(gravity, total);
-  let active = 0;
-  bodies.select(R(Position, Mass, Clock)).eachTable((position, mass, { end }, table) => {
-    addBodies(gravity, position, mass, table);
-    let due = 0;
-    for (let row = 0; row < table.count; row++) if (end[row] === now) due++;
-    active += due;
-  });
-  // The tree is built again when every body is active, and refit to where they moved between
-  updateBodyTree(gravity, active === total, (tree) => {
-    const pool = world.get(Workers);
-    const sources = gravitySources(tree);
-    const { spatialRows } = gravity.spatial;
-    const { rows: activeRows } = gravity.entity.get(GravityTargets)!;
+  const tree = gravityTree(world);
+  const full = allActive(bodies.select(R(Clock)), now);
+  updateTree(tree, bodies.select(R(Position)), full);
+  if (total === 0) return;
+  const pool = world.get(Workers);
+
+  withTree(tree, (view) => {
+    const { order, pointData } = view;
+    bodies
+      .select(R(Mass))
+      .eachTable(({ value }, table) => gather(order, table, value, pointData.mass));
+    sumMass(view);
+
+    const sources = gravitySources(view);
     bodies
       .select(R(Position), Acceleration, R(Clock))
       .eachTable((position, acceleration, { end }, { count, offset }) => {
         let due = 0;
-        for (let n = offset; n < offset + count; n++) {
-          const row = spatialRows[n];
-          if (end[row] === now) activeRows[due++] = row;
+        for (let j = offset; j < offset + count; j++) {
+          const row = order.sourceIndex[order.byTable[j]] - offset;
+          if (end[row] === now) order.active[due++] = row;
         }
-        run(pool, { kind: 'gravity', sources, position, acceleration, rows: activeRows, count: due });
+        run(pool, {
+          kind: 'gravity',
+          sources,
+          position,
+          acceleration,
+          rows: order.active,
+          count: due,
+        });
       });
   });
 
-  if (total === 0) return;
-  if (active === total) {
+  if (full) {
     // Sum in table order to keep floating point rounding in the drift correction reproducible.
     sum.x = sum.y = sum.z = sum.mass = 0;
     bodies.select(R(Mass, Acceleration)).each(addPull);

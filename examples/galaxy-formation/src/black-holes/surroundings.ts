@@ -37,36 +37,35 @@ const velocity = record(Velocity);
 export function survey(world: World, position: Vector, own: Vector) {
   const isGas = world.query(Position, Velocity, Mass, Gas);
   const neighbors: Neighbor[] = [];
-  const tree = gasTree(world);
-  const { points, found } = tree;
-  findAround(tree, position.x, position.y, position.z, NEIGHBORS, 0.5);
-
-  for (let n = 0; n < found.count; n++) {
-    const j = found.indices[n];
-    const entity = points.entities[j];
-    // The tree was built at the start of the step, and some of its gas has since formed stars
-    if (!isGas.has(entity)) continue;
-    const dx = points.x[j] - position.x;
-    const dy = points.y[j] - position.y;
-    const dz = points.z[j] - position.z;
-    velocities.readInto(world, entity, velocity);
-    gases.readInto(world, entity, gas);
-    neighbors.push({
-      entity,
-      dx,
-      dy,
-      dz,
-      r: Math.hypot(dx, dy, dz),
-      mass: masses.readInto(world, entity, mass).value,
-      density: gas.density,
-      soundSpeed: gas.soundSpeed,
-      smoothing: gas.smoothing,
-      metals: gas.metals,
-      vx: velocity.x - own.x,
-      vy: velocity.y - own.y,
-      vz: velocity.z - own.z,
-    });
-  }
+  findAround(
+    gasTree(world),
+    position.x,
+    position.y,
+    position.z,
+    NEIGHBORS,
+    0.5,
+    (entity, dx, dy, dz) => {
+      // The tree was built at the start of the step, and some of its gas has since formed stars
+      if (!isGas.has(entity)) return;
+      velocities.readInto(world, entity, velocity);
+      gases.readInto(world, entity, gas);
+      neighbors.push({
+        entity,
+        dx,
+        dy,
+        dz,
+        r: Math.hypot(dx, dy, dz),
+        mass: masses.readInto(world, entity, mass).value,
+        density: gas.density,
+        soundSpeed: gas.soundSpeed,
+        smoothing: gas.smoothing,
+        metals: gas.metals,
+        vx: velocity.x - own.x,
+        vy: velocity.y - own.y,
+        vz: velocity.z - own.z,
+      });
+    }
+  );
 
   // The kernel reaches just past the NEIGHBORS nearest particles
   neighbors.sort((a, b) => a.r - b.r);

@@ -7,7 +7,7 @@ import { Workers } from './workers/traits';
 import { createWorld } from './world';
 
 const world = createWorld();
-world.add(Workers(createNodePool()));
+if (typeof SharedArrayBuffer !== 'undefined') world.add(Workers(createNodePool()));
 cosmosActions(world).initialize();
 
 setInterval(() => runSchedule(world, performance.now()), 1000 / 60);

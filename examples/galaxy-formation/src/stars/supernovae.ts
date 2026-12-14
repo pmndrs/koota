@@ -26,23 +26,19 @@ const HEATING_TEMPERATURE = 10 ** 7.5;
  */
 export function explode(world: World, cluster: TraitRecord<typeof Supernovae>[number]) {
   const gas = world.query(Gas);
-  const tree = gasTree(world);
-  const { points, found } = tree;
-  findAround(tree, cluster.x, cluster.y, cluster.z, NEIGHBORS, 0.5);
   const neighbors: { entity: Entity; mass: number }[] = [];
   let density = 0;
   let smoothing = 0;
   let metals = 0;
-  for (let n = 0; n < found.count; n++) {
-    const entity = points.entities[found.indices[n]];
+  findAround(gasTree(world), cluster.x, cluster.y, cluster.z, NEIGHBORS, 0.5, (entity) => {
     // The tree was built at the start of the step, and some of its gas has since formed stars
-    if (!gas.has(entity)) continue;
+    if (!gas.has(entity)) return;
     neighbors.push({ entity, mass: entity.get(Mass)!.value });
     const record = entity.get(Gas)!;
     density += record.density;
     smoothing += record.smoothing;
     metals += record.metals;
-  }
+  });
   if (neighbors.length === 0) return;
 
   // Heats whole particles while the energy lasts, and the last one with the chance the remainder

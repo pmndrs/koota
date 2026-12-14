@@ -1,17 +1,16 @@
 import { createWorld as createKootaWorld } from 'koota';
 import { Outbursts } from './black-holes/traits';
-import { GasForces, GasParticles, GasSteps } from './gas/traits';
-import { GasKernels, GasNeighbors } from './gas/tree/traits';
+import { GasTree } from './gas/tree/traits';
 import { Drift } from './gravity/traits';
-import { GravityMasses, GravityTargets } from './gravity/tree/traits';
-import { SpatialOrder, TreePoints } from './space/traits';
+import { GravityTree } from './gravity/tree/traits';
 import { Supernovae } from './stars/traits';
 import { Pace, Time } from './time/traits';
+import { Tree } from './tree/traits';
 
 export function createWorld() {
   const world = createKootaWorld();
   world.add(Time, Pace, Drift, Supernovae, Outbursts);
-  world.spawn(TreePoints, SpatialOrder, GravityMasses, GravityTargets);
-  world.spawn(TreePoints, SpatialOrder, GasKernels, GasNeighbors, GasParticles, GasForces, GasSteps);
+  world.spawn(Tree, GravityTree);
+  world.spawn(Tree, GasTree);
   return world;
 }

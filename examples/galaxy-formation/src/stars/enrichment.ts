@@ -31,7 +31,7 @@ const gas = record(Gas);
 const mass = record(Mass);
 const velocity = record(Velocity);
 // The gas the last star reached and the share of its ejecta each takes
-const reached = { entities: [] as Entity[], weights: new Float64Array(0), count: 0 };
+const reached = { entities: [] as Entity[], weights: [] as number[], count: 0 };
 
 /** Returns the mass received by gas particles still present after star formation. */
 export function distributeEjecta(
@@ -41,24 +41,18 @@ export function distributeEjecta(
   ejected: number,
   metals: number
 ) {
-  const tree = gasTree(world);
-  const { points, found } = tree;
-  const radius = findAround(tree, x, y, z, NEIGHBORS, 0.5);
-  if (reached.weights.length < found.count) reached.weights = new Float64Array(found.count);
   reached.count = 0;
   let total = 0;
-  for (let n = 0; n < found.count; n++) {
-    const i = found.indices[n];
-    const entity = points.entities[i];
+  findAround(gasTree(world), x, y, z, NEIGHBORS, 0.5, (entity, dx, dy, dz, radius) => {
     // Some gas particles have formed stars since the tree was built.
-    if (!gases.has(world, entity)) continue;
-    const r = Math.hypot(points.x[i] - x, points.y[i] - y, points.z[i] - z);
+    if (!gases.has(world, entity)) return;
+    const r = Math.hypot(dx, dy, dz);
     // Gas at the edge of the search gets a little, so the shares never all vanish
     const weight = kernel(r, radius * 1.01);
     reached.entities[reached.count] = entity;
     reached.weights[reached.count++] = weight;
     total += weight;
-  }
+  });
   if (total === 0) return 0;
 
   // The gas is in other tables than the star, each particle wherever its row is now, so it

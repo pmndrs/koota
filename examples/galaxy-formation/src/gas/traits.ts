@@ -1,5 +1,5 @@
-import { f64, trait } from 'koota';
-import { doubles, indices } from '../workers/buffers';
+import { f64, i32, trait } from 'koota';
+import { NEIGHBOR_STRIDE } from './kernel';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
 // change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
@@ -17,33 +17,32 @@ export const Gas = trait({
   metals: f64(0),
 });
 
-// Pairs can span tables. These arrays follow the points added to the tree, including
+// Pairs can span tables. Each point in leaf order holds its particle state, including
 // the last known state of sleeping particles.
-export const GasParticles = trait(() => ({
-  mass: doubles(0),
-  vx: doubles(0),
-  vy: doubles(0),
-  vz: doubles(0),
-  energy: doubles(0),
-  density: doubles(0),
-  pressure: doubles(0),
-  term: doubles(0),
-  sound: doubles(0),
-  balsara: doubles(0),
-}));
+export const GasParticle = trait({
+  mass: f64.shared(0),
+  vx: f64.shared(0),
+  vy: f64.shared(0),
+  vz: f64.shared(0),
+  energy: f64.shared(0),
+  density: f64.shared(0),
+  pressure: f64.shared(0),
+  term: f64.shared(0),
+  sound: f64.shared(0),
+  balsara: f64.shared(0),
+});
 
 // Each active particle writes one force and its neighbors for the ordered step limits.
-export const GasForces = trait(() => ({
-  ax: doubles(0),
-  ay: doubles(0),
-  az: doubles(0),
-  heating: doubles(0),
-  courant: doubles(0),
-  neighbors: indices(0),
-}));
+export const GasForce = trait({
+  ax: f64.shared(0),
+  ay: f64.shared(0),
+  az: f64.shared(0),
+  heating: f64.shared(0),
+  courant: f64.shared(0),
+  neighbors: i32.shared([0, ...Array<number>(NEIGHBOR_STRIDE - 1).fill(0)]),
+});
 
-export const GasSteps = trait(() => ({
-  active: indices(0),
-  step: new Float64Array(0),
-  limit: new Float64Array(0),
-}));
+export const GasStep = trait({
+  step: f64(0),
+  limit: f64(Infinity),
+});

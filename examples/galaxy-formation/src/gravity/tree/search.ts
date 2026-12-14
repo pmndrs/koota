@@ -1,24 +1,12 @@
 import type { Columns } from 'koota';
-import type { OctreeNode } from '../../space/traits';
-import type { GravityTree } from './build';
-import type { GravityNode } from './traits';
+import type { TreeView } from '../../tree/view';
+import type { GravityNode, GravityPoint } from './traits';
 
-export type GravityView = GravityTree & {
-  nodes: Columns<typeof OctreeNode>;
-  field: Columns<typeof GravityNode>;
-};
-
-export function withGravityNodes(tree: GravityTree, visit: (view: GravityView) => void) {
-  if (tree.spatial.nodeCount === 0) return;
-  tree.pool.eachTable((nodes, field, table) => {
-    if (table.count !== tree.pool.length) throw new Error('Octree nodes must share one table');
-    visit({ ...tree, nodes, field });
-  });
-}
+export type GravityView = TreeView<Columns<typeof GravityPoint>, Columns<typeof GravityNode>>;
 
 // Workers only need the populated tree. Entity handles and refit bookkeeping stay local.
-export function gravitySources({ spatial, nodes, field, masses }: GravityView) {
-  const { sortedX, sortedY, sortedZ } = spatial;
+export function gravitySources({ state, nodes, nodeData, points, pointData }: GravityView) {
+  const { x: sortedX, y: sortedY, z: sortedZ } = points;
   const { first, children, start, end } = nodes;
   return {
     sortedX,
@@ -28,9 +16,9 @@ export function gravitySources({ spatial, nodes, field, masses }: GravityView) {
     children,
     start,
     end,
-    count: spatial.nodeCount,
-    nodes: field,
-    sorted: masses.sorted,
+    count: state.nodeCount,
+    nodes: nodeData,
+    sorted: pointData.mass,
   };
 }
 
@@ -114,7 +102,7 @@ export function pullAt(
 
 /** Sums the potential of every mass at a point, in units where G is 1, opened like pullAt. */
 export function potentialAt(
-  { spatial, nodes, field, masses }: GravityView,
+  { state, nodes, nodeData, points, pointData }: GravityView,
   x: number,
   y: number,
   z: number,
@@ -122,14 +110,14 @@ export function potentialAt(
   softening: number
 ) {
   const { first, children, start, end } = nodes;
-  const { mass, comX, comY, comZ, width } = field;
-  const { sortedX, sortedY, sortedZ } = spatial;
-  const sorted = masses.sorted;
+  const { mass, comX, comY, comZ, width } = nodeData;
+  const { x: sortedX, y: sortedY, z: sortedZ } = points;
+  const sorted = pointData.mass;
   const opening2 = openingAngle * openingAngle;
   const softening2 = softening * softening;
   let potential = 0;
   let top = 0;
-  if (spatial.nodeCount > 0) stack[top++] = 0;
+  if (state.nodeCount > 0) stack[top++] = 0;
 
   while (top > 0) {
     const node = stack[--top];

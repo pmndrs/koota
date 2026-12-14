@@ -1,43 +1,23 @@
-import type { Columns } from 'koota';
-import type { OctreeNode } from '../../space/traits';
-import type { GasTree } from './build';
-import type { GasNode } from './traits';
+import type { Columns, Entity } from 'koota';
+import { type TreeView, withTree } from '../../tree/view';
+import type { gasTree } from './build';
+import type { GasNode, GasPoint } from './traits';
 
-export type GasView = GasTree & {
-  nodes: Columns<typeof OctreeNode>;
-  bounds: Columns<typeof GasNode>;
-};
-
-export function withGasNodes(tree: GasTree, visit: (view: GasView) => void) {
-  if (tree.spatial.nodeCount === 0) return;
-  tree.pool.eachTable((nodes, bounds, table) => {
-    if (table.count !== tree.pool.length) throw new Error('Octree nodes must share one table');
-    visit({ ...tree, nodes, bounds });
-  });
-}
+export type GasView = TreeView<Columns<typeof GasPoint>, Columns<typeof GasNode>>;
 
 /** Only the search data crosses threads. Each thread keeps its own search results. */
-export function gasSources({ points, spatial, nodes, kernels, bounds }: GasView) {
-  const { x, y, z } = points;
-  const { sortedX, sortedY, sortedZ, order } = spatial;
-  return {
-    x,
-    y,
-    z,
-    sortedX,
-    sortedY,
-    sortedZ,
-    order,
-    h: kernels.h,
-    radius2: kernels.radius2,
-    bounds,
-    nodes,
-    nodeCount: spatial.nodeCount,
-  };
+export function gasSources({ points, state, nodes, pointData, nodeData }: GasView) {
+  return { ...points, ...pointData, bounds: nodeData, nodes, nodeCount: state.nodeCount };
 }
 
-export function gasSearch(tree: GasView) {
-  return { ...gasSources(tree), found: tree.found };
+const found = { indices: new Int32Array(0), distances: new Float64Array(0), count: 0 };
+
+export function gasSearch(sources: ReturnType<typeof gasSources>) {
+  if (found.indices.length < sources.x.length) {
+    found.indices = new Int32Array(sources.x.length);
+    found.distances = new Float64Array(sources.x.length);
+  }
+  return { ...sources, found };
 }
 
 export type Search = ReturnType<typeof gasSearch>;
@@ -58,7 +38,7 @@ export function findNear(
 ) {
   const { bounds, found } = gasTree;
   const { start, end, first, children, minX, minY, minZ, maxX, maxY, maxZ } = gasTree.nodes;
-  const { order, sortedX, sortedY, sortedZ } = gasTree;
+  const { x: xs, y: ys, z: zs } = gasTree;
   const { indices, distances } = found;
   const radius2 = radius * radius;
   let count = 0;
@@ -83,11 +63,11 @@ export function findNear(
     }
     // Advance only for hits. The next candidate overwrites a miss.
     for (let n = start[node], last = end[node]; n < last; n++) {
-      const ex = sortedX[n] - x;
-      const ey = sortedY[n] - y;
-      const ez = sortedZ[n] - z;
+      const ex = xs[n] - x;
+      const ey = ys[n] - y;
+      const ez = zs[n] - z;
       const r2 = ex * ex + ey * ey + ez * ez;
-      indices[count] = order[n];
+      indices[count] = n;
       distances[count] = r2;
       count += Number(r2 < (mutual ? Math.max(radius2, gasTree.radius2[n]) : radius2));
     }
@@ -97,20 +77,24 @@ export function findNear(
   return count;
 }
 
-/** Finds at least a number of particles around a point and returns the radius that holds them. */
+/** Grow the radius until it covers enough neighbors, then visit them in leaf order. */
 export function findAround(
-  tree: GasTree,
+  tree: ReturnType<typeof gasTree>,
   x: number,
   y: number,
   z: number,
   count: number,
-  radius: number
+  radius: number,
+  visit: (entity: Entity, dx: number, dy: number, dz: number, radius: number) => void
 ) {
-  let r = radius;
-  tree.found.count = 0;
-  withGasNodes(tree, (view) => {
-    const search = gasSearch(view);
-    while (findNear(search, x, y, z, r) < Math.min(count, tree.points.count)) r *= 1.5;
+  withTree(tree, (view) => {
+    const search = gasSearch(gasSources(view));
+    const target = Math.min(count, view.state.count);
+    while (findNear(search, x, y, z, radius) < target) radius *= 1.5;
+    const { indices, count: hits } = search.found;
+    for (let n = 0; n < hits; n++) {
+      const i = indices[n];
+      visit(view.order.entity[i], search.x[i] - x, search.y[i] - y, search.z[i] - z, radius);
+    }
   });
-  return r;
 }

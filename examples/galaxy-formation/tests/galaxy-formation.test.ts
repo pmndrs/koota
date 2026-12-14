@@ -21,14 +21,15 @@ import { Flash, Sprite } from '../src/frontends/webgpu/traits';
 import { updateGas } from '../src/gas/systems';
 import { Gas } from '../src/gas/traits';
 import { gasTree } from '../src/gas/tree/build';
-import { findAround, findNear, gasSearch, withGasNodes } from '../src/gas/tree/search';
+import { findAround, findNear, gasSearch, gasSources } from '../src/gas/tree/search';
 import { updateGravity } from '../src/gravity/systems';
 import { gravityTree } from '../src/gravity/tree/build';
-import { potentialAt, withGravityNodes } from '../src/gravity/tree/search';
+import { potentialAt } from '../src/gravity/tree/search';
 import { formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
 import { LONGEST_STEP, ticksFor } from '../src/time/steps';
 import { Clock } from '../src/time/traits';
+import { withTree } from '../src/tree/view';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
 
@@ -106,7 +107,7 @@ await test('gravity matches a direct sum as the tree grows', (t) => {
     updateGravity(world);
     // A zero opening angle visits every mass, with one unit of softening.
     let potential = 0;
-    withGravityNodes(gravityTree(world), (view) => {
+    withTree(gravityTree(world), (view) => {
       potential = potentialAt(view, 0, 0, 0, 0, 1);
     });
     assert.ok(Math.abs(potential - expected) < 1e-10);
@@ -127,10 +128,11 @@ await test('the trees grow for coincident bodies and forget them when the galaxy
     updateGravity(world);
     updateGas(world);
 
-    findAround(gas, 0, 0, 0, 33, 1);
-    assert.equal(gas.found.count, count);
+    let neighbors = 0;
+    findAround(gas, 0, 0, 0, 33, 1, () => neighbors++);
+    assert.equal(neighbors, count);
     let potential = 0;
-    withGravityNodes(gravity, (view) => {
+    withTree(gravity, (view) => {
       potential = potentialAt(view, 0, 0, 0, 0, 1);
     });
     assert.equal(Math.abs(potential), count);
@@ -174,13 +176,32 @@ await test('a gas search follows the remaining particles when one becomes a star
 
   const tree = gasTree(world);
   let neighbor: Entity | undefined;
-  withGasNodes(tree, (view) => {
-    const search = gasSearch(view);
+  withTree(tree, (view) => {
+    const search = gasSearch(gasSources(view));
     assert.equal(findNear(search, 0, 0, 0, 2), 1);
-    neighbor = tree.points.entities[tree.found.indices[0]];
+    neighbor = view.order.entity[search.found.indices[0]];
     assert.equal(findNear(search, 20, 0, 0, 2), 0);
   });
   assert.equal(neighbor, last);
+});
+
+await test('a new particle replaces a removed neighbor during a partial step', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = (x: number) =>
+    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, Clock({ end: 1 }));
+  const removed = spawn(1);
+  const remaining = spawn(10);
+  updateGas(world);
+
+  removed.destroy();
+  const replacement = spawn(2);
+  replacement.add(Sprite);
+  updateGas(world);
+
+  const neighbors: Entity[] = [];
+  findAround(gasTree(world), 0, 0, 0, 2, 12, (entity) => neighbors.push(entity));
+  assert.deepEqual(new Set(neighbors), new Set([remaining, replacement]));
 });
 
 await test('gas feels pressure from a sleeping neighbor whose kernel reaches it and wakes it', (t) => {

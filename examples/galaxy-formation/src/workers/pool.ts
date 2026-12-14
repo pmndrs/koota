@@ -1,6 +1,5 @@
 import { type GasWork, solveGas } from '../gas/forces';
 import { type GravityWork, solveGravity } from '../gravity/forces';
-import { indices } from './buffers';
 
 type Work = GravityWork | GasWork;
 type Helper = { postMessage(message: Assignment): void; terminate(): void };
@@ -41,7 +40,7 @@ export function help(assignment: Assignment) {
 
 /** Only a thread that can block may own the pool. All writes finish before eachTable returns. */
 export function createPool(helpers: Helper[]) {
-  const control = indices(3);
+  const control = new Int32Array(new SharedArrayBuffer(3 * Int32Array.BYTES_PER_ELEMENT));
   return {
     helpers,
     control,

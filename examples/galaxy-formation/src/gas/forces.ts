@@ -1,12 +1,12 @@
-import type { TraitRecord } from 'koota';
+import type { Columns } from 'koota';
 import { ADIABATIC_INDEX } from '../units';
 import { COURANT, NEIGHBOR_RATIO, VISCOSITY } from './config';
 import { kernel, kernelSlope, NEIGHBORS, NEIGHBOR_STRIDE } from './kernel';
-import type { GasForces, GasParticles, GasSteps } from './traits';
-import { findNear, gasSearch, type gasSources, type GasView, type Search } from './tree/search';
+import type { GasForce, GasParticle, GasStep } from './traits';
+import { findNear, gasSearch, gasSources, type GasView, type Search } from './tree/search';
 
-type Particles = TraitRecord<typeof GasParticles>;
-type Forces = TraitRecord<typeof GasForces>;
+type Particles = Columns<typeof GasParticle>;
+type Forces = Columns<typeof GasForce>;
 
 export type GasWork = {
   sources: ReturnType<typeof gasSources>;
@@ -15,15 +15,9 @@ export type GasWork = {
   active: Int32Array;
 } & ({ kind: 'density' } | { kind: 'pairs'; forces: Forces });
 
-const found = { indices: new Int32Array(0), distances: new Float64Array(0), count: 0 };
-
 export function solveGas(work: GasWork, start: number, end: number) {
   const { sources, particles, active } = work;
-  if (found.indices.length < sources.x.length) {
-    found.indices = new Int32Array(sources.x.length);
-    found.distances = new Float64Array(sources.x.length);
-  }
-  const tree = { ...sources, found };
+  const tree = gasSearch(sources);
   for (let n = start; n < end; n++) {
     const i = active[n];
     if (work.kind === 'density') estimateDensity(tree, particles, i);
@@ -178,10 +172,11 @@ function sumPairs(gasTree: Search, p: Particles, forces: Forces, i: number) {
 export function limitSteps(
   tree: GasView,
   forces: Forces,
-  { step, limit: limits }: TraitRecord<typeof GasSteps>
+  { step, limit: limits }: Columns<typeof GasStep>
 ) {
-  const search = gasSearch(tree);
-  for (let i = 0; i < tree.points.count; i++) {
+  const search = gasSearch(gasSources(tree));
+  for (let row = 0; row < tree.state.count; row++) {
+    const i = tree.order.pointIndex[row];
     if (step[i] !== 0) continue;
     limits[i] = Math.min(forces.courant[i], limits[i]);
     const longest = NEIGHBOR_RATIO * limits[i];

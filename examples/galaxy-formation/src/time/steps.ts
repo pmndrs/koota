@@ -1,3 +1,6 @@
+import type { ReadonlyColumns, Table } from 'koota';
+import type { Clock } from './traits';
+
 // Bodies step on a hierarchy of steps, each half the one above, so a body on a short step always
 // meets those on longer steps at their ends, Makino 1991, as in GADGET-2. Dense gas at the center
 // of the galaxy takes steps thousands of times shorter than the halo around it, and only the
@@ -18,4 +21,22 @@ export function ticksFor(now: number, duration: number) {
   let ticks = TICKS;
   while (ticks > 1 && (ticks * TICK > duration || now % ticks !== 0)) ticks /= 2;
   return ticks;
+}
+
+/** A step is full when every clock in the query is due. */
+export function allActive(
+  clocks: { eachTable(visit: (clock: ReadonlyColumns<typeof Clock>, table: Table) => void): void },
+  now: number
+) {
+  let all = true;
+  clocks.eachTable(({ end }, { count }) => {
+    if (!all) return;
+    for (let i = 0; i < count; i++) {
+      if (end[i] !== now) {
+        all = false;
+        return;
+      }
+    }
+  });
+  return all;
 }

@@ -2,7 +2,8 @@ import type { Entity, World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
 import { gravityTree } from '../gravity/tree/build';
-import { potentialAt, withGravityNodes } from '../gravity/tree/search';
+import { potentialAt } from '../gravity/tree/search';
+import { withTree } from '../tree/view';
 import { survey } from './surroundings';
 
 type Candidate = { entity: Entity; x: number; y: number; z: number; potential: number };
@@ -35,7 +36,7 @@ export function sink(world: World, hole: Entity) {
   // The potential from everything but the black hole and the candidate itself, read from the
   // tree gravity built this step
   const holeMass = hole.get(Mass)!.value;
-  withGravityNodes(gravityTree(world), (view) => {
+  withTree(gravityTree(world), (view) => {
     for (const candidate of candidates) {
       const { x, y, z } = candidate;
       const own = candidate.entity.get(Mass)!.value;
