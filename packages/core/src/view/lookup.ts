@@ -145,6 +145,7 @@ function ensureLookupFactory(
   if (factory !== undefined) return factory;
   const names = ['ctx', 'rows', 'view', 'state', 'renew', 'memberError', 'missingError'];
   const checks: string[] = [];
+  const hoist: string[] = [];
   const written: number[] = [];
   const told: number[] = [];
   // The steps and the values handed over for the path nobody watches and for the watched one.
@@ -184,6 +185,7 @@ function ensureLookupFactory(
       continue;
     }
     const held = cursor.compileLookup(`c${t}`, at, slot);
+    hoist.push(held.init);
     plain.push(held.seek);
     values.push(`c${t}`);
     if (reads[t]) {
@@ -194,6 +196,7 @@ function ensureLookupFactory(
     }
     told.push(t);
     const telling = cursor.compileLookup(`x${t}`, at, slot);
+    hoist.push(telling.init);
     watched.push(telling.seek, `${telling.entity} = entity;`);
     watchedValues.push(`x${t}`);
   }
@@ -212,6 +215,7 @@ function ensureLookupFactory(
       : `${handed.map((value, t) => (traits[t][$internal].cursor === undefined ? `${out}[${t}] = ${value};` : '')).join(' ')} return ${out};`;
   const body = `'use strict';
   // ${key}
+  ${hoist.join('\n  ')}
   ${single ? '' : `var out = ${list(values)};`}
   ${single || told.length === 0 ? '' : `var outWatched = ${list(watchedValues)};`}
   ${

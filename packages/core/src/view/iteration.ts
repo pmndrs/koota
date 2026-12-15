@@ -254,8 +254,9 @@ function compileViewIterators(
   // and a walk by entity adds it as an int32, which costs nothing when the callback ignores it.
   const call = (index: string) =>
     `callback(${[...projectedArgs.filter(Boolean), 'entity', index].join(', ')});`;
-  // The step for one entity is the same under every loop.
-  const step = (before: string[], after: string[], index: string) => `
+  // The step for one entity is the same under every loop. An observed walk adds what runs before
+  // and after the callback.
+  const step = (index: string, before: string[] = [], after: string[] = []) => `
       ${seek.join('\n      ')}
       ${read.join('\n      ')}
       ${before.join('\n      ')}
@@ -278,8 +279,8 @@ function compileViewIterators(
       } catch (error) { endEach(ctx, buffers); throw error; }`;
 
   const listed = chained ? '(i + first0) | 0' : 'i';
-  const plain = step([], [], listed);
-  const observed = step(snapshot, detect, listed);
+  const plain = step(listed);
+  const observed = step(listed, snapshot, detect);
   const tracking = `${tracked.join(' ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
     var changedTraits = buffers.changedTraits, changed = changed0;`;
@@ -350,12 +351,12 @@ function compileViewIterators(
         if (firsts[p] >= 0) {
           for (; i < end; i = (i + 1) | 0) {
             var entity = members[i], off = (i + shift) | 0;
-            ${step([], [], 'i')}
+            ${step('i')}
           }
         } else {
           for (; i < end; i = (i + 1) | 0) {
             var entity = members[i], off = offsets[i];
-            ${step([], [], 'i')}
+            ${step('i')}
           }
         }
       }
@@ -384,7 +385,7 @@ function compileViewIterators(
     var all = buffers.lists, lens = buffers.lengths, first0 = 0;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
-      ${loop(guard(step([], [], '(i + first0) | 0')))}
+      ${loop(guard(step('(i + first0) | 0')))}
       first0 = (first0 + length) | 0;
     }
     ${ended}`;
@@ -405,7 +406,7 @@ function compileViewIterators(
     var all = buffers.lists, lens = buffers.lengths, first0 = 0;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
-      ${loop(step(snapshot, detect, '(i + first0) | 0'))}
+      ${loop(step('(i + first0) | 0', snapshot, detect))}
       first0 = (first0 + length) | 0;
     }
     ${finish}
@@ -429,8 +430,8 @@ function compileViewIterators(
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${rowed ? dense('plain', step([], [], 'i')) + dense('write', step(snapshot, detect, 'i')) : ''}
-  ${rowed && swaps ? densePooled(step([], [], 'i')) : ''}
+  ${rowed ? dense('plain', step('i')) + dense('write', step('i', snapshot, detect)) : ''}
+  ${rowed && swaps ? densePooled(step('i')) : ''}
   ${byPage ? pages : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},

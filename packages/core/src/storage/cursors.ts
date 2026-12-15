@@ -95,14 +95,18 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       return new Lookup(tell, ...keys.map((key) => lists[key]));
     },
     compileLookup(cursor, page, offset) {
-      const seek = [`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset};`];
-      // The cursor is a constant of the lookup, so V8 reads its tuple cursors once.
+      const init: string[] = [];
+      const seek: string[] = [];
+      // Only scalar fields read the place the cursor itself keeps.
+      if (strides.some((stride) => stride === 0))
+        seek.push(`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset};`);
       keys.forEach((_, k) => {
         if (strides[k] === 0) return;
-        const tuple = `${cursor}.${prefix}t${k}`;
+        const tuple = `${cursor}t${k}`;
+        init.push(`var ${tuple} = ${cursor}.${prefix}t${k};`);
         seek.push(`${tuple}.${prefix}p = ${page}; ${tuple}.${prefix}b = ${offset} * ${strides[k]};`);
       });
-      return { seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
+      return { init: init.join(' '), seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
     },
     createCopy() {
       Copy ??= compileCopyClass(keys, strides, prefix);
@@ -297,7 +301,7 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
       slots.push(hidden(`${prefix}t${k}`, `new CopyT${k}(this, this.${prefix}v${k})`));
       get = `return this.${prefix}t${k};`;
     }
-    return `this[${JSON.stringify(key)}] = { get: function () { ${get} }, enumerable: true };`;
+    return fieldAccessors(key, get);
   });
   return new Function(
     `'use strict';
@@ -366,12 +370,7 @@ function compileLookupClass(
       get = `return this.${prefix}t${k};`;
       set = '';
     }
-    // A read cursor has no setter, so a write to one of its fields throws in strict code. A
-    // tuple field has none either. Its tuple cursor takes the writes.
-    return `this[${JSON.stringify(key)}] = {
-      get: function () { ${get} },${kind === 'read' || set === '' ? '' : `\n      set: function (v) { ${set} },`}
-      enumerable: true,
-    };`;
+    return fieldAccessors(key, get, kind === 'read' ? '' : set);
   });
   // What a lookup stores sits past the first three slots, clear of the offsets V8 uses for array
   // length and typed array buffers.
@@ -389,6 +388,18 @@ function compileLookupClass(
     }
     return Lookup;`
   )();
+}
+
+/**
+ * Source that gives a field set the accessors of one schema field. A read cursor has no setter,
+ * so a write to one of its fields throws in strict code. A tuple field has none either. Its
+ * tuple cursor takes the writes.
+ */
+function fieldAccessors(key: string, get: string, set = '') {
+  return `this[${JSON.stringify(key)}] = {
+    get: function () { ${get} },${set === '' ? '' : `\n    set: function (v) { ${set} },`}
+    enumerable: true,
+  };`;
 }
 
 /** Source that gives the object under construction a slot its field names cannot reach. */
@@ -427,18 +438,21 @@ function createTupleClassSource(
 ) {
   const elements = Array.from({ length: stride }, (_, e) => e);
   const index = (e: number | string) => (base === '' ? `${e}` : e === 0 ? base : `${base} + ${e}`);
-  const store = (target: string, value: string, changed: string) =>
-    kind === 'write' ? trackedWrite(target, value, changed, narrows) : `${target} = ${value};`;
   const put = (e: number | string) =>
     kind === 'write'
-      ? `var p = ${column}, n = ${index(e)}; ${store('p[n]', 'v', then)}`
+      ? `var p = ${column}, n = ${index(e)}; ${trackedWrite('p[n]', 'v', then, narrows)}`
       : `${column}[${index(e)}] = v;`;
   // Development builds reject an index outside the tuple, which would reach another row.
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
     : '';
+  // The copies read the column and the base once and name each element from them.
   const locals = `var p = ${column}${base === '' ? '' : `, b = ${base}`}`;
-  const local = (e: number) => (base === '' ? `p[${e}]` : `p[b + ${e}]`);
+  const slot = (e: number) => (base === '' ? `${e}` : e === 0 ? 'b' : `b + ${e}`);
+  const local = (e: number) => `p[${slot(e)}]`;
+  // A tracked write reads each given element once and names its place in the column once.
+  const tracked = (e: number) =>
+    `n = ${slot(e)}; x = v[${e}]; ${trackedWrite('p[n]', 'x', 'd = true;', narrows)}`;
   const members = [
     `array: { get: function () { return ${column}; } },`,
     `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
@@ -461,8 +475,8 @@ function createTupleClassSource(
     members.push(
       `set: { value: function (i, v) { ${check} ${put('i')} } },`,
       `write: { value: function (v) {
-      ${locals}${kind === 'write' ? ', d = false' : ''};
-      ${elements.map((e) => store(local(e), `v[${e}]`, 'd = true;')).join(' ')}
+      ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
+      ${elements.map((e) => (kind === 'write' ? tracked(e) : `${local(e)} = v[${e}];`)).join(' ')}
       ${kind === 'write' ? `if (d) { ${then} }` : ''}
     } },`
     );
@@ -532,12 +546,7 @@ function createCursorClassSource(
       get = `return this.${prefix}t${k};`;
       set = '';
     }
-    // A read cursor has no setter, so a write to one of its fields throws in strict code. A
-    // tuple field has none either. Its tuple cursor takes the writes.
-    return `this[${JSON.stringify(key)}] = {
-      get: function () { ${get} },${kind === 'read' || set === '' ? '' : `\n      set: function (v) { ${set} },`}
-      enumerable: true,
-    };`;
+    return fieldAccessors(key, get, kind === 'read' ? '' : set);
   });
 
   if (columns.some((column, k) => column.growing && strides[k] === 0))

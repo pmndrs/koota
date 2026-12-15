@@ -213,6 +213,8 @@ export type CursorSource = {
 };
 
 export type LookupSource = {
+  /** Statements that capture the cursor's tuple cursors once, when the lookup is made. */
+  init: string;
   /** Statements that put the cursor on its row. */
   seek: string;
   /** Expression for the slot a write cursor keeps its entity in. */
@@ -247,7 +249,7 @@ export type CursorCompiler = {
    * The bind for a walk that keeps a cursor of its own for each page, in a list by page that the
    * pool local names. A page change then takes the page's cursor, where the bind of one cursor
    * stores every column into it again. A cursor takes its columns the first time its page is
-   * met.
+   * met. The source also names the page cursor's tuple cursors, as init does for one cursor.
    */
   compilePool(cursor: string, store: string, pool: string): string;
   /** A read only copy of one row, which holds the values themselves. */
