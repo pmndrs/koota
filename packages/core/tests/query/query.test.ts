@@ -138,7 +138,7 @@ describe('Query', () => {
     expect(members(positions)).toEqual(members([hidden, visible]));
   });
 
-  it('keeps caller-owned tuple replacements separate during each', () => {
+  it('copies a caller-owned tuple into each row it is written to', () => {
     const Transform = trait({ position: [0, 0, 0], mass: 1 });
     const first = world.spawn(Transform({ position: [1, 2, 3], mass: 1 }));
     const second = world.spawn(Transform({ position: [4, 5, 6], mass: 2 }));
@@ -148,8 +148,8 @@ describe('Query', () => {
 
     for (let pass = 0; pass < 2; pass++) {
       query.each((transform) => {
-        seen.push([...transform.position]);
-        transform.position = replacement;
+        seen.push(transform.position.read());
+        transform.position.write(replacement);
         transform.mass = 10;
       });
       expect(replacement).toEqual([7, 8, 9]);
@@ -166,10 +166,10 @@ describe('Query', () => {
     const entity = world.spawn(Flags);
 
     world.query(Flags).each((flags) => {
-      expect([flags.o, flags.changed, flags.seek]).toEqual([5, 7, [1, 2]]);
+      expect([flags.o, flags.changed, flags.seek.read()]).toEqual([5, 7, [1, 2]]);
       flags.o = 6;
       flags.changed = 8;
-      flags.seek[1] = 3;
+      flags.seek.y = 3;
     });
 
     expect(entity.get(Flags)).toEqual({ o: 6, changed: 8, seek: [1, 3] });
@@ -185,7 +185,7 @@ describe('Query', () => {
       expect(Object.keys(position)).toEqual(['x', 'y']);
       expect(Object.keys(transform)).toEqual(['xy', 'mass']);
       expect({ ...position }).toEqual(entity.get(Position));
-      expect({ ...transform }).toEqual(entity.get(Transform));
+      expect({ ...transform, xy: transform.xy.read() }).toEqual(entity.get(Transform));
     });
   });
 

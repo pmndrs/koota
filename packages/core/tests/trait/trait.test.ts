@@ -4,6 +4,7 @@ import {
   createWorld,
   f32,
   f64,
+  Read,
   record,
   relation,
   required,
@@ -374,7 +375,7 @@ describe('Trait', () => {
     let added!: Entity;
     world.query(Sprite).each((sprite, entity) => {
       if (entity === first) added = world.spawn(Sprite, Tag);
-      sprite.position[0]++;
+      sprite.position.x++;
       sprite.opacity--;
     });
 
@@ -446,7 +447,43 @@ describe('Trait', () => {
       expect(b.get(Transform)!.scale).not.toBe(scale);
     });
 
-    it('writes tuples mutated in each back and detects changes per component', () => {
+    it('hands out a cursor for a tuple field in each', () => {
+      const Body = trait({ position: f32([0, 0, 0]), rotation: [0, 0, 0, 1], mass: 1 });
+      const Push = trait({ force: [0, 0, 0] });
+      world.spawn(Body, Push);
+      const body = world.spawn(Body({ position: [1, 2, 3] }), Push({ force: [10, 20, 30] }));
+      const out: Vec3 = [0, 0, 0];
+
+      world.query(Body, Read(Push)).each((cursor, push, entity) => {
+        if (entity !== body) return;
+        const { position, rotation } = cursor;
+        expectTypeOf(position.x).toEqualTypeOf<number>();
+        expectTypeOf(position.array).toEqualTypeOf<Float32Array<ArrayBuffer>>();
+        expectTypeOf(position.read()).toEqualTypeOf<[number, number, number]>();
+        expectTypeOf(push.force.at(0)).toEqualTypeOf<number>();
+        // @ts-expect-error A tuple cursor is not an array.
+        expect(() => position[0]).toThrow('[TUPLE_CURSOR]');
+        // @ts-expect-error The tuple cursor of a read term has no setters.
+        expect(() => (push.force.x = 1)).toThrow(TypeError);
+
+        // By name, by index and whole.
+        position.x += push.force.x;
+        position.set(1, position.at(1) + push.force.at(1));
+        expect(position.read(out)).toBe(out);
+        expect(out).toEqual([11, 22, 3]);
+        rotation.write([0, 1, 0, 0]);
+        expect([rotation.y, rotation.w]).toEqual([1, 0]);
+
+        // Where the tuple is stored, for code that works on the column.
+        const { array, offset } = position;
+        array[offset + 2] += push.force.z;
+        expect(position.z).toBe(33);
+      });
+
+      expect(body.get(Body)).toEqual({ position: [11, 22, 33], rotation: [0, 1, 0, 0], mass: 1 });
+    });
+
+    it('writes tuple elements in each and detects changes per element', () => {
       const Position = trait({ value: [0, 0, 0] });
       const Velocity = trait({ value: [0, 0, 0] });
       const Changed = createChanged();
@@ -459,7 +496,9 @@ describe('Trait', () => {
       changed.mockClear();
 
       world.query(Position, Velocity).each((position, velocity) => {
-        for (let i = 0; i < 3; i++) position.value[i] += velocity.value[i];
+        for (let i = 0; i < 3; i++) {
+          position.value.set(i, position.value.at(i) + velocity.value.at(i));
+        }
       });
 
       expect(moving.get(Position)!.value).toEqual([0, 2, 0]);

@@ -10,6 +10,7 @@ import type {
   ConfigurableTrait,
   ExtractStore,
   IsTag,
+  ReadonlyCursor,
   Stamps,
   Trait,
   TraitInput,
@@ -516,7 +517,7 @@ type StoreArguments<
           ? StoreArguments<R, Pages, true>
           : First extends GlobalModifier<infer G>
             ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [Readonly<TraitRecord<G>>]
+              ? [ReadonlyCursor<G>]
               : []
             : First extends Modifier
               ? IsNotModifier<First> extends true

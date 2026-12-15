@@ -92,7 +92,9 @@ export type {
   ExtractIsTag,
   ExtractSchema,
   ExtractStore,
+  Cursor,
   IsTag,
+  ReadonlyCursor,
   SetTraitCallback,
   TagTrait,
   Trait,
@@ -105,11 +107,13 @@ export type {
 export type {
   AoSFactory,
   Norm,
+  ReadonlyTupleCursor,
   RequiredField,
   Schema,
   Store,
   StoreType,
   TraitStorage,
+  TupleCursor,
 } from './storage/types';
 export type { TraitType } from './trait/types';
 export type { World } from './world/types';

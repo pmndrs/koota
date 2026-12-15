@@ -14,7 +14,7 @@
  * static orthogonal flags.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, trait, type Entity } from 'koota';
+import { createWorld, R, trait, type Cursor, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -23,7 +23,6 @@ import { behaviors, Mesh, Position, roles, Spark, Transform, Velocity } from './
 const MASK = COUNT - 1;
 
 type Vec2 = { x: number; y: number };
-type TransformView = { pos: [number, number, number]; scale: number };
 type MeshObject = { px: number; py: number; visible: boolean };
 
 function createDungeon(withLevelFlags: boolean) {
@@ -82,9 +81,9 @@ function createDungeon(withLevelFlags: boolean) {
     position.y += velocity.y;
   }
 
-  function syncTransform(position: Readonly<Vec2>, transform: TransformView) {
-    transform.pos[0] = position.x;
-    transform.pos[1] = position.y;
+  function syncTransform(position: Readonly<Vec2>, transform: Cursor<typeof Transform>) {
+    transform.pos.x = position.x;
+    transform.pos.y = position.y;
   }
 
   function syncMesh(position: Readonly<Vec2>, mesh: MeshObject) {

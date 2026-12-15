@@ -84,7 +84,6 @@ function compileViewIterators(
   const rebindPooled: string[] = [];
   const pools: number[] = [];
   const seek: string[] = [];
-  const write: string[] = [];
   const detect: string[] = [];
   const snapshot: string[] = [];
   const args: string[] = [];
@@ -126,13 +125,12 @@ function compileViewIterators(
       if (packed) table.push(packed.column);
       else {
         rebind.push(source.bind);
-        const pooled = cursor.compilePool(c, `s${j}`, `k${j}`);
-        if (pooled !== undefined) pools.push(j);
-        rebindPooled.push(pooled ?? source.bind);
+        pools.push(j);
+        rebindPooled.push(cursor.compilePool(c, `s${j}`, `k${j}`));
       }
       args.push(c);
       const pair = `cursors[${j}]`;
-      // A read cursor is never flushed or compared.
+      // A read cursor has no setters and no change flag.
       if (w === -1) {
         hoist.push(`var ${c} = ${pair}.read; ${source.init}`);
         seek.push(source.seek);
@@ -145,11 +143,8 @@ function compileViewIterators(
         `var ${c} = observed${j} ? ${pair}.write : ${pair}.plain; ${source.init} if (observed${j}) ${source.changed} = false;`
       );
       seek.push(source.seek);
-      // Scalar fields are written in place. Only tuple copies are stored after the callback.
-      if (source.flush.plain) write.push(source.flush.plain);
-      detect.push(
-        `${source.flush.write} if (observed${j} && ${source.changed}) { ${source.changed} = false; ${record} }`
-      );
+      // Every field is written in place, so only the flag is read after the callback.
+      detect.push(`if (observed${j} && ${source.changed}) { ${source.changed} = false; ${record} }`);
       continue;
     }
 
@@ -215,9 +210,7 @@ function compileViewIterators(
         `var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store; ${source.hoist} ${source.init}`
       );
       globalBind.push(`${source.bind} ${source.changed} = false; ${source.seek}`);
-      globalFlush.push(
-        `${source.flush.write} if (${source.changed}) commitGlobal(ctx, instances[${j}]);`
-      );
+      globalFlush.push(`if (${source.changed}) commitGlobal(ctx, instances[${j}]);`);
       return c;
     }
     // A walk that knows the page of each entity takes a page of targets once for all of them.
@@ -285,7 +278,7 @@ function compileViewIterators(
       } catch (error) { endEach(ctx, buffers); throw error; }`;
 
   const listed = chained ? '(i + first0) | 0' : 'i';
-  const plain = step([], write, listed);
+  const plain = step([], [], listed);
   const observed = step(snapshot, detect, listed);
   const tracking = `${tracked.join(' ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
@@ -357,12 +350,12 @@ function compileViewIterators(
         if (firsts[p] >= 0) {
           for (; i < end; i = (i + 1) | 0) {
             var entity = members[i], off = (i + shift) | 0;
-            ${step([], write, 'i')}
+            ${step([], [], 'i')}
           }
         } else {
           for (; i < end; i = (i + 1) | 0) {
             var entity = members[i], off = offsets[i];
-            ${step([], write, 'i')}
+            ${step([], [], 'i')}
           }
         }
       }
@@ -391,7 +384,7 @@ function compileViewIterators(
     var all = buffers.lists, lens = buffers.lengths, first0 = 0;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
-      ${loop(guard(step([], write, '(i + first0) | 0')))}
+      ${loop(guard(step([], [], '(i + first0) | 0')))}
       first0 = (first0 + length) | 0;
     }
     ${ended}`;
@@ -436,8 +429,8 @@ function compileViewIterators(
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${rowed ? dense('plain', step([], write, 'i')) + dense('write', step(snapshot, detect, 'i')) : ''}
-  ${rowed && swaps ? densePooled(step([], write, 'i')) : ''}
+  ${rowed ? dense('plain', step([], [], 'i')) + dense('write', step(snapshot, detect, 'i')) : ''}
+  ${rowed && swaps ? densePooled(step([], [], 'i')) : ''}
   ${byPage ? pages : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
