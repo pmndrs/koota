@@ -77,7 +77,7 @@ export function drawBlackHoles(world: World) {
     lens.flowTime = renderer.elapsed;
     lens.spin.fill(0);
     lens.pattern.fill(0);
-    lens.thin = lens.bondiRadius = lens.cusp = 0;
+    lens.thin = lens.bondiRadius = lens.clusterShare = lens.clusterPhase = 0;
     return;
   }
   const hole = first.get(BlackHole)!;
@@ -118,22 +118,30 @@ export function drawBlackHoles(world: World) {
     lens.axis[i] += ((spin > 0 ? hole.spin[i] / spin : lens.axis[i]) - lens.axis[i]) * fill;
   }
 
-  // A galaxy's central star cluster grows with its stars, 3 million M☉ around a billion
-  // (Neumayer, Seth & Böker 2020). Its density climbs inward as r^-3/2 from about 4 pc, so the
-  // radius that holds a single star shrinks as the cluster's mass to the power -2/3. Nearer
-  // than its own radius times the cube root of the mass ratio the hole's tide tears a star
-  // apart (Hills 1975), here for a star like the Sun.
-  const cluster = 3.2e6 * (world.get(Measurements)!.stellarMass / 1e9) ** 0.48;
-  lens.cusp = Math.min(2048, Math.round(cluster / 5e3));
+  // Use the observed cluster mass fit as a target, capped by the settled stellar mass.
+  // Neumayer, Seth & Böker (2020), Eq. 1 and §5.1 for sizes.
+  // https://doi.org/10.1007/s00159-020-00125-0
+  const target = 3.2e6 * (world.get(Measurements)!.stellarMass / 1e9) ** 0.48;
+  const cluster = Math.min(target, renderer.nuclearMass);
+  lens.clusterShare = renderer.nuclearMass > 0 ? cluster / renderer.nuclearMass : 0;
+  // A Sun-like star disrupts inside this radius. Hills (1975) https://doi.org/10.1038/254295a0
   const tidal = (6.957e8 / KILOPARSEC) * Math.cbrt(hole.mass);
-  lens.cuspRadius = Math.max(tidal, 0.004 * Math.max(cluster, 1) ** (-2 / 3));
+  // A Dehnen scale of 2.5 pc puts the half-light radius near the observed 3.3 pc median.
+  // Since M(<r) ∝ r^1.5, the radius enclosing 1 M☉ scales as cluster mass to the power -2/3.
+  const scaleRadius = 0.0025;
+  lens.cuspRadius = Math.max(tidal, scaleRadius * Math.max(cluster, 1) ** (-2 / 3));
 
-  // Advance with the displayed gas. At the survey radius, v / r gives
-  // the rates of change of log radius and azimuth per Myr.
+  // Advance the cluster and the inflow with the displayed simulation time.
   const dt = seconds > 0 ? Math.max(0, renderer.elapsed - lens.flowTime) : 0;
   lens.flowTime = renderer.elapsed;
   if (dt === 0) return;
 
+  // At the scale radius, the cluster encloses 2^-1.5 of its mass. Slow these
+  // short orbits for playback and integrate so growing mass never jumps the phase.
+  const enclosed = hole.mass + cluster * 2 ** -1.5;
+  lens.clusterPhase += (dt * Math.sqrt((G * enclosed) / scaleRadius ** 3)) / 50;
+
+  // At the survey radius, v / r gives the rates of change of log radius and azimuth per Myr.
   const step = hole.inflowRadius > 0 ? dt / hole.inflowRadius : 0;
   lens.phase += step * hole.inflowSpeed;
   lens.rotation += step * hole.gasRotation[1];

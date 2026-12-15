@@ -1,16 +1,20 @@
-import { R, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
+import { access, R, record, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
-import { Position } from '../../bodies/traits';
+import { Mass, Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { SOFTENING } from '../../gravity/config';
 import { Measurements } from '../../measurements/traits';
+import { NuclearOrbit } from '../../nucleus/traits';
 import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { placeDarkMatter, placeLuminous } from './sprites';
 import { Flash, Playback, Sprite, WebGPURenderer } from './traits';
+
+const orbits = access(NuclearOrbit);
+const orbit = record(NuclearOrbit);
 
 type Upload = {
   layer: 'gas' | 'stars' | 'darkMatter';
@@ -108,9 +112,43 @@ export function snapshot(
   gas.eachTable(collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']));
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
-  stars.eachTable(
-    collect('stars', stars.length, ['key', 'position', 'size', 'age', 'birthRadius', 'drift'])
-  );
+  const copy = collect('stars', stars.length, [
+    'key',
+    'position',
+    'size',
+    'age',
+    'birthRadius',
+    'drift',
+  ]);
+  // A share per star followed by the parent row and four orbital elements per orbit.
+  // Keep the galaxy's rows intact for playback, gas lighting and the exterior view.
+  const start = cursor;
+  cursor += stars.length;
+  let nuclearMass = 0;
+  stars.eachTable((sprite, table) => {
+    copy(sprite, table);
+    for (let row = 0; row < table.count; row++) {
+      const entity = table.entities[row];
+      const particle = table.offset + row;
+      data[start + particle] = 0;
+      if (!orbits.has(world, entity)) continue;
+      orbits.readInto(world, entity, orbit);
+      // Taper the outer half of the nuclear disk. Keep the youngest stars with
+      // their birth clouds until the last H II regions fade at 10 Myr.
+      const r = Math.hypot(orbit.x, orbit.y, orbit.z);
+      const edge = Math.min(1, Math.max(0, (0.3 - r) / 0.15));
+      const share = edge * edge * (3 - 2 * edge);
+      const age = Math.min(1, Math.max(0, (sprite.age[row] - 10) / 30));
+      nuclearMass += entity.get(Mass)!.value * share * age * age * (3 - 2 * age);
+      data[start + particle] = share;
+      data[cursor++] = particle;
+      data[cursor++] = orbit.x;
+      data[cursor++] = orbit.y;
+      data[cursor++] = orbit.z;
+      data[cursor++] = orbit.omega;
+    }
+  });
+  const nucleus = data.subarray(start, cursor);
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
   if (visible) {
@@ -136,6 +174,8 @@ export function snapshot(
     ahead: Math.max(0, -world.get(Pace)!.owed),
     gas: gas.length,
     stars: stars.length,
+    nucleus,
+    nuclearMass,
     darkMatter: visible ? darkMatter.length : 0,
     time: world.get(Time)!,
     measurements: world.get(Measurements)!,
@@ -145,9 +185,15 @@ export function snapshot(
 }
 
 export function present(world: World, frame: Snapshot) {
-  const { layers } = world.get(WebGPURenderer)!;
+  const renderer = world.get(WebGPURenderer)!;
+  const { layers } = renderer;
   layers.gas.count = world.get(Playback)!.receive(frame);
   layers.stars.count = layers.nebulae.count = frame.stars;
+  // These elements stay fixed between snapshots. Copy them before returning the buffer.
+  renderer.nucleus = (frame.nucleus.length - frame.stars) / 5;
+  renderer.nuclearMass = frame.nuclearMass;
+  if (renderer.nucleus)
+    renderer.device.queue.writeBuffer(layers.stars.columns.state, 0, frame.nucleus);
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);
   world.set(Measurements, frame.measurements);

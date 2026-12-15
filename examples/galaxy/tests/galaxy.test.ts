@@ -25,7 +25,7 @@ import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
 import { createPlayback } from '../src/frontends/webgpu/playback';
-import type { Renderer } from '../src/frontends/webgpu/renderer';
+import { nuclearDetail, type Renderer } from '../src/frontends/webgpu/renderer';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
 import { adaptExposure } from '../src/frontends/webgpu/systems';
 import { Flash, Marker, OrbitCamera, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
@@ -42,6 +42,8 @@ import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
 import { measureGalaxy } from '../src/measurements/systems';
 import { Measurements } from '../src/measurements/traits';
+import { settleStars } from '../src/nucleus/systems';
+import { NuclearOrbit } from '../src/nucleus/traits';
 import { runSteps } from '../src/schedule';
 import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
@@ -388,6 +390,7 @@ function observeNucleus(world: ReturnType<typeof createWorld>) {
   camera.orbit[0] = 1e-10;
   const renderer = {
     cssHeight: 500,
+    nuclearMass: 0,
     elapsed: 0,
     lens: {
       orbits: 0,
@@ -405,7 +408,8 @@ function observeNucleus(world: ReturnType<typeof createWorld>) {
       axis: [0, 1, 0],
       thin: 0,
       bondiRadius: 0,
-      cusp: 0,
+      clusterShare: 0,
+      clusterPhase: 0,
       cuspRadius: 0,
     },
   } as Renderer;
@@ -508,20 +512,87 @@ await test('a starved black hole swells its disk, which lies across its spin', (
   assert.ok(lens.thin < 0.01);
 });
 
-await test('stars crowd the black hole as the galaxy forms them', (t) => {
+await test('nuclear light only resolves inside the central kiloparsec', () => {
+  assert.equal(nuclearDetail(1.53), 0);
+  assert.equal(nuclearDetail(1), 0);
+  assert.equal(nuclearDetail(0.5), 0.5);
+  assert.equal(nuclearDetail(0.25), 1);
+  assert.equal(nuclearDetail(0.01), 1);
+});
+
+await test('the central cluster can only draw from stars that have settled', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const lens = observeNucleus(world);
+  const renderer = world.get(WebGPURenderer)!;
   world.spawn(BlackHole({ mass: SEED_MASS }), Marker);
-  drawBlackHoles(world);
-  assert.equal(lens.cusp, 0);
-
-  // A billion solar masses of stars keep a cluster of 3.2 million around the black hole, whose
-  // innermost star orbits about 40 AU out, far outside where the tide would tear it apart
   world.set(Measurements, { stellarMass: 1e9 });
   drawBlackHoles(world);
-  assert.equal(lens.cusp, 640);
-  assert.ok(lens.cuspRadius > 1.8e-7 && lens.cuspRadius < 1.9e-7);
+  assert.equal(lens.clusterShare, 0);
+
+  renderer.nuclearMass = 1e6;
+  drawBlackHoles(world);
+  assert.equal(lens.clusterShare, 1);
+
+  // A galaxy of a billion solar masses assigns 3.2 million to the compact cluster.
+  renderer.nuclearMass = 3.2e7;
+  world.set(Pace, { speed: 1, seconds: 1 });
+  renderer.elapsed = 1;
+  drawBlackHoles(world);
+  assert.equal(lens.clusterShare, 0.1);
+  assert.ok(lens.cuspRadius > 1.1e-7 && lens.cuspRadius < 1.2e-7);
+  const phase = lens.clusterPhase;
+  assert.ok(phase > 0);
+  drawBlackHoles(world);
+  assert.equal(lens.clusterPhase, phase);
+});
+
+await test('settling a newborn preserves the galaxy and resolves its orbit after the gas clears', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  // The hole carries additional unresolved gas and moves with the galaxy.
+  world.spawn(BlackHole({ mass: 1e7 }), Position, Velocity({ z: 0.01 }), Mass({ value: 2e7 }));
+  const born = (x: number) =>
+    world.spawn(Star, Position({ x }), Velocity({ z: 0.013 }), Mass({ value: 1 }));
+  const near = born(0.5);
+  const far = born(5);
+  spriteActions(world).attach();
+  const capture = () => snapshot(world, false, new Float32Array(64));
+  const original = capture();
+
+  settleStars(world);
+  const orbit = near.get(NuclearOrbit)!;
+  const j = 0.5 * 0.003;
+  const radius = j ** 2 / (G * 1e7);
+  assert.ok(Math.abs(orbit.y / -radius - 1) < 1e-6);
+  assert.equal(orbit.x, 0);
+  assert.equal(orbit.z, 0);
+  assert.ok(Math.abs((orbit.omega * radius ** 2) / j - 1) < 1e-6);
+  assert.ok(!far.has(NuclearOrbit));
+  const young = capture();
+  assert.deepEqual(young.uploads, original.uploads);
+  assert.equal(young.nuclearMass, 0);
+  assert.ok(near.get(Sprite)!.birthRadius > 0);
+  assert.equal(near.get(Velocity)!.z, 0.013);
+
+  near.set(Star, { age: 40 });
+  const mature = capture();
+  assert.deepEqual(
+    Array.from(mature.uploads.find((u) => u.column === 'position')!.values),
+    [0.5, 0, 0, 5, 0, 0]
+  );
+  assert.equal(mature.nuclearMass, 1);
+  assert.deepEqual(
+    mature.nucleus,
+    new Float32Array([1, 0, 0, orbit.x, orbit.y, orbit.z, orbit.omega])
+  );
+
+  // High angular momentum keeps a newborn outside the 300 pc disk.
+  const wide = born(1.8);
+  const passing = world.spawn(Star({ age: 5 }), Position({ x: 0.2 }), Velocity, Mass({ value: 1 }));
+  settleStars(world);
+  assert.ok(!wide.has(NuclearOrbit));
+  assert.ok(!passing.has(NuclearOrbit));
 });
 
 await test('inflow counts both opposing streams relative to a moving black hole', (t) => {

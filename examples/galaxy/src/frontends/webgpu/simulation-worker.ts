@@ -53,8 +53,8 @@ self.onmessage = ({ data: request }: MessageEvent<FrameRequest>) => {
   const { stepped, behind } = runSteps(world, simulationSchedule, () => performance.now() < deadline);
   const reply: FrameResponse = { rate: world.get(Pace)!.rate, behind, data };
   if (stepped || visible !== darkMatter || !data.length) {
-    // At most 12 floats per gas particle (10 once a star) and 8 per dark matter particle.
-    const capacity = 12 * GAS_COUNT + 8 * DARK_MATTER_COUNT;
+    // Gas needs 12 floats, a star with an orbit needs 16 and dark matter needs 8.
+    const capacity = 16 * GAS_COUNT + 8 * DARK_MATTER_COUNT;
     if (!data.length) reply.data = new Float32Array(capacity + FLOW_LENGTH);
     reply.frame = snapshot(world, visible, reply.data, reply.data.subarray(capacity));
     darkMatter = visible;

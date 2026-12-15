@@ -107,7 +107,7 @@ export const inflowCode = /* wgsl */ `
     let diskEdge = max(56.0, frame.diskRadius / frame.lensMass);
     let reach = frame.radius / frame.lensMass;
     let feeding = frame.flux > 0.001 && reach > diskEdge && distance > 0.1 * diskEdge;
-    let outer = select(diskEdge, reach, feeding);
+    let outer = select(8.0 * diskEdge, reach, feeding);
     let impact = max(length(ray.side), frame.pixel / frame.scale);
     let closest = impact * distance;
     if (closest >= outer) { return hit.color; }
@@ -184,10 +184,21 @@ export const inflowCode = /* wgsl */ `
         light += through * alpha * gas.rgb;
         through *= 1.0 - alpha;
       }
-      if (r >= diskEdge) { continue; }
+      let ratio = r / diskEdge;
+      if (ratio >= 8.0) { continue; }
+      // The disk's own glow fades as its surface cools to 2500 K. It carries on as an ember to
+      // 1000 K at 3.4 times that radius, where dust condenses and the disk's light lifts it and
+      // the gas around it into clouds. Lit by the hot inner disk they glow in hydrogen's lines
+      // until the lifted dust is burned away (Czerny & Hryniewicz 2011).
+      let fade = 1.0 - smoothstep(0.18, 1.0, ratio);
+      let ember = 0.35 * (1.0 - smoothstep(1.0, 3.4, ratio));
+      let rise = log(ratio / 3.4);
+      let altitude = p.y / radius;
+      let lifted = smoothstep(-0.7, 0.2, rise) * (1.0 - smoothstep(0.2, 0.86, rise)) *
+        (1.0 - smoothstep(0.1, 0.24, abs(altitude))) * frame.thin;
+      if (fade + ember + lifted <= 0.0) { continue; }
       let hot = 1.0 - smoothstep(6.0, 22.0, lane);
       let turn = atan2(p.x, p.z) / 6.283185;
-      let altitude = p.y / radius;
       // Clip the bent path to the thin disk using its local tangent. The tight
       // turn is complete before the outer disk starts at 21 GM/c².
       let tangent = dir + fraction * deltaDir + shift * (sweep / (radius * radius * radius));
@@ -201,10 +212,14 @@ export const inflowCode = /* wgsl */ `
         gas = arcs(atan2(point.x, point.z) / 6.283185, log(at), 0.4 * layer.height, mip - 1.05, 1.0);
         let density = 0.14 + 1.31 * gas / (1.0 + 0.105 * gas);
         // The cool outer disk gives way to the swollen flow of a starved hole.
-        disk = density * layer.column * smoothstep(21.0, 54.0, at) * resolved * frame.thin;
+        disk = density * layer.column * smoothstep(21.0, 54.0, at) * resolved * frame.thin * max(fade, ember);
       }
-      let envelope = smoothstep(6.0, 15.0, r) * (1.0 - smoothstep(0.18, 1.0, r / diskEdge)) * visible;
-      let haze = mix(2.0, 1.25, frame.thin) * corona(turn, lane, altitude, mip);
+      let envelope = smoothstep(6.0, 15.0, r) * visible;
+      var wisps = 0.0;
+      if (fade + lifted > 0.0) { wisps = corona(turn, lane, altitude, mip); }
+      // The clouds stay near the disk and only their dense cores show.
+      let clumps = 2.0 * lifted * smoothstep(2.2, 7.5, wisps);
+      let haze = mix(2.0, 1.25, frame.thin) * wisps * (fade + clumps);
       // Thin the hot inner haze so the bright ring can show through it.
       let opacity = (0.065 + 0.39 * frame.supply) * (1.0 - 0.45 * hot);
       let depth = opacity * (disk + haze) * envelope * width;
@@ -215,7 +230,9 @@ export const inflowCode = /* wgsl */ `
       let knots = (0.34 + 0.38 * hot) * smoothstep(1.6, 8.0, gas);
       let bright = mix(color * (0.55 + 0.45 * color.b), 1.25 * mix(color, vec3f(1.0), 0.2), knots);
       let emission = bright * (0.52 + 0.45 * smoothstep(0.38, 1.9, gas));
-      let veil = mix(vec3f(0.32, 0.40, 0.76), color, exp(-6.0 * abs(altitude)));
+      // The clouds take the rose of the galaxy's ionized hydrogen.
+      let wisp = mix(vec3f(0.32, 0.40, 0.76), color, exp(-6.0 * abs(altitude)));
+      let veil = mix(wisp, vec3f(1.0, 0.47, 0.62) * (0.3 + 0.14 * wisps), clumps / max(fade + clumps, 1e-6));
       light += through * alpha * mix(emission, veil, haze / max(disk + haze, 1e-6));
       through *= 1.0 - alpha;
     }
