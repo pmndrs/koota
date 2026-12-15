@@ -1,4 +1,16 @@
+export const dustFlowCode = /* wgsl */ `
+  // Backtrack a parcel in log parsecs and azimuth. Positive rotation carries +z toward +x.
+  fn dustSource(p: vec3f, radius: f32) -> vec3f {
+    let a = frame.rotation;
+    let plane = mat2x2f(cos(a), sin(a), -sin(a), cos(a)) * p.xz;
+    let lane = log(radius * 1000.0) + frame.phase;
+    return 0.35 * vec3f(plane, p.y) + vec3f(0.24, -0.175, 0.62) * lane;
+  }
+`;
+
 export const inflowCode = /* wgsl */ `
+  ${dustFlowCode}
+
   // Wisps rise on both faces of the disk and shear as they turn. Height above
   // the midplane is measured as a fraction of the local radius.
   fn corona(turn: f32, lane: f32, height: f32, mip: f32) -> f32 {
@@ -17,60 +29,50 @@ export const inflowCode = /* wgsl */ `
     return dot(frame.pattern, vec4f(a, b));
   }
 
-  // Extrapolate the measured angular distribution inward from the sampling shell.
-  // The pitch, fine structure and colors below the kernel scale are illustrative.
-  fn feedingGas(p: vec3f, angle: f32, lane: f32, reach: f32, mip: f32) -> vec4f {
-    let depth = -log(reach);
-    let azimuth = angle - 1.4 * frame.spin.y * depth;
-    let a = vec2f(cos(azimuth), sin(azimuth));
-    let arms = exp2(clamp(5.6 * inflowContrast(a), -4.0, 2.65));
-    // Tilt the outer streams toward the measured plane.
-    let tilt = smoothstep(0.0, 0.38, reach) * dot(frame.spin.xz, p.xz);
-    let height = p.y + frame.spin.y * tilt + 0.055 * sin(azimuth * 2.0 + lane);
-    let width = 0.064 + 0.085 * (1.0 - abs(frame.spin.y)) + 0.04 * reach;
-    let z = height / width;
-    if (abs(z) > 3.5) { return vec4f(0.0); }
-    let core = exp(-z * z);
-    // A knot drifts to smaller log radius along its winding stream.
-    let t = lane + frame.phase;
-    let at = vec3f(2.0 * azimuth / 6.283185, 0.45 * t, 0.055 * z);
-    let gas = textureSampleLevel(clouds, repeating, at, mip - 0.8).rg;
-    let knots = min(5.0, sqrt(64.0 * gas.r));
-    let fine = textureSampleLevel(clouds, repeating, 3.0 * at + 0.25, mip + 0.5).rg;
-    let folds = fine.g + 0.2 * sqrt(64.0 * fine.r);
-    let veil = (0.1 + gas.g) * exp(-0.23 * z * z);
-    let stream = core * arms * (0.02 + knots + 1.18 * gas.g) * (0.12 + 1.8 * folds);
-    let heat = smoothstep(0.75, 5.6, depth);
-    let tint = mix(vec3f(0.29, 0.49, 0.76), vec3f(0.93, 0.39, 0.27), heat);
-    let glow = mix(tint, vec3f(1.0, 0.77, 0.59), 0.75 * smoothstep(1.6, 7.0, stream));
-    return vec4f(glow, (0.13 * stream + 0.025 * veil) * frame.flux * frame.supply / width);
-  }
+  // The incoming streams stay anchored to the surveyed shell as knots flow through them.
+  fn feedingGas(p: vec3f, r: f32, reach: f32, mip: f32) -> vec4f {
+    let shell = smoothstep(0.002, 0.028, reach);
+    let tilt = frame.spin.y * dot(frame.spin.xz, p.xz) * smoothstep(0.0, 0.45, reach);
+    let width = mix(0.12, 0.098, shell) + 0.055 * (1.0 - abs(frame.spin.y));
+    let warp = mix(0.56, 0.32, shell);
+    // Skip rays outside the sheet even at the extremes of the warp.
+    let height = p.y + tilt - 0.26 * warp;
+    if (height > 2.8 * width || height + warp < -2.8 * width) { return vec4f(0.0); }
+    let source = dustSource(p, r);
+    let bank = textureSampleLevel(clouds, repeating, source, max(mip - 0.48, 2.5)).rg;
+    let z = (height + bank.g * warp) / width;
+    if (abs(z) > 2.8) { return vec4f(0.0); }
 
-  // Between the feeding streams and the disk, p is a unit direction and r is in kpc.
-  fn nuclearClouds(p: vec3f, r: f32, mip: f32) -> vec4f {
-    let width = 0.098 + 0.128 * (1.0 - abs(frame.spin.y));
-    let z = p.y / width;
-    if (abs(z) > 3.0) { return vec4f(0.0); }
-    let streams = exp2(0.76 * inflowContrast(p.zx));
+    // The bend weakens with the ratio of circulation to infall and is bounded
+    // even deep inside the shell, where the simulation cannot resolve the flow.
+    let depth = -log(min(1.0, reach));
+    let bend = frame.spin.y * depth / (1.0 + 0.33 * depth);
+    let a = mat2x2f(cos(bend), -sin(bend), sin(bend), cos(bend)) * p.zx;
+    let streams = max(0.22, 1.0 + 1.25 * inflowContrast(a));
+    let uv = source + vec3f(0.1 * bank.g, -0.06 * bank.g, mix(0.075, 0.018, shell) * z);
+    let folds = textureSampleLevel(clouds, repeating, uv * 1.86 + 0.25, max(1.0, mip - 1.07)).rg;
+    var fine = folds.g;
+    if (shell < 1.0) {
+      let strand = textureSampleLevel(clouds, repeating, uv * 3.68 + 0.54, mip + 0.7).g;
+      fine = mix(strand, fine, shell);
+    }
+    let veil = 0.14 + 0.8 * bank.g + sqrt(64.0 * bank.r);
+    let body = veil * (0.24 + 1.18 * folds.g + 0.75 * sqrt(64.0 * folds.r)) * (0.48 + 1.72 * fine);
+    let column = body * exp(-0.7 * z * z);
 
-    // Crossfade between two scales of a rotating 3D field. Each radius doubling
-    // picks up the next scale at the same location, so the clouds drift inward smoothly.
-    let spin = frame.rotation;
-    let plane = mat2x2f(cos(spin), sin(spin), -sin(spin), cos(spin)) * p.xz;
-    let lane = log2(r * 1000.0) + 0.12 * frame.phase;
-    let tile = vec3f(plane, p.y) * (0.42 * exp2(fract(lane)));
-    let shift = vec3f(0.38, 0.21, -0.27);
-    let a0 = textureSampleLevel(clouds, repeating, tile + floor(lane) * shift, mip - 0.55).rg;
-    let a1 = textureSampleLevel(clouds, repeating, 0.5 * tile + (floor(lane) + 1.0) * shift, mip - 1.55).rg;
-    let cloud = mix(a0, a1, smoothstep(0.0, 1.0, fract(lane)));
-    let body = 0.035 + 0.92 * cloud.g + 0.68 * sqrt(64.0 * cloud.r);
-    let gas = exp(-0.64 * z * z) * streams * body;
-    // Use warm highlights near the dust sublimation radius as a proxy for infrared light.
     let dust = log(r / max(1e-14, frame.dustRadius));
-    let lit = exp(-0.45 * dust * dust) * (0.25 + 0.75 * smoothstep(0.14, 1.22, gas));
-    let tint = mix(vec3f(0.30, 0.48, 0.76), vec3f(1.18, 0.56, 0.26), lit);
-    let glow = mix(tint, vec3f(1.0, 0.81, 0.59), lit * smoothstep(1.0, 3.5, gas));
-    return vec4f(glow, 0.75 * (0.42 + 0.58 * lit) * gas * frame.flux * frame.supply / width);
+    let lit = exp(-0.62 * dust * dust);
+    let edge = (1.0 - 0.82 * smoothstep(0.27, 1.45, column)) * (0.21 + 0.98 * folds.g + 0.9 * fine);
+    let tint = mix(vec3f(0.44, 0.65, 0.99), vec3f(1.28, 0.72, 0.39), lit);
+    let face = mix(vec3f(0.06, 0.084, 0.16), tint, edge);
+    let glow = mix(vec3f(0.24, 0.36, 0.61), face, smoothstep(-3.1, -0.75, dust));
+    let opacity = frame.flux * mix(0.23 * frame.supply, 0.34, smoothstep(-1.65, 0.3, dust));
+    let warmth = smoothstep(0.75, 5.6, depth);
+    let cool = mix(vec3f(0.27, 0.45, 0.72), vec3f(0.69, 0.34, 0.21), warmth);
+    let edgeLight = mix(cool, vec3f(0.93, 0.74, 0.59), 0.65 * smoothstep(0.45, 2.6, body));
+    let color = mix(glow * (0.71 + 0.58 * frame.supply), edgeLight, shell);
+    let strength = mix(opacity, 0.135 * frame.flux * frame.supply, shell);
+    return vec4f(color, strength * streams * column / width);
   }
 
   fn inflowLight(pixel: vec2f, block: vec2f) -> vec4f {
@@ -100,19 +102,25 @@ export const inflowCode = /* wgsl */ `
     // as the inner stream radius so rays near the axis still sample the foreground.
     let span = max(1.0, 14.0 / closest);
     let start = -asinh(min(bound, ray.along / impact) / span);
-    let samples = 56;
-    let step = (asinh(bound / span) - start) / f32(samples);
+    // Narrow rays through the dust need shorter steps to keep thin folds continuous.
+    let inside = 1.0 - smoothstep(0.002, 0.028, distance / max(reach, 1.0));
+    let local = inside * smoothstep(0.5, 5.0, frame.lensDepth / max(frame.dustRadius, 1e-14));
+    let spanLength = asinh(bound / span) - start;
+    // Restore the denser sampling near the hot disk as the dust clears.
+    let samples = select(56.0, mix(40.0, 56.0, inside - local), feeding);
+    let step = clamp(mix(0.4, 0.105, local), spanLength / 224.0, spanLength / samples);
     let stride = exp(step);
-    var q = exp(start + mix(0.15, 0.85, threshold) * step);
+    let jitter = (0.7 + 0.3 * local) * (threshold - 0.5);
+    var q = exp(start + (0.5 + jitter) * step);
     let footprint = 90.0 * frame.pixel / (impact * frame.scale);
     // Let the lensed disk take over as the camera enters the emitting layer.
     let resolved = smoothstep(95.0, 335.0, distance);
     var light = vec3f(0.0);
     var through = 1.0;
-    for (var i = 0; i < samples; i++) {
+    for (var i = 0; i < 224; i++) {
       let inv = 1.0 / q;
       let along = 0.5 * span * (q - inv);
-      if (along * closest >= hit.depth) { break; }
+      if (along >= bound || along * closest >= hit.depth) { break; }
       let p = mid + dir * along;
       let radius = sqrt(1.0 + along * along);
       // The step spans cosh(u) times the scale. Measure it in local radii.
@@ -120,20 +128,15 @@ export const inflowCode = /* wgsl */ `
       q *= stride;
       if (abs(p.y) > radius * extent) { continue; }
       let r = radius * closest;
-      let visible = (1.0 - smoothstep(0.45, 1.4, radius * impact)) * smoothstep(0.0, 0.55, along * impact + ray.along);
+      // Inside the clouds keep the near column all the way up to the eye.
+      let t = along * impact;
+      let distant = (1.0 - smoothstep(0.45, 1.4, radius * impact)) * smoothstep(0.0, 0.55, t + ray.along);
+      let nearby = (1.0 - smoothstep(0.45, 1.85, t)) * smoothstep(0.0, 0.08, t + ray.along);
+      let visible = mix(distant, nearby, local);
       if (visible <= 0.0) { continue; }
-      let mip = log2(max(23.0 * width, footprint / radius));
+      let mip = log2(max(0.41 * samples * width, footprint / radius));
       if (feeding && r > 0.18 * diskEdge) {
-        // Lose the large streams' winding deep inside the gas sampling radius.
-        let shell = smoothstep(0.002, 0.028, r / reach);
-        var gas = vec4f(0.0);
-        if (shell < 1.0) { gas = nuclearClouds(p / radius, r * frame.lensMass, mip); }
-        if (shell > 0.0) {
-          let flow = feedingGas(p / radius, atan2(p.x, p.z), log(r), r / reach, mip);
-          let column = vec2f(gas.a * (1.0 - shell), flow.a * shell);
-          let total = column.x + column.y;
-          gas = vec4f(mix(gas.rgb, flow.rgb, column.y / max(total, 1e-9)), total);
-        }
+        let gas = feedingGas(p / radius, r * frame.lensMass, r / reach, mip);
         let taper = smoothstep(0.18, 0.85, r / diskEdge) * (1.0 - smoothstep(0.35, 1.0, r / reach));
         let alpha = 1.0 - exp(-gas.a * taper * visible * width);
         light += through * alpha * gas.rgb;

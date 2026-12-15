@@ -72,6 +72,7 @@ export function drawBlackHoles(world: World) {
     lens.heat = 0;
     lens.supply = lens.diskRadius = lens.dustRadius = 0;
     lens.radius = lens.flux = lens.phase = lens.rotation = lens.orbits = 0;
+    lens.flowTime = renderer.elapsed;
     lens.spin.fill(0);
     lens.pattern.fill(0);
     return;
@@ -87,7 +88,6 @@ export function drawBlackHoles(world: World) {
   // Smooth the gas measurements across changes in the black hole's neighbors.
   const fill = 1 - Math.exp(-seconds / 1.5);
   lens.supply += (Math.cbrt(hole.eddingtonRatio) - lens.supply) * fill;
-  lens.radius += (hole.inflowRadius - lens.radius) * fill;
 
   // Fade the hot disk near 2500 K using the outer thin disk law (Shakura & Sunyaev 1973).
   // Convert the Stefan-Boltzmann constant to solar masses per Myr³ per K⁴.
@@ -104,19 +104,28 @@ export function drawBlackHoles(world: World) {
   lens.diskRadius += (disk - lens.diskRadius) * fill;
   lens.dustRadius += (0.0004 * Math.sqrt(watts / 1e38) - lens.dustRadius) * fill;
 
-  // Compress the flux around 10 M☉/yr and the crossing time into viewing seconds.
-  lens.flux += (hole.inflowRate / (hole.inflowRate + 1e7) - lens.flux) * fill;
-  const speed = Math.hypot(...hole.gasRotation, 0.25 * hole.inflowSpeed);
+  // Advance with the displayed gas. At the survey radius, v / r gives
+  // the rates of change of log radius and azimuth per Myr.
+  const dt = seconds > 0 ? Math.max(0, renderer.elapsed - lens.flowTime) : 0;
+  lens.flowTime = renderer.elapsed;
+  if (dt === 0) return;
+
+  const step = hole.inflowRadius > 0 ? dt / hole.inflowRadius : 0;
+  lens.phase += step * hole.inflowSpeed;
+  lens.rotation += step * hole.gasRotation[1];
+
+  // Average the orientation over a crossing time. A passing cloud can
+  // change the incoming direction much faster than the whole sheet tilts.
+  const speed = Math.hypot(...hole.gasRotation, hole.inflowSpeed);
+  const tilt = -Math.expm1(-step * speed);
   for (let i = 0; i < 3; i++) {
     const spin = speed > 0 ? hole.gasRotation[i] / speed : 0;
-    lens.spin[i] += (spin - lens.spin[i]) * fill;
+    lens.spin[i] += (spin - lens.spin[i]) * tilt;
   }
-  if (hole.inflowRadius > 0) {
-    const step = seconds * Math.sqrt(hole.inflowSpeed / hole.inflowRadius);
-    lens.phase += step;
-    lens.rotation += 0.4 * lens.spin[1] * step;
-  }
+  const blend = -Math.expm1(-dt / 1.5);
+  lens.radius += (hole.inflowRadius - lens.radius) * blend;
+  lens.flux += (hole.inflowRate / (hole.inflowRate + 1e7) - lens.flux) * blend;
   for (let i = 0; i < 4; i++) {
-    lens.pattern[i] += (hole.inflowPattern[i] - lens.pattern[i]) * fill;
+    lens.pattern[i] += (hole.inflowPattern[i] - lens.pattern[i]) * blend;
   }
 }

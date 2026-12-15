@@ -20,6 +20,7 @@ export function createCamera() {
     view: mat4.create(),
     projection: mat4.create(),
     magnification: 1,
+    shimmerLag: 0,
     get fov() {
       return 2 * Math.atan(Math.tan((25 * Math.PI) / 180) / this.magnification);
     },
@@ -41,6 +42,7 @@ const up = vec3.fromValues(0, 1, 0);
 export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   const share = 1 - 0.95 ** (60 * seconds);
   const { orbit, spin } = camera;
+  const previous = orbit[0] / camera.magnification;
   spin.zoom += 2 * camera.zooming * seconds;
   // Apply 95% of a wheel scroll in a quarter second at any frame rate.
   const wheel = spin.wheel * (1 - Math.exp(-12 * seconds));
@@ -70,6 +72,9 @@ export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   // Gradually narrow the lens from 200 pc down to a few AU.
   const focus = Math.min(1, Math.max(0, Math.log10(0.2 / orbit[0]) / 7));
   camera.magnification = 1 + 1.4 * focus * focus * (3 - 2 * focus);
+  // Ease the glints through the change in log scale without slowing the camera.
+  const distance = orbit[0] / camera.magnification;
+  camera.shimmerLag = (camera.shimmerLag + Math.log(distance / previous)) * Math.exp(-10 * seconds);
   // Keep passing stars in view inside the last parsec.
   mat4.perspectiveZO(camera.projection, camera.fov, aspect, Math.min(0.0001, 0.01 * orbit[0]), 5000);
 }

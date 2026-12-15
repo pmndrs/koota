@@ -1,8 +1,9 @@
-import { R, type ReadonlyColumns, type World } from 'koota';
+import { R, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
+import { SOFTENING } from '../../gravity/config';
 import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
@@ -18,6 +19,46 @@ type Upload = {
 };
 
 export type Snapshot = ReturnType<typeof snapshot>;
+
+// Sinking can move the black hole between gas particles while the galaxy stays put.
+// Center the marker on the nearby gas and stars within the same search radius.
+// Give each particle one vote so a newborn cluster can't pull the camera with its light.
+function nucleusPosition(position: TraitRecord<typeof Position>, uploads: Upload[]) {
+  const radius = 3 * SOFTENING;
+  let { x, y, z } = position;
+  // Refine the center with a smooth falloff. The hole alone gives its exact position.
+  for (let pass = 0; pass < 4; pass++) {
+    let sx = position.x;
+    let sy = position.y;
+    let sz = position.z;
+    let total = 1;
+    for (const { column, layer, values } of uploads) {
+      if (column !== 'position' || layer === 'darkMatter') continue;
+      for (let i = 0; i < values.length; i += 3) {
+        const dx = values[i] - x;
+        const dy = values[i + 1] - y;
+        const dz = values[i + 2] - z;
+        const u = 1 - (dx * dx + dy * dy + dz * dz) / (radius * radius);
+        if (u <= 0) continue;
+        const weight = u * u * u;
+        sx += weight * values[i];
+        sy += weight * values[i + 1];
+        sz += weight * values[i + 2];
+        total += weight;
+      }
+    }
+    x = sx / total;
+    y = sy / total;
+    z = sz / total;
+  }
+
+  // Never move the marker more than one softening length from the simulated hole.
+  const dx = x - position.x;
+  const dy = y - position.y;
+  const dz = z - position.z;
+  const scale = SOFTENING / Math.max(SOFTENING, Math.hypot(dx, dy, dz));
+  return { x: position.x + dx * scale, y: position.y + dy * scale, z: position.z + dz * scale };
+}
 
 /**
  * Only the worker walks the galaxy. Copy live sprite rows into a single transferable buffer
@@ -97,7 +138,7 @@ export function snapshot(
     .toArray()
     .map((entity) => ({
       hole: entity.get(BlackHole)!,
-      position: entity.get(Position)!,
+      position: nucleusPosition(entity.get(Position)!, uploads),
     }));
   const flashes = world.query(Flash);
   const bursts = flashes.toArray().map((entity) => entity.get(Flash)!);

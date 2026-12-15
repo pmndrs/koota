@@ -53,12 +53,19 @@ export const gasCloudCode = /* wgsl */ `
     @builtin(instance_index) instance: u32,
   ) -> GasVaryings {
     let at = 3u * instance;
-    let view = frame.view * vec4f(positions[at], positions[at + 1u], positions[at + 2u], 1.0);
+    let p = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
+    let view = frame.view * vec4f(p, 1.0);
     // The inner 80% of the radius contains over 99.9% of the projected mass.
     let corner = 0.8 * cornerOf(index);
     // Inside a cloud, only the part ahead of the eye contributes. Its depth
     // spread keeps the projection finite as the center passes the camera.
     let radius = 0.5 * sizes[instance];
+    var projectedShare = 1.0;
+    if (frame.inside > 0.0) {
+      // Deposit the rest in the 3D grid, including gas around the eye.
+      projectedShare -= frame.inside * localShare(p - frame.origin, radius);
+      if (projectedShare <= 0.0) { return GasVaryings(); }
+    }
     let sigma = radius * 0.25;
     let visible = smoothstep(-2.0 * sigma, 2.0 * sigma, -view.z);
     if (visible == 0.0) { return GasVaryings(); }
@@ -79,13 +86,15 @@ export const gasCloudCode = /* wgsl */ `
     let seed = scatter(mixBits(u32(keys[instance])));
     let velocity = vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
     let flow = velocity * inverseSqrt(dot(velocity, velocity) + 0.0016);
-    let axis = flow + 0.7 * seed;
-    let elongation = shape * smoothstep(30.0, 130.0, pixels);
+    // Dusty clouds in a moving stream share its direction.
+    let stream = smoothstep(0.02, 0.45, thickness) * dot(flow, flow);
+    let axis = flow + (0.7 - 0.57 * stream) * seed;
+    let elongation = shape * smoothstep(30.0, 130.0, pixels) * (1.0 + 0.42 * stream);
     let projected = footprint(corner, axis * inverseSqrt(0.04 + dot(axis, axis)),
       spread * (1.0 - 0.24 * elongation), 1.05 * elongation);
     let placed = placeQuad(frame.projection * plane, projected.xy, wanted, layer.smallest);
     // Spreading the light over a larger area dilutes it, but the same folds stay visible.
-    let kept = visible * placed.kept;
+    let kept = visible * placed.kept * projectedShare;
     let column = kept / projected.z;
     let light = split(tint * column, thickness * column, depth);
     // Measure the viewing ray in cloud radii along the galaxy's axes.
@@ -143,7 +152,10 @@ export const gasCloudCode = /* wgsl */ `
     let scale = frequency * (0.92 + 0.8 * in.cloud.x);
     let detail = cloudDetail(in.cloud.w * frequency / scale);
     let age = in.clearing.w;
-    let distant = glow * illumination(in.tint, age - 0.6, 0.5);
+    // Soften distant stellar nurseries as the camera enters the nuclear gas.
+    let near = 1.0 - smoothstep(0.04, 0.65, frame.distance);
+    let tint = in.tint * (1.0 - 0.67 * near);
+    let distant = glow * illumination(tint, age - 0.6, 0.5);
     if (detail.y <= 0.0) { return distant; }
 
     let uv = (in.position.xy - 0.5 * frame.viewport) * vec2f(1.0, -1.0) / frame.scale;
@@ -165,8 +177,9 @@ export const gasCloudCode = /* wgsl */ `
     let gas = mix(1.0, (a + 2.0 * b + c) * 0.25, 0.62 * detail.y);
     let knots = smoothstep(0.35, 1.75, gas * wisps);
     let arrival = 0.3 + 0.9 * dot(closest, axis) + 0.6 * cover + 0.38 * (knots - 0.5);
-    let light = illumination(in.tint, age - arrival, knots);
-    return mix(distant, envelope * gas * mix(1.0, wisps, 0.45) * light, detail.y);
+    let light = illumination(tint, age - arrival, knots);
+    let structure = envelope * gas * mix(1.0, wisps, 0.45 - 0.30 * near);
+    return mix(distant, structure * light, detail.y * (1.0 - 0.4 * near));
   }
 
   @fragment
@@ -180,7 +193,9 @@ export const gasCloudCode = /* wgsl */ `
     var moments = vec3f(1.0, past, past * past + sigma * sigma);
     let column = weight * in.strength;
     var wisps = 1.0;
-    let detail = in.detail.y * smoothstep(0.005, 0.022, column);
+    // Transfer fine structure from the projected kernels to the volume.
+    let local = 1.0 - smoothstep(0.0, 0.55, frame.inside);
+    let detail = local * in.detail.y * smoothstep(0.005, 0.022, column * local);
     if (detail > 0.0) {
       // March along the viewing ray on either side of its closest point to the core.
       let ray = normalize(in.toCenter + in.offset);
@@ -190,7 +205,7 @@ export const gasCloudCode = /* wgsl */ `
       let p = in.seed + frequency * stretch(closest, in.flow);
       let step = frequency * stretch(halfChord * ray, in.flow);
       let mip = in.detail.x;
-      let fine = in.detail.zw * smoothstep(0.01, 0.09, column);
+      let fine = in.detail.zw * smoothstep(0.01, 0.09, column * local) * local;
 
       // A profile of (1 - t²)^5.5 along the chord projects to the sixth power above.
       // Accumulate depth as well as mass so clumps behind a star leave it visible.

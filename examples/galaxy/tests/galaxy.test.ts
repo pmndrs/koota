@@ -370,10 +370,12 @@ function observeNucleus(world: ReturnType<typeof createWorld>) {
   camera.orbit[0] = 1e-10;
   const renderer = {
     cssHeight: 500,
+    elapsed: 0,
     lens: {
       orbits: 0,
       diskRadius: 0,
       dustRadius: 0,
+      flowTime: 0,
       rotation: 0,
       phase: 0,
       heat: 0,
@@ -406,6 +408,41 @@ await test('a growing black hole has a larger shadow and longer disk orbits', (t
   world.set(Pace, { speed: 0 });
   drawBlackHoles(world);
   assert.equal(lens.orbits, orbits + orbits / 2);
+});
+
+await test('nuclear dust follows the displayed inflow and signed circulation', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const lens = observeNucleus(world);
+  const renderer = world.get(WebGPURenderer)!;
+  const hole = world.spawn(
+    BlackHole({ mass: SEED_MASS, inflowRadius: 0.25, inflowSpeed: 0.025, inflowRate: 1e7 }),
+    Marker
+  );
+  world.set(Pace, { speed: 1, seconds: 0.1 });
+
+  renderer.elapsed = 2;
+  drawBlackHoles(world);
+  assert.equal(lens.phase, 0.2);
+  assert.equal(lens.rotation, 0);
+  drawBlackHoles(world);
+  assert.equal(lens.phase, 0.2);
+
+  hole.set(BlackHole, { inflowSpeed: 0, gasRotation: [0, 0.0125, 0] });
+  renderer.elapsed = 3;
+  drawBlackHoles(world);
+  assert.equal(lens.phase, 0.2);
+  assert.equal(lens.rotation, 0.05);
+
+  hole.set(BlackHole, { gasRotation: [0, -0.0125, 0] });
+  renderer.elapsed = 5;
+  drawBlackHoles(world);
+  assert.equal(lens.rotation, -0.05);
+
+  world.set(Pace, { speed: 0 });
+  renderer.elapsed = 6;
+  drawBlackHoles(world);
+  assert.equal(lens.rotation, -0.05);
 });
 
 await test('a young nucleus lights dust much farther out than its hot disk', (t) => {
@@ -569,6 +606,39 @@ await test('a frame keeps its sprite data and sends each flash once', (t) => {
   assert.equal(next.bursts.length, 0);
 });
 
+await test('the camera target follows the galaxy through jumps of the black hole particle', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const hole = world.spawn(BlackHole, Position({ z: -0.1 }));
+  for (let i = 0; i < 32; i++) {
+    const x = (i - 15.5) / 32;
+    world.spawn(Star({ age: 50 }), Position({ x, z: -0.1 }), Velocity, Mass({ value: 1e6 }));
+    world.spawn(
+      Gas({ smoothing: 0.5, density: 1e8, energy: energyOf(8000, NEUTRAL_WEIGHT) }),
+      Position({ x, z: 0.1 }),
+      Velocity,
+      Mass({ value: 1e6 })
+    );
+  }
+  world.spawn(DarkMatter, Position({ z: 1 }));
+  spriteActions(world).attach();
+  const data = new Float32Array(32 * (16 + 12) + 8);
+  const focus = (dark = false) => snapshot(world, dark, data).holes[0].position.z;
+
+  // A 200 pc sink jump along the line of sight should move the view by less than 5 pc.
+  const start = focus();
+  hole.set(Position, { z: 0.1 });
+  const end = focus();
+  assert.ok(Math.abs(end - start) < 0.005);
+  assert.equal(hole.get(Position)!.z, 0.1);
+  assert.equal(focus(true), end);
+
+  world.query(Position).each((position) => {
+    position.z += 0.5;
+  });
+  assert.ok(Math.abs(focus() - end - 0.5) < 1e-6);
+});
+
 await test('playback follows a particle through a table swap, pause and speed change', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
@@ -715,6 +785,24 @@ await test('cloud highlights follow the displayed cluster and fade as it ages', 
   playback.receive(snapshot(world, false, data));
   draw(1);
   assert.ok(!light.some(Boolean));
+});
+
+await test('young clusters keep lighting nearby gas in a disk full of older stars', () => {
+  const ages = new Float32Array(1200).fill(100);
+  const positions = new Float32Array(3 * ages.length);
+  const light = new Float16Array(FLOW_SIZE ** 3);
+  ages[0] = 4;
+  positions[0] = 5;
+  lightClouds(positions, ages, light);
+  const lit = light.slice();
+  assert.ok(lit.some(Boolean));
+
+  ages[0] = 50;
+  ages[1] = 4;
+  positions[3] = -5;
+  lightClouds(positions, ages, light);
+  assert.ok(light.some(Boolean));
+  assert.ok(light.every((value, i) => !value || !lit[i]));
 });
 
 await test('overlapping gas streams blend by mass and follow playback through a reversal', (t) => {

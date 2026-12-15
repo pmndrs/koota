@@ -72,12 +72,21 @@ export async function startView(
 
   return (input) => {
     switch (input.type) {
-      case 'resize':
-        renderer.cssWidth = input.width;
-        renderer.cssHeight = input.height;
-        canvas.width = Math.floor(input.width * input.ratio);
-        canvas.height = Math.floor(input.height * input.ratio);
+      case 'resize': {
+        const { width, height } = input;
+        // Fit the drawing buffer within 1080p in either orientation.
+        const ratio = Math.min(
+          input.ratio,
+          1920 / Math.max(width, height),
+          1080 / Math.min(width, height)
+        );
+        canvas.width = Math.max(1, Math.round(width * ratio));
+        canvas.height = Math.max(1, Math.round(height * ratio));
+        // Keep each dither block at least two render pixels wide, even on a 4K display.
+        renderer.cssWidth = Math.min(width, canvas.width);
+        renderer.cssHeight = Math.min(height, canvas.height);
         break;
+      }
       case 'visibility':
         hidden = input.hidden;
         break;

@@ -1,10 +1,12 @@
 // A particle represents a stellar population. These samples describe its light only.
 // Use the sprite key throughout so that zoom, table moves and the frame rate never reseed it.
 export const starlightCode = /* wgsl */ `
-  // Four associations share the parent gas kernel. Each has its own cloud of ionized gas.
+  // The light meter and both stellar passes use this reference diameter in kpc.
+  const starDiameter = 0.15;
+
   // The birth pattern dissolves into the field over about 100 Myr, Gieles et al. 2008.
-  fn association(key: u32, radius: f32, age: f32) -> vec3f {
-    return scatter(key) * radius * (1.0 - smoothstep(10.0, 100.0, age));
+  fn associationRadius(radius: f32, age: f32) -> f32 {
+    return radius * (1.0 - smoothstep(10.0, 100.0, age));
   }
 
   // Three independent uniforms per axis give a bell-shaped profile with unit dispersion.
@@ -36,6 +38,54 @@ export const starlightCode = /* wgsl */ `
     let medium = coarse * coarse * coarse / 100.0;
     let single = select(0.0, 1.0, member == 0u);
     return 0.25 * (single * (1.0 - four) + medium * (four - sixteen) + fine * sixteen);
+  }
+
+  // The dispersed population contributes a smooth field between resolved stars.
+  fn fieldShare(age: f32, depth: f32) -> f32 {
+    return frame.diffuse * smoothstep(4.0, 65.0, age) * smoothstep(0.3, 1.5, depth);
+  }
+
+  struct Field {
+    @builtin(position) position: vec4f,
+    @location(0) corner: vec2f,
+    @location(1) @interpolate(flat) radiance: vec3f,
+    @location(2) @interpolate(flat) depth: vec2f,
+    @location(3) uv: vec2f,
+  };
+
+  @vertex
+  fn fieldVertex(@builtin(vertex_index) index: u32, @builtin(instance_index) i: u32) -> Field {
+    var out: Field;
+    let at = 3u * i;
+    let center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
+    let view = frame.view * vec4f(center, 1.0);
+    let share = fieldShare(ages[i], -view.z);
+    if (share == 0.0) { return out; }
+    // Match the dispersion and orbital shear of the individual samples.
+    let birth = associationRadius(birthRadii[i], ages[i]);
+    let spread2 = sizes[i] * sizes[i] + birth * birth / 12.0;
+    let drift = (frame.view * vec4f(drifts[at], drifts[at + 1u], drifts[at + 2u], 0.0)).xyz;
+    let sigma = max(sqrt(spread2), -view.z * 6.0 * frame.pixel / frame.scale);
+    let major = sqrt(sigma * sigma + dot(drift.xy, drift.xy));
+    let corner = cornerOf(index);
+    let offset = corner * sigma + drift.xy * dot(drift.xy, corner) / (sigma + major);
+    // (1 - r²)³ has unit dispersion at radius √10 and integrates to π/4 on the unit disk.
+    let clip = frame.projection * vec4f(view.xy + sqrt(10.0) * offset, view.z, 1.0);
+    let tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
+    out.position = clip;
+    out.depth = vec2f(-view.z, sqrt(spread2 + drift.z * drift.z));
+    out.uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
+    out.corner = corner;
+    out.radiance = tint * share * (starDiameter * starDiameter * 4.0) / (10.0 * 3.141593 * sigma * major);
+    return out;
+  }
+
+  @fragment
+  fn fieldFragment(in: Field) -> @location(0) vec4f {
+    let u = 1.0 - dot(in.corner, in.corner);
+    if (u <= 0.0) { discard; }
+    let transmitted = throughDust(in.uv, in.depth.x, in.depth.y);
+    return vec4f(in.radiance * (u * u * u) * transmitted, 0.0);
   }
 
   fn starlight(tint: vec3f, key: u32, share: f32) -> vec3f {

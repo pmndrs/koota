@@ -2,13 +2,10 @@ import { diskCode } from './accretion-disk';
 import { FLOW_SIZE } from './gas-flow';
 import { inflowCode } from './inflow';
 
-// Use the number of stellar populations as a proxy for diffuse light filling the disk.
-const FULL_DISK = 840;
-
 // Estimate the light reaching nearby gas on the same one-kpc grid as the flow.
 // Follow the displayed clusters so the highlights move with them between snapshots.
 export function lightClouds(positions: Float32Array, ages: Float32Array, field: Float16Array) {
-  if (!ages.length || ages.length >= FULL_DISK) return false;
+  if (!ages.length) return false;
   field.fill(0);
   const size = FLOW_SIZE;
   const center = (size - 1) / 2;
@@ -39,30 +36,13 @@ export function lightClouds(positions: Float32Array, ages: Float32Array, field: 
 const haloSampling = /* wgsl */ `
   const haloRadius = 8.0;
 
-  // The grid is fixed in world space, one kpc per texel. Only the cloud texture repeats.
-  fn gridUV(p: vec3f) -> vec3f {
-    let size = f32(textureDimensions(gasMap).x);
-    let uvw = clamp(p + size * 0.5, vec3f(0.5), vec3f(size - 0.5));
-    return uvw / size;
-  }
-
-  fn fluid(p: vec3f) -> vec4f {
-    return textureSampleLevel(gasMap, repeating, gridUV(p), 0.0);
-  }
-
   fn starlight() -> f32 {
     return smoothstep(0.0, 165.0, frame.stars);
   }
 
-  // Young clusters light their own clouds before starlight fills the disk.
+  // Use the stellar population count to ease in contrast as the disk fills.
   fn diskCoverage() -> f32 {
-    return smoothstep(210.0, ${FULL_DISK}.0, frame.stars);
-  }
-
-  // Crossfade two 16 Myr traces so neither the banks nor the wisps snap at a reset.
-  fn traces() -> vec3f {
-    let age = fract(frame.elapsed / 16.0 + vec2f(0.0, 0.5)) * 16.0;
-    return vec3f(age, smoothstep(0.0, 8.0, abs(age.x - 8.0)));
+    return smoothstep(210.0, 840.0, frame.stars);
   }
 `;
 
@@ -75,6 +55,23 @@ export const haloCode = /* wgsl */ `
   @group(0) @binding(5) var youngStars: texture_3d<f32>;
 
   ${haloSampling}
+
+  // The grid is fixed in world space, one kpc per texel. Only the cloud texture repeats.
+  fn gridUV(p: vec3f) -> vec3f {
+    let size = f32(textureDimensions(gasMap).x);
+    let uvw = clamp(p + size * 0.5, vec3f(0.5), vec3f(size - 0.5));
+    return uvw / size;
+  }
+
+  fn fluid(p: vec3f) -> vec4f {
+    return textureSampleLevel(gasMap, repeating, gridUV(p), 0.0);
+  }
+
+  // Crossfade two 16 Myr traces so neither the banks nor the wisps snap at a reset.
+  fn traces() -> vec3f {
+    let age = fract(frame.elapsed / 16.0 + vec2f(0.0, 0.5)) * 16.0;
+    return vec3f(age, smoothstep(0.0, 8.0, abs(age.x - 8.0)));
+  }
 
   fn bank(q: vec3f) -> f32 {
     let tex = textureSampleLevel(clouds, repeating, q, 1.1).rg;
@@ -141,13 +138,15 @@ export const haloCode = /* wgsl */ `
     let diffuse = (1.0 - dense) * gas.w / (0.6 + gas.w);
     glow.x += 3.0 * starlight() * haze * diffuse * max(0.0, bankLight);
 
-    let isolated = starlight() * (1.0 - diskCoverage());
-    if (isolated > 0.0) {
-      let local = textureSampleLevel(youngStars, repeating, gridUV(p), 0.0).r;
-      let shade = isolated / (1.0 + 0.7 * local);
-      // Keep broad blue folds in shade and reserve warm highlights for lit edges.
-      glow *= 1.0 - shade * vec3f(0.56, 0.50, 0.94);
-    }
+    // Keep broad blue folds in shade and reserve warm edges for gas near young stars.
+    let local = textureSampleLevel(youngStars, repeating, gridUV(p), 0.0).r;
+    let shade = starlight() / (1.0 + 0.7 * local);
+    glow *= 1.0 - shade * vec3f(0.56, 0.50, 0.94);
+    // Advect the fine structure once per volume cell along the measured velocity.
+    let fineA = textureSampleLevel(clouds, repeating, 0.108 * (p - age.x * gas.xyz), 0.6).g;
+    let fineB = textureSampleLevel(clouds, repeating, 0.108 * (p - age.y * gas.xyz), 0.6).g;
+    let wisps = mix(fineA, fineB, age.z);
+    glow *= vec3f(1.0, wisps - 0.26, 0.74 + 1.2 * wisps);
     textureStore(output, cell, vec4f(glow, depth));
   }
 `;
@@ -156,8 +155,7 @@ export const haloCode = /* wgsl */ `
 export const volumeCode = /* wgsl */ `
   @group(1) @binding(1) var clouds: texture_3d<f32>;
   @group(1) @binding(2) var repeating: sampler;
-  @group(1) @binding(3) var gasMap: texture_3d<f32>;
-  @group(1) @binding(4) var halo: texture_3d<f32>;
+  @group(1) @binding(3) var halo: texture_3d<f32>;
 
   ${haloSampling}
   ${diskCode}
@@ -176,8 +174,6 @@ export const volumeCode = /* wgsl */ `
     let halfChord = sqrt(haloRadius * haloRadius - impact * impact);
 
     let close = 1.0 - smoothstep(1.5, 9.0, frame.distance);
-    let age = traces();
-    let mip = log2(max(1.5, 22.0 * frame.distance * frame.pixel / frame.scale));
     var sum = vec3f(0.0);
     var through = 1.0;
     var litColumn = 0.0;
@@ -194,18 +190,10 @@ export const volumeCode = /* wgsl */ `
       let uvw = 1.5 * offset / (haloRadius + 2.0 * length(offset)) + 0.5;
       let gas = textureSampleLevel(halo, repeating, uvw, 0.0);
 
-      // Resolve wisps along the local flow at the scale of a screen pixel.
-      let p = frame.origin + offset;
-      let v = fluid(p).xyz;
-      let a = textureSampleLevel(clouds, repeating, 0.108 * (p - age.x * v), mip).g;
-      let b = textureSampleLevel(clouds, repeating, 0.108 * (p - age.y * v), mip).g;
-      let wisps = mix(a, b, age.z);
-      let light = gas.xyz * vec3f(1.0, wisps - 0.26, 0.74 + 1.2 * wisps);
-
       // Attenuate the light to the middle of the step, then continue to its far side.
       let ds = step * smoothstep(0.0, 1.5 - 0.7 * close, closest + t);
       let halfStep = exp(-0.5 * gas.w * ds);
-      sum += through * ds * halfStep * light;
+      sum += through * ds * halfStep * gas.xyz;
       through *= halfStep * halfStep;
 
       // Keep the glow of distant banks even where a nearer face is in shadow.
