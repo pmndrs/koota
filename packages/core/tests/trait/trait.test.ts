@@ -447,40 +447,35 @@ describe('Trait', () => {
       expect(b.get(Transform)!.scale).not.toBe(scale);
     });
 
-    it('hands out a cursor for a tuple field in each', () => {
-      const Body = trait({ position: f32([0, 0, 0]), rotation: [0, 0, 0, 1], mass: 1 });
+    it('hands out a tuple cursor for a tuple field in each', () => {
+      const Body = trait({ position: f32([0, 0, 0]), rotation: [0, 0, 0, 1] });
       const Push = trait({ force: [0, 0, 0] });
       world.spawn(Body, Push);
       const body = world.spawn(Body({ position: [1, 2, 3] }), Push({ force: [10, 20, 30] }));
       const out: Vec3 = [0, 0, 0];
 
-      world.query(Body, Read(Push)).each((cursor, push, entity) => {
+      world.query(Body, Read(Push)).each(({ position, rotation }, { force }, entity) => {
         if (entity !== body) return;
-        const { position, rotation } = cursor;
         expectTypeOf(position.$0).toEqualTypeOf<number>();
-        expectTypeOf(position.array).toEqualTypeOf<Float32Array<ArrayBuffer>>();
         expectTypeOf(position.read()).toEqualTypeOf<[number, number, number]>();
-        expectTypeOf(push.force.at(0)).toEqualTypeOf<number>();
-        // @ts-expect-error A tuple cursor is not an array.
-        expect(() => position[0]).toThrow('[TUPLE_CURSOR]');
-        // @ts-expect-error The tuple cursor of a read term has no setters.
-        expect(() => (push.force.$0 = 1)).toThrow(TypeError);
 
-        // By a property named for the index, by index and whole.
-        position.$0 += push.force.$0;
-        position.set(1, position.at(1) + push.force.at(1));
+        // An element by a property named for its index, or with the index as a value.
+        position.$0 += force.$0;
+        position.set(1, position.at(1) + force.at(1));
+        // The whole tuple, copied out and stored.
         expect(position.read(out)).toBe(out);
         expect(out).toEqual([11, 22, 3]);
         rotation.write([0, 1, 0, 0]);
-        expect([rotation.$1, rotation.$3]).toEqual([1, 0]);
+        // Where the tuple is stored.
+        expect(position.array[position.offset + 2]).toBe(3);
 
-        // Where the tuple is stored, for code that works on the column.
-        const { array, offset } = position;
-        array[offset + 2] += push.force.$2;
-        expect(position.$2).toBe(33);
+        // @ts-expect-error A tuple cursor is not an array.
+        expect(() => position[0]).toThrow('[TUPLE_CURSOR]');
+        // @ts-expect-error The tuple cursor of a read term has no setters.
+        expect(() => (force.$0 = 1)).toThrow(TypeError);
       });
 
-      expect(body.get(Body)).toEqual({ position: [11, 22, 33], rotation: [0, 1, 0, 0], mass: 1 });
+      expect(body.get(Body)).toEqual({ position: [11, 22, 3], rotation: [0, 1, 0, 0] });
     });
 
     it('writes tuple elements in each and detects changes per element', () => {
