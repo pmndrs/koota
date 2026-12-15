@@ -101,7 +101,7 @@ class View implements QueryView<any> {
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
-    return sortByView(this, trait, selector);
+    return sortByView(this, trait, selector as SortKeySelector);
   }
 
   eachRow(callback: RowCallback) {

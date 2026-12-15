@@ -128,7 +128,7 @@ world.query(Position, Velocity).each((position, velocity) => {
 })
 ```
 
-Values are compared shallowly, just like React. Tuples are compared per element, so mutating one in place is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
+Values are compared shallowly, just like React. Tuples are compared per element, so a write to one element through a tuple cursor is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
 
 ```js
 const Inventory = trait({ items: () => [] })

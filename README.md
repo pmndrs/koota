@@ -776,7 +776,7 @@ The value is the world's own and can be written like any other trait in the walk
 
 #### Read
 
-The `Read` modifier hands `each` values it only reads. The walk does not write them back or check them for changes, which makes walks over observed traits and tuple fields faster.
+The `Read` modifier hands `each` values it only reads. The walk does not check them for changes, which makes walks over observed traits faster.
 
 ```js
 import { Read, R } from 'koota'
@@ -1023,11 +1023,12 @@ A query promises no order. Use an [ordered query view](#ordered-query-views) or 
 
 ### Walking a query
 
-Use `each` to read or update trait records. Use `forEach` when you only need the entity and its index.
+Use `each` to read or update trait values. Use `forEach` when you only need the entity and its index.
 
 ```js
-// Records come in query order, followed by the entity and its index
+// A cursor for each trait comes in query order, followed by the entity and its index
 moving.each((position, velocity, entity, index) => {
+  // A cursor reads and writes the entity's row in place
   position.x += velocity.x
   position.y += velocity.y
 })
@@ -1036,7 +1037,7 @@ moving.each((position, velocity, entity, index) => {
 moving.forEach((entity, index) => draw(entity, index))
 ```
 
-Koota detects writes to observed traits in `each`. The records are borrowed for the callback. Call `entity.get(Position)` to keep a snapshot.
+Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot.
 
 #### Walking columns
 
@@ -1217,7 +1218,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a [tuple](#tuples) field is a tuple cursor as in `each`.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
@@ -1610,7 +1611,7 @@ record(Ref)
 
 #### Tuples
 
-A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive. This works directly with math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math).
+A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.
 
 ```js
 import { mat4, quat, vec3 } from 'math'
@@ -1626,12 +1627,33 @@ entity.set(Transform, { position: [1, 2, 3] })
 
 // Tuples are copied in and out, so this array never aliases the store
 const { position } = entity.get(Transform)
+```
 
-// Mutating a tuple in each is detected per component
-world.query(Transform, Velocity).each((transform, velocity) => {
-  vec3.scaleAndAdd(transform.position, transform.position, velocity.value, delta)
+In `each` and a view's `get`, a tuple field is a **tuple cursor**. It reads and writes the stored elements in place and is not an array, so array math such as [pmndrs/math](https://github.com/pmndrs/math) works on a copy.
+
+```js
+const p = vec3.create()
+const m = mat4.create()
+
+world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
+  // Each element is a property named by its index
+  position.$0 += velocity.value.$0 * delta
+
+  // at and set take the index as a value
+  for (let i = 1; i < 3; i++) {
+    position.set(i, position.at(i) + velocity.value.at(i) * delta)
+  }
+
+  // Math libraries take arrays, so read copies the tuple out and write stores one
+  matrix.write(mat4.fromTranslation(m, position.read(p)))
 })
 ```
+
+> [!NOTE]
+>
+> - `read()` without an argument returns a new array. In a walk, pass one you keep.
+> - `position[0]` does not work on a tuple cursor. Development builds throw.
+> - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 

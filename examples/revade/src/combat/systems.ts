@@ -12,7 +12,11 @@ import { Explosion, IsDying, IsShieldVisible, Shield } from './traits';
 export function pushEnemies(world: World) {
   const index = world.get(SpatialIndex)!;
   const direction = vec3.create();
-  world.query(IsPlayer, R(Transform, Movement)).each(({ position }, { velocity }, player) => {
+  const position = vec3.create();
+  const velocity = vec3.create();
+  world.query(IsPlayer, R(Transform, Movement)).each((transform, pushing, player) => {
+    transform.position.read(position);
+    pushing.velocity.read(velocity);
     const nearby = index.getNearbyEntities(...position, 2);
     let hit = false;
     for (const enemy of nearby) {
@@ -33,10 +37,12 @@ export function pushEnemies(world: World) {
 
 export function hitEnemies(world: World) {
   const index = world.get(SpatialIndex)!;
+  const position = vec3.create();
   world
     .query(Bullet, Transform)
     .select(R(Transform))
-    .each(({ position }, bullet) => {
+    .each((transform, bullet) => {
+      transform.position.read(position);
       const nearby = index.getNearbyEntities(...position, 2);
       const enemy = nearby.find(
         (entity) =>
@@ -50,10 +56,10 @@ export function hitEnemies(world: World) {
 }
 
 export function explodeDyingEnemies(world: World) {
-  world.query(IsDying, IsEnemy, R(Transform)).each(({ position }) => {
+  world.query(IsDying, IsEnemy, R(Transform)).each((transform) => {
     world.spawn(
       Explosion({ count: random.int(Math.random, 12, 19) }),
-      Transform({ position: vec3.clone(position) })
+      Transform({ position: transform.position.read() })
     );
   });
 }

@@ -126,7 +126,7 @@ export type RequiredField<T = unknown> = (() => T) & { readonly required: true }
  * A fixed-length list of primitives, such as a vector, quaternion, matrix or Euler.
  * Its length is the stride of the column that stores it.
  */
-type Tuple = readonly [TupleElement, ...TupleElement[]];
+export type Tuple = readonly [TupleElement, ...TupleElement[]];
 
 type TupleElement = number | bigint | string | boolean | null | undefined;
 
@@ -196,27 +196,26 @@ export type GetAccessor = (ctx: WorldContext, index: number, store: any) => any;
 export type GetIntoAccessor = (ctx: WorldContext, index: number, store: any, out: any) => any;
 
 /**
- * Source for one cursor in one generated walk. Initialize once, bind before seek, seek before flush.
- * The fragments share locals derived from the cursor name, which must be unique in the walk, and
+ * Source for one cursor in one generated walk. Initialize once, then bind before seek. Every
+ * field is read and written in place, so nothing is stored back after the callback. The
+ * fragments share locals derived from the cursor name, which must be unique in the walk, and
  * read the page and slot locals of the page loop that runs them.
  */
 export type CursorSource = {
   /** Statements that capture store data once when the walk binds its stores. */
   hoist: string;
-  /** Statements that capture cursor-owned data once per walk. */
+  /** Statements that capture the cursor's tuple cursors once per walk. */
   init: string;
   bind: string;
   seek: string;
-  /** Empty for schemas whose fields are all written in place. */
-  flush: Record<CursorKind, string>;
   /** Expression for the flag a write cursor raises when it changes anything. The walk lowers it. */
   changed: string;
 };
 
 export type LookupSource = {
-  /** Statements that capture cursor-owned data once, when the lookup is made. */
+  /** Statements that capture the cursor's tuple cursors once, when the lookup is made. */
   init: string;
-  /** Statements that put the cursor on its row and fill its tuple copies. */
+  /** Statements that put the cursor on its row. */
   seek: string;
   /** Expression for the slot a write cursor keeps its entity in. */
   entity: string;
@@ -250,9 +249,9 @@ export type CursorCompiler = {
    * The bind for a walk that keeps a cursor of its own for each page, in a list by page that the
    * pool local names. A page change then takes the page's cursor, where the bind of one cursor
    * stores every column into it again. A cursor takes its columns the first time its page is
-   * met. Undefined when a bind stores nothing in the cursor, which leaves nothing to save.
+   * met. The source also names the page cursor's tuple cursors, as init does for one cursor.
    */
-  compilePool(cursor: string, store: string, pool: string): string | undefined;
+  compilePool(cursor: string, store: string, pool: string): string;
   /** A read only copy of one row, which holds the values themselves. */
   createCopy(): object;
   /** Fills a read-only copy when the walk knows the entity id instead of the row. */
@@ -272,12 +271,114 @@ export type TableCursor = { index: number; bind: string; probe: string };
 export type CursorKind = 'write' | 'plain';
 
 /**
- * A cursor stands in for a SoA record during a walk. Scalar fields read and write the bound page
- * at the current offset, so nothing is copied per entity. A tuple field is an array the cursor
- * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
- * setters and nothing of it is stored back.
+ * A cursor stands in for a SoA record during a walk. Its fields read and write the bound page at
+ * the current offset, so nothing is copied per entity. A tuple field hands out a tuple cursor,
+ * which is told where its row's elements start and does the same for them. A read cursor has no
+ * setters.
  */
 export type CursorSet = Record<CursorKind | 'read', object>;
+
+/** The name a tuple cursor gives the element at an index, as in $0. */
+type ElementName<I> = I extends `${number}` ? `$${I}` : never;
+
+/**
+ * What a tuple field of a read cursor hands out. A tuple is stored as elements of one column, so
+ * there is no array to hand over. The tuple cursor reads them where they are stored, and it
+ * moves with the cursor it came from, so copy with read to keep a value.
+ */
+export type ReadonlyTupleCursor<T extends readonly unknown[], C = readonly T[number][]> = {
+  /** Each element under its index, as in $0. */
+  readonly [I in keyof T as ElementName<I>]: T[I];
+} & {
+  /** The element at an index of the tuple. */
+  at<I extends number>(index: I): T[I & keyof T];
+  /** Copies the tuple into a new array, or into out. */
+  read(): { -readonly [I in keyof T]: T[I] };
+  read<O extends { [index: number]: T[number] }>(out: O): O;
+  /** The column that stores the tuple and the index of its first element there. */
+  readonly array: C;
+  readonly offset: number;
+};
+
+/**
+ * What a tuple field of a cursor hands out. It reads and writes the tuple's elements where they
+ * are stored, so a write is in the world at once. It moves with the cursor it came from.
+ */
+export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
+  /** Each element under its index, as in $0. */
+  [I in keyof T as ElementName<I>]: T[I];
+} & {
+  /** The element at an index of the tuple. */
+  at<I extends number>(index: I): T[I & keyof T];
+  /** Stores the element at an index of the tuple. */
+  set<I extends number>(index: I, value: T[I & keyof T]): void;
+  /** Copies the tuple into a new array, or into out. */
+  read(): { -readonly [I in keyof T]: T[I] };
+  read<O extends { [index: number]: T[number] }>(out: O): O;
+  /** Stores every element of the tuple from an array. */
+  write(value: ArrayLike<T[number]>): void;
+  /**
+   * The column that stores the tuple and the index of its first element there. A write made
+   * through the column is not detected as a change.
+   */
+  readonly array: C;
+  readonly offset: number;
+};
+
+/** The elements of a field stored as a tuple. Never for any other field. */
+type TupleField<F> = F extends NumericDescriptor
+  ? NumericInfo<F>['value'] extends infer V extends readonly unknown[]
+    ? V
+    : never
+  : F extends (...args: never[]) => unknown
+    ? never
+    : F extends Tuple
+      ? F
+      : never;
+
+type TupleColumn<F> = F extends NumericDescriptor
+  ? NumericStorage<NumericInfo<F>['array'], NumericInfo<F>['shared']>
+  : F extends Tuple
+    ? F[number][]
+    : never;
+
+/** One object type for an intersection of them, with each field's modifiers kept. */
+type Flatten<T> = { [K in keyof T]: T[K] };
+
+type FieldValue<F> = F extends NumericDescriptor
+  ? NumericInfo<F>['value']
+  : F extends (...args: never[]) => unknown
+    ? ReturnType<F>
+    : F;
+
+/**
+ * What a walk or a read by entity hands out for a trait. A schema trait gets a cursor, whose
+ * fields read and write the entity's row and whose tuple fields are tuple cursors. A trait
+ * stored whole hands out its stored value and a tag has nothing to hand out.
+ */
+export type SchemaCursor<S extends Schema> = S extends AoSFactory
+  ? ReturnType<S>
+  : S extends Record<string, never>
+    ? undefined
+    : Flatten<
+        { [P in keyof S as [TupleField<S[P]>] extends [never] ? P : never]: FieldValue<S[P]> } & {
+          readonly [P in keyof S as [TupleField<S[P]>] extends [never] ? never : P]: TupleCursor<
+            TupleField<S[P]>,
+            TupleColumn<S[P]>
+          >;
+        }
+      >;
+
+/** The same for a trait that is only read. */
+export type ReadonlySchemaCursor<S extends Schema> = S extends AoSFactory
+  ? Readonly<ReturnType<S>>
+  : S extends Record<string, never>
+    ? undefined
+    : {
+        readonly [P in keyof S]: [TupleField<S[P]>] extends [never]
+          ? FieldValue<S[P]>
+          : ReadonlyTupleCursor<TupleField<S[P]>, ReadonlyColumn<TupleColumn<S[P]>>>;
+      };
 
 /**
  * The columns that hold the rows of one archetype: every stored field of its table traits. A

@@ -22,9 +22,11 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  ReadonlySchemaCursor,
   RequiredField,
   RowAccessors,
   Schema,
+  SchemaCursor,
   Store,
   StoreType,
   TraitStorage,
@@ -228,6 +230,20 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
 export type TraitRecord<T extends Trait | Schema> = T extends Trait
   ? TraitRecordFromSchema<T['schema']>
   : TraitRecordFromSchema<T>;
+
+/**
+ * What a walk or a view's get hands out for a trait: a cursor on the entity's row for a schema
+ * trait and the stored value for a trait stored whole. A cursor is borrowed. It reads and writes
+ * the world directly and moves on to the next row or lookup.
+ */
+export type Cursor<T extends Trait | Schema> = T extends Trait
+  ? SchemaCursor<T['schema']>
+  : SchemaCursor<T>;
+
+/** A cursor for a trait that is only read. */
+export type ReadonlyCursor<T extends Trait | Schema> = T extends Trait
+  ? ReadonlySchemaCursor<T['schema']>
+  : ReadonlySchemaCursor<T>;
 
 /**
  * A caller-owned record that get fills in place, such as one returned by an earlier get.

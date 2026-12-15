@@ -179,7 +179,9 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>): OrderedView<any> {
-    return sortByView(this.source.base, trait, selector).select(...this.binding.params);
+    return sortByView(this.source.base, trait, selector as SortKeySelector).select(
+      ...this.binding.params
+    );
   }
 
   override getSource() {
@@ -362,19 +364,19 @@ export const keyedViews = new WeakMap<
 >();
 
 /** Cached by source view, key trait and selector identity. @inline */
-export function sortByView<C extends Trait>(
+export function sortByView(
   base: EntityView,
-  trait: C,
-  selector: SortKeySelector<C>
+  trait: Trait,
+  selector: SortKeySelector
 ): OrderedView<any> {
   return keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector);
 }
 
 /** Keep first-use setup outside the repeated cache lookup's inlining budget. */
-export function createKeyedView<C extends Trait>(
+export function createKeyedView(
   base: EntityView,
-  trait: C,
-  selector: SortKeySelector<C>
+  trait: Trait,
+  selector: SortKeySelector
 ): OrderedView<any> {
   let cache = keyedViews.get(base);
   if (!cache) keyedViews.set(base, (cache = new WeakMap()));

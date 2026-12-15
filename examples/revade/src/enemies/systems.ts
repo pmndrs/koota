@@ -24,20 +24,27 @@ export function spawnEnemies(world: World) {
 
 export function followTargets(world: World) {
   const direction = vec3.create();
+  const position = vec3.create();
+  const velocity = vec3.create();
   world.query(IsEnemy, R(Transform), Movement, Targeting('*')).each((transform, movement, target) => {
     const destination = target.get(Transform);
     if (!destination) return;
-    vec3.subtract(direction, destination.position, transform.position);
+    vec3.subtract(direction, destination.position, transform.position.read(position));
     vec3.normalize(direction, direction);
-    vec3.scale(movement.velocity, movement.velocity, movement.damping);
-    vec3.scaleAndAdd(movement.velocity, movement.velocity, direction, movement.thrust);
+    movement.velocity.read(velocity);
+    vec3.scale(velocity, velocity, movement.damping);
+    vec3.scaleAndAdd(velocity, velocity, direction, movement.thrust);
+    movement.velocity.write(velocity);
   });
 }
 
 export function avoidNeighbors(world: World) {
   const index = world.get(SpatialIndex)!;
   const towardNeighbors = vec3.create();
-  world.query(R(Avoidance, Transform), Movement).each((avoidance, { position }, { velocity }) => {
+  const position = vec3.create();
+  const velocity = vec3.create();
+  world.query(R(Avoidance, Transform), Movement).each((avoidance, transform, movement) => {
+    transform.position.read(position);
     const nearby = index.getNearbyEntities(...position, avoidance.range, avoidance.neighbors);
     vec3.zero(towardNeighbors);
     for (const neighbor of nearby) {
@@ -49,6 +56,8 @@ export function avoidNeighbors(world: World) {
       }
     }
     vec3.normalize(towardNeighbors, towardNeighbors);
+    movement.velocity.read(velocity);
     vec3.scaleAndAdd(velocity, velocity, towardNeighbors, -2);
+    movement.velocity.write(velocity);
   });
 }
