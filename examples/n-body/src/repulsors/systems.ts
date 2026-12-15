@@ -27,7 +27,7 @@ export function handleRepulse(world: World) {
     const radius = circle.radius;
     const radiusSq = radius * radius;
     const force = repulse.force;
-    const [rx, ry] = position.xy;
+    const { x: rx, y: ry } = position.xy;
     bodies.eachRow((bodyPosition, bodyVelocity, bodyMass, row) => {
       const dx = bodyPosition.xy[row * 2] - rx;
       const dy = bodyPosition.xy[row * 2 + 1] - ry;
