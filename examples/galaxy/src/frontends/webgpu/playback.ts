@@ -137,11 +137,12 @@ export function createPlayback() {
     const clouds = align(layers.gas, frame.gas, layers.stars, previousGas);
     previousGas = frame.gas;
     align(layers.darkMatter, frame.darkMatter);
-    // The solver can run a full step ahead. Allow a few display frames for the worker
-    // round trip, including when several short steps arrive together.
+    // The solver can run a full step ahead and starts the next step only once the clock catches
+    // up. Trail the clock by longer than the solver takes when every body's step ends at once,
+    // so the next snapshot arrives before this one runs out.
     if (frame.time.elapsed !== elapsed) {
       ahead = frame.ahead;
-      delay = 0.06;
+      delay = 0.2;
       elapsed = frame.time.elapsed;
     }
     dirty = true;

@@ -591,7 +591,7 @@ await test('playback follows a particle through a table swap, pause and speed ch
   first.destroy();
   moving.set(Position, { x: 12 });
   world.set(Time, { elapsed: 1 });
-  world.set(Pace, { owed: -0.94 });
+  world.set(Pace, { owed: -0.8 });
   playback.receive(snapshot(world, false, data));
   data.fill(0);
   assert.equal(draw(0.5, 1), 11);
@@ -702,7 +702,7 @@ await test('cloud highlights follow the displayed cluster and fade as it ages', 
   cluster.set(Position, { z: 5 });
   world.set(Time, { elapsed: 1 });
   playback.receive(snapshot(world, false, data));
-  draw(0.03);
+  draw(0.1);
   const halfway = light.slice();
   assert.ok(halfway.some(Boolean));
   assert.ok(halfway.every((v, i) => !v || !start[i]));
@@ -754,7 +754,7 @@ await test('overlapping gas streams blend by mass and follow playback through a 
   world.set(Time, { elapsed: 1 });
   playback.receive(snapshot(world, false, data, field));
   data.fill(0);
-  assert.equal(draw(0.03), -0.0625);
+  assert.equal(draw(0.1), -0.0625);
   assert.equal(draw(1, 0), -0.0625);
   assert.equal(draw(1), -0.25);
 });
@@ -795,7 +795,7 @@ await test('a cloud follows its young stars as it clears while the remaining gas
   assert.equal(frame.gas, 1);
   assert.equal(playback.receive(frame), 2);
   assert.equal(draw(0).get('glow')![0], 0);
-  const halfway = draw(0.03);
+  const halfway = draw(0.1);
   assert.deepEqual([...halfway.get('position')!], [2, 0, 0, -4, 0, 0]);
   assert.equal(halfway.get('cluster')![0], -4);
   assert.equal(draw(1, 0).get('dust')![1], halfway.get('dust')![1]);
@@ -808,7 +808,7 @@ await test('a cloud follows its young stars as it clears while the remaining gas
   world.set(Time, { elapsed: 2 });
   const next = snapshot(world, false, data);
   assert.equal(playback.receive(next), 2);
-  assert.equal(draw(0.1).get('dust')![1], 0);
+  assert.equal(draw(0.2).get('dust')![1], 0);
   assert.equal(playback.receive(next), 1);
 });
 
