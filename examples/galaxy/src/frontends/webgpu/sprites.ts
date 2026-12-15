@@ -11,6 +11,7 @@ import {
   KM_PER_S,
   PROTON_MASS,
   SOLAR_MASS,
+  SOLAR_METALLICITY,
 } from '../../units';
 import { measureStars, stellarWidth } from './stellar-density';
 import { Brightness, Sprite } from './traits';
@@ -123,7 +124,7 @@ function shadeGas(
   // Approximate Rémy-Ruyer et al. 2014, Table 1, locally. Dust per gas mass
   // falls roughly as Z³ below a quarter solar and as Z above it. Use total
   // metals relative to solar (Asplund et al. 2009) as a proxy for O/H.
-  const solar = gas.metals[row] / 0.0134;
+  const solar = gas.metals[row] / SOLAR_METALLICITY;
   const dustRatio = solar * Math.min(4 * solar, 1) ** 2;
   const dust = (atoms / 1.87e21 / 1.086) * dustRatio * Math.min(Math.max(6 - heat, 0), 1);
   const cloud = dust * 1.7e8;

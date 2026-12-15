@@ -3,7 +3,7 @@ import { Pace } from '../../time/traits';
 import { createWorld } from '../../world';
 import { cameraActions, spriteActions } from './actions';
 import { createCamera } from './camera';
-import { formatReadout } from './readout';
+import { formatReadout, type Readout } from './readout';
 import { createRenderer } from './renderer';
 import { schedule } from './schedule';
 import type { FrameRequest, FrameResponse } from './simulation-worker';
@@ -24,7 +24,7 @@ export type SendInput = (input: Input) => void;
 /** The rendering world owns the GPU and exchanges a single upload buffer with the simulation. */
 export async function startView(
   canvas: OffscreenCanvas | HTMLCanvasElement,
-  report: (text: string) => void
+  report: (data: Readout) => void
 ): Promise<SendInput> {
   const renderer = await createRenderer(canvas);
   renderer.layers.darkMatter.visible = false;
@@ -36,7 +36,9 @@ export async function startView(
   });
   let hidden = false;
   let data: Float32Array<ArrayBuffer> | undefined = new Float32Array(0);
-  let lastReadout = '';
+  let lastReadout: Readout | undefined;
+  let height = canvas.height;
+  let changed = false;
 
   function requestSnapshot() {
     if (!data || hidden) return;
@@ -56,15 +58,23 @@ export async function startView(
     data = reply.data;
     // When physics is behind, return the buffer as soon as the upload finishes.
     if (reply.behind) requestSnapshot();
-    const text = formatReadout(world);
-    if (text !== lastReadout) report(text);
-    lastReadout = text;
+    changed = true;
   };
 
   function frame(now: number) {
     if (!hidden) {
+      const orbit = world.get(OrbitCamera)!.orbit;
+      const distance = orbit[0];
       for (const system of schedule) system(world, now);
       requestSnapshot();
+      if (changed || distance !== orbit[0]) {
+        const next = formatReadout(world, height);
+        if (next.text !== lastReadout?.text || next.scale.label !== lastReadout.scale.label) {
+          report(next);
+          lastReadout = next;
+        }
+        changed = false;
+      }
     }
     requestAnimationFrame(frame);
   }
@@ -73,7 +83,9 @@ export async function startView(
   return (input) => {
     switch (input.type) {
       case 'resize': {
-        const { width, height } = input;
+        const { width } = input;
+        height = input.height;
+        changed = true;
         // Fit the drawing buffer within 1080p in either orientation.
         const ratio = Math.min(
           input.ratio,

@@ -185,17 +185,24 @@ const computeCode = /* wgsl */ `
     for (var z = 1u; z <= slices; z++) {
       let fraction = f32(z) / f32(slices);
       let end = width * fraction * fraction;
-      let step = (end - start) / 5.0;
-      for (var j = 0; j < 5; j++) {
-        let depth = start + step * (f32(j) + 0.5);
+      // Anchor the samples to the galaxy during zoom. The two partial
+      // steps at the slice boundaries add up to one full step.
+      const steps = 5;
+      let step = (end - start) / f32(steps);
+      let shift = fract((start - frame.distance) / step);
+      for (var j = 0; j <= steps; j++) {
+        let lo = f32(j) - shift;
+        let span = step * (min(lo + 1.0, f32(steps)) - max(lo, 0.0));
+        let depth = max(0.0, start + step * (lo + 0.5));
         let p = eye + dir * depth;
         if (any(abs(p) >= vec3f(0.5 * width))) { continue; }
-        var gas = textureSampleLevel(grid, linear, p / width + 0.5, 0.0) * (step * slope);
-        if (depth < 1.36 && any(gas > vec4f(0.0))) {
-          let shape = folds(frame.origin + p, 1.27, 0.19 + 0.28 * f32(z), 4.0);
+        var gas = textureSampleLevel(grid, linear, p / width + 0.5, 0.0) * (span * slope);
+        // Resolve folds through the center and soften them toward the far side.
+        if (depth < 2.7 && any(gas > vec4f(0.0))) {
+          let shape = folds(frame.origin + p, 1.27, 0.18 + 1.08 * sqrt(depth), 4.0);
           let opacity = 0.22 + 4.4 * shape.x + 0.48 * shape.y;
           let emission = 0.21 + 2.8 * shape.y + 0.24 * shape.x;
-          gas *= mix(vec4f(vec3f(emission), opacity), vec4f(1.0), smoothstep(0.7, 1.36, depth));
+          gas *= mix(vec4f(vec3f(emission), opacity), vec4f(1.0), smoothstep(1.45, 2.7, depth));
         }
         glow += gas.rgb * exp(-dustDepth(column + 0.5 * gas.a, 1.5) * 0.92);
         column += gas.a;

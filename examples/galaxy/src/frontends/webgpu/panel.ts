@@ -1,3 +1,4 @@
+import type { Readout } from './readout';
 import type { SendInput } from './view';
 
 // Simulated megayears per second of real time, from paused to faster than most machines can step
@@ -18,7 +19,10 @@ export function mountPanel(send: SendInput) {
   slider.value = String(speeds.indexOf(1));
   const label = document.createElement('output');
   speed.append('speed', slider, label);
-  panel.append(readout, speed);
+  const bar = document.createElement('div');
+  bar.className = 'scale';
+  bar.title = 'Scale at the center of the galaxy';
+  panel.append(readout, speed, bar);
   document.body.appendChild(panel);
 
   function updateSpeed() {
@@ -33,5 +37,9 @@ export function mountPanel(send: SendInput) {
     if (event.key === 'd') send({ type: 'darkMatter' });
     if (event.key === 'h') panel.hidden = !panel.hidden;
   });
-  return readout;
+  return ({ text, scale }: Readout) => {
+    if (readout.textContent !== text) readout.textContent = text;
+    if (!bar.style.width) bar.style.width = `${scale.width}px`;
+    if (bar.textContent !== scale.label) bar.textContent = scale.label;
+  };
 }

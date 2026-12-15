@@ -5,10 +5,6 @@ import type { SendInput } from './view';
 let canvas = document.createElement('canvas');
 document.getElementById('app')!.appendChild(canvas);
 
-function report(text: string) {
-  readout.textContent = text;
-}
-
 async function connect(): Promise<SendInput> {
   if (canvas.transferControlToOffscreen) {
     const worker = new Worker(new URL('./render-worker.ts', import.meta.url), { type: 'module' });
@@ -31,11 +27,11 @@ async function connect(): Promise<SendInput> {
   }
 
   const { startView } = await import('./view');
-  return startView(canvas, report);
+  return startView(canvas, (data) => report(data));
 }
 
 const send = await connect();
-const readout = mountPanel(send);
+const report = mountPanel(send);
 attachCameraControls(canvas, send);
 
 function resize() {

@@ -217,9 +217,10 @@ export const volumeCode = /* wgsl */ `
     let shade = mix(cover, max(-0.75, relief), contrast);
     let distant = vec4f(highlights, shade) * smoothstep(0.0, 1.65, impact);
 
-    // Let nearby folds cross the center without washing out the stars.
-    let detail = 1.3 * folds + 0.2 * sum.x - 0.14 * (1.0 - through);
-    let nearby = vec4f(0.64 * highlights, mix(cover, clamp(detail, -0.56, 1.0), 0.7 + 0.3 * contrast));
+    // Compress the combined relief so the near faces keep their shadows in bright gas.
+    let detail = 4.0 * sum.y + 0.4 * sum.x - 0.56 * (1.0 - through);
+    let nearRelief = detail / (1.0 + abs(detail));
+    let nearby = vec4f(0.35 * highlights, mix(cover, 1.12 * nearRelief, 0.78 + 0.22 * contrast));
     let fade = smoothstep(0.0, 1.0, frame.halo);
     return mix(distant, nearby, close) * (0.76 * fade);
   }

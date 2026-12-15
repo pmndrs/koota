@@ -5,6 +5,7 @@
 export const KILOPARSEC = 3.085677581491367e19; // m
 export const MEGAYEAR = 3.15576e13; // s
 export const SOLAR_MASS = 1.98841e30; // kg
+export const SOLAR_METALLICITY = 0.0134; // Metal mass fraction, Asplund et al. 2009
 // One unit of velocity, a kiloparsec per megayear, is about 978 km/s
 export const VELOCITY = KILOPARSEC / MEGAYEAR; // m/s
 export const KM_PER_S = 1000 / VELOCITY;

@@ -1,36 +1,89 @@
 import { R, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Pace, Time } from '../../time/traits';
-import { KILOPARSEC } from '../../units';
-import { Frame, OrbitCamera, WebGPURenderer } from './traits';
+import { G, KILOPARSEC, LIGHT_SPEED, SOLAR_METALLICITY } from '../../units';
+import { Frame, OrbitCamera } from './traits';
 
-function formatMass(mass: number) {
-  const exponent = Math.floor(Math.log10(mass));
-  return `${(mass / 10 ** exponent).toFixed(1)}×10^${exponent} M☉`;
+function formatValue(value: number) {
+  if (value === 0) return '0';
+  if (value >= 0.001 && value < 1e5) return String(Number(value.toPrecision(3)));
+  const [mantissa, exponent] = value.toExponential(2).split('e');
+  const power = exponent
+    .replace('+', '')
+    .replace(/[-0-9]/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹⁻'[c === '-' ? 10 : Number(c)]);
+  return `${mantissa}×10${power}`;
+}
+
+function mass(value: number) {
+  return `${formatValue(value)} M☉`;
+}
+
+function rate(perMyr: number) {
+  return `${formatValue(perMyr / 1e6)} M☉/yr`;
+}
+
+function percentage(fraction: number) {
+  const value = fraction * 100;
+  const digits = value < 1 ? value.toFixed(2) : value.toPrecision(3);
+  return `${digits.padStart(4)}%`;
+}
+
+function distance(kpc: number) {
+  if (kpc >= 1) return { value: kpc, unit: 'kpc' };
+  if (kpc >= 1e-5) return { value: 1000 * kpc, unit: 'pc' };
+  const km = (kpc * KILOPARSEC) / 1000;
+  const au = km / 149_597_870.7;
+  return au >= 0.01 ? { value: au, unit: 'AU' } : { value: km, unit: 'km' };
 }
 
 function formatDistance(kpc: number) {
-  if (kpc >= 1) return `${Number(kpc.toPrecision(3))} kpc`;
-  if (kpc >= 1e-5) return `${Number((1000 * kpc).toPrecision(3))} pc`;
-  const km = (kpc * KILOPARSEC) / 1000;
-  const au = km / 149_597_870.7;
-  if (au >= 0.01) return `${Number(au.toPrecision(3))} AU`;
-  return `${Number(km.toPrecision(3))} km`;
+  const { value, unit } = distance(kpc);
+  const rounded = Number(value.toPrecision(3));
+  return `${unit === 'km' ? rounded.toLocaleString('en-US') : rounded} ${unit}`;
 }
 
-export function formatReadout(world: World) {
-  const { stellarMass } = world.get(Frame)!;
+// Keep the ruler fixed on screen and measure its span at the camera target.
+function scaleBar(kpcPerPixel: number) {
+  const width = 120;
+  return { width, label: formatDistance(width * kpcPerPixel) };
+}
+
+export function formatReadout(world: World, height: number) {
+  const { orbit, fov } = world.get(OrbitCamera)!;
+  const data = world.get(Frame)!;
+  const { gasMass, stellarMass, darkMatterMass } = data;
+  const total = gasMass + stellarMass;
+  const gasFraction = total ? percentage(gasMass / total) : '-';
+  const { elapsed } = world.get(Time)!;
+  const { speed, rate: achieved } = world.get(Pace)!;
   const lines = [
-    `${(world.get(Time)!.elapsed / 1000).toFixed(2)} Gyr`,
-    `running at  ${world.get(Pace)!.rate.toFixed(2)} Myr/s`,
-    `to center   ${formatDistance(world.get(OrbitCamera)!.orbit[0])}`,
-    `stars       ${stellarMass > 0 ? formatMass(stellarMass) : '-'}`,
+    `${(elapsed / 1000).toFixed(3)} Gyr`,
+    speed ? `running at      ${achieved.toFixed(2)} Myr/s` : 'paused',
+    `to center       ${formatDistance(orbit[0])}`,
+    '',
+    'GALAXY',
+    `stars           ${mass(stellarMass)}`,
+    `stellar R½      ${stellarMass ? formatDistance(data.halfMassRadius) : '-'}`,
+    `gas             ${mass(gasMass)} (${gasFraction})`,
+    `metallicity     ${gasMass ? formatValue(data.metallicity / SOLAR_METALLICITY) + ' Z☉' : '-'}`,
+    `dark matter     ${mass(darkMatterMass)}`,
+    `forming stars   ${rate(data.formationRate)}`,
   ];
   world.query(R(BlackHole)).each((hole) => {
-    lines.push(`black hole  ${formatMass(hole.mass)}`);
-    lines.push(`feeding at  ${(hole.eddingtonRatio * 100).toPrecision(2)}% of Eddington`);
+    lines.push(
+      '',
+      'BLACK HOLE',
+      `mass            ${mass(hole.mass)}`,
+      `horizon radius  ${formatDistance((2 * G * hole.mass) / LIGHT_SPEED ** 2)}`,
+      `inflow          ${rate(hole.inflowRate)}`,
+      `accretion       ${rate(hole.accretionRate)}`,
+      `feeding at      ${percentage(hole.eddingtonRatio)} of Eddington`
+    );
   });
-  const darkMatter = world.get(WebGPURenderer)!.layers.darkMatter.visible ? 'hide' : 'show';
-  lines.push('', `d           ${darkMatter} dark matter`);
-  return lines.join('\n');
+  return {
+    text: lines.join('\n'),
+    scale: scaleBar((2 * orbit[0] * Math.tan(fov / 2)) / height),
+  };
 }
+
+export type Readout = ReturnType<typeof formatReadout>;

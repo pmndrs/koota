@@ -77,9 +77,23 @@ export const inflowCode = /* wgsl */ `
 
   fn inflowLight(pixel: vec2f, block: vec2f) -> vec4f {
     let distance = frame.lensDepth / frame.lensMass;
-    let ray = lensRay(pixel, distance);
     let threshold = dither(block);
-    let hit = accretionDisk(ray, distance, threshold);
+    // Average the four pixels of a block near the center, where the entire
+    // shadow can fall between neighboring rays.
+    let offset = (pixel - 0.5 * frame.viewport) / frame.pixel;
+    let spread = 1.0 - smoothstep(8.0, 16.0, length(offset));
+    let count = select(1u, 4u, spread > 0.0);
+    var color = vec4f(0.0);
+    for (var i = 0u; i < count; i++) {
+      let sample = pixel + 0.5 * frame.pixel * spread * cornerOf(i);
+      let ray = lensRay(sample, distance);
+      let hit = accretionDisk(ray, distance, threshold);
+      color += traceInflow(ray, distance, threshold, hit);
+    }
+    return color / f32(count);
+  }
+
+  fn traceInflow(ray: LensRay, distance: f32, threshold: f32, hit: DiskHit) -> vec4f {
     if (frame.supply <= 0.0) { return hit.color; }
     // Overlap the hot volume with the lensed disk, which extends to 56 GM/c².
     let diskEdge = max(56.0, frame.diskRadius / frame.lensMass);
@@ -94,8 +108,20 @@ export const inflowCode = /* wgsl */ `
     // Work in the galaxy's frame so the camera can pass through the disk plane.
     let dir = (vec4f(ray.direction, 0.0) * frame.view).xyz;
     let mid = (vec4f(ray.direction * ray.along - ray.hole, 0.0) * frame.view).xyz / impact;
+
+    // The far side approaches the same direction as the lensed sky.
+    let bend = deflection(ray);
+    let sn = sin(bend);
+    let offset = cos(bend) - 1.0;
+    let deltaMid = mid * offset + dir * sn;
+    let deltaDir = dir * offset - mid * sn;
+    // Spread a weak bend from the eye to infinity using the cosine of the
+    // local angle. Tighter turns happen inside the region covered by traceDisk.
+    let tight = 1.0 - smoothstep(6.0, 10.0, ray.b);
+    let sweep = (1.0 - tight) / (1.0 + ray.along);
     let extent = select(0.70, 1.0, feeding);
-    let plane = (abs(mid.y) + extent) / max(abs(dir.y) - extent, 0.001);
+    let swept = extent + min(2.0, bend);
+    let plane = (abs(mid.y) + swept) / max(abs(dir.y) - swept, 0.001);
     let bound = min(2.0 / impact, min(plane, sqrt(outer * outer / (closest * closest) - 1.0)));
 
     // Space samples along a sinh curve. Keep its scale at least as large
@@ -121,8 +147,10 @@ export const inflowCode = /* wgsl */ `
       let inv = 1.0 / q;
       let along = 0.5 * span * (q - inv);
       if (along >= bound || along * closest >= hit.depth) { break; }
-      let p = mid + dir * along;
       let radius = sqrt(1.0 + along * along);
+      let fraction = sweep * (ray.along + along / radius) + tight * smoothstep(-1.0, 1.0, along);
+      let shift = deltaMid + deltaDir * along;
+      let p = mid + dir * along + fraction * shift;
       // The step spans cosh(u) times the scale. Measure it in local radii.
       let width = step * 0.5 * span * (q + inv) / radius;
       q *= stride;
@@ -147,13 +175,15 @@ export const inflowCode = /* wgsl */ `
       let hot = 1.0 - smoothstep(6.0, 22.0, lane);
       let turn = atan2(p.x, p.z) / 6.283185;
       let altitude = p.y / radius;
-      // Sample the bright arcs where the step crosses the disk. The corona fills the full step.
-      let dy = dir.y * width;
+      // Clip the bent path to the thin disk using its local tangent. The tight
+      // turn is complete before the outer disk starts at 21 GM/c².
+      let tangent = dir + fraction * deltaDir + shift * (sweep / (radius * radius * radius));
+      let dy = (tangent.y - altitude * along / radius) * width;
       let layer = diskSegment(altitude - 0.5 * dy, dy);
       var gas = 0.0;
       var disk = 0.0;
       if (layer.column > 0.0 && r > 14.0 && resolved > 0.0) {
-        let point = p + dir * ((layer.mid - 0.5) * width * radius);
+        let point = p + tangent * ((layer.mid - 0.5) * width * radius);
         let at = length(point) * closest;
         gas = arcs(atan2(point.x, point.z) / 6.283185, log(at), 0.4 * layer.height, mip - 1.05, 1.0);
         let density = 0.14 + 1.31 * gas / (1.0 + 0.105 * gas);

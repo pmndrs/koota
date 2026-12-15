@@ -7,8 +7,15 @@ export const WebGPURenderer = trait(required<Renderer>());
 export const Playback = trait(createPlayback);
 export const OrbitCamera = trait(required<Camera>());
 
-// Total mass of the stars in the most recent simulation snapshot, in solar masses.
-export const Frame = trait({ stellarMass: 0 });
+// Masses in solar masses, radius in kpc and rates in solar masses per Myr.
+export const Frame = trait({
+  stellarMass: 0,
+  gasMass: 0,
+  darkMatterMass: 0,
+  metallicity: 0,
+  halfMassRadius: 0,
+  formationRate: 0,
+});
 
 // Where a black hole is shown. The simulation moves a black hole to the deepest point of the
 // potential near it each step, a stand in for the dynamical friction that keeps a real one at its

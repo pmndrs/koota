@@ -15,8 +15,8 @@ const background = {
 /**
  * The share of the background that reaches gas of a hydrogen density in atoms per cm³. Gas a few
  * times denser than 5 × 10^-4 atoms per cm³ at 10^4 K holds enough neutral hydrogen across its own
- * Jeans length to absorb the light before it gets in, Rahmati et al. 2013. The same share is
- * applied to helium.
+ * Jeans length to absorb the light before it gets in, Rahmati et al. 2013. Their fit is for
+ * redshifts 1 to 5 and is used here with today's background. The same share is applied to helium.
  */
 function shielding(hydrogen: number, temperature: number) {
   const ratio = hydrogen / (5.1e-4 * (temperature / 1e4) ** 0.17);

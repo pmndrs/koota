@@ -12,10 +12,11 @@ type Candidate = { entity: Entity; x: number; y: number; z: number; potential: n
  * A black hole sinks to the bottom of its galaxy's potential well as dynamical friction from the
  * stars and dark matter it passes drains its orbit, Chandrasekhar 1943. Here each dark matter
  * particle weighs several times the black hole's own particle, so their pulls jostle it about
- * instead of smoothing into friction. As EAGLE does in its place, the black hole moves each step
- * to the gas particle deepest in the potential among its neighbors within three softening
- * lengths, and takes on its motion, Schaye et al. 2015, Bahé et al. 2022. It reads the potential
- * from the tree gravity built this step, so it runs after gravity.
+ * instead of smoothing into friction. In its place the black hole moves each step to the gas
+ * particle deepest in the potential among its neighbors within three softening lengths, however
+ * fast that gas moves, the baseline of Bahé et al. 2022. It also takes on that particle's motion,
+ * which theirs does not. It reads the potential from the tree gravity built this step, so it runs
+ * after gravity.
  */
 export function findDeepest(world: World, hole: Entity) {
   const position = hole.get(Position)!;

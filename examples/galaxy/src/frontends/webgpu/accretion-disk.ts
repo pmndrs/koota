@@ -118,27 +118,13 @@ export const diskCode = /* wgsl */ `
   struct DiskHit { color: vec4f, depth: f32 };
 
   fn accretionDisk(ray: LensRay, distance: f32, threshold: f32) -> DiskHit {
-    // The disk can span the screen while its shadow is still smaller than one pixel.
-    // Magnify just the inner rays until the true shadow reaches twelve CSS pixels.
-    let shadow = frame.scale * shadowRadius / (distance * frame.pixel);
-    let detail = diskDetail();
-    let boost = 5.6 * detail * (1.0 - smoothstep(0.0, 12.0, shadow));
-    let size = shadow + boost;
-    var inner = ray;
-    var shade = 0.0;
-    if (boost > 0.0) {
-      let offset = ray.b * shadow / shadowRadius;
-      let local = boost * (1.0 - smoothstep(1.1 * size, 2.2 * size, offset));
-      inner.b *= shadow / (shadow + local);
-      // Let the glow show through the shrinking shadow. Foreground gas can still cross it.
-      shade = saturate(0.5 + 0.5 * (size - offset)) * min(detail * detail, 0.5 * boost);
-    }
-    let limit = select(2.0 * distance, 0.0, inner.b <= shadowRadius);
-    let miss = DiskHit(vec4f(0.0, 0.0, 0.0, shade), limit);
-    if (size < 1.0 || inner.b > 58.0) { return miss; }
+    // Trace the same ray as the sky. Gas in front of the shadow can still emit light.
+    let limit = select(2.0 * distance, 0.0, ray.b <= shadowRadius);
+    let miss = DiskHit(vec4f(0.0), limit);
+    if (ray.b > 58.0) { return miss; }
 
-    let disk = traceDisk(inner, distance);
-    let heat = disk.intensity * frame.heat * smoothstep(1.0, 9.0, size);
+    let disk = traceDisk(ray, distance);
+    let heat = disk.intensity * frame.heat;
     // The gaps in the dither let the ray continue through the disk.
     let level = u32(5.0 * heat / (heat + 0.65) + threshold);
     if (level == 0u) { return miss; }

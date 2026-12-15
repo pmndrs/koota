@@ -1,6 +1,6 @@
 import { R, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
-import { Mass, Position } from '../../bodies/traits';
+import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { SOFTENING } from '../../gravity/config';
@@ -9,6 +9,7 @@ import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { shadeDarkMatter, shadeLuminous } from './sprites';
+import { measureGalaxy } from './statistics';
 import { Brightness, Flash, Frame, Playback, Sprite, WebGPURenderer } from './traits';
 
 type Upload = {
@@ -126,13 +127,6 @@ export function snapshot(
     );
   }
 
-  let stellarMass = 0;
-  world
-    .query(Mass, Star)
-    .select(R(Mass))
-    .each(({ value }) => {
-      stellarMass += value;
-    });
   const holes = world
     .query(BlackHole, Position)
     .toArray()
@@ -153,7 +147,7 @@ export function snapshot(
     darkMatter: visible ? darkMatter.length : 0,
     time: world.get(Time)!,
     brightness: world.get(Brightness)!,
-    stellarMass,
+    ...measureGalaxy(world, holes[0]?.position),
     holes,
     bursts,
   };
@@ -166,7 +160,7 @@ export function present(world: World, frame: Snapshot) {
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);
   world.set(Brightness, frame.brightness);
-  world.set(Frame, { stellarMass: frame.stellarMass });
+  world.set(Frame, frame);
   for (const flash of frame.bursts) world.spawn(Flash(flash));
 
   // Keep the marker on the rendering side so it can ease toward every new position.
