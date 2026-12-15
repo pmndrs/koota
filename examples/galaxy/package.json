@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:webgpu": "vite --open",
     "headless": "tsx src/headless.ts",
     "test": "tsx --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
