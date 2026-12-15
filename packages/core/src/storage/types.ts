@@ -315,7 +315,10 @@ export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
   read<O extends { [index: number]: T[number] }>(out: O): O;
   /** Stores every element of the tuple from an array. */
   write(value: ArrayLike<T[number]>): void;
-  /** The column that stores the tuple and the index of its first element there. */
+  /**
+   * The column that stores the tuple and the index of its first element there. A write made
+   * through the column is not detected as a change.
+   */
   readonly array: C;
   readonly offset: number;
 };

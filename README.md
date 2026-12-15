@@ -1659,7 +1659,7 @@ world.query(Transform, Velocity).each((transform, body) => {
 > [!NOTE]
 >
 > - `read()` without an argument returns a new array. In a walk that runs often, pass an array you keep.
-> - `array` and `offset` say where the tuple is stored. Element `i` is `array[offset + i]`, which suits functions that take an array and an index.
+> - `array` and `offset` say where the tuple is stored. Element `i` is `array[offset + i]`, which suits functions that take an array and an index. A write made through `array` is not detected as a change.
 > - A tuple cursor is borrowed like the cursor it came from. Each write that changes an element is detected.
 > - `position[0]` reads nothing, since a tuple cursor is not an array. Write `position.$0`. Development builds throw.
 
