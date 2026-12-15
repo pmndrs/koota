@@ -35,12 +35,10 @@ function align(columns: Column[], count: number, stars?: Column[], previousGas =
     const clusters = stars.find((c) => c.column === 'key');
     const age = stars.find((c) => c.column === 'age');
     const position = stars.find((c) => c.column === 'position');
-    const glow = stars.find((c) => c.layer === 'nebulae');
     const origin = columns.find((c) => c.column === 'position')!.values;
-    const light = columns.find((c) => c.column === 'light')!.values;
-    const dust = columns.find((c) => c.column === 'dust')!.values;
+    const fade = columns.find((c) => c.column === 'fade')!.values;
     for (const [key, source] of moved) {
-      if (light[3 * source] < 1e-5 && dust[source] < 1e-5) continue;
+      if (fade[source] < 1e-3) continue;
       // New clusters append to the stellar table. Gas swallowed by a black
       // hole has no matching star and fades in place over one snapshot.
       const star = clusters?.values.lastIndexOf(key) ?? -1;
@@ -50,7 +48,6 @@ function align(columns: Column[], count: number, stars?: Column[], previousGas =
         // already clearing and continue from their displayed age.
         if (source < previousGas) {
           age.values[star] = 0;
-          glow?.values.fill(0, 3 * star, 3 * star + 3);
           position.values.set(origin.subarray(3 * source, 3 * source + 3), 3 * star);
         }
         // Apply only the change since the displayed age. A cubic falloff clears
@@ -61,7 +58,7 @@ function align(columns: Column[], count: number, stars?: Column[], previousGas =
         if (column === 'position' && keep && position) {
           target.set(position.target.subarray(3 * star, 3 * star + 3), 3 * count);
         } else {
-          const scale = column === 'light' || column === 'dust' ? keep : 1;
+          const scale = column === 'fade' ? keep : 1;
           for (let j = 0; j < width; j++)
             target[count * width + j] = values[source * width + j] * scale;
         }
@@ -70,8 +67,9 @@ function align(columns: Column[], count: number, stars?: Column[], previousGas =
       sources.push(source);
     }
   }
-  // Save only rows that move so swaps cannot overwrite another particle's starting point.
-  const saved = new Float32Array(changed.length * 3);
+  // Save only rows that move so swaps cannot overwrite another particle's starting point. The
+  // widest column holds four numbers a row
+  const saved = new Float32Array(changed.length * 4);
   for (const column of columns) {
     const { width, values, target } = column;
     const length = count * width;
@@ -112,14 +110,23 @@ export function createPlayback() {
   const targetFlow = new Float32Array(FLOW_LENGTH);
   let previousGas = 0;
   let dirty = false;
+  // Gas is shown in full while it lasts. Only the wisps that outlive it fade
+  let full = new Float32Array(0);
 
   function receive(frame: Snapshot) {
     if (elapsed < 0) flow.set(frame.flow);
     targetFlow.set(frame.flow);
-    for (const upload of frame.uploads) {
+    if (full.length < frame.gas) full = new Float32Array(frame.gas).fill(1);
+    const fade: Upload = {
+      layer: 'gas',
+      column: 'fade',
+      width: 1,
+      values: full.subarray(0, frame.gas),
+    };
+    for (const upload of frame.gas ? [...frame.uploads, fade] : frame.uploads) {
       const { layer, column, values } = upload;
-      const group = layers[layer === 'nebulae' ? 'stars' : layer];
-      let track = group.find((c) => c.layer === layer && c.column === column);
+      const group = layers[layer];
+      let track = group.find((c) => c.column === column);
       if (!track) {
         track = { ...upload, values: new Float32Array(0), target: new Float32Array(0) };
         group.push(track);

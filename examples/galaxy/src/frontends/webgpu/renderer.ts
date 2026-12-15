@@ -6,7 +6,7 @@ import { gasCloudCode } from './gas-clouds';
 import { FLOW_LENGTH, FLOW_SIZE } from './gas-flow';
 import { inflowCode } from './inflow';
 import { createInterior, interiorCode } from './interstellar-gas';
-import { NEBULA_DIAMETER } from './sprites';
+import { createShading, NEBULA_DIAMETER } from './shading';
 import { starlightCode } from './starlight';
 import { haloCode, lightClouds, volumeCode } from './volume';
 
@@ -716,9 +716,11 @@ const toneCode = /* wgsl */ `
 // Each sprite is eight numbers in a row: position, size, color and shape.
 export const SPRITE_STRIDE = 8;
 export type SpriteBatch = { data: Float32Array; count: number; buffer: GPUBuffer };
-// The sprite columns of a layer's particles, each uploaded from the table column of its name
+// The sprite columns of a layer's particles, each uploaded from the table column of its name.
+// Gas is uploaded as its state and how much of it still shows and a star with its age, and their
+// light and dust are worked out from those on the GPU
 type Columns = Record<
-  'position' | 'light' | 'size' | 'key' | 'drift' | 'age' | 'birthRadius' | 'dust',
+  'position' | 'light' | 'size' | 'key' | 'drift' | 'age' | 'birthRadius' | 'dust' | 'state' | 'fade',
   GPUBuffer
 >;
 type PointLayer = {
@@ -847,6 +849,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   function createColumns(capacity: number, kind: 'stars' | 'gas' | 'darkMatter'): Columns {
     // The shared layout needs a binding for each column even on layers that never read it.
     const stars = kind === 'stars' ? capacity : 1;
+    const gas = kind === 'gas' ? capacity : 1;
     return {
       position: createColumn(capacity, 3),
       light: createColumn(capacity, 3),
@@ -855,7 +858,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       drift: createColumn(kind === 'darkMatter' ? 1 : capacity, 3),
       age: createColumn(stars, 1),
       birthRadius: createColumn(stars, 1),
-      dust: createColumn(kind === 'gas' ? capacity : 1, 1),
+      dust: createColumn(gas, 1),
+      state: createColumn(gas, 4),
+      fade: createColumn(gas, 1),
     };
   }
 
@@ -906,6 +911,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
 
   // Each initial gas particle can become one star cluster
   const stars = createColumns(GAS_COUNT, 'stars');
+  const nebulae = { ...stars, light: createColumn(GAS_COUNT, 3) };
 
   const spriteModule = device.createShaderModule({
     code: spriteCode + lensCode + diskCode + inflowCode,
@@ -1050,6 +1056,12 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     flow,
     linear,
   });
+  const shading = createShading(device, {
+    gas: gasColumns,
+    stars,
+    nebulae,
+    capacity: GAS_COUNT,
+  });
   const clouds = [
     { binding: 1, resource: dustTextures.clouds },
     { binding: 2, resource: repeating },
@@ -1081,6 +1093,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     frameGroup,
     frameData,
     pointPipeline,
+    shading,
+    // How bright what shines typically is per area, as last metered, for the exposure
+    brightness: 0,
     drawInterior(encoder: GPUCommandEncoder, count: number) {
       interior.draw(encoder, count, center);
     },
@@ -1140,13 +1155,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       darkMatter: createLayer(createColumns(DARK_MATTER_COUNT, 'darkMatter'), 'square', 1.5),
       // Three samples across even a distant cloud keep it visible as it moves between texels.
       gas: createLayer(gasColumns, 'glow', 6),
-      nebulae: createLayer(
-        { ...stars, light: createColumn(GAS_COUNT, 3) },
-        'glow',
-        1,
-        3,
-        NEBULA_DIAMETER
-      ),
+      nebulae: createLayer(nebulae, 'glow', 1, 3, NEBULA_DIAMETER),
       stars: createLayer(stars, 'star'),
     },
     // Glows add their light before the lens bends it
@@ -1277,8 +1286,8 @@ function placeLens(renderer: Renderer, camera: Camera) {
 }
 
 /**
- * Draws the particle layers and the glows over them, bends and maps the light they add up to onto
- * the screen.
+ * Lights the particles, draws their layers and the glows over them, bends and maps the light they
+ * add up to onto the screen, and meters it for the exposure.
  */
 export function draw(renderer: Renderer, camera: Camera) {
   const { device, canvas, frameData, layers } = renderer;
@@ -1339,6 +1348,7 @@ export function draw(renderer: Renderer, camera: Camera) {
   }
 
   const encoder = device.createCommandEncoder();
+  renderer.shading.shade(encoder, layers.gas.count, layers.stars.count);
   if (localGas > 0) renderer.drawInterior(encoder, layers.gas.count + layers.stars.count);
   for (const { pipeline, pass } of light.gasPasses) {
     const gas = encoder.beginRenderPass(pass);
@@ -1402,6 +1412,10 @@ export function draw(renderer: Renderer, camera: Camera) {
   tone.setBindGroup(1, light.group);
   tone.draw(3);
   tone.end();
+  const reading = renderer.shading.meter(encoder, layers.gas.count, layers.stars.count);
   device.queue.submit([encoder.finish()]);
+  void reading?.((typical) => {
+    renderer.brightness = typical;
+  });
   renderer.glows.count = 0;
 }

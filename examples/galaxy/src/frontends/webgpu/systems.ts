@@ -3,7 +3,7 @@ import { updateTime } from '../../time/systems';
 import { Pace } from '../../time/traits';
 import { updateCamera } from './camera';
 import { draw } from './renderer';
-import { Brightness, OrbitCamera, Playback, WebGPURenderer } from './traits';
+import { OrbitCamera, Playback, WebGPURenderer } from './traits';
 
 /** Starts a frame at a time in milliseconds. A long gap between frames counts as a tenth of a second. */
 export function updateFrame(world: World, now: number) {
@@ -32,7 +32,7 @@ export function moveCamera(world: World) {
 // Once stars form, let the camera adapt to the fading galaxy over about a second.
 export function adaptExposure(world: World) {
   const renderer = world.get(WebGPURenderer)!;
-  const brightness = world.get(Brightness)!.typical;
+  const { brightness } = renderer;
   const target = renderer.layers.stars.count > 0 && brightness > 0 ? 0.0027 / brightness : 0;
   const exposure = Math.min(Math.max(target, 1 / 0.6), 400);
   renderer.exposure *= (exposure / renderer.exposure) ** (1 - Math.exp(-world.get(Pace)!.seconds));

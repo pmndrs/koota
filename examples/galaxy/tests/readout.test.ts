@@ -8,7 +8,7 @@ import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { formatReadout } from '../src/frontends/webgpu/readout';
 import type { Renderer } from '../src/frontends/webgpu/renderer';
 import { present, snapshot } from '../src/frontends/webgpu/snapshot';
-import { Brightness, OrbitCamera, Playback, WebGPURenderer } from '../src/frontends/webgpu/traits';
+import { OrbitCamera, Playback, WebGPURenderer } from '../src/frontends/webgpu/traits';
 import { Gas } from '../src/gas/traits';
 import { measureGalaxy } from '../src/measurements/systems';
 import { Star } from '../src/stars/traits';
@@ -54,7 +54,7 @@ await test('the HUD measures the whole galaxy even when dark matter is hidden', 
   assert.ok(Math.abs(frame.measurements.halfMassRadius - 1) < 0.01);
 
   const renderer = { layers: { gas: {}, stars: {}, nebulae: {}, darkMatter: {} } } as Renderer;
-  view.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Brightness);
+  view.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback);
   present(view, structuredClone(frame));
   const { text } = formatReadout(view, 1080);
   assert.match(text, /^gas +4\.00×10⁶ M☉ \(50\.0%\)$/m);

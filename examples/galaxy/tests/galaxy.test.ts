@@ -28,14 +28,7 @@ import { createPlayback } from '../src/frontends/webgpu/playback';
 import type { Renderer } from '../src/frontends/webgpu/renderer';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
 import { adaptExposure } from '../src/frontends/webgpu/systems';
-import {
-  Brightness,
-  Flash,
-  Marker,
-  OrbitCamera,
-  Sprite,
-  WebGPURenderer,
-} from '../src/frontends/webgpu/traits';
+import { Flash, Marker, OrbitCamera, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
 import { lightClouds } from '../src/frontends/webgpu/volume';
 import { gasActions } from '../src/gas/actions';
 import { updateGas } from '../src/gas/systems';
@@ -731,12 +724,12 @@ await test('a new snapshot continues from the displayed position without jumping
 await test('exposure stays steady during collapse and can follow fading stars', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  const renderer = { exposure: 1, layers: { stars: { count: 0 } } } as Renderer;
-  world.add(WebGPURenderer(renderer), Brightness({ typical: 0.003 }));
+  const renderer = { exposure: 1, brightness: 0.003, layers: { stars: { count: 0 } } } as Renderer;
+  world.add(WebGPURenderer(renderer));
   world.set(Pace, { seconds: 60 });
   adaptExposure(world);
   const initial = renderer.exposure;
-  world.set(Brightness, { typical: 0.0008 });
+  renderer.brightness = 0.0008;
   adaptExposure(world);
   assert.equal(renderer.exposure, initial);
 
@@ -745,7 +738,7 @@ await test('exposure stays steady during collapse and can follow fading stars', 
   assert.ok(renderer.exposure > initial);
 });
 
-await test('cooling brings out cloud structure and reheating leaves the diffuse glow', (t) => {
+await test('cooling brings out cloud structure and reheating clears it', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const hot = energyOf(1e6, IONIZED_WEIGHT);
@@ -766,8 +759,9 @@ await test('cooling brings out cloud structure and reheating leaves the diffuse 
   body.set(Gas, { energy: hot });
   const reheated = capture();
   assert.ok(!reheated.flow.some(Boolean));
-  const glow = reheated.uploads.find(({ column }) => column === 'light');
-  assert.ok(glow?.values.some((value) => value > 0));
+  // The gas is sent as hot as it is, for the renderer to light
+  const state = reheated.uploads.find(({ column }) => column === 'state');
+  assert.equal(state?.values[1], Math.fround(hot));
 });
 
 await test('cloud highlights follow the displayed cluster and fade as it ages', (t) => {
@@ -892,13 +886,14 @@ await test('a cloud follows its young stars as it clears while the remaining gas
     playback.advance(seconds, speed, ({ layer, column, values }) => {
       if (layer === 'gas') displayed.set(column, values.slice());
       if (layer === 'stars' && column === 'position') displayed.set('cluster', values.slice());
-      if (layer === 'nebulae') displayed.set('glow', values.slice());
+      if (layer === 'stars' && column === 'age') displayed.set('age', values.slice());
     });
     return new Map(displayed);
   }
 
   playback.receive(snapshot(world, false, data));
   const start = draw(0);
+  assert.deepEqual([...start.get('fade')!], [1, 1]);
   forming.add(Star({ age: 1 }));
   forming.remove(Gas);
   forming.set(Position, { x: -3 });
@@ -907,85 +902,53 @@ await test('a cloud follows its young stars as it clears while the remaining gas
   const frame = snapshot(world, false, data);
   assert.equal(frame.gas, 1);
   assert.equal(playback.receive(frame), 2);
-  assert.equal(draw(0).get('glow')![0], 0);
+  // The cluster is shown from its birth, so its light emerges as the cloud clears
+  assert.equal(draw(0).get('age')![0], 0);
   const halfway = draw(0.1);
   assert.deepEqual([...halfway.get('position')!], [2, 0, 0, -4, 0, 0]);
   assert.equal(halfway.get('cluster')![0], -4);
-  assert.equal(draw(1, 0).get('dust')![1], halfway.get('dust')![1]);
+  // Both clouds are made of the same gas, and stay so as one takes the other's row
+  assert.deepEqual(halfway.get('state'), start.get('state'));
+  assert.equal(draw(1, 0).get('fade')![1], halfway.get('fade')![1]);
   const clearing = draw(0.1);
-  assert.ok(clearing.get('glow')![0] > halfway.get('glow')![0]);
-  assert.ok(clearing.get('dust')![1] > 0 && clearing.get('dust')![1] < halfway.get('dust')![1]);
-  assert.ok(clearing.get('light')![3] > 0 && clearing.get('light')![3] < start.get('light')![0]);
+  assert.ok(clearing.get('age')![0] > halfway.get('age')![0]);
+  assert.ok(clearing.get('fade')![1] > 0 && clearing.get('fade')![1] < halfway.get('fade')![1]);
+  assert.equal(clearing.get('fade')![0], 1);
   assert.equal(clearing.get('position')![3], -3);
   forming.set(Star, { age: 2 });
   world.set(Time, { elapsed: 2 });
   const next = snapshot(world, false, data);
   assert.equal(playback.receive(next), 2);
-  assert.equal(draw(0.2).get('dust')![1], 0);
+  assert.equal(draw(0.2).get('fade')![1], 0);
   assert.equal(playback.receive(next), 1);
 });
 
-await test('dust follows enriched gas and spreads across the full kernel as it expands', (t) => {
+await test('gas is sent as it is for the renderer to light, with its kernel width and flow', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
+  const energy = energyOf(8000, NEUTRAL_WEIGHT);
   const cloud = world.spawn(
     Position,
     Velocity({ x: 0.25 }),
     Mass({ value: 1e6 }),
-    Gas({ smoothing: 0.5, energy: energyOf(8000, NEUTRAL_WEIGHT), density: 1e8 })
+    Gas({ smoothing: 0.5, energy, density: 1e8, metals: 0.0134 })
   );
   spriteActions(world).attach();
   const data = new Float32Array(12);
   snapshot(world, false, data);
-  assert.equal(cloud.get(Sprite)!.dust, 0);
-
-  // The first metals produce much less dust per metal than enriched gas.
-  cloud.set(Gas, { metals: 0.025 * 0.0134 });
-  snapshot(world, false, data);
-  const early = cloud.get(Sprite)!.dust;
-  cloud.set(Gas, { metals: 0.25 * 0.0134 });
-  snapshot(world, false, data);
-  assert.ok(early > 0 && early < cloud.get(Sprite)!.dust / 10);
-
-  cloud.set(Gas, { metals: 0.0134 });
-  snapshot(world, false, data);
-  const dense = cloud.get(Sprite)!;
-  assert.equal(dense.size, 1);
-  assert.ok(dense.dust > 0);
+  assert.equal(cloud.get(Sprite)!.size, 1);
 
   cloud.set(Gas, { smoothing: 1 });
   cloud.set(Velocity, { x: 0, z: 0.25 });
   const frame = snapshot(world, false, data);
-  const expanded = cloud.get(Sprite)!;
-  assert.equal(expanded.size, 2);
-  assert.equal(expanded.dust, dense.dust / 4);
-  assert.equal(expanded.light[0], dense.light[0] / 4);
-  assert.equal(frame.uploads.find((u) => u.column === 'key')!.values[0], dense.key);
-  assert.deepEqual([...frame.uploads.find((u) => u.column === 'drift')!.values], [0, 0, 0.25]);
+  const sent = (column: string) => [...frame.uploads.find((u) => u.column === column)!.values];
+  assert.deepEqual(sent('size'), [2]);
+  assert.deepEqual(sent('state'), [1e8, energy, 0.0134, 1e6].map(Math.fround));
+  assert.deepEqual(sent('key'), [cloud.get(Sprite)!.key]);
+  assert.deepEqual(sent('drift'), [0, 0, 0.25]);
 });
 
-await test('a young cluster lights up its nebula briefly as the stars emerge', (t) => {
-  const world = createWorld();
-  t.after(() => world.destroy());
-  const cluster = world.spawn(Star, Position, Velocity, Mass);
-  spriteActions(world).attach();
-  const data = new Float32Array(16);
-  const glow = (age: number) => {
-    cluster.set(Star, { age });
-    snapshot(world, false, data);
-    return cluster.get(Sprite)!.nebula[0];
-  };
-
-  assert.equal(glow(0), 0);
-  const emerging = glow(1);
-  const bright = glow(2);
-  assert.ok(emerging > 0 && bright > emerging);
-  assert.ok(glow(6) < bright / 10);
-  assert.equal(glow(10), 0);
-  assert.ok(cluster.get(Sprite)!.light[0] > 0);
-});
-
-await test('stars spread with age and local spacing while keeping their intrinsic light', (t) => {
+await test('stars spread with age and local spacing', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const spawn = (x: number) =>
@@ -997,7 +960,6 @@ await test('stars spread with age and local spacing while keeping their intrinsi
   const data = new Float32Array(16 * world.query(Star).length);
   snapshot(world, false, data);
   const initial = isolated.get(Sprite)!;
-  assert.ok(initial.nebula[0] > 0);
 
   world.query(Star).each((star) => {
     star.age = 100;
@@ -1007,8 +969,6 @@ await test('stars spread with age and local spacing while keeping their intrinsi
   const core = crowded.get(Sprite)!;
   assert.ok(field.size > core.size && core.size > initial.size);
   assert.ok(field.drift[2] > initial.drift[2]);
-  assert.equal(field.nebula[0], 0);
-  assert.deepEqual(field.light, core.light);
   assert.equal(isolated.get(Position)!.x, 10);
   const repeat = snapshot(world, false, new Float32Array(data.length));
   assert.deepEqual(repeat.uploads, old.uploads);

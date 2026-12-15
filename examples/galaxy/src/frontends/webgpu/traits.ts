@@ -26,13 +26,16 @@ export const Flash = trait({
 });
 
 /**
- * What a body looks like, in single precision columns a renderer uploads as they are. The
- * simulation keeps doubles, so shading narrows them into these and nothing is packed again.
+ * What a renderer draws a body from, in single precision columns it uploads as they are. The
+ * simulation keeps doubles, so a snapshot narrows them into these and nothing is packed again.
  *
  * Position and size are in kiloparsecs. For stars, size is the random spread and drift adds
  * shear in kpc along the orbit. Gas uses its velocity in kpc/Myr to stretch clouds along the flow.
- * Key seeds the same light samples and cloud structure every frame. Dust attenuates
- * background light and nebula is the emission from ionized gas around young stars.
+ * Key seeds the same light samples and cloud structure every frame.
+ *
+ * Gas and stars are lit on the GPU. Gas is sent as it is: its size is the width of its kernel and
+ * its state is its mass density, internal energy per unit mass, metal mass fraction and mass. A
+ * star is lit from its age. Only dark matter is given its light here.
  */
 export const Sprite = trait({
   position: f32([0, 0, 0]),
@@ -43,11 +46,5 @@ export const Sprite = trait({
   age: f32(0),
   birthRadius: f32(0.3),
   drift: f32([0, 0, 0]),
-  dust: f32(0),
-  nebula: f32([0, 0, 0]),
+  state: f32([0, 0, 0, 0]),
 });
-
-// How bright what shines typically is per area, the average of each body's brightness weighted by
-// the light it sends, for a frontend to set its exposure by. It belongs to the galaxy, not the
-// view, so it stays the same as the camera moves
-export const Brightness = trait({ typical: 0 });

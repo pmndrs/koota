@@ -113,8 +113,10 @@ function netCooling(hydrogen: number, t: number) {
 }
 
 // The equilibrium tabulated by hydrogen density and internal energy per unit mass, each in steps of
-// a fixed fraction of a decade. Each cell holds the gas's temperature and net cooling rate
-const table = {
+// a fixed fraction of a decade. Each cell holds the log of the gas's temperature and its net
+// cooling rate. A reader that looks gas up for itself, as a shader does, reads it the way lookUp
+// does
+export const table = {
   density: { from: -7, step: 0.1, count: 111 },
   energy: { from: 0, step: 0.01, count: 0 },
   temperature: new Float64Array(0),

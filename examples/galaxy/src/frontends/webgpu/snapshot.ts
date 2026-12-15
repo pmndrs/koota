@@ -9,11 +9,11 @@ import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
-import { shadeDarkMatter, shadeLuminous } from './sprites';
-import { Brightness, Flash, Playback, Sprite, WebGPURenderer } from './traits';
+import { placeDarkMatter, placeLuminous } from './sprites';
+import { Flash, Playback, Sprite, WebGPURenderer } from './traits';
 
 type Upload = {
-  layer: keyof Renderer['layers'];
+  layer: 'gas' | 'stars' | 'darkMatter';
   column: keyof Renderer['layers']['gas']['columns'];
   width: number;
   values: Float32Array<ArrayBuffer>;
@@ -71,8 +71,8 @@ export function snapshot(
   data: Float32Array<ArrayBuffer>,
   flow?: Float32Array<ArrayBuffer>
 ) {
-  shadeLuminous(world);
-  if (visible) shadeDarkMatter(world);
+  placeLuminous(world);
+  if (visible) placeDarkMatter(world);
   const uploads: Upload[] = [];
   let cursor = 0;
 
@@ -84,13 +84,14 @@ export function snapshot(
   ) {
     const columns = fields.map((field) => {
       const width =
-        field === 'position' || field === 'light' || field === 'drift' || field === 'nebula' ? 3 : 1;
+        field === 'state'
+          ? 4
+          : field === 'position' || field === 'light' || field === 'drift'
+            ? 3
+            : 1;
       const values = data.subarray(cursor, cursor + length * width);
       cursor += length * width;
-      if (length) {
-        if (field === 'nebula') uploads.push({ layer: 'nebulae', column: 'light', width, values });
-        else uploads.push({ layer, column: field, width, values });
-      }
+      if (length) uploads.push({ layer, column: field, width, values });
       return { field, width, values };
     });
     return (
@@ -104,20 +105,11 @@ export function snapshot(
   }
 
   const gas = world.query(Sprite, Gas).select(R(Sprite));
-  gas.eachTable(collect('gas', gas.length, ['key', 'position', 'light', 'size', 'dust', 'drift']));
+  gas.eachTable(collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']));
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
   stars.eachTable(
-    collect('stars', stars.length, [
-      'key',
-      'position',
-      'light',
-      'size',
-      'age',
-      'birthRadius',
-      'drift',
-      'nebula',
-    ])
+    collect('stars', stars.length, ['key', 'position', 'size', 'age', 'birthRadius', 'drift'])
   );
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
@@ -146,7 +138,6 @@ export function snapshot(
     stars: stars.length,
     darkMatter: visible ? darkMatter.length : 0,
     time: world.get(Time)!,
-    brightness: world.get(Brightness)!,
     measurements: world.get(Measurements)!,
     holes,
     bursts,
@@ -159,7 +150,6 @@ export function present(world: World, frame: Snapshot) {
   layers.stars.count = layers.nebulae.count = frame.stars;
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);
-  world.set(Brightness, frame.brightness);
   world.set(Measurements, frame.measurements);
   for (const flash of frame.bursts) world.spawn(Flash(flash));
 
