@@ -24,10 +24,12 @@ export function ejecta(star: Readonly<TraitRecord<typeof Star>>, duration: numbe
   const returned = star.birthMass * (shed(star.age) - shed(before));
   const explosions = star.birthMass * (typeIa(star.age) - typeIa(before));
   // The returned gas carries the metals the stars were born with, and the new ones they
-  // made, 0.06 of the mass left in stars for every mass returned, 0.445, Vincenzo et al.
-  // 2016. Each Type Ia supernova blows its 1.4 solar mass white dwarf apart as iron and
-  // other metals
+  // made, 0.03 of the mass left in stars for every mass returned, 0.445. That is half the
+  // yield of a Chabrier initial mass function, as when stars above 40 solar masses collapse
+  // without ejecting, Vincenzo et al. 2016. It leaves the stars and cold gas as rich in metals
+  // as observed galaxies of this mass. Each Type Ia supernova blows its 1.4 solar mass white
+  // dwarf apart as iron and other metals
   const ejected = returned + 1.4 * explosions;
-  const metals = returned * (star.metals + (0.06 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
+  const metals = returned * (star.metals + (0.03 * (1 - 0.445)) / 0.445) + 1.4 * explosions;
   return { ejected, metals };
 }
