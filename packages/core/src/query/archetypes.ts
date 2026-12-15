@@ -45,18 +45,19 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
 }
 
 /**
- * Lets go of what the selections of a world's queries keep by the id of an archetype that was
- * retired. A move can retire columns even of a query that never names the trait that moved.
+ * Lets go of the tables a selection keeps to hand out when one of them is of an archetype that
+ * was retired. A move can retire columns even of a query that never names the trait that moved.
  */
 export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   if (retired.length === 0) return;
   for (const query of ctx.queriesHashMap.values()) {
     for (const { layout } of query.viewBindings) {
-      if (layout === null || layout.stores.length === 0) continue;
+      const byId = layout?.tables?.byId;
+      if (byId === undefined) continue;
       for (const { id } of retired) {
-        if (layout.stores[id] === undefined) continue;
-        layout.stores[id] = undefined;
-        layout.tables = null;
+        if (byId[id] === undefined) continue;
+        layout!.tables = null;
+        break;
       }
     }
   }

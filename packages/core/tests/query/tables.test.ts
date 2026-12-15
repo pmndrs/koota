@@ -194,7 +194,7 @@ describe('Query tables', () => {
   });
 
   it.each(['reset', 'destroy'] as const)(
-    'allows promotion after the last world borrowing tables calls %s',
+    'allows promotion after the last world that took tables calls %s',
     (operation) => {
       const Point = trait({ x: 0 });
       const Hidden = trait();
@@ -223,7 +223,7 @@ describe('Query tables', () => {
     }
   );
 
-  it('brings a trait back to tables when it is first borrowed, after changes queued in the scope', () => {
+  it('brings a trait back to tables when they are first taken, after changes queued in the scope', () => {
     const Heat = trait({ value: 0 });
     const Scale = trait({ factor: 2 });
     const point = world.spawn(Scale);

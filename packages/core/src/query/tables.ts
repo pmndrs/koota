@@ -11,7 +11,6 @@ import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
 import { destroyTableEntities } from './bulk';
 import { ensureSelectionLayout } from './layout';
-import { layoutQueryTables } from './table-layout';
 import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
 
 /**
@@ -65,14 +64,14 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   const { leaving } = ctx.archetypes;
   if (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving))) {
     throw new Error(
-      'Koota: tables() cannot borrow a table while one of its entities is being destroyed.'
+      'Koota: tables() cannot hand out a table while one of its entities is being destroyed.'
     );
   }
   const cache = (layout.tables ??= { revision: -1, entries: [], byId: [], values: [] });
-  const values = readGlobals(ctx, binding, cache.values);
+  const values = readGlobals(ctx, layout.globals, cache.values);
   if (values === undefined) return [];
   if (cache.revision !== ctx.archetypes.revision) {
-    refreshTables(query, binding, layout, cache, values);
+    refreshTables(query, binding, layout.globals, cache, values);
   }
   const entries = cache.entries;
   if (entries.length === 0) return entries;
@@ -85,8 +84,10 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
       for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
     }
   }
-  // A column write tells no one, so the traits handed out to write count as written from here.
-  markColumnWrites(binding);
+  // A column write tells no one, so the traits handed out to write count as written from here,
+  // which also has a sort keyed on one of them read again.
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
   return entries;
 }
 
@@ -95,41 +96,48 @@ function isPartial(query: QueryInstance, layout: SelectionLayout, columns: numbe
   return query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
 }
 
-/** Keep tuples by archetype so an empty table only shifts entries in the active list. */
+/**
+ * Lists an entry for each table that holds entities. Entries are kept by archetype, so a table
+ * that empties or fills only changes the list, and a table that changed gets a new handle.
+ */
 function refreshTables(
   query: QueryInstance,
   binding: ViewBinding,
-  layout: SelectionLayout,
+  globals: ColumnGlobals | null,
   cache: TableCache,
   values: unknown[] | null
 ) {
   const { ctx } = query;
-  const runs = tableRuns(query, binding, layout);
-  const entries = cache.entries;
+  const nodes = query.nodes!;
+  const { entries, byId } = cache;
   let offset = 0;
   let n = 0;
-  if (runs !== null) {
-    for (let r = 0; r < runs.length; r += 3) {
-      const id = runs[r];
-      const node = ctx.archetypes.byId[id]!;
-      const end = runs[r + 2];
-      let entry = cache.byId[id];
-      if (entry === undefined) {
-        const columns = layout.stores[id]!;
-        const args = values === null ? columns : columnArguments(columns, layout.globals!, values);
-        entry = cache.byId[id] = [...args, createTable(ctx, node.entities, offset, node)];
-      } else {
-        const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
-        if (table.revision !== node.version) {
-          entry[entry.length - 1] = createTable(ctx, node.entities, offset, node);
-        } else if (table.offset !== offset) table.offset = offset;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const count = node.entities.length;
+    if (count === 0) continue;
+    let entry = byId[node.id];
+    if (entry === undefined) {
+      const columns: unknown[] = binding.instances.map((instance) =>
+        getArchetypeColumns(instance, node.id)
+      );
+      // World values go in at their place in the selection.
+      if (values !== null) {
+        const terms = globals!.terms;
+        for (let t = 0; t < terms.length; t++) {
+          if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
+        }
       }
-      entries[n] = entry;
-      offset = end;
-      n++;
+      entry = byId[node.id] = [...columns, createTable(ctx, node, offset)];
+    } else {
+      const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
+      if (table.revision !== node.version) entry[entry.length - 1] = createTable(ctx, node, offset);
+      else if (table.offset !== offset) table.offset = offset;
     }
+    entries[n++] = entry;
+    offset += count;
   }
-  entries.length = n;
+  if (entries.length !== n) entries.length = n;
   cache.revision = ctx.archetypes.revision;
 }
 
@@ -147,15 +155,13 @@ function createPartialTablesError(query: QueryInstance) {
 }
 
 /**
- * A walk with no world terms needs no buffer. If a required term is missing, undefined skips
- * the walk. Otherwise each nesting depth reuses its own records and their tuples.
+ * Reads the world values the selection names into the list given. A selection that names none
+ * gets null. One whose world lacks a trait it names gets undefined, and no tables.
  */
-function readGlobals(ctx: WorldContext, binding: ViewBinding, buffer?: unknown[]) {
-  const { globals } = binding.layout!;
+function readGlobals(ctx: WorldContext, globals: ColumnGlobals | null, values: unknown[]) {
   if (globals === null) return null;
   if (ctx.worldEntity === null) return;
   const eid = getEntityId(ctx.worldEntity);
-  const values = buffer ?? (globals.buffers[binding.walkDepth] ??= []);
   for (let i = 0; i < globals.terms.length; i++) {
     const { instance, at } = globals.terms[i];
     if (!holdsTrait(ctx, eid, instance)) return;
@@ -170,40 +176,8 @@ function readGlobals(ctx: WorldContext, binding: ViewBinding, buffer?: unknown[]
   return values;
 }
 
-/** Insert world values in selection order, leaving the column indices alone. */
-function columnArguments<T>(columns: T[], globals: ColumnGlobals, values: T[]): T[] {
-  const args = columns.slice();
-  for (let i = 0; i < globals.terms.length; i++) {
-    const { at } = globals.terms[i];
-    if (at >= 0) args.splice(at, 0, values[i]);
-  }
-  return args;
-}
-
-/** The runs of the query's tables, with the columns of each selected trait kept by archetype. */
-function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
-  layoutQueryTables(query, layout);
-  const { runs, stores } = layout;
-  if (runs === null) return null;
-  for (let r = 0; r < runs.length; r += 3) {
-    const id = runs[r];
-    stores[id] ??= binding.instances.map((instance) => getArchetypeColumns(instance, id));
-  }
-  return runs;
-}
-
-/** Invalidate dependent sorts even though column writes do not send change events. */
-function markColumnWrites(binding: ViewBinding) {
-  const written = binding.written;
-  for (let i = 0; i < written.length; i++) written[i].version++;
-}
-
-function createTable(
-  ctx: WorldContext,
-  entities: readonly Entity[],
-  offset: number,
-  node: Archetype
-) {
+function createTable(ctx: WorldContext, node: Archetype, offset: number) {
+  const entities: readonly Entity[] = node.entities;
   const revision = node.version;
   function destroy(count: number) {
     // A saved method must never target replacement rows.

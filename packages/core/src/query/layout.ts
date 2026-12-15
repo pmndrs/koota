@@ -4,10 +4,9 @@ import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IterationBuffers, ViewBinding } from '../view/types';
-import { appendArchetypeLists } from '../archetype/rows';
+import { appendArchetypeLists, appendArchetypeRunsAround, holdsDyingRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
-import { layoutQueryTables } from './table-layout';
 import type { ColumnGlobals, QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
 
 /** The first of offsets that follow one another, which a walk can count through. */
@@ -133,7 +132,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   for (const part of binding.projection) {
     if (typeof part === 'function' || part.mode === 'read') argument++;
     else if (part.mode === 'global' || part.mode === 'globalRead') {
-      globals ??= { writable: false, terms: [], buffers: [] };
+      globals ??= { writable: false, terms: [] };
       if (part.mode === 'global') globals.writable = true;
       const { instance } = part;
       globals.terms.push({
@@ -153,7 +152,6 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     runBuffer: [],
     list: null,
     listedAt: -1,
-    stores: [],
     tables: null,
     walkedAt: -1,
   };
@@ -163,6 +161,43 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
 export function ensureSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   return binding.layout ?? createSelectionLayout(query, binding);
+}
+
+/**
+ * Lays out the rows of a query's archetypes as runs for a walk by row. A run is an archetype's
+ * id, its first row and the count of entities up to its end. The runs are kept until a
+ * structural change moves a row, so nested walks read the same ones. A dying entity still has a
+ * row but no longer belongs to the query, so its archetype is cut around it.
+ */
+export function layoutRuns(query: QueryInstance, layout: SelectionLayout) {
+  const graph = query.ctx.archetypes;
+  // Most walks find the world as the last one left it, which one number says.
+  if (layout.rows === graph.revision) return;
+  layout.rows = graph.revision;
+  const nodes = query.nodes!;
+  const runs = layout.runBuffer;
+  const leaving = graph.leaving;
+  let count = 0;
+  let n = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const rows = node.entities.length;
+    if (rows === 0) continue;
+    if (leaving !== undefined && holdsDyingRow(graph, node)) {
+      runs.length = n;
+      count = appendArchetypeRunsAround(graph, node, leaving, runs, count);
+      n = runs.length;
+    } else {
+      count += rows;
+      runs[n] = node.id;
+      runs[n + 1] = 0;
+      runs[n + 2] = count;
+      n += 3;
+    }
+  }
+  if (runs.length !== n) runs.length = n;
+  layout.runs = count === 0 ? null : runs;
+  layout.count = count;
 }
 
 /**
@@ -179,7 +214,7 @@ export function layoutWalk(
   const { lists, lengths, listRuns } = buffers;
   const layout = ensureSelectionLayout(query, binding);
   if (layout.packed && buffers.iterators!.ranged) {
-    layoutQueryTables(query, layout);
+    layoutRuns(query, layout);
     if (layout.runs === null) return 0;
     lists[0] = buffers.changedEntities;
     lengths[0] = layout.count;

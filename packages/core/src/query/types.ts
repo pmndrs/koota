@@ -364,7 +364,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** The query has borrowed tables and needs its row traits to stay in tables. */
+  /** The query's tables were handed out, so every trait it names has to stay in the tables. */
   usesTables: boolean;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
@@ -376,7 +376,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 
 /**
  * What was last laid out for one selection of a query, with the stamps and row versions it was
- * found at, and the walks compiled for it.
+ * found at.
  */
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
@@ -405,19 +405,19 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The columns tables hands out, by archetype id. */
-  stores: (unknown[] | undefined)[];
   /** The table entries last handed out, kept so a call allocates nothing while tables stay put. */
   tables: TableCache | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
 };
 
-/** A world tag gates the walk without taking an argument. Nested walks borrow separate records. */
+/**
+ * The traits of the world a selection names, each with its place among the arguments. A tag has
+ * none: it has to be on the world, and takes no argument.
+ */
 export type ColumnGlobals = {
   writable: boolean;
   terms: { instance: TraitInstance; at: number }[];
-  buffers: unknown[][];
 };
 
 export type TableEntry = [...any[], Table];

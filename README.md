@@ -1068,7 +1068,7 @@ Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` 
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
 > - **Rows indexed freely**, such as visiting each pair of entities once.
 >
-> In exchange, the query has to match whole tables, so it cannot use sparse traits, `Where`, tracking modifiers or a sorted order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
+> In exchange, the query has to match whole tables, so it cannot use sparse traits, `Where` or tracking modifiers, and a sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 
 #### Select traits on queries for updates
 

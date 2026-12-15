@@ -32,8 +32,7 @@ import type {
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes, reviewWalks } from './archetypes';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
-import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
-import { layoutQueryTables } from './table-layout';
+import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -269,7 +268,7 @@ class RowView extends View {
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
-        layoutQueryTables(query, layout);
+        layoutRuns(query, layout);
       }
       beginDefer(ctx);
       const runs = layout.runs;
