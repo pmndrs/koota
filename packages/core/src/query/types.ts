@@ -405,7 +405,10 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The table entries last handed out, kept so a call allocates nothing while tables stay put. */
+  /**
+   * The table entries last handed out, kept so a call allocates nothing while tables stay put.
+   * A selection has them once it was checked to be whole tables.
+   */
   tables: TableCache | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
@@ -421,10 +424,15 @@ export type ColumnGlobals = {
 };
 
 export type TableEntry = [...any[], Table];
+/**
+ * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
+ * table holds entities is of the graph revision given. The world values are read into one list.
+ */
 export type TableCache = {
   revision: number;
   entries: TableEntry[];
   byId: (TableEntry | undefined)[];
+  globals: ColumnGlobals | null;
   values: unknown[];
 };
 

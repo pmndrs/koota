@@ -1,5 +1,5 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
-import type { Archetype } from '../archetype/types';
+import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -18,14 +18,48 @@ import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEn
  * leave or move, which a caller that changes them holds off with a defer scope. The entries are
  * kept and handed out again, so a later call writes over them.
  *
- * Every trait the query names has to be in the tables, and the query keeps them there for as long
- * as it lives. One that the trait domain moved out is brought back before the tables are handed
- * over, which moves rows, so it needs a world where no walk or hook holds a row.
+ * A selection is checked the first time. Its layout is made again when a trait it reads or
+ * tests changes storage, so a layout that keeps tables still has whole ones.
  */
 export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
   const { ctx } = query;
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
-  let layout = ensureSelectionLayout(query, binding);
+  const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
+  const graph = ctx.archetypes;
+  if (graph.leaving !== undefined) guardDyingRow(query, graph);
+  const globals = cache.globals;
+  const values = globals === null ? null : readGlobals(ctx, globals, cache.values);
+  if (values === undefined) return [];
+  if (cache.revision !== graph.revision) refreshTables(query, binding, cache, values);
+  const entries = cache.entries;
+  if (values !== null) writeGlobals(globals!, entries, values);
+  // A column write tells no one, so the traits handed out to write count as written from here,
+  // which also has a sort keyed on one of them read again.
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
+  return entries;
+}
+
+/** A dying entity's row stays in its table while removal hooks run, outside the query. */
+function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
+  if (query.nodes!.includes(getArchetype(graph, graph.leaving!))) {
+    throw new Error(
+      'Koota: tables() cannot hand out a table while one of its entities is being destroyed.'
+    );
+  }
+}
+
+/**
+ * Checks that a selection can be handed out as whole tables and gives its layout the cache that
+ * keeps them.
+ *
+ * Every trait the query names has to be in the tables, and the query keeps them there for as long
+ * as it lives. One that the trait domain moved out is brought back first, which moves rows, so it
+ * needs a world where no walk or hook holds a row.
+ */
+function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
+  const { ctx } = query;
+  let layout = binding.layout!;
   if (layout.globals?.writable) {
     throw new Error(
       'Koota: tables() can only read a trait of the world. Use R(Global(T)) to read it, or each() to write it.'
@@ -60,35 +94,26 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
     }
   }
   query.usesTables = true;
-  // A dying entity's row stays in the table while removal hooks run, outside the query.
-  const { leaving } = ctx.archetypes;
-  if (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving))) {
-    throw new Error(
-      'Koota: tables() cannot hand out a table while one of its entities is being destroyed.'
-    );
+  return (layout.tables = {
+    revision: -1,
+    entries: [],
+    byId: [],
+    globals: layout.globals,
+    values: [],
+  });
+}
+
+/**
+ * Puts the world values read for this call in every entry. A schema record is one object that
+ * updates in place, so only a value stored whole, which can be replaced between calls, is written.
+ */
+function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unknown[]) {
+  const terms = globals.terms;
+  for (let i = 0; i < terms.length; i++) {
+    const { instance, at } = terms[i];
+    if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
+    for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
   }
-  const cache = (layout.tables ??= { revision: -1, entries: [], byId: [], values: [] });
-  const values = readGlobals(ctx, layout.globals, cache.values);
-  if (values === undefined) return [];
-  if (cache.revision !== ctx.archetypes.revision) {
-    refreshTables(query, binding, layout.globals, cache, values);
-  }
-  const entries = cache.entries;
-  if (entries.length === 0) return entries;
-  if (values !== null) {
-    // Schema records update in place. A factory trait can be replaced between calls.
-    const terms = layout.globals!.terms;
-    for (let i = 0; i < terms.length; i++) {
-      const { instance, at } = terms[i];
-      if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
-      for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
-    }
-  }
-  // A column write tells no one, so the traits handed out to write count as written from here,
-  // which also has a sort keyed on one of them read again.
-  const written = binding.written;
-  for (let i = 0; i < written.length; i++) written[i].version++;
-  return entries;
 }
 
 /** Some rows of a matching table are outside the query, or a selected trait is outside the tables. */
@@ -103,7 +128,6 @@ function isPartial(query: QueryInstance, layout: SelectionLayout, columns: numbe
 function refreshTables(
   query: QueryInstance,
   binding: ViewBinding,
-  globals: ColumnGlobals | null,
   cache: TableCache,
   values: unknown[] | null
 ) {
@@ -123,7 +147,7 @@ function refreshTables(
       );
       // World values go in at their place in the selection.
       if (values !== null) {
-        const terms = globals!.terms;
+        const terms = cache.globals!.terms;
         for (let t = 0; t < terms.length; t++) {
           if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
         }
@@ -155,11 +179,10 @@ function createPartialTablesError(query: QueryInstance) {
 }
 
 /**
- * Reads the world values the selection names into the list given. A selection that names none
- * gets null. One whose world lacks a trait it names gets undefined, and no tables.
+ * Reads the world values a selection names into the list given. A world that lacks one of the
+ * traits gives undefined, and the selection has no tables.
  */
-function readGlobals(ctx: WorldContext, globals: ColumnGlobals | null, values: unknown[]) {
-  if (globals === null) return null;
+function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[]) {
   if (ctx.worldEntity === null) return;
   const eid = getEntityId(ctx.worldEntity);
   for (let i = 0; i < globals.terms.length; i++) {
