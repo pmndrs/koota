@@ -63,7 +63,7 @@ function move(position, velocity) {
 moving.each(move)
 ```
 
-Koota detects writes to observed traits in `each`. The records are borrowed for the callback. Call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
+`each` hands the callback a **cursor** for each trait, not a record. A cursor reads and writes the entity's row in place, so a write is in the world at once, and Koota detects writes to observed traits. The cursor moves on to the next row, so do not keep it. Call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
 For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected.
 
@@ -206,7 +206,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a [tuple](../trait/introduction.md#tuples) field is a tuple cursor as in `each`.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 

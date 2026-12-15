@@ -91,7 +91,7 @@ entity.add(View({ visible: false }))
 
 ## Tuples
 
-A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive. This works directly with math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math).
+A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.
 
 ```js
 import { mat4, quat, vec3 } from 'math'
@@ -107,12 +107,41 @@ entity.set(Transform, { position: [1, 2, 3] })
 
 // Tuples are copied in and out, so this array never aliases the store
 const { position } = entity.get(Transform)
+```
 
-// Mutating a tuple in each is detected per component
+In `each` and a view's `get`, a tuple field is a **tuple cursor** and not an array. Storage keeps a tuple as elements of a column, and the cursor reads and writes them there.
+
+```js
 world.query(Transform, Velocity).each((transform, velocity) => {
-  vec3.scaleAndAdd(transform.position, transform.position, velocity.value, delta)
+  const { position, matrix } = transform
+
+  // A tuple of up to four names its elements x, y, z and w
+  position.x += velocity.value.x * delta
+
+  // Any tuple reads and writes by index
+  matrix.set(12, matrix.at(12) + velocity.value.x * delta)
 })
 ```
+
+Math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math), take a copy. `read` copies the tuple out and `write` stores an array's elements.
+
+```js
+const position = vec3.create()
+const velocity = vec3.create()
+
+world.query(Transform, Velocity).each((transform, body) => {
+  transform.position.read(position)
+  vec3.scaleAndAdd(position, position, body.value.read(velocity), delta)
+  transform.position.write(position)
+})
+```
+
+> [!NOTE]
+>
+> - `read()` without an argument returns a new array. In a walk that runs often, pass an array you keep.
+> - `array` and `offset` say where the tuple is stored. Element `i` is `array[offset + i]`, which suits functions that take an array and an index.
+> - A tuple cursor is borrowed like the [cursor](../query/introduction.md#walking-a-query) it came from. Each write that changes an element is detected.
+> - `position[0]` reads nothing, since a tuple cursor is not an array. Development builds throw.
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 

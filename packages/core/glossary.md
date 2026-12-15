@@ -6,7 +6,7 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Entity](src/entity/)**. An entity is both an identity in a world and a handle for accessing its data. Its identity stays the same as its traits and relations change.
 
-**[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
+**[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. A **cursor** is a borrowed position on one entity’s row that reads and writes its fields in place, where a record is a copy of them. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
 
 **[Archetype](src/archetype/)**. A group of entities in a world that share the same set of table traits. Their trait values and sparse traits can differ. Adding or removing a table trait moves an entity to another archetype.
 

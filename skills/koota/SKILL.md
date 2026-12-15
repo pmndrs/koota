@@ -55,8 +55,9 @@ actions(world).spawnPlayer()
 
 **Walks**
 
-- The records `each` passes are borrowed and only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the write back and the change check for a read term, which makes it faster, and assigning to one throws.
+- `each` passes cursors, not records. A cursor reads and writes the entity's row in place and moves on to the next row, so it is only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- A tuple field of a cursor is a tuple cursor, not an array. Use `position.x` (`x`, `y`, `z`, `w` for a tuple of up to four), `position.at(i)` and `position.set(i, value)`. For array math, copy with `position.read(scratch)`, compute, then `position.write(scratch)`. `position[0]` is `undefined`.
+- Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the change check for a read term, which makes it faster for observed traits, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - In callback walks, hooks and `world.defer`, structural changes apply in call order when the outermost scope ends. `set` needs an existing trait, so pass initial values to `spawn` or `add`, or use `upsert`.
 - A deferred `spawn` returns a handle you can use in relations and queued commands. Until it runs, `isAlive()` returns false and queries omit the entity.
@@ -83,7 +84,7 @@ actions(world).spawnPlayer()
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
 - To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
-- What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`, and write a tuple field by assigning it whole. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
+- What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`. A tuple field is a tuple cursor as in `each`. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
 - A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
