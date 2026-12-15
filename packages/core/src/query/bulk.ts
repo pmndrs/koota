@@ -30,7 +30,7 @@ export function destroyViewEntities(view: EntityView) {
 }
 
 /**
- * A table is borrowed for one callback. Keep the handles it showed, since earlier commands
+ * A table is borrowed for one defer scope. Keep the handles it showed, since earlier commands
  * can move those rows or put different entities in their place.
  */
 export function destroyTableEntities(
@@ -49,7 +49,7 @@ export function destroyTableEntities(
   }
   const first = Math.max(0, entities.length - count);
   const table = node && { node, first, version: node.version };
-  // The first command of an outermost walk sees the same rows when it runs.
+  // The first command of an outermost scope sees the same rows when it runs.
   const snapshot =
     table && ctx.deferDepth === 1 && ctx.commandCount === 0 ? undefined : entities.slice(first);
   runCommand(ctx, applyDestroyTable, ctx.worldEntity!, table, snapshot);

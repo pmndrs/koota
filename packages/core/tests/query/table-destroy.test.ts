@@ -13,50 +13,72 @@ describe('Table destruction', () => {
     world.destroy();
   });
 
-  it('destroys only the last rows of the chosen table after the outermost walk', () => {
+  it('destroys only the last rows of the chosen table after the outermost scope', () => {
     const Fixed = trait();
     const points = world.query(Point);
     const moving = Array.from({ length: 4 }, (_, x) => world.spawn(Point({ x })));
     const fixed = world.spawn(Point, Fixed);
     let revision = 0;
 
-    points.eachTable((_, table) => {
-      if (table.entities[0] === fixed) return;
-      revision = table.revision;
-      table.destroy(2);
-      expect(table.count).toBe(4);
-      points.eachTable((_, inner) => {
-        if (inner.id === table.id) expect(inner.entities).toEqual(moving);
-      });
+    world.defer(() => {
+      for (const [, table] of points.tables()) {
+        if (table.entities[0] === fixed) continue;
+        revision = table.revision;
+        table.destroy(2);
+        expect(table.count).toBe(4);
+        expect(table.entities).toEqual(moving);
+      }
     });
 
     expect(points.toArray()).toEqual([moving[0], moving[1], fixed]);
     expect(moving.map((entity) => entity.isAlive())).toEqual([true, true, false, false]);
-    points.eachTable((point, table) => {
-      if (table.entities[0] === fixed) return;
-      expect(table.revision).toBeGreaterThan(revision);
-      expect(point.x.slice(0, table.count)).toEqual(Float32Array.of(0, 1));
-      table.destroyAll();
+    world.defer(() => {
+      for (const [point, table] of points.tables()) {
+        if (table.entities[0] === fixed) continue;
+        expect(table.revision).toBeGreaterThan(revision);
+        expect(point.x.slice(0, table.count)).toEqual(Float32Array.of(0, 1));
+        table.destroyAll();
+      }
     });
     expect(points.toArray()).toEqual([fixed]);
+  });
+
+  it('rejects a borrowed destroy method after the defer scope ends', () => {
+    const point = world.spawn(Point);
+    const destroy = world.defer(() => world.query(Point).tables()[0][1].destroyAll);
+    expect(destroy).toThrow(/world\.defer/);
+    point.destroy();
+    const replacement = world.spawn(Point);
+    world.defer(() => {
+      expect(destroy).toThrow(/world\.defer/);
+      expect(world.query(Point).tables()).toHaveLength(1);
+      expect(destroy).toThrow(/world\.defer/);
+    });
+    expect(replacement.isAlive()).toBe(true);
   });
 
   it('rejects invalid counts, accepts zero and clamps the count to the table', () => {
     const points = world.query(Point);
     const survivors = [world.spawn(Point), world.spawn(Point)];
     world.spawn(Point);
-    points.eachTable((_, { destroy }) => {
-      // @ts-expect-error The count is required.
-      expect(() => destroy()).toThrow(RangeError);
-      for (const count of [-1, 0.5, NaN, Infinity]) {
-        expect(() => destroy(count)).toThrow(RangeError);
+    world.defer(() => {
+      for (const [, { destroy }] of points.tables()) {
+        // @ts-expect-error The count is required.
+        expect(() => destroy()).toThrow(RangeError);
+        for (const count of [-1, 0.5, NaN, Infinity]) {
+          expect(() => destroy(count)).toThrow(RangeError);
+        }
+        destroy(0);
       }
-      destroy(0);
     });
     expect(points).toHaveLength(3);
-    points.eachTable((_, table) => table.destroy(1));
+    world.defer(() => {
+      for (const [, table] of points.tables()) table.destroy(1);
+    });
     expect(points.toArray()).toEqual(survivors);
-    points.eachTable((_, table) => table.destroy(1000));
+    world.defer(() => {
+      for (const [, table] of points.tables()) table.destroy(1000);
+    });
     expect(points).toHaveLength(0);
   });
 
@@ -71,7 +93,7 @@ describe('Table destruction', () => {
       moved.add(Fixed);
       removed.destroy();
       added.add(Point);
-      points.eachTable((_, table) => table.destroy(2));
+      for (const [, table] of points.tables()) table.destroy(2);
       expect(points).toHaveLength(3);
     });
     expect(moved.isAlive()).toBe(false);
@@ -84,7 +106,9 @@ describe('Table destruction', () => {
     const active = world.query(Point, Active);
     expect(active).toHaveLength(66);
 
-    world.query(Point).eachTable((_, table) => table.destroy(35));
+    world.defer(() => {
+      for (const [, table] of world.query(Point).tables()) table.destroy(35);
+    });
     for (let i = 0; i < 35; i++) world.spawn(Point);
     expect(active.toArray()).toEqual(points.slice(0, 31));
     expect(active).toHaveLength(31);
@@ -98,7 +122,9 @@ describe('Table destruction', () => {
     const removed: Entity[] = [];
     world.onRemove(Point, (entity) => removed.push(entity));
 
-    world.query(Point).eachTable((_, { destroyAll }) => destroyAll());
+    world.defer(() => {
+      for (const [, { destroyAll }] of world.query(Point).tables()) destroyAll();
+    });
     expect(removed).toEqual([last, first]);
     expect(child.isAlive()).toBe(false);
   });
@@ -110,10 +136,12 @@ describe('Table destruction', () => {
     world.spawn(Point);
     world.onExit([Point], (entity) => {
       if (entity !== leaving) return;
-      points.eachTable((_, table) => {
-        expect(table.id).toBe(0);
-        expect(table.count).toBe(2);
-        table.destroyAll();
+      world.defer(() => {
+        for (const [, table] of points.tables()) {
+          expect(table.id).toBe(0);
+          expect(table.count).toBe(2);
+          table.destroyAll();
+        }
       });
     });
 

@@ -187,7 +187,9 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
         for (let i = orbiters.length; i < COUNT; i++) world.spawn(Orbiter, Position, Velocity);
       },
       bench: () => {
-        orbiters.eachTable((table) => table.destroy(COUNT / 2));
+        world.defer(() => {
+          for (const [table] of orbiters.tables()) table.destroy(COUNT / 2);
+        });
       },
       snapshot: () => {
         assert.equal(orbiters.length, COUNT / 2);

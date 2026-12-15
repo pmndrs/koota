@@ -144,6 +144,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
+    tableScope: -1,
+    tableReleases: [],
     writeBatch: createWriteBatch(),
     settledCallbacks: undefined,
     settledQueue: [],

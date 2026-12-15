@@ -5,7 +5,8 @@ import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from '../query/bulk';
-import { walkOrderedRows, walkQueryTables } from '../query/row-walk';
+import { walkOrderedRows } from '../query/row-walk';
+import { getQueryTables } from '../query/tables';
 import type { QueryInstance, QueryParameter, QueryView, RowCallback } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
@@ -203,9 +204,8 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   /** Tables are visited whole and as they are stored, so the order has no say here. */
-  eachTable(callback: RowCallback) {
-    walkQueryTables(this.ctx, this.binding.scope as QueryInstance, this.binding, callback);
-    return this;
+  tables() {
+    return getQueryTables(this.binding.scope as QueryInstance, this.binding);
   }
 
   invalidate() {

@@ -65,13 +65,12 @@ actions(world).spawnPlayer()
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
 - `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
-- Pass frame values with `R(Global(Time))` in `each`, `eachRow` and `eachTable`. The world value is read once per walk and passed in selection order. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts a writable `Global(Time)`.
-- Use `eachTable((position, velocity, { count, offset, entities }) => ...)` for whole tables. Row `i` belongs to `entities[i]`. Process only `count` rows. `offset` counts rows in earlier tables. Prefer `eachRow` for sparse filters or sorted results. Neither detects column writes.
-- `eachTable` keeps all row traits in tables, including filters, until the world resets or is destroyed, and brings back any Koota made sparse. A trait set to sparse makes it throw. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
-- In `eachTable`, use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
-- Use `eachTable` for buffer uploads. Upload `count` rows from each table starting at row `offset` in the destination buffer.
+- Use `R(Global(Time))` with `each`, `eachRow` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
+- Inside `world.defer`, loop over `query.tables()` as `[position, velocity, { count, offset, entities }]`. Use only rows below `count`. Row `i` belongs to `entities[i]`. Upload at destination row `offset`. Keep borrowed data inside the scope.
+- `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. Use `eachRow` for sparse filters or sorted results. Both skip change detection.
+- Use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
-- For all-pairs work, nest two `eachTable` calls and loop over both tables' rows inside the inner callback.
+- For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
 
 **Reading and writing**
 

@@ -10,6 +10,8 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Archetype](src/archetype/)**. A group of entities in a world that share the same set of table traits. Their trait values and sparse traits can differ. Adding or removing a table trait moves an entity to another archetype.
 
+**[Table](src/query/tables.ts)**. The rows of one archetype. `query.tables()` borrows its columns until the enclosing `world.defer` returns. Direct writes are visible immediately and skip change detection. Temporary tables write back when the scope ends.
+
 **[Storage](src/storage/)**. How a world organizes a trait’s records. With `table` storage, the default, records are grouped by archetype. With `sparse` storage, an entity can gain or lose the trait without changing archetypes. Which one a trait uses is the trait domain’s choice.
 
 **[Relation](src/relation/)**. A directed link from one entity to another. The link can carry its own record, such as the quantity of an item in a particular inventory.
