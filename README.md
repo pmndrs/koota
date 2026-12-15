@@ -1023,11 +1023,12 @@ A query promises no order. Use an [ordered query view](#ordered-query-views) or 
 
 ### Walking a query
 
-Use `each` to read or update trait records. Use `forEach` when you only need the entity and its index.
+Use `each` to read or update trait values. Use `forEach` when you only need the entity and its index.
 
 ```js
-// Records come in query order, followed by the entity and its index
+// A cursor for each trait comes in query order, followed by the entity and its index
 moving.each((position, velocity, entity, index) => {
+  // A cursor reads and writes the entity's row in place
   position.x += velocity.x
   position.y += velocity.y
 })
@@ -1036,7 +1037,7 @@ moving.each((position, velocity, entity, index) => {
 moving.forEach((entity, index) => draw(entity, index))
 ```
 
-`each` hands the callback a **cursor** for each trait, not a record. A cursor reads and writes the entity's row in place, so a write is in the world at once, and Koota detects writes to observed traits. The cursor moves on to the next row, so do not keep it. Call `entity.get(Position)` to keep a snapshot.
+Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot.
 
 #### Walking columns
 
@@ -1628,40 +1629,31 @@ entity.set(Transform, { position: [1, 2, 3] })
 const { position } = entity.get(Transform)
 ```
 
-In `each` and a view's `get`, a tuple field is a **tuple cursor** and not an array. Storage keeps a tuple as elements of a column, and the cursor reads and writes them there.
+In `each` and a view's `get`, a tuple field is a **tuple cursor**. It reads and writes the stored elements in place and is not an array, so array math such as [pmndrs/math](https://github.com/pmndrs/math) works on a copy.
 
 ```js
-world.query(Transform, Velocity).each((transform, velocity) => {
-  const { position, matrix } = transform
+const p = vec3.create()
+const m = mat4.create()
 
+world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
   // Each element is a property named by its index
   position.$0 += velocity.value.$0 * delta
-  matrix.$12 += velocity.value.$0 * delta
 
   // at and set take the index as a value
-  for (let i = 0; i < 3; i++) position.set(i, position.at(i) + velocity.value.at(i) * delta)
-})
-```
+  for (let i = 1; i < 3; i++) {
+    position.set(i, position.at(i) + velocity.value.at(i) * delta)
+  }
 
-Math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math), take a copy. `read` copies the tuple out and `write` stores an array's elements.
-
-```js
-const position = vec3.create()
-const velocity = vec3.create()
-
-world.query(Transform, Velocity).each((transform, body) => {
-  transform.position.read(position)
-  vec3.scaleAndAdd(position, position, body.value.read(velocity), delta)
-  transform.position.write(position)
+  // Math libraries take arrays, so read copies the tuple out and write stores one
+  matrix.write(mat4.fromTranslation(m, position.read(p)))
 })
 ```
 
 > [!NOTE]
 >
-> - `read()` without an argument returns a new array. In a walk that runs often, pass an array you keep.
-> - `array` and `offset` say where the tuple is stored. Element `i` is `array[offset + i]`, which suits functions that take an array and an index. A write made through `array` is not detected as a change.
-> - A tuple cursor is borrowed like the cursor it came from. Each write that changes an element is detected.
-> - `position[0]` reads nothing, since a tuple cursor is not an array. Write `position.$0`. Development builds throw.
+> - `read()` without an argument returns a new array. In a walk, pass one you keep.
+> - `position[0]` does not work on a tuple cursor. Development builds throw.
+> - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 

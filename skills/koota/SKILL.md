@@ -55,8 +55,8 @@ actions(world).spawnPlayer()
 
 **Walks**
 
-- `each` passes cursors, not records. A cursor reads and writes the entity's row in place and moves on to the next row, so it is only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
-- A tuple field of a cursor is a tuple cursor, not an array. Each element is a property named by its index (`position.$0`, `matrix.$12`), and `position.at(i)` and `position.set(i, value)` take the index as a value. For array math, copy with `position.read(scratch)`, compute, then `position.write(scratch)`. `position[0]` is `undefined`.
+- What `each` passes is a cursor on the entity's row, only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- A tuple field of a cursor is a tuple cursor, not an array: `position.$0`, `position.at(i)`, `position.set(i, value)`, `position.read(out)`, `position.write(array)`. `position[0]` does not work.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the change check for a read term, which makes it faster for observed traits, and assigning to one throws.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - In callback walks, hooks and `world.defer`, structural changes apply in call order when the outermost scope ends. `set` needs an existing trait, so pass initial values to `spawn` or `add`, or use `upsert`.

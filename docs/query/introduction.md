@@ -52,10 +52,11 @@ Read `moving.length` for the count or `moving.first` for the first entity. Use `
 
 ### Walking a query
 
-Use `each` to read or update trait records for each match. The callback receives the records in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
+Use `each` to read or update trait values for each match. The callback receives a cursor for each trait in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
 
 ```js
 function move(position, velocity) {
+  // A cursor reads and writes the entity's row in place
   position.x += velocity.x
   position.y += velocity.y
 }
@@ -63,7 +64,7 @@ function move(position, velocity) {
 moving.each(move)
 ```
 
-`each` hands the callback a **cursor** for each trait, not a record. A cursor reads and writes the entity's row in place, so a write is in the world at once, and Koota detects writes to observed traits. The cursor moves on to the next row, so do not keep it. Call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
+Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
 For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected.
 
