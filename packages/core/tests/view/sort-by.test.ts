@@ -59,20 +59,21 @@ describe('Query sortBy', () => {
 
   it('sorts fractional keys stably across storage pages in either direction', () => {
     const Point = trait({ xy: [0, 0], scale: 1 });
-    const key: SortKeySelector<typeof Point> = (point) => point.xy[1] * point.scale;
+    const key: SortKeySelector<typeof Point> = (point) => point.xy.$1 * point.scale;
+    const keyOf = (entity: Entity) => entity.get(Point)!.xy[1] * entity.get(Point)!.scale;
     const entities = Array.from({ length: 2050 }, (_, i) =>
       world.spawn(Point({ xy: [i, ((i * 7919) % 31) / 10 - 1.5], scale: 1 + (i % 3) }))
     );
     const query = world.query(Point);
     const sorted = query.sortBy(Point, key);
-    const compare = (a: Entity, b: Entity) => key(a.get(Point)!) - key(b.get(Point)!);
+    const compare = (a: Entity, b: Entity) => keyOf(a) - keyOf(b);
     const expected = entities.slice().sort(compare);
     expect(sorted.entities).toEqual(expected);
     expect(query.sortBy(Point, (point) => -key(point)).entities).toEqual(
       entities.slice().sort((a, b) => compare(b, a))
     );
     query.each((point) => {
-      point.xy[1] = -point.xy[1];
+      point.xy.$1 = -point.xy.$1;
     });
     expected.sort(compare);
     expect(sorted.entities).toEqual(expected);

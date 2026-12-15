@@ -91,7 +91,7 @@ entity.add(View({ visible: false }))
 
 ## Tuples
 
-A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive. This works directly with math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math).
+A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.
 
 ```js
 import { mat4, quat, vec3 } from 'math'
@@ -107,12 +107,33 @@ entity.set(Transform, { position: [1, 2, 3] })
 
 // Tuples are copied in and out, so this array never aliases the store
 const { position } = entity.get(Transform)
+```
 
-// Mutating a tuple in each is detected per component
-world.query(Transform, Velocity).each((transform, velocity) => {
-  vec3.scaleAndAdd(transform.position, transform.position, velocity.value, delta)
+In `each` and a view's `get`, a tuple field is a **tuple cursor**. It reads and writes the stored elements in place and is not an array, so array math such as [pmndrs/math](https://github.com/pmndrs/math) works on a copy.
+
+```js
+const p = vec3.create()
+const m = mat4.create()
+
+world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
+  // Each element is a property named by its index
+  position.$0 += velocity.value.$0 * delta
+
+  // at and set take the index as a value
+  for (let i = 1; i < 3; i++) {
+    position.set(i, position.at(i) + velocity.value.at(i) * delta)
+  }
+
+  // Math libraries take arrays, so read copies the tuple out and write stores one
+  matrix.write(mat4.fromTranslation(m, position.read(p)))
 })
 ```
+
+> [!NOTE]
+>
+> - `read()` without an argument returns a new array. In a walk, pass one you keep.
+> - `position[0]` does not work on a tuple cursor. Development builds throw.
+> - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 

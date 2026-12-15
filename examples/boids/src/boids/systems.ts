@@ -8,6 +8,7 @@ import { Acceleration, FlockBounds, Position, Velocity } from './traits';
 
 export function applyCohesion(world: World) {
   const center = vec3.create();
+  const scratch = vec3.create();
   const positions = world.query(R(Position));
 
   world
@@ -15,32 +16,37 @@ export function applyCohesion(world: World) {
     .each(({ value: acceleration }, { value: position }, neighbors) => {
       vec3.zero(center);
       for (const neighbor of neighbors) {
-        vec3.add(center, center, positions.get(neighbor).value);
+        vec3.add(center, center, positions.get(neighbor).value.read(scratch));
       }
       vec3.scale(center, center, 1 / neighbors.length);
-      vec3.subtract(center, center, position);
-      vec3.scaleAndAdd(acceleration, acceleration, center, flockSettings.cohesion);
+      vec3.subtract(center, center, position.read(scratch));
+      acceleration.read(scratch);
+      acceleration.write(vec3.scaleAndAdd(scratch, scratch, center, flockSettings.cohesion));
     });
 }
 
 export function applySeparation(world: World) {
   const offset = vec3.create();
+  const own = vec3.create();
+  const scratch = vec3.create();
   const positions = world.query(R(Position));
   const { personalSpace, separation } = flockSettings;
 
   world
     .query(Acceleration, R(Position), NeighborOf('*'))
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
+      position.read(own);
       for (const neighbor of neighbors) {
-        vec3.subtract(offset, position, positions.get(neighbor).value);
+        vec3.subtract(offset, own, positions.get(neighbor).value.read(scratch));
         const distance = vec3.length(offset);
         if (distance >= personalSpace) continue;
         if (distance === 0) {
           // Coincident neighbors have no direction between them. Give the pair opposite nudges.
-          acceleration[0] += entity < neighbor ? -separation : separation;
+          acceleration.$0 += entity < neighbor ? -separation : separation;
         } else {
           const strength = separation * (1 - distance / personalSpace);
-          vec3.scaleAndAdd(acceleration, acceleration, offset, strength / distance);
+          acceleration.read(scratch);
+          acceleration.write(vec3.scaleAndAdd(scratch, scratch, offset, strength / distance));
         }
       }
     });
@@ -48,6 +54,7 @@ export function applySeparation(world: World) {
 
 export function applyAlignment(world: World) {
   const mean = vec3.create();
+  const scratch = vec3.create();
   const velocities = world.query(R(Velocity));
 
   world
@@ -55,11 +62,12 @@ export function applyAlignment(world: World) {
     .each(({ value: acceleration }, { value: velocity }, neighbors) => {
       vec3.zero(mean);
       for (const neighbor of neighbors) {
-        vec3.add(mean, mean, velocities.get(neighbor).value);
+        vec3.add(mean, mean, velocities.get(neighbor).value.read(scratch));
       }
       vec3.scale(mean, mean, 1 / neighbors.length);
-      vec3.subtract(mean, mean, velocity);
-      vec3.scaleAndAdd(acceleration, acceleration, mean, flockSettings.alignment);
+      vec3.subtract(mean, mean, velocity.read(scratch));
+      acceleration.read(scratch);
+      acceleration.write(vec3.scaleAndAdd(scratch, scratch, mean, flockSettings.alignment));
     });
 }
 

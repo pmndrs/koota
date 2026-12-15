@@ -5,8 +5,12 @@ import { Time } from '../time/traits';
 import { Bullet } from './traits';
 
 export function updateBullets(world: World) {
+  const position = vec3.create();
+  const direction = vec3.create();
   world.query(Bullet, Transform, R(Global(Time))).each((bullet, transform, { delta }, entity) => {
-    vec3.scaleAndAdd(transform.position, transform.position, bullet.direction, bullet.speed * delta);
+    transform.position.read(position);
+    vec3.scaleAndAdd(position, position, bullet.direction.read(direction), bullet.speed * delta);
+    transform.position.write(position);
     bullet.age += delta;
     if (bullet.age >= bullet.lifetime) entity.destroy();
   });

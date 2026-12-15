@@ -105,17 +105,20 @@ describe('query get', () => {
     world.destroy();
   });
 
-  it('reads a tuple field as a copy and writes it by assignment', () => {
+  it('reads and writes a tuple field in place and tells of each change', () => {
     const world = createWorld();
     const Color = trait({ rgb: [0, 0, 0] });
     const entity = world.spawn(Color({ rgb: [9, 8, 7] }));
-    const colors = world.query(Color);
+    let heard = 0;
+    world.onChange(Color, () => heard++);
 
-    const color = colors.get(entity);
-    expect(color.rgb).toEqual([9, 8, 7]);
-    color.rgb = [1, 2, 3];
-    expect(color.rgb).toEqual([1, 2, 3]);
-    expect(entity.get(Color)).toEqual({ rgb: [1, 2, 3] });
+    const color = world.query(Color).get(entity);
+    expect(color.rgb.read()).toEqual([9, 8, 7]);
+    // A tuple written whole is one change.
+    color.rgb.write([1, 2, 3]);
+    color.rgb.$1 = 5;
+    expect(entity.get(Color)).toEqual({ rgb: [1, 5, 3] });
+    expect(heard).toBe(2);
     world.destroy();
   });
 

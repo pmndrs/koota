@@ -140,7 +140,7 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 
 ## Read
 
-The `Read` modifier hands `each` values it only reads. The walk does not write them back or check them for changes, which makes walks over observed traits and tuple fields faster.
+The `Read` modifier hands `each` values it only reads. The walk does not check them for changes, which makes walks over observed traits faster.
 
 ```js
 import { Read, R } from 'koota'
@@ -177,9 +177,9 @@ moving.eachRow((position, velocity, time, row) => {
 
 > [!NOTE]
 >
-> - A tuple field arrives as a copy, so a write to its elements is dropped.
+> - A tuple field arrives as a tuple cursor without setters, `set` or `write`.
 > - A trait made from a callback arrives as its stored value, and a change made to that object goes unnoticed.
-> - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`, and when it has tuple fields. For other traits the walk runs at the same speed.
+> - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`. For other traits the walk runs at the same speed.
 > - `Read` is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Tracking modifiers

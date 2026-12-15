@@ -52,10 +52,11 @@ Read `moving.length` for the count or `moving.first` for the first entity. Use `
 
 ### Walking a query
 
-Use `each` to read or update trait records for each match. The callback receives the records in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
+Use `each` to read or update trait values for each match. The callback receives a cursor for each trait in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
 
 ```js
 function move(position, velocity) {
+  // A cursor reads and writes the entity's row in place
   position.x += velocity.x
   position.y += velocity.y
 }
@@ -63,7 +64,7 @@ function move(position, velocity) {
 moving.each(move)
 ```
 
-Koota detects writes to observed traits in `each`. The records are borrowed for the callback. Call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
+Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
 For a dense walk of data, iterating columns is faster. `eachRow` is a lean, column based walk. It passes no entity and its writes are not detected.
 
@@ -226,7 +227,7 @@ world.query(Position, Targeting('*')).each((position, target) => {
 })
 ```
 
-Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a tuple field is written by assigning it whole.
+Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a [tuple](../trait/introduction.md#tuples) field is a tuple cursor as in `each`.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
