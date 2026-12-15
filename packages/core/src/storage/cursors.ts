@@ -6,7 +6,31 @@ import { getStride } from './schema';
 import { $pages, createPage } from './stores';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
-type CursorColumn = { growing: boolean; narrows: boolean };
+/** What a cursor needs to know of a field's column. The array names the kind of array it is. */
+type CursorColumn = { growing: boolean; narrows: boolean; array: string };
+
+/**
+ * What each source compiled to, by its text. Traits whose cursors come to the same source share
+ * one class. V8 already gives every closure of one source the same feedback, so a class for each
+ * trait would only add a shape for code V8 cannot tell apart. Shared code that many traits reach,
+ * such as a function handed their tuple cursors, would then see more shapes than V8 tracks.
+ * Whatever a source is bound to has to follow from its text.
+ */
+const compiled = new Map<string, unknown>();
+
+function compileOnce<T>(source: string, bound?: Map<string, unknown>): T {
+  let result = compiled.get(source);
+  if (result === undefined) {
+    result = bound
+      ? new Function(...bound.keys(), source)(...bound.values())
+      : new Function(source)();
+    compiled.set(source, result);
+  }
+  return result as T;
+}
+
+/** The name the sources that use a tuple cursor class are bound to it by. */
+const tupleNames = new Map<unknown, string>();
 
 /**
  * Source for the loop over sparse pages, which belongs to this storage along with the cursors it
@@ -63,7 +87,11 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   const columns = keys.map((key): CursorColumn => {
     const field = (schema as Record<string, unknown>)[key];
     const numeric = field instanceof NumericField;
-    return { growing: table && numeric, narrows: numeric && field.array !== Float64Array };
+    return {
+      growing: table && numeric,
+      narrows: numeric && field.array !== Float64Array,
+      array: numeric ? field.array.name : 'Array',
+    };
   });
   // No schema field can shadow an internal slot, including fields that begin with dollars.
   let prefix = '$';
@@ -82,11 +110,15 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       return new Cursors();
     },
     createFixed() {
-      Fixed ??= new Function(
-        `'use strict';
-        ${createCursorClassSource('Fixed', keys, strides, columns, prefix, 'write', true)}
-        return Fixed;`
-      )() as new () => object;
+      if (Fixed === undefined) {
+        const bound = new Map<string, unknown>();
+        Fixed = compileOnce<new () => object>(
+          `'use strict';
+          ${createCursorClassSource(bound, 'Fixed', keys, strides, columns, prefix, 'write', true)}
+          return Fixed;`,
+          bound
+        );
+      }
       return new Fixed();
     },
     createLookup(kind, store, tell) {
@@ -139,8 +171,10 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
     createReader(store, visit) {
       if (reader === undefined) {
         const source = this.compile('record', 'store');
-        reader = new Function(`'use strict';
-          ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+        const bound = new Map<string, unknown>();
+        reader = compileOnce<CursorCompiler['createReader']>(
+          `'use strict';
+          ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
           return function (store, visit) {
             var record = new Read();
             return function read(entities) {
@@ -149,7 +183,9 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
               ${source.init}
               ${compileSparseLoop(source.bind, `${source.seek} visit(record, i);`)}
             };
-          };`)() as CursorCompiler['createReader'];
+          };`,
+          bound
+        );
       }
       return reader(store, visit);
     },
@@ -157,11 +193,13 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       if (tableReader === undefined) {
         const source = this.compile('record', 'store', 'tp', 'row');
         const first = JSON.stringify(keys[0]);
-        tableReader = new Function(
-          '$pages',
-          'createPage',
+        const bound = new Map<string, unknown>([
+          ['$pages', $pages],
+          ['createPage', createPage],
+        ]);
+        tableReader = compileOnce<CursorCompiler['createTableReader']>(
           `'use strict';
-          ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+          ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
           return function (rows, store, visit) {
             var record = new Read();
             var first = store[${first}];
@@ -201,8 +239,9 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
                 }
               }
             };
-          };`
-        )($pages, createPage) as CursorCompiler['createTableReader'];
+          };`,
+          bound
+        );
       }
       return tableReader(rows, store, visit);
     },
@@ -228,12 +267,13 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       const seek: string[] = [];
       if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
 
-      // A growing table shares one page with eachRow. Other columns bind directly.
-      if (columns.some((column) => column.growing)) {
+      // Scalar fields of a growing table share one page with eachRow. Other columns bind directly.
+      if (columns.some((column, k) => column.growing && strides[k] === 0)) {
         hoist = `var ${cursor}pages = ${store}[$pages];`;
-        bind.push(`var ${cursor}page = ${cursor}pages[${page}] ??= createPage(${store}, ${page});`);
-        if (columns.some((column, k) => column.growing && strides[k] === 0))
-          bind.push(`${cursor}.${prefix}page = ${cursor}page;`);
+        bind.push(
+          `var ${cursor}page = ${cursor}pages[${page}] ??= createPage(${store}, ${page});`,
+          `${cursor}.${prefix}page = ${cursor}page;`
+        );
       }
       keys.forEach((key, k) => {
         const column = `${store}[${JSON.stringify(key)}][${page}]`;
@@ -242,10 +282,11 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
           return;
         }
         // A tuple cursor takes its column when the walk binds and the index of its row's first
-        // element when the walk moves. The elements stay where they are.
+        // element when the walk moves. The elements stay where they are. A walk holds back
+        // whatever would grow a column, so the one it bound stays the column until it ends.
         const tuple = `${cursor}t${k}`;
         init.push(`var ${tuple} = ${cursor}.${prefix}t${k};`);
-        bind.push(`${tuple}.${prefix}a = ${columns[k].growing ? `${cursor}page` : column};`);
+        bind.push(`${tuple}.${prefix}a = ${column};`);
         seek.push(`${tuple}.${prefix}b = ${offset} * ${strides[k]};`);
       });
       return {
@@ -270,14 +311,16 @@ function compileCursorSetClass(
   columns: CursorColumn[],
   prefix: string
 ): new () => CursorSet {
-  return new Function(
+  const bound = new Map<string, unknown>();
+  return compileOnce(
     `'use strict';
-    ${createCursorClassSource('Write', keys, strides, columns, prefix, 'write')}
-    ${createCursorClassSource('Plain', keys, strides, columns, prefix, 'plain')}
-    ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+    ${createCursorClassSource(bound, 'Write', keys, strides, columns, prefix, 'write')}
+    ${createCursorClassSource(bound, 'Plain', keys, strides, columns, prefix, 'plain')}
+    ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
     function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
-    return Cursors;`
-  )();
+    return Cursors;`,
+    bound
+  );
 }
 
 /**
@@ -287,7 +330,7 @@ function compileCursorSetClass(
  * every entity. V8 would otherwise load a value there again for each one.
  */
 function compileCopyClass(keys: string[], strides: number[], prefix: string): new () => object {
-  const tuples: string[] = [];
+  const bound = new Map<string, unknown>();
   const slots = [0, 1, 2, 3, 4].map((pad) => hidden(`${prefix}pad${pad}`, '0'));
   strides.forEach((stride, k) =>
     slots.push(hidden(`${prefix}v${k}`, stride === 0 ? '0' : `[${'0,'.repeat(stride)}]`))
@@ -295,25 +338,31 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
   const fields = keys.map((key, k) => {
     let get = `return this.${prefix}v${k};`;
     if (strides[k] !== 0) {
-      tuples.push(
-        createTupleClassSource(`CopyT${k}`, strides[k], `this.${prefix}a`, '', prefix, 'read')
+      const Tuple = ensureTupleClass(
+        bound,
+        'Array',
+        strides[k],
+        `this.${prefix}a`,
+        '',
+        prefix,
+        'read'
       );
-      slots.push(hidden(`${prefix}t${k}`, `new CopyT${k}(this, this.${prefix}v${k})`));
+      slots.push(hidden(`${prefix}t${k}`, `new ${Tuple}(this, this.${prefix}v${k})`));
       get = `return this.${prefix}t${k};`;
     }
     return fieldAccessors(key, get);
   });
-  return new Function(
+  return compileOnce(
     `'use strict';
-    ${tuples.join('\n    ')}
     function CopyFieldSet() { ${fields.join(' ')} }
     var CopyFields = new CopyFieldSet();
     function Copy() {
       ${slots.join(' ')}
       Object.defineProperties(this, CopyFields);
     }
-    return Copy;`
-  )();
+    return Copy;`,
+    bound
+  );
 }
 
 /**
@@ -341,7 +390,8 @@ function compileLookupClass(
   kind: CursorKind | 'read'
 ): new (...bound: unknown[]) => object {
   const tell = (owner: string) => `${owner}.${prefix}tell(${owner}.${prefix}e);`;
-  const tuples: string[] = [];
+  const bound = new Map<string, unknown>();
+  const owner = JSON.stringify(['Lookup', keys, strides, columns, prefix]);
   const slots: string[] = [];
   const accessors = keys.map((key, k) => {
     const narrows = columns[k].narrows;
@@ -354,19 +404,18 @@ function compileLookupClass(
         : `${column('this')}[this.${prefix}o] = v;`;
     if (stride === 0) slots.push(hidden(`${prefix}${k}`, `l${k}`));
     else {
-      tuples.push(
-        createTupleClassSource(
-          `LookupT${k}`,
-          stride,
-          `this.${prefix}a[this.${prefix}p]`,
-          `this.${prefix}b`,
-          prefix,
-          kind,
-          narrows,
-          `var c = this.${prefix}c; ${tell('c')}`
-        )
+      const Tuple = ensureTupleClass(
+        bound,
+        kind === 'write' ? owner : columns[k].array,
+        stride,
+        `this.${prefix}a[this.${prefix}p]`,
+        `this.${prefix}b`,
+        prefix,
+        kind,
+        narrows,
+        `var c = this.${prefix}c; ${tell('c')}`
       );
-      slots.push(hidden(`${prefix}t${k}`, `new LookupT${k}(this, l${k})`));
+      slots.push(hidden(`${prefix}t${k}`, `new ${Tuple}(this, l${k})`));
       get = `return this.${prefix}t${k};`;
       set = '';
     }
@@ -377,17 +426,17 @@ function compileLookupClass(
   while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
   slots.push(hidden(`${prefix}p`, '0'), hidden(`${prefix}o`, '0'));
   if (kind === 'write') slots.push(hidden(`${prefix}e`, '0'), hidden(`${prefix}tell`, 'tell'));
-  return new Function(
+  return compileOnce(
     `'use strict';
-    ${tuples.join('\n    ')}
     function LookupFieldSet() { ${accessors.join(' ')} }
     var LookupFields = new LookupFieldSet();
     function Lookup(tell, ${keys.map((_, k) => `l${k}`).join(', ')}) {
       ${slots.join(' ')}
       Object.defineProperties(this, LookupFields);
     }
-    return Lookup;`
-  )();
+    return Lookup;`,
+    bound
+  );
 }
 
 /**
@@ -425,9 +474,16 @@ function hidden(slot: string, value: string) {
  *
  * A read cursor has no setters and no set or write. A write cursor runs the given statement
  * when a write changes a stored value, once for a tuple written whole.
+ *
+ * Tuple fields whose class comes to the same source share it, whichever trait they belong to, so
+ * code handed the tuple cursors of many traits sees few shapes. The separate text keeps apart
+ * what must not share. Columns of another kind of array would have every element read tell the
+ * kinds apart. The write cursors of another trait raise their flag on a cursor of another class.
+ * Returns the name the class is bound by, for the source that makes the tuple cursors.
  */
-function createTupleClassSource(
-  Tuple: string,
+function ensureTupleClass(
+  bound: Map<string, unknown>,
+  separate: string,
   stride: number,
   column: string,
   base: string,
@@ -500,11 +556,19 @@ function createTupleClassSource(
     hidden(`${prefix}b`, '0'),
     hidden(`${prefix}p`, '0'),
   ];
-  return `function ${Tuple}(c, a) { ${slots.join(' ')} Object.preventExtensions(this); }
-    Object.defineProperties(${Tuple}.prototype, { ${members.join('\n      ')} });`;
+  const source = `'use strict'; ${JSON.stringify(separate)};
+    function Tuple(c, a) { ${slots.join(' ')} Object.preventExtensions(this); }
+    Object.defineProperties(Tuple.prototype, { ${members.join('\n      ')} });
+    return Tuple;`;
+  const Tuple = compileOnce(source);
+  let name = tupleNames.get(Tuple);
+  if (name === undefined) tupleNames.set(Tuple, (name = `T${tupleNames.size}`));
+  bound.set(name, Tuple);
+  return name;
 }
 
 function createCursorClassSource(
+  bound: Map<string, unknown>,
   Cursor: string,
   keys: string[],
   strides: number[],
@@ -515,7 +579,7 @@ function createCursorClassSource(
 ) {
   // Schema fields are enumerable own properties. Every cursor of this kind shares their accessors.
   const slots: string[] = [];
-  const tuples: string[] = [];
+  const owner = JSON.stringify([Cursor, keys, strides, columns, prefix]);
   const accessors = keys.map((key, k) => {
     const data = columns[k].growing
       ? `this.${prefix}page[${JSON.stringify(key)}]`
@@ -528,19 +592,16 @@ function createCursorClassSource(
     if (strides[k] === 0) {
       if (!columns[k].growing) slots.push(hidden(`${prefix}${k}`, 'null'));
     } else {
-      // The tuple cursor holds its column, or the page that names it when the column can grow.
-      const Tuple = `${Cursor}T${k}`;
-      tuples.push(
-        createTupleClassSource(
-          Tuple,
-          strides[k],
-          columns[k].growing ? `this.${prefix}a[${JSON.stringify(key)}]` : `this.${prefix}a`,
-          `this.${prefix}b`,
-          prefix,
-          kind,
-          columns[k].narrows,
-          `this.${prefix}c.${prefix}changed = true;`
-        )
+      const Tuple = ensureTupleClass(
+        bound,
+        kind === 'write' ? owner : columns[k].array,
+        strides[k],
+        `this.${prefix}a`,
+        `this.${prefix}b`,
+        prefix,
+        kind,
+        columns[k].narrows,
+        `this.${prefix}c.${prefix}changed = true;`
       );
       slots.push(hidden(`${prefix}t${k}`, `new ${Tuple}(this, null)`));
       get = `return this.${prefix}t${k};`;
@@ -558,8 +619,7 @@ function createCursorClassSource(
   slots.splice(offset, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
   // The accessors are kept in an object with a constructor of its own. A literal with the schema's
   // keys would share its shape with an app's own objects that have the same keys.
-  return `${tuples.join('\n    ')}
-    function ${Cursor}FieldSet() { ${accessors.join(' ')} }
+  return `function ${Cursor}FieldSet() { ${accessors.join(' ')} }
     var ${Cursor}Fields = new ${Cursor}FieldSet();
     function ${Cursor}() {
       ${slots.join(' ')}
