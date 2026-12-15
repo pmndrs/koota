@@ -119,6 +119,33 @@ describe('query get', () => {
     world.destroy();
   });
 
+  it('loads and writes tuples lazily on multi-field lookup cursors', () => {
+    const world = createWorld();
+    const Transform = trait({ position: [0, 0, 0], scale: [1, 1, 1], mass: 1 });
+    const a = world.spawn(Transform({ position: [1, 2, 3], scale: [2, 2, 2], mass: 5 }));
+    const b = world.spawn(Transform({ position: [4, 5, 6], scale: [3, 3, 3], mass: 8 }));
+    const transforms = world.query(Transform);
+    const changed: number[] = [];
+    world.onChange(Transform, (entity) => changed.push(entity.get(Transform)!.mass));
+
+    // Read only scalar, then assign one tuple without reading it first.
+    const cursor = transforms.get(a);
+    expect(cursor.mass).toBe(5);
+    cursor.position = [1, 2, 3];
+    expect(changed).toEqual([]);
+    cursor.position = [7, 8, 9];
+    expect(cursor.position).toEqual([7, 8, 9]);
+    expect(cursor.scale).toEqual([2, 2, 2]);
+    expect(changed).toEqual([5]);
+
+    // Moving to another entity refreshes lazily loaded tuple copies.
+    transforms.get(b);
+    expect(cursor.position).toEqual([4, 5, 6]);
+    expect(cursor.scale).toEqual([3, 3, 3]);
+    expect(a.get(Transform)).toEqual({ position: [7, 8, 9], scale: [2, 2, 2], mass: 5 });
+    world.destroy();
+  });
+
   it('finds entities through an ordered view and its selections', () => {
     const world = createWorld();
     const Position = trait({ x: 0 });

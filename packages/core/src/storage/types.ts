@@ -274,8 +274,8 @@ export type CursorKind = 'write' | 'plain';
 /**
  * A cursor stands in for a SoA record during a walk. Scalar fields read and write the bound page
  * at the current offset, so nothing is copied per entity. A tuple field is an array the cursor
- * owns, filled when the cursor moves and stored back after the callback. A read cursor has no
- * setters and nothing of it is stored back.
+ * owns, filled when the cursor moves or on first access for multi-field traits, and stored back
+ * after the callback when touched. A read cursor has no setters and nothing of it is stored back.
  */
 export type CursorSet = Record<CursorKind | 'read', object>;
 

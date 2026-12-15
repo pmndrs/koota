@@ -6,6 +6,7 @@ import { $pages, createPage } from './stores';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
 type CursorColumn = { growing: boolean; narrows: boolean };
+type TupleLayout = { bits: number[]; count: number; lazy: boolean };
 
 /**
  * Source for the loop over sparse pages, which belongs to this storage along with the cursors it
@@ -59,6 +60,11 @@ function trackedWrite(target: string, value: string, then: string, narrows: bool
 export function createCursorCompiler(schema: Schema, table = false): CursorCompiler {
   const keys = Object.keys(schema);
   const strides = keys.map((key) => getStride(schema, key));
+  const bits: number[] = [];
+  let count = 0;
+  for (let k = 0; k < strides.length; k++) bits.push(strides[k] > 0 ? 1 << count++ : 0);
+  // Single-field tuple traits stay eager so tight walks avoid flag checks and keep locals in SSA.
+  const tuples: TupleLayout = { bits, count, lazy: count > 0 && count <= 30 && keys.length > 1 };
   const columns = keys.map((key): CursorColumn => {
     const field = (schema as Record<string, unknown>)[key];
     const numeric = field instanceof NumericField;
@@ -77,23 +83,37 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
     create() {
-      Cursors ??= compileCursorSetClass(keys, strides, columns, prefix);
+      Cursors ??= compileCursorSetClass(keys, strides, columns, tuples, prefix);
       return new Cursors();
     },
     createFixed() {
       Fixed ??= new Function(
         `'use strict';
-        ${createCursorClassSource('Fixed', keys, strides, columns, prefix, 'write', true)}
+        ${createCursorClassSource('Fixed', keys, strides, columns, tuples, prefix, 'write', true)}
         return Fixed;`
       )() as new () => object;
       return new Fixed();
     },
     createLookup(kind, store, tell) {
-      const Lookup = (Lookups[kind] ??= compileLookupClass(keys, strides, columns, prefix, kind));
+      const Lookup = (Lookups[kind] ??= compileLookupClass(
+        keys,
+        strides,
+        columns,
+        tuples,
+        prefix,
+        kind
+      ));
       const lists = store as Record<string, unknown>;
       return new Lookup(tell, ...keys.map((key) => lists[key]));
     },
     compileLookup(cursor, page, offset) {
+      if (tuples.lazy) {
+        return {
+          init: '',
+          seek: `${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset}; ${cursor}.${prefix}m = 0;`,
+          entity: `${cursor}.${prefix}e`,
+        };
+      }
       const init: string[] = [];
       const seek = [`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset};`];
       keys.forEach((_, k) => {
@@ -141,7 +161,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       if (reader === undefined) {
         const source = this.compile('record', 'store');
         reader = new Function(`'use strict';
-          ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+          ${createCursorClassSource('Read', keys, strides, columns, tuples, prefix, 'read')}
           return function (store, visit) {
             var record = new Read();
             return function read(entities) {
@@ -162,7 +182,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
           '$pages',
           'createPage',
           `'use strict';
-          ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+          ${createCursorClassSource('Read', keys, strides, columns, tuples, prefix, 'read')}
           return function (rows, store, visit) {
             var record = new Read();
             var first = store[${first}];
@@ -212,14 +232,17 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       const locals: string[] = [];
       keys.forEach((key, k) => {
         const column = `${store}[${JSON.stringify(key)}][pg]`;
-        if (strides[k] === 0) {
+        if (strides[k] === 0 || tuples.lazy) {
           stored.push(`${cursor}.${prefix}${k} = ${column};`);
-        } else
+        }
+        if (strides[k] > 0) {
           locals.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k}, ${cursor}p${k} = ${column};`);
+        }
       });
       if (stored.length === 0) return;
       // A cursor's columns start out null, so the first one says whether its page was ever met.
-      const unbound = `${cursor}.${prefix}${strides.indexOf(0)} === null`;
+      const firstStored = tuples.lazy ? 0 : strides.indexOf(0);
+      const unbound = `${cursor}.${prefix}${firstStored} === null`;
       return `${cursor} = ${pool}[pg]; if (${unbound}) { ${stored.join(' ')} } ${locals.join(' ')}`;
     },
     compile(cursor, store, page = 'pg', offset = 'off') {
@@ -230,13 +253,16 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       const plain: string[] = [];
       const write: string[] = [];
       const changed = `${cursor}.${prefix}changed`;
-      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
+      if (tuples.lazy || strides.some((stride) => stride === 0)) {
+        seek.push(`${cursor}.${prefix}o = ${offset};`);
+      }
+      if (tuples.lazy) seek.push(`${cursor}.${prefix}m = 0;`);
 
       // A growing table shares one page with eachRow. Sparse columns bind directly.
       if (columns.some((column) => column.growing)) {
         hoist = `var ${cursor}pages = ${store}[$pages];`;
         bind.push(`var ${cursor}page = ${cursor}pages[${page}] ??= createPage(${store}, ${page});`);
-        if (columns.some((column, k) => column.growing && strides[k] === 0))
+        if (tuples.lazy || columns.some((column, k) => column.growing && strides[k] === 0))
           bind.push(`${cursor}.${prefix}page = ${cursor}page;`);
       }
       keys.forEach((key, k) => {
@@ -249,6 +275,28 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
         // Tuple copies keep their identity throughout the walk, including tuple assignments.
         init.push(`var ${cursor}t${k} = ${cursor}.${prefix}t${k};`);
         const data = `${cursor}p${k}`;
+        if (tuples.lazy) {
+          if (!columns[k].growing) {
+            bind.push(`${cursor}.${prefix}${k} = ${column}; var ${data} = ${column};`);
+          }
+          const load = columns[k].growing
+            ? `var ${data} = ${cursor}page[${JSON.stringify(key)}];`
+            : '';
+          const base = `var ${cursor}b${k} = ${offset} * ${stride};`;
+          const plainStores: string[] = [];
+          const writeStores: string[] = [];
+          for (let c = 0; c < stride; c++) {
+            const stored = `${data}[${cursor}b${k}${c ? ` + ${c}` : ''}]`;
+            const copy = `${cursor}t${k}[${c}]`;
+            plainStores.push(`${stored} = ${copy};`);
+            writeStores.push(trackedWrite(stored, copy, `${changed} = true;`, columns[k].narrows));
+          }
+          const guard =
+            tuples.count === 1 ? `${cursor}.${prefix}m !== 0` : `${cursor}m & ${tuples.bits[k]}`;
+          plain.push(`if (${guard}) { ${load} ${base} ${plainStores.join(' ')} }`);
+          write.push(`if (${guard}) { ${load} ${base} ${writeStores.join(' ')} }`);
+          return;
+        }
         if (columns[k].growing) {
           // A callback can grow the table between reading and writing a tuple.
           const load = `${data} = ${cursor}page[${JSON.stringify(key)}];`;
@@ -266,12 +314,20 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
         }
       });
 
+      const wrapFlush = (parts: string[]) => {
+        if (parts.length === 0) return '';
+        if (tuples.lazy && tuples.count > 1) {
+          return `if (${cursor}.${prefix}m !== 0) { var ${cursor}m = ${cursor}.${prefix}m; ${parts.join(' ')} }`;
+        }
+        return parts.join(' ');
+      };
+
       return {
         hoist,
         init: init.join(' '),
         bind: bind.join(' '),
         seek: seek.join(' '),
-        flush: { plain: plain.join(' '), write: write.join(' ') },
+        flush: { plain: wrapFlush(plain), write: wrapFlush(write) },
         changed,
       };
     },
@@ -287,13 +343,14 @@ function compileCursorSetClass(
   keys: string[],
   strides: number[],
   columns: CursorColumn[],
+  tuples: TupleLayout,
   prefix: string
 ): new () => CursorSet {
   return new Function(
     `'use strict';
-    ${createCursorClassSource('Write', keys, strides, columns, prefix, 'write')}
-    ${createCursorClassSource('Plain', keys, strides, columns, prefix, 'plain')}
-    ${createCursorClassSource('Read', keys, strides, columns, prefix, 'read')}
+    ${createCursorClassSource('Write', keys, strides, columns, tuples, prefix, 'write')}
+    ${createCursorClassSource('Plain', keys, strides, columns, tuples, prefix, 'plain')}
+    ${createCursorClassSource('Read', keys, strides, columns, tuples, prefix, 'read')}
     function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
     return Cursors;`
   )();
@@ -336,8 +393,9 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
  * numbers however many fields the trait has, and a column that grows under the cursor is still
  * found.
  *
- * A tuple field is read as a copy filled at the lookup and written by assigning it whole. A
- * write cursor tells of each write that changes a value, for the entity the lookup left on it.
+ * A tuple field is read as a copy and written by assigning it whole. On multi-field traits the
+ * copy fills on first access for the current row. A write cursor tells of each write that
+ * changes a value, for the entity the lookup left on it.
  *
  * The lists of columns and what a write cursor tells are given once, to the constructor, so V8
  * takes them as constants of the cursor.
@@ -346,6 +404,7 @@ function compileLookupClass(
   keys: string[],
   strides: number[],
   columns: CursorColumn[],
+  tuples: TupleLayout,
   prefix: string,
   kind: CursorKind | 'read'
 ): new (...bound: unknown[]) => object {
@@ -362,10 +421,24 @@ function compileLookupClass(
         : `${column}[this.${prefix}o] = v;`;
     if (stride !== 0) {
       slots.push(hidden(`${prefix}t${k}`, `[${'0,'.repeat(stride)}]`));
-      get = `return this.${prefix}t${k};`;
       const locals = `var t = this.${prefix}t${k}, p = ${column}, b = this.${prefix}o * ${stride}`;
       const elements = Array.from({ length: stride }, (_, c) => c);
       const stored = (c: number) => `p[b${c ? ` + ${c}` : ''}]`;
+      const mark = tuples.lazy
+        ? tuples.count === 1
+          ? `this.${prefix}m = 1;`
+          : `this.${prefix}m |= ${tuples.bits[k]};`
+        : '';
+      if (tuples.lazy) {
+        const test =
+          tuples.count === 1
+            ? `this.${prefix}m === 0`
+            : `(this.${prefix}m & ${tuples.bits[k]}) === 0`;
+        const loads = elements.map((c) => `t[${c}] = ${stored(c)};`).join(' ');
+        get = `var t = this.${prefix}t${k}; if (${test}) { ${mark} var p = ${column}, b = this.${prefix}o * ${stride}; ${loads} } return t;`;
+      } else {
+        get = `return this.${prefix}t${k};`;
+      }
       // The copy takes what the column stored, which is read back where a typed array may have
       // rounded it.
       if (kind === 'write') {
@@ -374,7 +447,7 @@ function compileLookupClass(
             (c) =>
               `${trackedWrite(stored(c), `v[${c}]`, 'd = true;', narrows)} t[${c}] = ${stored(c)};`
           )
-          .join(' ')} if (d) ${tell}`;
+          .join(' ')} ${mark} if (d) ${tell}`;
       } else {
         set = `${locals}; ${elements
           .map((c) =>
@@ -382,7 +455,7 @@ function compileLookupClass(
               ? `${stored(c)} = v[${c}]; t[${c}] = ${stored(c)};`
               : `t[${c}] = ${stored(c)} = v[${c}];`
           )
-          .join(' ')}`;
+          .join(' ')} ${mark}`;
       }
     }
     // A read cursor has no setter, so a write to one of its fields throws in strict code.
@@ -395,6 +468,7 @@ function compileLookupClass(
   // length and typed array buffers.
   while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
   slots.push(hidden(`${prefix}p`, '0'), hidden(`${prefix}o`, '0'));
+  if (tuples.lazy) slots.push(hidden(`${prefix}m`, '0'));
   if (kind === 'write') slots.push(hidden(`${prefix}e`, '0'), hidden(`${prefix}tell`, 'tell'));
   return new Function(
     `'use strict';
@@ -418,6 +492,7 @@ function createCursorClassSource(
   keys: string[],
   strides: number[],
   columns: CursorColumn[],
+  tuples: TupleLayout,
   prefix: string,
   kind: CursorKind | 'read',
   fixed = false
@@ -436,10 +511,27 @@ function createCursorClassSource(
     if (strides[k] === 0) {
       if (!columns[k].growing) slots.push(hidden(`${prefix}${k}`, 'null'));
     } else {
+      if (tuples.lazy && !columns[k].growing) slots.push(hidden(`${prefix}${k}`, 'null'));
       // Assigning a tuple copies its elements, so the cursor never holds a caller's array.
       slots.push(hidden(`${prefix}t${k}`, `[${'0,'.repeat(strides[k])}]`));
-      get = `return this.${prefix}t${k};`;
-      set = `var t = this.${prefix}t${k}; ${Array.from({ length: strides[k] }, (_, c) => `t[${c}] = v[${c}];`).join(' ')}`;
+      if (tuples.lazy) {
+        const stride = strides[k];
+        const test =
+          tuples.count === 1
+            ? `this.${prefix}m === 0`
+            : `(this.${prefix}m & ${tuples.bits[k]}) === 0`;
+        const mark =
+          tuples.count === 1 ? `this.${prefix}m = 1;` : `this.${prefix}m |= ${tuples.bits[k]};`;
+        const loads = Array.from(
+          { length: stride },
+          (_, c) => `t[${c}] = p[b${c ? ` + ${c}` : ''}];`
+        ).join(' ');
+        get = `var t = this.${prefix}t${k}; if (${test}) { ${mark} var p = ${data}, b = this.${prefix}o * ${stride}; ${loads} } return t;`;
+        set = `var t = this.${prefix}t${k}; ${Array.from({ length: stride }, (_, c) => `t[${c}] = v[${c}];`).join(' ')} ${mark}`;
+      } else {
+        get = `return this.${prefix}t${k};`;
+        set = `var t = this.${prefix}t${k}; ${Array.from({ length: strides[k] }, (_, c) => `t[${c}] = v[${c}];`).join(' ')}`;
+      }
     }
     // A read cursor has no setter, so a write to one of its fields throws in strict code.
     return `this[${JSON.stringify(key)}] = {
@@ -448,13 +540,23 @@ function createCursorClassSource(
     };`;
   });
 
-  if (columns.some((column, k) => column.growing && strides[k] === 0))
+  if (columns.some((column, k) => column.growing && (tuples.lazy || strides[k] === 0)))
     slots.unshift(hidden(`${prefix}page`, 'null'));
   // Keep per-row writes clear of the offsets V8 uses for array length and typed array buffers.
   // A fixed cursor keeps its offset and change flag clear of the row cursor's writes too.
   const offset = fixed ? 5 : 3;
   while (slots.length < offset) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
-  slots.splice(offset, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+  if (tuples.lazy && kind !== 'write') {
+    // Plain and read cursors never write changed, so the tuple mask reuses slot 4 safely.
+    slots.splice(offset, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}m`, '0'));
+  } else {
+    slots.splice(offset, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+    if (tuples.lazy) {
+      // Keep the write cursor's tuple mask past typed array length and pointers at slots 5 to 7.
+      while (slots.length < 8) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
+      slots.splice(8, 0, hidden(`${prefix}m`, '0'));
+    }
+  }
   // The accessors are kept in an object with a constructor of its own. A literal with the schema's
   // keys would share its shape with an app's own objects that have the same keys.
   return `function ${Cursor}FieldSet() { ${accessors.join(' ')} }

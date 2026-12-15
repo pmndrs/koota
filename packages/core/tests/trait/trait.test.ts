@@ -4,6 +4,8 @@ import {
   createWorld,
   f32,
   f64,
+  Global,
+  Read,
   record,
   relation,
   required,
@@ -465,6 +467,113 @@ describe('Trait', () => {
       expect(moving.get(Position)!.value).toEqual([0, 2, 0]);
       expect(changed.mock.calls).toEqual([[moving]]);
       expect([...world.query(Changed(Position))]).toEqual([moving]);
+    });
+
+    it('updates touched tuple fields on multi-field traits and tracks changes per field', () => {
+      const Transform = trait({
+        position: f32([0, 0, 0]),
+        rotation: f32([0, 0, 0, 1]),
+        mass: f32(1),
+      });
+      const changed = vi.fn();
+      world.onChange(Transform, changed);
+      const a = world.spawn(Transform({ position: [1, 2, 3], rotation: [0, 1, 0, 0], mass: 2 }));
+      const b = world.spawn(Transform({ position: [4, 5, 6], rotation: [1, 0, 0, 0], mass: 3 }));
+      changed.mockClear();
+
+      // Mutating one tuple field leaves the other untouched and notifies only changed rows.
+      world.query(Transform).each((transform, entity) => {
+        if (entity === a) {
+          transform.position[0] += 10;
+        } else {
+          // Reading without mutating is no change.
+          expect(transform.rotation).toEqual([1, 0, 0, 0]);
+        }
+      });
+      expect(a.get(Transform)).toEqual({ position: [11, 2, 3], rotation: [0, 1, 0, 0], mass: 2 });
+      expect(b.get(Transform)).toEqual({ position: [4, 5, 6], rotation: [1, 0, 0, 0], mass: 3 });
+      expect(changed.mock.calls).toEqual([[a]]);
+      changed.mockClear();
+
+      // Assigning a tuple without reading it first writes through and stays readable on the same row.
+      world.query(Transform).each((transform, entity) => {
+        if (entity === b) {
+          transform.position = [7, 8, 9];
+          transform.position[1] = 80;
+          expect(transform.position).toEqual([7, 80, 9]);
+        } else {
+          const ref = transform.position;
+          transform.position = [11, 2, 3];
+          expect(ref).toEqual([11, 2, 3]);
+        }
+      });
+      expect(a.get(Transform)!.position).toEqual([11, 2, 3]);
+      expect(b.get(Transform)!.position).toEqual([7, 80, 9]);
+      expect(changed.mock.calls).toEqual([[b]]);
+    });
+
+    it('keeps untouched tuples clear of entity.set and recovers after a throw in each', () => {
+      const Transform = trait({ position: [0, 0, 0], mass: 1 });
+      const a = world.spawn(Transform({ position: [1, 2, 3], mass: 1 }));
+      const b = world.spawn(Transform({ position: [4, 5, 6], mass: 2 }));
+
+      // Untouched tuple fields do not overwrite direct entity.set writes on the same row.
+      world.query(Transform).each((transform, entity) => {
+        transform.mass += 1;
+        if (entity === a) entity.set(Transform, { position: [9, 8, 7] });
+      });
+      expect(a.get(Transform)).toEqual({ position: [9, 8, 7], mass: 2 });
+      expect(b.get(Transform)).toEqual({ position: [4, 5, 6], mass: 3 });
+
+      // Throwing after mutating a tuple leaves storage unchanged and does not leak into the next walk.
+      expect(() => {
+        world.query(Transform).each((transform) => {
+          transform.position[0] = 999;
+          throw new Error('stop');
+        });
+      }).toThrow('stop');
+
+      const seen: number[][] = [];
+      world.query(Read(Transform)).each((transform) => {
+        seen.push([...transform.position]);
+      });
+      expect(seen).toEqual([
+        [9, 8, 7],
+        [4, 5, 6],
+      ]);
+    });
+
+    it('supports multi-field tuple traits in Global, sortBy, and sparse walks', () => {
+      const Transform = trait({ position: f32([0, 0, 0]), mass: f32(1) });
+      const Sparse = trait({ offset: [0, 0], tag: 0 }).setStorage('sparse');
+      const changed = vi.fn();
+      world.add(Transform({ position: [1, 0, 0], mass: 5 }));
+      world.onChange(Transform, changed);
+
+      const entities = [3, 1, 2].map((mass) =>
+        world.spawn(
+          Transform({ position: [mass, 0, 0], mass }),
+          Sparse({ offset: [mass, 0], tag: mass })
+        )
+      );
+      changed.mockClear();
+
+      // Writable Global accumulates tuple updates across rows and notifies once.
+      world.query(Sparse, Global(Transform)).each((sparse, global) => {
+        global.position[0] += sparse.tag;
+        sparse.offset[1] = sparse.tag * 2;
+      });
+      expect(world.get(Transform)!.position).toEqual([7, 0, 0]);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(entities.map((e) => e.get(Sparse)!.offset)).toEqual([
+        [3, 6],
+        [1, 2],
+        [2, 4],
+      ]);
+
+      // sortBy reads scalar and tuple fields on multi-field traits cleanly.
+      const byMass = world.query(Transform).sortBy(Transform, (t) => t.mass);
+      expect(byMass.toArray()).toEqual([entities[1], entities[2], entities[0]]);
     });
 
     it('exposes interleaved columns through eachRow', () => {
