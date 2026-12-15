@@ -62,14 +62,16 @@ export function moveParticles(world: World) {
 }
 
 export function markExpiredParticles(world: World) {
-  world
+  const particles = world
     .query(Position, Velocity, Size, Color)
-    .select(R(Position, Global(ParticleCycle)))
-    .eachTable((position, { floor }, { count, entities }) => {
+    .select(R(Position, Global(ParticleCycle)));
+  world.defer(() => {
+    for (const [position, { floor }, { count, entities }] of particles.tables()) {
       for (let row = 0; row < count; row++) {
         if (position.value[row * 3 + 1] < floor) entities[row].add(IsExpired);
       }
-    });
+    }
+  });
 }
 
 export function recycleParticles(world: World) {

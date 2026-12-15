@@ -24,7 +24,7 @@ import { findWithoutArchetype } from '../archetype/graph';
 import { enterTables, leaveTables } from '../archetype/merge';
 import { ensureTraitTable, sharedSpace } from '../archetype/space';
 import type { Archetype } from '../archetype/types';
-import { runAtRest } from '../command/buffer';
+import { holdsRows, runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
 import { moveEntityAccess } from '../storage/entity-access';
@@ -48,15 +48,16 @@ export function requestReview(ctx: WorldContext, instance: TraitInstance) {
 }
 
 /**
- * Asks for a trait's storage to be reviewed. A world at rest reviews it at once, so whoever asks
- * finds the trait where it belongs. Any other reviews it as soon as it is at rest.
+ * Asks for a trait's storage to be reviewed. A world where nothing holds a row reviews it at
+ * once, so whoever asks finds the trait where it belongs. Any other reviews it as soon as it is
+ * at rest.
  */
 export function requestStorage(ctx: WorldContext, trait: Trait) {
   const context = trait[$internal] as WritableContext;
   if (!isMovable(context)) return;
   // One review per trait, so asking again while it waits adds nothing.
   const review = (context.review ??= () => reviewStorage(trait));
-  if (ctx.deferDepth !== 0 || review() === true) runAtRest(ctx, review);
+  if (holdsRows(ctx) || review() === true) runAtRest(ctx, review);
 }
 
 /**
@@ -217,7 +218,7 @@ export function keepEvidence(ctx: WorldContext) {
 
 /**
  * Moves a trait between the tables and storage by entity id, in every world that uses it. Each
- * world must be at rest, with no walk or scope open and no entity dying, since rows move and
+ * world must hold no rows, with no walk or hook open and no entity dying, since rows move and
  * every compiled reader of the trait is replaced. Nothing moves when one is not, and false is
  * returned. The values and what each entity holds stay as they are, so no hook runs and no query
  * gains or loses an entity.
@@ -228,7 +229,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
   for (let i = 0; i < context.worlds.length; i++) {
     const ctx = context.worlds[i].deref();
     if (ctx === undefined) continue;
-    if (ctx.deferDepth !== 0 || ctx.archetypes.leavingId !== -1) return false;
+    if (holdsRows(ctx) || ctx.archetypes.leavingId !== -1) return false;
     worlds.push(ctx);
   }
   // A value is read with the accessors of the storage it leaves and written with those of the

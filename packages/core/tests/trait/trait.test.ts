@@ -331,15 +331,14 @@ describe('Trait', () => {
     const Pixel = trait({ rgba: u8.shared([0, 0, 0, 255]) });
     const first = world.spawn(Pixel({ rgba: [1, 2, 3, 4] }));
     const pixels = world.query(Pixel);
-    let capacity = 0;
-    pixels.eachTable(({ rgba }) => {
-      capacity = rgba.length / 4;
-    });
+    const capacity = world.defer(() => pixels.tables()[0][0].rgba.length / 4);
     for (let i = 0; i < capacity; i++) world.spawn(Pixel);
 
-    pixels.eachTable(({ rgba }, { count }) => {
-      expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
-      expect(rgba[count * 4 - 1]).toBe(255);
+    world.defer(() => {
+      for (const [{ rgba }, { count }] of pixels.tables()) {
+        expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
+        expect(rgba[count * 4 - 1]).toBe(255);
+      }
     });
     expect(first.get(Pixel)!.rgba).toEqual([1, 2, 3, 4]);
   });

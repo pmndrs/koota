@@ -117,6 +117,8 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
+  /** How many of the open scopes are world.defer calls, which hold no row themselves. */
+  scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
@@ -195,7 +197,8 @@ export type World = {
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
    * Spawns, adds, removals, destroys and machine transitions apply in call order when the
-   * outermost scope ends. Use it around for...of and indexed loops over query entities.
+   * outermost scope ends. Use it around loops that change membership, such as a loop over
+   * query.tables() that spawns or destroys.
    */
   defer<T>(fn: () => T): T;
   query<T extends QueryParameter[]>(key: Query<T>): QueryView<T>;

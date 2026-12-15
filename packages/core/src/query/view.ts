@@ -51,7 +51,8 @@ import {
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import { walkQueryRows, walkQueryTables } from './row-walk';
+import { walkQueryRows } from './row-walk';
+import { getQueryTables } from './tables';
 import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
@@ -109,9 +110,8 @@ class View implements QueryView<any> {
     return this;
   }
 
-  eachTable(callback: RowCallback) {
-    walkQueryTables(this.ctx, this.query, this.binding, callback);
-    return this;
+  tables() {
+    return getQueryTables(this.query, this.binding);
   }
 
   destroyAll() {

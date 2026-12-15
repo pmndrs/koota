@@ -222,10 +222,10 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-- `eachTable` needs all query traits in tables, including filters. It throws if you set any to sparse.
+- `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 - `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
 
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, walks use temporary columns and write changes back on return.
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 
 ## Trait record
 

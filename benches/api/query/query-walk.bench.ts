@@ -144,17 +144,17 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     return checksum();
   });
 
-  bench('eachTable with read terms', function* () {
+  bench('tables with read terms', function* () {
     const { world, checksum } = setup();
     world.add(Time);
     const query = createQuery(Position, Read(Velocity, Global(Time)));
     yield () => {
-      world.query(query).eachTable((position, velocity, time, { count }) => {
+      for (const [position, velocity, time, { count }] of world.query(query).tables()) {
         for (let row = 0; row < count; row++) {
           position.x[row] += velocity.x[row] * time.delta;
           position.y[row] += velocity.y[row] * time.delta;
         }
-      });
+      }
     };
     return checksum();
   });
@@ -185,16 +185,19 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     return COUNT;
   }).batch(true);
 
-  bench('eachTable', function* () {
+  bench('tables', function* () {
     const world = createWorld();
     const Position = trait({ xy: f32([0, 0]) });
     const Velocity = trait({ xy: f32([0.5, 0.5]) });
     const moving = world.query(Position, Read(Velocity));
     let last = world.spawn(Position, Velocity);
     for (let i = 1; i < COUNT; i++) last = world.spawn(Position, Velocity);
+    const moveTables = () => {
+      for (const entry of moving.tables()) move(...entry);
+    };
     let steps = 0;
     yield () => {
-      moving.eachTable(move);
+      moveTables();
       steps++;
     };
     assert.equal(last.get(Position)!.xy[1], steps * 0.5);

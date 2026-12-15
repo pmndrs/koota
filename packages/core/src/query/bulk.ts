@@ -30,12 +30,12 @@ export function destroyViewEntities(view: EntityView) {
 }
 
 /**
- * A table is borrowed for one callback. Keep the handles it showed, since earlier commands
- * can move those rows or put different entities in their place.
+ * Destroys the last entities a table showed. Inside a scope the command waits, so it keeps the
+ * handles, since earlier commands can move those rows or put different entities in their place.
  */
 export function destroyTableEntities(
   ctx: WorldContext,
-  node: Archetype | undefined,
+  node: Archetype,
   entities: readonly Entity[],
   count: number
 ) {
@@ -48,24 +48,23 @@ export function destroyTableEntities(
     return;
   }
   const first = Math.max(0, entities.length - count);
-  const table = node && { node, first, version: node.version };
-  // The first command of an outermost walk sees the same rows when it runs.
-  const snapshot =
-    table && ctx.deferDepth === 1 && ctx.commandCount === 0 ? undefined : entities.slice(first);
+  const table = { node, first, version: node.version };
+  // A command that runs at once, or first when an outermost scope ends, sees the same rows.
+  const snapshot = ctx.deferDepth <= 1 && ctx.commandCount === 0 ? undefined : entities.slice(first);
   runCommand(ctx, applyDestroyTable, ctx.worldEntity!, table, snapshot);
 }
 
 function applyDestroyTable(
   ctx: WorldContext,
   _world: Entity,
-  table: { node: Archetype; first: number; version: number } | undefined,
+  table: { node: Archetype; first: number; version: number },
   snapshot: Entity[] | undefined
 ) {
-  if (table && table.node.version === table.version) {
+  if (table.node.version === table.version) {
     if (destroyArchetypeEntities(ctx, [table.node], table.first)) return;
   }
   // Removing the last row first avoids filling gaps with rows that are about to go.
-  const tail = snapshot ?? table!.node.entities.slice(table!.first);
+  const tail = snapshot ?? table.node.entities.slice(table.first);
   applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
 }
 

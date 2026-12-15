@@ -1060,24 +1060,23 @@ world.query(Transform).eachRow((transform, row) => {
 })
 ```
 
-Use `eachTable` when the query matches [whole tables](docs/query/introduction.md#whole-tables). For example, upload each table's positions to a GPU buffer in one call.
+`query.tables()` returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables). Each entry holds the selected columns and world values, then the table.
 
 ```js
 const Position2D = trait({ xy: f32([0, 0]) })
 
-world.query(R(Position2D)).eachTable(({ xy }, { offset, count }) => {
-  // The destination offset is in bytes. The source length is in floats.
+for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
   device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
-})
+}
 ```
 
 Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
 
-Both column walks skip change detection. Keep columns and row indices only for the callback. See [Write fast walk callbacks](#write-fast-walk-callbacks).
+Column writes skip change detection. Columns from `eachRow` are good inside its callback. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 
 #### Select traits on queries for updates
 
-`select` chooses which traits `each`, `eachRow` or `eachTable` receives without changing which entities match.
+`select` chooses which traits `each`, `eachRow` and `tables` expose without changing which entities match.
 
 ```js
 // Match all three traits, but only fetch Mass
@@ -1116,7 +1115,7 @@ Koota can move whole tables at once when traits use constant defaults and no lis
 
 #### Deferred structural changes
 
-Callback walks (`each`, `forEach`, `map`, `eachRow` and `eachTable`), hooks and `world.defer` queue structural changes until the outermost scope ends. Nested walks see the same rows and updates to existing data.
+Callback walks (`each`, `forEach`, `map` and `eachRow`), hooks and `world.defer` queue structural changes until the outermost scope ends. Nested walks see the same rows and updates to existing data.
 
 Commands run in call order. Each batch finds its matches when it runs. Changes queued by hooks follow the commands already waiting.
 
@@ -1176,7 +1175,7 @@ Pass the traits read by the comparator in the dependency array. The order refres
 
 Active view walks keep their starting order. During a walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
-Bulk changes run hooks in sorted order. `eachTable` visits tables in storage order.
+Bulk changes run hooks in sorted order. `tables()` returns tables in storage order. A sort keyed on a column you write through `tables()` refreshes the next time you read it, so finish the writes first.
 
 `sorted.eachRow` visits rows in sorted order. Each selected column must belong to a trait the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 
@@ -1247,7 +1246,7 @@ function updateMovement(world) {
 const total = { distance: 0 }
 
 // ✅ Create the callback once
-// R(Global(Time)) passes the frame value to each, eachRow and eachTable
+// R(Global(Time)) passes the frame value to each, eachRow and tables
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step
@@ -1261,7 +1260,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested row walk, create the inner callback once and keep the outer row's values in an object for it to read. For whole tables, the [N-body example](examples/n-body/src/bodies/systems.ts) uses nested `eachTable` calls to visit each pair of tables once.
+In a nested row walk, create the inner callback once and keep the outer row's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) indexes `tables()` to visit each pair of bodies once.
 
 #### Use `for...of` to break early
 
@@ -1749,10 +1748,10 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-- `eachTable` needs all query traits in tables, including filters. It throws if you set any to sparse.
+- `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 - `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
 
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, walks use temporary columns and write changes back on return.
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 
 #### Trait record
 

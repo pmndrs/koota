@@ -26,14 +26,25 @@ export /* @inline */ function endDefer(ctx: WorldContext) {
 /** Runs a function inside a defer scope and returns its result. */
 export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
   beginDefer(ctx);
+  ctx.scopeDepth++;
   let result: T;
   try {
     result = fn();
   } catch (error) {
+    ctx.scopeDepth--;
     failDefer(ctx, error);
   }
+  ctx.scopeDepth--;
   endDefer(ctx);
   return result;
+}
+
+/**
+ * A walk or a hook holds rows, so nothing may move them. An explicit scope alone only queues
+ * commands, which name entities.
+ */
+export /* @inline */ function holdsRows(ctx: WorldContext) {
+  return ctx.deferDepth !== ctx.scopeDepth;
 }
 
 /** Finish queued work without letting a later failure replace the original one. */

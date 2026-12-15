@@ -83,46 +83,66 @@ world.query(Transform).eachRow((transform, row) => {
 > [!NOTE]
 > `eachRow` needs every selected column on every entity, so it cannot select a trait under `Or` or `Not`, or a trait [set to sparse](../trait/introduction.md#specifying-storage) beside one that is not. The columns and the row are only good inside the callback.
 
-Use [`R(Global(Time))`](../advanced/query-modifiers.md#global) to pass a world value to `eachRow` or `eachTable`. Koota reads it once per walk. The same value goes to every callback, in selection order, regardless of how the world trait is stored.
-
-```js
-world
-  .query(Position, R(Velocity, Global(Time)))
-  .eachTable((position, velocity, { delta }, { count }) => {
-    for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * delta
-  })
-```
-
 Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relations.md#ordered-relations) when order matters.
 
 #### Whole tables
 
-`eachTable` calls you once per nonempty matching table. The selected columns and world values come first, followed by a borrowed table object. Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
+`query.tables()` returns an indexable array with one entry per nonempty matching table in storage order. Each entry contains the selected columns and world values in selection order, followed by the table.
 
-`id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows. Temporary tables use ID zero and a fresh revision per visit.
+```js
+const moving = world.query(Position, R(Velocity, Global(Time)))
+
+for (const [position, velocity, { delta }, { count }] of moving.tables()) {
+  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * delta
+}
+```
+
+Tables are handed out as they are stored, with no copy and no scope. That leaves three rules to you:
+
+- **A structural change invalidates them.** A spawn, add, removal or destroy can move rows or replace a typed column, and a write through the old column is then lost. Wrap a loop that makes one in `world.defer`, which holds the change until the loop is done.
+- **Use them right away.** The array is reused, so the next `tables()` call on the same selection writes over it, world values included.
+- **A query's first call can move rows.** If Koota had made one of its traits sparse, the first `tables()` call brings it back, which moves rows of tables you already hold from other queries. Set the trait's storage to `'table'` to rule that out.
+
+```js
+world.defer(() => {
+  for (const [, lifetime, { count, entities }] of living.tables()) {
+    for (let row = 0; row < count; row++) {
+      if (lifetime.left[row] <= 0) entities[row].destroy()
+    }
+  }
+})
+```
+
+[`R(Global(Time))`](../advanced/query-modifiers.md#global) reads the world value once per call to `eachRow` or `tables`. A missing world trait yields no rows.
+
+Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
+
+`id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows.
 
 For example, upload [typed columns](../trait/introduction.md#typed-numeric-columns) to a WebGPU buffer without packing a second array.
 
 ```js
 const Position = trait({ xy: f32([0, 0]) })
 
-world.query(R(Position)).eachTable(({ xy }, { count, offset }) => {
+for (const [{ xy }, { count, offset }] of world.query(R(Position)).tables()) {
   // Each position takes eight bytes. The source length counts floats.
   device.queue.writeBuffer(buffer, offset * 8, xy, 0, count * 2)
-})
+}
 ```
 
 The query must match whole tables and require every selected column. Table tags and `Not` on table traits can filter entire tables.
 
-`eachTable` [keeps](../trait/introduction.md#specifying-storage) the query's row traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse. Inside a walk, a hook or `world.defer` a trait returns once that ends, and until then the call runs on copies of the columns and writes them back when it ends.
+`tables()` [keeps](../trait/introduction.md#specifying-storage) the query's row traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse.
+
+Bringing a trait back moves rows. If a walk or a hook holds rows at that moment, the call throws and the trait returns once they end. To rule this out, call `tables()` on the query before them or set the trait's storage to `'table'`. The call also throws for a table that holds an entity being destroyed, as in an `onExit` callback for that entity.
 
 Use `eachRow` for sparse filters, `Where`, tracking queries or sorted results.
 
-As with `eachRow`, writes bypass change detection. Spawns, adds, removals and destroys wait until the outermost walk ends, so nested walks read the same rows and columns. Use `count` even when an array has spare capacity. Keep the table and its columns only for the callback.
+As with `eachRow`, writes bypass change detection. Use `count` even when an array has spare capacity.
 
-`table.destroy(n)` queues the last `n` entities in this table for destruction, starting from the end. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
+`table.destroy(n)` destroys the last `n` entities in this table, starting from the end. Inside `world.defer` it waits like any other change. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
 
-Both table methods target the entities visible in the callback. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.
+Both table methods target the entities visible in the table. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.
 
 To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
 
@@ -138,7 +158,7 @@ const heat = (gas: Columns<typeof Gas>, row: number) => {
 
 ### Select traits on queries for updates
 
-`select` chooses which traits to fetch for `each`, `eachRow` and `eachTable`. This can be useful if your query is wider than the data you want to modify.
+`select` chooses which traits to fetch for `each`, `eachRow` and `tables`. This can be useful if your query is wider than the data you want to modify.
 
 ```js
 // The query finds all entities with Position, Velocity and Mass
@@ -376,7 +396,7 @@ sorted.each((position) => {
 > [!NOTE]
 > Omit the dependency array or pass `[]` to sort on every access. An active walk keeps its starting order. During the walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate.
 
-Bulk changes run hooks in sorted order. `eachTable` visits tables in storage order.
+Bulk changes run hooks in sorted order. `tables()` returns tables in storage order. A sort keyed on a column you write through `tables()` refreshes the next time you read it, so finish the writes first.
 
 `sorted.eachRow` visits rows in sorted order. You can select only traits that the query requires on every matching entity.
 

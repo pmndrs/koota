@@ -3,7 +3,6 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
@@ -50,14 +49,14 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 };
 export type QueryUnsubscriber = () => void;
 
-/** Borrowed for one eachTable callback. Only rows below count belong to this walk. */
+/** Good until entities enter, leave or move in the table. Only rows below count are occupied. */
 export type Table = {
-  /** Identifies this table within the world until reset. Zero denotes a temporary table. */
+  /** Identifies this table within the world until reset. */
   readonly id: number;
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
   readonly count: number;
-  /** Number of rows visited in earlier tables of this walk. */
+  /** Number of rows in earlier tables in this result. */
   readonly offset: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
@@ -102,12 +101,13 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
 
   /**
-   * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. Its row traits stay in tables for the life of the query, and
-   * one declared sparse makes the call throw. Read(Global(T)) supplies one world value for
-   * the walk. Column writes do not send change events.
+   * Returns the nonempty tables in storage order. They are good until a structural change, so
+   * wrap a loop that makes one in world.defer. The array is reused by the next call.
+   * Each tuple holds the selected columns and Read(Global(T)) values, then the table.
+   * Requires whole tables and keeps the query's row traits in table storage. Declared
+   * sparse traits and optional columns throw. Column writes do not send change events.
    */
-  eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
+  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table])[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -373,7 +373,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** An eachTable has walked the query, which needs every trait it names in the tables. */
+  /** The query has borrowed tables and needs its row traits to stay in tables. */
   usesTables: boolean;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
@@ -419,7 +419,7 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The columns borrowed by eachRow and eachTable, by archetype id. */
+  /** The columns borrowed by eachRow and tables, by archetype id. */
   stores: (unknown[] | undefined)[];
   /**
    * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
@@ -428,22 +428,16 @@ export type SelectionLayout = {
   rowGroups: RowGroup[] | null;
   rowGroupsAt: number;
   rowGroupsRows: number;
-  /**
-   * Column walks over tables, individual rows, gathered groups and sorted lists.
-   */
+  /** The table entries last handed out, kept so a call allocates nothing while tables stay put. */
+  tables: TableCache | null;
+  /** Compiled walks over individual rows, gathered groups and sorted lists. */
   rowWalk: RowWalk | null;
-  tableWalk: TableWalk | null;
   groupWalk: GroupWalk | null;
   listWalk: ListWalk | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
   /** The compiled walks of eachRow over traits stored by entity id. */
   idWalks: IdWalks | null;
-  /**
-   * What reads and writes a row of the columns made for a gathered walk, by selected trait.
-   * Made the first time the selection is walked that way.
-   */
-  scratch: (ReturnType<typeof createLocatedAccessors> | undefined)[] | null;
 };
 
 export type RowCallback = (...args: any[]) => void;
@@ -462,7 +456,14 @@ export type ColumnWalk<R, S = unknown[]> = (
   globals: unknown[] | null
 ) => void;
 
-export type TableWalk = RowWalk & { visits: unknown[] };
+export type TableEntry = [...any[], Table];
+export type TableCache = {
+  revision: number;
+  entries: TableEntry[];
+  byId: (TableEntry | undefined)[];
+  values: unknown[];
+};
+
 export type RowWalk = ColumnWalk<number[]>;
 export type ListWalk = ColumnWalk<EntitySource>;
 export type GroupWalk = ColumnWalk<RowGroup[]>;
@@ -530,7 +531,7 @@ type StoreArguments<
     ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
 
-/** The columns eachRow and eachTable hand out for one trait. */
+/** The columns eachRow and tables hand out for one trait. */
 type StorePage<S> = S extends readonly unknown[]
   ? S[number]
   : { [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
@@ -538,7 +539,7 @@ type StorePage<S> = S extends readonly unknown[]
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
 /**
- * The columns eachRow and eachTable hand out for a trait, for typing a helper they are passed
+ * The columns eachRow and tables hand out for a trait, for typing a helper they are passed
  * to. A factory trait has one column of its values. Any other has a column per field.
  */
 export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
