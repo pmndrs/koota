@@ -42,7 +42,7 @@ export function applySeparation(world: World) {
         if (distance >= personalSpace) continue;
         if (distance === 0) {
           // Coincident neighbors have no direction between them. Give the pair opposite nudges.
-          acceleration.x += entity < neighbor ? -separation : separation;
+          acceleration.$0 += entity < neighbor ? -separation : separation;
         } else {
           const strength = separation * (1 - distance / personalSpace);
           acceleration.read(scratch);

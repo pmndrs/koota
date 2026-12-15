@@ -82,8 +82,8 @@ function createDungeon(withLevelFlags: boolean) {
   }
 
   function syncTransform(position: Readonly<Vec2>, transform: Cursor<typeof Transform>) {
-    transform.pos.x = position.x;
-    transform.pos.y = position.y;
+    transform.pos.$0 = position.x;
+    transform.pos.$1 = position.y;
   }
 
   function syncMesh(position: Readonly<Vec2>, mesh: MeshObject) {

@@ -16,7 +16,7 @@ export function buildNeighborGrid(world: World, radius: number) {
     .query(R(Position), Velocity)
     .select(R(Position))
     .each(({ value: position }, entity) => {
-      const { x, y, z } = position;
+      const { $0: x, $1: y, $2: z } = position;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;

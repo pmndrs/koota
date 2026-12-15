@@ -552,7 +552,7 @@ describe('Query rows', () => {
     const seen: number[] = [];
     const project = () =>
       positive.eachRow((origin, point, scale, row) => {
-        seen.push((point.x[row] - origin.xy.x) * scale.factor);
+        seen.push((point.x[row] - origin.xy.$0) * scale.factor);
       });
     project();
     world.set(Origin, { xy: [2, 0] });

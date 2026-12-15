@@ -114,7 +114,7 @@ describe('query get', () => {
     const color = colors.get(entity);
     expect(color.rgb.read()).toEqual([9, 8, 7]);
     color.rgb.write([1, 2, 3]);
-    color.rgb.y = 5;
+    color.rgb.$1 = 5;
     expect(entity.get(Color)).toEqual({ rgb: [1, 5, 3] });
 
     let heard = 0;

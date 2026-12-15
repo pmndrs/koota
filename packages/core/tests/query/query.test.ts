@@ -169,7 +169,7 @@ describe('Query', () => {
       expect([flags.o, flags.changed, flags.seek.read()]).toEqual([5, 7, [1, 2]]);
       flags.o = 6;
       flags.changed = 8;
-      flags.seek.y = 3;
+      flags.seek.$1 = 3;
     });
 
     expect(entity.get(Flags)).toEqual({ o: 6, changed: 8, seek: [1, 3] });

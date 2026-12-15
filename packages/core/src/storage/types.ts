@@ -276,14 +276,8 @@ export type CursorKind = 'write' | 'plain';
  */
 export type CursorSet = Record<CursorKind | 'read', object>;
 
-/** The names a tuple cursor gives the elements of a tuple of up to four. */
-type TupleNames = { '0': 'x'; '1': 'y'; '2': 'z'; '3': 'w' };
-
-type NamedElement<T extends readonly unknown[], I> = T['length'] extends 1 | 2 | 3 | 4
-  ? I extends keyof TupleNames
-    ? TupleNames[I]
-    : never
-  : never;
+/** The name a tuple cursor gives the element at an index, as in $0. */
+type ElementName<I> = I extends `${number}` ? `$${I}` : never;
 
 /**
  * What a tuple field of a read cursor hands out. A tuple is stored as elements of one column, so
@@ -291,8 +285,8 @@ type NamedElement<T extends readonly unknown[], I> = T['length'] extends 1 | 2 |
  * moves with the cursor it came from, so copy with read to keep a value.
  */
 export type ReadonlyTupleCursor<T extends readonly unknown[], C = readonly T[number][]> = {
-  /** The elements of a tuple of up to four by name. */
-  readonly [I in keyof T as NamedElement<T, I>]: T[I];
+  /** Each element under its index, as in $0. */
+  readonly [I in keyof T as ElementName<I>]: T[I];
 } & {
   /** The element at an index of the tuple. */
   at<I extends number>(index: I): T[I & keyof T];
@@ -309,8 +303,8 @@ export type ReadonlyTupleCursor<T extends readonly unknown[], C = readonly T[num
  * are stored, so a write is in the world at once. It moves with the cursor it came from.
  */
 export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
-  /** The elements of a tuple of up to four by name. */
-  [I in keyof T as NamedElement<T, I>]: T[I];
+  /** Each element under its index, as in $0. */
+  [I in keyof T as ElementName<I>]: T[I];
 } & {
   /** The element at an index of the tuple. */
   at<I extends number>(index: I): T[I & keyof T];

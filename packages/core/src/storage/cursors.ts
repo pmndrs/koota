@@ -399,9 +399,12 @@ function hidden(slot: string, value: string) {
 /**
  * Source for the class of the cursor a tuple field hands out. A tuple is stored as elements of
  * one column, so storage has no array of its own to hand over. The tuple cursor reads and writes
- * those elements in place: the first four of a short tuple by name, any by index, and the whole
- * tuple through read and write. Its array and offset say where the tuple is stored, for code
- * that works on the column directly.
+ * those elements in place: each through a property named by its index, as in $0, any through at
+ * and set, and the whole tuple through read and write. Its array and offset say where the tuple
+ * is stored, for code that works on the column directly.
+ *
+ * An index itself cannot name an element. V8 keeps accessors under integer keys in a dictionary
+ * and never inlines them, while a name such as $0 is an ordinary property.
  *
  * Whoever moves the trait cursor moves the tuple cursor with it, by storing where the row's
  * first element is. That is one store for each tuple field and nothing for its elements. The
@@ -464,16 +467,14 @@ function createTupleClassSource(
     } },`
     );
   }
-  if (stride <= 4) {
-    elements.forEach((e) => {
-      const set = kind === 'read' ? '' : `set: function (v) { ${put(e)} },`;
-      members.push(`${'xyzw'[e]}: { get: function () { return ${column}[${index(e)}]; }, ${set} },`);
-    });
-  }
+  elements.forEach((e) => {
+    const set = kind === 'read' ? '' : `set: function (v) { ${put(e)} },`;
+    members.push(`$${e}: { get: function () { return ${column}[${index(e)}]; }, ${set} },`);
+  });
   // An index would otherwise read nothing or add a property to the cursor, so development builds
   // say what to use instead. Every build rejects a new property.
   if (assertsEnabled) {
-    const misuse = `function () { throw new TypeError('Koota: [TUPLE_CURSOR] A tuple field hands out a cursor, not an array. Use at(index) and set(index, value), or copy the tuple with read().'); }`;
+    const misuse = `function () { throw new TypeError('Koota: [TUPLE_CURSOR] A tuple field hands out a cursor, not an array. Use $0 for the first element, at(index) and set(index, value), or copy the tuple with read().'); }`;
     elements.forEach((e) => members.push(`${e}: { get: ${misuse}, set: ${misuse} },`));
   }
   // The base is written for every row, so it sits past the first three slots, clear of the
