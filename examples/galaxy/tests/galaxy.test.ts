@@ -16,6 +16,8 @@ import { SEED_MASS } from '../src/black-holes/config';
 import { feedBlackHoles, heatAroundBlackHoles } from '../src/black-holes/systems';
 import { BlackHole, Outbursts } from '../src/black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
+import { equationOfState } from '../src/cooling/rates';
+import { coolGas } from '../src/cooling/systems';
 import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
 import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
@@ -52,7 +54,7 @@ import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
 import { advanceTime, assignSteps } from '../src/time/systems';
 import { Clock } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
-import { energyOf, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
+import { energyOf, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
 
@@ -147,9 +149,10 @@ await test('workers match serial forces and clocks across full and partial steps
     const world = createWorld();
     t.after(() => world.destroy());
     if (parallel) world.add(Workers(pool));
-    const bodies = Array.from({ length: 1536 }, (_, i) =>
+    // A uniform cube puts enough independent branches on the workers to refit in parallel.
+    const bodies = Array.from({ length: 16 ** 3 }, (_, i) =>
       world.spawn(
-        Position({ x: i % 16, y: (i >> 4) % 12, z: Math.floor(i / 192) }),
+        Position({ x: i % 16, y: (i >> 4) % 16, z: i >> 8 }),
         Velocity({ x: Math.sin(i), y: Math.cos(i) }),
         Mass({ value: 1 + (i % 3) }),
         Gas({ smoothing: 3, energy: 1 + (i % 5) }),
@@ -160,9 +163,12 @@ await test('workers match serial forces and clocks across full and partial steps
     updateGravity(world);
     updateGas(world);
 
-    // Move one body to another table and leave a third of the gas asleep on the refit.
+    // Split the gas across tables and leave a third of it asleep on the refit.
     bodies[0].remove(Gas);
     bodies[0].add(Star);
+    bodies[1].add(Sprite);
+    bodies[1].set(Position, { x: 50 });
+    bodies[2].set(Mass, { value: 100 });
     world.set(Time, { now: 1 });
     for (const [i, body] of bodies.entries()) {
       body.set(Clock, { end: i % 3 ? 1 : ticksFor(0, LONGEST_STEP), limit: Infinity });
@@ -255,6 +261,21 @@ await test('gravity follows active bodies across tables when one becomes a star'
   for (const body of sleeping) assert.equal(body.get(Acceleration)!.x, 0);
 });
 
+await test('dense gas cools to its pressure floor only when its step ends', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const density = 1e9;
+  const energy = energyOf(1e6, IONIZED_WEIGHT);
+  const now = ticksFor(0, 1);
+  const active = world.spawn(Gas({ density, energy }), Clock({ end: now }));
+  const sleeping = world.spawn(Gas({ density, energy }), Clock({ end: 2 * now }));
+  world.set(Time, { now });
+  coolGas(world);
+
+  assert.equal(active.get(Gas)!.energy, equationOfState(hydrogenDensity(density)));
+  assert.equal(sleeping.get(Gas)!.energy, energy);
+});
+
 await test('a gas search follows the remaining particles when one becomes a star', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
@@ -263,6 +284,7 @@ await test('a gas search follows the remaining particles when one becomes a star
   const first = spawn(0);
   spawn(10);
   const last = spawn(20);
+  last.set(Gas, { smoothing: 3 });
   updateGas(world);
 
   first.remove(Gas);
@@ -277,6 +299,7 @@ await test('a gas search follows the remaining particles when one becomes a star
     assert.equal(findNear(search, 0, 0, 0, 2), 1);
     neighbor = view.order.entity[search.found.indices[0]];
     assert.equal(findNear(search, 20, 0, 0, 2), 0);
+    assert.equal(findNear(search, 3, 0, 0, 0.5, true), 1);
   });
   assert.equal(neighbor, last);
 });

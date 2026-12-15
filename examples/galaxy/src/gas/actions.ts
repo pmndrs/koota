@@ -12,7 +12,7 @@ import { bodyActions } from '../bodies/actions';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
-import { gather } from '../tree/order';
+import { fitBounds } from '../tree/build';
 import { updateTree } from '../tree/pool';
 import { withTree } from '../tree/view';
 import { ADIABATIC_INDEX } from '../units';
@@ -42,7 +42,8 @@ type GasSolve = (
   view: GasView,
   particles: Columns<typeof GasParticle>,
   forces: Columns<typeof GasForce>,
-  steps: Columns<typeof GasStep>
+  steps: Columns<typeof GasStep>,
+  count: number
 ) => void;
 
 export const gasActions = createActions((world) => {
@@ -57,34 +58,43 @@ export const gasActions = createActions((world) => {
     return slot < state.builtCount && order.entity[slot] === body ? slot : -1;
   }
 
-  // Gather one column at a time in leaf order, including the last state of sleeping particles.
+  // Copy whole tables for the workers. Only the kernel radii and step limits need leaf order.
   function gatherParticles(
     { order, pointData }: GasView,
     particles: Columns<typeof GasParticle>,
     { step, limit: limits }: Columns<typeof GasStep>
   ) {
+    let active = 0;
     bodies
       .select(R(Velocity, Mass, Gas, Clock, Global(Time)))
-      .eachTable((velocity, mass, gas, { start, end }, { now }, table) => {
-        gather(order, table, mass.value, particles.mass);
-        gather(order, table, velocity.x, particles.vx);
-        gather(order, table, velocity.y, particles.vy);
-        gather(order, table, velocity.z, particles.vz);
-        gather(order, table, gas.smoothing, pointData.h);
-        gather(order, table, gas.energy, particles.energy);
-        gather(order, table, gas.soundSpeed, particles.sound);
-        gather(order, table, gas.balsara, particles.balsara);
-        const { offset, count } = table;
+      .eachTable((velocity, mass, gas, { start, end }, { now }, { offset, count }) => {
+        particles.mass.set(mass.value.subarray(0, count), offset);
+        particles.vx.set(velocity.x.subarray(0, count), offset);
+        particles.vy.set(velocity.y.subarray(0, count), offset);
+        particles.vz.set(velocity.z.subarray(0, count), offset);
+        particles.sound.set(gas.soundSpeed.subarray(0, count), offset);
+        particles.balsara.set(gas.balsara.subarray(0, count), offset);
+        particles.density.set(gas.density.subarray(0, count), offset);
+
         for (let j = offset; j < offset + count; j++) {
           const i = order.byTable[j];
-          const row = order.sourceIndex[i] - offset;
-          const density = gas.density[row];
-          particles.density[i] = density;
-          particles.term[i] = density > 0 ? gas.pressure[row] / (density * density) : 0;
-          step[i] = end[row] === now ? 0 : (end[row] - start[row]) * TICK;
+          const source = order.sourceIndex[i];
+          const row = source - offset;
+          pointData.h[i] = gas.smoothing[row];
           limits[i] = Infinity;
+          if (end[row] === now) {
+            order.active[active++] = i;
+            step[i] = 0;
+            particles.energy[source] = gas.energy[row];
+            continue;
+          }
+          // The density pass replaces these values only for active particles.
+          const density = gas.density[row];
+          particles.term[source] = density > 0 ? gas.pressure[row] / (density * density) : 0;
+          step[i] = (end[row] - start[row]) * TICK;
         }
       });
+    return active;
   }
 
   return {
@@ -93,11 +103,12 @@ export const gasActions = createActions((world) => {
       const tree = gasTree(world);
       const built = updateTree(tree, bodies.select(R(Position)), rebuild);
       withTree(tree, (view) => {
+        fitBounds(view.state, view.points, view.order, view.nodes);
         if (built) linkSiblings(view);
         if (!solve) return;
         tree.points.select(GasParticle, GasForce, GasStep).eachTable((particles, forces, steps) => {
-          gatherParticles(view, particles, steps);
-          solve(view, particles, forces, steps);
+          const count = gatherParticles(view, particles, steps);
+          solve(view, particles, forces, steps, count);
         });
       });
     },

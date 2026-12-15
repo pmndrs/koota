@@ -1,4 +1,4 @@
-import { getEntityId, type Columns, type Table, type TraitRecord } from 'koota';
+import { getEntityId, type Columns, type TraitRecord } from 'koota';
 import type { Positions } from './pool';
 import type { PointOrder, Tree, TreePoint } from './traits';
 
@@ -77,18 +77,5 @@ export function groupByTable(state: State, order: Order, positions: Columns<type
       continue;
     }
     byTable[cursor[order.offset[i]]++] = n;
-  }
-}
-
-// Gather one column at a time so reads from many tables stay in the same leaf order.
-export function gather(
-  { byTable, sourceIndex }: Order,
-  { count, offset }: Table,
-  source: ArrayLike<number>,
-  target: Float64Array
-) {
-  for (let j = offset; j < offset + count; j++) {
-    const n = byTable[j];
-    target[n] = source[sourceIndex[n] - offset];
   }
 }

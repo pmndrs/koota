@@ -1,7 +1,8 @@
 import { type GasWork, solveGas } from '../gas/forces';
 import { type GravityWork, solveGravity } from '../gravity/forces';
+import { refit, type RefitWork } from '../gravity/tree/refit';
 
-type Work = GravityWork | GasWork;
+type Work = GravityWork | GasWork | RefitWork;
 type Helper = { postMessage(message: Assignment): void; terminate(): void };
 type Assignment = { work: Work; control: Int32Array };
 export type Pool = ReturnType<typeof createPool>;
@@ -13,7 +14,10 @@ const FAILED = 2;
 
 function solve(work: Work, start: number, end: number) {
   if (work.kind === 'gravity') solveGravity(work, start, end);
-  else solveGas(work, start, end);
+  else if (work.kind === 'refit') {
+    const { batchEnd } = work.nodeData;
+    refit(work, start === 0 ? 0 : batchEnd[start - 1], batchEnd[end - 1]);
+  } else solveGas(work, start, end);
 }
 
 // Dense parts of the galaxy take longer to search. Claim nearby targets together until

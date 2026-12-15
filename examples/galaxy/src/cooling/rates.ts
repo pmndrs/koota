@@ -48,7 +48,8 @@ const DENSITY = (SOLAR_MASS * 1000) / (KILOPARSEC * 100) ** 3;
 function coolingRate(density: number, energy: number, metals: number) {
   const hydrogen = hydrogenDensity(density);
   lookUp(hydrogen, energy);
-  const rate = equilibrium.rate + metalCooling(equilibrium.temperature, metals);
+  let rate = equilibrium.rate;
+  if (metals > 0) rate += metalCooling(equilibrium.temperature, metals);
   return ((hydrogen * hydrogen * rate) / (density * DENSITY)) * RATE;
 }
 
@@ -85,6 +86,7 @@ export function cool(delta: number, start: number, density: number, metals: numb
   step.start = start;
   step.density = density;
   step.metals = metals;
+  const floor = floorEnergy(hydrogenDensity(density));
 
   // Brackets the answer within a factor of 1.1, below the start when the gas cools and above it
   // when it heats
@@ -93,6 +95,8 @@ export function cool(delta: number, start: number, density: number, metals: numb
   let lowMiss = miss(low);
   let highMiss = lowMiss;
   for (let i = 0; i < 100 && lowMiss > 0; i++) {
+    // The entire remaining cooling interval lies below the pressure floor.
+    if (low <= floor) return floor;
     high = low;
     highMiss = lowMiss;
     low /= 1.1;
@@ -125,5 +129,5 @@ export function cool(delta: number, start: number, density: number, metals: numb
       side = -1;
     }
   }
-  return Math.max(energy, floorEnergy(hydrogenDensity(density)));
+  return Math.max(energy, floor);
 }

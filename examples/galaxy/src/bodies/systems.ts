@@ -16,20 +16,28 @@ import { Acceleration, Position, Velocity } from './traits';
 export function kickBodies(world: World) {
   world
     .query(Velocity, R(Acceleration, Clock, Global(Time)))
-    .each((velocity, acceleration, { start, end }, { now }) => {
-      if (end !== now && start !== now) return;
-      const half = ((end - start) * TICK) / 2;
-      velocity.x += acceleration.x * half;
-      velocity.y += acceleration.y * half;
-      velocity.z += acceleration.z * half;
+    .eachTable((velocity, acceleration, { start, end }, { now }, { count }) => {
+      for (let i = 0; i < count; i++) {
+        if (end[i] !== now && start[i] !== now) continue;
+        const half = ((end[i] - start[i]) * TICK) / 2;
+        velocity.x[i] += acceleration.x[i] * half;
+        velocity.y[i] += acceleration.y[i] * half;
+        velocity.z[i] += acceleration.z[i] * half;
+      }
     });
+}
+
+function drift(position: Float64Array, velocity: ArrayLike<number>, delta: number, count: number) {
+  for (let i = 0; i < count; i++) position[i] += velocity[i] * delta;
 }
 
 /** Moves every body along its velocity for the time that just passed. */
 export function moveBodies(world: World) {
-  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
-    position.x += velocity.x * delta;
-    position.y += velocity.y * delta;
-    position.z += velocity.z * delta;
-  });
+  world
+    .query(Position, R(Velocity, Global(Time)))
+    .eachTable((position, velocity, { delta }, { count }) => {
+      drift(position.x, velocity.x, delta, count);
+      drift(position.y, velocity.y, delta, count);
+      drift(position.z, velocity.z, delta, count);
+    });
 }

@@ -6,8 +6,15 @@ import type { GasNode, GasPoint } from './traits';
 export type GasView = TreeView<Columns<typeof GasPoint>, Columns<typeof GasNode>>;
 
 /** Only the search data crosses threads. Each thread keeps its own search results. */
-export function gasSources({ points, state, nodes, pointData, nodeData }: GasView) {
-  return { ...points, ...pointData, bounds: nodeData, nodes, nodeCount: state.nodeCount };
+export function gasSources({ order, points, state, nodes, pointData, nodeData }: GasView) {
+  return {
+    sourceIndex: order.sourceIndex,
+    ...points,
+    ...pointData,
+    bounds: nodeData,
+    nodes,
+    nodeCount: state.nodeCount,
+  };
 }
 
 const found = { indices: new Int32Array(0), distances: new Float64Array(0), count: 0 };

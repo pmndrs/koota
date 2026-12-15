@@ -17,8 +17,8 @@ export const Gas = trait({
   metals: f64(0),
 });
 
-// Pairs can span tables. Each point in leaf order holds its particle state, including
-// the last known state of sleeping particles.
+// Pairs can span tables. Worker inputs follow the concatenated body tables, indexed
+// by sourceIndex for each leaf slot. Sleeping particles keep their last known state.
 export const GasParticle = trait({
   mass: f64.shared(0),
   vx: f64.shared(0),

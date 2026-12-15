@@ -41,17 +41,18 @@ function formationRate(pressure: number) {
 export function formStars(world: World) {
   world
     .query(R(Gas, Clock, Mass, Global(Time)))
-    .each((gas, { start, end }, mass, { now }, entity) => {
-      if (end !== now) return;
-      const hydrogen = hydrogenDensity(gas.density);
-      if (hydrogen < threshold(gas.metals)) return;
-      // Gas well above the equation of state, such as gas a supernova just heated, cannot
-      // collapse
-      if (gas.energy > 10 ** 0.5 * equationOfState(hydrogen)) return;
+    .eachTable((gas, { start, end }, mass, { now }, { count, entities }) => {
+      for (let i = 0; i < count; i++) {
+        if (end[i] !== now) continue;
+        const hydrogen = hydrogenDensity(gas.density[i]);
+        if (hydrogen < threshold(gas.metals[i])) continue;
+        // Gas well above the equation of state, such as gas a supernova just heated, cannot collapse.
+        if (gas.energy[i] > 10 ** 0.5 * equationOfState(hydrogen)) continue;
 
-      const delta = (end - start) * TICK;
-      if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure) * delta)) {
-        entity.add(Star({ birthMass: mass.value, metals: gas.metals }));
+        const delta = (end[i] - start[i]) * TICK;
+        if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure[i]) * delta)) {
+          entities[i].add(Star({ birthMass: mass.value[i], metals: gas.metals[i] }));
+        }
       }
     });
   // The walk has added Star to the particles that collapsed. They shed Gas together.

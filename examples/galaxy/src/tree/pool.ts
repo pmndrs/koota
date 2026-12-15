@@ -5,8 +5,8 @@ import {
   type Trait,
   type World,
 } from 'koota';
-import { buildTree, fitBounds } from './build';
-import { gather, groupByTable, indexPoints, repairOrder } from './order';
+import { buildTree } from './build';
+import { groupByTable, indexPoints, repairOrder } from './order';
 import { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 export type Positions = {
@@ -91,14 +91,15 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
   points.eachTable((positions, order) => {
     if (rebuild) indexPoints(state, order, sources);
     if (changed || rebuild) groupByTable(state, order, positions);
-    sources.eachTable(({ x, y, z }, table) => {
-      gather(order, table, x, positions.x);
-      gather(order, table, y, positions.y);
-      gather(order, table, z, positions.z);
-    });
-    tree.nodes.select(OctreeNode).eachTable((nodes, table) => {
-      if (table.count !== tree.nodes.length) throw new Error('Octree nodes must share one table');
-      fitBounds(state, positions, order, nodes);
+    const { byTable, sourceIndex } = order;
+    sources.eachTable(({ x, y, z }, { count, offset }) => {
+      for (let j = offset; j < offset + count; j++) {
+        const n = byTable[j];
+        const row = sourceIndex[n] - offset;
+        positions.x[n] = x[row];
+        positions.y[n] = y[row];
+        positions.z[n] = z[row];
+      }
     });
   });
   tree.entity.set(Tree, state);

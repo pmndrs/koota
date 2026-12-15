@@ -45,6 +45,7 @@ function neighborsWithin({ distances, count }: Search['found'], h: number) {
  * particle is at place i in the tree.
  */
 function estimateDensity(gasTree: Search, particles: Particles, i: number) {
+  const row = gasTree.sourceIndex[i];
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
@@ -72,16 +73,17 @@ function estimateDensity(gasTree: Search, particles: Particles, i: number) {
     const r = distances[n];
     if (r >= h) continue;
     const j = indices[n];
-    const m = particles.mass[j];
+    const near = gasTree.sourceIndex[j];
+    const m = particles.mass[near];
     density += m * kernel(r, h);
     if (r === 0) continue;
 
     const dx = x - gasTree.x[j];
     const dy = y - gasTree.y[j];
     const dz = z - gasTree.z[j];
-    const vx = particles.vx[i] - particles.vx[j];
-    const vy = particles.vy[i] - particles.vy[j];
-    const vz = particles.vz[i] - particles.vz[j];
+    const vx = particles.vx[row] - particles.vx[near];
+    const vy = particles.vy[row] - particles.vy[near];
+    const vz = particles.vz[row] - particles.vz[near];
     const slope = (m * kernelSlope(r, h)) / r;
     divergence -= slope * (vx * dx + vy * dy + vz * dz);
     curlX -= slope * (vy * dz - vz * dy);
@@ -89,18 +91,18 @@ function estimateDensity(gasTree: Search, particles: Particles, i: number) {
     curlZ -= slope * (vx * dy - vy * dx);
   }
 
-  const energy = Math.max(particles.energy[i], 0);
+  const energy = Math.max(particles.energy[row], 0);
   const pressure = (ADIABATIC_INDEX - 1) * density * energy;
   const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
   const shock = Math.abs(divergence) / density;
   const shear = Math.hypot(curlX, curlY, curlZ) / density;
   const balsara = shock / (shock + shear + (1e-4 * sound) / h);
-  particles.pressure[i] = pressure;
+  particles.pressure[row] = pressure;
   gasTree.h[i] = h;
-  particles.density[i] = density;
-  particles.term[i] = pressure / (density * density);
-  particles.sound[i] = sound;
-  particles.balsara[i] = balsara;
+  particles.density[row] = density;
+  particles.term[row] = pressure / (density * density);
+  particles.sound[row] = sound;
+  particles.balsara[row] = balsara;
 }
 
 /**
@@ -117,19 +119,20 @@ function sumPairs(
   at: number,
   stride: number
 ) {
+  const row = gasTree.sourceIndex[i];
   const x = gasTree.x[i];
   const y = gasTree.y[i];
   const z = gasTree.z[i];
   const h = gasTree.h[i];
   const count = findNear(gasTree, x, y, z, h, true);
   const { distances, indices } = gasTree.found;
-  const vx = p.vx[i];
-  const vy = p.vy[i];
-  const vz = p.vz[i];
-  const density = p.density[i];
-  const term = p.term[i];
-  const sound = p.sound[i];
-  const balsara = p.balsara[i];
+  const vx = p.vx[row];
+  const vy = p.vy[row];
+  const vz = p.vz[row];
+  const density = p.density[row];
+  const term = p.term[row];
+  const sound = p.sound[row];
+  const balsara = p.balsara[row];
   let ax = 0;
   let ay = 0;
   let az = 0;
@@ -140,6 +143,7 @@ function sumPairs(
     const j = indices[n];
     const r = distances[n];
     if (r === 0) continue;
+    const near = gasTree.sourceIndex[j];
     const dx = x - gasTree.x[j];
     const dy = y - gasTree.y[j];
     const dz = z - gasTree.z[j];
@@ -147,25 +151,25 @@ function sumPairs(
     const slopeI = kernelSlope(r, h);
     const slopeJ = kernelSlope(r, gasTree.h[j]);
     // The closing speed along the line between them, negative when they approach
-    const closing = ((vx - p.vx[j]) * dx + (vy - p.vy[j]) * dy + (vz - p.vz[j]) * dz) / r;
+    const closing = ((vx - p.vx[near]) * dx + (vy - p.vy[near]) * dy + (vz - p.vz[near]) * dz) / r;
 
     let viscosity = 0;
     if (closing < 0) {
-      const pairSignal = sound + p.sound[j] - 3 * closing;
+      const pairSignal = sound + p.sound[near] - 3 * closing;
       signal = Math.max(signal, pairSignal);
-      const meanDensity = (density + p.density[j]) / 2;
-      const switchOn = (balsara + p.balsara[j]) / 2;
+      const meanDensity = (density + p.density[near]) / 2;
+      const switchOn = (balsara + p.balsara[near]) / 2;
       viscosity = (((-VISCOSITY / 2) * pairSignal * closing) / meanDensity) * switchOn;
     }
 
     const meanSlope = (slopeI + slopeJ) / 2;
     const pressure = term * slopeI;
     const viscous = viscosity * meanSlope;
-    const force = (p.mass[j] * (pressure + p.term[j] * slopeJ + viscous)) / r;
+    const force = (p.mass[near] * (pressure + p.term[near] * slopeJ + viscous)) / r;
     ax -= force * dx;
     ay -= force * dy;
     az -= force * dz;
-    heating += p.mass[j] * (pressure + viscous / 2) * closing;
+    heating += p.mass[near] * (pressure + viscous / 2) * closing;
   }
 
   forces.ax[i] = ax;

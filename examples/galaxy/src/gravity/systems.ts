@@ -38,12 +38,14 @@ export function updateGravity(world: World) {
 
   bodies
     .select(Acceleration, Clock, R(Global(Time), Global(Drift)))
-    .each((acceleration, clock, { now }, drift) => {
-      if (clock.end !== now) return;
-      acceleration.x -= drift.x;
-      acceleration.y -= drift.y;
-      acceleration.z -= drift.z;
-      const fall = Math.hypot(acceleration.x, acceleration.y, acceleration.z);
-      clock.limit = Math.min(clock.limit, Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
+    .eachTable(({ x, y, z }, { end, limit }, { now }, drift, { count }) => {
+      for (let i = 0; i < count; i++) {
+        if (end[i] !== now) continue;
+        x[i] -= drift.x;
+        y[i] -= drift.y;
+        z[i] -= drift.z;
+        const fall = Math.hypot(x[i], y[i], z[i]);
+        limit[i] = Math.min(limit[i], Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
+      }
     });
 }

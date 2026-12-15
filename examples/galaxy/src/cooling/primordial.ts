@@ -160,7 +160,13 @@ function build() {
 }
 build();
 
-export const equilibrium = { temperature: 0, rate: 0 };
+export const equilibrium = {
+  logTemperature: 0,
+  rate: 0,
+  get temperature() {
+    return 10 ** this.logTemperature;
+  },
+};
 
 /**
  * Looks up gas at a hydrogen density in atoms per cm³ and an internal energy per unit mass,
@@ -184,10 +190,9 @@ export function lookUp(hydrogen: number, energy: number) {
   const a = row * axis.count + column;
   const b = a + axis.count;
   const { temperature, rate } = table;
-  equilibrium.temperature =
-    10 **
-    ((temperature[a] * (1 - dy) + temperature[a + 1] * dy) * (1 - dx) +
-      (temperature[b] * (1 - dy) + temperature[b + 1] * dy) * dx);
+  equilibrium.logTemperature =
+    (temperature[a] * (1 - dy) + temperature[a + 1] * dy) * (1 - dx) +
+    (temperature[b] * (1 - dy) + temperature[b + 1] * dy) * dx;
   equilibrium.rate =
     (rate[a] * (1 - dy) + rate[a + 1] * dy) * (1 - dx) + (rate[b] * (1 - dy) + rate[b + 1] * dy) * dx;
 }

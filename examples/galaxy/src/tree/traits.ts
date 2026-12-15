@@ -8,7 +8,7 @@ export const Tree = trait({
   pointById: () => new Int32Array(0),
 });
 
-// Points and their domain traits occupy the same rows in leaf order.
+// Each node covers a contiguous range of points in leaf order.
 export const TreePoint = trait({
   x: f64.shared(0),
   y: f64.shared(0),
@@ -18,7 +18,7 @@ export const TreePoint = trait({
 // sourceIndex maps a leaf slot to its input index, or -1 after removal. pointIndex is the inverse.
 export const PointOrder = trait({
   entity: 0 as Entity,
-  sourceIndex: i32(-1),
+  sourceIndex: i32.shared(-1),
   pointIndex: i32(0),
   // Each source table has a span of leaf slots, kept in search order.
   offset: i32(0),

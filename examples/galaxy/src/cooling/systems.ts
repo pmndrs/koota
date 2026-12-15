@@ -11,8 +11,12 @@ import { cool } from './rates';
  * way GADGET does, Katz et al. 1996.
  */
 export function coolGas(world: World) {
-  world.query(Gas, R(Clock, Global(Time))).each((gas, { start, end }, { now }) => {
-    if (end !== now) return;
-    gas.energy = cool((end - start) * TICK, gas.energy, gas.density, gas.metals);
-  });
+  world
+    .query(Gas, R(Clock, Global(Time)))
+    .eachTable(({ energy, density, metals }, { start, end }, { now }, { count }) => {
+      for (let i = 0; i < count; i++) {
+        if (end[i] !== now) continue;
+        energy[i] = cool((end[i] - start[i]) * TICK, energy[i], density[i], metals[i]);
+      }
+    });
 }
