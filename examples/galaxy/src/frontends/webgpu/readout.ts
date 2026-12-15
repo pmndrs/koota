@@ -1,8 +1,9 @@
 import { R, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
+import { Measurements } from '../../measurements/traits';
 import { Pace, Time } from '../../time/traits';
 import { G, KILOPARSEC, LIGHT_SPEED, SOLAR_METALLICITY } from '../../units';
-import { Frame, OrbitCamera } from './traits';
+import { OrbitCamera } from './traits';
 
 function formatValue(value: number) {
   if (value === 0) return '0';
@@ -54,7 +55,7 @@ function scaleBar(kpcPerPixel: number) {
 
 export function formatReadout(world: World, height: number) {
   const { orbit, fov } = world.get(OrbitCamera)!;
-  const data = world.get(Frame)!;
+  const data = world.get(Measurements)!;
   const { gasMass, stellarMass, darkMatterMass } = data;
   const total = gasMass + stellarMass;
   const gasFraction = total ? percentage(gasMass / total) : '-';
@@ -68,6 +69,7 @@ export function formatReadout(world: World, height: number) {
     'GALAXY',
     `stars           ${mass(stellarMass)}`,
     `stellar R½      ${stellarMass ? formatDistance(data.halfMassRadius) : '-'}`,
+    `rotation        ${data.rotation ? percentage(data.rotation) + ' of circular' : '-'}`,
     `gas             ${mass(gasMass)} (${gasFraction})`,
     `metallicity     ${gasMass ? formatValue(data.metallicity / SOLAR_METALLICITY) + ' Z☉' : '-'}`,
     `dark matter     ${mass(darkMatterMass)}`,

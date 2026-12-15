@@ -8,14 +8,9 @@ import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { formatReadout } from '../src/frontends/webgpu/readout';
 import type { Renderer } from '../src/frontends/webgpu/renderer';
 import { present, snapshot } from '../src/frontends/webgpu/snapshot';
-import {
-  Brightness,
-  Frame,
-  OrbitCamera,
-  Playback,
-  WebGPURenderer,
-} from '../src/frontends/webgpu/traits';
+import { Brightness, OrbitCamera, Playback, WebGPURenderer } from '../src/frontends/webgpu/traits';
 import { Gas } from '../src/gas/traits';
+import { measureGalaxy } from '../src/measurements/systems';
 import { Star } from '../src/stars/traits';
 import { Time } from '../src/time/traits';
 import { energyOf, NEUTRAL_WEIGHT, SOLAR_METALLICITY } from '../src/units';
@@ -52,13 +47,14 @@ await test('the HUD measures the whole galaxy even when dark matter is hidden', 
   simulation.spawn(BlackHole({ mass: 1e5, accretionRate: 2500, inflowRate: 1e6 }), Position);
   spriteActions(simulation).attach();
   simulation.set(Time, { elapsed: 12 });
+  measureGalaxy(simulation);
   const frame = snapshot(simulation, false, new Float32Array(64));
   assert.equal(frame.darkMatter, 0);
-  assert.equal(frame.darkMatterMass, 8e7);
-  assert.ok(Math.abs(frame.halfMassRadius - (1 - frame.holes[0].position.x)) < 0.01);
+  assert.equal(frame.measurements.darkMatterMass, 8e7);
+  assert.ok(Math.abs(frame.measurements.halfMassRadius - 1) < 0.01);
 
   const renderer = { layers: { gas: {}, stars: {}, nebulae: {}, darkMatter: {} } } as Renderer;
-  view.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Frame, Brightness);
+  view.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Brightness);
   present(view, structuredClone(frame));
   const { text } = formatReadout(view, 1080);
   assert.match(text, /^gas +4\.00×10⁶ M☉ \(50\.0%\)$/m);
@@ -73,7 +69,7 @@ await test('the HUD measures the whole galaxy even when dark matter is hidden', 
 await test('inflow and percentages keep their units aligned as values change', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  world.add(Frame, OrbitCamera(createCamera()));
+  world.add(OrbitCamera(createCamera()));
   const hole = world.spawn(BlackHole);
   for (const [value, expected] of [
     [0, '0.00'],
@@ -93,7 +89,7 @@ await test('the ruler stays fixed while its label follows the center plane throu
   const world = createWorld();
   t.after(() => world.destroy());
   const camera = createCamera();
-  world.add(Frame, OrbitCamera(camera));
+  world.add(OrbitCamera(camera));
   for (const [kpc, unit] of [
     [34, 'kpc'],
     [0.2, 'pc'],

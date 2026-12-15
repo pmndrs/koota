@@ -7,20 +7,6 @@ export const WebGPURenderer = trait(required<Renderer>());
 export const Playback = trait(createPlayback);
 export const OrbitCamera = trait(required<Camera>());
 
-// Masses in solar masses, radius in kpc and rates in solar masses per Myr. Counts are simulation
-// particles of each kind
-export const Frame = trait({
-  stellarMass: 0,
-  gasMass: 0,
-  darkMatterMass: 0,
-  starCount: 0,
-  gasCount: 0,
-  darkMatterCount: 0,
-  metallicity: 0,
-  halfMassRadius: 0,
-  formationRate: 0,
-});
-
 // Where a black hole is shown. The simulation moves a black hole to the deepest point of the
 // potential near it each step, a stand in for the dynamical friction that keeps a real one at its
 // galaxy's center. Within the softening the well is nearly flat, so it hops between neighbors. A

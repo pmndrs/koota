@@ -9,6 +9,7 @@ import { kickBodies, moveBodies } from './bodies/systems';
 import { coolGas } from './cooling/systems';
 import { heatGas, updateGas } from './gas/systems';
 import { updateGravity } from './gravity/systems';
+import { measureGalaxy } from './measurements/systems';
 import { enrichGas, explodeSupernovae, formStars } from './stars/systems';
 import { advanceTime, assignSteps, updateTime } from './time/systems';
 import { Clock, Pace, Time } from './time/traits';
@@ -17,7 +18,8 @@ import { Clock, Pace, Time } from './time/traits';
  * One run advances the simulation to the next time a body's step ends. Every body drifts, the
  * bodies whose step ended get new forces and finish their leapfrog kick, and the gas among them
  * cools and forms stars. Stars explode and black holes feed and heat their surroundings. Then each
- * active body starts a new step as long as its physics allows.
+ * active body starts a new step as long as its physics allows. Last, the galaxy as a whole is
+ * measured when a measurement is due.
  */
 export const schedule = [
   advanceTime,
@@ -41,6 +43,8 @@ export const schedule = [
   assignSteps,
   kickBodies,
   heatGas,
+
+  measureGalaxy,
 ];
 
 /**

@@ -4,13 +4,13 @@ import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { SOFTENING } from '../../gravity/config';
+import { Measurements } from '../../measurements/traits';
 import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { shadeDarkMatter, shadeLuminous } from './sprites';
-import { measureGalaxy } from './statistics';
-import { Brightness, Flash, Frame, Playback, Sprite, WebGPURenderer } from './traits';
+import { Brightness, Flash, Playback, Sprite, WebGPURenderer } from './traits';
 
 type Upload = {
   layer: keyof Renderer['layers'];
@@ -147,7 +147,7 @@ export function snapshot(
     darkMatter: visible ? darkMatter.length : 0,
     time: world.get(Time)!,
     brightness: world.get(Brightness)!,
-    ...measureGalaxy(world, holes[0]?.position),
+    measurements: world.get(Measurements)!,
     holes,
     bursts,
   };
@@ -160,7 +160,7 @@ export function present(world: World, frame: Snapshot) {
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);
   world.set(Brightness, frame.brightness);
-  world.set(Frame, frame);
+  world.set(Measurements, frame.measurements);
   for (const flash of frame.bursts) world.spawn(Flash(flash));
 
   // Keep the marker on the rendering side so it can ease toward every new position.

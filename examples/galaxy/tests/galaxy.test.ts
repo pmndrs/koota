@@ -47,6 +47,7 @@ import { updateGravity } from '../src/gravity/systems';
 import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
+import { measureGalaxy } from '../src/measurements/systems';
 import { runSteps } from '../src/schedule';
 import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
@@ -615,11 +616,12 @@ await test('a frame keeps its sprite data and sends each flash once', (t) => {
   world.spawn(Flash({ life: 1 }));
   spriteActions(world).attach();
 
+  measureGalaxy(world);
   const data = new Float32Array(32);
   const frame = snapshot(world, false, data);
   star.set(Position, { x: 9 });
   const sent = structuredClone({ frame, data }, { transfer: [data.buffer] });
-  assert.equal(sent.frame.stellarMass, 42);
+  assert.equal(sent.frame.measurements.stellarMass, 42);
   assert.equal(sent.frame.darkMatter, 0);
   assert.equal(sent.frame.bursts.length, 1);
   assert.equal(sent.frame.uploads.find((upload) => upload.column === 'position')!.values[0], 3);
@@ -993,7 +995,7 @@ await test('stars spread with age and local spacing while keeping their intrinsi
   for (let i = 0; i < 32; i++) spawn(i / 100);
   spriteActions(world).attach();
   const data = new Float32Array(16 * world.query(Star).length);
-  const young = snapshot(world, false, data);
+  snapshot(world, false, data);
   const initial = isolated.get(Sprite)!;
   assert.ok(initial.nebula[0] > 0);
 
@@ -1007,7 +1009,6 @@ await test('stars spread with age and local spacing while keeping their intrinsi
   assert.ok(field.drift[2] > initial.drift[2]);
   assert.equal(field.nebula[0], 0);
   assert.deepEqual(field.light, core.light);
-  assert.equal(old.stellarMass, young.stellarMass);
   assert.equal(isolated.get(Position)!.x, 10);
   const repeat = snapshot(world, false, new Float32Array(data.length));
   assert.deepEqual(repeat.uploads, old.uploads);

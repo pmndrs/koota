@@ -8,7 +8,7 @@ import { createRenderer } from './renderer';
 import { schedule } from './schedule';
 import type { FrameRequest, FrameResponse } from './simulation-worker';
 import { present } from './snapshot';
-import { Brightness, Frame, OrbitCamera, Playback, WebGPURenderer } from './traits';
+import { Brightness, OrbitCamera, Playback, WebGPURenderer } from './traits';
 
 type Input =
   | { type: 'resize'; width: number; height: number; ratio: number }
@@ -29,7 +29,7 @@ export async function startView(
   const renderer = await createRenderer(canvas);
   renderer.layers.darkMatter.visible = false;
   const world = createWorld();
-  world.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Frame, Brightness);
+  world.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback, Brightness);
   const camera = cameraActions(world);
   const simulation = new Worker(new URL('./simulation-worker.ts', import.meta.url), {
     type: 'module',
