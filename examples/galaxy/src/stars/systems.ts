@@ -1,11 +1,13 @@
 import { Global, R, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { equationOfState } from '../cooling/rates';
+import { gasActions } from '../gas/actions';
 import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX, G, hydrogenDensity } from '../units';
 import { starActions } from './actions';
+import { ejecta } from './enrichment';
 import { Star, Supernovae } from './traits';
 
 /**
@@ -79,11 +81,14 @@ export function explodeSupernovae(world: World) {
  * star formation, and its metals let the gas cool faster and form stars at lower density.
  */
 export function enrichGas(world: World) {
-  const stars = starActions(world);
-  world
-    .query(R(Star, Clock, Position, Velocity, Global(Time)), Mass)
-    .each((star, { start, end }, position, velocity, { now }, mass) => {
-      if (end !== now) return;
-      mass.value -= stars.enrich(star, position, velocity, (end - start) * TICK);
-    });
+  gasActions(world).absorb((give) => {
+    world
+      .query(R(Star, Clock, Position, Velocity, Global(Time)), Mass)
+      .each((star, { start, end }, position, velocity, { now }, mass) => {
+        if (end !== now) return;
+        const { ejected, metals } = ejecta(star, (end - start) * TICK);
+        // A star keeps what no gas was near enough to receive
+        if (ejected > 0 && give(position, velocity, ejected, metals)) mass.value -= ejected;
+      });
+  });
 }

@@ -77,6 +77,19 @@ export function findNear(
   return count;
 }
 
+/** Grows the radius until it covers enough neighbors and returns it. The hits stay in found. */
+export function findEnough(
+  search: Search,
+  x: number,
+  y: number,
+  z: number,
+  count: number,
+  radius: number
+) {
+  while (findNear(search, x, y, z, radius) < count) radius *= 1.5;
+  return radius;
+}
+
 /** Grow the radius until it covers enough neighbors, then visit them in leaf order. */
 export function findAround(
   tree: ReturnType<typeof gasTree>,
@@ -89,8 +102,7 @@ export function findAround(
 ) {
   withTree(tree, (view) => {
     const search = gasSearch(gasSources(view));
-    const target = Math.min(count, view.state.count);
-    while (findNear(search, x, y, z, radius) < target) radius *= 1.5;
+    radius = findEnough(search, x, y, z, Math.min(count, view.state.count), radius);
     const { indices, count: hits } = search.found;
     for (let n = 0; n < hits; n++) {
       const i = indices[n];
