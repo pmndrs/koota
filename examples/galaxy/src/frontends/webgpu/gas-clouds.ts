@@ -162,9 +162,16 @@ export const gasCloudCode = /* wgsl */ `
     return mix(scattered, tint * (1.0 + 0.58 * edge - 0.65 * cleared), lit);
   }
 
+  // Let the elongated footprint and the filaments resolve together.
+  fn nebulaDetail(pixels: f32) -> f32 {
+    return smoothstep(2.0, 22.0, pixels);
+  }
+
   // A rippled clearing front approximates the structure below the gas smoothing length.
   // The strongest emission is where the ray grazes the front.
-  fn resolvedNebula(in: Varyings, ray: vec3f, tint: vec3f, scale: f32, mip: f32) -> vec4f {
+  fn resolvedNebula(in: Varyings, tint: vec3f) -> vec4f {
+    let uv = (in.position.xy - 0.5 * frame.viewport) * vec2f(1.0, -1.0) / frame.scale;
+    let ray = normalize((vec4f(uv, -1.0, 0.0) * frame.view).xyz);
     let along = dot(ray, in.toCloud.xyz);
     let closest = along * ray - in.toCloud.xyz;
     let r2 = mix(dot(in.corner, in.corner), dot(closest, closest), in.toCloud.w);
@@ -188,8 +195,13 @@ export const gasCloudCode = /* wgsl */ `
 
     // All four pockets sample the same parent cloud at the tangent point.
     let q = in.parent.xyz + in.parent.w * tangent;
+    let pixels = in.cloud.w;
+    let distant = 1.0 - smoothstep(50.0, 195.0, pixels);
+    let scale = 0.92 + 0.8 * in.cloud.x;
+    // Filter the shared ripples even in pockets with broad, slow folds.
+    let mip = cloudDetail(pixels / max(scale, distant)).x;
     let bank = folds(q, 3.15);
-    let ripple = folds(q * 4.2, 2.1);
+    let ripple = folds(q * 4.2, max(2.1, mip));
     let curl = folds(q * 10.0, max(1.35, mip + 1.0));
     let cleared = smoothstep(-0.5, 4.6, age);
     let torn = smoothstep(-0.42, 0.36, in.cloud.x);
@@ -201,14 +213,18 @@ export const gasCloudCode = /* wgsl */ `
 
     // A sheet seen face on glows more diffusely than its rim.
     let facing = smoothstep(0.18, 0.85, abs(slope - curvature * shift));
-    let width = 0.008 + 0.01 * ripple + 0.009 * torn + 0.046 * facing;
+    // Keep the main rim about a pixel wide as its finer branches merge into it.
+    let blur = 1.35 * distant / pixels;
+    let width = length(vec2f(0.008 + 0.01 * ripple + 0.009 * torn + 0.046 * facing, blur));
     let lit = smoothstep(0.42, 1.35, bank + 0.31 * ripple + 0.24 * side);
     let spacing = 0.073 * (ripple - 0.4) + 0.14 * in.cloud.z;
-    let branch = smoothstep(0.28, 1.14, curl) * exp2(-abs(gap + spacing) / 0.017);
+    let branch = smoothstep(0.28, 1.14, curl) * exp2(-abs(gap + spacing) / max(0.017, blur));
     let filament = exp2(-abs(gap) / width) * (1.0 - 0.79 * facing) + 0.61 * branch * (1.0 - facing);
     let haze = exp2(-abs(gap) * 6.0) * (0.24 + 0.37 * bank + 0.17 * ripple);
-    let wisps = folds(in.cloud.xyz + scale * closest, max(0.9, mip));
-    let veil = (0.035 + 0.16 * lit) * (0.27 + 0.73 * wisps) * exp(-r2 * layer.sharpness);
+    let wisps = folds(in.cloud.xyz + frequency * scale * closest, max(0.9, mip));
+    // Spread unresolved light through the same wisps as the rim narrows.
+    let veil = (0.035 + 0.16 * lit) * (0.27 + 0.73 * wisps) * exp(-r2 * layer.sharpness)
+      * (1.0 + 4.5 * distant);
     let rim = filament * (0.65 + 0.89 * curl) * smoothstep(-0.1, 0.35, path);
     let edges = lit * (haze * (0.32 + 0.16 * wisps) + rim);
     let arrival = 0.3 + 0.9 * dot(closest, axis) + 0.6 * lit;
@@ -221,48 +237,21 @@ export const gasCloudCode = /* wgsl */ `
 
   // Return light and its depth for foreground dust and lensing.
   fn nebula(in: Varyings) -> vec4f {
-    let scale = frequency * (0.92 + 0.8 * in.cloud.x);
-    let detail = cloudDetail(in.cloud.w * frequency / scale);
-    let age = in.clearing.w;
     // Soften distant stellar nurseries as the camera enters the nuclear gas.
     let near = 1.0 - smoothstep(0.04, 0.65, frame.distance);
     let tint = in.tint * (1.0 - 0.67 * near);
-
-    let uv = (in.position.xy - 0.5 * frame.viewport) * vec2f(1.0, -1.0) / frame.scale;
-    let ray = normalize((vec4f(uv, -1.0, 0.0) * frame.view).xyz);
-    let resolved = smoothstep(56.0, 195.0, in.cloud.w);
+    let resolved = nebulaDetail(in.cloud.w);
     var threads = vec4f(0.0);
     if (resolved > 0.0) {
-      threads = resolvedNebula(in, ray, tint, scale, detail.x);
+      threads = resolvedNebula(in, tint);
       if (resolved == 1.0) { return threads; }
     }
 
     let r2 = dot(in.corner, in.corner);
     if (r2 >= 1.0) { discard; }
     let glow = exp(-r2 * layer.sharpness) * (1.0 - r2);
-    let distant = glow * illumination(tint, age - 0.6, 0.5);
-    if (detail.y <= 0.0) { return vec4f(distant, in.depth); }
-    let offset = (vec4f(in.offset, 0.0, 0.0) * frame.view).xyz;
-    let closest = offset - dot(offset, ray) * ray;
-    // Hold the large folds in the parent cloud's frame. A little shear
-    // carries the finer strands along the cloud as it clears.
-    let cover = coverage(in.cloud.xyz, closest);
-    let axis = in.clearing.xyz;
-    let drift = axis * (0.016 * max(age, 0.0) * (1.0 - 0.68 * cover));
-    let p = in.cloud.xyz + scale * closest - drift;
-    let step = scale * ray * sqrt(max(0.0, 1.0 - dot(closest, closest)));
-    let a = folds(p - 0.24 * step, detail.x);
-    let b = folds(p, detail.x);
-    let c = folds(p + 0.24 * step, detail.x);
-    let wisps = filaments(p, step, detail.x, detail.zw);
-    let envelope = exp(-r2 * mix(6.0, 1.6, cover)) * (0.18 + 1.55 * cover) * (1.0 - r2);
-    let gas = mix(1.0, (a + 2.0 * b + c) * 0.25, 0.62 * detail.y);
-    let knots = smoothstep(0.35, 1.75, gas * wisps);
-    let arrival = 0.3 + 0.9 * dot(closest, axis) + 0.6 * cover + 0.38 * (knots - 0.5);
-    let light = illumination(tint, age - arrival, knots);
-    let structure = envelope * gas * mix(1.0, wisps, 0.45 - 0.30 * near);
-    let base = mix(distant, structure * light, detail.y * (1.0 - 0.4 * near));
-    return mix(vec4f(base, in.depth), threads, resolved);
+    let distant = vec4f(glow * illumination(tint, in.clearing.w - 0.6, 0.5), in.depth);
+    return mix(distant, threads, resolved);
   }
 
   @fragment

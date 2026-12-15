@@ -249,11 +249,10 @@ const pointCode = /* wgsl */ `
     @location(5) @interpolate(flat) twinkle: f32,
     @location(6) @interpolate(flat) spikes: vec2f,
     @location(7) @interpolate(flat) cloud: vec4f,
-    @location(8) offset: vec2f,
-    @location(9) @interpolate(flat) clearing: vec4f,
-    @location(10) @interpolate(flat) parent: vec4f,
-    @location(11) @interpolate(flat) toCloud: vec4f,
-    @location(12) @interpolate(flat) front: vec4f,
+    @location(8) @interpolate(flat) clearing: vec4f,
+    @location(9) @interpolate(flat) parent: vec4f,
+    @location(10) @interpolate(flat) toCloud: vec4f,
+    @location(11) @interpolate(flat) front: vec4f,
   };
 
   // A corner of a particle's quad, as wide as wanted in pixels but no smaller than the smallest
@@ -390,14 +389,13 @@ const pointCode = /* wgsl */ `
     var projected = vec3f(corner, 1.0);
     if (layer.shape < 0.5) {
       let pixels = wanted / frame.pixel;
-      let resolved = smoothstep(2.0, 22.0, pixels);
+      let resolved = nebulaDetail(pixels);
       let axis = normalize(nursery + 1.2 * scatter(key ^ 0x7b923d21u));
       // The gas starts to glow before the stars inside it are fully exposed.
       out.clearing = vec4f(axis, ages[particle] - 0.55 * clearingTime(key));
       let width = cloudSpread(pixels, 1.0) * mix(1.0, 0.69 + 0.26 * roll(key, 0x6c8e9cf5u), resolved);
       projected = footprint(corner, axis, width, resolved * (0.61 + roll(key, 0x3f92511cu)));
       out.cloud = vec4f(scatter(key), pixels);
-      out.offset = projected.xy * cloudExtent(pixels);
       // Stretch neighboring fronts along their association's motion.
       let drift = vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
       let flow = drift * inverseSqrt(dot(drift, drift) + 0.00006);
