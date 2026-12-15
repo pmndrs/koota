@@ -12,8 +12,10 @@ export function measureGalaxy(
   center: TraitRecord<typeof Position> = { x: 0, y: 0, z: 0 }
 ): TraitRecord<typeof Frame> {
   let gasMass = 0;
+  let gasCount = 0;
   let metals = 0;
   world.query(R(Gas, Mass)).eachTable((gas, mass, { count }) => {
+    gasCount += count;
     for (let i = 0; i < count; i++) {
       gasMass += mass.value[i];
       metals += gas.metals[i] * mass.value[i];
@@ -21,20 +23,24 @@ export function measureGalaxy(
   });
 
   let darkMatterMass = 0;
+  let darkMatterCount = 0;
   world
     .query(DarkMatter, Mass)
     .select(R(Mass))
     .eachTable(({ value }, { count }) => {
+      darkMatterCount += count;
       for (let i = 0; i < count; i++) darkMatterMass += value[i];
     });
 
   const { elapsed } = world.get(Time)!;
   let stellarMass = 0;
+  let starCount = 0;
   let formed = 0;
   // Logarithmic shells resolve about 10 pc at the nucleus and 1% in the outskirts.
   // Accumulating mass avoids sorting the stars for every snapshot.
   const shells = new Float64Array(1024);
   world.query(R(Star, Mass, Position)).eachTable((star, mass, position, { count }) => {
+    starCount += count;
     for (let i = 0; i < count; i++) {
       const x = position.x[i] - center.x;
       const y = position.y[i] - center.y;
@@ -55,6 +61,9 @@ export function measureGalaxy(
     gasMass,
     darkMatterMass,
     stellarMass,
+    gasCount,
+    darkMatterCount,
+    starCount,
     halfMassRadius: Math.expm1(shell / 100),
     metallicity: gasMass ? metals / gasMass : 0,
     formationRate: elapsed ? formed / Math.min(10, elapsed) : 0,

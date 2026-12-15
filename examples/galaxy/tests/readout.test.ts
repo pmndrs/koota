@@ -65,25 +65,27 @@ await test('the HUD measures the whole galaxy even when dark matter is hidden', 
   assert.match(text, /metallicity +0\.25 Z☉/);
   assert.match(text, /forming stars +0\.2 M☉\/yr/);
   assert.match(text, /dark matter +8\.00×10⁷ M☉/);
-  assert.match(text, /inflow +1 M☉\/yr/);
+  assert.match(text, /PARTICLES\ndark matter +1\ngas +2\nstars +2$/m);
+  assert.match(text, /inflow +1\.00 M☉\/yr/);
   assert.match(text, /accretion +0\.0025 M☉\/yr/);
 });
 
-await test('HUD percentages keep three digits and a fixed width', (t) => {
+await test('inflow and percentages keep their units aligned as values change', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   world.add(Frame, OrbitCamera(createCamera()));
   const hole = world.spawn(BlackHole);
-  for (const [fraction, expected] of [
-    [0, '0.00%'],
-    [0.0025, '0.25%'],
-    [0.097, '9.70%'],
-    [0.1, '10.0%'],
-    [1, ' 100%'],
+  for (const [value, expected] of [
+    [0, '0.00'],
+    [0.25, '0.25'],
+    [9.7, '9.70'],
+    [10, '10.0'],
+    [100, ' 100'],
   ] as const) {
-    hole.set(BlackHole, { eddingtonRatio: fraction });
+    hole.set(BlackHole, { inflowRate: value * 1e6, eddingtonRatio: value / 100 });
     const { text } = formatReadout(world, 1080);
-    assert.ok(text.includes(`feeding at      ${expected} of Eddington`));
+    assert.ok(text.includes(`inflow          ${expected} M☉/yr`));
+    assert.ok(text.includes(`feeding at      ${expected}% of Eddington`));
   }
 });
 

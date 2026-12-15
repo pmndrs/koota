@@ -1,10 +1,10 @@
 import { G, KM_PER_S } from '../units';
 
-// Enough dark matter for a softening of about a kiloparsec, near the thickness of the disk, so the
-// disk's own gravity can hold it thin, and enough gas that the disk is not down to a handful of
-// particles once most of it has formed stars
-export const DARK_MATTER_COUNT = 48_000;
-export const GAS_COUNT = 24_000;
+// One gas particle for each of dark matter, as in EAGLE. Enough dark matter for a softening of about
+// a kiloparsec, near the thickness of the disk, so the disk's own gravity can hold it thin, and
+// enough gas that star formation in the late disk is still sampled by a few hundred particles
+export const DARK_MATTER_COUNT = 40_000;
+export const GAS_COUNT = 40_000;
 
 // A halo the mass of the Milky Way's, in solar masses. Its mean density is 200 times the critical
 // density of the universe

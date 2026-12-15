@@ -7,11 +7,15 @@ export const WebGPURenderer = trait(required<Renderer>());
 export const Playback = trait(createPlayback);
 export const OrbitCamera = trait(required<Camera>());
 
-// Masses in solar masses, radius in kpc and rates in solar masses per Myr.
+// Masses in solar masses, radius in kpc and rates in solar masses per Myr. Counts are simulation
+// particles of each kind
 export const Frame = trait({
   stellarMass: 0,
   gasMass: 0,
   darkMatterMass: 0,
+  starCount: 0,
+  gasCount: 0,
+  darkMatterCount: 0,
   metallicity: 0,
   halfMassRadius: 0,
   formationRate: 0,

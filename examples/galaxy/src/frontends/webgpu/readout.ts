@@ -18,14 +18,18 @@ function mass(value: number) {
   return `${formatValue(value)} M☉`;
 }
 
-function rate(perMyr: number) {
-  return `${formatValue(perMyr / 1e6)} M☉/yr`;
+function rate(perMyr: number, format = formatValue) {
+  return `${format(perMyr / 1e6)} M☉/yr`;
+}
+
+function fixedDigits(value: number) {
+  if (value >= 100) return value.toFixed(0).padStart(4);
+  const digits = value < 1 ? value.toFixed(2) : value.toPrecision(3);
+  return digits.padStart(4);
 }
 
 function percentage(fraction: number) {
-  const value = fraction * 100;
-  const digits = value < 1 ? value.toFixed(2) : value.toPrecision(3);
-  return `${digits.padStart(4)}%`;
+  return `${fixedDigits(fraction * 100)}%`;
 }
 
 function distance(kpc: number) {
@@ -68,6 +72,11 @@ export function formatReadout(world: World, height: number) {
     `metallicity     ${gasMass ? formatValue(data.metallicity / SOLAR_METALLICITY) + ' Z☉' : '-'}`,
     `dark matter     ${mass(darkMatterMass)}`,
     `forming stars   ${rate(data.formationRate)}`,
+    '',
+    'PARTICLES',
+    `dark matter     ${data.darkMatterCount.toLocaleString('en-US')}`,
+    `gas             ${data.gasCount.toLocaleString('en-US')}`,
+    `stars           ${data.starCount.toLocaleString('en-US')}`,
   ];
   world.query(R(BlackHole)).each((hole) => {
     lines.push(
@@ -75,7 +84,7 @@ export function formatReadout(world: World, height: number) {
       'BLACK HOLE',
       `mass            ${mass(hole.mass)}`,
       `horizon radius  ${formatDistance((2 * G * hole.mass) / LIGHT_SPEED ** 2)}`,
-      `inflow          ${rate(hole.inflowRate)}`,
+      `inflow          ${rate(hole.inflowRate, fixedDigits)}`,
       `accretion       ${rate(hole.accretionRate)}`,
       `feeding at      ${percentage(hole.eddingtonRatio)} of Eddington`
     );
