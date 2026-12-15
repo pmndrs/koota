@@ -32,6 +32,7 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   if (values === undefined) return [];
   if (cache.revision !== graph.revision) refreshTables(query, binding, cache, values);
   const entries = cache.entries;
+  if (entries.length === 0) return entries;
   if (values !== null) writeGlobals(globals!, entries, values);
   // A column write tells no one, so the traits handed out to write count as written from here,
   // which also has a sort keyed on one of them read again.

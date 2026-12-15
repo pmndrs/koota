@@ -1670,7 +1670,7 @@ const store = {
 
 #### Typed numeric columns
 
-Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type, then use `tables()` to access the arrays directly.
+Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type. `tables()` hands out the arrays of table traits directly. For a sparse trait, a tuple cursor's `array` and `offset` in `each` give the array and where the entity's tuple starts.
 
 ```js
 import { f32, trait, u8 } from 'koota'

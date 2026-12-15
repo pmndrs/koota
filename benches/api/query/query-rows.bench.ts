@@ -16,12 +16,6 @@ function integrate(position: { x: number; y: number }, velocity: { x: number; y:
   position.y += velocity.y;
 }
 
-function walkEach(world: World, query: Moving) {
-  world.query(query).each(integrate);
-}
-
-const walks = [['each', walkEach]] as const;
-
 const COUNT = 10_000;
 
 /** Which of the 10k entities hold the sparse tag. */
@@ -40,55 +34,51 @@ function sumX(entities: Entity[], position: typeof Position | typeof SparsePosit
 
 /** Every row of one table matches. */
 group('rows: table 10k @query @rows', () => {
-  for (const [name, walk] of walks) {
-    bench(name, function* () {
-      warmWalks();
-      const world = createWorld();
-      const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity({ x: 1 })));
-      const query = createQuery(Position, Velocity);
-      let passes = 0;
-      yield () => {
-        walk(world, query);
-        passes++;
-      };
-      const sum = sumX(entities, Position);
-      assert.equal(sum, passes * COUNT);
-      world.destroy();
-      return COUNT;
-    });
-  }
+  bench('each', function* () {
+    warmWalks();
+    const world = createWorld();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity({ x: 1 })));
+    const query = createQuery(Position, Velocity);
+    let passes = 0;
+    yield () => {
+      world.query(query).each(integrate);
+      passes++;
+    };
+    const sum = sumX(entities, Position);
+    assert.equal(sum, passes * COUNT);
+    world.destroy();
+    return COUNT;
+  });
 });
 
 /** A sparse tag picks rows out of one table. The membership is steady, so pages are kept. */
 for (const pattern in patterns) {
   group(`rows: table 10k, sparse tag on ${pattern} @query @rows @rows-filter`, () => {
-    for (const [name, walk] of walks) {
-      bench(name, function* () {
-        warmWalks();
-        const world = createWorld();
-        const state = mulberry32.create(42);
-        const random = () => mulberry32.sample(state);
-        let tagged = 0;
-        const entities = Array.from({ length: COUNT }, (_, i) => {
-          const entity = world.spawn(Position, Velocity({ x: 1 }));
-          if (patterns[pattern](i, random)) {
-            entity.add(Active);
-            tagged++;
-          }
-          return entity;
-        });
-        const query = createQuery(Position, Velocity, Active) as unknown as Moving;
-        let passes = 0;
-        yield () => {
-          walk(world, query);
-          passes++;
-        };
-        const sum = sumX(entities, Position);
-        assert.equal(sum, passes * tagged);
-        world.destroy();
-        return tagged;
+    bench('each', function* () {
+      warmWalks();
+      const world = createWorld();
+      const state = mulberry32.create(42);
+      const random = () => mulberry32.sample(state);
+      let tagged = 0;
+      const entities = Array.from({ length: COUNT }, (_, i) => {
+        const entity = world.spawn(Position, Velocity({ x: 1 }));
+        if (patterns[pattern](i, random)) {
+          entity.add(Active);
+          tagged++;
+        }
+        return entity;
       });
-    }
+      const query = createQuery(Position, Velocity, Active) as unknown as Moving;
+      let passes = 0;
+      yield () => {
+        world.query(query).each(integrate);
+        passes++;
+      };
+      const sum = sumX(entities, Position);
+      assert.equal(sum, passes * tagged);
+      world.destroy();
+      return tagged;
+    });
   });
 }
 
@@ -97,31 +87,29 @@ for (const pattern in patterns) {
  * each walk has to find its rows again.
  */
 group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-toggle', () => {
-  for (const [name, walk] of walks) {
-    bench(name, function* () {
-      warmWalks();
-      const world = createWorld();
-      const state = mulberry32.create(42);
-      const entities = Array.from({ length: COUNT }, () => {
-        const entity = world.spawn(Position, Velocity({ x: 1 }));
-        if (mulberry32.sample(state) < 0.5) entity.add(Active);
-        return entity;
-      });
-      const order = Array.from({ length: 4096 }, () => Math.floor(mulberry32.sample(state) * COUNT));
-      const query = createQuery(Position, Velocity, Active) as unknown as Moving;
-      let at = 0;
-      yield () => {
-        for (let i = 0; i < 100; i++) {
-          const entity = entities[order[at++ & 4095]];
-          if (entity.has(Active)) entity.remove(Active);
-          else entity.add(Active);
-        }
-        walk(world, query);
-      };
-      world.destroy();
-      return entities.length;
+  bench('each', function* () {
+    warmWalks();
+    const world = createWorld();
+    const state = mulberry32.create(42);
+    const entities = Array.from({ length: COUNT }, () => {
+      const entity = world.spawn(Position, Velocity({ x: 1 }));
+      if (mulberry32.sample(state) < 0.5) entity.add(Active);
+      return entity;
     });
-  }
+    const order = Array.from({ length: 4096 }, () => Math.floor(mulberry32.sample(state) * COUNT));
+    const query = createQuery(Position, Velocity, Active) as unknown as Moving;
+    let at = 0;
+    yield () => {
+      for (let i = 0; i < 100; i++) {
+        const entity = entities[order[at++ & 4095]];
+        if (entity.has(Active)) entity.remove(Active);
+        else entity.add(Active);
+      }
+      world.query(query).each(integrate);
+    };
+    world.destroy();
+    return entities.length;
+  });
 });
 
 /** The same toggles with no walk, to take out of the group above. */
@@ -171,23 +159,21 @@ for (const churned of [false, true]) {
   group(
     `rows: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'} @query @rows @rows-sparse`,
     () => {
-      for (const [name, walk] of walks) {
-        bench(name, function* () {
-          warmWalks();
-          const world = createWorld();
-          const entities = spawnSparse(world, churned);
-          const query = createQuery(SparsePosition, SparseVelocity) as unknown as Moving;
-          let passes = 0;
-          yield () => {
-            walk(world, query);
-            passes++;
-          };
-          const sum = sumX(entities, SparsePosition);
-          assert.equal(sum, passes * COUNT);
-          world.destroy();
-          return COUNT;
-        });
-      }
+      bench('each', function* () {
+        warmWalks();
+        const world = createWorld();
+        const entities = spawnSparse(world, churned);
+        const query = createQuery(SparsePosition, SparseVelocity) as unknown as Moving;
+        let passes = 0;
+        yield () => {
+          world.query(query).each(integrate);
+          passes++;
+        };
+        const sum = sumX(entities, SparsePosition);
+        assert.equal(sum, passes * COUNT);
+        world.destroy();
+        return COUNT;
+      });
     }
   );
 }
@@ -200,8 +186,8 @@ for (const churned of [false, true]) {
   group(
     `rows: sparse traits 10k, ids ${churned ? 'after churn' : 'in order'}, 100 toggled before each walk @query @rows @rows-sparse-toggle`,
     () => {
-      for (const [name, walk] of [...walks, ['toggles alone', null] as const]) {
-        bench(name, function* () {
+      for (const walks of [true, false]) {
+        bench(walks ? 'each' : 'toggles alone', function* () {
           warmWalks();
           const world = createWorld();
           const entities = spawnSparse(world, churned);
@@ -218,7 +204,7 @@ for (const churned of [false, true]) {
               if (entity.has(SparseVelocity)) entity.remove(SparseVelocity);
               else entity.add(SparseVelocity);
             }
-            if (walk !== null) walk(world, query);
+            if (walks) world.query(query).each(integrate);
           };
           world.destroy();
           return entities.length;
