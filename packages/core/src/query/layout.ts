@@ -1,5 +1,5 @@
 import { $internal } from '../internal';
-import { isMovable, storageEpoch } from '../trait/trait';
+import { storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -122,12 +122,10 @@ export function walksPages(query: QueryInstance, layout: SelectionLayout) {
 function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   const { traits, instances } = binding;
   let tables = 0;
-  let tableable = 0;
   // Every entity the query takes holds each trait it requires, wherever the trait is stored.
   let required = true;
   for (let i = 0; i < traits.length; i++) {
     if (instances[i].splits) tables++;
-    if (instances[i].splits || isMovable(traits[i][$internal])) tableable++;
     if (!requiresTrait(query.masks, instances[i])) required = false;
   }
   let globals: ColumnGlobals | null = null;
@@ -146,7 +144,6 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   }
   const layout: SelectionLayout = {
     storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
-    apart: tableable !== 0 && tableable !== traits.length,
     required,
     globals,
     packed: required && query.nodes !== null,
@@ -157,15 +154,8 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     list: null,
     listedAt: -1,
     stores: [],
-    rowGroups: null,
-    rowGroupsAt: -1,
-    rowGroupsRows: -1,
-    rowWalk: null,
     tables: null,
     walkedAt: -1,
-    idWalks: null,
-    groupWalk: null,
-    listWalk: null,
   };
   return (binding.layout = layout);
 }

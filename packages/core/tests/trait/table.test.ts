@@ -24,7 +24,7 @@ describe('trait storage', () => {
 
     expect(Selected.storage).toBe('sparse');
     expect(() => Position.setStorage('sparse')).toThrow('TRAIT_STORAGE');
-    expect(() => getStore(world, Position)).toThrow(/eachRow/);
+    expect(() => getStore(world, Position)).toThrow(/tables/);
   });
 
   it('resets a re-added trait and preserves the other records on the entity', () => {
@@ -177,8 +177,8 @@ describe('trait storage', () => {
 
     const moving = world.query(Position, Velocity);
     for (let frame = 0; frame < 20; frame++) {
-      moving.eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
+      moving.each((position, velocity) => {
+        position.x += velocity.x;
       });
     }
 

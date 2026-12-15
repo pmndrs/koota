@@ -8,14 +8,9 @@ function integrate(p: { x: number; y: number }, v: { x: number; y: number }) {
   p.y += v.y;
 }
 
-function integrateRow(p: { x: number[]; y: number[] }, v: { x: number[]; y: number[] }, row: number) {
-  p.x[row] += v.x[row];
-  p.y[row] += v.y[row];
-}
-
 group('stable callback over 8192 dense rows @each-throughput', () => {
   for (const layout of ['sparse', 'table'] as const) {
-    for (const mode of ['each', 'observe velocity', 'observe position', 'eachRow']) {
+    for (const mode of ['each', 'observe velocity', 'observe position']) {
       bench(`${layout} / ${mode}`, function* () {
         warmWalks();
         const world = createWorld();
@@ -32,8 +27,7 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
         if (mode === 'observe velocity') world.onChange(Velocity, onChange);
         yield {
           bench: () => {
-            if (mode === 'each' || mode.startsWith('observe')) moving.each(integrate);
-            else moving.eachRow(integrateRow);
+            moving.each(integrate);
             walks++;
           },
           snapshot: () => {

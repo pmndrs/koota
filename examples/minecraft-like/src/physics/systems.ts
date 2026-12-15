@@ -9,9 +9,7 @@ import { BoxCollider, IsGrounded, PlaneCollider, Velocity } from './traits';
 export function moveEntity(world: World) {
   const { delta } = world.get(Time)!;
 
-  world.query(Position, R(Velocity)).eachRow((positions, velocities, row) => {
-    const position = positions[row];
-    const velocity = velocities[row];
+  world.query(Position, R(Velocity)).each((position, velocity) => {
     position.x += velocity.x * delta;
     position.y += velocity.y * delta;
     position.z += velocity.z * delta;

@@ -14,30 +14,34 @@ import {
 } from './traits';
 
 export function applyGravity(world: World) {
-  world.query(Velocity, R(Global(Time))).eachRow((velocity, { delta }, row) => {
-    velocity.value[row * 2 + 1] -= GRAVITY * delta;
-  });
+  const falling = world.query(Velocity, R(Global(Time)));
+  for (const [{ value: velocity }, { delta }, { count }] of falling.tables()) {
+    for (let row = 0; row < count; row++) velocity[row * 2 + 1] -= GRAVITY * delta;
+  }
 }
 
 export function applyFlutter(world: World) {
-  world.query(Velocity, Flutter, R(Global(Time))).eachRow((velocity, flutter, { delta }, row) => {
-    const v = row * 2;
-    const vy = velocity.value[v + 1];
-    // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
-    if (vy >= 40) return;
-    const phase = (flutter.phase[row] + delta) % 1;
-    flutter.phase[row] = phase;
-    const wave = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
-    const damp = Math.max(0, 1 - flutter.drag[row] * delta);
-    velocity.value[v] = velocity.value[v] * damp + wave * flutter.sway[row] * delta;
-    velocity.value[v + 1] = vy * damp;
-  });
+  const fluttering = world.query(Velocity, Flutter, R(Global(Time)));
+  for (const [{ value: velocity }, flutter, { delta }, { count }] of fluttering.tables()) {
+    for (let row = 0; row < count; row++) {
+      const v = row * 2;
+      const vy = velocity[v + 1];
+      // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
+      if (vy >= 40) continue;
+      const phase = (flutter.phase[row] + delta) % 1;
+      flutter.phase[row] = phase;
+      const wave = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
+      const damp = Math.max(0, 1 - flutter.drag[row] * delta);
+      velocity[v] = velocity[v] * damp + wave * flutter.sway[row] * delta;
+      velocity[v + 1] = vy * damp;
+    }
+  }
 }
 
 export function updateShimmer(world: World) {
-  world
-    .query(Size, Color, Shimmer, R(Global(Time)))
-    .eachRow((size, color, shimmer, { delta }, row) => {
+  const shimmering = world.query(Size, Color, Shimmer, R(Global(Time)));
+  for (const [size, color, shimmer, { delta }, { count }] of shimmering.tables()) {
+    for (let row = 0; row < count; row++) {
       const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
       shimmer.phase[row] = phase;
       const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
@@ -51,14 +55,18 @@ export function updateShimmer(world: World) {
       color.rgba[c] = r + (255 - r) * flash;
       color.rgba[c + 1] = g + (255 - g) * flash;
       color.rgba[c + 2] = b + (255 - b) * flash;
-    });
+    }
+  }
 }
 
 export function moveParticles(world: World) {
-  world.query(Position, R(Velocity, Global(Time))).eachRow((position, velocity, { delta }, row) => {
-    position.value[row * 3] += velocity.value[row * 2] * delta;
-    position.value[row * 3 + 1] += velocity.value[row * 2 + 1] * delta;
-  });
+  const moving = world.query(Position, R(Velocity, Global(Time)));
+  for (const [{ value: position }, { value: velocity }, { delta }, { count }] of moving.tables()) {
+    for (let row = 0; row < count; row++) {
+      position[row * 3] += velocity[row * 2] * delta;
+      position[row * 3 + 1] += velocity[row * 2 + 1] * delta;
+    }
+  }
 }
 
 export function markExpiredParticles(world: World) {

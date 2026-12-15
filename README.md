@@ -1039,30 +1039,17 @@ moving.forEach((entity, index) => draw(entity, index))
 
 Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot.
 
-#### Walking columns
+#### Walking tables
 
-`eachRow` passes the selected columns and a row index for each match. The query must require every selected column.
-
-```js
-// Columns come in query order, then the row that indexes them all
-world.query(Position, Velocity).eachRow((position, velocity, row) => {
-  position.x[row] += velocity.x[row]
-})
-
-// The world supplies one clock value for the entire walk
-world.query(Position, R(Velocity, Global(Time))).eachRow((position, velocity, { delta }, row) => {
-  position.x[row] += velocity.x[row] * delta
-})
-
-// A tuple field is written in place, starting at the row times its length
-world.query(Transform).eachRow((transform, row) => {
-  transform.position[row * 3] += 1
-})
-```
-
-`query.tables()` returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables). Each entry holds the selected columns and world values, then the table.
+`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables), where each entry holds the selected columns and world values, then the table.
 
 ```js
+// Columns come in query order, then the table. Rows run from zero to its count
+for (const [position, velocity, { count }] of world.query(Position, R(Velocity)).tables()) {
+  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row]
+}
+
+// A tuple field is one array, with a row's values starting at the row times its length
 const Position2D = trait({ xy: f32([0, 0]) })
 
 for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
@@ -1072,11 +1059,20 @@ for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
 
 Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
 
-Column writes skip change detection. Columns from `eachRow` are good inside its callback. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
+> 👉 **`each` or `tables()`**<br>
+> Start with `each`. It works with every query, hands you a cursor per trait and the entity, detects writes to observed traits and holds structural changes until the walk ends.
+>
+> Reach for `tables()` when you need the columns themselves:
+>
+> - **A whole column at once**, such as an upload to a GPU buffer or a `fill`.
+> - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
+> - **Rows indexed freely**, such as visiting each pair of entities once.
+>
+> In exchange, the query has to match whole tables, so it cannot use sparse traits, `Where`, tracking modifiers or a sorted order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 
 #### Select traits on queries for updates
 
-`select` chooses which traits `each`, `eachRow` and `tables` expose without changing which entities match.
+`select` chooses which traits `each` and `tables` expose without changing which entities match.
 
 ```js
 // Match all three traits, but only fetch Mass
@@ -1088,12 +1084,9 @@ world
   })
 
 // Velocity still filters the query
-world
-  .query(Position, Velocity)
-  .select(Position)
-  .eachRow((position, row) => {
-    position.x[row] = 0
-  })
+for (const [position, { count }] of world.query(Position, Velocity).select(Position).tables()) {
+  position.x.fill(0, 0, count)
+}
 ```
 
 ### Batch operations
@@ -1115,7 +1108,7 @@ Koota can move whole tables at once when traits use constant defaults and no lis
 
 #### Deferred structural changes
 
-Callback walks (`each`, `forEach`, `map` and `eachRow`), hooks and `world.defer` queue structural changes until the outermost scope ends. Nested walks see the same rows and updates to existing data.
+Callback walks (`each`, `forEach` and `map`), hooks and `world.defer` queue structural changes until the outermost scope ends. Nested walks see the same rows and updates to existing data.
 
 Commands run in call order. Each batch finds its matches when it runs. Changes queued by hooks follow the commands already waiting.
 
@@ -1177,14 +1170,6 @@ Active view walks keep their starting order. During a walk, `sorted.has(entity)`
 
 Bulk changes run hooks in sorted order. `tables()` returns tables in storage order. A sort keyed on a column you write through `tables()` refreshes the next time you read it, so finish the writes first.
 
-`sorted.eachRow` visits rows in sorted order. Each selected column must belong to a trait the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
-
-```js
-sorted.eachRow((position, row) => {
-  position.x[row] += 1
-})
-```
-
 `sorted.entities` checks whether the order needs refreshing, then returns the cached array without an extra copy. Read it once before the loop:
 
 ```js
@@ -1227,7 +1212,7 @@ Performance and readability are often a tradeoff. The standard patterns are plen
 
 #### Write fast walk callbacks
 
-Create the callback once and keep what it reads and sums in objects. This holds for `each` and `eachRow`.
+Create the callback once and keep what it reads and sums in objects.
 
 ```js
 // ❌ An inline callback that reads a const from outside walks several times slower
@@ -1246,7 +1231,7 @@ function updateMovement(world) {
 const total = { distance: 0 }
 
 // ✅ Create the callback once
-// R(Global(Time)) passes the frame value to each, eachRow and tables
+// R(Global(Time)) passes the frame value to each and tables
 const move = (position, velocity, time) => {
   const step = velocity.x * time.delta
   position.x += step
@@ -1260,11 +1245,11 @@ function updateMovement(world) {
 }
 ```
 
-In a nested row walk, create the inner callback once and keep the outer row's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) indexes `tables()` to visit each pair of bodies once.
+In a nested walk, create the inner callback once and keep the outer entity's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) indexes `tables()` to visit each pair of bodies once.
 
 #### Use `for...of` to break early
 
-`each`, `eachRow` and `forEach` visit every entity. Use `for...of` to stop at a match.
+`each` and `forEach` visit every entity. Use `for...of` to stop at a match.
 
 ```js
 let target
@@ -1685,7 +1670,7 @@ const store = {
 
 #### Typed numeric columns
 
-Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type, then use `eachRow` to access the arrays directly.
+Table and sparse traits can store numbers and tuples in [typed arrays](docs/trait/introduction.md#typed-numeric-columns). Wrap a field's default to choose its type, then use `tables()` to access the arrays directly.
 
 ```js
 import { f32, trait, u8 } from 'koota'
@@ -1693,15 +1678,17 @@ import { f32, trait, u8 } from 'koota'
 const Body = trait({ position: f32([0, 0]), opacity: u8(255) })
 const body = world.spawn(Body)
 
-world.query(Body).eachRow(({ position, opacity }, row) => {
-  position[row * 2] += 1 // Float32Array, two values per row
-  opacity[row] = 128 // Uint8Array, one value per row
-})
+for (const [{ position, opacity }, { count }] of world.query(Body).tables()) {
+  for (let row = 0; row < count; row++) {
+    position[row * 2] += 1 // Float32Array, two values per row
+    opacity[row] = 128 // Uint8Array, one value per row
+  }
+}
 
 body.get(Body) // { position: [1, 0], opacity: 128 }
 ```
 
-Columns stay stable through nested walks. Borrow them only for the callback, since a later structural change can replace the arrays.
+Use the arrays right away, since a later structural change can replace them.
 
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
@@ -1748,8 +1735,7 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-- `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
-- `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
+`tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
 Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 

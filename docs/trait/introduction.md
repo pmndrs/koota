@@ -173,9 +173,9 @@ const store = {
 
 ### Typed numeric columns
 
-Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. Records still hold ordinary numbers and tuples.
+Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use [`tables()`](../query/introduction.md#whole-tables) to access the arrays directly. Records still hold ordinary numbers and tuples.
 
-Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before the walk callback returns.
+Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before a structural change, which can replace it.
 
 > [!NOTE]
 > Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. To use a plain default in that range, wrap it in a function, as in `trait({ x: () => value })`. Values passed to `spawn` or `set` have no such restriction.
@@ -222,8 +222,7 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-- `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
-- `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
+`tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
 Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 

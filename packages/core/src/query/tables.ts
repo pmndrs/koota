@@ -1,23 +1,18 @@
-import { getArchetype } from '../archetype/rows';
+import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
 import { destroyTableEntities } from './bulk';
-import {
-  columnArguments,
-  heldRowsError,
-  markColumnWrites,
-  readGlobals,
-  tableRuns,
-  writableGlobalError,
-} from './columns';
 import { ensureSelectionLayout } from './layout';
-import type { QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
+import { layoutQueryTables } from './table-layout';
+import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
 
 /**
  * Hands out the query's whole tables as they are stored. They are good until entities enter,
@@ -32,7 +27,11 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   const { ctx } = query;
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   let layout = ensureSelectionLayout(query, binding);
-  if (layout.globals?.writable) throw writableGlobalError();
+  if (layout.globals?.writable) {
+    throw new Error(
+      'Koota: tables() can only read a trait of the world. Use R(Global(T)) to read it, or each() to write it.'
+    );
+  }
   if (!layout.required) {
     throw new Error(
       'Koota: tables() requires a table column for every selected trait. Use select() to choose required traits.'
@@ -56,7 +55,9 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
     layout = ensureSelectionLayout(query, binding);
     if (isPartial(query, layout, columns)) {
       // The review runs once the world is at rest, so a later call finds whole tables.
-      throw heldRowsError('tables');
+      throw new Error(
+        "Koota: tables() has to bring a trait back to the tables, and rows cannot move while a walk or a hook holds them. Call tables() on this query first, or declare the storage of its traits 'table'."
+      );
     }
   }
   query.usesTables = true;
@@ -140,9 +141,61 @@ function createPartialTablesError(query: QueryInstance) {
   });
   return new Error(
     sparse === undefined
-      ? 'Koota: tables() requires whole tables. Use eachRow() when only some rows match.'
-      : `Koota: tables() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use eachRow().`
+      ? 'Koota: tables() requires whole tables. Use each() when only some rows match.'
+      : `Koota: tables() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use each().`
   );
+}
+
+/**
+ * A walk with no world terms needs no buffer. If a required term is missing, undefined skips
+ * the walk. Otherwise each nesting depth reuses its own records and their tuples.
+ */
+function readGlobals(ctx: WorldContext, binding: ViewBinding, buffer?: unknown[]) {
+  const { globals } = binding.layout!;
+  if (globals === null) return null;
+  if (ctx.worldEntity === null) return;
+  const eid = getEntityId(ctx.worldEntity);
+  const values = buffer ?? (globals.buffers[binding.walkDepth] ??= []);
+  for (let i = 0; i < globals.terms.length; i++) {
+    const { instance, at } = globals.terms[i];
+    if (!holdsTrait(ctx, eid, instance)) return;
+    if (at < 0) continue;
+    const { cursor, get } = instance.trait[$internal];
+    if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
+    else {
+      const copy = (values[i] ??= cursor.createCopy());
+      cursor.readCopy(ctx, eid, instance.store, copy);
+    }
+  }
+  return values;
+}
+
+/** Insert world values in selection order, leaving the column indices alone. */
+function columnArguments<T>(columns: T[], globals: ColumnGlobals, values: T[]): T[] {
+  const args = columns.slice();
+  for (let i = 0; i < globals.terms.length; i++) {
+    const { at } = globals.terms[i];
+    if (at >= 0) args.splice(at, 0, values[i]);
+  }
+  return args;
+}
+
+/** The runs of the query's tables, with the columns of each selected trait kept by archetype. */
+function tableRuns(query: QueryInstance, binding: ViewBinding, layout: SelectionLayout) {
+  layoutQueryTables(query, layout);
+  const { runs, stores } = layout;
+  if (runs === null) return null;
+  for (let r = 0; r < runs.length; r += 3) {
+    const id = runs[r];
+    stores[id] ??= binding.instances.map((instance) => getArchetypeColumns(instance, id));
+  }
+  return runs;
+}
+
+/** Invalidate dependent sorts even though column writes do not send change events. */
+function markColumnWrites(binding: ViewBinding) {
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
 }
 
 function createTable(

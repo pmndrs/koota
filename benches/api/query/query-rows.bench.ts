@@ -16,25 +16,11 @@ function integrate(position: { x: number; y: number }, velocity: { x: number; y:
   position.y += velocity.y;
 }
 
-type Columns = { x: number[]; y: number[] };
-
-function integrateRow(position: Columns, velocity: Columns, row: number) {
-  position.x[row] += velocity.x[row];
-  position.y[row] += velocity.y[row];
-}
-
-function walkEachRow(world: World, query: Moving) {
-  world.query(query).eachRow(integrateRow);
-}
-
 function walkEach(world: World, query: Moving) {
   world.query(query).each(integrate);
 }
 
-const walks = [
-  ['each', walkEach],
-  ['eachRow', walkEachRow],
-] as const;
+const walks = [['each', walkEach]] as const;
 
 const COUNT = 10_000;
 

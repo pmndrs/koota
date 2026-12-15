@@ -9,14 +9,13 @@ export function syncToDOM(world: World) {
   const { width, height } = world.get(Viewport)!;
   world
     .query(R(CardElement, Position, Rotation, Scale))
-    .eachRow((elements, position, rotation, scale, row) => {
-      const element = elements[row];
-      const px = position.x[row];
-      const py = position.y[row];
-      const sx = scale.x[row];
-      const sy = scale.y[row];
-      const rz = rotation.z[row];
-      element.style.transform = `translate(${px}px, ${py}px) perspective(1000px) translateZ(${position.z[row]}px) scale3d(${sx}, ${sy}, ${scale.z[row]}) rotateX(${rotation.x[row]}deg) rotateY(${rotation.y[row]}deg) rotateZ(${rz}deg)`;
+    .each((element, position, rotation, scale) => {
+      const px = position.x;
+      const py = position.y;
+      const sx = scale.x;
+      const sy = scale.y;
+      const rz = rotation.z;
+      element.style.transform = `translate(${px}px, ${py}px) perspective(1000px) translateZ(${position.z}px) scale3d(${sx}, ${sy}, ${scale.z}) rotateX(${rotation.x}deg) rotateY(${rotation.y}deg) rotateZ(${rz}deg)`;
       if (element.hasAttribute('data-inspected')) {
         const zoom = Math.min(1.24, (width - 20) / cardSize.width, (height - 20) / cardSize.height);
         const insetX = (cardSize.width * zoom) / 2 + 10;

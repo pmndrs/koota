@@ -103,7 +103,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
 /**
  * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
- * @deprecated Read and write columns through a query's eachRow, which works for every storage.
+ * @deprecated Walk a query with each, or read whole columns through its tables.
  */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
@@ -111,7 +111,7 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
 ): ExtractStore<C> {
   // Asked of the definition, since the world may not have met the trait yet.
   if (trait[$internal].storage === 'table') {
-    throw new Error('Koota: getStore cannot index a table trait by entity. Use eachRow.');
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
   }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];

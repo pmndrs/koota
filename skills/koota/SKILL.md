@@ -64,11 +64,11 @@ actions(world).spawnPlayer()
 - A deferred `spawn` or `add` takes its exclusive identifier keys at the call, so `world.lookup(Name('camera')) ?? world.spawn(Name('camera'))` makes one entity when repeated in a scope.
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
-- `eachRow` runs once per matching row and passes the selected columns and the current row index. Column writes in `sorted.eachRow` update traits in place without emitting change events.
-- `eachRow` cannot select a trait set to sparse beside one that is not. Select one kind or use `each`. A trait Koota made sparse moves back to join the selected table traits and stays while the query lives.
-- Use `R(Global(Time))` with `each`, `eachRow` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
+- Use `each` by default. It works with every query, detects writes to observed traits and holds structural changes until the walk ends.
+- Use `query.tables()` only when the columns themselves are needed: a whole column at once (a GPU upload, a `fill`), a tight numeric loop over many entities, or rows indexed freely (each pair once). It needs a query that matches whole tables, so no sparse traits, `Where`, tracking modifiers or sorted order, and its writes skip change detection.
+- Use `R(Global(Time))` with `each` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
 - Loop over `query.tables()` as `[position, velocity, { count, offset, entities }]`. Use only rows below `count`. Row `i` belongs to `entities[i]`. Upload at destination row `offset`. Tables are good until a structural change and the array is reused by the next call, so use them right away and wrap a loop that spawns, adds, removes or destroys in `world.defer`.
-- `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. The call that brings a trait back to tables throws while a walk or hook holds rows, and moves rows of tables already taken from other queries. Use `eachRow` for sparse filters or sorted results. Both skip change detection. A sort keyed on a written column refreshes on its next read.
+- `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. The call that brings a trait back to tables throws while a walk or hook holds rows, and moves rows of tables already taken from other queries. Use `each` for sparse filters or sorted results. A sort keyed on a written column refreshes on its next read.
 - Use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
@@ -101,7 +101,7 @@ actions(world).spawnPlayer()
 **Storage**
 
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
-- `eachRow` exposes typed arrays in both table and sparse storage. A tuple starts at `row * tupleLength`. Keep columns only for the callback.
+- `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
 - Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. Leave traits undeclared by default.

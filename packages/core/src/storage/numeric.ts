@@ -17,7 +17,7 @@ type NumericValue<T extends NumericDefault> = T extends number
 
 declare const numericField: unique symbol;
 
-/** The field's representation is private. Records expose its value and eachRow its column. */
+/** The field's representation is private. Records expose its value and tables its column. */
 export type NumericDescriptor<
   T extends NumericDefault = NumericDefault,
   A extends NumericArray = NumericArray,
