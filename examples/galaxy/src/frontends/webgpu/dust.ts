@@ -72,24 +72,37 @@ function dustVolume(size: number) {
   return { density: field, folds };
 }
 
-export function createDustTexture(device: GPUDevice) {
+export function createDustTextures(device: GPUDevice) {
   const size = 128;
   const { density, folds } = dustVolume(size);
-  const texture = device.createTexture({
-    dimension: '3d',
-    size: [size, size, size],
-    format: 'rg8unorm',
-    mipLevelCount: Math.log2(size) + 1,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  });
+  function createTexture(format: GPUTextureFormat) {
+    return device.createTexture({
+      dimension: '3d',
+      size: [size, size, size],
+      format,
+      mipLevelCount: Math.log2(size) + 1,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+  }
+  // The projected clouds read density seven times per ray. Keep those
+  // samples in one byte while the volume shaders read both channels together.
+  const profile = createTexture('r8unorm');
+  const clouds = createTexture('rg8unorm');
   for (let width = size, mipLevel = 0; width >= 1; width /= 2, mipLevel++) {
+    const values = new Uint8ClampedArray(density.subarray(0, width ** 3));
+    device.queue.writeTexture(
+      { texture: profile, mipLevel },
+      values,
+      { bytesPerRow: width, rowsPerImage: width },
+      [width, width, width]
+    );
     const data = new Uint8ClampedArray(2 * width ** 3);
     for (let i = 0; i < width ** 3; i++) {
-      data[2 * i] = density[i];
+      data[2 * i] = values[i];
       data[2 * i + 1] = folds[i];
     }
     device.queue.writeTexture(
-      { texture, mipLevel },
+      { texture: clouds, mipLevel },
       data,
       { bytesPerRow: 2 * width, rowsPerImage: width },
       [width, width, width]
@@ -112,5 +125,5 @@ export function createDustTexture(device: GPUDevice) {
       }
     }
   }
-  return texture.createView();
+  return { clouds: clouds.createView(), density: profile.createView() };
 }

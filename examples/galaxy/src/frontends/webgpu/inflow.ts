@@ -60,6 +60,13 @@ export const inflowCode = /* wgsl */ `
     let body = veil * (0.24 + 1.18 * folds.g + 0.75 * sqrt(64.0 * folds.r)) * (0.48 + 1.72 * fine);
     let column = body * exp(-0.7 * z * z);
 
+    // In the outer shell only the cool stream contributes.
+    let warmth = smoothstep(0.75, 5.6, depth);
+    let cool = mix(vec3f(0.27, 0.45, 0.72), vec3f(0.69, 0.34, 0.21), warmth);
+    let edgeLight = mix(cool, vec3f(0.93, 0.74, 0.59), 0.65 * smoothstep(0.45, 2.6, body));
+    let outer = 0.135 * frame.flux * frame.supply;
+    if (shell == 1.0) { return vec4f(edgeLight, outer * streams * column / width); }
+
     let dust = log(r / max(1e-14, frame.dustRadius));
     let lit = exp(-0.62 * dust * dust);
     let edge = (1.0 - 0.82 * smoothstep(0.27, 1.45, column)) * (0.21 + 0.98 * folds.g + 0.9 * fine);
@@ -67,11 +74,8 @@ export const inflowCode = /* wgsl */ `
     let face = mix(vec3f(0.06, 0.084, 0.16), tint, edge);
     let glow = mix(vec3f(0.24, 0.36, 0.61), face, smoothstep(-3.1, -0.75, dust));
     let opacity = frame.flux * mix(0.23 * frame.supply, 0.34, smoothstep(-1.65, 0.3, dust));
-    let warmth = smoothstep(0.75, 5.6, depth);
-    let cool = mix(vec3f(0.27, 0.45, 0.72), vec3f(0.69, 0.34, 0.21), warmth);
-    let edgeLight = mix(cool, vec3f(0.93, 0.74, 0.59), 0.65 * smoothstep(0.45, 2.6, body));
     let color = mix(glow * (0.71 + 0.58 * frame.supply), edgeLight, shell);
-    let strength = mix(opacity, 0.135 * frame.flux * frame.supply, shell);
+    let strength = mix(opacity, outer, shell);
     return vec4f(color, strength * streams * column / width);
   }
 

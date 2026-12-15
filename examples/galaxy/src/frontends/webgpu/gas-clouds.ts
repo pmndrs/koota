@@ -47,6 +47,15 @@ export const gasCloudCode = /* wgsl */ `
       smoothstep(190.0, 520.0, pixels), smoothstep(600.0, 1500.0, pixels));
   }
 
+  @group(2) @binding(5) var cloudDensity: texture_3d<f32>;
+  override coarse: bool;
+  const detailThreshold = 0.005;
+
+  // Keep dense ridges longer than faint gas as the local volume takes over.
+  fn projectedDetail() -> f32 {
+    return 1.0 - smoothstep(0.0, 0.76, frame.inside);
+  }
+
   @vertex
   fn gasVertex(
     @builtin(vertex_index) index: u32,
@@ -95,7 +104,15 @@ export const gasCloudCode = /* wgsl */ `
     let placed = placeQuad(frame.projection * plane, projected.xy, wanted, layer.smallest);
     // Spreading the light over a larger area dilutes it, but the same folds stay visible.
     let kept = visible * placed.kept * projectedShare;
-    let column = kept / projected.z;
+    // Only broad, smooth kernels can use the coarser grid. Crossfade before
+    // even the peak of the cloud begins to show structure.
+    let remaining = projectedDetail();
+    let peak = strength * kept * remaining * remaining;
+    let diffuse = 1.0 - smoothstep(0.004, detailThreshold, peak);
+    let broad = diffuse * smoothstep(100.0, 160.0, pixels);
+    let share = select(1.0 - broad, broad, coarse);
+    if (share <= 0.0) { return GasVaryings(); }
+    let column = kept * share / projected.z;
     let light = split(tint * column, thickness * column, depth);
     // Measure the viewing ray in cloud radii along the galaxy's axes.
     let offset = (vec4f(projected.xy * extent, 0.0, 0.0) * frame.view).xyz;
@@ -110,7 +127,7 @@ export const gasCloudCode = /* wgsl */ `
   }
 
   fn density(p: vec3f, mip: f32) -> f32 {
-    return textureSampleLevel(clouds, repeating, p, mip).r * (255.0 / 4.0);
+    return textureSampleLevel(cloudDensity, repeating, p, mip).r * (255.0 / 4.0);
   }
 
   fn folds(p: vec3f, mip: f32) -> f32 {
@@ -259,10 +276,9 @@ export const gasCloudCode = /* wgsl */ `
     var moments = vec3f(1.0, past, past * past + sigma * sigma);
     let column = weight * in.strength;
     var wisps = 1.0;
-    // Keep dense ridges longer than faint gas as the local volume takes over.
-    let projected = 1.0 - smoothstep(0.0, 0.76, frame.inside);
-    let detail = projected * in.detail.y * smoothstep(0.005, 0.022, column * projected * projected);
-    if (detail > 0.0) {
+    let projected = projectedDetail();
+    let detail = projected * in.detail.y * smoothstep(detailThreshold, 0.022, column * projected * projected);
+    if (!coarse && detail > 0.0) {
       // March along the viewing ray on either side of its closest point to the core.
       let ray = normalize(in.toCenter + in.offset);
       let along = -dot(in.offset, ray);

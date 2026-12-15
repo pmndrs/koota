@@ -151,7 +151,7 @@ export const haloCode = /* wgsl */ `
   }
 `;
 
-// One ray per dither block for both the galactic halo and the central inflow.
+// Draw the diffuse halo and central inflow in one pass.
 export const volumeCode = /* wgsl */ `
   @group(1) @binding(1) var clouds: texture_3d<f32>;
   @group(1) @binding(2) var repeating: sampler;
@@ -235,7 +235,9 @@ export const volumeCode = /* wgsl */ `
     let center = pixel.xy * 2.0 * frame.pixel;
     var out: Volume;
     if (frame.heat > 0.0) { out.inflow = inflowLight(center, floor(pixel.xy)); }
-    if (frame.halo > 0.0) { out.halo = haloLight(center); }
+    if (frame.halo > 0.0 && all(pixel.xy < frame.haloSize)) {
+      out.halo = haloLight(pixel.xy / frame.haloSize * frame.viewport);
+    }
     return out;
   }
 `;
