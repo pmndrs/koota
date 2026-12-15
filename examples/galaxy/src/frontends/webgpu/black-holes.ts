@@ -3,8 +3,9 @@ import { vec3 } from 'math';
 import { RADIATIVE_EFFICIENCY, SEED_MASS } from '../../black-holes/config';
 import { BlackHole } from '../../black-holes/traits';
 import { Position } from '../../bodies/traits';
+import { Measurements } from '../../measurements/traits';
 import { Pace } from '../../time/traits';
-import { G, LIGHT_SPEED, MEGAYEAR, SOLAR_MASS, VELOCITY } from '../../units';
+import { G, KILOPARSEC, LIGHT_SPEED, MEGAYEAR, SOLAR_MASS, VELOCITY } from '../../units';
 import { addSprite } from './renderer';
 import { Marker, OrbitCamera, WebGPURenderer } from './traits';
 
@@ -62,7 +63,8 @@ export function drawBlackHoles(world: World) {
     const shadow = (3 * Math.sqrt(3) * G * hole.mass) / LIGHT_SPEED ** 2;
     const fade = 1 - Math.min(1, (shadow * scale) / 2);
     if (fade === 0 || glow < 1e-4) return;
-    addSprite(renderer, 'nucleus', x, y, z, 28 + 5 * glow, glow, 0.86 * glow, 0.65 * glow, fade);
+    // From afar the whole disk is one point, pale blue from its hot inner gas
+    addSprite(renderer, 'nucleus', x, y, z, 28 + 5 * glow, 0.72 * glow, 0.8 * glow, glow, fade);
   });
 
   const lens = renderer.lens;
@@ -75,6 +77,7 @@ export function drawBlackHoles(world: World) {
     lens.flowTime = renderer.elapsed;
     lens.spin.fill(0);
     lens.pattern.fill(0);
+    lens.thin = lens.bondiRadius = lens.cusp = 0;
     return;
   }
   const hole = first.get(BlackHole)!;
@@ -103,6 +106,27 @@ export function drawBlackHoles(world: World) {
     (LIGHT_SPEED * VELOCITY) ** 2;
   lens.diskRadius += (disk - lens.diskRadius) * fill;
   lens.dustRadius += (0.0004 * Math.sqrt(watts / 1e38) - lens.dustRadius) * fill;
+  lens.bondiRadius += (hole.bondiRadius - lens.bondiRadius) * fill;
+  // A disk radiates its heat and stays thin down to about 1% of the Eddington rate. Below that
+  // the gas keeps its heat and swells (Narayan & Yi 1995). Ease between the two so a flickering
+  // rate does not flip the disk.
+  const fed = Math.min(1, Math.max(0, (Math.log10(hole.eddingtonRatio) + 2.3) / 0.7));
+  lens.thin += (fed * fed * (3 - 2 * fed) - lens.thin) * (1 - Math.exp(-seconds / 4));
+  // The disk lies across the spin the hole built up from the gas it swallowed.
+  const spin = Math.hypot(...hole.spin);
+  for (let i = 0; i < 3; i++) {
+    lens.axis[i] += ((spin > 0 ? hole.spin[i] / spin : lens.axis[i]) - lens.axis[i]) * fill;
+  }
+
+  // A galaxy's central star cluster grows with its stars, 3 million M☉ around a billion
+  // (Neumayer, Seth & Böker 2020). Its density climbs inward as r^-3/2 from about 4 pc, so the
+  // radius that holds a single star shrinks as the cluster's mass to the power -2/3. Nearer
+  // than its own radius times the cube root of the mass ratio the hole's tide tears a star
+  // apart (Hills 1975), here for a star like the Sun.
+  const cluster = 3.2e6 * (world.get(Measurements)!.stellarMass / 1e9) ** 0.48;
+  lens.cusp = Math.min(2048, Math.round(cluster / 5e3));
+  const tidal = (6.957e8 / KILOPARSEC) * Math.cbrt(hole.mass);
+  lens.cuspRadius = Math.max(tidal, 0.004 * Math.max(cluster, 1) ** (-2 / 3));
 
   // Advance with the displayed gas. At the survey radius, v / r gives
   // the rates of change of log radius and azimuth per Myr.

@@ -41,6 +41,7 @@ import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
 import { measureGalaxy } from '../src/measurements/systems';
+import { Measurements } from '../src/measurements/traits';
 import { runSteps } from '../src/schedule';
 import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
@@ -48,7 +49,7 @@ import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
 import { advanceTime, assignSteps } from '../src/time/systems';
 import { Clock } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
-import { energyOf, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
+import { energyOf, G, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
 
@@ -401,6 +402,11 @@ function observeNucleus(world: ReturnType<typeof createWorld>) {
       flux: 0,
       spin: [0, 0, 0],
       pattern: [0, 0, 0, 0],
+      axis: [0, 1, 0],
+      thin: 0,
+      bondiRadius: 0,
+      cusp: 0,
+      cuspRadius: 0,
     },
   } as Renderer;
   world.add(WebGPURenderer(renderer), OrbitCamera(camera));
@@ -484,6 +490,40 @@ await test('a young nucleus lights dust much farther out than its hot disk', (t)
   assert.ok(Math.abs(lens.dustRadius / dustRadius - 2) < 1e-6);
 });
 
+await test('a starved black hole swells its disk, which lies across its spin', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const lens = observeNucleus(world);
+  const hole = world.spawn(
+    BlackHole({ mass: SEED_MASS, eddingtonRatio: 0.1, spin: [3, 4, 0] }),
+    Marker
+  );
+  world.set(Pace, { speed: 1, seconds: 60 });
+  drawBlackHoles(world);
+  assert.ok(lens.thin > 0.99);
+  assert.ok(Math.abs(lens.axis[0] - 0.6) < 1e-6 && Math.abs(lens.axis[1] - 0.8) < 1e-6);
+
+  hole.set(BlackHole, { eddingtonRatio: 0.001 });
+  drawBlackHoles(world);
+  assert.ok(lens.thin < 0.01);
+});
+
+await test('stars crowd the black hole as the galaxy forms them', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const lens = observeNucleus(world);
+  world.spawn(BlackHole({ mass: SEED_MASS }), Marker);
+  drawBlackHoles(world);
+  assert.equal(lens.cusp, 0);
+
+  // A billion solar masses of stars keep a cluster of 3.2 million around the black hole, whose
+  // innermost star orbits about 40 AU out, far outside where the tide would tear it apart
+  world.set(Measurements, { stellarMass: 1e9 });
+  drawBlackHoles(world);
+  assert.equal(lens.cusp, 640);
+  assert.ok(lens.cuspRadius > 1.8e-7 && lens.cuspRadius < 1.9e-7);
+});
+
 await test('inflow counts both opposing streams relative to a moving black hole', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
@@ -518,6 +558,41 @@ await test('inflow counts both opposing streams relative to a moving black hole'
   assert.equal(quiet.inflowRate, 0);
   assert.equal(quiet.inflowSpeed, 0);
   assert.deepEqual([...quiet.inflowPattern], [0, 0, 0, 0]);
+});
+
+await test('a black hole spins the way the gas it swallows turns', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const hole = world.spawn(BlackHole({ mass: 1e6 }), Position, Velocity, Mass({ value: 1e9 }));
+  const orbit = (x: number, z: number) =>
+    world.spawn(
+      Gas({ smoothing: 1, soundSpeed: 1 }),
+      Position({ x }),
+      Velocity({ z }),
+      Mass({ value: 1e9 }),
+      Acceleration,
+      Clock
+    );
+  const gas = [orbit(-1, 0.5), orbit(1, -0.5)];
+  orbit(4, 0); // Widens the kernel
+  gasActions(world).refreshTree();
+  world.set(Time, { delta: 1 });
+
+  feedBlackHoles(world);
+
+  // Both orbit about +y, and the black hole keeps all it swallowed along that axis
+  const { spin, mass, bondiRadius } = hole.get(BlackHole)!;
+  assert.ok(spin[1] > 0);
+  assert.ok(Math.abs(spin[1] / (mass - 1e6) - 1) < 1e-6);
+  assert.equal(spin[0], 0);
+  assert.equal(spin[2], 0);
+  assert.equal(bondiRadius, G * mass);
+
+  // Gas turning the other way spins it back down
+  gas[0].set(Velocity, { z: -0.5 });
+  gas[1].set(Velocity, { z: 0.5 });
+  feedBlackHoles(world);
+  assert.ok(hole.get(BlackHole)!.spin[1] < spin[1]);
 });
 
 await test('a black hole can only swallow gas from its own galaxy', (t) => {

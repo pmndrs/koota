@@ -33,7 +33,10 @@ export const inflowCode = /* wgsl */ `
   fn feedingGas(p: vec3f, r: f32, reach: f32, mip: f32) -> vec4f {
     let shell = smoothstep(0.002, 0.028, reach);
     let tilt = frame.spin.y * dot(frame.spin.xz, p.xz) * smoothstep(0.0, 0.45, reach);
-    let width = mix(0.12, 0.098, shell) + 0.055 * (1.0 - abs(frame.spin.y));
+    // Inside the Bondi radius the hole's pull gathers the sheet into a thick, clumpy ring, like
+    // the one a few parsecs from the Milky Way's center (Genzel, Eisenhauer & Gillessen 2010).
+    let held = 1.0 - smoothstep(-0.7, 1.2, log(r / max(frame.influence, 1e-14)));
+    let width = (mix(0.12, 0.098, shell) + 0.055 * (1.0 - abs(frame.spin.y))) * (1.0 + 0.6 * held);
     let warp = mix(0.56, 0.32, shell);
     // Skip rays outside the sheet even at the extremes of the warp.
     let height = p.y + tilt - 0.26 * warp;
@@ -75,7 +78,8 @@ export const inflowCode = /* wgsl */ `
     let glow = mix(vec3f(0.24, 0.36, 0.61), face, smoothstep(-3.1, -0.75, dust));
     let opacity = frame.flux * mix(0.23 * frame.supply, 0.34, smoothstep(-1.65, 0.3, dust));
     let color = mix(glow * (0.71 + 0.58 * frame.supply), edgeLight, shell);
-    let strength = mix(opacity, outer, shell);
+    // A starved hole keeps only thin, hot gas within its reach.
+    let strength = mix(opacity, outer, shell) * mix(1.0, mix(0.3, 1.0, frame.thin), held);
     return vec4f(color, strength * streams * column / width);
   }
 
@@ -109,9 +113,12 @@ export const inflowCode = /* wgsl */ `
     if (closest >= outer) { return hit.color; }
 
     // Measure along the ray from its closest approach, in units of that distance.
-    // Work in the galaxy's frame so the camera can pass through the disk plane.
-    let dir = (vec4f(ray.direction, 0.0) * frame.view).xyz;
-    let mid = (vec4f(ray.direction * ray.along - ray.hole, 0.0) * frame.view).xyz / impact;
+    // Work in the frame of the hole's spin so the camera can pass through the disk plane.
+    let dir = toSpin((vec4f(ray.direction, 0.0) * frame.view).xyz);
+    let mid = toSpin((vec4f(ray.direction * ray.along - ray.hole, 0.0) * frame.view).xyz) / impact;
+    // The hole's pull turns the incoming sheet into the plane of its disk. Farther out than
+    // the Bondi radius the gas keeps the plane it arrived in.
+    let hold = log(max(frame.influence / frame.lensMass, 4.0 * diskEdge));
 
     // The far side approaches the same direction as the lensed sky.
     let bend = deflection(ray);
@@ -167,15 +174,17 @@ export const inflowCode = /* wgsl */ `
       let visible = mix(distant, nearby, local);
       if (visible <= 0.0) { continue; }
       let mip = log2(max(0.41 * samples * width, footprint / radius));
+      let lane = log(r);
       if (feeding && r > 0.18 * diskEdge) {
-        let gas = feedingGas(p / radius, r * frame.lensMass, r / reach, mip);
+        let lean = smoothstep(log(diskEdge), hold, lane);
+        let sheet = normalize(mix(p, fromSpin(p), lean));
+        let gas = feedingGas(sheet, r * frame.lensMass, r / reach, mip);
         let taper = smoothstep(0.18, 0.85, r / diskEdge) * (1.0 - smoothstep(0.35, 1.0, r / reach));
         let alpha = 1.0 - exp(-gas.a * taper * visible * width);
         light += through * alpha * gas.rgb;
         through *= 1.0 - alpha;
       }
       if (r >= diskEdge) { continue; }
-      let lane = log(r);
       let hot = 1.0 - smoothstep(6.0, 22.0, lane);
       let turn = atan2(p.x, p.z) / 6.283185;
       let altitude = p.y / radius;
@@ -191,19 +200,22 @@ export const inflowCode = /* wgsl */ `
         let at = length(point) * closest;
         gas = arcs(atan2(point.x, point.z) / 6.283185, log(at), 0.4 * layer.height, mip - 1.05, 1.0);
         let density = 0.14 + 1.31 * gas / (1.0 + 0.105 * gas);
-        disk = density * layer.column * smoothstep(21.0, 54.0, at) * resolved;
+        // The cool outer disk gives way to the swollen flow of a starved hole.
+        disk = density * layer.column * smoothstep(21.0, 54.0, at) * resolved * frame.thin;
       }
       let envelope = smoothstep(6.0, 15.0, r) * (1.0 - smoothstep(0.18, 1.0, r / diskEdge)) * visible;
-      let haze = 1.25 * corona(turn, lane, altitude, mip);
+      let haze = mix(2.0, 1.25, frame.thin) * corona(turn, lane, altitude, mip);
       // Thin the hot inner haze so the bright ring can show through it.
       let opacity = (0.065 + 0.39 * frame.supply) * (1.0 - 0.45 * hot);
       let depth = opacity * (disk + haze) * envelope * width;
       let alpha = 1.0 - exp(-depth);
       // Cooler surface clouds absorb the light of hot knots behind them.
-      let color = mix(vec3f(0.47, 0.095, 0.12), vec3f(1.0, 0.51, 0.16), hot);
-      let bright = mix(color, vec3f(1.25, 1.03, 0.62), (0.34 + 0.38 * hot) * smoothstep(1.6, 8.0, gas));
+      // The disk dims outward with its color. Its knots are hotter and wash out toward white.
+      let color = diskColor(lane);
+      let knots = (0.34 + 0.38 * hot) * smoothstep(1.6, 8.0, gas);
+      let bright = mix(color * (0.55 + 0.45 * color.b), 1.25 * mix(color, vec3f(1.0), 0.2), knots);
       let emission = bright * (0.52 + 0.45 * smoothstep(0.38, 1.9, gas));
-      let veil = mix(vec3f(0.32, 0.40, 0.76), vec3f(1.0, 0.61, 0.42), exp(-6.0 * abs(altitude)));
+      let veil = mix(vec3f(0.32, 0.40, 0.76), color, exp(-6.0 * abs(altitude)));
       light += through * alpha * mix(emission, veil, haze / max(disk + haze, 1e-6));
       through *= 1.0 - alpha;
     }

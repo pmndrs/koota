@@ -1,6 +1,17 @@
+import { blackbodyCode } from './blackbody';
+
 // Mass sets the length and time scales, and accretion sets the light. The simulation cannot
 // resolve individual streams here, so their shape and lifetime are illustrative.
 export const diskCode = /* wgsl */ `
+  ${blackbodyCode}
+
+  // The surface of a thin disk cools outward as r^-3/4 and reaches 2500 K at its edge
+  // (Shakura & Sunyaev 1973). Takes the log of the radius in GM/c².
+  fn diskColor(lane: f32) -> vec3f {
+    let edge = log(max(56.0, frame.diskRadius / frame.lensMass));
+    return mix(thinGlow, blackbody(3.398 + 0.3257 * (edge - lane)), frame.thin);
+  }
+
   // Each generation samples a different slice of the same turbulent volume.
   fn arc(turn: f32, lane: f32, height: f32, epoch: f32, mip: f32) -> f32 {
     let q = vec3f(turn + epoch * 0.38197, 0.84 * lane, 0.104 * height + 0.213 * epoch);
@@ -45,9 +56,11 @@ export const diskCode = /* wgsl */ `
 
   struct DiskSegment { mid: f32, height: f32, column: f32 };
 
-  // Clip both straight and lensed rays to the same thin layer. Heights are in local radii.
+  // Clip both straight and lensed rays to the same layer. Heights are in local radii. A well fed
+  // disk radiates its heat and stays thin. Below about 1% of the Eddington rate the gas keeps
+  // its heat and swells to a third of its radius (Narayan & Yi 1995).
   fn diskSegment(y: f32, dy: f32) -> DiskSegment {
-    let halfHeight = 0.016;
+    let halfHeight = 0.016 * pow(19.0, 1.0 - frame.thin);
     let faces = vec2f(-halfHeight, halfHeight);
     let clip = saturate((faces - y) / select(dy, 1e-7, abs(dy) < 1e-7));
     let width = abs(clip.y - clip.x);
@@ -59,21 +72,22 @@ export const diskCode = /* wgsl */ `
     return DiskSegment(mid, z, width * profile / halfHeight);
   }
 
-  // Integrate through a thin layer around the galaxy's xz plane. A ray can pass through
+  // Integrate through a layer around the plane the hole spins in. A ray can pass through
   // it several times as it bends around the hole (Gralla, Holz & Wald 2019).
-  struct DiskLight { intensity: f32, depth: f32 };
+  // Lane is the log of the radius the light comes from.
+  struct DiskLight { intensity: f32, depth: f32, lane: f32 };
 
   fn traceDisk(ray: LensRay, distance: f32) -> DiskLight {
-    let view = transpose(frame.view);
-    let eye = (view * vec4f(-ray.hole, 0.0)).xyz;
-    let dir = (view * vec4f(ray.direction, 0.0)).xyz;
+    let eye = toSpin((vec4f(-ray.hole, 0.0) * frame.view).xyz);
+    let dir = toSpin((vec4f(ray.direction, 0.0) * frame.view).xyz);
     // An axial ray changes radius without turning.
     let b = max(ray.b, 1e-6);
     var radial = eye;
-    var tangent = (view * vec4f(ray.side / max(length(ray.side), 1e-7), 0.0)).xyz;
+    var tangent = toSpin((vec4f(ray.side / max(length(ray.side), 1e-7), 0.0) * frame.view).xyz);
     let momentum = cross(eye, tangent).y * b;
     var light = 0.0;
     var depth = 0.0;
+    var lane = 0.0;
     var through = 1.0;
 
     // In the ray's orbital plane the inverse radius u obeys u'' = 3u² - u.
@@ -99,6 +113,7 @@ export const diskCode = /* wgsl */ `
         let alpha = 1.0 - exp(-fade * layer.column * visible * path);
         let contribution = 3.0 * through * alpha * plasma(at, direction, momentum);
         depth += contribution * dot(direction, dir) * r;
+        lane += contribution * log(r);
         light += contribution;
         through *= 1.0 - alpha;
       }
@@ -110,8 +125,9 @@ export const diskCode = /* wgsl */ `
     }
     // Project the light-weighted depth onto the straight inflow ray.
     // The photon ring sits at closest approach (depth zero).
-    light += exp(-5.0 * abs(b - shadowRadius) - 0.16 * momentum);
-    return DiskLight(light, depth / max(1e-9, light));
+    let ring = exp(-5.0 * abs(b - shadowRadius) - 0.16 * momentum);
+    light += ring;
+    return DiskLight(light, depth / max(1e-9, light), (lane + ring * log(6.0)) / max(1e-9, light));
   }
 
   // Signed depth along the inflow ray from its closest approach, in GM / c².
@@ -124,12 +140,14 @@ export const diskCode = /* wgsl */ `
     if (ray.b > 58.0) { return miss; }
 
     let disk = traceDisk(ray, distance);
-    let heat = disk.intensity * frame.heat;
+    // The swollen flow of a starved hole is too thin to shine brightly.
+    let heat = disk.intensity * frame.heat * mix(0.4, 1.0, frame.thin);
     // The gaps in the dither let the ray continue through the disk.
-    let level = u32(5.0 * heat / (heat + 0.65) + threshold);
-    if (level == 0u) { return miss; }
-    let palette = array(vec3f(0.41, 0.20, 0.23), vec3f(0.79, 0.31, 0.22),
-      vec3f(1.0, 0.57, 0.25), vec3f(1.0, 0.81, 0.45), vec3f(1.0, 0.97, 0.82));
-    return DiskHit(vec4f(palette[level - 1u], 1.0), min(limit, disk.depth));
+    let level = floor(5.0 * heat / (heat + 0.65) + threshold);
+    if (level == 0.0) { return miss; }
+    // Five steps of brightness in the color of the gas. The dimmest keep the deepest
+    // color and the brightest wash out toward white, as on an overexposed plate.
+    let color = mix(pow(diskColor(disk.lane), vec3f(1.8)), vec3f(1.0), 0.85 * smoothstep(1.0, 4.0, level));
+    return DiskHit(vec4f(color * (0.15 + 0.17 * level), 1.0), min(limit, disk.depth));
   }
 `;

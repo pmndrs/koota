@@ -32,7 +32,14 @@ export function accrete(
   const rate = Math.min(bondi * Math.min(circulation, 1), eddington);
 
   // What the accretion disk radiates never reaches the black hole, and a share of it heats the gas
-  hole.mass += (1 - RADIATIVE_EFFICIENCY) * rate * delta;
+  const grown = (1 - RADIATIVE_EFFICIENCY) * rate * delta;
+  hole.mass += grown;
+  // Gas hands over its angular momentum at the same inner orbit whichever way it turned
+  const [x, y, z] = gas.inflow.gasRotation;
+  const turning = Math.hypot(x, y, z);
+  const share = turning > 0 ? grown / turning : 0;
+  hole.spin = [hole.spin[0] + share * x, hole.spin[1] + share * y, hole.spin[2] + share * z];
+  hole.bondiRadius = motion2 > 0 ? (G * hole.mass) / motion2 : 0;
   hole.reservoir += COUPLING_EFFICIENCY * RADIATIVE_EFFICIENCY * rate * LIGHT_SPEED ** 2 * delta;
   hole.accretionRate = rate;
   hole.eddingtonRatio = rate / eddington;

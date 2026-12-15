@@ -6,6 +6,7 @@ import { gasCloudCode } from './gas-clouds';
 import { FLOW_LENGTH, FLOW_SIZE } from './gas-flow';
 import { inflowCode } from './inflow';
 import { createInterior, interiorCode } from './interstellar-gas';
+import { blackbodyCode } from './blackbody';
 import { createShading, NEBULA_DIAMETER } from './shading';
 import { starlightCode } from './starlight';
 import { haloCode, lightClouds, volumeCode } from './volume';
@@ -21,7 +22,9 @@ import { haloCode, lightClouds, volumeCode } from './volume';
 // stellar population count, a distance fade and the camera target in kpc.
 // Then the inner orbit count, disk and dust radii in kpc, cloud rotation in radians,
 // shimmer lag in log scale, diffuse fraction of starlight, blend into the gas volume
-// and the halo's ray count along each axis.
+// and the halo's ray count along each axis. Last the black hole's spin axis, how thin its
+// disk is from 0 for the swollen flow of a starved hole to 1, its Bondi radius in kpc and the
+// radius in kpc of the innermost star that orbits it.
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -57,8 +60,26 @@ const frameCode = /* wgsl */ `
     diffuse: f32,
     inside: f32,
     haloSize: vec2f,
+    axis: vec3f,
+    thin: f32,
+    influence: f32,
+    cusp: f32,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
+
+  // Turns a direction in the galaxy's frame into one whose y runs along the hole's spin,
+  // about the line where the disk crosses the galaxy's plane.
+  fn toSpin(v: vec3f) -> vec3f {
+    let k = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), v);
+    let twice = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), k);
+    return v + k + twice / max(1.0 + frame.axis.y, 1e-4);
+  }
+
+  fn fromSpin(v: vec3f) -> vec3f {
+    let k = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), v);
+    let twice = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), k);
+    return v - k + twice / max(1.0 + frame.axis.y, 1e-4);
+  }
 
   // Zoom is logarithmic. Fade across several doublings of the disk radius in CSS pixels.
   fn diskDetail() -> f32 {
@@ -279,6 +300,65 @@ const pointCode = /* wgsl */ `
   }
 
   ${starlightCode}
+  ${blackbodyCode}
+
+  // A star's light lands in one block and spills into the blocks around it. Radius is how many
+  // blocks its surface spans once the camera is close enough to see it.
+  fn placeStar(view: vec3f, clip: vec4f, light: vec3f, key: u32, corner: vec2f, radius: f32) -> Varyings {
+    var out: Varyings;
+    out.depth = clip.w;
+    let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
+    out.block = blockAt(uv * frame.viewport);
+    out.tint = light * throughDust(uv, out.depth, 0.0);
+    out.radius = radius;
+    out.cloud = vec4f(scatter(key), 0.0);
+    // Measure the direction to each star even when it is off the optical axis.
+    let ray = view.xy / length(view);
+    out.twinkle = twinkle(key, ray);
+    out.spikes = diffraction(ray);
+    let lit = luminance(out.tint) * frame.exposure;
+    let spikes = ceil(log2(lit / 15.0));
+    let glare = floor(sqrt(max(log(lit / 0.15) / log(6.0), 0.0)));
+    // Interpolate the distance in aura radii at full resolution across the quad.
+    let aura = 1.9 * out.radius + 2.6 * smoothstep(2.0, 14.0, lit);
+    let reach = max(clamp(max(spikes, glare), 0.0, 12.0), ceil(2.7 * aura));
+    out.corner = corner * ((reach + 0.5) / max(aura, 0.001));
+    out.position = blockCorner(out.block, corner, reach, clip);
+    return out;
+  }
+
+  // Stars crowd toward a massive black hole in a cusp (Bahcall & Wolf 1976), packed most
+  // tightly of anywhere in a galaxy, out to a few parsecs where the cluster thins (Neumayer,
+  // Seth & Böker 2020). About as many are drawn as orbit within a few hundred AU. Farther out
+  // only the brightest are, a share that falls as the square root of the radius. Most are
+  // cool giants and a few are young and blue, as around the Milky Way's black hole (Genzel,
+  // Eisenhauer & Gillessen 2010). An orbit takes at least a hundred thousand times longer
+  // than the inner disk's, so they stand still beside it.
+  @vertex
+  fn cuspVertex(
+    @builtin(vertex_index) index: u32,
+    @builtin(instance_index) star: u32,
+  ) -> Varyings {
+    var out: Varyings;
+    let key = mixBits(star ^ 0x51ed270bu);
+    let reach = mix(sqrt(frame.cusp / 0.004), 1.0, roll(key, 0x7feb352du));
+    let orbit = 0.004 * reach * reach;
+    let offset = orbit * normalize(motion(key));
+    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ) * frame.lensDepth;
+    let view = hole + (frame.view * vec4f(offset, 0.0)).xyz;
+    if (view.z >= 0.0) { return out; }
+    // A closer camera picks out fainter stars, so each comes into view as the camera nears
+    // the scale of its orbit.
+    let near = min(1.0, 6.0 * orbit / length(view));
+    if (near < 0.03) { return out; }
+    let young = roll(key, 0x846ca68bu) < 0.2;
+    let heat = roll(key, 0x9e3779b9u);
+    let color = pow(blackbody(select(3.54 + 0.16 * heat, 4.0 + 0.5 * heat, young)), vec3f(2.2));
+    let power = roll(key, 0xc2b2ae3du);
+    let light = color / luminance(color) * (0.5 * exp2(4.5 * power * power * power) * near * near);
+    let clip = frame.projection * vec4f(view, 1.0);
+    return placeStar(view, clip, light / frame.exposure, key, cornerOf(index), 0.0);
+  }
 
   @vertex
   fn vertexMain(
@@ -364,27 +444,10 @@ const pointCode = /* wgsl */ `
     out.corner = corner;
     out.depth = depth;
     if (star) {
-      // Measure the distance to each star even when it is off the optical axis.
       let across = wanted / (2.0 * frame.pixel);
-      let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
-      out.block = blockAt(uv * frame.viewport);
       let light = tint * pow(min(across, 16.0), 2.0);
-      out.tint = light * throughDust(uv, out.depth, 0.0);
-      let distance = length(view.xyz);
-      out.radius = stellarRadius(distance, luminance(light));
-      out.cloud = vec4f(scatter(key), 0.0);
-      let ray = view.xy / distance;
-      out.twinkle = twinkle(key, ray);
-      out.spikes = diffraction(ray);
-      let lit = luminance(out.tint) * frame.exposure;
-      let spikes = ceil(log2(lit / 15.0));
-      let glare = floor(sqrt(max(log(lit / 0.15) / log(6.0), 0.0)));
-      // Interpolate the distance in aura radii at full resolution across the quad.
-      let aura = 1.9 * out.radius + 2.6 * smoothstep(2.0, 14.0, lit);
-      let reach = max(clamp(max(spikes, glare), 0.0, 12.0), ceil(2.7 * aura));
-      out.corner = corner * ((reach + 0.5) / max(aura, 0.001));
-      out.position = blockCorner(out.block, corner, reach, clip);
-      return out;
+      let radius = stellarRadius(length(view.xyz), luminance(light));
+      return placeStar(view.xyz, clip, light, key, corner, radius);
     }
     var projected = vec3f(corner, 1.0);
     if (layer.shape < 0.5) {
@@ -523,7 +586,7 @@ const spriteCode = /* wgsl */ `
     let delta = blockAt(in.position.xy) - in.block;
     let across = abs(delta) * 2.0;
     if (in.nucleus > 0.5) {
-      // A hot core spills into a warm halo. Anchor its dither to the source.
+      // A hot core spills into a halo of its own color. Anchor its dither to the source.
       let r2 = dot(across, across) / max(in.half * in.half, 1e-6);
       let core = exp2(-260.0 * r2);
       let halo = exp2(-10.0 * r2);
@@ -537,10 +600,10 @@ const spriteCode = /* wgsl */ `
       let shimmer = 0.54 * sin(t + 6.283185 * seed.y + lens)
                   + 0.28 * sin(1.83 * t + 6.283185 * seed.z - lens);
       let flecks = grain * (1.0 + (1.0 - halo * halo) * shimmer);
-      let glow = vec3f(0.112, 0.055, 0.021) * mix(halo, flecks, 0.76);
+      let glow = 0.065 * mix(halo, flecks, 0.76);
       // Preserve one steady block through the foreground gas.
       let point = select(0.0, 1.0, r2 == 0.0);
-      let light = in.color * mix(vec3f(point), core + glow, in.visibility);
+      let light = in.color * mix(point, core + glow, in.visibility);
       let lit = smoothstep(0.0, 0.8, luminance(in.color) * frame.exposure);
       let cover = 0.6 * point * lit * (1.0 - in.visibility);
       return Light(vec4f(0.0), vec4f(light, cover));
@@ -744,7 +807,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const target = { format: 'rgba16float', blend: additive } as const;
 
   // The uniform struct ends on a 16 byte boundary
-  const frameData = new Float32Array(72);
+  const frameData = new Float32Array(80);
   const frameBuffer = device.createBuffer({
     size: frameData.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -1103,6 +1166,13 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       fragment: { module: pointModule, entryPoint: 'fieldFragment', targets: [target] },
       primitive: { topology: 'triangle-strip' },
     }),
+    // The stars that crowd around the black hole are placed in the shader
+    cuspPipeline: device.createRenderPipeline({
+      layout: pointLayout,
+      vertex: { module: pointModule, entryPoint: 'cuspVertex' },
+      fragment: { module: pointModule, entryPoint: 'fragmentMain', targets: [target, target] },
+      primitive: { topology: 'triangle-strip' },
+    }),
     volumePipeline: device.createRenderPipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, cloudLayout] }),
       vertex: { module: toneModule },
@@ -1205,6 +1275,12 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       dustRadius: 0,
       spin: [0, 0, 0],
       pattern: [0, 0, 0, 0],
+      axis: [0, 1, 0],
+      thin: 0,
+      bondiRadius: 0,
+      // How many stars crowd around it and the radius of the innermost
+      cusp: 0,
+      cuspRadius: 0,
     },
     // What the camera looks at, which sprites are placed from
     origin: [0, 0, 0] as [number, number, number],
@@ -1281,6 +1357,10 @@ function placeLens(renderer: Renderer, camera: Camera) {
   frameData[64] = lens.diskRadius;
   frameData[65] = lens.dustRadius;
   frameData[66] = lens.rotation;
+  frameData.set(lens.axis, 72);
+  frameData[75] = lens.thin;
+  frameData[76] = lens.bondiRadius;
+  frameData[77] = lens.cuspRadius;
 }
 
 /**
@@ -1378,6 +1458,12 @@ export function draw(renderer: Renderer, camera: Camera) {
     if (!layer.visible || layer.count === 0) continue;
     pass.setBindGroup(1, layer.group);
     pass.draw(4, layer.count * layer.leaves);
+  }
+  // The stars around the black hole fade from view a few hundred parsecs out
+  if (layers.stars.visible && renderer.lens.cusp > 0 && frameData[41] < 0.8) {
+    pass.setPipeline(renderer.cuspPipeline);
+    pass.setBindGroup(1, layers.stars.group);
+    pass.draw(4, renderer.lens.cusp);
   }
   if (renderer.glows.count > 0) {
     pass.setPipeline(renderer.glowPipeline);

@@ -17,6 +17,11 @@ export const BlackHole = trait({
   // Rotation vector in kpc/Myr and the first two angular modes of the incoming gas.
   gasRotation: f64([0, 0, 0]),
   inflowPattern: f64([0, 0, 0, 0]),
+  // The mass swallowed so far (M☉) along the turning of the gas it came from. Its direction is
+  // the black hole's spin axis, which the inner disk settles into, Bardeen & Petterson 1975.
+  spin: f64([0, 0, 0]),
+  // Inside this radius (kpc) the black hole's pull beats the gas's own motion, Bondi 1952.
+  bondiRadius: f64(0),
 });
 
 // Where black holes heated the gas around them this step
