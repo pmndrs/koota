@@ -62,7 +62,7 @@ export function writableGlobalError() {
 /** A trait a column walk needs in the tables is still outside them, and its rows cannot move yet. */
 export function heldRowsError(method: string) {
   return new Error(
-    `Koota: ${method}() has to bring a trait back to the tables, and rows cannot move while a walk, a hook or a borrowed table holds them. Call ${method}() on this query first, or declare the storage of its traits 'table'.`
+    `Koota: ${method}() has to bring a trait back to the tables, and rows cannot move while a walk or a hook holds them. Call ${method}() on this query first, or declare the storage of its traits 'table'.`
   );
 }
 

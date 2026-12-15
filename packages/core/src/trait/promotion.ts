@@ -218,8 +218,8 @@ export function keepEvidence(ctx: WorldContext) {
 
 /**
  * Moves a trait between the tables and storage by entity id, in every world that uses it. Each
- * world must hold no rows, with no walk or hook open, no table borrowed and no entity dying,
- * since rows move and every compiled reader of the trait is replaced. Nothing moves when one is not, and false is
+ * world must hold no rows, with no walk or hook open and no entity dying, since rows move and
+ * every compiled reader of the trait is replaced. Nothing moves when one is not, and false is
  * returned. The values and what each entity holds stay as they are, so no hook runs and no query
  * gains or loses an entity.
  */
