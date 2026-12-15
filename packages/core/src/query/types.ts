@@ -3,7 +3,6 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
 import type {
@@ -49,9 +48,9 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 };
 export type QueryUnsubscriber = () => void;
 
-/** Borrowed until world.defer returns. Only rows below count are occupied. */
+/** Good until entities enter, leave or move in the table. Only rows below count are occupied. */
 export type Table = {
-  /** Identifies this table within the world until reset. Zero denotes a temporary table. */
+  /** Identifies this table within the world until reset. */
   readonly id: number;
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
@@ -101,7 +100,8 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
 
   /**
-   * Borrows nonempty tables in storage order until the enclosing world.defer returns.
+   * Returns the nonempty tables in storage order. They are good until a structural change, so
+   * wrap a loop that makes one in world.defer. The array is reused by the next call.
    * Each tuple holds the selected columns and Read(Global(T)) values, then the table.
    * Requires whole tables and keeps the query's row traits in table storage. Declared
    * sparse traits and optional columns throw. Column writes do not send change events.
@@ -374,8 +374,6 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   walks: number;
   /** The query has borrowed tables and needs its row traits to stay in tables. */
   usesTables: boolean;
-  /** Shared by selections until the scope borrowing the temporary table closes. */
-  temporary: { entities: Entity[]; columns: GatheredColumns } | null;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
   countedAt: number;
@@ -429,9 +427,8 @@ export type SelectionLayout = {
   rowGroups: RowGroup[] | null;
   rowGroupsAt: number;
   rowGroupsRows: number;
-  /** Overlapping reads of world values need separate snapshots. */
-  tables: TableCache[] | null;
-  tableDepth: number;
+  /** The table entries last handed out, kept so a call allocates nothing while tables stay put. */
+  tables: TableCache | null;
   /** Compiled walks over individual rows, gathered groups and sorted lists. */
   rowWalk: RowWalk | null;
   groupWalk: GroupWalk | null;
@@ -440,11 +437,6 @@ export type SelectionLayout = {
   walkedAt: number;
   /** The compiled walks of eachRow over traits stored by entity id. */
   idWalks: IdWalks | null;
-  /**
-   * What reads and writes a row of the columns made for a gathered walk, by selected trait.
-   * Made the first time the selection is walked that way.
-   */
-  scratch: (ReturnType<typeof createLocatedAccessors> | undefined)[] | null;
 };
 
 export type RowCallback = (...args: any[]) => void;
@@ -463,17 +455,12 @@ export type ColumnWalk<R, S = unknown[]> = (
   globals: unknown[] | null
 ) => void;
 
-export type GatheredColumns = Map<
-  TraitInstance,
-  { page: unknown; writable: boolean; writeBack(): void }
->;
 export type TableEntry = [...any[], Table];
 export type TableCache = {
   revision: number;
   entries: TableEntry[];
   byId: (TableEntry | undefined)[];
   values: unknown[];
-  release: () => void;
 };
 
 export type RowWalk = ColumnWalk<number[]>;

@@ -26,31 +26,25 @@ export /* @inline */ function endDefer(ctx: WorldContext) {
 /** Runs a function inside a defer scope and returns its result. */
 export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
   beginDefer(ctx);
-  const previous = ctx.tableScope;
-  const releases = ctx.tableReleases;
-  const start = releases.length;
-  ctx.tableScope = start;
+  ctx.scopeDepth++;
   let result: T;
   try {
-    try {
-      result = fn();
-    } finally {
-      // Finish column writes before queued commands move the rows.
-      ctx.tableScope = previous;
-      while (releases.length > start) releases.pop()!();
-    }
+    result = fn();
   } catch (error) {
+    ctx.scopeDepth--;
     failDefer(ctx, error);
   }
+  ctx.scopeDepth--;
   endDefer(ctx);
   return result;
 }
 
-/** Only an explicit scope owns table borrows. Hooks and walks also defer commands. */
-export function assertTableScope(ctx: WorldContext) {
-  if (ctx.tableScope < 0) {
-    throw new Error('Koota: Call tables() and use its results inside world.defer().');
-  }
+/**
+ * A walk or a hook holds rows, so nothing may move them. An explicit scope alone only queues
+ * commands, which name entities.
+ */
+export /* @inline */ function holdsRows(ctx: WorldContext) {
+  return ctx.deferDepth !== ctx.scopeDepth;
 }
 
 /** Finish queued work without letting a later failure replace the original one. */

@@ -149,14 +149,12 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     world.add(Time);
     const query = createQuery(Position, Read(Velocity, Global(Time)));
     yield () => {
-      world.defer(() => {
-        for (const [position, velocity, time, { count }] of world.query(query).tables()) {
-          for (let row = 0; row < count; row++) {
-            position.x[row] += velocity.x[row] * time.delta;
-            position.y[row] += velocity.y[row] * time.delta;
-          }
+      for (const [position, velocity, time, { count }] of world.query(query).tables()) {
+        for (let row = 0; row < count; row++) {
+          position.x[row] += velocity.x[row] * time.delta;
+          position.y[row] += velocity.y[row] * time.delta;
         }
-      });
+      }
     };
     return checksum();
   });
@@ -199,7 +197,7 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     };
     let steps = 0;
     yield () => {
-      world.defer(moveTables);
+      moveTables();
       steps++;
     };
     assert.equal(last.get(Position)!.xy[1], steps * 0.5);

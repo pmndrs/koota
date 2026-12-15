@@ -162,10 +162,8 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     rowGroupsRows: -1,
     rowWalk: null,
     tables: null,
-    tableDepth: 0,
     walkedAt: -1,
     idWalks: null,
-    scratch: null,
     groupWalk: null,
     listWalk: null,
   };

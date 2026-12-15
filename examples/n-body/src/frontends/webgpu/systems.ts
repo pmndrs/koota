@@ -19,22 +19,20 @@ export function uploadBodies(world: World) {
   renderer.repulsorCount = Math.min(repulsors.length, maxRepulsors);
 
   // Destination offsets are bytes. Source lengths count float32 elements.
-  world.defer(() => {
-    for (const [position, velocity, circle, { offset, count }] of bodies.tables()) {
-      const rows = Math.min(count, maxBodies - offset);
-      if (rows <= 0) continue;
-      queue.writeBuffer(positions, offset * 8, position.xy, 0, rows * 2);
-      queue.writeBuffer(velocities, offset * 8, velocity.xy, 0, rows * 2);
-      queue.writeBuffer(radii, offset * 4, circle.radius, 0, rows);
-    }
+  for (const [position, velocity, circle, { offset, count }] of bodies.tables()) {
+    const rows = Math.min(count, maxBodies - offset);
+    if (rows <= 0) continue;
+    queue.writeBuffer(positions, offset * 8, position.xy, 0, rows * 2);
+    queue.writeBuffer(velocities, offset * 8, velocity.xy, 0, rows * 2);
+    queue.writeBuffer(radii, offset * 4, circle.radius, 0, rows);
+  }
 
-    for (const [position, circle, , { offset, count }] of repulsors.tables()) {
-      const rows = Math.min(count, maxRepulsors - offset);
-      if (rows <= 0) continue;
-      queue.writeBuffer(positions, (maxBodies + offset) * 8, position.xy, 0, rows * 2);
-      queue.writeBuffer(radii, (maxBodies + offset) * 4, circle.radius, 0, rows);
-    }
-  });
+  for (const [position, circle, , { offset, count }] of repulsors.tables()) {
+    const rows = Math.min(count, maxRepulsors - offset);
+    if (rows <= 0) continue;
+    queue.writeBuffer(positions, (maxBodies + offset) * 8, position.xy, 0, rows * 2);
+    queue.writeBuffer(radii, (maxBodies + offset) * 4, circle.radius, 0, rows);
+  }
 }
 
 export function renderBodies(world: World) {

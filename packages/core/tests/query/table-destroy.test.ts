@@ -43,17 +43,12 @@ describe('Table destruction', () => {
     expect(points.toArray()).toEqual([fixed]);
   });
 
-  it('rejects a borrowed destroy method after the defer scope ends', () => {
+  it('rejects a destroy method kept after its table changed', () => {
     const point = world.spawn(Point);
-    const destroy = world.defer(() => world.query(Point).tables()[0][1].destroyAll);
-    expect(destroy).toThrow(/world\.defer/);
+    const destroy = world.query(Point).tables()[0][1].destroyAll;
     point.destroy();
     const replacement = world.spawn(Point);
-    world.defer(() => {
-      expect(destroy).toThrow(/world\.defer/);
-      expect(world.query(Point).tables()).toHaveLength(1);
-      expect(destroy).toThrow(/world\.defer/);
-    });
+    expect(destroy).toThrow('table changed');
     expect(replacement.isAlive()).toBe(true);
   });
 
@@ -129,23 +124,21 @@ describe('Table destruction', () => {
     expect(child.isAlive()).toBe(false);
   });
 
-  it('destroys only the entities shown in a temporary table during an exit hook', () => {
+  it('refuses to borrow a table that holds an entity being destroyed', () => {
     const points = world.query(Point);
     const leaving = world.spawn(Point);
     world.spawn(Point);
-    world.spawn(Point);
-    world.onExit([Point], (entity) => {
-      if (entity !== leaving) return;
-      world.defer(() => {
-        for (const [, table] of points.tables()) {
-          expect(table.id).toBe(0);
-          expect(table.count).toBe(2);
-          table.destroyAll();
-        }
-      });
+    let error: unknown;
+    world.onExit([Point], () => {
+      try {
+        world.defer(() => points.tables());
+      } catch (caught) {
+        error = caught;
+      }
     });
 
     leaving.destroy();
-    expect(points).toHaveLength(0);
+    expect(error).toMatchObject({ message: expect.stringContaining('being destroyed') });
+    expect(points).toHaveLength(1);
   });
 });

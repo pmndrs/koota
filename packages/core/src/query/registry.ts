@@ -85,7 +85,6 @@ export function registerQuery<T extends QueryParameter[]>(
     counted: 0,
     walks: 0,
     usesTables: false,
-    temporary: null,
     reviewWalks: 16,
     countedAt: -1,
     traitless: false,

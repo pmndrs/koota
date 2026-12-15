@@ -1059,21 +1059,19 @@ world.query(Transform).eachRow((transform, row) => {
 })
 ```
 
-Inside `world.defer`, `query.tables()` returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables). Each entry holds the selected columns and world values, then the table.
+`query.tables()` returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables). Each entry holds the selected columns and world values, then the table.
 
 ```js
 const Position2D = trait({ xy: f32([0, 0]) })
 
-world.defer(() => {
-  for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
-    device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
-  }
-})
+for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
+  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
+}
 ```
 
 Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
 
-Column writes skip change detection. Use borrowed data only inside the `eachRow` or `world.defer` callback.
+Column writes skip change detection. Columns from `eachRow` are good inside its callback. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 
 #### Select traits on queries for updates
 
@@ -1176,7 +1174,7 @@ Pass the traits read by the comparator in the dependency array. The order refres
 
 Active view walks keep their starting order. During a walk, `sorted.has(entity)` follows the base query’s current membership, even if an entity stops matching a `Where` predicate. Re-enter the view after they finish to refresh it. A `for...of` loop keeps its own sequence while the view refreshes on the next access.
 
-Bulk changes run hooks in sorted order. `tables()` returns tables in storage order.
+Bulk changes run hooks in sorted order. `tables()` returns tables in storage order. A sort keyed on a column you write through `tables()` refreshes the next time you read it, so finish the writes first.
 
 `sorted.eachRow` visits rows in sorted order. Each selected column must belong to a trait the query requires on every matching entity. Writing to a column updates the trait in place without emitting a change event.
 
@@ -1731,7 +1729,7 @@ IsHovered.storage // 'sparse'
 - `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 - `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
 
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, temporary columns write back when the scope ends.
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 
 #### Trait record
 

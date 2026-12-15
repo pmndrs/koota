@@ -12,19 +12,17 @@ import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
 import {
   columnArguments,
-  gatherColumns,
+  heldRowsError,
   markColumnWrites,
   readGlobals,
   tableRuns,
   writableGlobalError,
-  writeBackColumns,
 } from './columns';
 import { ensureSelectionLayout, sparseLayout, walksPages } from './layout';
 import { readQueryEntities, stampMembership } from './sources';
 import { layoutQueryTables } from './table-layout';
 import type {
   ColumnWalk,
-  GatheredColumns,
   GroupWalk,
   IdWalks,
   ListWalk,
@@ -237,8 +235,8 @@ function compileListWalk(binding: ViewBinding): ListWalk {
  * share a row in one storage only. A trait declared sparse shares one only with others kept by
  * entity id for good, whatever storage the rest have now, so the answer never turns on a storage
  * the trait domain chose. Any other selection spread over both storages asks for its traits
- * back in the tables, which happens at once in a world at rest. A layout that comes back mixed
- * is walked gathered, until the traits have moved.
+ * back in the tables, which happens at once where nothing holds a row. Anywhere else the walk is
+ * refused, and the traits move once the world is at rest.
  */
 function requireRowLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
   let layout = ensureSelectionLayout(query, binding);
@@ -261,6 +259,7 @@ function requireRowLayout(query: QueryInstance, binding: ViewBinding): Selection
       if (!selected[i].splits) requestStorage(query.ctx, selected[i].trait);
     }
     layout = ensureSelectionLayout(query, binding);
+    if (layout.storage === 'mixed') throw heldRowsError('eachRow');
   }
   return layout;
 }
@@ -288,11 +287,6 @@ export function walkQueryRows(
   const layout = requireRowLayout(query, binding);
   const instances = binding.instances;
   const columns = instances.length;
-  if (layout.storage === 'mixed') {
-    const source = readQueryEntities(query);
-    walkGathered(ctx, binding, layout, source.dense as Entity[], source.length, callback);
-    return;
-  }
   if (columns !== 0 && layout.storage === 'sparse') {
     // The list of entities by page is made again whenever they change, so a query whose
     // entities have just changed is walked by its rows, which keeps nothing.
@@ -319,34 +313,6 @@ export function walkQueryRows(
   guardRowWalk(walk, ctx, binding, callback, runs, stores);
 }
 
-function walkGathered(
-  ctx: WorldContext,
-  binding: ViewBinding,
-  layout: SelectionLayout,
-  entities: readonly Entity[],
-  length: number,
-  callback: RowCallback
-) {
-  if (length === 0) return;
-  const values = readGlobals(ctx, binding);
-  if (values === undefined) return;
-  const columns: GatheredColumns = new Map();
-  const args = gatherColumns(ctx, binding, layout, entities, length, values, columns);
-  beginDefer(ctx);
-  binding.walkDepth++;
-  try {
-    const at = args.push(0) - 1;
-    for (let row = 0; row < length; row++) {
-      args[at] = row;
-      callback(...args);
-    }
-  } finally {
-    binding.walkDepth--;
-    writeBackColumns(columns);
-    endDefer(ctx);
-  }
-}
-
 /**
  * Walks a sorted view of a query row by row in its order, with the same rules as a walk of the
  * query. Each entity's row is found as the walk reaches it, so entities next to each other in
@@ -367,10 +333,6 @@ export function walkOrderedRows(
   source.readers++;
   source.iterating++;
   try {
-    if (layout.storage === 'mixed') {
-      walkGathered(ctx, binding, layout, dense as Entity[], length, callback);
-      return;
-    }
     if (instances.length !== 0 && layout.storage === 'sparse') {
       const walks = (layout.idWalks ??= compileIdWalks(binding, query.rowFilter));
       guardRowWalk(walks.byList, ctx, binding, callback, source, undefined);

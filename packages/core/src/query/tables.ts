@@ -1,6 +1,5 @@
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
-import { assertTableScope } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { requestStorage } from '../trait/promotion';
@@ -11,31 +10,28 @@ import { reviewWalks } from './archetypes';
 import { destroyTableEntities } from './bulk';
 import {
   columnArguments,
-  gatherColumns,
+  heldRowsError,
   markColumnWrites,
   readGlobals,
   tableRuns,
   writableGlobalError,
-  writeBackColumns,
 } from './columns';
 import { ensureSelectionLayout } from './layout';
-import { gatherQuery } from './sources';
-import type {
-  GatheredColumns,
-  QueryInstance,
-  SelectionLayout,
-  TableCache,
-  TableEntry,
-} from './types';
+import type { QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
 
-let gatheredRevision = 0;
-
-/** Whole tables stay in place until the caller's explicit defer scope ends. */
+/**
+ * Hands out the query's whole tables as they are stored. They are good until entities enter,
+ * leave or move, which a caller that changes them holds off with a defer scope. The entries are
+ * kept and handed out again, so a later call writes over them.
+ *
+ * Every trait the query names has to be in the tables, and the query keeps them there for as long
+ * as it lives. One that the trait domain moved out is brought back before the tables are handed
+ * over, which moves rows, so it needs a world where no walk or hook holds a row.
+ */
 export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
   const { ctx } = query;
-  assertTableScope(ctx);
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
-  const layout = ensureSelectionLayout(query, binding);
+  let layout = ensureSelectionLayout(query, binding);
   if (layout.globals?.writable) throw writableGlobalError();
   if (!layout.required) {
     throw new Error(
@@ -44,8 +40,7 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   }
   if (query.nodes === null) throw createPartialTablesError(query);
   const columns = binding.instances.length;
-  const partial = query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
-  if (partial) {
+  if (isPartial(query, layout, columns)) {
     const named = query.traitInstances;
     // Declared storage and machine states cannot move.
     for (let i = 0; i < named.length; i++) {
@@ -53,26 +48,28 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
         throw createPartialTablesError(query);
       }
     }
-    // Storage reviews wait until the world is at rest.
+    // The query says what it needs before the first trait is reviewed.
+    query.usesTables = true;
     for (let i = 0; i < named.length; i++) {
       if (!named[i].splits) requestStorage(ctx, named[i].trait);
     }
+    layout = ensureSelectionLayout(query, binding);
+    if (isPartial(query, layout, columns)) {
+      // The review runs once the world is at rest, so a later call finds whole tables.
+      throw heldRowsError('tables');
+    }
   }
   query.usesTables = true;
-  const caches = (layout.tables ??= []);
-  const cache = (caches[layout.tableDepth] ??= createTableCache(layout, binding));
-  const values = readGlobals(ctx, binding, cache.values);
-  if (values === undefined) return [];
-
   // A dying entity's row stays in the table while removal hooks run, outside the query.
   const { leaving } = ctx.archetypes;
-  if (
-    partial ||
-    (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving)))
-  ) {
-    return gatherTable(query, binding, layout, values);
+  if (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving))) {
+    throw new Error(
+      'Koota: tables() cannot borrow a table while one of its entities is being destroyed.'
+    );
   }
-
+  const cache = (layout.tables ??= { revision: -1, entries: [], byId: [], values: [] });
+  const values = readGlobals(ctx, binding, cache.values);
+  if (values === undefined) return [];
   if (cache.revision !== ctx.archetypes.revision) {
     refreshTables(query, binding, layout, cache, values);
   }
@@ -86,23 +83,15 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
       if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
       for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
     }
-    layout.tableDepth++;
   }
-  ctx.tableReleases.push(cache.release);
+  // A column write tells no one, so the traits handed out to write count as written from here.
+  markColumnWrites(binding);
   return entries;
 }
 
-function createTableCache(layout: SelectionLayout, binding: ViewBinding): TableCache {
-  return {
-    revision: -1,
-    entries: [],
-    byId: [],
-    values: [],
-    release() {
-      if (layout.globals !== null) layout.tableDepth--;
-      markColumnWrites(binding);
-    },
-  };
+/** Some rows of a matching table are outside the query, or a selected trait is outside the tables. */
+function isPartial(query: QueryInstance, layout: SelectionLayout, columns: number) {
+  return query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
 }
 
 /** Keep tuples by archetype so an empty table only shifts entries in the active list. */
@@ -127,14 +116,11 @@ function refreshTables(
       if (entry === undefined) {
         const columns = layout.stores[id]!;
         const args = values === null ? columns : columnArguments(columns, layout.globals!, values);
-        entry = cache.byId[id] = [
-          ...args,
-          createTable(ctx, node.entities, offset, cache.release, node),
-        ];
+        entry = cache.byId[id] = [...args, createTable(ctx, node.entities, offset, node)];
       } else {
         const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
         if (table.revision !== node.version) {
-          entry[entry.length - 1] = createTable(ctx, node.entities, offset, cache.release, node);
+          entry[entry.length - 1] = createTable(ctx, node.entities, offset, node);
         } else if (table.offset !== offset) table.offset = offset;
       }
       entries[n] = entry;
@@ -159,51 +145,22 @@ function createPartialTablesError(query: QueryInstance) {
   );
 }
 
-/** All selections of the same query see each other's edits while a storage move waits. */
-function gatherTable(
-  query: QueryInstance,
-  binding: ViewBinding,
-  layout: SelectionLayout,
-  values: unknown[] | null
-): TableEntry[] {
-  const { ctx } = query;
-  if (query.temporary === null) {
-    const entities = gatherQuery(query);
-    if (entities.length === 0) return [];
-    const columns: GatheredColumns = new Map();
-    query.temporary = { entities, columns };
-    ctx.tableReleases.push(() => {
-      query.temporary = null;
-      writeBackColumns(columns);
-    });
-  }
-  const { entities, columns } = query.temporary;
-  const args = gatherColumns(ctx, binding, layout, entities, entities.length, values, columns);
-  if (values !== null) layout.tableDepth++;
-  const release = () => {
-    if (values !== null) layout.tableDepth--;
-  };
-  ctx.tableReleases.push(release);
-  return [[...args, createTable(ctx, entities, 0, release)]];
-}
-
 function createTable(
   ctx: WorldContext,
   entities: readonly Entity[],
   offset: number,
-  release: () => void,
-  node?: Archetype
+  node: Archetype
 ) {
-  const revision = node?.version ?? ++gatheredRevision;
+  const revision = node.version;
   function destroy(count: number) {
-    // A saved method must never target replacement rows, even inside a later defer.
-    if (!ctx.tableReleases.includes(release) || (node && node.version !== revision)) {
-      throw new Error('Koota: Use the table inside the world.defer() call that returned it.');
+    // A saved method must never target replacement rows.
+    if (node.version !== revision) {
+      throw new Error('Koota: The table changed since tables() returned it. Call tables() again.');
     }
     destroyTableEntities(ctx, node, entities, count);
   }
   return {
-    id: node?.id ?? 0,
+    id: node.id,
     revision,
     count: entities.length,
     offset,

@@ -1,16 +1,11 @@
 import { getArchetypeColumns } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
-import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { createLocatedAccessors } from '../storage/accessors';
-import { createColumn, createPage } from '../storage/stores';
-import type { Column, Schema } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
-import type { TraitInstance } from '../trait/types';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { layoutQueryTables } from './table-layout';
-import type { ColumnGlobals, GatheredColumns, QueryInstance, SelectionLayout } from './types';
+import type { ColumnGlobals, QueryInstance, SelectionLayout } from './types';
 
 /**
  * A walk with no world terms needs no buffer. If a required term is missing, undefined skips
@@ -64,99 +59,15 @@ export function writableGlobalError() {
   );
 }
 
+/** A trait a column walk needs in the tables is still outside them, and its rows cannot move yet. */
+export function heldRowsError(method: string) {
+  return new Error(
+    `Koota: ${method}() has to bring a trait back to the tables, and rows cannot move while a walk, a hook or a borrowed table holds them. Call ${method}() on this query first, or declare the storage of its traits 'table'.`
+  );
+}
+
 /** Invalidate dependent sorts even though column writes do not send change events. */
 export function markColumnWrites(binding: ViewBinding) {
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
-}
-
-/** Temporary columns for rows that cannot share a table until storage can move. */
-export function gatherColumns(
-  ctx: WorldContext,
-  binding: ViewBinding,
-  layout: SelectionLayout,
-  entities: readonly Entity[],
-  length: number,
-  values: unknown[] | null,
-  columns: GatheredColumns
-) {
-  const args: unknown[] = [];
-  for (let i = 0; i < binding.instances.length; i++) {
-    const instance = binding.instances[i];
-    let column = columns.get(instance);
-    if (column === undefined) {
-      column = gatherColumn(ctx, layout, instance, i, entities, length);
-      columns.set(instance, column);
-    }
-    if (binding.written.includes(instance)) column.writable = true;
-    args.push(column.page);
-  }
-  return values === null ? args : columnArguments(args, layout.globals!, values);
-}
-
-export function writeBackColumns(columns: GatheredColumns) {
-  for (const [instance, column] of columns) {
-    if (!column.writable) continue;
-    column.writeBack();
-    // A nested selection can finish before the shared temporary table writes back.
-    instance.version++;
-  }
-}
-
-/** Write only changed rows so other edits to untouched records survive. */
-function gatherColumn(
-  ctx: WorldContext,
-  layout: SelectionLayout,
-  instance: TraitInstance,
-  index: number,
-  entities: readonly Entity[],
-  length: number
-) {
-  const { get, set, createStore } = instance.trait[$internal];
-  const from = instance.store;
-  if (Array.isArray(from)) {
-    const page = new Array<unknown>(length);
-    for (let row = 0; row < length; row++) page[row] = get(ctx, getEntityId(entities[row]), from);
-    const was = page.slice();
-    return {
-      page,
-      writable: false,
-      writeBack() {
-        for (let row = 0; row < length; row++) {
-          if (page[row] !== was[row]) set(ctx, getEntityId(entities[row]), from, page[row]);
-        }
-      },
-    };
-  }
-
-  const schema = instance.schema as Record<string, unknown>;
-  const store = createStore() as Record<string, Column[]>;
-  for (const key in store) store[key][0] = createColumn(schema[key], length);
-  const scratch = (layout.scratch ??= []);
-  const access = (scratch[index] ??= createLocatedAccessors(
-    schema as Schema,
-    'var p = 0, o = index;'
-  ));
-  for (let row = 0; row < length; row++) {
-    access.set(ctx, row, store, get(ctx, getEntityId(entities[row]), from));
-  }
-  const was: Record<string, Column> = {};
-  for (const key in store) was[key] = store[key][0].slice();
-  return {
-    page: createPage(store, 0),
-    writable: false,
-    writeBack() {
-      for (let row = 0; row < length; row++) {
-        let changed = false;
-        for (const key in store) {
-          const column = store[key][0];
-          const stride = column.length / length;
-          for (let c = row * stride, end = c + stride; c < end; c++) {
-            if (column[c] !== was[key][c]) changed = true;
-          }
-        }
-        if (changed) set(ctx, getEntityId(entities[row]), from, access.get(ctx, row, store));
-      }
-    },
-  };
 }
