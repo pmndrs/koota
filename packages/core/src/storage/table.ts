@@ -58,6 +58,7 @@ function writeRecord(ctx: WorldContext, eid: number, store: unknown, value: unkn
 const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
+  starts: [],
   layout: '',
   copy: noop,
   swap: noop,
@@ -70,11 +71,13 @@ const EMPTY_COLUMN_SET: ColumnSet = {
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   const columns: Column[][] = [];
   const strides: number[] = [];
+  const starts: number[] = [];
   let layout = '';
   const clears: ColumnSet['clears'] = [];
   const clearStores: unknown[] = [];
   for (const member of traits) {
     const store = member.store;
+    starts.push(columns.length);
     // A trait that stores whole records has one column, which is its store.
     if (Array.isArray(store)) {
       columns.push(store);
@@ -101,6 +104,7 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   return {
     columns,
     strides,
+    starts,
     layout,
     copy: ensureRowCopier(strides, layout),
     swap: ensureRowSwapper(strides, layout),
@@ -306,23 +310,34 @@ function locateByEntity(schema: Schema, rows: string): string {
   return `${compileRowLookup(rows)} if (p === 0 || store.${Object.keys(schema)[0]}[p] === undefined) return;`;
 }
 
-/** Gives a table trait its columns for an archetype, with room for a number of rows. */
-export function allocateColumns(instance: TraitInstance, archetype: number, capacity: number) {
+/**
+ * Gives a table trait its columns for an archetype, with room for a number of rows. The slot is
+ * where the trait's first column sits among the columns of the archetype.
+ */
+export function allocateColumns(
+  instance: TraitInstance,
+  archetype: number,
+  capacity: number,
+  slot: number
+) {
   const store = instance.store;
   if (Array.isArray(store)) store[archetype] = [];
-  else
-    for (const key in store)
-      store[key][archetype] = createColumn(
-        (instance.schema as Record<string, unknown>)[key],
-        capacity
-      );
+  else {
+    const schema = instance.schema as Record<string, unknown>;
+    for (const key in store) store[key][archetype] = createColumn(schema[key], capacity, slot++);
+  }
 }
 
 /**
  * Extends a table trait's columns and reports whether the row fills need new bindings.
  */
-export function growArchetypeColumns(instance: TraitInstance, archetype: number, capacity: number) {
+export function growArchetypeColumns(
+  instance: TraitInstance,
+  archetype: number,
+  capacity: number,
+  slot: number
+) {
   const store = instance.store;
   if (Array.isArray(store)) return;
-  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity);
+  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity, slot);
 }
