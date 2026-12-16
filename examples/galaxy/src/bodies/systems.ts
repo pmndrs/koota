@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { Acceleration, Position, Velocity } from './traits';
@@ -14,16 +14,22 @@ import { Acceleration, Position, Velocity } from './traits';
  * start them.
  */
 export function kickBodies(world: World) {
-  const bodies = world.query(Velocity, R(Acceleration, Clock, Global(Time)));
-  for (const [velocity, acceleration, { start, end }, { now }, { count }] of bodies.tables()) {
-    for (let i = 0; i < count; i++) {
-      if (end[i] !== now && start[i] !== now) continue;
-      const half = ((end[i] - start[i]) * TICK) / 2;
-      velocity.x[i] += acceleration.x[i] * half;
-      velocity.y[i] += acceleration.y[i] * half;
-      velocity.z[i] += acceleration.z[i] * half;
-    }
-  }
+  world.query(Velocity, R(Acceleration, Clock, Global(Time))).each(kick);
+}
+
+// A walk's callback is created once and reads only what it is passed and imports, which lets the
+// walk run it nearly as fast as a loop over the columns
+function kick(
+  velocity: Cursor<typeof Velocity>,
+  acceleration: ReadonlyCursor<typeof Acceleration>,
+  { start, end }: ReadonlyCursor<typeof Clock>,
+  { now }: ReadonlyCursor<typeof Time>
+) {
+  if (end !== now && start !== now) return;
+  const half = ((end - start) * TICK) / 2;
+  velocity.x += acceleration.x * half;
+  velocity.y += acceleration.y * half;
+  velocity.z += acceleration.z * half;
 }
 
 function drift(position: Float64Array, velocity: ArrayLike<number>, delta: number, count: number) {

@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
 import { Acceleration, Position } from '../bodies/traits';
 import { timeActions } from '../time/actions';
 import { Clock, Time } from '../time/traits';
@@ -36,15 +36,20 @@ export function updateGravity(world: World) {
   // Distant groups pull as one mass, so forces may not cancel. Reuse the last full step's drift.
   if (full) gravity.measureDrift();
 
-  const falling = bodies.select(Acceleration, Clock, R(Global(Time), Global(Drift)));
-  for (const [{ x, y, z }, { end, limit }, { now }, drift, { count }] of falling.tables()) {
-    for (let i = 0; i < count; i++) {
-      if (end[i] !== now) continue;
-      x[i] -= drift.x;
-      y[i] -= drift.y;
-      z[i] -= drift.z;
-      const fall = Math.hypot(x[i], y[i], z[i]);
-      limit[i] = Math.min(limit[i], Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
-    }
-  }
+  bodies.select(Acceleration, Clock, R(Global(Time), Global(Drift))).each(settle);
+}
+
+// Takes the drift out of a new acceleration and limits the next step by how fast the body falls
+function settle(
+  acceleration: Cursor<typeof Acceleration>,
+  clock: Cursor<typeof Clock>,
+  { now }: ReadonlyCursor<typeof Time>,
+  drift: ReadonlyCursor<typeof Drift>
+) {
+  if (clock.end !== now) return;
+  acceleration.x -= drift.x;
+  acceleration.y -= drift.y;
+  acceleration.z -= drift.z;
+  const fall = Math.hypot(acceleration.x, acceleration.y, acceleration.z);
+  clock.limit = Math.min(clock.limit, Math.sqrt((2 * ACCURACY * SOFTENING) / fall));
 }

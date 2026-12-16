@@ -1,4 +1,4 @@
-import { Global, R, type ReadonlyCursor, type World } from 'koota';
+import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
 import { TICK, ticksFor } from './steps';
 import { Clock, Pace, Time } from './traits';
 
@@ -28,13 +28,12 @@ export function advanceTime(world: World) {
 
 /** Starts the next step of each active body, as long as its physics allows. */
 export function assignSteps(world: World) {
-  const clocks = world.query(Clock, R(Global(Time)));
-  for (const [{ start, end, limit }, { now }, { count }] of clocks.tables()) {
-    for (let i = 0; i < count; i++) {
-      if (end[i] !== now) continue;
-      start[i] = now;
-      end[i] = now + ticksFor(now, limit[i]);
-      limit[i] = Infinity;
-    }
-  }
+  world.query(Clock, R(Global(Time))).each(assign);
+}
+
+function assign(clock: Cursor<typeof Clock>, { now }: ReadonlyCursor<typeof Time>) {
+  if (clock.end !== now) return;
+  clock.start = now;
+  clock.end = now + ticksFor(now, clock.limit);
+  clock.limit = Infinity;
 }
