@@ -19,7 +19,7 @@ export function uploadBoids(world: World) {
   const { positions, velocities } = renderer.buffers;
   renderer.count = boids.length;
   // Destination offsets are bytes. Source lengths count float32 elements.
-  for (const [position, velocity, { offset, count }] of boids.tables()) {
+  for (const [position, velocity, { count }, offset] of boids.tables()) {
     queue.writeBuffer(positions, offset * 12, position.value, 0, count * 3);
     queue.writeBuffer(velocities, offset * 12, velocity.value, 0, count * 3);
   }

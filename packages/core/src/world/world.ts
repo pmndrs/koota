@@ -117,6 +117,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     actionInstances: [],
     notQueries: [],
     unlistedQueries: [],
+    tableHandles: [],
     moveId: 0,
     destroyId: 0,
     moveFlips: [],
@@ -613,6 +614,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
     ctx.unlistedQueries.length = 0;
+    ctx.tableHandles.length = 0;
     ctx.targetQueries.length = 0;
     ctx.targetFlags.length = 0;
 
