@@ -19,8 +19,8 @@ export function syncInstances(world: World) {
   }
   const matrix = new Matrix4();
   // The flock moves in 3D and the view projects it onto the XY plane.
-  // A table's offset counts the rows of the tables before it, so it is the first instance to fill.
-  for (const [position, velocity, { offset, count }] of boids.tables()) {
+  // The offset counts the rows of the tables before this one, so it is the first instance to fill.
+  for (const [position, velocity, { count }, offset] of boids.tables()) {
     for (let row = 0; row < count; row++) {
       const i = row * 3;
       matrix

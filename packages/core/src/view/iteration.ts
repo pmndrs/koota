@@ -9,9 +9,8 @@ import { hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
-import { readTableHandles } from '../query/table-handles';
+import { readTable } from '../query/tables';
 import { hasChangedQuery } from '../query/tracking';
-import type { QueryInstance } from '../query/types';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import { $pages, createPage } from '../storage/stores';
@@ -26,8 +25,7 @@ import { holdsTrait } from '../trait/membership';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { refreshViewBinding } from './binding';
-import { createRow } from './row';
+import { createRow, refreshViewBinding } from './binding';
 import type {
   DenseWalk,
   Callback,
@@ -248,19 +246,20 @@ function compileViewIterators(
     if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
     globals.push(...globalBind);
   }
-  // The handles are found again for each walk, since their offsets move with any row.
-  if (givesRow)
-    globals.push('var rw = buffers.row, rwt = readRowTables(buffers), rwp = ctx.archetypes.rows;');
-  const tableOfRun = givesRow ? 'rw.table = rwt[pg];' : '';
+  if (givesRow) globals.push('var rw = buffers.row;');
+  const tableOfRun = givesRow ? 'rw.table = readTable(ctx, pg);' : '';
   const rowOfRun = givesRow ? 'rw.index = row;' : '';
+  // A walk by entity finds the row in the row pages. The table is read again when the archetype
+  // is another one than the last entity's.
+  const rowsOfEntities = givesRow ? 'var rwp = ctx.archetypes.rows, rwa = 0;' : '';
   const rowOfEntity = givesRow
-    ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1, rwa = rwt[rwi[rws]];
-      if (rw.table !== rwa) rw.table = rwa;
+    ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1;
+      if (rwi[rws] !== rwa) rw.table = readTable(ctx, (rwa = rwi[rws]));
       rw.index = rwi[rws + 1];`
     : '';
-  const begin = (kind: CursorKind) => {
+  const begin = (kind: CursorKind, rows = rowsOfEntities) => {
     const miss = kind === 'write' ? 'return changed0;' : 'return;';
-    return [...gates.map((gate) => `${gate} ${miss}`), ...globals].join('\n    ');
+    return [...gates.map((gate) => `${gate} ${miss}`), ...globals, rows].join('\n    ');
   };
   // A world trait the walk wrote is published once, after the last row.
   const finish = globalFlush.join('\n    ');
@@ -326,7 +325,7 @@ function compileViewIterators(
     ${setup(kind)}
     ${kind === 'plain' ? 'var walked = buffers.binding.written, pooled;' : ''}
     return function dense(ctx, callback, runs, first0, changed0) {
-      ${begin(kind)}
+      ${begin(kind, '')}
       ${kind === 'write' ? tracking : swaps ? 'var turns = 0;' : ''}
       ${compileTableRunLoop(table, kind === 'plain' && swaps ? [turn, ...rebind] : rebind, body, marks, tableOfRun)}
       ${finish}
@@ -340,7 +339,7 @@ function compileViewIterators(
     var walked = buffers.binding.written;
     ${pools.map((j) => `var k${j} = [], K${j} = c${j}.constructor;`).join(' ')}
     return function dense(ctx, callback, runs, first0) {
-      ${begin('plain')}
+      ${begin('plain', '')}
       var turns = 0;
       ${pools
         .map(
@@ -444,7 +443,7 @@ function compileViewIterators(
     'guardWalk',
     'callTrackWalk',
     'readGlobal',
-    'readRowTables',
+    'readTable',
     'commitGlobal',
     'commitAtomicGlobal',
     '$pages',
@@ -479,7 +478,7 @@ function compileViewIterators(
     guardWalk,
     callTrackWalk,
     readGlobal,
-    readRowTables,
+    readTable,
     commitGlobal,
     commitAtomicGlobal,
     $pages,
@@ -510,11 +509,6 @@ function readGlobal(
   if (once || !isObserved(instance)) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;
-}
-
-/** The table handles of the query a walk is of, with their offsets as the rows now lie. */
-function readRowTables(buffers: IterationBuffers) {
-  return readTableHandles(buffers.binding!.scope as QueryInstance);
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */

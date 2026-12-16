@@ -804,17 +804,19 @@ import { Row } from 'koota'
 
 const bodies = world.query(Position, Mass)
 
-// IsActive is sparse, so it filters rows and the tables stay those of bodies
+// Where each table starts in a buffer that tables() filled
+for (const [, , { id }, offset] of bodies.tables()) starts[id] = offset
+
+// Only the active bodies are walked, and each finds its place in the buffer
 world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
-  // table.offset counts the rows of earlier tables, as it does in tables()
-  position.x += forces[row.table.offset + row.index] / mass.value
+  position.x += forces[starts[row.table.id] + row.index] / mass.value
 })
 
 // The row of one entity
 const row = bodies.select(Row).get(entity)
 ```
 
-`Row` filters nothing. The row moves on with the walk like a cursor. See the [query modifier API](docs/advanced/query-modifiers.md#row) for the details.
+`Row` filters nothing and works in any query. The row moves on with the walk like a cursor. See the [query modifier API](docs/advanced/query-modifiers.md#row) for the details.
 
 ### Tracking modifiers
 
@@ -1062,7 +1064,7 @@ Koota detects writes to observed traits in `each`. A cursor moves on with the wa
 
 #### Walking tables
 
-`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables), where each entry holds the selected columns and world values, then the table.
+`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables), where each entry holds the selected columns and world values, then the table and its offset.
 
 ```js
 // Columns come in query order, then the table. Rows run from zero to its count
@@ -1073,7 +1075,8 @@ for (const [position, velocity, { count }] of world.query(Position, R(Velocity))
 // A tuple field is one array, with a row's values starting at the row times its length
 const Position2D = trait({ xy: f32([0, 0]) })
 
-for (const [{ xy }, { offset, count }] of world.query(R(Position2D)).tables()) {
+// The offset counts the rows of earlier tables, so the tables pack back to back
+for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
   device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
 }
 ```

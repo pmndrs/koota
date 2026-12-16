@@ -1,6 +1,7 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
-import type { ArchetypeGraph } from '../archetype/types';
+import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
+import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
@@ -8,9 +9,16 @@ import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
+import { destroyTableEntities } from './bulk';
 import { ensureSelectionLayout } from './layout';
-import { readTableHandles } from './table-handles';
-import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
+import type {
+  ColumnGlobals,
+  QueryInstance,
+  SelectionLayout,
+  Table,
+  TableCache,
+  TableEntry,
+} from './types';
 
 /**
  * Hands out the query's whole tables as they are stored. They are good until entities enter,
@@ -122,8 +130,9 @@ function isPartial(query: QueryInstance, layout: SelectionLayout, columns: numbe
 }
 
 /**
- * Lists an entry for each table that holds entities. Entries are kept by archetype, so a table
- * that empties or fills only changes the list, and a table that changed gets a new handle.
+ * Lists an entry for each table that holds entities, which ends with the table and the count of
+ * rows in the entries before it. Entries are kept by archetype, so a table that empties or fills
+ * only changes the list.
  */
 function refreshTables(
   query: QueryInstance,
@@ -131,13 +140,16 @@ function refreshTables(
   cache: TableCache,
   values: unknown[] | null
 ) {
+  const { ctx } = query;
   const nodes = query.nodes!;
   const { entries, byId } = cache;
-  const handles = readTableHandles(query);
+  let offset = 0;
   let n = 0;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    if (node.entities.length === 0) continue;
+    const count = node.entities.length;
+    if (count === 0) continue;
+    const table = readTable(ctx, node.id);
     let entry = byId[node.id];
     if (entry === undefined) {
       const columns: unknown[] = binding.instances.map((instance) =>
@@ -150,12 +162,16 @@ function refreshTables(
           if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
         }
       }
-      entry = byId[node.id] = [...columns, handles[node.id]!];
-    } else entry[entry.length - 1] = handles[node.id]!;
+      entry = byId[node.id] = [...columns, table, offset];
+    } else {
+      entry[entry.length - 2] = table;
+      entry[entry.length - 1] = offset;
+    }
     entries[n++] = entry;
+    offset += count;
   }
   if (entries.length !== n) entries.length = n;
-  cache.revision = query.ctx.archetypes.revision;
+  cache.revision = ctx.archetypes.revision;
 }
 
 /** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
@@ -190,4 +206,38 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
     }
   }
   return values;
+}
+
+/**
+ * The handle of an archetype's table. A world keeps one for each table, which tables() hands out
+ * with the columns and a row names as its table. A table whose rows changed gets a new handle,
+ * so a saved one never stands for other rows.
+ */
+export function readTable(ctx: WorldContext, id: number): Table {
+  const node = ctx.archetypes.byId[id];
+  const table = ctx.tableHandles[id];
+  if (table !== undefined && table.revision === node.version) return table;
+  return (ctx.tableHandles[id] = createTable(ctx, node));
+}
+
+function createTable(ctx: WorldContext, node: Archetype): Table {
+  const entities: readonly Entity[] = node.entities;
+  const revision = node.version;
+  function destroy(count: number) {
+    // A saved method must never target replacement rows.
+    if (node.version !== revision) {
+      throw new Error('Koota: The table changed since tables() returned it. Call tables() again.');
+    }
+    destroyTableEntities(ctx, node, entities, count);
+  }
+  return {
+    id: node.id,
+    revision,
+    count: entities.length,
+    entities,
+    destroy,
+    destroyAll() {
+      destroy(entities.length);
+    },
+  };
 }

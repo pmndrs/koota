@@ -56,8 +56,6 @@ export function findQuerySource(ctx: WorldContext, query: QueryInstance) {
   query.rowMasks = rowMasks;
   query.sparseTerms = sparse;
   query.nodes = [];
-  // The offsets of its tables are counted over the archetypes it had.
-  query.tableHandles = null;
   // The count is kept against the graph's revision or the query's stamp, by whether the rows are
   // tested. A source found again may be of the other kind, so the count is made again.
   query.countedAt = -1;

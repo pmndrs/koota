@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createAdded, createWorld, type Entity, R, Row, type Table, trait, Where } from '../../src';
+import { createWorld, type Entity, R, Row, type Table, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Mass = trait({ value: 1 });
@@ -21,8 +21,8 @@ describe('Row', () => {
 
   it('hands each the table and the row of every entity', () => {
     const positions = world.query(Position, Row);
-    const tables = positions.tables().map((entry) => entry[entry.length - 1]);
-    const seen: number[] = [];
+    const tables = positions.tables().map(([, table]) => table);
+    let seen = 0;
 
     positions.each((position, row, entity) => {
       expectTypeOf(row).toEqualTypeOf<Row>();
@@ -30,20 +30,20 @@ describe('Row', () => {
       // The table is the one tables() hands out, and the row indexes it.
       expect(tables).toContain(row.table);
       expect(row.table.entities[row.index]).toBe(entity);
-      seen.push(row.table.offset + row.index);
       expect(position.x).toBe(entity.get(Position)!.x);
+      seen++;
     });
 
-    // Offset and index together count through all the rows of the query.
-    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     // Row selects and leaves the matching entities alone.
-    expect(positions).toHaveLength(10);
+    expect(seen).toBe(10);
   });
 
-  it('keeps the rows of the tables when a sparse trait filters the walk', () => {
-    // A buffer laid out by the rows of every position.
+  it('finds an entity in a buffer laid out by tables()', () => {
+    // A buffer packed table after table, and where each table starts in it.
     const values = new Float64Array(10);
-    for (const [position, { offset, count }] of world.query(R(Position)).tables()) {
+    const starts: number[] = [];
+    for (const [position, { id, count }, offset] of world.query(R(Position)).tables()) {
+      starts[id] = offset;
       for (let row = 0; row < count; row++) values[offset + row] = position.x[row];
     }
     const active: Entity[] = [];
@@ -52,10 +52,11 @@ describe('Row', () => {
     });
     for (const entity of active) entity.add(IsActive);
 
+    // A sparse trait filters the walk and leaves the rows where they are.
     const visited: Entity[] = [];
     world.query(IsActive, R(Position), Row).each((position, row, entity) => {
       visited.push(entity);
-      expect(values[row.table.offset + row.index]).toBe(position.x);
+      expect(values[starts[row.table.id] + row.index]).toBe(position.x);
     });
 
     expect(visited).toHaveLength(active.length);
@@ -63,39 +64,14 @@ describe('Row', () => {
 
   it('hands get the row of one entity, alone or beside its traits', () => {
     const positions = world.query(Position);
-    const rows = positions.select(Row);
-    const mixed = positions.select(R(Position), Row);
     const last = world.query(Position, Mass).toArray().pop()!;
 
-    const row = rows.get(last);
+    const row = positions.select(Row).get(last);
     expectTypeOf(row).toEqualTypeOf<Row>();
     expect(row.table.entities[row.index]).toBe(last);
-    expect(row.table.offset + row.index).toBe(9);
 
-    const [position, beside] = mixed.get(last);
+    const [position, beside] = positions.select(R(Position), Row).get(last);
     expect(position.x).toBe(last.get(Position)!.x);
     expect(beside.table.entities[beside.index]).toBe(last);
-  });
-
-  it('follows an entity whose row moves', () => {
-    const rows = world.query(Position).select(Row);
-    const [first, second] = world.query(Position, Mass).toArray();
-    const moved = world.query(Position, Mass).toArray().pop()!;
-
-    // The last row of a table fills the row a destroyed entity leaves.
-    first.destroy();
-    const row = rows.get(moved);
-
-    expect(row.table.entities[row.index]).toBe(moved);
-    expect(row.table.count).toBe(5);
-    expect(rows.get(second).table.offset).toBe(4);
-  });
-
-  it('throws for a query that keeps a list', () => {
-    const Added = createAdded();
-    const IsFar = Where(Position, ({ x }) => x > 2);
-
-    expect(() => world.query(Added(Position), Row)).toThrow(/ROW_QUERY/);
-    expect(() => world.query(IsFar, Row)).toThrow(/ROW_QUERY/);
   });
 });

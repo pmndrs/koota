@@ -55,8 +55,6 @@ export type Table = {
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
   readonly count: number;
-  /** Number of rows in earlier tables in this result. */
-  readonly offset: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
   /** Queues destruction of up to count entities from the end of this table. */
@@ -94,11 +92,12 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   /**
    * Returns the nonempty tables in storage order. They are good until a structural change, so
    * wrap a loop that makes one in world.defer. The array is reused by the next call.
-   * Each tuple holds the selected columns and Read(Global(T)) values, then the table.
+   * Each tuple holds the selected columns and Read(Global(T)) values, then the table and its
+   * offset, the number of rows in the tables before it in this result.
    * Requires whole tables and keeps the query's row traits in table storage. Declared
    * sparse traits and optional columns throw. Column writes do not send change events.
    */
-  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table])[];
+  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -193,12 +192,11 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
 export type RowModifier = Modifier<[], 'row'>;
 
 /**
- * Where an entity is stored: its table among the query's tables and its row there. The row
- * among all of the query's rows is table.offset + index. It is borrowed. A walk moves it on with
- * each entity and get with each call, and it is good until entities enter, leave or move.
+ * Where an entity is stored: its table and its row there. It is borrowed. A walk moves it on
+ * with each entity and get with each call, and it is good until entities enter, leave or move.
  */
 export type TableRow = {
-  /** The table tables() hands out for the same query. */
+  /** The table tables() hands out for a query that holds it. */
   readonly table: Table;
   /** The entity's row in the table, which indexes its columns and entities. */
   readonly index: number;
@@ -381,8 +379,6 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   walks: number;
   /** The query's tables were handed out, so every trait it names has to stay in the tables. */
   usesTables: boolean;
-  /** The handles of its tables, made when tables or a row is first asked for. */
-  tableHandles: TableHandles | null;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
   countedAt: number;
@@ -440,16 +436,7 @@ export type ColumnGlobals = {
   terms: { instance: TraitInstance; at: number }[];
 };
 
-export type TableEntry = [...any[], Table];
-
-/**
- * The handle of each of a query's tables by archetype id, with its offset among them as of the
- * graph revision given. A table whose rows changed gets a new handle.
- */
-export type TableHandles = {
-  revision: number;
-  byId: (Table | undefined)[];
-};
+export type TableEntry = [...any[], Table, number];
 /**
  * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
  * table holds entities is of the graph revision given. The world values are read into one list.

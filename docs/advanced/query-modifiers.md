@@ -191,20 +191,24 @@ import { Row } from 'koota'
 
 world.query(Position, Row).each((position, row, entity) => {
   row.table.entities[row.index] === entity // true
-  // The row among all the rows of the query
-  const at = row.table.offset + row.index
 })
 ```
 
-That makes it the way back into data you keep by row. Fill a buffer from `tables()`, then walk only some of the entities and read their rows from it.
+That makes it the way back into data you keep by row. Fill a buffer from `tables()` and keep where each table starts in it. Then walk only some of the entities and find their place in the buffer.
 
 ```js
 const IsActive = trait().setStorage('sparse')
 const bodies = world.query(Position, Mass)
+const starts = []
 
-// IsActive is sparse, so it filters rows and the tables stay those of bodies
+// The offset counts the rows of earlier tables, so the tables pack back to back
+for (const [, mass, { id, count }, offset] of bodies.tables()) {
+  starts[id] = offset
+  for (let row = 0; row < count; row++) masses[offset + row] = mass.value[row]
+}
+
 world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
-  position.x += forces[row.table.offset + row.index] / mass.value
+  position.x += forces[starts[row.table.id] + row.index] / mass.value
 })
 ```
 
@@ -217,11 +221,10 @@ const [position, at] = bodies.select(Position, Row).get(entity)
 
 > [!NOTE]
 >
-> - `Row` only selects. The entities are the ones the other parameters match.
+> - `Row` only selects. The entities are the ones the other parameters match, in any query or ordered relation.
 > - The row is one object that moves on with the walk, or with the next `get` on the view, like a cursor. It is good until entities enter, leave or move, which a walk holds off until it ends.
-> - `table.offset` counts the rows of the query's own tables. A trait in tables narrows them, so ask the query whose rows you index: `bodies.select(Row).get(entity)`.
-> - The query has to keep its entities in tables. One with a tracking modifier, `Where`, a relation target or a key term throws, and so does an ordered relation.
-> - `tables()` hands out no row for it, since each entry already ends with its table.
+> - A table is the same object in every query that holds it. Its offset belongs to one query's `tables()`, so keep the offsets of the query that laid out your data.
+> - `tables()` hands out no row for it, since each entry already holds its table.
 
 ## Tracking modifiers
 

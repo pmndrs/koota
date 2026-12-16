@@ -70,7 +70,7 @@ Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relat
 
 #### Whole tables
 
-For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an indexable array with one entry per nonempty matching table in storage order. Each entry contains the selected columns and world values in selection order, followed by the table.
+For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an indexable array with one entry per nonempty matching table in storage order. Each entry contains the selected columns and world values in selection order, followed by the table and its offset.
 
 ```js
 const moving = world.query(Position, R(Velocity, Global(Time)))
@@ -105,7 +105,7 @@ world.defer(() => {
 
 [`R(Global(Time))`](../advanced/query-modifiers.md#global) reads the world value once per call to `tables`. A missing world trait yields no rows.
 
-Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables. Select [`Row`](../advanced/query-modifiers.md#row) to get an entity's table and row from `each` or `get`.
+Rows start at zero in each table. `count` is the number of rows to process and `entities[i]` is the entity at row `i`. The offset that ends the entry counts the rows in earlier tables of this result. Select [`Row`](../advanced/query-modifiers.md#row) to get an entity's table and row from `each` or `get`.
 
 `id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows.
 
@@ -114,7 +114,7 @@ For example, upload [typed columns](../trait/introduction.md#typed-numeric-colum
 ```js
 const Position = trait({ xy: f32([0, 0]) })
 
-for (const [{ xy }, { count, offset }] of world.query(R(Position)).tables()) {
+for (const [{ xy }, { count }, offset] of world.query(R(Position)).tables()) {
   // Each position takes eight bytes. The source length counts floats.
   device.queue.writeBuffer(buffer, offset * 8, xy, 0, count * 2)
 }

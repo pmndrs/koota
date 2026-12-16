@@ -26,8 +26,8 @@ export const bodyActions = createActions((world) => {
     const orbiters = world.query(IsOrbiter);
     const target = count - 1;
     if (target < orbiters.length) {
-      for (const [table] of orbiters.tables()) {
-        const keep = target - table.offset;
+      for (const [table, offset] of orbiters.tables()) {
+        const keep = target - offset;
         if (keep <= 0) table.destroyAll();
         else if (keep < table.count) table.destroy(table.count - keep);
       }

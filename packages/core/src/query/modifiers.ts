@@ -235,10 +235,8 @@ export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier
 }
 
 /**
- * Hands each and get where the entity is stored as one more value: its table among the query's
- * tables and its row there. It selects and filters nothing, so the entities are the ones the
- * other terms match. The query has to keep its entities in tables, which one with a tracking,
- * Where, relation target or key term does not.
+ * Hands each and get where the entity is stored as one more value: its table and its row there.
+ * It filters nothing, so the entities are the ones the other terms match.
  */
 export const Row: RowModifier = {
   type: 'row',

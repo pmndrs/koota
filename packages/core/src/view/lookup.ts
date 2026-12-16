@@ -4,13 +4,12 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { requiresTrait } from '../query/sources';
-import { readTableHandles } from '../query/table-handles';
+import { readTable } from '../query/tables';
 import { readAoS } from '../storage/accessors';
 import { notifyChangeSubscribers } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
 import type { Trait } from '../trait/types';
-import { refreshViewBinding } from './binding';
-import { createRow } from './row';
+import { createRow, refreshViewBinding } from './binding';
 import type { Lookup, LookupView } from './types';
 
 /**
@@ -18,8 +17,7 @@ import type { Lookup, LookupView } from './types';
  * the selected traits: a cursor for a schema trait and the stored value for any other. An
  * entity's row names its archetype and its place there, which the lookup finds once for every
  * selected table trait. A trait stored by entity id is found at the entity's id. A selected Row
- * is that same row, handed over in a record the lookup keeps, with its table as the query's
- * handles have it at the call.
+ * is that same row, handed over in a record the lookup keeps.
  *
  * There is no callback to end after and no walk to hold structural changes back. A cursor names
  * a row and writes in place, so it stands for its entity until the next lookup on the view or
@@ -103,8 +101,7 @@ export function createLookup(view: LookupView): Lookup {
     memberError,
     missingError,
     places.includes(-1) ? createRow() : undefined,
-    readTableHandles,
-    scope,
+    readTable,
     ...bound
   );
 }
@@ -155,8 +152,17 @@ function ensureLookupFactory(
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
-  const names = ['ctx', 'rows', 'view', 'state', 'renew', 'memberError', 'missingError'];
-  names.push('rw', 'readTables', 'query');
+  const names = [
+    'ctx',
+    'rows',
+    'view',
+    'state',
+    'renew',
+    'memberError',
+    'missingError',
+    'rw',
+    'readTable',
+  ];
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
@@ -166,13 +172,13 @@ function ensureLookupFactory(
   const watched: string[] = [];
   const values: string[] = [];
   const watchedValues: string[] = [];
-  // The row is found as a table trait's is, and its table among the query's as the rows now lie.
+  // The row is found as a table trait's is.
   const rowed = places.includes(-1);
   let tables = rowed;
   let sparse = false;
   if (rowed) {
-    plain.push('rw.table = readTables(query)[ta]; rw.index = row;');
-    watched.push('rw.table = readTables(query)[ta]; rw.index = row;');
+    plain.push('rw.table = readTable(ctx, ta); rw.index = row;');
+    watched.push('rw.table = readTable(ctx, ta); rw.index = row;');
   }
   for (let t = 0; t < traits.length; t++) {
     const context = traits[t][$internal];
