@@ -9,19 +9,11 @@ import {
   Read,
   trait,
   Where,
-  type ConfigurableTrait,
   type Entity,
-  type Trait,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
+import { churn } from '../utils/churn';
 import { members } from '../utils/members';
-
-function toggle(entity: Entity, ...traits: Extract<ConfigurableTrait, Trait>[]) {
-  for (let i = 0; i < 128; i++) {
-    entity.add(...traits);
-    entity.remove(...traits);
-  }
-}
 
 describe('Query tables', () => {
   let world: ReturnType<typeof createWorld>;
@@ -210,13 +202,13 @@ describe('Query tables', () => {
 
       world.reset();
       const point = world.spawn(Point);
-      toggle(point, Hidden, Fixed);
+      churn(point, Hidden, Fixed);
       expect(Hidden.storage).toBe('table');
       other.spawn(Point, Fixed);
       other.defer(() => expect(visible.tables()[0][1].count).toBe(1));
 
       other[operation]();
-      toggle(point, Hidden, Fixed);
+      churn(point, Hidden, Fixed);
       expect(Hidden.storage).toBe('sparse');
       expect(Fixed.storage).toBe('table');
       if (operation === 'reset') other.destroy();
@@ -228,7 +220,7 @@ describe('Query tables', () => {
     const Scale = trait({ factor: 2 });
     const point = world.spawn(Scale);
     const other = world.spawn(Scale);
-    toggle(point, Heat);
+    churn(point, Heat);
     point.add(Heat);
     expect(Heat.storage).toBe('sparse');
 
@@ -253,7 +245,7 @@ describe('Query tables', () => {
     const Heat = trait({ value: 0 });
     const Point = trait({ x: 0 });
     const point = world.spawn(Point);
-    toggle(point, Heat);
+    churn(point, Heat);
     point.add(Heat({ value: 2 }));
     expect(Heat.storage).toBe('sparse');
 
@@ -271,12 +263,7 @@ describe('Query tables', () => {
     const Heat = trait({ value: 0 });
     const Hidden = trait();
     const points = Array.from({ length: 64 }, (_, i) => world.spawn(Point({ x: i })));
-    for (let frame = 0; frame < 40; frame++) {
-      for (const point of points) {
-        point.add(Hidden, Heat);
-        point.remove(Hidden, Heat);
-      }
-    }
+    churn(points[0], Hidden, Heat);
     expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
     points.forEach((point, i) => {
       point.add(Heat({ value: i }));
@@ -299,11 +286,6 @@ describe('Query tables', () => {
     expect(members(visible)).toEqual(members(points.filter((_, i) => i % 2 === 0)));
     expect(points[3].get(Heat)).toEqual({ value: 3 });
     expect(points[3].has(Hidden)).toBe(true);
-
-    // The walk held them in tables only while its query lived.
-    world.reset();
-    toggle(world.spawn(Point), Heat, Hidden);
-    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
   });
 
   it.skipIf(!hasNativeGc())(
@@ -350,7 +332,7 @@ describe('Query tables', () => {
       /required traits/
     );
 
-    toggle(world.spawn(), Point);
+    churn(world.spawn(), Point);
     expect(Point.storage).toBe('sparse');
     expect(() => world.defer(() => world.query(Point, Active).tables())).toThrow(/whole tables/);
     expect(Point.storage).toBe('sparse');

@@ -1225,7 +1225,10 @@ updateMovement(world)
 ```
 
 > 👉 **What a system changes**<br>
-> A system reads and writes the world like any function. What differs is that [its walks are its own](docs/world/introduction.md#systems). Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
+> A system reads and writes the world like any function. [Two things](docs/world/introduction.md#systems) differ while it runs:
+>
+> - **Its walks are its own.** Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
+> - **Storage settles when it returns.** Koota may move a trait between table and sparse storage at the end of a system, so use the `tables()` taken in a system before it returns.
 
 ### Query tips for the curious
 
@@ -1740,7 +1743,9 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens as part of a spawn, add, removal or destroy that moves a row, never during a walk or another read. It keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
+Koota moves a trait to sparse storage once tables have cost more than the move would. That is when entities keep gaining and losing it, or when a tag held in many combinations splits entities into many small tables. A burst of changes during setup moves nothing. A moved trait returns once the walks that read it have cost more than the move back. Koota weighs recent use, so a trait follows a change in how the app uses it however long the world has run. A trait that has gone both ways needs more evidence to move again.
+
+The move happens as part of a spawn, add, removal or destroy that moves a row, or when a [system](docs/world/introduction.md#systems) returns, never during a walk or another read. It keeps every value and runs no hook.
 
 ##### Specifying storage
 

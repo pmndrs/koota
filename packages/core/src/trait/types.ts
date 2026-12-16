@@ -132,17 +132,16 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
   readonly storageKey: object;
   /**
-   * How often the trait has changed storage. Each time out of the tables and back raises what
-   * its next moves have to show.
+   * How often the trait has changed storage. Each time out of the tables and back raises the
+   * price of its next move.
    */
   readonly moves: number;
   /**
-   * What worlds that have since been reset or destroyed learned about the trait: what storing it
-   * by entity id saved and cost them in nanoseconds, and how often it was removed.
+   * The nanoseconds the other storage would have saved since the current one last looked no
+   * worse, and the storage the last review wants for the trait.
    */
-  readonly saved: number;
-  readonly cost: number;
-  readonly removes: number;
+  readonly regret: number;
+  readonly wants: TraitStorage;
   /** The review of the trait's storage that waits for a world to be at rest, made on first use. */
   readonly review: (() => boolean | void) | undefined;
   /**
@@ -275,10 +274,13 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   version: number;
   /**
    * How often a living entity has lost the trait while it was stored in tables, and the count at
-   * which its storage is next reviewed. A steady trait is never removed, so it is never reviewed.
+   * which the world's storage is next reviewed if no walk has it reviewed sooner.
    */
   removes: number;
   reviewAt: number;
+  /** The removals and the membership count at the last review, which weighs what came since. */
+  seenRemoves: number;
+  seenMembership: number;
   /**
    * The membership count when the trait left the tables. Every change of who holds it since then
    * is a row that would have moved.
