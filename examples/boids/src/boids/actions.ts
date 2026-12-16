@@ -27,8 +27,12 @@ export const boidActions = createActions((world) => {
       }
       const boids = world.query(Position, Velocity);
       if (count < boids.length) {
-        boids.forEach((entity, index) => {
-          if (index >= count) entity.destroy();
+        world.defer(() => {
+          for (const [table] of boids.select().tables()) {
+            const keep = count - table.offset;
+            if (keep <= 0) table.destroyAll();
+            else if (keep < table.count) table.destroy(table.count - keep);
+          }
         });
       } else {
         for (let i = boids.length; i < count; i++) spawn();
