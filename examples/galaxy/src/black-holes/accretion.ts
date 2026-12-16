@@ -1,4 +1,4 @@
-import type { TraitRecord } from 'koota';
+import type { Cursor } from 'koota';
 import { G, KILOPARSEC, LIGHT_SPEED, PROTON_MASS, SOLAR_MASS, THOMSON_CROSS_SECTION } from '../units';
 import { COUPLING_EFFICIENCY, DISK_VISCOSITY, RADIATIVE_EFFICIENCY } from './config';
 import type { survey } from './surroundings';
@@ -20,7 +20,7 @@ const EDDINGTON_TIME =
  * feeds the black hole only a trickle. Radiation caps the rate at the Eddington limit.
  */
 export function accrete(
-  hole: TraitRecord<typeof BlackHole>,
+  hole: Cursor<typeof BlackHole>,
   gas: ReturnType<typeof survey>,
   delta: number
 ) {
@@ -38,7 +38,9 @@ export function accrete(
   const [x, y, z] = gas.inflow.gasRotation;
   const turning = Math.hypot(x, y, z);
   const share = turning > 0 ? grown / turning : 0;
-  hole.spin = [hole.spin[0] + share * x, hole.spin[1] + share * y, hole.spin[2] + share * z];
+  hole.spin.$0 += share * x;
+  hole.spin.$1 += share * y;
+  hole.spin.$2 += share * z;
   hole.bondiRadius = motion2 > 0 ? (G * hole.mass) / motion2 : 0;
   hole.reservoir += COUPLING_EFFICIENCY * RADIATIVE_EFFICIENCY * rate * LIGHT_SPEED ** 2 * delta;
   hole.accretionRate = rate;

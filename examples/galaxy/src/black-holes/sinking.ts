@@ -1,5 +1,5 @@
-import type { Entity, World } from 'koota';
-import { Mass, Position } from '../bodies/traits';
+import { type Entity, R, type TraitRecord, type World } from 'koota';
+import { Mass, type Position } from '../bodies/traits';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
 import { gravityTree } from '../gravity/tree/build';
 import { potentialAt } from '../gravity/tree/search';
@@ -18,9 +18,15 @@ type Candidate = { entity: Entity; x: number; y: number; z: number; potential: n
  * which theirs does not. It reads the potential from the tree gravity built this step, so it runs
  * after gravity.
  */
-export function findDeepest(world: World, hole: Entity) {
-  const position = hole.get(Position)!;
-  const candidates: Candidate[] = [{ entity: hole, ...position, potential: 0 }];
+export function findDeepest(
+  world: World,
+  hole: Entity,
+  position: Readonly<TraitRecord<typeof Position>>,
+  holeMass: number
+) {
+  const candidates: Candidate[] = [
+    { entity: hole, x: position.x, y: position.y, z: position.z, potential: 0 },
+  ];
   for (const neighbor of nearestGas(world, position)) {
     if (neighbor.r > 3 * SOFTENING) break;
     candidates.push({
@@ -35,11 +41,11 @@ export function findDeepest(world: World, hole: Entity) {
 
   // The potential from everything but the black hole and the candidate itself, read from the
   // tree gravity built this step
-  const holeMass = hole.get(Mass)!.value;
+  const masses = world.query(R(Mass));
   withTree(gravityTree(world), (view) => {
     for (const candidate of candidates) {
       const { x, y, z } = candidate;
-      const own = candidate.entity.get(Mass)!.value;
+      const own = masses.get(candidate.entity).value;
       const apart = Math.hypot(x - position.x, y - position.y, z - position.z);
       candidate.potential =
         potentialAt(view, x, y, z, OPENING_ANGLE, SOFTENING) +
