@@ -8,7 +8,7 @@ import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
 import { readArchetypeId, readRow } from './row-pages';
 import { EMPTY_ROW_PAGE } from './space';
-import type { Archetype, ArchetypeGraph, RowGroup } from './types';
+import type { Archetype, ArchetypeGraph } from './types';
 
 /**
  * An entity's row is the one record of where it is. It names an archetype, which says which
@@ -271,27 +271,6 @@ export function holdsDyingRow(graph: ArchetypeGraph, archetype: Archetype): bool
  */
 export function getArchetypeColumns(instance: TraitInstance, id: number) {
   return getColumnPage(instance, instance.inArchetype[id] ? id : 0);
-}
-
-/** Group the rows of entities by the archetype that holds them, in the order each is first met. */
-export function groupRows(
-  graph: ArchetypeGraph,
-  entities: readonly Entity[],
-  length: number
-): RowGroup[] {
-  const byArchetype: (RowGroup | undefined)[] = [];
-  const groups: RowGroup[] = [];
-  for (let i = 0; i < length; i++) {
-    const eid = getEntityId(entities[i]);
-    const archetype = readArchetypeId(graph.rows, eid);
-    let group = byArchetype[archetype];
-    if (group === undefined) {
-      group = byArchetype[archetype] = { archetype, rows: [] };
-      groups.push(group);
-    }
-    group.rows.push(getRow(graph, eid));
-  }
-  return groups;
 }
 
 /**

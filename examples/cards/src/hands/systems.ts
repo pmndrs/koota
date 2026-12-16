@@ -60,8 +60,8 @@ export function dampUnheldCards(world: World) {
   world
     .query(Card, Velocity, Not(Dragging, HeldBy('*')))
     .select(Velocity)
-    .eachRow((velocity, row) => {
-      velocity.x[row] *= retention;
-      velocity.y[row] *= retention;
+    .each((velocity) => {
+      velocity.x *= retention;
+      velocity.y *= retention;
     });
 }

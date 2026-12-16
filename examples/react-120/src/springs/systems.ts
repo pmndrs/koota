@@ -4,13 +4,13 @@ import { Scale, ScaleSpring } from './traits';
 
 export function updateScaleSpring(world: World) {
   const { delta } = world.get(Time)!;
-  world.query(ScaleSpring, Scale).eachRow((spring, scale, row) => {
-    const displacement = scale.value[row] - spring.target[row];
+  world.query(ScaleSpring, Scale).each((spring, scale) => {
+    const displacement = scale.value - spring.target;
     // Damping is a fraction of critical damping for a unit mass.
-    const damping = spring.damping[row] * 2 * Math.sqrt(spring.stiffness[row]);
-    const acceleration = -spring.stiffness[row] * displacement - damping * spring.velocity[row];
-    const velocity = spring.velocity[row] + acceleration * delta;
-    spring.velocity[row] = velocity;
-    scale.value[row] += velocity * delta;
+    const damping = spring.damping * 2 * Math.sqrt(spring.stiffness);
+    const acceleration = -spring.stiffness * displacement - damping * spring.velocity;
+    const velocity = spring.velocity + acceleration * delta;
+    spring.velocity = velocity;
+    scale.value += velocity * delta;
   });
 }

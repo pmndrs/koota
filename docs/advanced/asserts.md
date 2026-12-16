@@ -29,7 +29,7 @@ Some calls are always safe. `get` on a missing trait returns `undefined`, adding
 
 > [!NOTE]
 >
-> - `each` does not check each row, and `eachRow` writes are raw and bypass these checks.
+> - `each` does not check each row, and writes to the columns from `tables()` are raw and bypass these checks.
 > - Koota accepts any trait value. Rules about values, such as health bounds, belong in your systems.
 > - Assertions check before a call does its work. They do not roll back what a callback already did.
 

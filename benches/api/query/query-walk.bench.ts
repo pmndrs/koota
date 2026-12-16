@@ -120,30 +120,6 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     return checksum();
   }).batch(true);
 
-  bench('eachRow', function* () {
-    const { world, query, checksum } = setup();
-    yield () => {
-      world.query(query).eachRow((position, velocity, row) => {
-        position.x[row] += velocity.x[row];
-        position.y[row] += velocity.y[row];
-      });
-    };
-    return checksum();
-  });
-
-  bench('eachRow with read terms', function* () {
-    const { world, checksum } = setup();
-    world.add(Time);
-    const query = createQuery(Position, Read(Velocity, Global(Time)));
-    yield () => {
-      world.query(query).eachRow((position, velocity, time, row) => {
-        position.x[row] += velocity.x[row] * time.delta;
-        position.y[row] += velocity.y[row] * time.delta;
-      });
-    };
-    return checksum();
-  });
-
   bench('tables with read terms', function* () {
     const { world, checksum } = setup();
     world.add(Time);

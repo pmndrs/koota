@@ -42,8 +42,9 @@ export function compileTableCursor(
  * Marks limit the walk to the rows of the run that are in it. They bring a bind that runs once
  * per run and the loops over those rows, and the index then counts the rows visited.
  *
- * The first row of a run is stepped before the loop, for the reason the walk of rows calls it
- * there.
+ * The first row of a run is stepped before the loop. A callback that reads a const, a let or an
+ * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
+ * every check and load of the run on each row. A step ahead of the loop lets V8 drop them.
  *
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its

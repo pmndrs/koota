@@ -267,7 +267,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       const seek: string[] = [];
       if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
 
-      // Scalar fields of a growing table share one page with eachRow. Other columns bind directly.
+      // Scalar fields of a growing table share one page with tables. Other columns bind directly.
       if (columns.some((column, k) => column.growing && strides[k] === 0)) {
         hoist = `var ${cursor}pages = ${store}[$pages];`;
         bind.push(

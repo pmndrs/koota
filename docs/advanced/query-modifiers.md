@@ -103,7 +103,7 @@ const atRisk = world.query(ChildOf(LowHealth))
 > - The predicate must be pure. It returns a boolean and reads only the value it is given and fixed inputs.
 > - `Where` takes a trait with data, not a tag, relation or identifier.
 > - It cannot go inside `Not` or a tracking modifier, so negate the predicate instead.
-> - Writes that `each` detects update the matches when the walk finishes, not row by row. A write with `eachRow` or a nested mutation updates nothing until you call `entity.changed(Trait)`.
+> - Writes that `each` detects update the matches when the walk finishes, not row by row. A write to a column from `tables()` or a nested mutation updates nothing until you call `entity.changed(Trait)`.
 
 ## Global
 
@@ -135,7 +135,7 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 >
 > - `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
 > - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
-> - `eachRow` and `tables` accept `R(Global(T))` and throw for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
+> - `tables` accepts `R(Global(T))` and throws for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
 > - `Global` is ignored inside `Not`, `Or` and tracking modifiers.
 
 ## Read
@@ -158,9 +158,9 @@ world.query(R(Position, Velocity)).each((position, velocity) => {
 
 `Read(Velocity)` matches the same entities as `Velocity`. It only changes how the walk hands the value over.
 
-In `eachRow` and `tables`, TypeScript marks `Read` columns as read-only. The arrays themselves remain mutable at runtime. Writing through a `Read` column can leave sorted views stale. To write a column, select the trait without `Read`.
+In `tables`, TypeScript marks `Read` columns as read-only. The arrays themselves remain mutable at runtime. Writing through a `Read` column can leave sorted views stale. To write a column, select the trait without `Read`.
 
-`Read` can wrap a `Global` as well. `each`, `eachRow` and `tables` read the world's value once per call. A nested call reads the world again.
+`Read` can wrap a `Global` as well. `each` and `tables` read the world's value once per call. A nested call reads the world again.
 
 ```js
 const moving = world.query(Position, R(Velocity, Global(Time)))
@@ -169,10 +169,10 @@ moving.each((position, velocity, time) => {
   position.x += velocity.x * time.delta
 })
 
-// The same selection with columns and a row index
-moving.eachRow((position, velocity, time, row) => {
-  position.x[row] += velocity.x[row] * time.delta
-})
+// The same selection as columns, one entry per table
+for (const [position, velocity, time, { count }] of moving.tables()) {
+  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * time.delta
+}
 ```
 
 > [!NOTE]

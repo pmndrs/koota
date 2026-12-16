@@ -153,7 +153,7 @@ world.query(Inventory).each((inventory, entity) => {
 > [!NOTE]
 >
 > - `each` only compares traits that something observes with `onChange`, `Changed` or `Where`. Walks over traits that nothing tracks skip the work.
-> - `eachRow` writes straight to the columns and detects nothing. Call `entity.changed(Trait)` if something needs to know.
+> - A write to a column from `tables()` goes straight to storage and detects nothing. Call `entity.changed(Trait)` if something needs to know.
 > - Wrap a trait in [`Read`](query-modifiers.md#read) to tell `each` it is only read.
 > - An error thrown from an `each` callback aborts the walk. Earlier writes stay, and their change events are not guaranteed.
 

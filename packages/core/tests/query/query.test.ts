@@ -123,16 +123,15 @@ describe('Query', () => {
     expect(query2).toContain(entityC);
   });
 
-  it('skips excluded entities in each and eachRow until they rejoin the query', () => {
+  it('skips excluded entities in each until they rejoin the query', () => {
     const hidden = world.spawn(Position, IsExcluded);
     const visible = world.spawn(Position);
     const positions = world.query(Position);
     expect(positions.toArray()).toEqual([visible]);
 
     positions.each((position) => position.x++);
-    positions.eachRow((position, row) => position.x[row]++);
     expect(hidden.get(Position)!.x).toBe(0);
-    expect(visible.get(Position)!.x).toBe(2);
+    expect(visible.get(Position)!.x).toBe(1);
 
     hidden.remove(IsExcluded);
     expect(members(positions)).toEqual(members([hidden, visible]));

@@ -73,10 +73,9 @@ export function applyAlignment(world: World) {
 
 export function followAirCurrents(world: World) {
   const time = world.get(Time)!.current / 1000;
-  world.query(Acceleration, R(Position)).eachRow((acceleration, position, row) => {
-    const i = row * 3;
-    acceleration.value[i] += 2.5 * Math.cos(position.value[i + 1] / 30 + time * 0.2);
-    acceleration.value[i + 1] += 2.5 * Math.sin(position.value[i] / 30 - time * 0.2);
+  world.query(Acceleration, R(Position)).each(({ value: acceleration }, { value: position }) => {
+    acceleration.$0 += 2.5 * Math.cos(position.$1 / 30 + time * 0.2);
+    acceleration.$1 += 2.5 * Math.sin(position.$0 / 30 - time * 0.2);
   });
 }
 
@@ -85,14 +84,13 @@ export function avoidEdges(world: World) {
   const { edgeStrength } = flockSettings;
   world
     .query(Acceleration, R(Position, Velocity))
-    .eachRow((acceleration, position, velocity, row) => {
-      const i = row * 3;
-      const px = position.value[i];
-      const py = position.value[i + 1];
-      const pz = position.value[i + 2];
-      const vx = velocity.value[i];
-      const vy = velocity.value[i + 1];
-      const vz = velocity.value[i + 2];
+    .each(({ value: acceleration }, { value: position }, { value: velocity }) => {
+      const px = position.$0;
+      const py = position.$1;
+      const pz = position.$2;
+      const vx = velocity.$0;
+      const vy = velocity.$1;
+      const vz = velocity.$2;
 
       const speedSq = vx * vx + vy * vy + vz * vz;
       const speed = Math.sqrt(speedSq);
@@ -126,9 +124,9 @@ export function avoidEdges(world: World) {
       }
       const invLen = turnSq > 0 ? 1 / Math.sqrt(turnSq) : 0;
       const strength = -edgeStrength * Math.min(1, margin / 10) * invLen;
-      acceleration.value[i] += tx * strength;
-      acceleration.value[i + 1] += ty * strength;
-      acceleration.value[i + 2] += tz * strength;
+      acceleration.$0 += tx * strength;
+      acceleration.$1 += ty * strength;
+      acceleration.$2 += tz * strength;
     });
 }
 
@@ -140,15 +138,14 @@ export function avoidPointer(world: World) {
 
   world
     .query(Acceleration, R(Position, Velocity))
-    .eachRow((acceleration, position, velocity, row) => {
-      const i = row * 3;
-      let dx = position.value[i] - x;
-      let dy = position.value[i + 1] - y;
+    .each(({ value: acceleration }, { value: position }, { value: velocity }) => {
+      let dx = position.$0 - x;
+      let dy = position.$1 - y;
       const distanceSquared = dx * dx + dy * dy;
       if (distanceSquared >= radiusSq) return;
 
-      const vx = velocity.value[i];
-      const vy = velocity.value[i + 1];
+      const vx = velocity.$0;
+      const vy = velocity.$1;
       // Incoming birds turn to the nearest side so they can keep flying forward.
       if (dx * vx + dy * vy <= 0 && (vx !== 0 || vy !== 0)) {
         const side = vx * dy >= vy * dx ? 1 : -1;
@@ -157,8 +154,8 @@ export function avoidPointer(world: World) {
       }
       const length = Math.hypot(dx, dy);
       const strength = 75 * (1 - Math.sqrt(distanceSquared) / radius);
-      acceleration.value[i] += strength * (length ? dx / length : 1);
-      acceleration.value[i + 1] += strength * (length ? dy / length : 0);
+      acceleration.$0 += strength * (length ? dx / length : 1);
+      acceleration.$1 += strength * (length ? dy / length : 0);
     });
 }
 
@@ -166,20 +163,22 @@ export function moveBoids(world: World) {
   const { delta } = world.get(Time)!;
   const { minSpeed, maxSpeed, maxAcceleration } = flockSettings;
 
-  world.query(Position, Velocity, Acceleration).eachRow((position, velocity, acceleration, row) => {
-    const i = row * 3;
-    const ax = acceleration.value[i];
-    const ay = acceleration.value[i + 1];
-    const az = acceleration.value[i + 2];
+  world.query(Position, Velocity, Acceleration).each((body, motion, push) => {
+    const position = body.value;
+    const velocity = motion.value;
+    const acceleration = push.value;
+    const ax = acceleration.$0;
+    const ay = acceleration.$1;
+    const az = acceleration.$2;
     const force = Math.hypot(ax, ay, az);
     const step = force > maxAcceleration ? delta * (maxAcceleration / force) : delta;
 
-    let vx = velocity.value[i] + ax * step;
-    let vy = velocity.value[i + 1] + ay * step;
-    let vz = velocity.value[i + 2] + az * step;
-    acceleration.value[i] = 0;
-    acceleration.value[i + 1] = 0;
-    acceleration.value[i + 2] = 0;
+    let vx = velocity.$0 + ax * step;
+    let vy = velocity.$1 + ay * step;
+    let vz = velocity.$2 + az * step;
+    acceleration.$0 = 0;
+    acceleration.$1 = 0;
+    acceleration.$2 = 0;
 
     const speed = Math.hypot(vx, vy, vz);
     if (speed > 0) {
@@ -190,11 +189,11 @@ export function moveBoids(world: World) {
     } else {
       vx = minSpeed;
     }
-    velocity.value[i] = vx;
-    velocity.value[i + 1] = vy;
-    velocity.value[i + 2] = vz;
-    position.value[i] += vx * delta;
-    position.value[i + 1] += vy * delta;
-    position.value[i + 2] += vz * delta;
+    velocity.$0 = vx;
+    velocity.$1 = vy;
+    velocity.$2 = vz;
+    position.$0 += vx * delta;
+    position.$1 += vy * delta;
+    position.$2 += vz * delta;
   });
 }

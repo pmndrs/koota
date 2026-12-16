@@ -32,8 +32,7 @@ import type {
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes, reviewWalks } from './archetypes';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
-import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
-import { layoutQueryTables } from './table-layout';
+import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -51,9 +50,8 @@ import {
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import { walkQueryRows } from './row-walk';
 import { getQueryTables } from './tables';
-import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
+import type { Query, QueryInstance, QueryParameter, QueryView } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -103,11 +101,6 @@ class View implements QueryView<any> {
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
     return sortByView(this, trait, selector as SortKeySelector);
-  }
-
-  eachRow(callback: RowCallback) {
-    walkQueryRows(this.ctx, this.query, this.binding, callback);
-    return this;
   }
 
   tables() {
@@ -275,7 +268,7 @@ class RowView extends View {
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
-        layoutQueryTables(query, layout);
+        layoutRuns(query, layout);
       }
       beginDefer(ctx);
       const runs = layout.runs;

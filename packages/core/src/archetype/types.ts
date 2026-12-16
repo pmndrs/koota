@@ -56,9 +56,6 @@ export type Archetype = {
   version: number;
 };
 
-/** The rows a list of entities has in one archetype. */
-export type RowGroup = { archetype: number; rows: number[] };
-
 /**
  * What a table trait keeps for every archetype of a space: whether each holds it and its columns
  * there, both by archetype id. Every world of the space reads and writes the same lists, so an

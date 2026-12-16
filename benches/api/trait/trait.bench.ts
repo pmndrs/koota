@@ -129,12 +129,12 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
           position.value.write(p);
         });
       },
-      // Read through eachRow so the measured walk stays the only each callback on this query.
+      // Read through tables so the measured walk stays the only each callback on this query.
       snapshot: () => {
         let y = 0;
-        query.eachRow((position, _velocity, row) => {
-          y += position.value[row * 3 + 1];
-        });
+        for (const [position, , { count }] of query.tables()) {
+          for (let row = 0; row < count; row++) y += position.value[row * 3 + 1];
+        }
         assert.equal(y, COUNT * frames);
         return COUNT;
       },

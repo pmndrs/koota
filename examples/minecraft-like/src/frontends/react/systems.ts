@@ -6,21 +6,21 @@ import { BlockInstances, ColliderDebugRef, Ref } from './traits';
 
 // Copy simulation transforms into mounted objects before rendering.
 export function syncTransforms(world: World) {
-  world.query(R(Position, Ref)).eachRow((positions, objects, row) => {
-    objects[row].position.copy(positions[row]);
+  world.query(R(Position, Ref)).each((position, object) => {
+    object.position.copy(position);
   });
 
-  world.query(R(Rotation, Ref)).eachRow((rotations, objects, row) => {
-    objects[row].quaternion.copy(rotations[row]);
+  world.query(R(Rotation, Ref)).each((rotation, object) => {
+    object.quaternion.copy(rotation);
   });
 
-  world.query(R(Scale, Ref)).eachRow((scales, objects, row) => {
-    objects[row].scale.copy(scales[row]);
+  world.query(R(Scale, Ref)).each((scale, object) => {
+    object.scale.copy(scale);
   });
 
   // Physics boxes stay aligned to world axes and use their collider dimensions.
-  world.query(R(Position, ColliderDebugRef)).eachRow((positions, objects, row) => {
-    objects[row].position.copy(positions[row]);
+  world.query(R(Position, ColliderDebugRef)).each((position, object) => {
+    object.position.copy(position);
   });
 }
 

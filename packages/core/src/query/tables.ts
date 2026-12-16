@@ -1,38 +1,71 @@
-import { getArchetype } from '../archetype/rows';
-import type { Archetype } from '../archetype/types';
+import { getArchetype, getArchetypeColumns } from '../archetype/rows';
+import type { Archetype, ArchetypeGraph } from '../archetype/types';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
+import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
 import { destroyTableEntities } from './bulk';
-import {
-  columnArguments,
-  heldRowsError,
-  markColumnWrites,
-  readGlobals,
-  tableRuns,
-  writableGlobalError,
-} from './columns';
 import { ensureSelectionLayout } from './layout';
-import type { QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
+import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
 
 /**
  * Hands out the query's whole tables as they are stored. They are good until entities enter,
  * leave or move, which a caller that changes them holds off with a defer scope. The entries are
  * kept and handed out again, so a later call writes over them.
  *
- * Every trait the query names has to be in the tables, and the query keeps them there for as long
- * as it lives. One that the trait domain moved out is brought back before the tables are handed
- * over, which moves rows, so it needs a world where no walk or hook holds a row.
+ * A selection is checked the first time. Its layout is made again when a trait it reads or
+ * tests changes storage, so a layout that keeps tables still has whole ones.
  */
 export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
   const { ctx } = query;
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
-  let layout = ensureSelectionLayout(query, binding);
-  if (layout.globals?.writable) throw writableGlobalError();
+  const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
+  const graph = ctx.archetypes;
+  if (graph.leaving !== undefined) guardDyingRow(query, graph);
+  const globals = cache.globals;
+  const values = globals === null ? null : readGlobals(ctx, globals, cache.values);
+  if (values === undefined) return [];
+  if (cache.revision !== graph.revision) refreshTables(query, binding, cache, values);
+  const entries = cache.entries;
+  if (entries.length === 0) return entries;
+  if (values !== null) writeGlobals(globals!, entries, values);
+  // A column write tells no one, so the traits handed out to write count as written from here,
+  // which also has a sort keyed on one of them read again.
+  const written = binding.written;
+  for (let i = 0; i < written.length; i++) written[i].version++;
+  return entries;
+}
+
+/** A dying entity's row stays in its table while removal hooks run, outside the query. */
+function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
+  if (query.nodes!.includes(getArchetype(graph, graph.leaving!))) {
+    throw new Error(
+      'Koota: tables() cannot hand out a table while one of its entities is being destroyed.'
+    );
+  }
+}
+
+/**
+ * Checks that a selection can be handed out as whole tables and gives its layout the cache that
+ * keeps them.
+ *
+ * Every trait the query names has to be in the tables, and the query keeps them there for as long
+ * as it lives. One that the trait domain moved out is brought back first, which moves rows, so it
+ * needs a world where no walk or hook holds a row.
+ */
+function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
+  const { ctx } = query;
+  let layout = binding.layout!;
+  if (layout.globals?.writable) {
+    throw new Error(
+      'Koota: tables() can only read a trait of the world. Use R(Global(T)) to read it, or each() to write it.'
+    );
+  }
   if (!layout.required) {
     throw new Error(
       'Koota: tables() requires a table column for every selected trait. Use select() to choose required traits.'
@@ -56,37 +89,32 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
     layout = ensureSelectionLayout(query, binding);
     if (isPartial(query, layout, columns)) {
       // The review runs once the world is at rest, so a later call finds whole tables.
-      throw heldRowsError('tables');
+      throw new Error(
+        "Koota: tables() has to bring a trait back to the tables, and rows cannot move while a walk or a hook holds them. Call tables() on this query first, or declare the storage of its traits 'table'."
+      );
     }
   }
   query.usesTables = true;
-  // A dying entity's row stays in the table while removal hooks run, outside the query.
-  const { leaving } = ctx.archetypes;
-  if (leaving !== undefined && query.nodes.includes(getArchetype(ctx.archetypes, leaving))) {
-    throw new Error(
-      'Koota: tables() cannot borrow a table while one of its entities is being destroyed.'
-    );
+  return (layout.tables = {
+    revision: -1,
+    entries: [],
+    byId: [],
+    globals: layout.globals,
+    values: [],
+  });
+}
+
+/**
+ * Puts the world values read for this call in every entry. A schema record is one object that
+ * updates in place, so only a value stored whole, which can be replaced between calls, is written.
+ */
+function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unknown[]) {
+  const terms = globals.terms;
+  for (let i = 0; i < terms.length; i++) {
+    const { instance, at } = terms[i];
+    if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
+    for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
   }
-  const cache = (layout.tables ??= { revision: -1, entries: [], byId: [], values: [] });
-  const values = readGlobals(ctx, binding, cache.values);
-  if (values === undefined) return [];
-  if (cache.revision !== ctx.archetypes.revision) {
-    refreshTables(query, binding, layout, cache, values);
-  }
-  const entries = cache.entries;
-  if (entries.length === 0) return entries;
-  if (values !== null) {
-    // Schema records update in place. A factory trait can be replaced between calls.
-    const terms = layout.globals!.terms;
-    for (let i = 0; i < terms.length; i++) {
-      const { instance, at } = terms[i];
-      if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
-      for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
-    }
-  }
-  // A column write tells no one, so the traits handed out to write count as written from here.
-  markColumnWrites(binding);
-  return entries;
 }
 
 /** Some rows of a matching table are outside the query, or a selected trait is outside the tables. */
@@ -94,41 +122,47 @@ function isPartial(query: QueryInstance, layout: SelectionLayout, columns: numbe
   return query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
 }
 
-/** Keep tuples by archetype so an empty table only shifts entries in the active list. */
+/**
+ * Lists an entry for each table that holds entities. Entries are kept by archetype, so a table
+ * that empties or fills only changes the list, and a table that changed gets a new handle.
+ */
 function refreshTables(
   query: QueryInstance,
   binding: ViewBinding,
-  layout: SelectionLayout,
   cache: TableCache,
   values: unknown[] | null
 ) {
   const { ctx } = query;
-  const runs = tableRuns(query, binding, layout);
-  const entries = cache.entries;
+  const nodes = query.nodes!;
+  const { entries, byId } = cache;
   let offset = 0;
   let n = 0;
-  if (runs !== null) {
-    for (let r = 0; r < runs.length; r += 3) {
-      const id = runs[r];
-      const node = ctx.archetypes.byId[id]!;
-      const end = runs[r + 2];
-      let entry = cache.byId[id];
-      if (entry === undefined) {
-        const columns = layout.stores[id]!;
-        const args = values === null ? columns : columnArguments(columns, layout.globals!, values);
-        entry = cache.byId[id] = [...args, createTable(ctx, node.entities, offset, node)];
-      } else {
-        const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
-        if (table.revision !== node.version) {
-          entry[entry.length - 1] = createTable(ctx, node.entities, offset, node);
-        } else if (table.offset !== offset) table.offset = offset;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const count = node.entities.length;
+    if (count === 0) continue;
+    let entry = byId[node.id];
+    if (entry === undefined) {
+      const columns: unknown[] = binding.instances.map((instance) =>
+        getArchetypeColumns(instance, node.id)
+      );
+      // World values go in at their place in the selection.
+      if (values !== null) {
+        const terms = cache.globals!.terms;
+        for (let t = 0; t < terms.length; t++) {
+          if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
+        }
       }
-      entries[n] = entry;
-      offset = end;
-      n++;
+      entry = byId[node.id] = [...columns, createTable(ctx, node, offset)];
+    } else {
+      const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
+      if (table.revision !== node.version) entry[entry.length - 1] = createTable(ctx, node, offset);
+      else if (table.offset !== offset) table.offset = offset;
     }
+    entries[n++] = entry;
+    offset += count;
   }
-  entries.length = n;
+  if (entries.length !== n) entries.length = n;
   cache.revision = ctx.archetypes.revision;
 }
 
@@ -140,17 +174,34 @@ function createPartialTablesError(query: QueryInstance) {
   });
   return new Error(
     sparse === undefined
-      ? 'Koota: tables() requires whole tables. Use eachRow() when only some rows match.'
-      : `Koota: tables() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use eachRow().`
+      ? 'Koota: tables() requires whole tables. Use each() when only some rows match.'
+      : `Koota: tables() requires whole tables, and trait ${sparse.trait.id} is declared with sparse storage. Leave its storage undeclared or declare it 'table', or use each().`
   );
 }
 
-function createTable(
-  ctx: WorldContext,
-  entities: readonly Entity[],
-  offset: number,
-  node: Archetype
-) {
+/**
+ * Reads the world values a selection names into the list given. A world that lacks one of the
+ * traits gives undefined, and the selection has no tables.
+ */
+function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[]) {
+  if (ctx.worldEntity === null) return;
+  const eid = getEntityId(ctx.worldEntity);
+  for (let i = 0; i < globals.terms.length; i++) {
+    const { instance, at } = globals.terms[i];
+    if (!holdsTrait(ctx, eid, instance)) return;
+    if (at < 0) continue;
+    const { cursor, get } = instance.trait[$internal];
+    if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
+    else {
+      const copy = (values[i] ??= cursor.createCopy());
+      cursor.readCopy(ctx, eid, instance.store, copy);
+    }
+  }
+  return values;
+}
+
+function createTable(ctx: WorldContext, node: Archetype, offset: number) {
+  const entities: readonly Entity[] = node.entities;
   const revision = node.version;
   function destroy(count: number) {
     // A saved method must never target replacement rows.

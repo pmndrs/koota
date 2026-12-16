@@ -132,7 +132,7 @@ Notes on the rows that are not wins:
 
 ## Walks against a loop written by hand
 
-Measured on 2026-12-04. Each walk is held against the same work written as a loop over plain arrays kept outside the world. Movement multiplies by the frame's step, as an app would.
+Measured on 2026-12-04. Each walk is held against the same work written as a loop over plain arrays kept outside the world. Movement multiplies by the frame's step, as an app would. `eachRow` was a walk that handed a callback the columns and a row. It has since been removed, and `query.tables()` hands out the same columns.
 
 | Movement, ns per entity                                | 512 entities | 16,384 entities |
 | ------------------------------------------------------ | ------------ | --------------- |

@@ -1,9 +1,14 @@
 import { findWithoutArchetype } from '../archetype/graph';
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
-import { runAtRest } from '../command/buffer';
+import { runAtChange } from '../command/buffer';
 import { $internal } from '../internal';
-import { isMovableTag, requestStorage, reviewStorage, reviewTagSplits } from '../trait/promotion';
+import {
+  isMovableTag,
+  requestStorageAtChange,
+  reviewStorage,
+  reviewTagSplits,
+} from '../trait/promotion';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
@@ -45,18 +50,19 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
 }
 
 /**
- * Lets go of what the selections of a world's queries keep by the id of an archetype that was
- * retired. A move can retire columns even of a query that never names the trait that moved.
+ * Lets go of the tables a selection keeps to hand out when one of them is of an archetype that
+ * was retired. A move can retire columns even of a query that never names the trait that moved.
  */
 export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   if (retired.length === 0) return;
   for (const query of ctx.queriesHashMap.values()) {
     for (const { layout } of query.viewBindings) {
-      if (layout === null || layout.stores.length === 0) continue;
+      const byId = layout?.tables?.byId;
+      if (byId === undefined) continue;
       for (const { id } of retired) {
-        if (layout.stores[id] === undefined) continue;
-        layout.stores[id] = undefined;
-        layout.tables = null;
+        if (byId[id] === undefined) continue;
+        layout!.tables = null;
+        break;
       }
     }
   }
@@ -133,10 +139,10 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
   query.reviewWalks *= 2;
   const named = query.traitInstances;
   for (let i = 0; i < named.length; i++) {
-    if (!named[i].splits) requestStorage(ctx, named[i].trait);
+    if (!named[i].splits) requestStorageAtChange(ctx, named[i].trait);
   }
   if (query.nodes === null || query.nodes.length < 16) return;
-  runAtRest(ctx, () => {
+  runAtChange(ctx, () => {
     // A move finds the query's archetypes again, so they are read after each one.
     let nodes = query.nodes;
     if (nodes === null || nodes.length < 16) return;
@@ -163,9 +169,8 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
 /**
  * What the queries of a world have to say about where a trait is stored.
  *
- * A walk can need a trait in the tables, for as long as its query lives. A walk of whole tables
- * needs every trait its query names there. A walk of columns needs the traits it selects to
- * share rows, which they do in the tables unless every one of them is stored by entity id.
+ * A query whose tables were handed out needs every trait it names in the tables, for as long
+ * as it lives.
  *
  * The walks of rows are weighed in nanoseconds as measured, as what storing the trait by entity
  * id saves them and what it costs them. A walk that names the trait scans its two-level mark
@@ -186,12 +191,6 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
   let named = instance.queries.length !== 0;
   let needsTable = false;
   for (const query of ctx.queriesHashMap.values()) {
-    const bindings = query.viewBindings;
-    for (let b = 0; b < bindings.length; b++) {
-      const selected = bindings[b].instances;
-      if (!bindings[b].usesRows || selected.length < 2 || !selected.includes(instance)) continue;
-      for (let i = 0; i < selected.length; i++) if (selected[i].splits) needsTable = true;
-    }
     const names = query.traitInstances.includes(instance);
     if (names) {
       named = true;

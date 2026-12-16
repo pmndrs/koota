@@ -124,7 +124,7 @@ describe('Table destruction', () => {
     expect(child.isAlive()).toBe(false);
   });
 
-  it('refuses to borrow a table that holds an entity being destroyed', () => {
+  it('refuses to hand out a table that holds an entity being destroyed', () => {
     const points = world.query(Point);
     const leaving = world.spawn(Point);
     world.spawn(Point);
