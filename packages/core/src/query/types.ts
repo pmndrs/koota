@@ -189,6 +189,21 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
   inputs: readonly [T];
 };
 
+/** Selects where an entity is stored. It joins no membership. */
+export type RowModifier = Modifier<[], 'row'>;
+
+/**
+ * Where an entity is stored: its table among the query's tables and its row there. The row
+ * among all of the query's rows is table.offset + index. It is borrowed. A walk moves it on with
+ * each entity and get with each call, and it is good until entities enter, leave or move.
+ */
+export type TableRow = {
+  /** The table tables() hands out for the same query. */
+  readonly table: Table;
+  /** The entity's row in the table, which indexes its columns and entities. */
+  readonly index: number;
+};
+
 /** A term a walk can be handed read only. */
 export type ReadTerm = Trait | GlobalModifier;
 
@@ -366,6 +381,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   walks: number;
   /** The query's tables were handed out, so every trait it names has to stay in the tables. */
   usesTables: boolean;
+  /** The handles of its tables, made when tables or a row is first asked for. */
+  tableHandles: TableHandles | null;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
   countedAt: number;
@@ -424,6 +441,15 @@ export type ColumnGlobals = {
 };
 
 export type TableEntry = [...any[], Table];
+
+/**
+ * The handle of each of a query's tables by archetype id, with its offset among them as of the
+ * graph revision given. A table whose rows changed gets a new handle.
+ */
+export type TableHandles = {
+  revision: number;
+  byId: (Table | undefined)[];
+};
 /**
  * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
  * table holds entities is of the graph revision given. The world values are read into one list.

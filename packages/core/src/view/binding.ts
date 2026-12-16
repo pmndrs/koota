@@ -11,7 +11,8 @@ import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { ensureViewIterators } from './iteration';
-import type { Projection, ViewBinding, ViewScope } from './types';
+import { createRowError, rowProjection } from './row';
+import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
@@ -49,9 +50,8 @@ export function refreshViewBinding(binding: ViewBinding) {
   // A world trait is none of the walked traits, so its entry says where it was stored.
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
-    if (typeof part !== 'function' && part.storage !== part.instance.trait[$internal].storageKey) {
-      moved = true;
-    }
+    if (typeof part === 'function' || part.mode === 'row') continue;
+    if (part.storage !== part.instance.trait[$internal].storageKey) moved = true;
   }
   const chained = scope !== null && scope.nodes !== null;
   const filter = scope === null ? null : scope.rowFilter;
@@ -146,6 +146,10 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (param.type === 'row') {
+        if (projection[argument++] !== rowProjection) return false;
+        continue;
+      }
       if (isGlobalModifier(param) || isReadModifier(param)) {
         // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
         const read = isReadModifier(param);
@@ -205,6 +209,13 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
+      if (param.type === 'row') {
+        // An entity's table has an offset only among the tables of a query that keeps them.
+        if (scope === null || scope.nodes === null) throw createRowError();
+        projection.push(rowProjection);
+        targets.push(undefined);
+        continue;
+      }
       if (isGlobalModifier(param) || isReadModifier(param)) {
         // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
         const read = isReadModifier(param);
@@ -269,20 +280,23 @@ function bindPairProjection(
   binding.targets.push(matches);
 }
 
-const projections = new WeakMap<TraitInstance, { [M in Projection['mode']]?: Projection }>();
+const projections = new WeakMap<
+  TraitInstance,
+  { [M in TraitProjection['mode']]?: TraitProjection }
+>();
 
 /**
  * One interned entry per instance and mode, so bindings and iterator caches compare identity. An
  * entry is for where the trait is stored, so a trait that has moved gets a new one and nothing
  * compiled for the old storage is found under it.
  */
-function internProjection(instance: TraitInstance, mode: Projection['mode']): Projection {
+function internProjection(instance: TraitInstance, mode: TraitProjection['mode']): TraitProjection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
   const storage = instance.trait[$internal].storageKey;
   const entry = modes[mode];
   if (entry !== undefined && entry.storage === storage) return entry;
-  return (modes[mode] = { instance, mode, storage } as Projection);
+  return (modes[mode] = { instance, mode, storage } as TraitProjection);
 }
 
 /** A pair matches a stored projection by relation instance, read mode and target query match set. */
@@ -293,7 +307,7 @@ function matchesPairProjection(
   entry: Trait | Projection | undefined,
   target: SparseSet | undefined
 ): boolean {
-  if (entry === undefined || typeof entry === 'function') return false;
+  if (entry === undefined || typeof entry === 'function' || entry.mode === 'row') return false;
   const instance = getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait);
   if (instance !== entry.instance) return false;
   const exclusive = pair.relation[$internal].exclusive;

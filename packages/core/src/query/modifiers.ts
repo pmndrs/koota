@@ -14,6 +14,8 @@ import type {
   OrParameter,
   ReadModifier,
   ReadTerm,
+  RowModifier,
+  TableRow,
   ValuePredicate,
   WhereModifier,
 } from './types';
@@ -231,6 +233,30 @@ function createGlobal(trait: Trait): GlobalModifier {
 export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier {
   return modifier.type === 'global';
 }
+
+/**
+ * Hands each and get where the entity is stored as one more value: its table among the query's
+ * tables and its row there. It selects and filters nothing, so the entities are the ones the
+ * other terms match. The query has to keep its entities in tables, which one with a tracking,
+ * Where, relation target or key term does not.
+ */
+export const Row: RowModifier = {
+  type: 'row',
+  [$modifier]: true,
+  [$stable]: true,
+  id: 0,
+  traits: [],
+  traitIds: [],
+  pairs: null,
+  modifiers: null,
+  inputs: null,
+};
+
+/**
+ * What a walk or get hands over for the Row term. The two share a name, as a class and its
+ * instances do, so a callback written apart names its argument Row.
+ */
+export type Row = TableRow;
 
 /**
  * Hands each the value of every term read only, in the order given. A walk does not write the

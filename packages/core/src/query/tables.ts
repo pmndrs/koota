@@ -1,7 +1,6 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
-import type { Archetype, ArchetypeGraph } from '../archetype/types';
+import type { ArchetypeGraph } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
-import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
@@ -9,8 +8,8 @@ import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
-import { destroyTableEntities } from './bulk';
 import { ensureSelectionLayout } from './layout';
+import { readTableHandles } from './table-handles';
 import type { ColumnGlobals, QueryInstance, SelectionLayout, TableCache, TableEntry } from './types';
 
 /**
@@ -132,15 +131,13 @@ function refreshTables(
   cache: TableCache,
   values: unknown[] | null
 ) {
-  const { ctx } = query;
   const nodes = query.nodes!;
   const { entries, byId } = cache;
-  let offset = 0;
+  const handles = readTableHandles(query);
   let n = 0;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
-    const count = node.entities.length;
-    if (count === 0) continue;
+    if (node.entities.length === 0) continue;
     let entry = byId[node.id];
     if (entry === undefined) {
       const columns: unknown[] = binding.instances.map((instance) =>
@@ -153,17 +150,12 @@ function refreshTables(
           if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
         }
       }
-      entry = byId[node.id] = [...columns, createTable(ctx, node, offset)];
-    } else {
-      const table = entry[entry.length - 1] as ReturnType<typeof createTable>;
-      if (table.revision !== node.version) entry[entry.length - 1] = createTable(ctx, node, offset);
-      else if (table.offset !== offset) table.offset = offset;
-    }
+      entry = byId[node.id] = [...columns, handles[node.id]!];
+    } else entry[entry.length - 1] = handles[node.id]!;
     entries[n++] = entry;
-    offset += count;
   }
   if (entries.length !== n) entries.length = n;
-  cache.revision = ctx.archetypes.revision;
+  cache.revision = query.ctx.archetypes.revision;
 }
 
 /** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
@@ -198,27 +190,4 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
     }
   }
   return values;
-}
-
-function createTable(ctx: WorldContext, node: Archetype, offset: number) {
-  const entities: readonly Entity[] = node.entities;
-  const revision = node.version;
-  function destroy(count: number) {
-    // A saved method must never target replacement rows.
-    if (node.version !== revision) {
-      throw new Error('Koota: The table changed since tables() returned it. Call tables() again.');
-    }
-    destroyTableEntities(ctx, node, entities, count);
-  }
-  return {
-    id: node.id,
-    revision,
-    count: entities.length,
-    offset,
-    entities,
-    destroy,
-    destroyAll() {
-      destroy(entities.length);
-    },
-  };
 }

@@ -19,6 +19,7 @@ export {
   Or,
   Read,
   Read as R,
+  Row,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -46,6 +47,7 @@ export type {
   GlobalModifier,
   ReadModifier,
   ReadTerm,
+  RowModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {

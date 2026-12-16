@@ -9,7 +9,9 @@ import { hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
+import { readTableHandles } from '../query/table-handles';
 import { hasChangedQuery } from '../query/tracking';
+import type { QueryInstance } from '../query/types';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import { $pages, createPage } from '../storage/stores';
@@ -25,6 +27,7 @@ import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from './binding';
+import { createRow } from './row';
 import type {
   DenseWalk,
   Callback,
@@ -66,6 +69,8 @@ export function ensureViewIterators(
  * and custom accessors have their own call sites. The loop is chosen once for the projection.
  * A read trait is handed over the same way and then left alone. Nothing is written back or
  * compared for it, and it has no place among the written traits that tracking counts by.
+ * A row is the record the buffers keep, written for each entity before the callback. A walk of
+ * runs has the table and the row at hand. Any other walk reads them off the entity's row.
  */
 function compileViewIterators(
   traits: Trait[],
@@ -95,6 +100,7 @@ function compileViewIterators(
   let writes = 0;
   let tabled = false;
   let paged = false;
+  let givesRow = false;
 
   // Whether each walked trait is only read, in trait order.
   const reads: boolean[] = [];
@@ -175,6 +181,10 @@ function compileViewIterators(
   let traitIndex = 0;
   const projectedArgs = projection.map((part, j) => {
     if (typeof part === 'function' || part.mode === 'read') return args[traitIndex++];
+    if (part.mode === 'row') {
+      givesRow = true;
+      return 'rw';
+    }
     if (part.mode === 'global' || part.mode === 'globalRead') {
       const { cursor, type, storage } = part.instance.trait[$internal];
       const once = part.mode === 'globalRead';
@@ -238,6 +248,16 @@ function compileViewIterators(
     if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
     globals.push(...globalBind);
   }
+  // The handles are found again for each walk, since their offsets move with any row.
+  if (givesRow)
+    globals.push('var rw = buffers.row, rwt = readRowTables(buffers), rwp = ctx.archetypes.rows;');
+  const tableOfRun = givesRow ? 'rw.table = rwt[pg];' : '';
+  const rowOfRun = givesRow ? 'rw.index = row;' : '';
+  const rowOfEntity = givesRow
+    ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1, rwa = rwt[rwi[rws]];
+      if (rw.table !== rwa) rw.table = rwa;
+      rw.index = rwi[rws + 1];`
+    : '';
   const begin = (kind: CursorKind) => {
     const miss = kind === 'write' ? 'return changed0;' : 'return;';
     return [...gates.map((gate) => `${gate} ${miss}`), ...globals].join('\n    ');
@@ -256,9 +276,10 @@ function compileViewIterators(
     `callback(${[...projectedArgs.filter(Boolean), 'entity', index].join(', ')});`;
   // The step for one entity is the same under every loop. An observed walk adds what runs before
   // and after the callback.
-  const step = (index: string, before: string[] = [], after: string[] = []) => `
+  const step = (index: string, before: string[] = [], after: string[] = [], row = rowOfEntity) => `
       ${seek.join('\n      ')}
       ${read.join('\n      ')}
+      ${row}
       ${before.join('\n      ')}
       ${call(index)}
       ${after.join('\n      ')}`;
@@ -307,7 +328,7 @@ function compileViewIterators(
     return function dense(ctx, callback, runs, first0, changed0) {
       ${begin(kind)}
       ${kind === 'write' ? tracking : swaps ? 'var turns = 0;' : ''}
-      ${compileTableRunLoop(table, kind === 'plain' && swaps ? [turn, ...rebind] : rebind, body, marks)}
+      ${compileTableRunLoop(table, kind === 'plain' && swaps ? [turn, ...rebind] : rebind, body, marks, tableOfRun)}
       ${finish}
       ${kind === 'write' ? 'return changed;' : written}
       ${kind === 'plain' && swaps ? `if ((turns << 2) > ${turned}) buffers.dense = (pooled ??= bind_pooled(buffers, stores, dense));` : ''}
@@ -327,7 +348,7 @@ function compileViewIterators(
       var c${j} = k${j}[0];`
         )
         .join('\n      ')}
-      ${compileTableRunLoop(table, [turn, ...rebindPooled], body, marks)}
+      ${compileTableRunLoop(table, [turn, ...rebindPooled], body, marks, tableOfRun)}
       ${finish}
       ${written}
       if ((turns << 3) < ${turned}) buffers.dense = single;
@@ -423,6 +444,7 @@ function compileViewIterators(
     'guardWalk',
     'callTrackWalk',
     'readGlobal',
+    'readRowTables',
     'commitGlobal',
     'commitAtomicGlobal',
     '$pages',
@@ -430,8 +452,8 @@ function compileViewIterators(
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${rowed ? dense('plain', step('i')) + dense('write', step('i', snapshot, detect)) : ''}
-  ${rowed && swaps ? densePooled(step('i')) : ''}
+  ${rowed ? dense('plain', step('i', [], [], rowOfRun)) + dense('write', step('i', snapshot, detect, rowOfRun)) : ''}
+  ${rowed && swaps ? densePooled(step('i', [], [], rowOfRun)) : ''}
   ${byPage ? pages : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
@@ -447,7 +469,9 @@ function compileViewIterators(
     traits.slice(),
     // Relation and world trait instances by projection position, so the hoists read storage
     // with one load.
-    projection.map((part) => (typeof part === 'function' ? undefined : part.instance)),
+    projection.map((part) =>
+      typeof part === 'function' || part.mode === 'row' ? undefined : part.instance
+    ),
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
@@ -455,6 +479,7 @@ function compileViewIterators(
     guardWalk,
     callTrackWalk,
     readGlobal,
+    readRowTables,
     commitGlobal,
     commitAtomicGlobal,
     $pages,
@@ -485,6 +510,11 @@ function readGlobal(
   if (once || !isObserved(instance)) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;
+}
+
+/** The table handles of the query a walk is of, with their offsets as the rows now lie. */
+function readRowTables(buffers: IterationBuffers) {
+  return readTableHandles(buffers.binding!.scope as QueryInstance);
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */
@@ -754,6 +784,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     cursors: [],
     targetSnapshots: [],
     globals: [],
+    row: undefined,
     iterators: undefined,
     tracked: [],
     atomicSnapshots: [],
@@ -825,6 +856,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     const part = projection[i];
     if (typeof part === 'function') continue;
     if (part.mode === 'filter') buffers.targetSnapshots[i] ??= [];
+    else if (part.mode === 'row') buffers.row ??= createRow();
     else if (part.mode === 'global') {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
     } else if (part.mode === 'globalRead') {

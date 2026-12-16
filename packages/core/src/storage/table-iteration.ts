@@ -49,12 +49,15 @@ export function compileTableCursor(
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its
  * entity's page there and binds again when the page is another one.
+ *
+ * What a walk does once for a run is written against pg while it still names the archetype.
  */
 export function compileTableRunLoop(
   columns: TableCursor[],
   byEntity: string[],
   body: string,
-  marks: MarkedRows | null
+  marks: MarkedRows | null,
+  perRun = ''
 ) {
   const row = `var entity = members[row];
         ${columns.map(({ index }) => `var to${index} = row;`).join(' ')}
@@ -85,6 +88,7 @@ export function compileTableRunLoop(
       var delta = first - start, limit = end - delta;
       var members = ctx.archetypes.byId[pg].entities;
       ${columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' ')}
+      ${perRun}
       ${rows}
       first = end;
     }`;
