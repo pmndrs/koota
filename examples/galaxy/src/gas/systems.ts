@@ -1,4 +1,4 @@
-import { type Cursor, R, type ReadonlyCursor, type World } from 'koota';
+import { type Columns, type Cursor, R, type ReadonlyCursor, Row, type World } from 'koota';
 import { bodyActions } from '../bodies/actions';
 import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
@@ -8,9 +8,9 @@ import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { gasActions, gasBodies } from './actions';
 import { limitSteps } from './forces';
-import { Gas } from './traits';
+import { Gas, GasForce, GasParticle, GasStep } from './traits';
 import { refreshReach } from './tree/build';
-import { gasSources } from './tree/search';
+import { gasSources, type GasView } from './tree/search';
 
 /** Solve density before pairs so each particle sees its neighbors' new kernel radii. */
 export function updateGas(world: World) {
@@ -21,39 +21,55 @@ export function updateGas(world: World) {
   gasActions(world).refreshTree(full, (view, particles, forces, steps, count) => {
     // Sleeping kernels still move with their particles.
     if (!count) return refreshReach(view);
-    const { active, pointIndex } = view.order;
+    const { active } = view.order;
     const pool = world.get(Workers);
     const sources = gasSources(view);
     run(pool, { kind: 'density', sources, particles, active, count });
     refreshReach(view);
     run(pool, { kind: 'pairs', sources, particles, active, count, forces });
-    limitSteps(view, forces, steps);
+    const cuts = limitSteps(view, forces, steps);
 
-    const solved = bodies.select(Gas, Acceleration, Clock);
-    for (const [gas, acceleration, clock, { entities, count }, offset] of solved.tables()) {
-      for (let row = 0; row < count; row++) {
-        const source = offset + row;
-        const i = pointIndex[source];
-        const limit = steps.limit[i];
-        if (steps.step[i] !== 0) {
-          if (limit === Infinity) continue;
-          const cut = shortenStep(entities[row], limit);
-          if (cut) gas.energy[row] = Math.max(gas.energy[row] - (gas.energyRate[row] * cut) / 2, 0);
-          continue;
-        }
-
-        gas.smoothing[row] = view.pointData.h[i];
-        gas.density[row] = particles.density[source];
-        gas.pressure[row] = particles.pressure[source];
-        gas.soundSpeed[row] = particles.sound[source];
-        gas.balsara[row] = particles.balsara[source];
-        gas.energyRate[row] = forces.heating[i];
-        acceleration.x[row] += forces.ax[i];
-        acceleration.y[row] += forces.ay[i];
-        acceleration.z[row] += forces.az[i];
-        clock.limit[row] = Math.min(clock.limit[row], limit);
-      }
+    // A sleeping neighbor whose step was shortened wakes early.
+    const sleeping = bodies.select(Gas);
+    for (let n = 0; n < cuts; n++) {
+      const i = steps.cut[n];
+      const body = view.order.entity[i];
+      const cut = shortenStep(body, steps.limit[i]);
+      if (!cut) continue;
+      const gas = sleeping.get(body);
+      gas.energy = Math.max(gas.energy - (gas.energyRate * cut) / 2, 0);
     }
+
+    // The workers were handed whole tables back to back, so a row is found there by where its
+    // table starts.
+    const starts: number[] = [];
+    for (const [, { id }, offset] of sleeping.tables()) starts[id] = offset;
+    writeBack(world, view, particles, forces, steps, starts);
+  });
+}
+
+/** Hands the active particles what the workers solved for them. */
+function writeBack(
+  world: World,
+  view: GasView,
+  particles: Columns<typeof GasParticle>,
+  forces: Columns<typeof GasForce>,
+  steps: Columns<typeof GasStep>,
+  starts: number[]
+) {
+  world.query(Active, Gas, Acceleration, Clock, Row).each((gas, acceleration, clock, row) => {
+    const source = starts[row.table.id] + row.index;
+    const i = view.order.pointIndex[source];
+    gas.smoothing = view.pointData.h[i];
+    gas.density = particles.density[source];
+    gas.pressure = particles.pressure[source];
+    gas.soundSpeed = particles.sound[source];
+    gas.balsara = particles.balsara[source];
+    gas.energyRate = forces.heating[i];
+    acceleration.x += forces.ax[i];
+    acceleration.y += forces.ay[i];
+    acceleration.z += forces.az[i];
+    clock.limit = Math.min(clock.limit, steps.limit[i]);
   });
 }
 

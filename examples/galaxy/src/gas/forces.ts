@@ -187,13 +187,17 @@ function sumPairs(
   for (let n = 0; n < count; n++) forces.neighbors[at + 1 + n] = indices[n];
 }
 
-/** Propagate limits in table order so later neighbors see the limits from earlier ones. */
+/**
+ * Propagate limits in table order so later neighbors see the limits from earlier ones. Returns
+ * how many sleeping particles had their step shortened, which it lists in cut.
+ */
 export function limitSteps(
   tree: GasView,
   forces: Forces,
-  { step, limit: limits }: Columns<typeof GasStep>
+  { step, limit: limits, cut }: Columns<typeof GasStep>
 ) {
   const search = gasSearch(gasSources(tree));
+  let cuts = 0;
   for (let row = 0; row < tree.state.count; row++) {
     const i = tree.order.pointIndex[row];
     if (step[i] !== 0) continue;
@@ -211,7 +215,12 @@ export function limitSteps(
     } else length = indices[at];
     for (let n = start; n < start + length; n++) {
       const j = indices[n];
-      if (step[j] === 0 || longest < step[j]) limits[j] = Math.min(limits[j], longest);
+      if (step[j] !== 0) {
+        if (longest >= step[j]) continue;
+        if (limits[j] === Infinity) cut[cuts++] = j;
+      }
+      limits[j] = Math.min(limits[j], longest);
     }
   }
+  return cuts;
 }

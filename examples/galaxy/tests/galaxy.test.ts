@@ -347,6 +347,7 @@ await test('gas feels pressure from a sleeping neighbor whose kernel reaches it 
     spawn(i, 0.1, later);
   }
 
+  advanceTime(world);
   updateGas(world);
 
   assert.ok(active.get(Gas)!.smoothing < 1);

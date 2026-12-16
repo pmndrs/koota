@@ -44,7 +44,9 @@ export const GasForce = trait({
   neighbors: i32.shared([0, ...Array<number>(2 * NEIGHBORS - 2).fill(0)]),
 });
 
+// The first slots of cut list the sleeping particles whose step a neighbor shortened.
 export const GasStep = trait({
   step: f64(0),
   limit: f64(Infinity),
+  cut: i32(0),
 });
