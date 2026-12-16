@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, type ReadonlyCursor, type World } from 'koota';
 import { TICK, ticksFor } from './steps';
 import { Clock, Pace, Time } from './traits';
 
@@ -9,14 +9,19 @@ export function updateTime(world: World, now: number, maxSeconds = Infinity) {
   world.set(Pace, { current: now, seconds });
 }
 
+// The soonest end of any body's step. The walk's callback is created once and keeps what it
+// finds in an object, which lets the walk run without a check or an allocation at each body
+const soonest = { end: Infinity };
+const findSoonest = ({ end }: ReadonlyCursor<typeof Clock>) => {
+  if (end < soonest.end) soonest.end = end;
+};
+
 /** Moves time to the soonest end of any body's step. */
 export function advanceTime(world: World) {
   const time = world.get(Time)!;
-  let soonest = Infinity;
-  for (const [{ end }, { count }] of world.query(R(Clock)).tables()) {
-    for (let i = 0; i < count; i++) if (end[i] < soonest) soonest = end[i];
-  }
-  const now = soonest === Infinity ? time.now : soonest;
+  soonest.end = Infinity;
+  world.query(R(Clock)).each(findSoonest);
+  const now = soonest.end === Infinity ? time.now : soonest.end;
   const delta = (now - time.now) * TICK;
   world.set(Time, { now, delta, elapsed: time.elapsed + delta });
 }

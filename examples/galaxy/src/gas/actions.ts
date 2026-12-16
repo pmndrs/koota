@@ -143,7 +143,7 @@ export const gasActions = createActions((world) => {
             gains.fill(0);
             live.fill(0);
             // Particles that left the gas after the tree was built take no share.
-            bodies.forEach((entity) => {
+            bodies.select(R(Mass)).each((_, entity) => {
               const slot = slotOf(view, entity);
               if (slot >= 0) live[slot] = 1;
             });
@@ -175,21 +175,18 @@ export const gasActions = createActions((world) => {
         if (!search) return;
 
         // Gas can move between tables after the tree is built. Follow its entity.
-        const gaining = bodies.select(Velocity, Mass, Gas);
-        for (const [velocity, mass, gas, { entities, count }] of gaining.tables()) {
-          for (let row = 0; row < count; row++) {
-            const at = 5 * slotOf(view, entities[row]);
-            if (at < 0 || gains[at] === 0) continue;
-            const own = mass.value[row];
-            const sum = own + gains[at];
-            gas.metals[row] = (gas.metals[row] * own + gains[at + 1]) / sum;
-            // What arrives keeps the motion it had, so momentum is conserved
-            velocity.x[row] = (velocity.x[row] * own + gains[at + 2]) / sum;
-            velocity.y[row] = (velocity.y[row] * own + gains[at + 3]) / sum;
-            velocity.z[row] = (velocity.z[row] * own + gains[at + 4]) / sum;
-            mass.value[row] = sum;
-          }
-        }
+        bodies.select(Velocity, Mass, Gas).each((velocity, mass, gas, entity) => {
+          const at = 5 * slotOf(view, entity);
+          if (at < 0 || gains[at] === 0) return;
+          const own = mass.value;
+          const sum = own + gains[at];
+          gas.metals = (gas.metals * own + gains[at + 1]) / sum;
+          // What arrives keeps the motion it had, so momentum is conserved
+          velocity.x = (velocity.x * own + gains[at + 2]) / sum;
+          velocity.y = (velocity.y * own + gains[at + 3]) / sum;
+          velocity.z = (velocity.z * own + gains[at + 4]) / sum;
+          mass.value = sum;
+        });
       });
     },
 
