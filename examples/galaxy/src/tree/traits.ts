@@ -1,11 +1,13 @@
 import { type Entity, f64, i32, trait } from 'koota';
 
-// Each tree has one root. Its inverse lookup is indexed by body id, including gaps.
+// Each tree has one root. Its inverse lookup is indexed by body id, including gaps. Tables holds
+// the id and revision of each source table as the tree last saw them.
 export const Tree = trait({
   count: 0,
   builtCount: 0,
   nodeCount: 0,
   pointById: () => new Int32Array(0),
+  tables: () => [] as number[],
 });
 
 // Each node covers a contiguous range of points in leaf order.

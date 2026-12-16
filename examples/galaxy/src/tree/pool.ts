@@ -4,6 +4,7 @@ import {
   type ReadonlyColumns,
   type Table,
   type Trait,
+  type TraitRecord,
   type World,
 } from 'koota';
 import { buildTree } from './build';
@@ -65,12 +66,27 @@ export type TreePool = Omit<ReturnType<typeof treeOf>, 'points' | 'nodes'> & {
   nodes: Pick<QueryView, 'length' | 'select'>;
 };
 
+/** A table's revision advances when its rows change or move, so equal revisions mean equal rows. */
+function sourcesChanged({ tables }: TraitRecord<typeof Tree>, sources: Positions) {
+  let at = 0;
+  let changed = false;
+  for (const [, { id, revision }] of sources.tables()) {
+    if (tables[at] !== id || tables[at + 1] !== revision) changed = true;
+    tables[at++] = id;
+    tables[at++] = revision;
+  }
+  if (tables.length !== at) changed = true;
+  tables.length = at;
+  return changed;
+}
+
 /** Update by entity between builds. New bodies and reused ids need a fresh partition. */
 export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean) {
   const state = tree.state;
   const count = sources.length;
   if (count === 0) {
     state.count = state.builtCount = state.nodeCount = 0;
+    state.tables.length = 0;
     tree.entity.set(Tree, state);
     return false;
   }
@@ -79,7 +95,8 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
   tree.reservePoints(count);
   const points = tree.points.select(TreePoint, PointOrder);
   if (count > state.builtCount) rebuild = true;
-  if (!rebuild) {
+  // Every row is still where the order has it unless a source table changed.
+  if (sourcesChanged(state, sources) && !rebuild) {
     for (const [, order, table] of points.tables()) {
       if (table.count !== points.length) throw new Error('Tree points must share one table');
       const result = repairOrder(state, order, sources);
