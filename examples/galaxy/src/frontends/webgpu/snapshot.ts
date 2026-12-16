@@ -1,4 +1,4 @@
-import { R, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
+import { R, type ReadonlyColumns, Row, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
@@ -119,31 +119,30 @@ export function snapshot(
   // Keep the galaxy's rows intact for playback, gas lighting and the exterior view.
   const start = cursor;
   cursor += stars.length;
-  let nuclearMass = 0;
-  const settled = world.query(R(NuclearOrbit, Mass));
-  for (const [sprite, table, offset] of stars.tables()) {
-    copy(sprite, table.count, offset);
-    for (let row = 0; row < table.count; row++) {
-      const entity = table.entities[row];
-      const particle = offset + row;
-      data[start + particle] = 0;
-      if (!settled.has(entity)) continue;
-      const [orbit, mass] = settled.get(entity);
-      // Taper the outer half of the nuclear disk. Keep the youngest stars with
-      // their birth clouds until the last H II regions fade at 10 Myr.
-      const r = Math.hypot(orbit.x, orbit.y, orbit.z);
-      const edge = Math.min(1, Math.max(0, (0.3 - r) / 0.15));
-      const share = edge * edge * (3 - 2 * edge);
-      const age = Math.min(1, Math.max(0, (sprite.age[row] - 10) / 30));
-      nuclearMass += mass.value * share * age * age * (3 - 2 * age);
-      data[start + particle] = share;
-      data[cursor++] = particle;
-      data[cursor++] = orbit.x;
-      data[cursor++] = orbit.y;
-      data[cursor++] = orbit.z;
-      data[cursor++] = orbit.omega;
-    }
+  data.fill(0, start, cursor);
+  const starts: number[] = [];
+  for (const [sprite, { id, count }, offset] of stars.tables()) {
+    copy(sprite, count, offset);
+    starts[id] = offset;
   }
+  let nuclearMass = 0;
+  const settled = world.query(Star, Sprite, NuclearOrbit, Mass);
+  settled.select(R(Sprite, NuclearOrbit, Mass), Row).each((sprite, orbit, mass, row) => {
+    const particle = starts[row.table.id] + row.index;
+    // Taper the outer half of the nuclear disk. Keep the youngest stars with
+    // their birth clouds until the last H II regions fade at 10 Myr.
+    const r = Math.hypot(orbit.x, orbit.y, orbit.z);
+    const edge = Math.min(1, Math.max(0, (0.3 - r) / 0.15));
+    const share = edge * edge * (3 - 2 * edge);
+    const age = Math.min(1, Math.max(0, (sprite.age - 10) / 30));
+    nuclearMass += mass.value * share * age * age * (3 - 2 * age);
+    data[start + particle] = share;
+    data[cursor++] = particle;
+    data[cursor++] = orbit.x;
+    data[cursor++] = orbit.y;
+    data[cursor++] = orbit.z;
+    data[cursor++] = orbit.omega;
+  });
   const nucleus = data.subarray(start, cursor);
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
