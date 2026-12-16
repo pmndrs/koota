@@ -1,4 +1,4 @@
-import { type Entity, Not, R, type World } from 'koota';
+import { createAdded, type Entity, Not, R, type World } from 'koota';
 import { nearestGas } from '../black-holes/surroundings';
 import { BlackHole } from '../black-holes/traits';
 import { Mass, Position, Velocity } from '../bodies/traits';
@@ -15,6 +15,8 @@ const INNERMOST = 1e-4;
 const EDGE = 0.3;
 const SHELLS = 64;
 const STEP = Math.log(EDGE / INNERMOST) / SHELLS;
+
+const Added = createAdded();
 
 function shellAt(radius: number) {
   return Math.max(0, Math.floor(Math.log(radius / INNERMOST) / STEP));
@@ -34,7 +36,8 @@ export function settleStars(world: World) {
   const hole = world.queryFirst(BlackHole, Position, Velocity);
   if (!hole) return;
   const born: Entity[] = [];
-  world.query(R(Star), Not(NuclearOrbit)).each(({ age }, entity) => {
+  // Stars added before there was a black hole have aged by now
+  world.query(Added(Star), Not(NuclearOrbit)).each(({ age }, entity) => {
     if (age === 0) born.push(entity);
   });
   if (!born.length) return;
@@ -67,8 +70,10 @@ export function settleStars(world: World) {
   });
   for (let shell = 1; shell < SHELLS; shell++) inside[shell] += inside[shell - 1];
 
+  const bodies = world.query(R(Position, Velocity, Mass));
+  const gas = world.query(R(Mass, Velocity));
   for (const entity of born) {
-    const position = entity.get(Position)!;
+    const [position, velocity, { value: own }] = bodies.get(entity);
     const x = position.x - center.x;
     const y = position.y - center.y;
     const z = position.z - center.z;
@@ -78,16 +83,14 @@ export function settleStars(world: World) {
     // Measure the local flow with the same neighbors and kernel as black hole feeding.
     const neighbors = nearestGas(world, position);
     const h = Math.max(neighbors.at(-1)?.r ?? 0, 1e-8) * 1.0001;
-    const own = entity.get(Mass)!.value;
     if (own <= 0) continue;
-    const velocity = entity.get(Velocity)!;
     let cloud = own * kernel(0, h);
     let ux = cloud * velocity.x;
     let uy = cloud * velocity.y;
     let uz = cloud * velocity.z;
     for (const { entity: neighbor, r } of neighbors) {
-      const share = neighbor.get(Mass)!.value * kernel(r, h);
-      const v = neighbor.get(Velocity)!;
+      const [weight, v] = gas.get(neighbor);
+      const share = weight.value * kernel(r, h);
       cloud += share;
       ux += share * v.x;
       uy += share * v.y;

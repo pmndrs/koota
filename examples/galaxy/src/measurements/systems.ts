@@ -29,7 +29,7 @@ export function measureGalaxy(world: World) {
 
   let darkMatterMass = 0;
   let darkMatterCount = 0;
-  for (const [{ value }, { count }] of world.query(DarkMatter, Mass).select(R(Mass)).tables()) {
+  for (const [{ value }, { count }] of world.query(DarkMatter, R(Mass)).tables()) {
     darkMatterCount += count;
     for (let i = 0; i < count; i++) darkMatterMass += value[i];
   }

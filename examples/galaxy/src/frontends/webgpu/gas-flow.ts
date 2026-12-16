@@ -12,8 +12,7 @@ export function gasFlow(world: World, field = new Float32Array(FLOW_LENGTH)) {
   const size = FLOW_SIZE;
   field.fill(0);
   world
-    .query(Gas, Position, Velocity, Mass)
-    .select(R(Position, Velocity, Mass, Gas))
+    .query(R(Position, Velocity, Mass, Gas))
     .each((position, { x: vx, y: vy, z: vz }, mass, gas) => {
       const x = position.x + (size - 1) / 2;
       const y = position.y + (size - 1) / 2;
