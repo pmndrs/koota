@@ -1250,6 +1250,27 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
+### Systems
+
+A system is a function of the world, such as one step of a frame. Wrap it in `system` and Koota gives each of its queries a walk of its own.
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta
+    position.y += velocity.y * time.delta
+  })
+})
+
+// Call it like the function it wraps. Extra arguments and the return value pass through
+updateMovement(world)
+```
+
+> 👉 **What a system changes**<br>
+> A system reads and writes the world like any function. What differs is that [its walks are its own](docs/world/introduction.md#systems). Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

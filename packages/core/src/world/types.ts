@@ -63,6 +63,8 @@ export type WorldContext = {
   walkBuffers: IterationBuffers[];
   walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
+  /** The system now running. A query made while one runs resolves to a view of the system's own. */
+  system: object | null;
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */

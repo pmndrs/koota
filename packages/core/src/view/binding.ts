@@ -33,6 +33,7 @@ const entityBinding: ViewBinding = {
   untracked: -1,
   chained: false,
   filter: null,
+  owner: null,
 };
 
 /**
@@ -71,11 +72,15 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.iterators = null;
 }
 
-/** A scope caches a binding for each distinct projection. A list binds without one. */
+/**
+ * A scope caches a binding for each distinct projection. A list binds without one. A system has
+ * bindings of its own, which only a query made while it runs finds.
+ */
 export function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
-  params: QueryParameter[]
+  params: QueryParameter[],
+  owner: object | null = null
 ): ViewBinding {
   if (
     scope === null &&
@@ -90,7 +95,9 @@ export function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (matchesViewBinding(ctx, scope, params, binding)) return binding;
+      if (binding.owner === owner && matchesViewBinding(ctx, scope, params, binding)) {
+        return binding;
+      }
     }
   }
   const binding: ViewBinding = {
@@ -113,6 +120,7 @@ export function ensureViewBinding(
     untracked: -1,
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
+    owner,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);

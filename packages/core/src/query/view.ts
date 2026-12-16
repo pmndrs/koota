@@ -128,9 +128,12 @@ class View implements QueryView<any> {
     removeTraitsFromView(this, traits);
   }
 
-  /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
+  /**
+   * Views are cached per binding on the query, so selecting every frame allocates nothing. A
+   * selection of a system's view belongs to the same system.
+   */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    const binding = ensureViewBinding(this.ctx, this.query, params);
+    const binding = ensureViewBinding(this.ctx, this.query, params, this.binding.owner);
     if (binding === this.binding) return this as unknown as QueryView<U>;
     return ensureLiveView(this.ctx, this.query, binding) as unknown as QueryView<U>;
   }
@@ -304,19 +307,21 @@ function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBi
   return view;
 }
 
-/** Resolves the live view for this run's parameters. */
+/** A parameter list keeps its identity between runs. Each system gets its own view of it. */
 export function bindQueryView(
   ctx: WorldContext,
   query: QueryInstance,
   params: QueryParameter[]
 ): QueryView<any> {
-  // A parameter list keeps its identity between runs, so each projection finds its own binding.
+  const owner = ctx.system;
   const bindings = query.viewBindings;
   for (let i = 0; i < bindings.length; i++) {
     const binding = bindings[i];
-    if (binding.params === params && binding.view !== null) return binding.view as View;
+    if (binding.owner === owner && binding.params === params && binding.view !== null) {
+      return binding.view as View;
+    }
   }
-  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params));
+  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params, owner));
 }
 
 function runQueryInstance<T extends QueryParameter[]>(
