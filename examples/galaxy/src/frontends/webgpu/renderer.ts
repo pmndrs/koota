@@ -275,7 +275,7 @@ const pointCode = /* wgsl */ `
     @location(3) @interpolate(flat) block: vec2f,
     @location(4) @interpolate(flat) radius: f32,
     @location(5) @interpolate(flat) twinkle: f32,
-    @location(6) @interpolate(flat) spikes: vec2f,
+    @location(6) @interpolate(flat) flare: vec4f,
     @location(7) @interpolate(flat) cloud: vec4f,
     @location(8) @interpolate(flat) clearing: vec4f,
     @location(9) @interpolate(flat) parent: vec4f,
@@ -308,26 +308,30 @@ const pointCode = /* wgsl */ `
 
   ${starlightCode}
 
-  // A star's light lands in one block and spills into the blocks around it. Radius is how many
-  // blocks its surface spans once the camera is close enough to see it.
-  fn placeStar(view: vec3f, clip: vec4f, light: vec3f, key: u32, corner: vec2f, radius: f32) -> Varyings {
+  // Project every stellar sample from its own position and spread its light over the disk.
+  fn placeStar(view: vec3f, clip: vec4f, light: vec3f, key: u32, corner: vec2f, disk: f32) -> Varyings {
     var out: Varyings;
     out.depth = clip.w;
     let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
     out.block = blockAt(uv * frame.viewport);
-    out.tint = light * throughDust(uv, out.depth, 0.0);
-    out.radius = radius;
+    let distance = length(view);
+    out.radius = stellarRadius(distance, luminance(light));
+    out.tint = light * throughDust(uv, out.depth, 0.0) / (1.0 + 0.45 * out.radius * out.radius);
     out.cloud = vec4f(scatter(key), 0.0);
     // Measure the direction to each star even when it is off the optical axis.
-    let ray = view.xy / length(view);
+    let ray = view.xy / distance;
     out.twinkle = twinkle(key, ray);
-    out.spikes = diffraction(ray);
+    // Keep distant associations bright but tighten their glare inside the nucleus.
+    let spread = 1.0 - 0.85 * frame.nuclearDetail * smoothstep(0.045, 0.18, distance);
     let lit = luminance(out.tint) * frame.exposure;
+    // Broaden bright disk points by one block until their own surfaces resolve.
+    let broad = disk * frame.nuclearDetail * smoothstep(0.08, 1.5, lit) * (1.0 - smoothstep(0.35, 1.0, out.radius));
+    out.flare = vec4f(diffraction(ray), spread, broad);
     let spikes = ceil(log2(lit / 15.0));
     let glare = floor(sqrt(max(log(lit / 0.15) / log(6.0), 0.0)));
     // Interpolate the distance in aura radii at full resolution across the quad.
-    let aura = 1.9 * out.radius + 2.6 * smoothstep(2.0, 14.0, lit);
-    let reach = max(clamp(max(spikes, glare), 0.0, 12.0), ceil(2.7 * aura));
+    let aura = max(1.1 * out.radius, 2.6 * smoothstep(2.0, 14.0, lit) * spread);
+    let reach = max(clamp(max(spikes, glare), ceil(broad), 12.0), ceil(2.7 * aura));
     out.corner = corner * ((reach + 0.5) / max(aura, 0.001));
     out.position = blockCorner(out.block, corner, reach, clip);
     return out;
@@ -353,20 +357,20 @@ const pointCode = /* wgsl */ `
     let key = mixBits(cluster ^ ((leaf + 1u) * 2654435769u));
     var offset: vec3f;
     var weight: f32;
-    var radius = 0.0;
+    var disk = 0.0;
     if (leaf < 8u) {
       // Resolve the cluster by its projected half-light radius in two-pixel blocks.
-      // Keep the same orbits as three broad points split into eight finer ones.
+      // Keep the same orbits as three points split into eight.
       let blocks = clusterBlocks();
       let detail = smoothstep(14.0, 34.0, blocks);
-      let grouped = sampleWeight(leaf, 3u);
       let resolved = frame.clusterShare * (1.0 - clusterGlow(blocks));
-      weight = resolved * mix(grouped, sampleWeight(leaf, 8u), detail);
-      radius = smoothstep(1.0, 8.0, blocks) * (1.0 - detail) * sqrt(grouped);
+      weight = resolved * mix(sampleWeight(leaf, 3u), sampleWeight(leaf, 8u), detail);
       offset = clusterPoint(key);
     } else {
       let orbit = vec4f(orbits[row + 1u], orbits[row + 2u], orbits[row + 3u], orbits[row + 4u]);
       offset = orbitPoint(orbit, cluster, key, age);
+      // Keep the disk's innermost orbits as fine as the compact cluster.
+      disk = smoothstep(4.0 * clusterRadius, 12.0 * clusterRadius, length(offset));
       weight = (1.0 - frame.clusterShare) * sampleWeight(leaf - 8u, each - 8u);
     }
     if (weight <= 0.0) { return out; }
@@ -378,7 +382,7 @@ const pointCode = /* wgsl */ `
     let gain = nuclearGain(view);
     let light = starlight(tint, key, weight) * share * gain * gain;
     let clip = frame.projection * vec4f(view, 1.0);
-    return placeStar(view, clip, light / (1.0 + radius * radius), key, cornerOf(index), radius);
+    return placeStar(view, clip, light, key, cornerOf(index), disk);
   }
 
   @vertex
@@ -470,8 +474,7 @@ const pointCode = /* wgsl */ `
     if (star) {
       let across = wanted / (2.0 * frame.pixel);
       let light = tint * pow(min(across, 16.0), 2.0);
-      let radius = stellarRadius(length(view.xyz), luminance(light));
-      return placeStar(view.xyz, clip, light, key, corner, radius);
+      return placeStar(view.xyz, clip, light, key, corner, 0.0);
     }
     var projected = vec3f(corner, 1.0);
     if (layer.shape < 0.5) {
@@ -516,16 +519,19 @@ const pointCode = /* wgsl */ `
       let apart = abs(delta);
       let r2 = dot(apart, apart);
       let glare = pow(6.0, -r2);
-      let strength = select(0.0, in.spikes.x, delta.y == 0.0)
-                   + select(0.0, in.spikes.y, delta.x == 0.0);
+      let strength = select(0.0, in.flare.x, delta.y == 0.0)
+                   + select(0.0, in.flare.y, delta.x == 0.0);
       let spike = 0.01 * strength * exp2(1.0 - max(apart.x, apart.y));
       let lit = luminance(in.tint) * frame.exposure;
       let spilled = min(max(max(glare, spike) - 0.15 / max(lit, 1e-6), 0.0), 0.8 / max(lit, 1e-6));
       let peak = in.tint * min(1.0, 2.0 / max(lit, 1e-6));
-      var light = select(in.tint * spilled, peak, r2 < 0.5);
-      if (in.radius > 0.0) {
+      // Give the four neighbors more light than the diagonals, without extending the spikes.
+      let edge = peak * (in.flare.w * max(0.0, 0.42 - 0.18 * r2));
+      let center = peak * (1.0 - 0.22 * in.flare.w);
+      var light = select(max(in.tint * (spilled * in.flare.z), edge), center, r2 < 0.5);
+      if (in.radius > 0.35) {
         let disk = resolvedStar(delta, in.radius, peak, strength, in.cloud.xyz);
-        light = mix(light, disk, smoothstep(0.0, 1.0, in.radius));
+        light = mix(light, disk, smoothstep(0.35, 1.5, in.radius));
       }
       if (lit > 2.0 || in.radius > 0.0) {
         let aura = exp2(-dot(in.corner, in.corner));

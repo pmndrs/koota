@@ -1,4 +1,9 @@
 export const dustFlowCode = /* wgsl */ `
+  // Resolve smaller folds in both the surrounding gas and the streams feeding the nucleus.
+  fn interiorDetail() -> f32 {
+    return 1.0 - smoothstep(0.075, 0.3, frame.distance);
+  }
+
   // Backtrack a parcel in log parsecs and azimuth. Positive rotation carries +z toward +x.
   fn dustSource(p: vec3f, radius: f32) -> vec3f {
     let a = frame.rotation;
@@ -66,7 +71,11 @@ export const inflowCode = /* wgsl */ `
     // In the outer shell only the cool stream contributes.
     let warmth = smoothstep(0.75, 5.6, depth);
     let cool = mix(vec3f(0.27, 0.45, 0.72), vec3f(0.69, 0.34, 0.21), warmth);
-    let edgeLight = mix(cool, vec3f(0.93, 0.74, 0.59), 0.65 * smoothstep(0.45, 2.6, body));
+    // Light the thin folds and shade the dense interiors of the outer streams.
+    let rim = smoothstep(0.16, 0.64, folds.g);
+    let core = smoothstep(0.003, 0.06, folds.r + 0.5 * bank.r);
+    let relief = 1.0 + 0.32 * interiorDetail() * shell * (rim - core);
+    let edgeLight = mix(cool, vec3f(0.93, 0.74, 0.59), 0.65 * smoothstep(0.45, 2.6, body)) * relief;
     let outer = 0.135 * frame.flux * frame.supply;
     if (shell == 1.0) { return vec4f(edgeLight, outer * streams * column / width); }
 

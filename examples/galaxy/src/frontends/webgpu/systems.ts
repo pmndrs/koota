@@ -28,13 +28,13 @@ export function moveCamera(world: World) {
   updateCamera(world.get(OrbitCamera)!, world.get(Pace)!.seconds, canvas.width / canvas.height);
 }
 
-// Hold exposure while the halo cools so a brightening core can't dim the outskirts.
-// Once stars form, let the camera adapt to the fading galaxy over about a second.
+// Hold the opening exposure while the halo cools. Once stars form, allow
+// a third of a stop less light in bright galaxies and adapt over about a second.
 export function adaptExposure(world: World) {
   const renderer = world.get(WebGPURenderer)!;
   const { brightness } = renderer;
-  const target = renderer.layers.stars.count > 0 && brightness > 0 ? 0.0027 / brightness : 0;
-  const exposure = Math.min(Math.max(target, 1 / 0.6), 400);
+  const target = renderer.layers.stars.count > 0 && brightness > 0 ? 0.0027 / brightness : 1 / 0.6;
+  const exposure = Math.min(Math.max(target, 1 / 0.75), 400);
   renderer.exposure *= (exposure / renderer.exposure) ** (1 - Math.exp(-world.get(Pace)!.seconds));
 }
 

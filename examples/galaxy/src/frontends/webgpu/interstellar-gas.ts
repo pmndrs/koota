@@ -178,6 +178,7 @@ const computeCode = /* wgsl */ `
     let dir = (vec4f(uv, -1.0, 0.0) * frame.view).xyz;
     let eye = (vec4f(0.0, 0.0, frame.distance, 0.0) * frame.view).xyz;
     let slope = length(dir);
+    let detail = interiorDetail();
     var glow = vec3f(0.0);
     var column = 0.0;
     var start = 0.0;
@@ -203,6 +204,15 @@ const computeCode = /* wgsl */ `
           let opacity = 0.22 + 4.4 * shape.x + 0.48 * shape.y;
           let emission = 0.21 + 2.8 * shape.y + 0.24 * shape.x;
           gas *= mix(vec4f(vec3f(emission), opacity), vec4f(1.0), smoothstep(1.45, 2.7, depth));
+          // Carry finer folds with the same flow. Bright edges scatter light
+          // while dense knots obscure both the gas and stars behind them.
+          if (detail > 0.0 && depth < 0.5) {
+            let fine = folds(frame.origin + p, 3.8, 0.2 + 3.0 * depth, 4.0);
+            let edge = (0.4 + 3.8 * fine.y * fine.y) * (1.0 - 0.7 * fine.x);
+            let dust = 0.5 + 0.5 * fine.y + 2.7 * fine.x;
+            let weight = 0.55 * detail * (1.0 - smoothstep(0.08, 0.5, depth));
+            gas *= mix(vec4f(1.0), vec4f(vec3f(edge), dust), weight);
+          }
         }
         glow += gas.rgb * exp(-dustDepth(column + 0.5 * gas.a, 1.5) * 0.92);
         column += gas.a;

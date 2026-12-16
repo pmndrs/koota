@@ -196,12 +196,13 @@ export const starlightCode = /* wgsl */ `
     return 1.0 + 0.09 * sin(t + phase + angle) + 0.055 * sin(2.3 * t + 2.0 * phase - angle);
   }
 
-  // Only a pass within 30 pc reveals a surface. Exaggerate the radius of
-  // a stellar sample up to 0.14 pc, then project it in two-pixel blocks.
+  // Exaggerate the radius of a bright sample up to 0.08 pc. Soften the
+  // closest passes and resolve a surface only as it spans a pixel block.
   fn stellarRadius(distance: f32, light: f32) -> f32 {
-    let flyby = 1.0 - smoothstep(0.01, 0.03, distance);
-    let radius = 0.00014 * sqrt(light / (light + 6.0));
-    return flyby * radius * frame.scale / (2.0 * frame.pixel * distance);
+    let radius = 0.00008 * sqrt(light / (light + 4.0));
+    let depth = sqrt(distance * distance + 0.01 * 0.01);
+    let blocks = radius * frame.scale / (2.0 * frame.pixel * depth);
+    return blocks * smoothstep(0.2, 0.6, blocks);
   }
 
   // Dither the surface in the star's own blocks so the pattern travels with it.
@@ -211,7 +212,7 @@ export const starlightCode = /* wgsl */ `
     let rim = max(0.05 * white, mix(white, tint, 2.2));
     let threshold = dither(delta);
     let level = floor(4.0 * smoothstep(0.0, radius + 0.5, r) + threshold);
-    var disk = mix(mix(tint, white, 0.55), 0.32 * rim, level * 0.25);
+    var disk = mix(mix(tint, white, 0.55), 0.14 * rim, level * 0.25);
     // A flyby resolves mottling on the visible hemisphere and a darker limb.
     if (radius > 8.0 && r < radius) {
       let xy = delta * vec2f(1.0, -1.0) / radius;

@@ -865,7 +865,7 @@ await test('a new snapshot continues from the displayed position without jumping
   assert.equal(advance(1), 2);
 });
 
-await test('exposure stays steady during collapse and can follow fading stars', (t) => {
+await test('exposure holds during collapse, drops for bright stars and recovers as they fade', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
   const renderer = { exposure: 1, brightness: 0.003, layers: { stars: { count: 0 } } } as Renderer;
@@ -878,6 +878,11 @@ await test('exposure stays steady during collapse and can follow fading stars', 
   assert.equal(renderer.exposure, initial);
 
   renderer.layers.stars.count = 1;
+  renderer.brightness = 0.003;
+  adaptExposure(world);
+  assert.ok(renderer.exposure < initial);
+
+  renderer.brightness = 0.0008;
   adaptExposure(world);
   assert.ok(renderer.exposure > initial);
 });
