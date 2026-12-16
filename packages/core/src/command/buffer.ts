@@ -172,6 +172,12 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
     ctx.unsettled = false;
     ctx.deferDepth--;
   }
+  if (ctx.atChange.length !== 0) {
+    // Work that waits for a structural change keeps the world unsettled, so the change comes
+    // through here. It runs once a row has moved since it was asked for.
+    if (ctx.deferDepth === 0 && ctx.archetypes.revision !== ctx.changeMark) runChangeWork(ctx);
+    else ctx.unsettled = true;
+  }
   if (ctx.atRest.length !== 0 && ctx.deferDepth === 0) runRestWork(ctx);
   if (failure) throw failure.error;
 }
@@ -184,6 +190,26 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
 export function runAtRest(ctx: WorldContext, work: RestWork) {
   if (!ctx.atRest.includes(work)) ctx.atRest.push(work);
   ctx.unsettled = true;
+}
+
+/**
+ * Asks for work that moves rows on the engine's own account to run at the app's next structural
+ * change. Rows move only when the app changes them, so a read can leave the rows it was handed
+ * alone until then. Asking twice for the same work runs it once.
+ */
+export function runAtChange(ctx: WorldContext, work: RestWork) {
+  if (!ctx.atChange.includes(work)) ctx.atChange.push(work);
+  ctx.changeMark = ctx.archetypes.revision;
+  ctx.unsettled = true;
+}
+
+/** The list is taken first, so work that has to run again waits for the next change. */
+function runChangeWork(ctx: WorldContext) {
+  const work = ctx.atChange;
+  ctx.atChange = [];
+  for (let i = 0; i < work.length; i++) {
+    if (work[i](ctx) === true) runAtChange(ctx, work[i]);
+  }
 }
 
 /** The list is taken first, so work that asks for more work starts the next list. */

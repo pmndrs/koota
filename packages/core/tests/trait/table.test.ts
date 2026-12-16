@@ -156,6 +156,10 @@ describe('trait storage', () => {
       }
     }
 
+    // A walk moves no rows, so Heat waits for the next change that does.
+    expect([Heat.storage, Flicker.storage]).toEqual(['sparse', 'sparse']);
+    world.spawn(Position);
+
     expect([Heat.storage, Flicker.storage]).toEqual(['table', 'sparse']);
     expect(members(heated)).toEqual(members(entities.filter((_, i) => i % 2 === 0)));
     expect(entities[4].get(Heat)).toEqual({ value: 4 });

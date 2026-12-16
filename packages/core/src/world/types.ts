@@ -103,6 +103,12 @@ export type WorldContext = {
   unsettled: boolean;
   /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
   atRest: RestWork[];
+  /**
+   * Work that moves rows on the engine's own account, waiting for the app's next structural
+   * change, and the graph revision it was last asked for at.
+   */
+  atChange: RestWork[];
+  changeMark: number;
   /** A weak reference to this context, made once, for the lists that must not keep the world. */
   ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */

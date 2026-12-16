@@ -206,7 +206,7 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens as part of a spawn, add, removal or destroy that moves a row, never during a walk or another read. It keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
 
 ### Specifying storage
 

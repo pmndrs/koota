@@ -1,9 +1,14 @@
 import { findWithoutArchetype } from '../archetype/graph';
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
-import { runAtRest } from '../command/buffer';
+import { runAtChange } from '../command/buffer';
 import { $internal } from '../internal';
-import { isMovableTag, requestStorage, reviewStorage, reviewTagSplits } from '../trait/promotion';
+import {
+  isMovableTag,
+  requestStorageAtChange,
+  reviewStorage,
+  reviewTagSplits,
+} from '../trait/promotion';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
@@ -134,10 +139,10 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
   query.reviewWalks *= 2;
   const named = query.traitInstances;
   for (let i = 0; i < named.length; i++) {
-    if (!named[i].splits) requestStorage(ctx, named[i].trait);
+    if (!named[i].splits) requestStorageAtChange(ctx, named[i].trait);
   }
   if (query.nodes === null || query.nodes.length < 16) return;
-  runAtRest(ctx, () => {
+  runAtChange(ctx, () => {
     // A move finds the query's archetypes again, so they are read after each one.
     let nodes = query.nodes;
     if (nodes === null || nodes.length < 16) return;

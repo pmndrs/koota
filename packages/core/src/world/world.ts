@@ -136,6 +136,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     pendingScopes: [],
     unsettled: false,
     atRest: [],
+    atChange: [],
+    changeMark: 0,
     ref: null,
     destroyQueue: [],
     targetFlags: [],
@@ -512,6 +514,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
     ctx.atRest.length = 0;
+    ctx.atChange.length = 0;
     ctx.reservedKeys = [];
     ctx.reservedKeyCount = 0;
     ctx.pendingScopes = [];

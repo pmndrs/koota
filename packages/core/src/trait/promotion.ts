@@ -24,7 +24,7 @@ import { findWithoutArchetype } from '../archetype/graph';
 import { enterTables, leaveTables } from '../archetype/merge';
 import { ensureTraitTable, sharedSpace } from '../archetype/space';
 import type { Archetype } from '../archetype/types';
-import { holdsRows, runAtRest } from '../command/buffer';
+import { holdsRows, runAtChange, runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
 import { moveEntityAccess } from '../storage/entity-access';
@@ -58,6 +58,16 @@ export function requestStorage(ctx: WorldContext, trait: Trait) {
   // One review per trait, so asking again while it waits adds nothing.
   const review = (context.review ??= () => reviewStorage(trait));
   if (holdsRows(ctx) || review() === true) runAtRest(ctx, review);
+}
+
+/**
+ * Asks for a trait's storage to be reviewed on what walks have shown. A walk is a read and a
+ * read moves no rows, so a trait that belongs elsewhere moves at the app's next structural change.
+ */
+export function requestStorageAtChange(ctx: WorldContext, trait: Trait) {
+  const context = trait[$internal] as WritableContext;
+  if (!isMovable(context) || chooseStorage(trait) === context.storage) return;
+  runAtChange(ctx, (context.review ??= () => reviewStorage(trait)));
 }
 
 /**

@@ -104,7 +104,7 @@ actions(world).spawnPlayer()
 - `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
-- Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. Leave traits undeclared by default.
+- Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. A move only happens as part of a structural change, never in a read. Leave traits undeclared by default.
 - Set the storage before any world sees the trait and Koota never moves it. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
 **Relations**
