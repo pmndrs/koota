@@ -160,10 +160,7 @@ export interface MutableOrderedView<T extends QueryParameter[] = []> extends Ent
 export type ViewBinding = {
   /** The storage epoch the binding was last checked in, with what it takes to make it again. */
   epoch: number;
-  /**
-   * How many times it has been made. A check that finds none of its traits moved keeps it.
-   * Buffers prepared for an earlier one are prepared again.
-   */
+  /** The storage epoch it was last made in. A check that finds none of its traits moved keeps it. */
   built: number;
   ctx: WorldContext | null;
   scope: ViewScope | null;
@@ -201,12 +198,6 @@ export type ViewBinding = {
   filter: MarkTest | null;
   /** The system the binding belongs to. Only queries made while that system runs find it. */
   owner: object | null;
-  /**
-   * How many arguments a system's walk passes its callback, which is the most a callback it has
-   * walked declares. Zero passes them all, as every shared binding does. Negative until the first
-   * walk.
-   */
-  declared: number;
 };
 
 /** What a supplier's live view tells a walk of its sequence. */

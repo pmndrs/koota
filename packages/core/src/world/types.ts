@@ -61,11 +61,6 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** The system now running. A query made while one runs resolves to a view of the system's own. */
   system: object | null;
-  /**
-   * The graph revision when code outside any system was last handed tables. Until a row moves
-   * they may still be read, so the end of a system moves none while the two are equal.
-   */
-  tablesMark: number;
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */

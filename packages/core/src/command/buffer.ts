@@ -203,16 +203,6 @@ export function runAtChange(ctx: WorldContext, work: RestWork) {
   ctx.unsettled = true;
 }
 
-/**
- * Runs the work that waits for a structural change at the end of a system, a point the app
- * marks as safe. Tables handed out inside a system are good until it returns. Tables handed out
- * to code outside any system are good until a row moves, so the work waits for that while such
- * tables may still be read.
- */
-export function runChangeWorkEarly(ctx: WorldContext) {
-  if (ctx.deferDepth === 0 && ctx.archetypes.revision !== ctx.tablesMark) runChangeWork(ctx);
-}
-
 /** The list is taken first, so work that has to run again waits for the next change. */
 function runChangeWork(ctx: WorldContext) {
   const work = ctx.atChange;

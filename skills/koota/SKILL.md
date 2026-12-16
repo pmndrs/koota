@@ -77,8 +77,6 @@ actions(world).spawnPlayer()
 **Systems**
 
 - Create a system once at module level with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Never create one per frame or in a loop, since each keeps compiled walks.
-- Inside a system a walk passes the callback only the arguments it names. Name the entity and index as plain parameters to receive them.
-- Use `tables()` taken inside a system before it returns. Koota may move a trait's storage when the outermost system ends.
 - A plain `function update(world: World)` still works. Functions that walk the same query with different callbacks share one walk and slow each other down, which `system` avoids.
 
 **Reading and writing**

@@ -10,7 +10,7 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Archetype](src/archetype/)**. A group of entities in a world that share the same set of table traits. Their trait values and sparse traits can differ. Adding or removing a table trait moves an entity to another archetype.
 
-**[Table](src/query/tables.ts)**. The rows of one archetype. A query hands out the columns of its tables as they are stored. They are good until entities enter, leave or move, and inside a system until it returns. Writes to a column are visible immediately and skip change detection.
+**[Table](src/query/tables.ts)**. The rows of one archetype. A query hands out the columns of its tables as they are stored. They are good until entities enter, leave or move. Writes to a column are visible immediately and skip change detection.
 
 **[Storage](src/storage/)**. How a world organizes a trait’s records. With `table` storage, the default, records are grouped by archetype. With `sparse` storage, an entity can gain or lose the trait without changing archetypes. Which one a trait uses is the trait domain’s choice.
 
@@ -28,6 +28,6 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Command](src/command/)**. An operation captured as data so the world can decide when to apply it. Commands normally run immediately. During a **defer scope**, such as a view’s `each` walk, a hook, or another command, new commands wait in a **buffer**. They run in order when the outermost scope ends. A command’s **phases** determine what hooks can observe. When adding traits, the world **writes** all the new traits, **reconciles** affected queries, then **notifies** add hooks. Before removing traits or destroying an entity, it notifies removal hooks while they can still read all the entity’s traits. A command that changes several things runs them as one **batch**, which holds the later phases until every domain has written its part. The world has **settled** when the buffer is empty. A settled world with no open defer scopes is **at rest** and can safely change a trait’s storage.
 
-**[System](src/system/)**. A function of the world that an app runs in order with others, such as one step of a frame. While a system runs, the views of its queries are its own, so their walks are compiled for it alone and pass a callback only what it names. The end of the outermost system is a point where the world may move rows on its own account.
+**[System](src/system/)**. A function of the world that an app runs in order with others, such as one step of a frame. While a system runs, the views of its queries are its own, so their walks are compiled for it alone.
 
 **[Actions](src/actions.ts)**. A group of named operations that read or write a world’s data. An action such as `equip` can link a character to an item and update the character’s traits.

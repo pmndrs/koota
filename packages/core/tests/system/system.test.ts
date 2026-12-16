@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, f64, Global, Read, system, trait, type Entity, type World } from '../../src';
+import { createWorld, Global, Read, system, trait, type World } from '../../src';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -69,40 +69,6 @@ describe('System', () => {
     ]);
   });
 
-  it('passes the entity and the index to every callback that takes them', () => {
-    const entities = [world.spawn(Position({ x: 5 })), world.spawn(Position({ x: 6 }))];
-    const seen: unknown[][] = [];
-    const walk = system((world: World, callback: (...args: any[]) => void) => {
-      world.query(Position).each(callback);
-    });
-
-    // A callback that declares only the trait comes first, so the walk starts out passing less.
-    walk(world, (position: { x: number }) => seen.push([position.x]));
-    walk(world, (position: { x: number }, entity: Entity) => seen.push([position.x, entity]));
-    walk(world, (_: unknown, entity: Entity, index: number) => seen.push([entity, index]));
-    walk(world, (_: unknown, ...rest: unknown[]) => seen.push(rest));
-    walk(world, (_: unknown, entity: Entity = 0 as Entity, index = -1) => seen.push([entity, index]));
-    walk(world, function () {
-      // oxlint-disable-next-line prefer-rest-params -- The arguments object is what is tested.
-      seen.push([arguments[1], arguments[2]]);
-    });
-
-    expect(seen).toEqual([
-      [5],
-      [6],
-      [5, entities[0]],
-      [6, entities[1]],
-      [entities[0], 0],
-      [entities[1], 1],
-      [entities[0], 0],
-      [entities[1], 1],
-      [entities[0], 0],
-      [entities[1], 1],
-      [entities[0], 0],
-      [entities[1], 1],
-    ]);
-  });
-
   it('gives a selection inside a system the selected traits', () => {
     const entity = world.spawn(Position({ x: 1 }), Velocity);
     const read = system((world: World) => {
@@ -160,65 +126,5 @@ describe('System', () => {
     world.spawn(Position);
     expect([count(world), count(other)]).toEqual([1, 2]);
     other.destroy();
-  });
-
-  it('hands out the tables of a system until it returns', () => {
-    const Mass = trait({ value: f64(1) });
-    for (let i = 0; i < 8; i++) world.spawn(Mass({ value: i }));
-    const sum = system((world: World) => {
-      let total = 0;
-      for (const [mass, { count }] of world.query(Mass).tables()) {
-        for (let row = 0; row < count; row++) total += mass.value[row];
-      }
-      return total;
-    });
-
-    expect(sum(world)).toBe(28);
-    world.spawn(Mass({ value: 2 }));
-    expect(sum(world)).toBe(30);
-  });
-
-  describe('storage', () => {
-    // Churn sends a trait to sparse storage. Then it settles on every point.
-    function settleHeat() {
-      const Heat = trait({ value: 0 });
-      const points = Array.from({ length: 64 }, () => world.spawn(Position));
-      for (let frame = 0; frame < 40; frame++) {
-        for (const point of points) {
-          point.add(Heat);
-          point.remove(Heat);
-        }
-      }
-      for (const point of points) point.add(Heat({ value: 1 }));
-      expect(Heat.storage).toBe('sparse');
-      const warm = system((world: World) => {
-        world.query(Position, Heat).each((position, heat) => {
-          position.x += heat.value;
-        });
-      });
-      return { Heat, points, warm };
-    }
-
-    it('lets a trait return to tables at the end of a system in a world at rest', () => {
-      const { Heat, points, warm } = settleHeat();
-      for (let frame = 0; frame < 10_000; frame++) warm(world);
-
-      expect(Heat.storage).toBe('table');
-      expect(points[63].get(Position)!.x).toBe(10_000);
-    });
-
-    it('leaves tables taken outside a system alone until a row moves', () => {
-      const { Heat, warm } = settleHeat();
-      const [held, { count }] = world.query(Position).tables()[0];
-      for (let frame = 0; frame < 10_000; frame++) warm(world);
-
-      expect(Heat.storage).toBe('sparse');
-      expect(count).toBe(64);
-      expect(held.x[63]).toBe(10_000);
-
-      world.spawn();
-      warm(world);
-      expect(Heat.storage).toBe('table');
-    });
   });
 });

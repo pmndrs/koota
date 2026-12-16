@@ -1225,11 +1225,7 @@ updateMovement(world)
 ```
 
 > 👉 **What a system changes**<br>
-> A system reads and writes the world like any function. [Three things](docs/world/introduction.md#systems) differ while it runs:
->
-> - **Its walks are its own.** Functions that walk one query with different callbacks slow each other down several times over. A system's walks are compiled for it alone.
-> - **A walk passes what its callback names.** A callback that names no entity or index is not handed them, which brings `each` close to a loop over `tables()`.
-> - **Storage settles when it returns.** Koota may move a trait between table and sparse storage at the end of a system, so use the `tables()` taken in a system before it returns.
+> A system reads and writes the world like any function. What differs is that [its walks are its own](docs/world/introduction.md#systems). Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
 
 ### Query tips for the curious
 

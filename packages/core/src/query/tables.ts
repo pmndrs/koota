@@ -26,8 +26,6 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
   const graph = ctx.archetypes;
-  // Code outside any system may read its tables until a row moves.
-  if (ctx.system === null) ctx.tablesMark = graph.revision;
   if (graph.leaving !== undefined) guardDyingRow(query, graph);
   const globals = cache.globals;
   const values = globals === null ? null : readGlobals(ctx, globals, cache.values);
