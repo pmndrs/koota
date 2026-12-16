@@ -58,11 +58,14 @@ function appendRow(archetype: Archetype, entity: Entity): number {
  */
 function growArchetype(archetype: Archetype, capacity: number) {
   const { id, instances } = archetype;
+  const starts = archetype.columns.starts;
   if (archetype.capacity === 0) {
-    for (let i = 0; i < instances.length; i++) allocateColumns(instances[i], id, capacity);
+    for (let i = 0; i < instances.length; i++) {
+      allocateColumns(instances[i], id, capacity, starts[i]);
+    }
   } else {
     for (let i = 0; i < instances.length; i++) {
-      if (growArchetypeColumns(instances[i], id, capacity)) {
+      if (growArchetypeColumns(instances[i], id, capacity, starts[i])) {
         archetype.columns.fillDefaults = undefined;
       }
     }

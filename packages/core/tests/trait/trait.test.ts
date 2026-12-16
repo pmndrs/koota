@@ -8,6 +8,7 @@ import {
   record,
   relation,
   required,
+  setColumnStagger,
   trait,
   u8,
   type Entity,
@@ -335,6 +336,20 @@ describe('Trait', () => {
       }
     });
     expect(first.get(Pixel)!.rgba).toEqual([1, 2, 3, 4]);
+  });
+
+  it('starts large columns at their buffers when the column stagger is off', () => {
+    setColumnStagger(false);
+    try {
+      const Body = trait({ mass: f64(0), speed: f64(0) });
+      for (let i = 0; i < 4096; i++) world.spawn(Body({ mass: i, speed: -i }));
+
+      const [{ mass, speed }] = world.query(Body).tables()[0];
+      expect(new Float64Array(mass.buffer)[4095]).toBe(4095);
+      expect(new Float64Array(speed.buffer)[4095]).toBe(-4095);
+    } finally {
+      setColumnStagger(true);
+    }
   });
 
   it.each(['table', 'sparse'] as const)(

@@ -148,17 +148,39 @@ function ensureObjectTemplate(field: unknown): unknown[] {
   return template;
 }
 
-/** Create a packed column, interleaving tuple elements for each row. */
-export function createColumn(field: unknown, capacity = PAGE_SIZE): Column {
+let columnStagger = true;
+
+/**
+ * Turns the stagger of large typed columns on or off for columns created from now on. With it
+ * off every column starts at the start of its buffer.
+ */
+export function setColumnStagger(enabled: boolean) {
+  columnStagger = enabled;
+}
+
+/**
+ * Create a packed column, interleaving tuple elements for each row. The slot is the place a
+ * column has among the columns of its table.
+ */
+export function createColumn(field: unknown, capacity = PAGE_SIZE, slot = 0): Column {
   if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
   if (field instanceof NumericField) {
     const stride = typeof field.value === 'number' ? 1 : field.value.length;
     const length = capacity * stride;
-    const SharedView: new (buffer: SharedArrayBuffer) => NumericColumn = field.array;
+    const bytes = length * field.array.BYTES_PER_ELEMENT;
+    // Buffers of one size are placed a power of two apart in memory, where a walk that reads
+    // and writes several columns row by row runs several times slower. Each large column of a
+    // table starts a different number of cache lines into its buffer, which keeps them apart.
+    // See https://github.com/Kobzol/hardware-effects/blob/master/4k-aliasing/README.md
+    const offset = columnStagger && bytes >= 16384 ? (slot & 63) * 64 : 0;
+    const Buffer =
+      field.shared && typeof SharedArrayBuffer !== 'undefined' ? SharedArrayBuffer : ArrayBuffer;
+    const View: new (buffer: ArrayBufferLike, offset: number, length: number) => NumericColumn =
+      field.array;
     const column =
-      field.shared && typeof SharedArrayBuffer !== 'undefined'
-        ? new SharedView(new SharedArrayBuffer(length * field.array.BYTES_PER_ELEMENT))
-        : new field.array(length);
+      offset === 0 && Buffer === ArrayBuffer
+        ? new field.array(length)
+        : new View(new Buffer(bytes + offset), offset, length);
     // A missing table term reads the single default row at archetype zero.
     if (capacity === 1) {
       if (typeof field.value === 'number') column[0] = field.value;
@@ -196,13 +218,15 @@ function growObjectColumn(page: unknown[], field: unknown, capacity: number) {
 /**
  * Extend existing columns to a larger capacity and report if any changed identity. Every
  * field must already have a column at pageId with the same entity capacity. A page of rows by
- * entity id stops at PAGE_SIZE. The column of an archetype has no such limit.
+ * entity id stops at PAGE_SIZE. The column of an archetype has no such limit, and its first
+ * field has the slot given.
  */
 export function growColumns(
   schema: Record<string, unknown>,
   store: Record<string, Column[]> & PageCache,
   pageId: number,
-  capacity: number
+  capacity: number,
+  slot = 0
 ) {
   const columns = store[$pages]?.[pageId];
   let replaced = false;
@@ -210,7 +234,7 @@ export function growColumns(
     const field = schema[key];
     const page = store[key][pageId];
     if (!Array.isArray(page)) {
-      const next = createColumn(field, capacity) as NumericColumn;
+      const next = createColumn(field, capacity, slot) as NumericColumn;
       next.set(page);
       store[key][pageId] = next;
       if (columns) columns[key] = next;
@@ -218,6 +242,7 @@ export function growColumns(
     } else if (typeof field === 'number') growNumberColumn(page as number[], field, capacity);
     else if (isNumberTuple(field)) growNumberTupleColumn(page as number[], field, capacity);
     else growObjectColumn(page, field, capacity);
+    slot++;
   }
   return replaced;
 }
