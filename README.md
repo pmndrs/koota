@@ -797,7 +797,7 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 #### Row
 
-The `Row` term hands `each` and `get` where an entity is stored: its table and its row there. Use it to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
+The `Row` term hands `each` and `get` an entity's table and its row in that table. Use it to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
 
 ```js
 import { Row } from 'koota'

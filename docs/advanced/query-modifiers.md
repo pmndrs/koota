@@ -184,7 +184,7 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 
 ## Row
 
-The `Row` term hands `each` and `get` where an entity is stored: its table and its row there. `row.table` is the table [`tables()`](../query/introduction.md#whole-tables) hands out, and `row.index` is the entity's row in it.
+The `Row` term hands `each` and `get` an entity's table and its row in that table. `row.table` is the table [`tables()`](../query/introduction.md#whole-tables) hands out, and `row.index` is the entity's row in it.
 
 ```js
 import { Row } from 'koota'
