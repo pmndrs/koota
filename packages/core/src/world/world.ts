@@ -131,8 +131,13 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     targetQueries: [],
     commands: [],
     commandCount: 0,
+    reservedKeys: [],
+    reservedKeyCount: 0,
+    pendingScopes: [],
     unsettled: false,
     atRest: [],
+    atChange: [],
+    changeMark: 0,
     ref: null,
     destroyQueue: [],
     targetFlags: [],
@@ -141,6 +146,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyed: false,
     entitySubscribedInstances: new Set(),
     deferDepth: 0,
+    scopeDepth: 0,
     writeBatch: createWriteBatch(),
     settledCallbacks: undefined,
     settledQueue: [],
@@ -508,6 +514,10 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
     ctx.atRest.length = 0;
+    ctx.atChange.length = 0;
+    ctx.reservedKeys = [];
+    ctx.reservedKeyCount = 0;
+    ctx.pendingScopes = [];
     keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;

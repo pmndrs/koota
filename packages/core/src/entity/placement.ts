@@ -85,7 +85,7 @@ function prepareTraits(
     instances.push(instance);
     values.push(value);
   }
-  if (hasKeys) prepareIdentifiers(instances, values);
+  if (hasKeys) prepareIdentifiers(ctx, entity, instances, values);
   return archetype;
 }
 
@@ -183,14 +183,25 @@ function stageIdentifier(
   }
 }
 
-function prepareIdentifiers(instances: TraitInstance[], values: unknown[]) {
+function prepareIdentifiers(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  values: unknown[]
+) {
   for (let i = instances.length - 1; i >= 0; i--) {
-    if (instances[i].identifier) prepareIdentifier(instances, values, i);
+    if (instances[i].identifier) prepareIdentifier(ctx, entity, instances, values, i);
   }
 }
 
 /** Resolve a scoped key against the final parent and install the edge before the key. */
-function prepareIdentifier(instances: TraitInstance[], values: unknown[], index: number) {
+function prepareIdentifier(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  values: unknown[],
+  index: number
+) {
   const instance = instances[index];
   const pair = values[index] as IdentifierPair;
   const scope = pair.identifier[$internal].scope;
@@ -199,7 +210,7 @@ function prepareIdentifier(instances: TraitInstance[], values: unknown[], index:
     for (let i = 0; i < instances.length; i++) {
       if (instances[i].trait !== scope[$internal].trait) continue;
       const parent = values[i] as Entity;
-      canClaimIdentifier(pair, owners.scopes?.get(parent)?.get(pair.target));
+      canClaimIdentifier(ctx, entity, pair, owners.scopes?.get(parent)?.get(pair.target));
       if (i > index) {
         const edge = instances[i];
         instances.copyWithin(index + 1, index, i);
@@ -210,5 +221,5 @@ function prepareIdentifier(instances: TraitInstance[], values: unknown[], index:
       return;
     }
   }
-  canClaimIdentifier(pair, owners.owners.get(pair.target));
+  canClaimIdentifier(ctx, entity, pair, owners.owners.get(pair.target));
 }

@@ -1,15 +1,21 @@
 import { bench, group } from '@pmndrs/labs';
-import { access, createQuery, createWorld, record, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Read, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Link = trait({ to: 0 });
-const positions = access(Position);
-const links = access(Link);
 
-/** Each entity reads the position of another it links to, as a child reads its parent's. */
-group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
+/**
+ * Each entity reads the position of another it links to, as a child reads its parent's. The rows
+ * differ only in how that read is made.
+ *
+ * Every callback is made once and keeps what it read by its place in the walk. A callback made
+ * for each walk that reads a const from outside stops V8 from hoisting anything out of the loop,
+ * which costs a row more than the read measured here. A total kept outside the callback would
+ * make every step wait on the one before it.
+ */
+group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
   const setup = () => {
     const world = createWorld();
     const entities: Entity[] = [];
@@ -19,100 +25,80 @@ group(`read linked entity ${COUNT} @query @query-walk @get`, () => {
       );
     }
     const query = createQuery(Position, Link);
-    return { world, query, entities };
+    const seen: number[] = Array.from({ length: COUNT }, () => 0.5);
+    const checksum = () => {
+      world.destroy();
+      return seen.reduce((sum, value) => sum + value, 0);
+    };
+    return { world, query, entities, seen, checksum };
   };
 
-  bench('each + entity.get(Position)', function* () {
+  bench('entity.get(Position)', function* () {
     warmWalks();
-    const { world, query, entities } = setup();
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        const other = entities[link.to].get(Position)!;
-        sums.x += other.x + other.y;
-      });
+    const { world, query, entities, seen, checksum } = setup();
+    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+      const other = entities[link.to].get(Position)!;
+      seen[i] = other.x + other.y;
     };
-    world.destroy();
-    return sums.x;
-  });
+    yield () => {
+      world.query(query).each(read);
+    };
+    return checksum();
+  }).batch(true);
 
-  bench('each + entity.get(out)', function* () {
+  bench('entity.get(Position, out)', function* () {
     warmWalks();
-    const { world, query, entities } = setup();
+    const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        entities[link.to].get(Position, other);
-        sums.x += other.x + other.y;
-      });
+    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+      entities[link.to].get(Position, other);
+      seen[i] = other.x + other.y;
     };
-    world.destroy();
-    return sums.x;
-  });
+    yield () => {
+      world.query(query).each(read);
+    };
+    return checksum();
+  }).batch(true);
 
-  bench('each + world.get(out)', function* () {
+  bench('world.get(entity, Position, out)', function* () {
     warmWalks();
-    const { world, query, entities } = setup();
+    const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        world.get(entities[link.to], Position, other);
-        sums.x += other.x + other.y;
-      });
+    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+      world.get(entities[link.to], Position, other);
+      seen[i] = other.x + other.y;
     };
-    world.destroy();
-    return sums.x;
-  });
+    yield () => {
+      world.query(query).each(read);
+    };
+    return checksum();
+  }).batch(true);
 
-  bench('each + access.read', function* () {
+  bench('view.get(entity)', function* () {
     warmWalks();
-    const { world, query, entities } = setup();
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        const other = positions.read(world, entities[link.to]);
-        sums.x += other.x + other.y;
-      });
+    const { world, query, entities, seen, checksum } = setup();
+    const positions = world.query(query).select(Read(Position));
+    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+      const other = positions.get(entities[link.to]);
+      seen[i] = other.x + other.y;
     };
-    world.destroy();
-    return sums.x;
-  });
+    yield () => {
+      world.query(query).each(read);
+    };
+    return checksum();
+  }).batch(true);
 
-  bench('each + access.readInto', function* () {
+  bench('view.get(entity) of two traits', function* () {
     warmWalks();
-    const { world, query, entities } = setup();
-    const out = record(Position);
-    const sums = { x: 0 };
-    yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        const other = positions.readInto(world, entities[link.to], out);
-        sums.x += other.x + other.y;
-      });
+    const { world, query, entities, seen, checksum } = setup();
+    const linked = world.query(query).select(Read(Position, Link));
+    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+      const [other, otherLink] = linked.get(entities[link.to]);
+      seen[i] = other.x + other.y + otherLink.to;
     };
-    world.destroy();
-    return sums.x;
-  });
-
-  bench('each + access.read of two traits', function* () {
-    warmWalks();
-    const { world, query, entities } = setup();
-    const sums = { x: 0 };
     yield () => {
-      sums.x = 0;
-      world.query(query).each((_position, link) => {
-        const entity = entities[link.to];
-        const other = positions.read(world, entity);
-        sums.x += other.x + other.y + links.read(world, entity).to;
-      });
+      world.query(query).each(read);
     };
-    world.destroy();
-    return sums.x;
-  });
+    return checksum();
+  }).batch(true);
 });

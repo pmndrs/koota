@@ -4,17 +4,9 @@ import { Transform } from '../../motion/traits';
 import { SceneObject } from './traits';
 
 export function syncThreeTransforms(world: World) {
-  world.query(R(Transform, SceneObject)).eachRow((transform, objects, row) => {
-    const object = objects[row];
-    const p = row * 3;
-    object.position.set(transform.position[p], transform.position[p + 1], transform.position[p + 2]);
-    const q = row * 4;
-    object.quaternion.set(
-      transform.quaternion[q],
-      transform.quaternion[q + 1],
-      transform.quaternion[q + 2],
-      transform.quaternion[q + 3]
-    );
+  world.query(R(Transform, SceneObject)).each(({ position, quaternion }, object) => {
+    object.position.set(position.$0, position.$1, position.$2);
+    object.quaternion.set(quaternion.$0, quaternion.$1, quaternion.$2, quaternion.$3);
   });
 }
 

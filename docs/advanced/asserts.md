@@ -19,7 +19,7 @@ Every error has a stable code such as `[ENTITY_ALIVE]`, `[TRAIT_PRESENT]` or `[R
 ## What is checked
 
 - **Entity lifetime:** entity methods require a live entity. A stale handle cannot reach the entity that reused its id.
-- **Trait membership:** `set`, `changed` and `access` reads and writes require the entity to have the trait.
+- **Trait membership:** `set` and `changed` require the entity to have the trait, and a query view's `get` requires the entity to be in the query.
 - **Relation validity:** adding a pair requires a live target in the same world. Setting a pair requires it to exist.
 - **Required values:** adding a trait or pair requires every [required](../trait/introduction.md#required-fields) value.
 - **Identifier uniqueness:** assigning a key requires that no other entity holds it.
@@ -29,7 +29,7 @@ Some calls are always safe. `get` on a missing trait returns `undefined`, adding
 
 > [!NOTE]
 >
-> - `each` does not check each row, and `eachRow` writes are raw and bypass these checks.
+> - `each` does not check each row, and writes to the columns from `tables()` are raw and bypass these checks.
 > - Koota accepts any trait value. Rules about values, such as health bounds, belong in your systems.
 > - Assertions check before a call does its work. They do not roll back what a callback already did.
 

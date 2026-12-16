@@ -1,3 +1,4 @@
+import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
@@ -13,6 +14,7 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { ensureViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
   Callback,
@@ -20,6 +22,8 @@ import type {
   EntitySource,
   IterationBufferPool,
   IterationBuffers,
+  Lookup,
+  LookupState,
   OrderedView,
   SortKeySelector,
   ViewBinding,
@@ -28,8 +32,7 @@ import type {
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes, reviewWalks } from './archetypes';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
-import { ensureSelectionLayout, layoutWalk, sparseLayout, walksPages } from './layout';
-import { layoutQueryTables } from './table-layout';
+import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
 import { isQuery } from './query';
 import {
   ensureInlineQuery,
@@ -47,8 +50,8 @@ import {
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import { walkQueryRows, walkQueryTables } from './row-walk';
-import type { Query, QueryInstance, QueryParameter, QueryView, RowCallback } from './types';
+import { getQueryTables } from './tables';
+import type { Query, QueryInstance, QueryParameter, QueryView } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -60,6 +63,13 @@ class View implements QueryView<any> {
   guard: WalkGuard;
   pool: IterationBufferPool;
   query: QueryInstance;
+  /**
+   * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
+   * is a function of the view's own, so a call site that reads one view sees one function. See
+   * createLookup.
+   */
+  get: Lookup;
+  lookupState: LookupState | undefined;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -69,6 +79,8 @@ class View implements QueryView<any> {
     this.guard = query;
     this.pool = binding;
     this.query = query;
+    this.lookupState = undefined;
+    this.get = createLookup(this);
   }
 
   get length() {
@@ -88,17 +100,11 @@ class View implements QueryView<any> {
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>) {
-    return sortByView(this, trait, selector);
+    return sortByView(this, trait, selector as SortKeySelector);
   }
 
-  eachRow(callback: RowCallback) {
-    walkQueryRows(this.ctx, this.query, this.binding, callback);
-    return this;
-  }
-
-  eachTable(callback: RowCallback) {
-    walkQueryTables(this.ctx, this.query, this.binding, callback);
-    return this;
+  tables() {
+    return getQueryTables(this.query, this.binding);
   }
 
   destroyAll() {
@@ -262,7 +268,7 @@ class RowView extends View {
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
-        layoutQueryTables(query, layout);
+        layoutRuns(query, layout);
       }
       beginDefer(ctx);
       const runs = layout.runs;
@@ -415,12 +421,16 @@ export function findIdentifiedEntity(
   if (!matches) return;
   if (entity === undefined) return null;
   if (hasTraitMembership(ctx, entity, IsExcluded)) return;
+  let held = false;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
+    if (typeof param !== 'function') continue;
     // Identifiers share their backing trait's id, which is all the membership check needs.
-    if (typeof param === 'function' && !hasTraitMembership(ctx, entity, param as Trait)) return;
+    if (!hasTraitMembership(ctx, entity, param as Trait)) return;
+    held = true;
   }
-  return entity;
+  // Keys alone can name an entity whose command has not applied, which matches nothing yet.
+  return held || isEntityAlive(ctx.entityIndex, entity) ? entity : undefined;
 }
 
 /** A one-off first match can stop at the first visible source in the query's seed order. */

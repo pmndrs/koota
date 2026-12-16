@@ -22,15 +22,16 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  ReadonlySchemaCursor,
   RequiredField,
   RowAccessors,
   Schema,
+  SchemaCursor,
   Store,
   StoreType,
   TraitStorage,
 } from '../storage/types';
-import type { World, WorldContext } from '../world/types';
-import type { AccessCache } from './access-cache';
+import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
@@ -161,16 +162,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** The Read of this trait alone and the Read of its Global alone, created on first use. */
   readModifier: ReadModifier | undefined;
   globalReadModifier: ReadModifier | undefined;
-  /** The trait's compiled reads and writes by entity, created on first use. */
-  access: TraitAccess | undefined;
-  /** Where access last found the trait's storage. */
-  accessCache: AccessCache | undefined;
   /** Builds a record of the schema defaults, compiled on first use. See record. */
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
-  /** Called once the trait has changed storage, by whoever compiled against the storage it left. */
-  onStorage: ((trait: Trait) => void) | undefined;
   machine: MachineContext | undefined;
   relation: Relation<any> | null;
   /** Given at creation. A state machine claims its states afterwards, which keep their accessors. */
@@ -214,18 +209,6 @@ export type SetTraitCallback<T extends Trait | RelationPair> = (
   prev: TraitRecord<ExtractSchema<T>>
 ) => TraitValue<ExtractSchema<T>>;
 
-/** Reads, writes and checks one trait of any entity in a world. See access. */
-export type TraitAccess<T extends Trait = Trait> = {
-  /** Schema traits return a snapshot and factory traits return the stored value. */
-  read: (world: World, entity: Entity) => TraitRecord<T>;
-  /** Fills a schema record the caller owns and returns it, so the read allocates nothing. */
-  readInto: <O extends TraitOut<T>>(world: World, entity: Entity, out: O) => O;
-  /** Writes the value and reports the change, as set does. */
-  write: (world: World, entity: Entity, value: TraitValue<ExtractSchema<T>>) => void;
-  /** Whether the entity holds the trait. A read or write takes this as given. */
-  has: (world: World, entity: Entity) => boolean;
-};
-
 // A tag has no data, so it has no record.
 type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
   ? ReturnType<T>
@@ -247,6 +230,20 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
 export type TraitRecord<T extends Trait | Schema> = T extends Trait
   ? TraitRecordFromSchema<T['schema']>
   : TraitRecordFromSchema<T>;
+
+/**
+ * What a walk or a view's get hands out for a trait: a cursor on the entity's row for a schema
+ * trait and the stored value for a trait stored whole. A cursor is borrowed. It reads and writes
+ * the world directly and moves on to the next row or lookup.
+ */
+export type Cursor<T extends Trait | Schema> = T extends Trait
+  ? SchemaCursor<T['schema']>
+  : SchemaCursor<T>;
+
+/** A cursor for a trait that is only read. */
+export type ReadonlyCursor<T extends Trait | Schema> = T extends Trait
+  ? ReadonlySchemaCursor<T['schema']>
+  : ReadonlySchemaCursor<T>;
 
 /**
  * A caller-owned record that get fills in place, such as one returned by an earlier get.

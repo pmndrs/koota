@@ -128,7 +128,7 @@ world.query(Position, Velocity).each((position, velocity) => {
 })
 ```
 
-Values are compared shallowly, just like React. Tuples are compared per element, so mutating one in place is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
+Values are compared shallowly, just like React. Tuples are compared per element, so a write to one element through a tuple cursor is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
 
 ```js
 const Inventory = trait({ items: () => [] })
@@ -153,7 +153,7 @@ world.query(Inventory).each((inventory, entity) => {
 > [!NOTE]
 >
 > - `each` only compares traits that something observes with `onChange`, `Changed` or `Where`. Walks over traits that nothing tracks skip the work.
-> - `eachRow` writes straight to the columns and detects nothing. Call `entity.changed(Trait)` if something needs to know.
+> - A write to a column from `tables()` goes straight to storage and detects nothing. Call `entity.changed(Trait)` if something needs to know.
 > - Wrap a trait in [`Read`](query-modifiers.md#read) to tell `each` it is only read.
 > - An error thrown from an `each` callback aborts the walk. Earlier writes stay, and their change events are not guaranteed.
 

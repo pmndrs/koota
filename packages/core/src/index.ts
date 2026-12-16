@@ -72,7 +72,6 @@ export type {
   RelationTarget,
 } from './relation/types';
 export { getStore } from './trait/registry';
-export { access } from './trait/access';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
@@ -93,11 +92,12 @@ export type {
   ExtractIsTag,
   ExtractSchema,
   ExtractStore,
+  Cursor,
   IsTag,
+  ReadonlyCursor,
   SetTraitCallback,
   TagTrait,
   Trait,
-  TraitAccess,
   TraitOut,
   TraitInit,
   TraitRecord,
@@ -107,11 +107,13 @@ export type {
 export type {
   AoSFactory,
   Norm,
+  ReadonlyTupleCursor,
   RequiredField,
   Schema,
   Store,
   StoreType,
   TraitStorage,
+  TupleCursor,
 } from './storage/types';
 export type { TraitType } from './trait/types';
 export type { World } from './world/types';

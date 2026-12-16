@@ -5,8 +5,8 @@ import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from '../query/bulk';
-import { walkOrderedRows, walkQueryTables } from '../query/row-walk';
-import type { QueryInstance, QueryParameter, RowCallback } from '../query/types';
+import { getQueryTables } from '../query/tables';
+import type { QueryInstance, QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -17,6 +17,7 @@ import { EntityView } from './entity-view';
 import type {
   EntityComparator,
   EntitySource,
+  Lookup,
   OrderedView,
   SortKeySelector,
   ViewBinding,
@@ -149,6 +150,13 @@ export class ListView extends EntityView {
 class SortedView extends ListView implements OrderedView<any> {
   declare source: SortedSource;
 
+  constructor(ctx: WorldContext, source: SortedSource, binding: ViewBinding) {
+    super(ctx, source, binding);
+    // Only a query sorts, so the base is a query view. The query view with this selection has
+    // the get, so it is made with the sorted one.
+    if (binding.view === null) (source.base as unknown as QueryView).select(...binding.params);
+  }
+
   get entities(): readonly Entity[] {
     return this.source.ensure();
   }
@@ -171,7 +179,9 @@ class SortedView extends ListView implements OrderedView<any> {
   }
 
   sortBy<C extends Trait>(trait: C, selector: SortKeySelector<C>): OrderedView<any> {
-    return sortByView(this.source.base, trait, selector).select(...this.binding.params);
+    return sortByView(this.source.base, trait, selector as SortKeySelector).select(
+      ...this.binding.params
+    );
   }
 
   override getSource() {
@@ -179,17 +189,17 @@ class SortedView extends ListView implements OrderedView<any> {
     return this.source;
   }
 
-  /** Walks the rows in the sorted order. Only a query sorts, so the query vets the selection. */
-  eachRow(callback: RowCallback) {
-    const source = this.getSource();
-    walkOrderedRows(this.ctx, this.binding.scope as QueryInstance, this.binding, source, callback);
-    return this;
+  /**
+   * The get of the query view with this selection. An entity is found where it is stored, so the
+   * order has no say, and the query view is the one a change of storage gives a new lookup.
+   */
+  get get(): Lookup {
+    return this.binding.view!.get;
   }
 
   /** Tables are visited whole and as they are stored, so the order has no say here. */
-  eachTable(callback: RowCallback) {
-    walkQueryTables(this.ctx, this.binding.scope as QueryInstance, this.binding, callback);
-    return this;
+  tables() {
+    return getQueryTables(this.binding.scope as QueryInstance, this.binding);
   }
 
   invalidate() {
@@ -346,19 +356,19 @@ export const keyedViews = new WeakMap<
 >();
 
 /** Cached by source view, key trait and selector identity. @inline */
-export function sortByView<C extends Trait>(
+export function sortByView(
   base: EntityView,
-  trait: C,
-  selector: SortKeySelector<C>
+  trait: Trait,
+  selector: SortKeySelector
 ): OrderedView<any> {
   return keyedViews.get(base)?.get(trait)?.get(selector) ?? createKeyedView(base, trait, selector);
 }
 
 /** Keep first-use setup outside the repeated cache lookup's inlining budget. */
-export function createKeyedView<C extends Trait>(
+export function createKeyedView(
   base: EntityView,
-  trait: C,
-  selector: SortKeySelector<C>
+  trait: Trait,
+  selector: SortKeySelector
 ): OrderedView<any> {
   let cache = keyedViews.get(base);
   if (!cache) keyedViews.set(base, (cache = new WeakMap()));

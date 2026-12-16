@@ -1,6 +1,7 @@
 import { assertsEnabled } from '../build-flags';
 import { reconcileWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
+import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
@@ -49,11 +50,13 @@ export function addIdentifierPair(
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
   const ownerMap = getIdentifierOwners(index, scope);
   const owners = ownerMap.get(pair.target);
-  if (!canClaimIdentifier(pair, owners)) return;
+  if (!canClaimIdentifier(ctx, entity, pair, owners)) return;
 
   if (previous !== undefined) releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
   if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
-  if (owners === undefined) {
+  // An exclusive key that passed the check is free or reserved, for this entity or by a command
+  // that never claimed it.
+  if (owners === undefined || pair.identifier[$internal].exclusive) {
     ownerMap.set(pair.target, entity);
   } else {
     addSharedIdentifierOwner(index, entity, pair.target, owners);
@@ -72,8 +75,20 @@ export function addIdentifierPair(
   notifyTraitAdded(entity, batch, data, pair.target);
 }
 
-export function canClaimIdentifier(pair: IdentifierPair, owners: Entity | Entity[] | undefined) {
-  if (typeof owners !== 'number' || !pair.identifier[$internal].exclusive) return true;
+/**
+ * A key the entity reserved at the call is its own to claim, and so is one reserved by a command
+ * that failed or was dropped with its entity. See reservation.ts.
+ */
+export function canClaimIdentifier(
+  ctx: WorldContext,
+  entity: Entity,
+  pair: IdentifierPair,
+  owners: Entity | Entity[] | undefined
+) {
+  if (typeof owners !== 'number' || owners === entity || !pair.identifier[$internal].exclusive) {
+    return true;
+  }
+  if (!isEntityAllocated(ctx.entityIndex, owners)) return true;
   if (assertsEnabled) {
     throw new Error(
       `Koota: [IDENTIFIER_TAKEN] Identifier ${pair.identifier.id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
@@ -152,6 +167,16 @@ export /* @inline */ function releaseIdentifierOwner(
     }
     if (owners.length !== 0) return;
   }
+  dropIdentifierKey(index, scope, ownerMap, target);
+}
+
+/** Forget a key that has no owner left, and its scope's bucket once that holds no key. */
+export function dropIdentifierKey(
+  index: IdentifierIndex,
+  scope: Entity | undefined,
+  ownerMap: Map<IdentifierKey, Entity | Entity[]>,
+  target: IdentifierKey
+) {
   ownerMap.delete(target);
   if (scope !== undefined && ownerMap.size === 0) {
     index.scopes!.delete(scope);

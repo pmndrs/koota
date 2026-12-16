@@ -123,41 +123,18 @@ describe('Query', () => {
     expect(query2).toContain(entityC);
   });
 
-  it('skips excluded entities in each and eachRow until they rejoin the query', () => {
+  it('skips excluded entities in each until they rejoin the query', () => {
     const hidden = world.spawn(Position, IsExcluded);
     const visible = world.spawn(Position);
     const positions = world.query(Position);
     expect(positions.toArray()).toEqual([visible]);
 
     positions.each((position) => position.x++);
-    positions.eachRow((position, row) => position.x[row]++);
     expect(hidden.get(Position)!.x).toBe(0);
-    expect(visible.get(Position)!.x).toBe(2);
+    expect(visible.get(Position)!.x).toBe(1);
 
     hidden.remove(IsExcluded);
     expect(members(positions)).toEqual(members([hidden, visible]));
-  });
-
-  it('keeps caller-owned tuple replacements separate during each', () => {
-    const Transform = trait({ position: [0, 0, 0], mass: 1 });
-    const first = world.spawn(Transform({ position: [1, 2, 3], mass: 1 }));
-    const second = world.spawn(Transform({ position: [4, 5, 6], mass: 2 }));
-    const replacement: [number, number, number] = [7, 8, 9];
-    const seen: number[][] = [];
-    const query = world.query(Transform);
-
-    for (let pass = 0; pass < 2; pass++) {
-      query.each((transform) => {
-        seen.push([...transform.position]);
-        transform.position = replacement;
-        transform.mass = 10;
-      });
-      expect(replacement).toEqual([7, 8, 9]);
-    }
-
-    expect(seen).toEqual([[1, 2, 3], [4, 5, 6], replacement, replacement]);
-    expect(first.get(Transform)).toEqual({ position: replacement, mass: 10 });
-    expect(second.get(Transform)).toEqual({ position: replacement, mass: 10 });
   });
 
   it('each reads and writes fields whatever they are named', () => {
@@ -166,10 +143,10 @@ describe('Query', () => {
     const entity = world.spawn(Flags);
 
     world.query(Flags).each((flags) => {
-      expect([flags.o, flags.changed, flags.seek]).toEqual([5, 7, [1, 2]]);
+      expect([flags.o, flags.changed, flags.seek.read()]).toEqual([5, 7, [1, 2]]);
       flags.o = 6;
       flags.changed = 8;
-      flags.seek[1] = 3;
+      flags.seek.$1 = 3;
     });
 
     expect(entity.get(Flags)).toEqual({ o: 6, changed: 8, seek: [1, 3] });
@@ -185,7 +162,7 @@ describe('Query', () => {
       expect(Object.keys(position)).toEqual(['x', 'y']);
       expect(Object.keys(transform)).toEqual(['xy', 'mass']);
       expect({ ...position }).toEqual(entity.get(Position));
-      expect({ ...transform }).toEqual(entity.get(Transform));
+      expect({ ...transform, xy: transform.xy.read() }).toEqual(entity.get(Transform));
     });
   });
 

@@ -416,6 +416,26 @@ describe('Identifiers', () => {
     expect(world.spawn(WireId(1)).has(WireId(1))).toBe(true);
   });
 
+  it('finds or creates one entity per key inside a walk', () => {
+    for (let i = 0; i < 3; i++) world.spawn(Position);
+    const cameras: Entity[] = [];
+    const lights: Entity[] = [];
+    world.query(Position).each(() => {
+      cameras.push(world.lookup(Name('camera')) ?? world.spawn(Name('camera')));
+      // The key can also be added after the spawn.
+      let light = world.lookup(Name('light'));
+      if (light === undefined) {
+        light = world.spawn();
+        light.add(Name('light'));
+      }
+      lights.push(light);
+    });
+    expect(new Set(cameras).size).toBe(1);
+    expect(new Set(lights).size).toBe(1);
+    expect(world.lookup(Name('camera'))).toBe(cameras[0]);
+    expect(lights[0].has(Name('light'))).toBe(true);
+  });
+
   describe('non-exclusive identifiers', () => {
     const DisplayName = identifier({ exclusive: false });
 

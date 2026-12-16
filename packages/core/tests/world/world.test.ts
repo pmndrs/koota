@@ -22,7 +22,6 @@ describe('World', () => {
       next.spawn(Position);
       const visit = vi.fn();
       query.each(visit);
-      query.eachRow(visit);
       expect(visit).not.toHaveBeenCalled();
       next.destroy();
     }

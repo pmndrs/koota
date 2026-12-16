@@ -11,11 +11,16 @@ export function steerPlayer(world: World) {
   const { delta } = world.get(Time)!;
   const input = vec3.fromValues(x, y, 0);
   const direction = vec3.create();
-  world.query(IsPlayer, Transform, Movement).each((transform, { velocity, thrust, damping }) => {
-    vec3.scaleAndAdd(velocity, velocity, input, thrust * delta * 100);
-    if (vec3.squaredLength(velocity) === 0) quat.identity(transform.quaternion);
-    else quat.rotationTo(transform.quaternion, [0, 1, 0], vec3.normalize(direction, velocity));
-    if (x === 0 && y === 0) vec3.scale(velocity, velocity, damping);
+  const velocity = vec3.create();
+  const rotation = quat.create();
+  world.query(IsPlayer, Transform, Movement).each((transform, movement) => {
+    movement.velocity.read(velocity);
+    vec3.scaleAndAdd(velocity, velocity, input, movement.thrust * delta * 100);
+    if (vec3.squaredLength(velocity) === 0) quat.identity(rotation);
+    else quat.rotationTo(rotation, [0, 1, 0], vec3.normalize(direction, velocity));
+    transform.quaternion.write(rotation);
+    if (x === 0 && y === 0) vec3.scale(velocity, velocity, movement.damping);
+    movement.velocity.write(velocity);
   });
 }
 
@@ -26,7 +31,7 @@ export function firePlayerGun(world: World) {
   world.query(IsPlayer, Gun, R(Transform)).each((gun, transform, player) => {
     gun.cooldown = Math.max(0, gun.cooldown - delta);
     if (firing && gun.cooldown === 0) {
-      spawn(transform.position, transform.quaternion, player);
+      spawn(transform.position.read(), transform.quaternion.read(), player);
       gun.cooldown = 0.15;
     }
   });

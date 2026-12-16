@@ -6,15 +6,17 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Entity](src/entity/)**. An entity is both an identity in a world and a handle for accessing its data. Its identity stays the same as its traits and relations change.
 
-**[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
+**[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. A **cursor** is a borrowed position on one entity’s row that reads and writes its fields in place, where a record is a copy of them. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
 
 **[Archetype](src/archetype/)**. A group of entities in a world that share the same set of table traits. Their trait values and sparse traits can differ. Adding or removing a table trait moves an entity to another archetype.
+
+**[Table](src/query/tables.ts)**. The rows of one archetype. A query hands out the columns of its tables as they are stored. They are good until entities enter, leave or move. Writes to a column are visible immediately and skip change detection.
 
 **[Storage](src/storage/)**. How a world organizes a trait’s records. With `table` storage, the default, records are grouped by archetype. With `sparse` storage, an entity can gain or lose the trait without changing archetypes. Which one a trait uses is the trait domain’s choice.
 
 **[Relation](src/relation/)**. A directed link from one entity to another. The link can carry its own record, such as the quantity of an item in a particular inventory.
 
-**[Identifier](src/identifier/)**. A namespace of keys for looking up entities in a world. Within a scope, an exclusive identifier gives each key at most one owner. A shared identifier allows several entities to use the same key.
+**[Identifier](src/identifier/)**. A namespace of keys for looking up entities in a world. Within a scope, an exclusive identifier gives each key at most one owner. A shared identifier allows several entities to use the same key. A command waiting in the buffer **reserves** the free exclusive keys it assigns, so a lookup resolves them before the command runs.
 
 **[Machine](src/machine/)**. A finite state machine, an explicit set of states and the transitions allowed between them. Each state is a trait, and an entity using the machine has exactly one at a time. A **transition** moves it to another state, and a query can match a state like any other trait. A machine hook reports each transition.
 

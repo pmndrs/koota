@@ -24,7 +24,7 @@ import { Acceleration, Position } from './traits';
 const BODIES = Math.min(COUNT, 2048);
 
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
-  for (const run of [each, eachRow]) {
+  for (const run of [each, tables]) {
     bench(run.name, function* () {
       warmWalks();
       const world = createWorld();
@@ -93,33 +93,27 @@ function each(world: World) {
   });
 }
 
-/**
- * The body being pulled and the pull on it added up so far. The callback that adds one source's
- * pull is declared once and reads the body from here. A callback made for each body would read
- * the body from its scope, which makes the walk several times slower.
- */
-const body = { x: 0, y: 0 };
-const pull = { x: 0, y: 0 };
-
-function attractRow(other: { x: number[]; y: number[] }, row: number) {
-  const dx = other.x[row] - body.x;
-  const dy = other.y[row] - body.y;
-  // In two dimensions the pull falls off with distance, so a pair costs one division.
-  const force = 1 / (dx * dx + dy * dy + 1);
-  pull.x += dx * force;
-  pull.y += dy * force;
-}
-
-function eachRow(world: World) {
-  const bodies = world.query(Position, Acceleration);
-  const sources = bodies.select(Position);
-  bodies.eachRow((position, acceleration, row) => {
-    body.x = position.x[row];
-    body.y = position.y[row];
-    pull.x = 0;
-    pull.y = 0;
-    sources.eachRow(attractRow);
-    acceleration.x[row] = pull.x;
-    acceleration.y[row] = pull.y;
-  });
+/** Every body against every body, over the columns of the tables as they are stored. */
+function tables(world: World) {
+  const all = world.query(R(Position), Acceleration).tables();
+  for (const [position, acceleration, { count }] of all) {
+    for (let row = 0; row < count; row++) {
+      const x = position.x[row];
+      const y = position.y[row];
+      let ax = 0;
+      let ay = 0;
+      for (const [other, , sources] of all) {
+        for (let j = 0; j < sources.count; j++) {
+          const dx = other.x[j] - x;
+          const dy = other.y[j] - y;
+          // In two dimensions the pull falls off with distance, so a pair costs one division.
+          const force = 1 / (dx * dx + dy * dy + 1);
+          ax += dx * force;
+          ay += dy * force;
+        }
+      }
+      acceleration.x[row] = ax;
+      acceleration.y[row] = ay;
+    }
+  }
 }

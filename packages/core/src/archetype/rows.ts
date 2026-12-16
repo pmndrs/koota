@@ -8,7 +8,7 @@ import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
 import { readArchetypeId, readRow } from './row-pages';
 import { EMPTY_ROW_PAGE } from './space';
-import type { Archetype, ArchetypeGraph, RowGroup } from './types';
+import type { Archetype, ArchetypeGraph } from './types';
 
 /**
  * An entity's row is the one record of where it is. It names an archetype, which says which
@@ -231,16 +231,13 @@ export function releaseRow(graph: ArchetypeGraph, eid: number) {
   graph.revision++;
 }
 
-/**
- * Lets go of every row of an archetype at once, for entities that are destroyed together. Each
- * entity loses its record of where it is, the values the rows held are let go and no mark stays.
- */
-export function releaseRows(graph: ArchetypeGraph, archetype: Archetype) {
+/** Releases a trailing run of rows without moving any of the survivors. */
+export function releaseRows(graph: ArchetypeGraph, archetype: Archetype, first: number) {
   const { id, entities } = archetype;
   const count = entities.length;
-  if (count === 0) return;
+  if (first >= count) return;
   const pages = graph.rows;
-  for (let i = 0; i < count; i++) {
+  for (let i = first; i < count; i++) {
     const eid = getEntityId(entities[i]);
     const rows = pages[eid >>> 10];
     const slot = (eid & 1023) << 1;
@@ -251,10 +248,13 @@ export function releaseRows(graph: ArchetypeGraph, archetype: Archetype) {
   for (let i = 0; i < clears.length; i++) {
     const clear = clears[i];
     const store = clearStores[i];
-    for (let row = 0; row < count; row++) clear(id, row, store);
+    for (let row = first; row < count; row++) clear(id, row, store);
   }
-  if (archetype.markCount !== 0) clearMarks(archetype);
-  entities.length = 0;
+  if (archetype.markCount !== 0) {
+    if (first === 0) clearMarks(archetype);
+    else for (let row = count - 1; row >= first; row--) swapMarks(archetype, row, row);
+  }
+  entities.length = first;
   archetype.version++;
   graph.revision++;
 }
@@ -271,27 +271,6 @@ export function holdsDyingRow(graph: ArchetypeGraph, archetype: Archetype): bool
  */
 export function getArchetypeColumns(instance: TraitInstance, id: number) {
   return getColumnPage(instance, instance.inArchetype[id] ? id : 0);
-}
-
-/** Group the rows of entities by the archetype that holds them, in the order each is first met. */
-export function groupRows(
-  graph: ArchetypeGraph,
-  entities: readonly Entity[],
-  length: number
-): RowGroup[] {
-  const byArchetype: (RowGroup | undefined)[] = [];
-  const groups: RowGroup[] = [];
-  for (let i = 0; i < length; i++) {
-    const eid = getEntityId(entities[i]);
-    const archetype = readArchetypeId(graph.rows, eid);
-    let group = byArchetype[archetype];
-    if (group === undefined) {
-      group = byArchetype[archetype] = { archetype, rows: [] };
-      groups.push(group);
-    }
-    group.rows.push(getRow(graph, eid));
-  }
-  return groups;
 }
 
 /**

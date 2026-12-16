@@ -91,7 +91,7 @@ entity.add(View({ visible: false }))
 
 ## Tuples
 
-A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive. This works directly with math libraries built on plain arrays, like [pmndrs/math](https://github.com/pmndrs/math).
+A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.
 
 ```js
 import { mat4, quat, vec3 } from 'math'
@@ -107,12 +107,33 @@ entity.set(Transform, { position: [1, 2, 3] })
 
 // Tuples are copied in and out, so this array never aliases the store
 const { position } = entity.get(Transform)
+```
 
-// Mutating a tuple in each is detected per component
-world.query(Transform, Velocity).each((transform, velocity) => {
-  vec3.scaleAndAdd(transform.position, transform.position, velocity.value, delta)
+In `each` and a view's `get`, a tuple field is a **tuple cursor**. It reads and writes the stored elements in place and is not an array, so array math such as [pmndrs/math](https://github.com/pmndrs/math) works on a copy.
+
+```js
+const p = vec3.create()
+const m = mat4.create()
+
+world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
+  // Each element is a property named by its index
+  position.$0 += velocity.value.$0 * delta
+
+  // at and set take the index as a value
+  for (let i = 1; i < 3; i++) {
+    position.set(i, position.at(i) + velocity.value.at(i) * delta)
+  }
+
+  // Math libraries take arrays, so read copies the tuple out and write stores one
+  matrix.write(mat4.fromTranslation(m, position.read(p)))
 })
 ```
+
+> [!NOTE]
+>
+> - `read()` without an argument returns a new array. In a walk, pass one you keep.
+> - `position[0]` does not work on a tuple cursor. Development builds throw.
+> - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
 A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
 
@@ -152,9 +173,9 @@ const store = {
 
 ### Typed numeric columns
 
-Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. Use `eachRow` to access the arrays directly. Records still hold ordinary numbers and tuples.
+Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. [`tables()`](../query/introduction.md#whole-tables) hands out the arrays of table traits directly. For a sparse trait, a tuple cursor's `array` and `offset` in `each` give the array and where the entity's tuple starts. Records still hold ordinary numbers and tuples.
 
-Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before the walk callback returns.
+Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before a structural change, which can replace it.
 
 > [!NOTE]
 > Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. To use a plain default in that range, wrap it in a function, as in `trait({ x: () => value })`. Values passed to `spawn` or `set` have no such restriction.
@@ -185,7 +206,7 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens between operations, keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
+Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens as part of a spawn, add, removal or destroy that moves a row, never during a walk or another read. It keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
 
 ### Specifying storage
 
@@ -201,10 +222,9 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-- `eachTable` needs all query traits in tables, including filters. It throws if you set any to sparse.
-- `eachRow` needs the selected traits to share storage. It throws if you set only some to sparse.
+`tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. While a move is deferred, walks use temporary columns and write changes back on return.
+Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 
 ## Trait record
 

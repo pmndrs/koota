@@ -4,6 +4,7 @@ import {
   createWorld,
   f32,
   f64,
+  Read,
   record,
   relation,
   required,
@@ -283,45 +284,39 @@ describe('Trait', () => {
     expect(entity.get(IsTag)).toBeUndefined();
   });
 
-  it.each(['table', 'sparse'] as const)(
-    'updates %s records through typed columns in eachRow',
-    (storage) => {
-      const Sprite = trait({
-        position: f32([0, 0]),
-        opacity: u8(255),
-        speed: 1,
-      }).setStorage(storage);
-      const sprite = world.spawn(Sprite({ position: [3, 4] }));
+  it.each(['table', 'sparse'] as const)('updates %s records through typed fields', (storage) => {
+    const Sprite = trait({
+      position: f32([0, 0]),
+      opacity: u8(255),
+      speed: 1,
+    }).setStorage(storage);
+    const sprite = world.spawn(Sprite({ position: [3, 4] }));
 
-      world.query(Sprite).eachRow(({ position, opacity, speed }, row) => {
-        expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBuffer>>();
-        expect(position).toBeInstanceOf(Float32Array);
-        expect(opacity).toBeInstanceOf(Uint8Array);
-        position[row * 2] += speed[row];
-        opacity[row] = 128;
-      });
+    world.query(Sprite).each((sprite) => {
+      expect(sprite.position.array).toBeInstanceOf(Float32Array);
+      sprite.position.$0 += sprite.speed;
+      sprite.opacity = 128;
+    });
 
-      expect(sprite.get(Sprite)).toEqual({ position: [4, 4], opacity: 128, speed: 1 });
-    }
-  );
+    expect(sprite.get(Sprite)).toEqual({ position: [4, 4], opacity: 128, speed: 1 });
+  });
 
-  it.each(['table', 'sparse'] as const)('shares only the selected %s columns', (storage) => {
+  it('shares only the selected columns', () => {
     const Body = trait({
       mass: f64(0),
       speed: f64.shared(0),
       position: f32.shared([1, 2]),
-    }).setStorage(storage);
+    });
     const body = world.spawn(Body({ speed: 3 }));
 
-    world.query(Body).eachRow(({ mass, speed, position }, row) => {
-      expectTypeOf(mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
-      expectTypeOf(speed).toEqualTypeOf<Float64Array<ArrayBufferLike>>();
-      expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBufferLike>>();
-      const copy = structuredClone({ mass, speed, position });
-      copy.mass[row] = 10;
-      copy.speed[row]++;
-      copy.position[row * 2] += copy.speed[row];
-    });
+    const [{ mass, speed, position }] = world.query(Body).tables()[0];
+    expectTypeOf(mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
+    expectTypeOf(speed).toEqualTypeOf<Float64Array<ArrayBufferLike>>();
+    expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBufferLike>>();
+    const copy = structuredClone({ mass, speed, position });
+    copy.mass[0] = 10;
+    copy.speed[0]++;
+    copy.position[0] += copy.speed[0];
 
     expect(body.get(Body)).toEqual({ mass: 0, speed: 4, position: [5, 2] });
   });
@@ -330,15 +325,14 @@ describe('Trait', () => {
     const Pixel = trait({ rgba: u8.shared([0, 0, 0, 255]) });
     const first = world.spawn(Pixel({ rgba: [1, 2, 3, 4] }));
     const pixels = world.query(Pixel);
-    let capacity = 0;
-    pixels.eachTable(({ rgba }) => {
-      capacity = rgba.length / 4;
-    });
+    const capacity = world.defer(() => pixels.tables()[0][0].rgba.length / 4);
     for (let i = 0; i < capacity; i++) world.spawn(Pixel);
 
-    pixels.eachTable(({ rgba }, { count }) => {
-      expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
-      expect(rgba[count * 4 - 1]).toBe(255);
+    world.defer(() => {
+      for (const [{ rgba }, { count }] of pixels.tables()) {
+        expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
+        expect(rgba[count * 4 - 1]).toBe(255);
+      }
     });
     expect(first.get(Pixel)!.rgba).toEqual([1, 2, 3, 4]);
   });
@@ -353,10 +347,9 @@ describe('Trait', () => {
         );
         const body = world.spawn(Body({ speed: 3 }));
 
-        world.query(Body).eachRow(({ speed, position }, row) => {
-          expect(speed.buffer).toBeInstanceOf(ArrayBuffer);
-          expect(position.buffer).toBeInstanceOf(ArrayBuffer);
-          position[row * 2] += speed[row];
+        world.query(Body).each(({ speed, position }) => {
+          expect(position.array.buffer).toBeInstanceOf(ArrayBuffer);
+          position.$0 += speed;
         });
 
         expect(body.get(Body)).toEqual({ speed: 3, position: [4, 2] });
@@ -374,14 +367,14 @@ describe('Trait', () => {
     let added!: Entity;
     world.query(Sprite).each((sprite, entity) => {
       if (entity === first) added = world.spawn(Sprite, Tag);
-      sprite.position[0]++;
+      sprite.position.$0++;
       sprite.opacity--;
     });
 
     moved.remove(Tag);
-    world.query(Sprite).eachRow(({ position }, row) => {
-      position[row * 2 + 1]++;
-    });
+    for (const [{ position }, { count }] of world.query(Sprite).tables()) {
+      for (let row = 0; row < count; row++) position[row * 2 + 1]++;
+    }
 
     expect(first.get(Sprite)).toEqual({ position: [2, 3], opacity: 254 });
     expect(moved.get(Sprite)).toEqual({ position: [4, 5], opacity: 127 });
@@ -393,12 +386,11 @@ describe('Trait', () => {
     const Point = trait(xy);
     const Velocity = trait(xy);
     const body = world.spawn(Point, Velocity({ x: 1, y: 2 }));
-    world.query(Point, Velocity).eachRow((p, v, row) => {
-      expectTypeOf(p.x).toEqualTypeOf<Float64Array<ArrayBuffer>>();
-      expect(v.x).toBeInstanceOf(Float64Array);
-      p.x[row] += v.x[row];
-      p.y[row] += v.y[row];
-    });
+    const [p, v] = world.query(Point, Velocity).tables()[0];
+    expectTypeOf(p.x).toEqualTypeOf<Float64Array<ArrayBuffer>>();
+    expect(v.x).toBeInstanceOf(Float64Array);
+    p.x[0] += v.x[0];
+    p.y[0] += v.y[0];
     expect(body.get(Point)).toEqual({ x: 1, y: 2 });
   });
 
@@ -446,7 +438,38 @@ describe('Trait', () => {
       expect(b.get(Transform)!.scale).not.toBe(scale);
     });
 
-    it('writes tuples mutated in each back and detects changes per component', () => {
+    it('hands out a tuple cursor for a tuple field in each', () => {
+      const Body = trait({ position: f32([0, 0, 0]), rotation: [0, 0, 0, 1] });
+      const Push = trait({ force: [0, 0, 0] });
+      world.spawn(Body, Push);
+      const body = world.spawn(Body({ position: [1, 2, 3] }), Push({ force: [10, 20, 30] }));
+      const out: Vec3 = [0, 0, 0];
+
+      world.query(Body, Read(Push)).each(({ position, rotation }, { force }, entity) => {
+        if (entity !== body) return;
+        expectTypeOf(position.$0).toEqualTypeOf<number>();
+        expectTypeOf(position.read()).toEqualTypeOf<[number, number, number]>();
+
+        // An element by a property named for its index, or with the index as a value.
+        position.$0 += force.$0;
+        position.set(1, position.at(1) + force.at(1));
+        // The whole tuple, copied out and stored.
+        expect(position.read(out)).toBe(out);
+        expect(out).toEqual([11, 22, 3]);
+        rotation.write([0, 1, 0, 0]);
+        // Where the tuple is stored.
+        expect(position.array[position.offset + 2]).toBe(3);
+
+        // @ts-expect-error A tuple cursor is not an array.
+        expect(() => position[0]).toThrow('[TUPLE_CURSOR]');
+        // @ts-expect-error The tuple cursor of a read term has no setters.
+        expect(() => (force.$0 = 1)).toThrow(TypeError);
+      });
+
+      expect(body.get(Body)).toEqual({ position: [11, 22, 3], rotation: [0, 1, 0, 0] });
+    });
+
+    it('writes tuple elements in each and detects changes per element', () => {
       const Position = trait({ value: [0, 0, 0] });
       const Velocity = trait({ value: [0, 0, 0] });
       const Changed = createChanged();
@@ -459,7 +482,9 @@ describe('Trait', () => {
       changed.mockClear();
 
       world.query(Position, Velocity).each((position, velocity) => {
-        for (let i = 0; i < 3; i++) position.value[i] += velocity.value[i];
+        for (let i = 0; i < 3; i++) {
+          position.value.set(i, position.value.at(i) + velocity.value.at(i));
+        }
       });
 
       expect(moving.get(Position)!.value).toEqual([0, 2, 0]);
@@ -467,16 +492,16 @@ describe('Trait', () => {
       expect([...world.query(Changed(Position))]).toEqual([moving]);
     });
 
-    it('exposes interleaved columns through eachRow', () => {
+    it('exposes interleaved columns through tables', () => {
       const Position = trait({ value: [0, 0, 0], mass: 1 });
       const entities = Array.from({ length: 1500 }, (_, i) =>
         i % 2 === 0 ? world.spawn(Position({ value: [i, i, i] })) : world.spawn()
       ).filter((entity) => entity.has(Position));
 
-      world.query(Position).eachRow((position, row) => {
+      for (const [position, { count }] of world.query(Position).tables()) {
         expectTypeOf(position).toEqualTypeOf<{ value: number[]; mass: number[] }>();
-        position.value[row * 3 + 1] += position.mass[row];
-      });
+        for (let row = 0; row < count; row++) position.value[row * 3 + 1] += position.mass[row];
+      }
 
       expect(entities.map((entity) => entity.get(Position)!.value[1])).toEqual(
         entities.map((_, i) => i * 2 + 1)

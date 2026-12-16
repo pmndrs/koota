@@ -29,17 +29,17 @@ export function applyFriction(world: World) {
   const { delta } = world.get(Time)!;
   const decay = Math.pow(0.95, delta * 60);
 
-  world.query(Velocity, Not(Dragging)).eachRow((velocity, row) => {
-    velocity.x[row] *= decay;
-    velocity.y[row] *= decay;
+  world.query(Velocity, Not(Dragging)).each((velocity) => {
+    velocity.x *= decay;
+    velocity.y *= decay;
   });
 }
 
 export function moveBodies(world: World) {
   const { delta } = world.get(Time)!;
-  world.query(Position, R(Velocity), Not(Dragging)).eachRow((position, velocity, row) => {
-    position.x[row] += velocity.x[row] * delta;
-    position.y[row] += velocity.y[row] * delta;
+  world.query(Position, R(Velocity), Not(Dragging)).each((position, velocity) => {
+    position.x += velocity.x * delta;
+    position.y += velocity.y * delta;
   });
 }
 
@@ -115,33 +115,32 @@ export function collideWithWalls(world: World) {
   const halfWidth = width / 2;
   const halfHeight = height / 2;
 
-  const clampRow = (
-    position: { x: number[]; y: number[] },
-    velocity: { x: number[]; y: number[] },
-    scaledRadius: number,
-    row: number
+  const clamp = (
+    position: { x: number; y: number },
+    velocity: { x: number; y: number },
+    scaledRadius: number
   ) => {
     const minX = Math.min(scaledRadius, halfWidth);
     const maxX = width - minX;
     const minY = Math.min(scaledRadius, halfHeight);
     const maxY = height - minY;
 
-    const x = position.x[row];
+    const x = position.x;
     const clampedX = Math.max(minX, Math.min(maxX, x));
-    if (velocity.x[row] * (x - clampedX) > 0) velocity.x[row] *= -0.2;
-    position.x[row] = clampedX;
+    if (velocity.x * (x - clampedX) > 0) velocity.x *= -0.2;
+    position.x = clampedX;
 
-    const y = position.y[row];
+    const y = position.y;
     const clampedY = Math.max(minY, Math.min(maxY, y));
-    if (velocity.y[row] * (y - clampedY) > 0) velocity.y[row] *= -0.2;
-    position.y[row] = clampedY;
+    if (velocity.y * (y - clampedY) > 0) velocity.y *= -0.2;
+    position.y = clampedY;
   };
 
-  world.query(Position, Velocity, R(Ball, Scale)).eachRow((position, velocity, ball, scale, row) => {
-    clampRow(position, velocity, ball.radius[row] * scale.value[row], row);
+  world.query(Position, Velocity, R(Ball, Scale)).each((position, velocity, ball, scale) => {
+    clamp(position, velocity, ball.radius * scale.value);
   });
-  world.query(Position, Velocity, R(Ball), Not(Scale)).eachRow((position, velocity, ball, row) => {
-    clampRow(position, velocity, ball.radius[row], row);
+  world.query(Position, Velocity, R(Ball), Not(Scale)).each((position, velocity, ball) => {
+    clamp(position, velocity, ball.radius);
   });
 }
 

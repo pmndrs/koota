@@ -94,10 +94,21 @@ export type WorldContext = {
   commands: unknown[];
   /** Entries in use. The array keeps its store between flushes and is cleared in bulk. */
   commandCount: number;
+  /** Keys reserved by commands in the log, as index, scope, key and entity. See identifier/reservation.ts. */
+  reservedKeys: unknown[];
+  reservedKeyCount: number;
+  /** Parents the commands in the log give their entities, by the id of the scoping relation's trait. */
+  pendingScopes: (Map<Entity, Entity> | undefined)[];
   /** Set when a command or a settled callback is queued, so a scope end reads one field. */
   unsettled: boolean;
   /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
   atRest: RestWork[];
+  /**
+   * Work that moves rows on the engine's own account, waiting for the app's next structural
+   * change, and the graph revision it was last asked for at.
+   */
+  atChange: RestWork[];
+  changeMark: number;
   /** A weak reference to this context, made once, for the lists that must not keep the world. */
   ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
@@ -112,6 +123,8 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
+  /** How many of the open scopes are world.defer calls, which hold no row themselves. */
+  scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
   settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
@@ -190,7 +203,8 @@ export type World = {
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
    * Spawns, adds, removals, destroys and machine transitions apply in call order when the
-   * outermost scope ends. Use it around for...of and indexed loops over query entities.
+   * outermost scope ends. Use it around loops that change membership, such as a loop over
+   * query.tables() that spawns or destroys.
    */
   defer<T>(fn: () => T): T;
   query<T extends QueryParameter[]>(key: Query<T>): QueryView<T>;

@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { isEntityAlive } from '../entity/entity-index';
+import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -30,7 +30,12 @@ export function validateScopeMove(
     const key = index?.targets[eid >>> 10]?.[eid & 1023];
     if (key === undefined) continue;
     const owner = (target === undefined ? index!.owners : index!.scopes?.get(target))?.get(key);
-    if (owner !== undefined && owner !== entity) {
+    // A key reserved by a command that failed or was dropped with its entity blocks nothing.
+    if (
+      owner !== undefined &&
+      owner !== entity &&
+      isEntityAllocated(ctx.entityIndex, owner as Entity)
+    ) {
       if (assertsEnabled) {
         throw new Error(
           `Koota: [IDENTIFIER_TAKEN] Identifier ${identifier.id} key ${JSON.stringify(key)} is taken in the destination scope.`
@@ -59,19 +64,23 @@ export function moveScopedIdentifiers(
     index!.scopeTargets![eid >>> 10][eid & 1023] = target;
     const owners = getIdentifierOwners(index!, target);
     const previous = owners.get(key);
-    if (previous === undefined) owners.set(key, entity);
+    // An exclusive key that passed validation is free or reserved, see canClaimIdentifier.
+    if (previous === undefined || identifier[$internal].exclusive) owners.set(key, entity);
     else addSharedIdentifierOwner(index!, entity, key, previous);
     data!.version++;
   }
 }
 
-/** A path starts at a root key or at an entity, which must be a live handle of this world. */
+/**
+ * A path starts at a root key or at an entity of this world. A handle reserved by a spawn still
+ * waiting in the log is a valid start, since its children can reserve keys under it.
+ */
 export /* @inline @pure */ function lookupScopeStart(
   ctx: WorldContext,
   start: IdentifierPair | Entity
 ): Entity | undefined {
   if (typeof start !== 'number') return lookupIdentifier(ctx, start);
-  return isEntityAlive(ctx.entityIndex, start) ? start : undefined;
+  return isEntityAllocated(ctx.entityIndex, start) ? start : undefined;
 }
 
 /** A scope and one key. Kept as a call so the lookup method stays small enough to inline. */

@@ -31,25 +31,25 @@ export function updateTransform(world: World) {
   world
     .query(Card, Velocity, Position, Rotation, Scale, Not(Dragging))
     .select(R(Velocity), Position, Rotation, Scale)
-    .eachRow((velocity, position, rotation, scale, row) => {
-      const vx = velocity.x[row];
-      const vy = velocity.y[row];
+    .each((velocity, position, rotation, scale) => {
+      const vx = velocity.x;
+      const vy = velocity.y;
       // Settle flat once the released card moves slower than 5 pixels per second.
       const shouldSnapNeutral = reducedMotion || vx * vx + vy * vy < 25;
 
-      position.z[row] = 0;
-      rotation.x[row] = shouldSnapNeutral ? 0 : clamp(-vy * 0.015, -20, 20);
-      rotation.y[row] = shouldSnapNeutral ? 0 : clamp(vx * 0.015, -20, 20);
-      scale.x[row] = scale.y[row] = scale.z[row] = atRest;
+      position.z = 0;
+      rotation.x = shouldSnapNeutral ? 0 : clamp(-vy * 0.015, -20, 20);
+      rotation.y = shouldSnapNeutral ? 0 : clamp(vx * 0.015, -20, 20);
+      scale.x = scale.y = scale.z = atRest;
     });
 
   world
     .query(Card, Velocity, Position, Rotation, Scale, Dragging)
     .select(R(Velocity), Position, Rotation, Scale)
-    .eachRow((velocity, position, rotation, scale, row) => {
-      position.z[row] = 50;
-      rotation.x[row] = reducedMotion ? 0 : clamp(-velocity.y[row] * 0.015, -20, 20);
-      rotation.y[row] = reducedMotion ? 0 : clamp(velocity.x[row] * 0.015, -20, 20);
-      scale.x[row] = scale.y[row] = scale.z[row] = 1.08;
+    .each((velocity, position, rotation, scale) => {
+      position.z = 50;
+      rotation.x = reducedMotion ? 0 : clamp(-velocity.y * 0.015, -20, 20);
+      rotation.y = reducedMotion ? 0 : clamp(velocity.x * 0.015, -20, 20);
+      scale.x = scale.y = scale.z = 1.08;
     });
 }

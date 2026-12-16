@@ -29,6 +29,45 @@ export function destroyViewEntities(view: EntityView) {
   runCommand(view.ctx, applyDestroy, view.ctx.worldEntity!, view, undefined);
 }
 
+/**
+ * Destroys the last entities a table showed. Inside a scope the command waits, so it keeps the
+ * handles, since earlier commands can move those rows or put different entities in their place.
+ */
+export function destroyTableEntities(
+  ctx: WorldContext,
+  node: Archetype,
+  entities: readonly Entity[],
+  count: number
+) {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('Koota: table.destroy(count) requires a non-negative safe integer.');
+  }
+  if (count === 0 || entities.length === 0) return;
+  if (count === 1 || entities.length === 1) {
+    runCommand(ctx, applyDestroyEntity, entities[entities.length - 1], undefined, undefined);
+    return;
+  }
+  const first = Math.max(0, entities.length - count);
+  const table = { node, first, version: node.version };
+  // A command that runs at once, or first when an outermost scope ends, sees the same rows.
+  const snapshot = ctx.deferDepth <= 1 && ctx.commandCount === 0 ? undefined : entities.slice(first);
+  runCommand(ctx, applyDestroyTable, ctx.worldEntity!, table, snapshot);
+}
+
+function applyDestroyTable(
+  ctx: WorldContext,
+  _world: Entity,
+  table: { node: Archetype; first: number; version: number },
+  snapshot: Entity[] | undefined
+) {
+  if (table.node.version === table.version) {
+    if (destroyArchetypeEntities(ctx, [table.node], table.first)) return;
+  }
+  // Removing the last row first avoids filling gaps with rows that are about to go.
+  const tail = snapshot ?? table.node.entities.slice(table.first);
+  applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
+}
+
 export function addTraitsToView(view: EntityView, traits: ConfigurableTrait[]) {
   if (traits.length !== 0) runCommand(view.ctx, applyAdd, view.ctx.worldEntity!, view, traits);
 }
@@ -42,7 +81,7 @@ export function removeTraitsFromView(view: EntityView, traits: Removal) {
 function applyDestroy(ctx: WorldContext, _world: Entity, view: EntityView) {
   const nodes = findWholeArchetypes(view);
   if (nodes !== null && destroyArchetypeEntities(ctx, nodes)) return;
-  applyToMatches(view, applyDestroyEntity, undefined);
+  applyToMatches(ctx, view, applyDestroyEntity, undefined);
 }
 
 function applyAdd(ctx: WorldContext, _world: Entity, view: EntityView, traits: ConfigurableTrait[]) {
@@ -51,13 +90,13 @@ function applyAdd(ctx: WorldContext, _world: Entity, view: EntityView, traits: C
     if (countArchetypeRows(nodes) === 0) return;
     if (addTraitsToArchetypes(ctx, nodes, traits)) return;
   }
-  applyToMatches(view, applyAddTrait, traits);
+  applyToMatches(ctx, view, applyAddTrait, traits);
 }
 
 function applyRemove(ctx: WorldContext, _world: Entity, view: EntityView, traits: Removal) {
   const nodes = findWholeArchetypes(view);
   if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
-  applyToMatches(view, applyRemoveTraits, traits);
+  applyToMatches(ctx, view, applyRemoveTraits, traits);
 }
 
 /**
@@ -65,13 +104,13 @@ function applyRemove(ctx: WorldContext, _world: Entity, view: EntityView, traits
  * may destroy a later match. Finish the rest even when one entity's hook throws.
  */
 function applyToMatches<T>(
-  view: EntityView,
+  ctx: WorldContext,
+  entities: Iterable<Entity>,
   apply: (ctx: WorldContext, entity: Entity, traits: T) => void,
   traits: T
 ) {
-  const ctx = view.ctx;
   let failure: { error: unknown } | undefined;
-  for (const entity of view) {
+  for (const entity of entities) {
     if (!isEntityAlive(ctx.entityIndex, entity)) continue;
     try {
       apply(ctx, entity, traits);

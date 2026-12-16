@@ -5,7 +5,6 @@ import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
-import { releaseAccessCache } from './access-cache';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
@@ -14,8 +13,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
   traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
-  // An access that took its one world as given compares worlds from here on.
-  if (traitCtx.accessCache?.settled) traitCtx.accessCache.settled = false;
 
   let slot: number;
   let generationId: number;
@@ -106,7 +103,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
 /**
  * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
- * @deprecated Read and write columns through a query's eachRow, which works for every storage.
+ * @deprecated Walk a query with each, or read whole columns through its tables.
  */
 export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
@@ -114,7 +111,7 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
 ): ExtractStore<C> {
   // Asked of the definition, since the world may not have met the trait yet.
   if (trait[$internal].storage === 'table') {
-    throw new Error('Koota: getStore cannot index a table trait by entity. Use eachRow.');
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
   }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
@@ -164,8 +161,7 @@ export /* @inline @pure */ function hasTraitInstance(
 }
 
 /**
- * Drops the world's trait instances and takes the world off each trait's list of worlds. A reset
- * or destroy replaces their stores, so an access that remembers one lets go of it and looks again.
+ * Drops the world's trait instances and takes the world off each trait's list of worlds.
  */
 export function clearTraitInstances(ctx: WorldContext): void {
   for (const trait of ctx.traits) {
@@ -177,8 +173,6 @@ export function clearTraitInstances(ctx: WorldContext): void {
       if (at !== last) worlds[at] = worlds[last];
       worlds.pop();
     }
-    const cache = traitCtx.accessCache;
-    if (cache !== undefined && cache.ctx === ctx) releaseAccessCache(cache);
   }
   ctx.traitInstances.length = 0;
 }

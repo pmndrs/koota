@@ -205,8 +205,8 @@ export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
 /**
  * Requires a trait of the world itself and hands each its value as one more argument. A tag has
  * no value and hands over nothing. The entities are the ones the other terms match, and a walk
- * visits none of them while the world does not hold the trait. In eachRow and eachTable,
- * use Read(Global(T)) to pass the same world value to every callback.
+ * visits none of them while the world does not hold the trait. For tables, use
+ * Read(Global(T)) to read the world value once per call.
  */
 export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
   return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;

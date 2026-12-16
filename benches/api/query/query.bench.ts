@@ -178,6 +178,25 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     world.destroy();
   });
 
+  bench('shrink a table by half', function* () {
+    const world = createWorld();
+    const Orbiter = trait();
+    const orbiters = world.query(Orbiter);
+    yield {
+      before: () => {
+        for (let i = orbiters.length; i < COUNT; i++) world.spawn(Orbiter, Position, Velocity);
+      },
+      bench: () => {
+        for (const [table] of orbiters.tables()) table.destroy(COUNT / 2);
+      },
+      snapshot: () => {
+        assert.equal(orbiters.length, COUNT / 2);
+        return orbiters.length;
+      },
+    };
+    world.destroy();
+  });
+
   bench('destroyAll on a query in 4 worlds', function* () {
     warmTraits();
     const Expired = trait();

@@ -3,13 +3,13 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { createLocatedAccessors } from '../storage/accessors';
 import type { ReadonlyStore } from '../storage/types';
-import type { Archetype, MarkReaders, MarkTest, RowGroup } from '../archetype/types';
+import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
   ExtractStore,
   IsTag,
+  ReadonlyCursor,
   Stamps,
   Trait,
   TraitInput,
@@ -18,11 +18,11 @@ import type {
 } from '../trait/types';
 import type {
   EntityComparator,
-  EntitySource,
   EntityView,
   OrderedView,
   SortKeySelector,
   ViewBinding,
+  ViewGet,
 } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
@@ -48,17 +48,21 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 };
 export type QueryUnsubscriber = () => void;
 
-/** Borrowed for one eachTable callback. Only rows below count belong to this walk. */
+/** Good until entities enter, leave or move in the table. Only rows below count are occupied. */
 export type Table = {
-  /** Identifies this table within the world until reset. Zero denotes a temporary table. */
+  /** Identifies this table within the world until reset. */
   readonly id: number;
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
   readonly count: number;
-  /** Number of rows visited in earlier tables of this walk. */
+  /** Number of rows in earlier tables in this result. */
   readonly offset: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
+  /** Queues destruction of up to count entities from the end of this table. */
+  destroy(this: void, count: number): void;
+  /** Queues destruction of every entity in this table. */
+  destroyAll(this: void): void;
 };
 
 /**
@@ -77,20 +81,24 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   /** Removes the traits from every entity in the query, respecting defer scopes. */
   remove(...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
   /**
-   * Walks the query row by row. The callback is handed the columns of each selected trait and
-   * the row, which indexes them all. Read(Global(T)) supplies one world value for the walk.
-   * The query must require each selected column. A column declared sparse can only be
-   * selected with others that are. Column writes do not send change events.
+   * Finds an entity in the query and hands over what each hands its callback for the selected
+   * traits, such as a neighbor found during a walk. One trait comes alone and several as a list
+   * in selection order. A cursor writes in place and stands for the entity until the next get on
+   * this view or the next add, remove or destroy in the world. An assignment that changes a
+   * field of a watched trait is told at once, as set tells it. Assign a tuple field whole to
+   * write it. The entity must be in the query and hold the selected traits, which development
+   * builds check. Select data traits to use a view that projects a relation target or a world
+   * trait.
    */
-  eachRow(callback: (...args: [...PageStoresFromParameters<T>, row: number]) => void): this;
-
+  readonly get: ViewGet<T>;
   /**
-   * Visits each nonempty matching table once. The query must match whole tables and require
-   * every selected column. Its row traits stay in tables for the life of the query, and
-   * one declared sparse makes the call throw. Read(Global(T)) supplies one world value for
-   * the walk. Column writes do not send change events.
+   * Returns the nonempty tables in storage order. They are good until a structural change, so
+   * wrap a loop that makes one in world.defer. The array is reused by the next call.
+   * Each tuple holds the selected columns and Read(Global(T)) values, then the table.
+   * Requires whole tables and keeps the query's row traits in table storage. Declared
+   * sparse traits and optional columns throw. Column writes do not send change events.
    */
-  eachTable(callback: (...args: [...PageStoresFromParameters<T>, table: Table]) => void): this;
+  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table])[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -356,7 +364,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   counted: number;
   /** How many walks of rows the query has served, for the review of a trait's storage. */
   walks: number;
-  /** An eachTable has walked the query, which needs every trait it names in the tables. */
+  /** The query's tables were handed out, so every trait it names has to stay in the tables. */
   usesTables: boolean;
   /** The walk count at which storage is next reviewed on what the query's walks have shown. */
   reviewWalks: number;
@@ -368,16 +376,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
 
 /**
  * What was last laid out for one selection of a query, with the stamps and row versions it was
- * found at, and the walks compiled for it.
+ * found at.
  */
 export type SelectionLayout = {
   /** Where the selected traits live: all by entity id, all in tables, or some of each. */
   storage: 'sparse' | 'table' | 'mixed';
-  /**
-   * Some selected traits are kept by entity id for good, by declaration or as states of a
-   * machine, and some are not. Their columns share no row, wherever the others are now.
-   */
-  apart: boolean;
   /** The query requires every selected trait, so each entity it takes holds them all. */
   required: boolean;
   /** World values are independent of the storage and rows of the selected columns. */
@@ -402,58 +405,35 @@ export type SelectionLayout = {
    */
   list: Entity[] | null;
   listedAt: number;
-  /** The columns borrowed by eachRow and eachTable, by archetype id. */
-  stores: (unknown[] | undefined)[];
   /**
-   * The rows of a query that is not walked where its rows lie, grouped by archetype, with the
-   * stamp and the graph revision they were gathered at.
+   * The table entries last handed out, kept so a call allocates nothing while tables stay put.
+   * A selection has them once it was checked to be whole tables.
    */
-  rowGroups: RowGroup[] | null;
-  rowGroupsAt: number;
-  rowGroupsRows: number;
-  /**
-   * Column walks over tables, individual rows, gathered groups and sorted lists.
-   */
-  rowWalk: RowWalk | null;
-  tableWalk: TableWalk | null;
-  groupWalk: GroupWalk | null;
-  listWalk: ListWalk | null;
+  tables: TableCache | null;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
-  /** The compiled walks of eachRow over traits stored by entity id. */
-  idWalks: IdWalks | null;
-  /**
-   * What reads and writes a row of the columns made for a gathered walk, by selected trait.
-   * Made the first time the selection is walked that way.
-   */
-  scratch: (ReturnType<typeof createLocatedAccessors> | undefined)[] | null;
 };
 
-export type RowCallback = (...args: any[]) => void;
-/** A world tag gates the walk without taking an argument. Nested walks borrow separate records. */
+/**
+ * The traits of the world a selection names, each with its place among the arguments. A tag has
+ * none: it has to be on the world, and takes no argument.
+ */
 export type ColumnGlobals = {
   writable: boolean;
   terms: { instance: TraitInstance; at: number }[];
-  buffers: unknown[][];
 };
 
-export type ColumnWalk<R, S = unknown[]> = (
-  ctx: WorldContext,
-  callback: RowCallback,
-  rows: R,
-  stores: S,
-  globals: unknown[] | null
-) => void;
-
-export type TableWalk = RowWalk & { visits: unknown[] };
-export type RowWalk = ColumnWalk<number[]>;
-export type ListWalk = ColumnWalk<EntitySource>;
-export type GroupWalk = ColumnWalk<RowGroup[]>;
-/** Walks of traits stored by entity id, by page, by archetype row and in sorted order. */
-export type IdWalks = {
-  byPage: ColumnWalk<QueryLayoutCache, undefined>;
-  byRow: ColumnWalk<number[], undefined>;
-  byList: ColumnWalk<EntitySource, undefined>;
+export type TableEntry = [...any[], Table];
+/**
+ * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
+ * table holds entities is of the graph revision given. The world values are read into one list.
+ */
+export type TableCache = {
+  revision: number;
+  entries: TableEntry[];
+  byId: (TableEntry | undefined)[];
+  globals: ColumnGlobals | null;
+  values: unknown[];
 };
 
 export type EventType = 'add' | 'remove' | 'change';
@@ -480,7 +460,7 @@ export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T,
 
 type StoreArgument<S, Pages extends boolean> = Pages extends true ? StorePage<S> : S;
 
-/** Column walks interleave world values with pages. Only row traits have backing stores. */
+/** Table tuples interleave world values with pages. Only row traits have backing stores. */
 type StoreArguments<
   T extends QueryParameter[],
   Pages extends boolean,
@@ -500,7 +480,7 @@ type StoreArguments<
           ? StoreArguments<R, Pages, true>
           : First extends GlobalModifier<infer G>
             ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [Readonly<TraitRecord<G>>]
+              ? [ReadonlyCursor<G>]
               : []
             : First extends Modifier
               ? IsNotModifier<First> extends true
@@ -513,7 +493,7 @@ type StoreArguments<
     ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
 
-/** The columns eachRow and eachTable hand out for one trait. */
+/** The columns tables hands out for one trait. */
 type StorePage<S> = S extends readonly unknown[]
   ? S[number]
   : { [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
@@ -521,7 +501,7 @@ type StorePage<S> = S extends readonly unknown[]
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
 /**
- * The columns eachRow and eachTable hand out for a trait, for typing a helper they are passed
+ * The columns tables hands out for a trait, for typing a helper they are passed
  * to. A factory trait has one column of its values. Any other has a column per field.
  */
 export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;

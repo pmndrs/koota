@@ -15,8 +15,8 @@ import type {
 } from '../query/types';
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
-import type { AoSFactory, CursorSet, Store } from '../storage/types';
-import type { ExtractSchema, IsTag, Trait, TraitInstance, TraitRecord } from '../trait/types';
+import type { CursorSet, Store } from '../storage/types';
+import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -25,25 +25,28 @@ type RelationInstances<
   Target extends RelationTarget | undefined,
 > = Target extends Entity ? [] : [Exclusive extends true ? Entity : readonly Entity[]];
 
+/**
+ * What each hands its callback and get hands back for a selection. A trait in a Read term comes
+ * as a cursor a callback may not write.
+ */
 export type InstancesFromParameters<
   T extends QueryParameter[],
   Targets extends boolean = true,
+  Read extends boolean = false,
 > = T extends [infer First, ...infer Rest]
   ? [
       ...(First extends Trait
         ? IsTag<First> extends false
-          ? ExtractSchema<First> extends AoSFactory
-            ? [ReturnType<ExtractSchema<First>>]
-            : [TraitRecord<First>]
+          ? [Read extends true ? ReadonlyCursor<First> : Cursor<First>]
           : []
         : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? ReadonlyInstances<InstancesFromParameters<R, false>>
+          ? InstancesFromParameters<R, false, true>
           : First extends GlobalModifier<infer G>
-            ? InstancesFromParameters<[G], false>
+            ? InstancesFromParameters<[G], false, Read>
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
-                : InstancesFromParameters<UnwrapModifierData<First>, false>
+                : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
               : Targets extends true
                 ? First extends RelationPair
                   ? RelationInstances<
@@ -52,16 +55,56 @@ export type InstancesFromParameters<
                     >
                   : []
                 : []),
-      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets> : []),
+      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets, Read> : []),
     ]
   : [];
 
-/** Read terms hand over values a callback may not write. */
-type ReadonlyInstances<T extends unknown[]> = { readonly [K in keyof T]: Readonly<T[K]> };
+/** World traits and projected relation targets come from outside the entity's row. */
+type OutsideRow<P> =
+  P extends ReadModifier<infer R>
+    ? Extract<R[number], GlobalModifier>
+    : Exclude<Extract<P, GlobalModifier | RelationPair>, { target: Entity }>;
+
+type LookupValue<I extends unknown[]> = number extends I['length']
+  ? unknown
+  : I extends []
+    ? never
+    : I extends [infer Only]
+      ? Only
+      : I;
+
+/**
+ * What a view's get hands over for an entity: what each hands its callback for the selected
+ * traits. One trait comes alone and several as a list in selection order. A selection that
+ * takes a value from outside the entity's row has no get.
+ */
+export type ViewGet<T extends QueryParameter[]> = QueryParameter[] extends T
+  ? (entity: Entity) => unknown
+  : OutsideRow<T[number]> extends never
+    ? LookupValue<InstancesFromParameters<T>> extends never
+      ? never
+      : (entity: Entity) => LookupValue<InstancesFromParameters<T>>
+    : never;
+
+/** Implementation signature behind each view's typed get. */
+export type Lookup = (entity: Entity) => unknown;
+
+/** Whether a trait the lookup reads has changed storage since. Written once, when it has. */
+export type LookupState = { moved: boolean };
+
+/** What a lookup is compiled from: the view's world and selection and its test of membership. */
+export type LookupView = {
+  ctx: WorldContext;
+  binding: ViewBinding;
+  /** The view's lookup, made with the view, and its state, which is gone once it is retired. */
+  get: Lookup;
+  lookupState: LookupState | undefined;
+  has(entity: Entity): boolean;
+};
 
 export type EntityComparator = (a: Entity, b: Entity) => number;
 /** Returns a number other than NaN. Do not mutate or retain the borrowed value or change the world. */
-export type SortKeySelector<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => number;
+export type SortKeySelector<T extends Trait = Trait> = (value: ReadonlyCursor<T>) => number;
 
 /** An entity sequence with access to its selected trait data. */
 export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
@@ -137,8 +180,6 @@ export type ViewBinding = {
   targets: (SparseSet | undefined)[];
   /** What the query last laid out for this selection, made on first use. */
   layout: SelectionLayout | null;
-  /** An eachRow has walked the selection, which needs its traits to share rows. */
-  usesRows: boolean;
   /** The live view a supplier keeps for this selection, created on first use. */
   view: LiveView | null;
   /**
@@ -158,7 +199,7 @@ export type ViewBinding = {
 };
 
 /** What a supplier's live view tells a walk of its sequence. */
-export type LiveView = {
+export type LiveView = LookupView & {
   source: EntitySource;
   /**
    * The runs of rows that hold the whole sequence, in the placement the selection reads. Each

@@ -14,11 +14,11 @@ export function syncPoints(world: World) {
   const particles = world.query(R(Position, Size, Color));
 
   // Each column is already in its attribute's layout, so a table copies over in three blocks.
-  particles.eachTable((positions, sizes, colors, { offset, count }) => {
+  for (const [positions, sizes, colors, { offset, count }] of particles.tables()) {
     position.array.set(positions.value.subarray(0, count * 3), offset * 3);
     size.array.set(sizes.value.subarray(0, count), offset);
     color.array.set(colors.rgba.subarray(0, count * 4), offset * 4);
-  });
+  }
 
   points.geometry.setDrawRange(0, particles.length);
   position.needsUpdate = true;
