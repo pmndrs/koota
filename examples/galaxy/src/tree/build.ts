@@ -112,7 +112,7 @@ export function buildTree(tree: TreePool, state: TraitRecord<typeof Tree>, sourc
   let maxZ = -Infinity;
   for (const [{ x, y, z }, table] of tree.points.select(TreePoint).tables()) {
     if (table.count !== tree.points.length) throw new Error('Tree points must share one table');
-    for (const [position, { offset, count }] of sources.tables()) {
+    for (const [position, { count }, offset] of sources.tables()) {
       x.set(position.x.subarray(0, count), offset);
       y.set(position.y.subarray(0, count), offset);
       z.set(position.z.subarray(0, count), offset);

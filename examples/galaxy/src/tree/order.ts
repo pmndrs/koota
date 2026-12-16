@@ -13,7 +13,7 @@ export function repairOrder(
 ): 'stable' | 'moved' | 'build' {
   let result: 'stable' | 'moved' = 'stable';
   const { entity, pointIndex, sourceIndex } = order;
-  for (const [, { entities, offset, count }] of sources.tables()) {
+  for (const [, { entities, count }, offset] of sources.tables()) {
     order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
       const i = offset + row;
@@ -41,7 +41,7 @@ export function repairOrder(
 /** Save the permutation in both directions and remember the body that owns each slot. */
 export function indexPoints(state: State, order: Order, sources: Positions) {
   for (let n = 0; n < state.count; n++) order.pointIndex[order.sourceIndex[n]] = n;
-  for (const [, { entities, offset, count }] of sources.tables()) {
+  for (const [, { entities, count }, offset] of sources.tables()) {
     order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
       const i = offset + row;

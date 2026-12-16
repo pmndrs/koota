@@ -13,7 +13,7 @@ import { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 export type Positions = {
   readonly length: number;
-  tables(): readonly (readonly [ReadonlyColumns<typeof TreePoint>, Table])[];
+  tables(): readonly (readonly [ReadonlyColumns<typeof TreePoint>, Table, number])[];
 };
 
 type Component = Trait & ConfigurableTrait;
@@ -114,7 +114,7 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
     if (rebuild) indexPoints(state, order, sources);
     if (changed || rebuild) groupByTable(state, order, positions);
     const { byTable, sourceIndex } = order;
-    for (const [{ x, y, z }, { count, offset }] of sources.tables()) {
+    for (const [{ x, y, z }, { count }, offset] of sources.tables()) {
       for (let j = offset; j < offset + count; j++) {
         const n = byTable[j];
         const row = sourceIndex[n] - offset;

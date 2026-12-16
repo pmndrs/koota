@@ -21,8 +21,7 @@ export function updateGravity(world: World) {
     const pool = world.get(Workers);
     const sources = gravitySources(view);
     const pulled = bodies.select(R(Position), Acceleration, R(Clock, Global(Time)));
-    for (const [position, acceleration, { end }, { now }, table] of pulled.tables()) {
-      const { offset } = table;
+    for (const [position, acceleration, { end }, { now }, table, offset] of pulled.tables()) {
       let count = 0;
       for (let i = offset; i < offset + table.count; i++) {
         const row = sourceIndex[byTable[i]] - offset;

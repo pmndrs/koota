@@ -95,10 +95,7 @@ export function snapshot(
       if (length) uploads.push({ layer, column: field, width, values });
       return { field, width, values };
     });
-    return (
-      sprite: ReadonlyColumns<typeof Sprite>,
-      { count, offset }: { count: number; offset: number }
-    ) => {
+    return (sprite: ReadonlyColumns<typeof Sprite>, count: number, offset: number) => {
       for (const { field, width, values } of columns) {
         values.set(sprite[field].subarray(0, count * width), offset * width);
       }
@@ -107,7 +104,7 @@ export function snapshot(
 
   const gas = world.query(Sprite, Gas).select(R(Sprite));
   const copyGas = collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']);
-  for (const [sprite, table] of gas.tables()) copyGas(sprite, table);
+  for (const [sprite, { count }, offset] of gas.tables()) copyGas(sprite, count, offset);
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
   const copy = collect('stars', stars.length, [
@@ -124,11 +121,11 @@ export function snapshot(
   cursor += stars.length;
   let nuclearMass = 0;
   const settled = world.query(R(NuclearOrbit, Mass));
-  for (const [sprite, table] of stars.tables()) {
-    copy(sprite, table);
+  for (const [sprite, table, offset] of stars.tables()) {
+    copy(sprite, table.count, offset);
     for (let row = 0; row < table.count; row++) {
       const entity = table.entities[row];
-      const particle = table.offset + row;
+      const particle = offset + row;
       data[start + particle] = 0;
       if (!settled.has(entity)) continue;
       const [orbit, mass] = settled.get(entity);
@@ -152,7 +149,7 @@ export function snapshot(
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
   if (visible) {
     const copyHalo = collect('darkMatter', darkMatter.length, ['key', 'position', 'light', 'size']);
-    for (const [sprite, table] of darkMatter.tables()) copyHalo(sprite, table);
+    for (const [sprite, { count }, offset] of darkMatter.tables()) copyHalo(sprite, count, offset);
   }
 
   const holes = world

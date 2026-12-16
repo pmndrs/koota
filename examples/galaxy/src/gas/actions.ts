@@ -67,7 +67,7 @@ export const gasActions = createActions((world) => {
   ) {
     let active = 0;
     const tables = bodies.select(R(Velocity, Mass, Gas, Clock, Global(Time))).tables();
-    for (const [velocity, mass, gas, { start, end }, { now }, { offset, count }] of tables) {
+    for (const [velocity, mass, gas, { start, end }, { now }, { count }, offset] of tables) {
       particles.mass.set(mass.value.subarray(0, count), offset);
       particles.vx.set(velocity.x.subarray(0, count), offset);
       particles.vy.set(velocity.y.subarray(0, count), offset);

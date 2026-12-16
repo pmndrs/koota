@@ -3,7 +3,7 @@ import type { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 type Pool<C extends unknown[]> = {
   readonly length: number;
-  tables(): readonly (readonly [...C, Table])[];
+  tables(): readonly (readonly [...C, Table, number])[];
 };
 
 export type TreeView<P, N> = {

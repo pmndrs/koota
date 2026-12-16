@@ -30,7 +30,7 @@ export function updateGas(world: World) {
     limitSteps(view, forces, steps);
 
     const solved = bodies.select(Gas, Acceleration, Clock);
-    for (const [gas, acceleration, clock, { entities, offset, count }] of solved.tables()) {
+    for (const [gas, acceleration, clock, { entities, count }, offset] of solved.tables()) {
       for (let row = 0; row < count; row++) {
         const source = offset + row;
         const i = pointIndex[source];

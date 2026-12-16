@@ -24,7 +24,7 @@ export const gravityActions = createActions((world) => {
       withTree(tree, (view) => {
         const { points, nodes, nodeData, pointData, order, state } = view;
         const sorted = pointData.mass;
-        for (const [{ value }, { offset, count }] of bodies.select(R(Mass)).tables()) {
+        for (const [{ value }, { count }, offset] of bodies.select(R(Mass)).tables()) {
           for (let row = 0; row < count; row++) sorted[order.pointIndex[offset + row]] = value[row];
         }
 
