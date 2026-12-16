@@ -56,8 +56,8 @@ export const particleActions = createActions((world) => {
       const particles = world.query(Position, Velocity, Size, Color);
       if (particles.length > limit) {
         world.defer(() => {
-          for (const [table] of particles.select().tables()) {
-            const keep = limit - table.offset;
+          for (const [table, offset] of particles.select().tables()) {
+            const keep = limit - offset;
             if (keep <= 0) table.destroyAll();
             else if (keep < table.count) table.destroy(table.count - keep);
           }

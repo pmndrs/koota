@@ -28,8 +28,8 @@ export const boidActions = createActions((world) => {
       const boids = world.query(Position, Velocity);
       if (count < boids.length) {
         world.defer(() => {
-          for (const [table] of boids.select().tables()) {
-            const keep = count - table.offset;
+          for (const [table, offset] of boids.select().tables()) {
+            const keep = count - offset;
             if (keep <= 0) table.destroyAll();
             else if (keep < table.count) table.destroy(table.count - keep);
           }

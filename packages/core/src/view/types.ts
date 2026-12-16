@@ -11,6 +11,8 @@ import type {
   QueryView,
   ReadModifier,
   ReadTerm,
+  RowModifier,
+  TableRow,
   UnwrapModifierData,
 } from '../query/types';
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
@@ -43,18 +45,20 @@ export type InstancesFromParameters<
           ? InstancesFromParameters<R, false, true>
           : First extends GlobalModifier<infer G>
             ? InstancesFromParameters<[G], false, Read>
-            : First extends Modifier
-              ? IsNotModifier<First> extends true
-                ? []
-                : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-              : Targets extends true
-                ? First extends RelationPair
-                  ? RelationInstances<
-                      First['relation'][typeof $internal]['exclusive'],
-                      First['target']
-                    >
-                  : []
-                : []),
+            : First extends RowModifier
+              ? [TableRow]
+              : First extends Modifier
+                ? IsNotModifier<First> extends true
+                  ? []
+                  : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
+                : Targets extends true
+                  ? First extends RelationPair
+                    ? RelationInstances<
+                        First['relation'][typeof $internal]['exclusive'],
+                        First['target']
+                      >
+                    : []
+                  : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets, Read> : []),
     ]
   : [];
@@ -75,7 +79,7 @@ type LookupValue<I extends unknown[]> = number extends I['length']
 
 /**
  * What a view's get hands over for an entity: what each hands its callback for the selected
- * traits. One trait comes alone and several as a list in selection order. A selection that
+ * traits. One value comes alone and several as a list in selection order. A selection that
  * takes a value from outside the entity's row has no get.
  */
 export type ViewGet<T extends QueryParameter[]> = QueryParameter[] extends T
@@ -174,7 +178,7 @@ export type ViewBinding = {
   stores: Store<any>[];
   /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
-  /** Data traits, target projections and world traits in query order. All but world tags are callback arguments. */
+  /** Data traits, target projections, world traits and rows in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
@@ -241,8 +245,14 @@ export type ReadProjection = {
   storage: object;
 };
 
+/** Where the entity is stored, which belongs to no trait. One entry serves every selection. */
+export type RowProjection = { mode: 'row' };
+
+/** An entry that reads a trait of the world, so it is interned for where the trait is stored. */
+export type TraitProjection = TargetProjection | GlobalProjection | ReadProjection;
+
 /** A callback argument that is not a walked trait handed over for writing. */
-export type Projection = TargetProjection | GlobalProjection | ReadProjection;
+export type Projection = TraitProjection | RowProjection;
 
 /** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
 export type TargetFilter = {
@@ -385,6 +395,8 @@ export type IterationBuffers = {
   targetSnapshots: Entity[][];
   /** The cursor, copy or stored value of each world trait this walk hands over, by projection position. */
   globals: unknown[];
+  /** The row this walk hands over for a Row term, which it moves on with each entity. */
+  row: TableRow | undefined;
   iterators: ViewIterators | undefined;
   /** Whether each written trait has a change observer for this walk. */
   tracked: boolean[];

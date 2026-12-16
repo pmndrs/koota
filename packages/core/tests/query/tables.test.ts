@@ -95,7 +95,7 @@ describe('Query tables', () => {
     let written = 0;
 
     world.defer(() => {
-      for (const [position, size, { count, offset, entities }] of bodies.tables()) {
+      for (const [position, size, { count, entities }, offset] of bodies.tables()) {
         expectTypeOf(position.xy).toExtend<ArrayBufferView<ArrayBuffer>>();
         expect(position.xy).toBeInstanceOf(Float32Array);
         expect(offset).toBe(written);

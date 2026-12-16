@@ -182,6 +182,50 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 > - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`. For other traits the walk runs at the same speed.
 > - `Read` is ignored inside `Not`, `Or` and tracking modifiers.
 
+## Row
+
+The `Row` term hands `each` and `get` an entity's table and its row in that table. `row.table` is the table [`tables()`](../query/introduction.md#whole-tables) hands out, and `row.index` is the entity's row in it.
+
+```js
+import { Row } from 'koota'
+
+world.query(Position, Row).each((position, row, entity) => {
+  row.table.entities[row.index] === entity // true
+})
+```
+
+That makes it the way back into data you keep by row. Fill a buffer from `tables()` and keep where each table starts in it. Then walk only some of the entities and find their place in the buffer.
+
+```js
+const IsActive = trait().setStorage('sparse')
+const bodies = world.query(Position, Mass)
+const starts = []
+
+// The offset counts the rows of earlier tables, so the tables pack back to back
+for (const [, mass, { id, count }, offset] of bodies.tables()) {
+  starts[id] = offset
+  for (let row = 0; row < count; row++) masses[offset + row] = mass.value[row]
+}
+
+world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
+  position.x += forces[starts[row.table.id] + row.index] / mass.value
+})
+```
+
+`get` hands over the row of one entity, alone or beside its traits.
+
+```js
+const row = bodies.select(Row).get(entity)
+const [position, at] = bodies.select(Position, Row).get(entity)
+```
+
+> [!NOTE]
+>
+> - `Row` only selects. The entities are the ones the other parameters match, in any query or ordered relation.
+> - The row is one object that moves on with the walk, or with the next `get` on the view, like a cursor. It is good until entities enter, leave or move, which a walk holds off until it ends.
+> - A table is the same object in every query that holds it. Its offset belongs to one query's `tables()`, so keep the offsets of the query that laid out your data.
+> - `tables()` hands out no row for it, since each entry already holds its table.
+
 ## Tracking modifiers
 
 Tracking modifiers report what changed since their query last ran. Each one is created with a function, so that every reader gets its own.
