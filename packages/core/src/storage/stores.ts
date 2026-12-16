@@ -171,6 +171,7 @@ export function createColumn(field: unknown, capacity = PAGE_SIZE, slot = 0): Co
     // Buffers of one size are placed a power of two apart in memory, where a walk that reads
     // and writes several columns row by row runs several times slower. Each large column of a
     // table starts a different number of cache lines into its buffer, which keeps them apart.
+    // See https://github.com/Kobzol/hardware-effects/blob/master/4k-aliasing/README.md
     const offset = columnStagger && bytes >= 16384 ? (slot & 63) * 64 : 0;
     const Buffer =
       field.shared && typeof SharedArrayBuffer !== 'undefined' ? SharedArrayBuffer : ArrayBuffer;

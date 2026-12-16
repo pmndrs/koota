@@ -178,7 +178,7 @@ Wrap a number or tuple in a numeric descriptor to choose its column type. For ex
 Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before a structural change, which can replace it.
 
 > [!NOTE]
-> A large typed column starts a few cache lines into its buffer. Columns of one size otherwise sit a power of two apart in memory, where a walk that reads and writes several of them runs several times slower. Pass the array itself to a worker or an upload, not its `buffer`. To start every column at its buffer instead, call `setColumnStagger(false)` before spawning.
+> A large typed column starts a few cache lines into its buffer. Columns of one size otherwise sit a power of two apart in memory, where a walk that reads and writes several of them runs several times slower. The effect is known as [4K aliasing](https://github.com/Kobzol/hardware-effects/blob/master/4k-aliasing/README.md). Pass the array itself to a worker or an upload, not its `buffer`. To start every column at its buffer instead, call `setColumnStagger(false)` before spawning.
 
 > [!NOTE]
 > Scalar descriptors reserve consecutive numbers just below `-(2 ** -970)` in schema defaults. To use a plain default in that range, wrap it in a function, as in `trait({ x: () => value })`. Values passed to `spawn` or `set` have no such restriction.
