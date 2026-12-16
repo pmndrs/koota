@@ -30,16 +30,17 @@ function kick(
   velocity.z += acceleration.z * half;
 }
 
-function drift(position: Float64Array, velocity: ArrayLike<number>, delta: number, count: number) {
-  for (let i = 0; i < count; i++) position[i] += velocity[i] * delta;
-}
-
 /** Moves every body along its velocity for the time that just passed. */
 export function moveBodies(world: World) {
-  const bodies = world.query(Position, R(Velocity, Global(Time)));
-  for (const [position, velocity, { delta }, { count }] of bodies.tables()) {
-    drift(position.x, velocity.x, delta, count);
-    drift(position.y, velocity.y, delta, count);
-    drift(position.z, velocity.z, delta, count);
-  }
+  world.query(Position, R(Velocity, Global(Time))).each(drift);
+}
+
+function drift(
+  position: Cursor<typeof Position>,
+  velocity: ReadonlyCursor<typeof Velocity>,
+  { delta }: ReadonlyCursor<typeof Time>
+) {
+  position.x += velocity.x * delta;
+  position.y += velocity.y * delta;
+  position.z += velocity.z * delta;
 }
