@@ -25,7 +25,7 @@ import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
 import { createPlayback } from '../src/frontends/webgpu/playback';
-import { nuclearDetail, type Renderer } from '../src/frontends/webgpu/renderer';
+import { nuclearDetail, nuclearSamples, type Renderer } from '../src/frontends/webgpu/renderer';
 import { snapshot } from '../src/frontends/webgpu/snapshot';
 import { adaptExposure } from '../src/frontends/webgpu/systems';
 import { Flash, Marker, OrbitCamera, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
@@ -518,6 +518,16 @@ await test('nuclear light only resolves inside the central kiloparsec', () => {
   assert.equal(nuclearDetail(0.5), 0.5);
   assert.equal(nuclearDetail(0.25), 1);
   assert.equal(nuclearDetail(0.01), 1);
+});
+
+await test('the nuclear disk resolves more stars around 120 pc without enlarging the cluster', () => {
+  const disk = (distance: number) => nuclearSamples(256, distance) - 8;
+  const distant = disk(0.25);
+  assert.equal(disk(0.16), distant);
+  assert.equal(disk(0.12), distant * 1.25);
+  assert.equal(disk(0.08), distant * 1.5);
+  assert.equal(disk(0.04), disk(0.08));
+  assert.equal(nuclearSamples(0, 0.08), 0);
 });
 
 await test('the central cluster can only draw from stars that have settled', (t) => {

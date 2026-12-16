@@ -345,7 +345,7 @@ const pointCode = /* wgsl */ `
     @builtin(instance_index) instance: u32,
   ) -> Varyings {
     var out: Varyings;
-    let each = u32(frame.samples);
+    let each = u32(ceil(frame.samples));
     let row = u32(frame.stars) + 5u * (instance / each);
     let particle = u32(orbits[row]);
     let age = ages[particle];
@@ -371,7 +371,11 @@ const pointCode = /* wgsl */ `
       offset = orbitPoint(orbit, cluster, key, age);
       // Keep the disk's innermost orbits as fine as the compact cluster.
       disk = smoothstep(4.0 * clusterRadius, 12.0 * clusterRadius, length(offset));
-      weight = (1.0 - frame.clusterShare) * sampleWeight(leaf - 8u, each - 8u);
+      // Blend two normalized distributions so new orbits start dark and the disk keeps its light.
+      let count = frame.samples - 8.0;
+      let a = sampleWeight(leaf - 8u, u32(count));
+      let b = sampleWeight(leaf - 8u, u32(count) + 1u);
+      weight = (1.0 - frame.clusterShare) * mix(a, b, fract(count));
     }
     if (weight <= 0.0) { return out; }
     let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ) * frame.lensDepth;
@@ -1417,6 +1421,15 @@ export function nuclearDetail(distance: number) {
   return t * t * (3 - 2 * t);
 }
 
+// Reserve eight orbits per population for the compact cluster. From 160 to 80 pc
+// resolve up to 50% more disk stars, keeping a fractional count for smooth zooms.
+export function nuclearSamples(populations: number, distance: number) {
+  if (!populations) return 0;
+  const base = Math.max(16, Math.min(512, Math.floor(65536 / populations)));
+  const t = Math.min(1, Math.max(0, (0.16 - distance) / 0.08));
+  return base + (base - 8) * 0.5 * t * t * (3 - 2 * t);
+}
+
 /**
  * Lights the particles, draws their layers and the glows over them, bends and maps the light they
  * add up to onto the screen, and meters it for the exposure.
@@ -1435,10 +1448,9 @@ export function draw(renderer: Renderer, camera: Camera) {
   const distance = camera.orbit[0];
   const nucleus = renderer.nucleus;
   const detail = nuclearDetail(distance);
-  // Keep a stable set of keys across zoom levels. Reserve eight samples for
-  // the compact cluster and at least eight for the disk in each population.
-  const samples = nucleus && detail ? Math.max(16, Math.min(512, Math.floor(65536 / nucleus))) : 0;
-  frameData[78] = samples;
+  // Round the same float32 value as the shader so the instance strides agree.
+  frameData[78] = detail ? nuclearSamples(nucleus, distance) : 0;
+  const samples = Math.ceil(frameData[78]);
   frameData[79] = samples ? detail : 0;
   frameData[80] = renderer.lens.clusterShare;
   frameData[81] = renderer.lens.clusterPhase;
