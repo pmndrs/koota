@@ -34,6 +34,8 @@ const entityBinding: ViewBinding = {
   untracked: -1,
   chained: false,
   filter: null,
+  owner: null,
+  declared: 0,
 };
 
 /**
@@ -56,7 +58,7 @@ export function refreshViewBinding(binding: ViewBinding) {
   const chained = scope !== null && scope.nodes !== null;
   const filter = scope === null ? null : scope.rowFilter;
   if (!moved && chained === binding.chained && filter === binding.filter) return;
-  binding.built = storageEpoch;
+  binding.built++;
   binding.layout = null;
   if (moved) {
     binding.traits.length = 0;
@@ -73,11 +75,16 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.iterators = scope === null ? ensureViewIterators(binding.traits, binding.projection) : null;
 }
 
-/** A scope caches a binding for each distinct projection. A list binds without one. */
+/**
+ * A scope caches a binding for each distinct projection. A list binds without one. A system has
+ * bindings of its own, which only a query made while it runs finds. The first binding of a scope
+ * is a shared one, which is where a query run looks before anything else.
+ */
 export function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
-  params: QueryParameter[]
+  params: QueryParameter[],
+  owner: object | null = null
 ): ViewBinding {
   if (
     scope === null &&
@@ -92,8 +99,11 @@ export function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (matchesViewBinding(ctx, scope, params, binding)) return binding;
+      if (binding.owner === owner && matchesViewBinding(ctx, scope, params, binding)) {
+        return binding;
+      }
     }
+    if (owner !== null && cache.length === 0) ensureViewBinding(ctx, scope, params);
   }
   const binding: ViewBinding = {
     walkBuffers: [],
@@ -109,17 +119,61 @@ export function ensureViewBinding(
     view: null,
     iterators: null,
     epoch: storageEpoch,
-    built: storageEpoch,
+    built: 0,
     ctx,
     scope,
     untracked: -1,
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
+    owner,
+    declared: owner === null ? 0 : -1,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
   else binding.iterators = ensureViewIterators(binding.traits, binding.projection);
   return binding;
+}
+
+/**
+ * Fits a system's walk to a callback that declares another number of parameters than the walk
+ * passes. A callback that declares more has the walk made again to pass that many. One whose
+ * length does not count what it reads has the walk pass everything from then on.
+ */
+export function shapeWalk(binding: ViewBinding, callback: (...args: any[]) => unknown) {
+  const declared = binding.declared;
+  const length = callback.length;
+  if (declared === 0 || (length !== 0 && length < declared)) return;
+  binding.declared = length !== 0 && declaresPlainly(callback) ? length : 0;
+  binding.iterators = null;
+  binding.built++;
+}
+
+/**
+ * Whether a function's length counts every argument it reads. A rest parameter, a default and
+ * the arguments object all read arguments the length leaves out. Anything the scan of the
+ * parameter list is unsure of counts as one of them.
+ */
+function declaresPlainly(callback: (...args: any[]) => unknown): boolean {
+  const source = Function.prototype.toString.call(callback);
+  if (source.includes('arguments') || source.includes('[native code]')) return false;
+  const open = source.indexOf('(');
+  const arrow = source.indexOf('=>');
+  // An arrow function with one bare parameter.
+  if (open === -1 || (arrow !== -1 && arrow < open)) return true;
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 40 || code === 91 || code === 123) depth++;
+    else if (code === 41 || code === 93 || code === 125) {
+      if (--depth === 0) return true;
+    }
+    // A string could hide a bracket. A default or a rest parameter sits at the top of the list.
+    else if (code === 34 || code === 39 || code === 96) return false;
+    else if (depth === 1 && (code === 61 || (code === 46 && source.charCodeAt(i + 1) === 46))) {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** Different parameter lists can supply the same callback arguments in the same order. */

@@ -10,7 +10,7 @@ For version-specific API details, check the installed package's `node_modules/ko
 ## The shape of the API
 
 ```ts
-import { createActions, createWorld, relation, trait, Global, Not, R, type World } from 'koota'
+import { createActions, createWorld, relation, system, trait, Global, Not, R } from 'koota'
 
 // A trait is data: a schema of primitives, a factory for an object, or a tag
 const Position = trait({ x: 0, y: 0 })
@@ -35,14 +35,15 @@ player.has(IsPlayer)
 pet.targetFor(ChildOf) // player
 world.query(ChildOf(player)) // Every child of player
 
-// A system is a function of the world
+// A system is a function of the world. system() gives its queries walks of their own
 // each passes one record per data trait in query order, then the entity
 // R marks the terms the walk only reads, which leaves Position as the one it writes
-export function updateMovement(world: World) {
+export const updateMovement = system((world) => {
   world.query(Position, R(Velocity, Global(Time)), Not(IsFrozen)).each((position, velocity, time) => {
     position.x += velocity.x * time.delta
   })
-}
+})
+updateMovement(world)
 
 // Actions are commands on the world, either mutations or structural changes
 export const actions = createActions((world) => ({
@@ -72,6 +73,13 @@ actions(world).spawnPlayer()
 - Use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
+
+**Systems**
+
+- Create a system once at module level with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Never create one per frame or in a loop, since each keeps compiled walks.
+- Inside a system a walk passes the callback only the arguments it names. Name the entity and index as plain parameters to receive them.
+- Use `tables()` taken inside a system before it returns. Koota may move a trait's storage when the outermost system ends.
+- A plain `function update(world: World)` still works. Functions that walk the same query with different callbacks share one walk and slow each other down, which `system` avoids.
 
 **Reading and writing**
 
@@ -117,7 +125,7 @@ actions(world).spawnPlayer()
 The project's own conventions come first. Without any, use these.
 
 - **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`).
-- **Systems.** A system takes `world: World` and does one job. Run systems from a frame loop or an event handler.
+- **Systems.** A system takes the world and does one job. Wrap it in `system`. Run systems from a frame loop or an event handler.
 - **Actions and systems.** An action is a command on the world, either a mutation or a structural change, and can be called from anywhere. "When X happens, do Y" is a system.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.
 - **Traits over classes.** Put data in traits and behavior in systems and actions. Keep a class only where another library needs one.

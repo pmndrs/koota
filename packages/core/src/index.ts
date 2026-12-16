@@ -74,6 +74,8 @@ export type {
 export { getStore } from './trait/registry';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
+export { system } from './system/system';
+export type { System } from './system/types';
 export { required } from './storage/schema';
 export { setColumnStagger } from './storage/stores';
 export {

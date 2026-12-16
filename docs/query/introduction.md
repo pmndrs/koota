@@ -130,6 +130,8 @@ Use `each` for sparse traits and filters, `Where`, tracking queries or sorted re
 
 Writes bypass change detection. Use `count` even when an array has spare capacity.
 
+Tables are good until entities enter, leave or move. Inside a [system](../world/introduction.md#systems), use them before it returns.
+
 `table.destroy(n)` destroys the last `n` entities in this table, starting from the end. Inside `world.defer` it waits like any other change. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
 
 Both table methods target the entities visible in the table. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.

@@ -131,6 +131,33 @@ const parent = world.defer(() => {
 world.query(ChildOf(parent)).length // 1
 ```
 
+## Systems
+
+A system is a function of the world, such as one step of a frame. `system` wraps one and returns a function you call the same way. Extra arguments and the return value pass through.
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world, speed) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta * speed
+  })
+})
+
+updateMovement(world, 2)
+```
+
+A system reads and writes the world like any function. While it runs, the queries it makes are its own.
+
+- **Walks.** Koota compiles a walk for each query. Functions that walk one query with different callbacks share that walk and slow each other down several times over. A system gets a walk of its own for each query it makes, so one never slows another.
+- **Callback arguments.** A walk in a system passes its callback the arguments the callback names. Name the entity and the index to receive them. A callback that names neither is not handed them, which brings `each` close to a loop over `tables()`.
+- **Storage.** Koota may [move a trait](../trait/introduction.md#specifying-storage) between table and sparse storage when the outermost system returns, where it otherwise waits for a structural change. Use the `tables()` taken in a system before it returns. Tables taken outside a system stay good until entities enter, leave or move.
+
+A system called inside another keeps walks of its own. A query view made outside a system and walked inside one stays shared.
+
+> [!NOTE]
+> A system is made once, at module level. Each one keeps compiled walks, so do not create systems in a loop or per frame. An `async` system is its own only until its first `await`.
+
 ## Reset and destroy
 
 ```js

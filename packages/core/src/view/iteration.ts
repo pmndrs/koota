@@ -66,13 +66,16 @@ export function ensureViewIterators(
  * and custom accessors have their own call sites. The loop is chosen once for the projection.
  * A read trait is handed over the same way and then left alone. Nothing is written back or
  * compared for it, and it has no place among the written traits that tracking counts by.
+ * A system's walk passes its callback as many arguments as the callback declares. Any other
+ * passes them all.
  */
 function compileViewIterators(
   traits: Trait[],
   projection: ViewBinding['projection'],
   chained = false,
   filter: MarkTest | null = null,
-  requiredTables = false
+  requiredTables = false,
+  declared = 0
 ): ViewIterators {
   const accessors: unknown[] = [];
   const bind: string[] = [];
@@ -252,8 +255,15 @@ function compileViewIterators(
   // Each trait is passed as its own argument, so the values stay in registers.
   // A walk over several lists passes the index it has reached. A walk of runs counts from it,
   // and a walk by entity adds it as an int32, which costs nothing when the callback ignores it.
+  // The entity and the index follow the traits. A walk that leaves the entity out has no need
+  // to read it.
+  const given = projectedArgs.filter(Boolean);
   const call = (index: string) =>
-    `callback(${[...projectedArgs.filter(Boolean), 'entity', index].join(', ')});`;
+    `callback(${[
+      ...given,
+      ...(declared <= 0 || declared > given.length ? ['entity'] : []),
+      ...(declared <= 0 || declared > given.length + 1 ? [index] : []),
+    ].join(', ')});`;
   // The step for one entity is the same under every loop. An observed walk adds what runs before
   // and after the callback.
   const step = (index: string, before: string[] = [], after: string[] = []) => `
@@ -843,7 +853,8 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     projection,
     binding.chained,
     binding.filter,
-    requiredTables
+    requiredTables,
+    binding.declared
   );
 }
 

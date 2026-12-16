@@ -11,7 +11,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { ensureViewBinding } from '../view/binding';
+import { ensureViewBinding, shapeWalk } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -119,9 +119,12 @@ class View implements QueryView<any> {
     removeTraitsFromView(this, traits);
   }
 
-  /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
+  /**
+   * Views are cached per binding on the query, so selecting every frame allocates nothing. A
+   * selection of a system's view belongs to the same system.
+   */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    const binding = ensureViewBinding(this.ctx, this.query, params);
+    const binding = ensureViewBinding(this.ctx, this.query, params, this.binding.owner);
     if (binding === this.binding) return this as unknown as QueryView<U>;
     return ensureLiveView(this.ctx, this.query, binding) as unknown as QueryView<U>;
   }
@@ -257,6 +260,8 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
+    // A system's walk passes only the arguments its callbacks declare.
+    if (binding.owner !== null && callback.length !== binding.declared) shapeWalk(binding, callback);
     if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
@@ -295,12 +300,34 @@ function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBi
   return view;
 }
 
-/** Resolves the live view for this run's parameters. */
+/**
+ * The view a running system has of a query. The usual run finds the one made for the same
+ * parameter list before. The first binding of a query is a shared one.
+ */
+function bindSystemView(
+  ctx: WorldContext,
+  query: QueryInstance,
+  params: QueryParameter[],
+  system: object
+): QueryView<any> {
+  const bindings = query.viewBindings;
+  for (let i = 1; i < bindings.length; i++) {
+    const binding = bindings[i];
+    if (binding.owner === system && binding.params === params && binding.view !== null) {
+      return binding.view as View;
+    }
+  }
+  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params, system));
+}
+
+/** Resolves the live view for this run's parameters. A running system gets views of its own. */
 export function bindQueryView(
   ctx: WorldContext,
   query: QueryInstance,
   params: QueryParameter[]
 ): QueryView<any> {
+  const system = ctx.system;
+  if (system !== null) return bindSystemView(ctx, query, params, system);
   const binding = query.viewBindings[0];
   if (binding !== undefined && binding.params === params && binding.view !== null) {
     return binding.view as View;
