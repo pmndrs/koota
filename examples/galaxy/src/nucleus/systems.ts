@@ -34,10 +34,8 @@ export function settleStars(world: World) {
   const hole = world.queryFirst(BlackHole, Position, Velocity);
   if (!hole) return;
   const born: Entity[] = [];
-  world.query(R(Star)).eachTable(({ age }, { count, entities }) => {
-    for (let row = 0; row < count; row++) {
-      if (age[row] === 0 && !entities[row].has(NuclearOrbit)) born.push(entities[row]);
-    }
+  world.query(R(Star), Not(NuclearOrbit)).each(({ age }, entity) => {
+    if (age === 0) born.push(entity);
   });
   if (!born.length) return;
 
@@ -52,17 +50,17 @@ export function settleStars(world: World) {
   let vz = moving * bulk.z;
   world
     .query(R(Position, Velocity, Mass), Not(NuclearOrbit), Not(BlackHole))
-    .eachRow((position, velocity, mass, row) => {
-      const dx = position.x[row] - center.x;
-      const dy = position.y[row] - center.y;
-      const dz = position.z[row] - center.z;
+    .each((position, velocity, mass) => {
+      const dx = position.x - center.x;
+      const dy = position.y - center.y;
+      const dz = position.z - center.z;
       const squared = dx * dx + dy * dy + dz * dz;
       if (squared >= SOFTENING * SOFTENING) return;
-      if (squared < EDGE * EDGE) inside[shellAt(Math.sqrt(squared))] += mass.value[row];
-      moving += mass.value[row];
-      vx += mass.value[row] * velocity.x[row];
-      vy += mass.value[row] * velocity.y[row];
-      vz += mass.value[row] * velocity.z[row];
+      if (squared < EDGE * EDGE) inside[shellAt(Math.sqrt(squared))] += mass.value;
+      moving += mass.value;
+      vx += mass.value * velocity.x;
+      vy += mass.value * velocity.y;
+      vz += mass.value * velocity.z;
     });
   world.query(R(NuclearOrbit, Mass)).each(({ x, y, z }, mass) => {
     inside[shellAt(Math.hypot(x, y, z))] += mass.value;

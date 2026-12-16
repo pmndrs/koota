@@ -14,20 +14,20 @@ export function gasFlow(world: World, field = new Float32Array(FLOW_LENGTH)) {
   world
     .query(Gas, Position, Velocity, Mass)
     .select(R(Position, Velocity, Mass, Gas))
-    .eachRow((position, velocity, mass, gas, row) => {
-      const x = position.x[row] + (size - 1) / 2;
-      const y = position.y[row] + (size - 1) / 2;
-      const z = position.z[row] + (size - 1) / 2;
+    .each((position, { x: vx, y: vy, z: vz }, mass, gas) => {
+      const x = position.x + (size - 1) / 2;
+      const y = position.y + (size - 1) / 2;
+      const z = position.z + (size - 1) / 2;
       if (x <= -2 || x >= size + 1 || y <= -2 || y >= size + 1 || z <= -2 || z >= size + 1) return;
 
       // Hot gas still glows in the base layer. Fade in cloud structure as it cools.
-      const temperature = temperatureOf(gas.density[row], gas.energy[row]);
+      const temperature = temperatureOf(gas.density, gas.energy);
       const cool = Math.min(1, Math.max(0, (3e5 - temperature) / 2e5));
       if (!cool) return;
 
       // Spread each particle over two cells in every direction. The normalized
       // kernel (1 - r²/4)³ goes smoothly to zero as the particle crosses a cell.
-      const scale = (315 / (512 * Math.PI)) * ((mass.value[row] * cool) / 1e6);
+      const scale = (315 / (512 * Math.PI)) * ((mass.value * cool) / 1e6);
       for (let k = Math.max(0, Math.floor(z) - 1); k < size && k < z + 2; k++) {
         const dz = (k - z) ** 2;
         for (let j = Math.max(0, Math.floor(y) - 1); j < size && j < y + 2; j++) {
@@ -38,9 +38,9 @@ export function gasFlow(world: World, field = new Float32Array(FLOW_LENGTH)) {
             if (u <= 0) continue;
             const weight = scale * u * u * u;
             const at = 4 * ((k * size + j) * size + i);
-            field[at] += velocity.x[row] * weight;
-            field[at + 1] += velocity.y[row] * weight;
-            field[at + 2] += velocity.z[row] * weight;
+            field[at] += vx * weight;
+            field[at + 1] += vy * weight;
+            field[at + 2] += vz * weight;
             field[at + 3] += weight;
           }
         }

@@ -1,10 +1,9 @@
-import { access, createActions, type Entity, record } from 'koota';
+import { createActions, type Entity, R } from 'koota';
 import { Gas } from '../gas/traits';
 import { lastingEnergy } from './rates';
 
 export const coolingActions = createActions((world) => {
-  const gases = access(Gas);
-  const particle = record(Gas);
+  const gases = world.query(R(Gas));
 
   return {
     /** Energy per unit mass that lets the heated gas expand before it cools. */
@@ -15,7 +14,7 @@ export const coolingActions = createActions((world) => {
       let smoothing = 0;
       let metals = 0;
       for (const entity of neighbors) {
-        gases.readInto(world, entity, particle);
+        const particle = gases.get(entity);
         density += particle.density;
         smoothing += particle.smoothing;
         metals += particle.metals;

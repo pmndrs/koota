@@ -3,7 +3,7 @@ import type { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 type Pool<C extends unknown[]> = {
   readonly length: number;
-  eachTable(visit: (...columns: [...C, Table]) => void): void;
+  tables(): readonly (readonly [...C, Table])[];
 };
 
 export type TreeView<P, N> = {
@@ -26,11 +26,11 @@ export function withTree<P, N>(
 ) {
   const { state } = tree;
   if (state.nodeCount === 0) return;
-  tree.points.eachTable((points, order, pointData, table) => {
+  for (const [points, order, pointData, table] of tree.points.tables()) {
     if (table.count !== tree.points.length) throw new Error('Tree points must share one table');
-    tree.nodes.eachTable((nodes, nodeData, table) => {
+    for (const [nodes, nodeData, table] of tree.nodes.tables()) {
       if (table.count !== tree.nodes.length) throw new Error('Octree nodes must share one table');
       visit({ state, points, order, pointData, nodes, nodeData });
-    });
-  });
+    }
+  }
 }

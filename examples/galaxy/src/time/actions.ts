@@ -11,16 +11,9 @@ export const timeActions = createActions((world) => ({
 
   /** True when every clock in the query, or the whole world, is due this tick. */
   allActive: (clocks: Pick<QueryView, 'select'> = world.query(Clock)) => {
-    let all = true;
-    clocks.select(R(Clock, Global(Time))).eachTable(({ end }, { now }, { count }) => {
-      if (!all) return;
-      for (let i = 0; i < count; i++) {
-        if (end[i] !== now) {
-          all = false;
-          return;
-        }
-      }
-    });
-    return all;
+    for (const [{ end }, { now }, { count }] of clocks.select(R(Clock, Global(Time))).tables()) {
+      for (let i = 0; i < count; i++) if (end[i] !== now) return false;
+    }
+    return true;
   },
 }));

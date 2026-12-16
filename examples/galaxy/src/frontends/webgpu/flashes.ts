@@ -34,9 +34,9 @@ export function drawFlashes(world: World) {
     }
     // Eases out, so the flash bursts open and then slows
     const grown = 1 - (1 - t) ** 3;
-    const [x, y, z] = flash.position;
-    const [r, g, b] = flash.color;
+    const { position: at, color: tint } = flash;
     const size = flash.from + (flash.to - flash.from) * grown;
-    addSprite(renderer, 'flash', x, y, z, size, r, g, b, (1 - t) ** 2);
+    const fade = (1 - t) ** 2;
+    addSprite(renderer, 'flash', at.$0, at.$1, at.$2, size, tint.$0, tint.$1, tint.$2, fade);
   });
 }

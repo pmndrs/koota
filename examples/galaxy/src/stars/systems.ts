@@ -39,9 +39,10 @@ function formationRate(pressure: number) {
  * holds. It keeps its mass, motion and metals.
  */
 export function formStars(world: World) {
-  world
-    .query(R(Gas, Clock, Mass, Global(Time)))
-    .eachTable((gas, { start, end }, mass, { now }, { count, entities }) => {
+  const particles = world.query(R(Gas, Clock, Mass, Global(Time)));
+  // Adding Star moves a particle's row, so the adds wait until the tables are walked.
+  world.defer(() => {
+    for (const [gas, { start, end }, mass, { now }, { count, entities }] of particles.tables()) {
       for (let i = 0; i < count; i++) {
         if (end[i] !== now) continue;
         const hydrogen = hydrogenDensity(gas.density[i]);
@@ -54,8 +55,9 @@ export function formStars(world: World) {
           entities[i].add(Star({ birthMass: mass.value[i], metals: gas.metals[i] }));
         }
       }
-    });
-  // The walk has added Star to the particles that collapsed. They shed Gas together.
+    }
+  });
+  // Star is now on the particles that collapsed. They shed Gas together.
   world.query(Star, Gas).remove(Gas);
 }
 

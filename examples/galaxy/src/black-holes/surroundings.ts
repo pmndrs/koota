@@ -1,4 +1,4 @@
-import { access, record, type Entity, type TraitRecord, type World } from 'koota';
+import { type Entity, R, type TraitRecord, type World } from 'koota';
 import { Mass, type Position, Velocity } from '../bodies/traits';
 import { gasActions } from '../gas/actions';
 import { kernel, NEIGHBORS } from '../gas/kernel';
@@ -16,13 +16,6 @@ export function nearestGas(world: World, position: TraitRecord<typeof Position>)
   return neighbors;
 }
 
-const gases = access(Gas);
-const masses = access(Mass);
-const velocities = access(Velocity);
-const gas = record(Gas);
-const mass = record(Mass);
-const velocity = record(Velocity);
-
 /** Smooth the gas flow relative to the black hole using the gas particles' own kernel. */
 export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typeof Velocity>) {
   // The kernel reaches just past the farthest neighbor.
@@ -38,16 +31,17 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
   let incoming = 0;
   let inwardMass = 0;
   const pattern: [number, number, number, number] = [0, 0, 0, 0];
+  const bodies = world.query(R(Mass, Velocity, Gas));
   for (const { entity, dx, dy, dz, r } of neighbors) {
     if (h === 0) break;
-    const bodyMass = masses.readInto(world, entity, mass).value;
+    const [mass, velocity, gas] = bodies.get(entity);
+    const bodyMass = mass.value;
     const m = bodyMass * kernel(r, h);
-    velocities.readInto(world, entity, velocity);
     const x = velocity.x - own.x;
     const y = velocity.y - own.y;
     const z = velocity.z - own.z;
     density += m;
-    sound += m * gases.readInto(world, entity, gas).soundSpeed;
+    sound += m * gas.soundSpeed;
     vx += m * x;
     vy += m * y;
     vz += m * z;

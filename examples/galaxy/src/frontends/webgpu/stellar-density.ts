@@ -41,12 +41,10 @@ export function measureStars(world: World) {
   if (stars.length === 0) return;
   grid ??= new Float32Array(SIDE ** 3);
   grid.fill(0);
-  stars.select(R(Position, Star)).eachTable(({ x, y, z }, { age }, { count }) => {
-    for (let i = 0; i < count; i++) {
-      // A new population takes one Myr to narrow the spread of its neighbors.
-      const t = Math.min(age[i], 1);
-      density(x[i], y[i], z[i], t * t * (3 - 2 * t));
-    }
+  stars.select(R(Position, Star)).each(({ x, y, z }, { age }) => {
+    // A new population takes one Myr to narrow the spread of its neighbors.
+    const t = Math.min(age, 1);
+    density(x, y, z, t * t * (3 - 2 * t));
   });
 }
 

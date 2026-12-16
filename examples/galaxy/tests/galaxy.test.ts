@@ -738,11 +738,9 @@ await test('the halo and gas start with their share of the mass and a sprite per
     const bodies = world.query(kind, Position, Velocity, Mass, Acceleration, Clock, Sprite);
     assert.equal(bodies.length, total);
     const particleMass = (HALO_MASS * fraction) / total;
-    bodies.select(R(Mass, Sprite)).eachTable((mass, sprite, { entities, count }) => {
-      for (let row = 0; row < count; row++) {
-        assert.equal(mass.value[row], particleMass);
-        assert.equal(sprite.key[row], getEntityId(entities[row]));
-      }
+    bodies.select(R(Mass, Sprite)).each((mass, sprite, entity) => {
+      assert.equal(mass.value, particleMass);
+      assert.equal(sprite.key, getEntityId(entity));
     });
   }
 });

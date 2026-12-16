@@ -110,13 +110,13 @@ export function buildTree(tree: TreePool, state: TraitRecord<typeof Tree>, sourc
   let maxX = -Infinity;
   let maxY = -Infinity;
   let maxZ = -Infinity;
-  tree.points.select(TreePoint).eachTable(({ x, y, z }, table) => {
+  for (const [{ x, y, z }, table] of tree.points.select(TreePoint).tables()) {
     if (table.count !== tree.points.length) throw new Error('Tree points must share one table');
-    sources.eachTable((position, { offset, count }) => {
+    for (const [position, { offset, count }] of sources.tables()) {
       x.set(position.x.subarray(0, count), offset);
       y.set(position.y.subarray(0, count), offset);
       z.set(position.z.subarray(0, count), offset);
-    });
+    }
     for (let i = 0; i < count; i++) {
       minX = Math.min(minX, x[i]);
       minY = Math.min(minY, y[i]);
@@ -125,7 +125,7 @@ export function buildTree(tree: TreePool, state: TraitRecord<typeof Tree>, sourc
       maxY = Math.max(maxY, y[i]);
       maxZ = Math.max(maxZ, z[i]);
     }
-  });
+  }
   const half = Math.max(maxX - minX, maxY - minY, maxZ - minZ) / 2 + 1;
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
@@ -134,12 +134,13 @@ export function buildTree(tree: TreePool, state: TraitRecord<typeof Tree>, sourc
   // Estimate a third of a leaf's capacity per node, including internal nodes.
   const estimate = Math.max(1, (3 * count) / leafSize);
   let capacity = Math.max(tree.nodes.length, 2 ** Math.ceil(Math.log2(estimate)));
-  // Koota defers spawns during a walk. Retry from table order after growing the node pool.
+  // A spawn replaces the columns a build holds. Retry from table order after growing the node pool.
   while (true) {
     tree.reserveNodes(capacity);
     let fits = false;
-    tree.points.select(TreePoint, PointOrder).eachTable((points, { sourceIndex: index }) => {
-      tree.nodes.select(OctreeNode).eachTable((nodes, table) => {
+    const pointTables = tree.points.select(TreePoint, PointOrder).tables();
+    for (const [points, { sourceIndex: index }] of pointTables) {
+      for (const [nodes, table] of tree.nodes.select(OctreeNode).tables()) {
         if (table.count !== capacity) throw new Error('Octree nodes must share one table');
         for (let i = 0; i < count; i++) index[i] = i;
         state.nodeCount = 1;
@@ -155,8 +156,8 @@ export function buildTree(tree: TreePool, state: TraitRecord<typeof Tree>, sourc
           leafSize,
           0
         );
-      });
-    });
+      }
+    }
     if (fits) break;
     capacity *= 2;
   }

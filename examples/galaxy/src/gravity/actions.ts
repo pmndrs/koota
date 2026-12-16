@@ -24,9 +24,9 @@ export const gravityActions = createActions((world) => {
       withTree(tree, (view) => {
         const { points, nodes, nodeData, pointData, order, state } = view;
         const sorted = pointData.mass;
-        bodies.select(R(Mass)).eachTable(({ value }, { offset, count }) => {
+        for (const [{ value }, { offset, count }] of bodies.select(R(Mass)).tables()) {
           for (let row = 0; row < count; row++) sorted[order.pointIndex[offset + row]] = value[row];
-        });
+        }
 
         if (built || !batches) batches = orderBranches(view);
         const work: RefitWork = {
@@ -47,16 +47,20 @@ export const gravityActions = createActions((world) => {
 
     /** Measure the residual acceleration in table order after a full gravity solve. */
     measureDrift() {
-      const sum = { x: 0, y: 0, z: 0, mass: 0 };
-      bodies.select(R(Mass, Acceleration)).each(({ value }, acceleration) => {
-        sum.x += acceleration.x * value;
-        sum.y += acceleration.y * value;
-        sum.z += acceleration.z * value;
-        sum.mass += value;
-      });
-      if (sum.mass > 0) {
-        world.set(Drift, { x: sum.x / sum.mass, y: sum.y / sum.mass, z: sum.z / sum.mass });
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      let mass = 0;
+      const pulled = bodies.select(R(Mass, Acceleration));
+      for (const [{ value }, acceleration, { count }] of pulled.tables()) {
+        for (let i = 0; i < count; i++) {
+          x += acceleration.x[i] * value[i];
+          y += acceleration.y[i] * value[i];
+          z += acceleration.z[i] * value[i];
+          mass += value[i];
+        }
       }
+      if (mass > 0) world.set(Drift, { x: x / mass, y: y / mass, z: z / mass });
     },
   };
 });

@@ -1,5 +1,6 @@
 import {
   type ConfigurableTrait,
+  type QueryView,
   type ReadonlyColumns,
   type Table,
   type Trait,
@@ -11,7 +12,7 @@ import { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 export type Positions = {
   readonly length: number;
-  eachTable(visit: (position: ReadonlyColumns<typeof TreePoint>, table: Table) => void): void;
+  tables(): readonly (readonly [ReadonlyColumns<typeof TreePoint>, Table])[];
 };
 
 type Component = Trait & ConfigurableTrait;
@@ -58,7 +59,11 @@ export function treeOf<P extends Component, N extends Component>(
   };
 }
 
-export type TreePool = ReturnType<typeof treeOf>;
+/** What building and updating need of a tree, whatever its points and nodes carry. */
+export type TreePool = Omit<ReturnType<typeof treeOf>, 'points' | 'nodes'> & {
+  points: Pick<QueryView, 'length' | 'select'>;
+  nodes: Pick<QueryView, 'length' | 'select'>;
+};
 
 /** Update by entity between builds. New bodies and reused ids need a fresh partition. */
 export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean) {
@@ -75,12 +80,12 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
   const points = tree.points.select(TreePoint, PointOrder);
   if (count > state.builtCount) rebuild = true;
   if (!rebuild) {
-    points.eachTable((_, order, table) => {
+    for (const [, order, table] of points.tables()) {
       if (table.count !== points.length) throw new Error('Tree points must share one table');
       const result = repairOrder(state, order, sources);
       if (result === 'build') rebuild = true;
       if (result === 'moved') changed = true;
-    });
+    }
   }
 
   if (rebuild) {
@@ -88,11 +93,11 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
     state.builtCount = count;
   }
 
-  points.eachTable((positions, order) => {
+  for (const [positions, order] of points.tables()) {
     if (rebuild) indexPoints(state, order, sources);
     if (changed || rebuild) groupByTable(state, order, positions);
     const { byTable, sourceIndex } = order;
-    sources.eachTable(({ x, y, z }, { count, offset }) => {
+    for (const [{ x, y, z }, { count, offset }] of sources.tables()) {
       for (let j = offset; j < offset + count; j++) {
         const n = byTable[j];
         const row = sourceIndex[n] - offset;
@@ -100,8 +105,8 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
         positions.y[n] = y[row];
         positions.z[n] = z[row];
       }
-    });
-  });
+    }
+  }
   tree.entity.set(Tree, state);
   return rebuild;
 }

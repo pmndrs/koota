@@ -1,4 +1,4 @@
-import { access, R, record, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
+import { R, type ReadonlyColumns, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
@@ -12,9 +12,6 @@ import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { placeDarkMatter, placeLuminous } from './sprites';
 import { Flash, Playback, Sprite, WebGPURenderer } from './traits';
-
-const orbits = access(NuclearOrbit);
-const orbit = record(NuclearOrbit);
 
 type Upload = {
   layer: 'gas' | 'stars' | 'darkMatter';
@@ -109,7 +106,8 @@ export function snapshot(
   }
 
   const gas = world.query(Sprite, Gas).select(R(Sprite));
-  gas.eachTable(collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']));
+  const copyGas = collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']);
+  for (const [sprite, table] of gas.tables()) copyGas(sprite, table);
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
   const copy = collect('stars', stars.length, [
@@ -125,21 +123,22 @@ export function snapshot(
   const start = cursor;
   cursor += stars.length;
   let nuclearMass = 0;
-  stars.eachTable((sprite, table) => {
+  const settled = world.query(R(NuclearOrbit, Mass));
+  for (const [sprite, table] of stars.tables()) {
     copy(sprite, table);
     for (let row = 0; row < table.count; row++) {
       const entity = table.entities[row];
       const particle = table.offset + row;
       data[start + particle] = 0;
-      if (!orbits.has(world, entity)) continue;
-      orbits.readInto(world, entity, orbit);
+      if (!settled.has(entity)) continue;
+      const [orbit, mass] = settled.get(entity);
       // Taper the outer half of the nuclear disk. Keep the youngest stars with
       // their birth clouds until the last H II regions fade at 10 Myr.
       const r = Math.hypot(orbit.x, orbit.y, orbit.z);
       const edge = Math.min(1, Math.max(0, (0.3 - r) / 0.15));
       const share = edge * edge * (3 - 2 * edge);
       const age = Math.min(1, Math.max(0, (sprite.age[row] - 10) / 30));
-      nuclearMass += entity.get(Mass)!.value * share * age * age * (3 - 2 * age);
+      nuclearMass += mass.value * share * age * age * (3 - 2 * age);
       data[start + particle] = share;
       data[cursor++] = particle;
       data[cursor++] = orbit.x;
@@ -147,14 +146,13 @@ export function snapshot(
       data[cursor++] = orbit.z;
       data[cursor++] = orbit.omega;
     }
-  });
+  }
   const nucleus = data.subarray(start, cursor);
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
   if (visible) {
-    darkMatter.eachTable(
-      collect('darkMatter', darkMatter.length, ['key', 'position', 'light', 'size'])
-    );
+    const copyHalo = collect('darkMatter', darkMatter.length, ['key', 'position', 'light', 'size']);
+    for (const [sprite, table] of darkMatter.tables()) copyHalo(sprite, table);
   }
 
   const holes = world

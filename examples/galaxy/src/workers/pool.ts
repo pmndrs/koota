@@ -42,7 +42,7 @@ export function help(assignment: Assignment) {
   }
 }
 
-/** Only a thread that can block may own the pool. All writes finish before eachTable returns. */
+/** Only a thread that can block may own the pool. A job's writes finish before run returns. */
 export function createPool(helpers: Helper[]) {
   const control = new Int32Array(new SharedArrayBuffer(3 * Int32Array.BYTES_PER_ELEMENT));
   return {

@@ -11,10 +11,9 @@ export function repairOrder(
   order: Order,
   sources: Positions
 ): 'stable' | 'moved' | 'build' {
-  let result: 'stable' | 'moved' | 'build' = 'stable';
+  let result: 'stable' | 'moved' = 'stable';
   const { entity, pointIndex, sourceIndex } = order;
-  sources.eachTable((_, { entities, offset, count }) => {
-    if (result === 'build') return;
+  for (const [, { entities, offset, count }] of sources.tables()) {
     order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
       const i = offset + row;
@@ -29,23 +28,20 @@ export function repairOrder(
         continue;
       }
       const slot = state.pointById[getEntityId(body)];
-      if (slot >= state.builtCount || entity[slot] !== body) {
-        result = 'build';
-        return;
-      }
+      if (slot >= state.builtCount || entity[slot] !== body) return 'build';
       result = 'moved';
       pointIndex[i] = slot;
       sourceIndex[slot] = i;
       order.offset[i] = offset;
     }
-  });
+  }
   return result;
 }
 
 /** Save the permutation in both directions and remember the body that owns each slot. */
 export function indexPoints(state: State, order: Order, sources: Positions) {
   for (let n = 0; n < state.count; n++) order.pointIndex[order.sourceIndex[n]] = n;
-  sources.eachTable((_, { entities, offset, count }) => {
+  for (const [, { entities, offset, count }] of sources.tables()) {
     order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
       const i = offset + row;
@@ -61,7 +57,7 @@ export function indexPoints(state: State, order: Order, sources: Positions) {
       order.entity[n] = body;
       order.offset[i] = offset;
     }
-  });
+  }
 }
 
 /** Group the surviving points by source table while preserving their leaf order. */

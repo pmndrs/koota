@@ -65,35 +65,34 @@ export const gasActions = createActions((world) => {
     { step, limit: limits }: Columns<typeof GasStep>
   ) {
     let active = 0;
-    bodies
-      .select(R(Velocity, Mass, Gas, Clock, Global(Time)))
-      .eachTable((velocity, mass, gas, { start, end }, { now }, { offset, count }) => {
-        particles.mass.set(mass.value.subarray(0, count), offset);
-        particles.vx.set(velocity.x.subarray(0, count), offset);
-        particles.vy.set(velocity.y.subarray(0, count), offset);
-        particles.vz.set(velocity.z.subarray(0, count), offset);
-        particles.sound.set(gas.soundSpeed.subarray(0, count), offset);
-        particles.balsara.set(gas.balsara.subarray(0, count), offset);
-        particles.density.set(gas.density.subarray(0, count), offset);
+    const tables = bodies.select(R(Velocity, Mass, Gas, Clock, Global(Time))).tables();
+    for (const [velocity, mass, gas, { start, end }, { now }, { offset, count }] of tables) {
+      particles.mass.set(mass.value.subarray(0, count), offset);
+      particles.vx.set(velocity.x.subarray(0, count), offset);
+      particles.vy.set(velocity.y.subarray(0, count), offset);
+      particles.vz.set(velocity.z.subarray(0, count), offset);
+      particles.sound.set(gas.soundSpeed.subarray(0, count), offset);
+      particles.balsara.set(gas.balsara.subarray(0, count), offset);
+      particles.density.set(gas.density.subarray(0, count), offset);
 
-        for (let j = offset; j < offset + count; j++) {
-          const i = order.byTable[j];
-          const source = order.sourceIndex[i];
-          const row = source - offset;
-          pointData.h[i] = gas.smoothing[row];
-          limits[i] = Infinity;
-          if (end[row] === now) {
-            order.active[active++] = i;
-            step[i] = 0;
-            particles.energy[source] = gas.energy[row];
-            continue;
-          }
-          // The density pass replaces these values only for active particles.
-          const density = gas.density[row];
-          particles.term[source] = density > 0 ? gas.pressure[row] / (density * density) : 0;
-          step[i] = (end[row] - start[row]) * TICK;
+      for (let j = offset; j < offset + count; j++) {
+        const i = order.byTable[j];
+        const source = order.sourceIndex[i];
+        const row = source - offset;
+        pointData.h[i] = gas.smoothing[row];
+        limits[i] = Infinity;
+        if (end[row] === now) {
+          order.active[active++] = i;
+          step[i] = 0;
+          particles.energy[source] = gas.energy[row];
+          continue;
         }
-      });
+        // The density pass replaces these values only for active particles.
+        const density = gas.density[row];
+        particles.term[source] = density > 0 ? gas.pressure[row] / (density * density) : 0;
+        step[i] = (end[row] - start[row]) * TICK;
+      }
+    }
     return active;
   }
 
@@ -106,10 +105,11 @@ export const gasActions = createActions((world) => {
         fitBounds(view.state, view.points, view.order, view.nodes);
         if (built) linkSiblings(view);
         if (!solve) return;
-        tree.points.select(GasParticle, GasForce, GasStep).eachTable((particles, forces, steps) => {
+        const scratch = tree.points.select(GasParticle, GasForce, GasStep);
+        for (const [particles, forces, steps] of scratch.tables()) {
           const count = gatherParticles(view, particles, steps);
           solve(view, particles, forces, steps, count);
-        });
+        }
       });
     },
 
@@ -143,11 +143,9 @@ export const gasActions = createActions((world) => {
             gains.fill(0);
             live.fill(0);
             // Particles that left the gas after the tree was built take no share.
-            bodies.select(R(Mass)).eachTable((_, { entities, count }) => {
-              for (let row = 0; row < count; row++) {
-                const slot = slotOf(view, entities[row]);
-                if (slot >= 0) live[slot] = 1;
-              }
+            bodies.forEach((entity) => {
+              const slot = slotOf(view, entity);
+              if (slot >= 0) live[slot] = 1;
             });
           }
 
@@ -177,7 +175,8 @@ export const gasActions = createActions((world) => {
         if (!search) return;
 
         // Gas can move between tables after the tree is built. Follow its entity.
-        bodies.select(Velocity, Mass, Gas).eachTable((velocity, mass, gas, { entities, count }) => {
+        const gaining = bodies.select(Velocity, Mass, Gas);
+        for (const [velocity, mass, gas, { entities, count }] of gaining.tables()) {
           for (let row = 0; row < count; row++) {
             const at = 5 * slotOf(view, entities[row]);
             if (at < 0 || gains[at] === 0) continue;
@@ -190,7 +189,7 @@ export const gasActions = createActions((world) => {
             velocity.z[row] = (velocity.z[row] * own + gains[at + 4]) / sum;
             mass.value[row] = sum;
           }
-        });
+        }
       });
     },
 

@@ -25,14 +25,14 @@ export function followBlackHoles(world: World) {
   const decay = Math.exp(-3 * dt);
   world.query(Marker, R(Position), BlackHole).each(({ position, velocity }, { x, y, z }) => {
     // Bound the pull in view space. A small hop can span the screen when zoomed in.
-    const distance = Math.hypot(x - position[0], y - position[1], z - position[2]);
+    const distance = Math.hypot(x - position.$0, y - position.$1, z - position.$2);
     const pull = Math.min(1, (camera.orbit[0] * 0.08) / Math.max(distance, 1e-15));
     for (let axis = 0; axis < 3; axis++) {
       const target = axis === 0 ? x : axis === 1 ? y : z;
-      const gap = (target - position[axis]) * pull;
-      const change = (velocity[axis] - 3 * gap) * dt;
-      position[axis] += gap * (1 - decay) + change * decay;
-      velocity[axis] = (velocity[axis] - 3 * change) * decay;
+      const gap = (target - position.at(axis)) * pull;
+      const change = (velocity.at(axis) - 3 * gap) * dt;
+      position.set(axis, position.at(axis) + gap * (1 - decay) + change * decay);
+      velocity.set(axis, (velocity.at(axis) - 3 * change) * decay);
     }
   });
 
@@ -55,16 +55,14 @@ export function drawBlackHoles(world: World) {
     // Luminosity scales with mass and Eddington ratio. Compress the range to show faint nuclei.
     const light = 2 * Math.log1p(Math.cbrt((hole.mass * hole.eddingtonRatio) / 80));
     marker.glow += (light - marker.glow) * follow;
-    const {
-      position: [x, y, z],
-      glow,
-    } = marker;
+    const { position: at, glow } = marker;
     // Fade into the lensed disk as the shadow reaches two pixels in radius.
     const shadow = (3 * Math.sqrt(3) * G * hole.mass) / LIGHT_SPEED ** 2;
     const fade = 1 - Math.min(1, (shadow * scale) / 2);
     if (fade === 0 || glow < 1e-4) return;
     // From afar the whole disk is one point, pale blue from its hot inner gas
-    addSprite(renderer, 'nucleus', x, y, z, 28 + 5 * glow, 0.72 * glow, 0.8 * glow, glow, fade);
+    const size = 28 + 5 * glow;
+    addSprite(renderer, 'nucleus', at.$0, at.$1, at.$2, size, 0.72 * glow, 0.8 * glow, glow, fade);
   });
 
   const lens = renderer.lens;

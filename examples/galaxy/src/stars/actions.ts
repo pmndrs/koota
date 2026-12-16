@@ -1,4 +1,4 @@
-import { access, createActions, record, type Entity, type TraitRecord } from 'koota';
+import { createActions, type Entity, R, type TraitRecord } from 'koota';
 import { Mass } from '../bodies/traits';
 import { coolingActions } from '../cooling/actions';
 import { gasActions } from '../gas/actions';
@@ -15,9 +15,7 @@ const HEATING_TEMPERATURE = 10 ** 7.5;
 
 export const starActions = createActions((world) => {
   const gas = gasActions(world);
-  const masses = access(Mass);
-  // Reuse the record for each cluster in this world.
-  const mass = record(Mass);
+  const masses = world.query(R(Mass));
 
   return {
     /**
@@ -33,7 +31,7 @@ export const starActions = createActions((world) => {
       while (neighbors.length > 0 && energy > 0) {
         const pick = Math.floor(Math.random() * neighbors.length);
         const neighbor = neighbors[pick];
-        const cost = masses.readInto(world, neighbor, mass).value * rise;
+        const cost = masses.get(neighbor).value * rise;
         if (energy < cost && Math.random() > energy / cost) break;
         gas.heat(neighbor, rise);
         energy -= cost;
