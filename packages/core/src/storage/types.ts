@@ -390,6 +390,8 @@ export type ColumnSet = {
   columns: Column[][];
   /** How many elements a row takes in each column. */
   strides: number[];
+  /** For each trait of the archetype, where its columns start in the list. */
+  starts: number[];
   /** Column kinds and strides, shared by the generated row helpers. */
   layout: string;
   /** Copies one row to a row of another archetype. Compiled for the layout. */

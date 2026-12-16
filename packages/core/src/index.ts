@@ -75,6 +75,7 @@ export { getStore } from './trait/registry';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { required } from './storage/schema';
+export { setColumnStagger } from './storage/stores';
 export {
   f16,
   f32,
