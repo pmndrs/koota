@@ -1,6 +1,6 @@
 import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
 import { TICK } from '../time/steps';
-import { Clock, Time } from '../time/traits';
+import { Active, Clock, Time } from '../time/traits';
 import { Acceleration, Position, Velocity } from './traits';
 
 // Bodies move with the kick-drift-kick leapfrog. Each body takes half its step of acceleration,
@@ -14,7 +14,7 @@ import { Acceleration, Position, Velocity } from './traits';
  * start them.
  */
 export function kickBodies(world: World) {
-  world.query(Velocity, R(Acceleration, Clock, Global(Time))).each(kick);
+  world.query(Active, Velocity, R(Acceleration, Clock)).each(kick);
 }
 
 // A walk's callback is created once and reads only what it is passed and imports, which lets the
@@ -22,10 +22,8 @@ export function kickBodies(world: World) {
 function kick(
   velocity: Cursor<typeof Velocity>,
   acceleration: ReadonlyCursor<typeof Acceleration>,
-  { start, end }: ReadonlyCursor<typeof Clock>,
-  { now }: ReadonlyCursor<typeof Time>
+  { start, end }: ReadonlyCursor<typeof Clock>
 ) {
-  if (end !== now && start !== now) return;
   const half = ((end - start) * TICK) / 2;
   velocity.x += acceleration.x * half;
   velocity.y += acceleration.y * half;

@@ -157,6 +157,7 @@ await test('workers match serial forces and clocks across full and partial steps
         Clock
       )
     );
+    advanceTime(world);
     updateGravity(world);
     updateGas(world);
 
@@ -166,10 +167,10 @@ await test('workers match serial forces and clocks across full and partial steps
     bodies[1].add(Sprite);
     bodies[1].set(Position, { x: 50 });
     bodies[2].set(Mass, { value: 100 });
-    world.set(Time, { now: 1 });
     for (const [i, body] of bodies.entries()) {
       body.set(Clock, { end: i % 3 ? 1 : ticksFor(0, LONGEST_STEP), limit: Infinity });
     }
+    advanceTime(world);
     updateGravity(world);
     updateGas(world);
     return bodies.map((body) => [body.get(Acceleration), body.get(Gas), body.get(Clock)]);
@@ -250,7 +251,7 @@ await test('gravity follows active bodies across tables when one becomes a star'
   updateGravity(world);
 
   left.add(Star);
-  world.set(Time, { now: 1 });
+  advanceTime(world);
   updateGravity(world);
 
   assert.ok(left.get(Acceleration)!.x > 0);
@@ -266,7 +267,7 @@ await test('dense gas cools to its pressure floor only when its step ends', (t) 
   const now = ticksFor(0, 1);
   const active = world.spawn(Gas({ density, energy }), Clock({ end: now }));
   const sleeping = world.spawn(Gas({ density, energy }), Clock({ end: 2 * now }));
-  world.set(Time, { now });
+  advanceTime(world);
   coolGas(world);
 
   assert.equal(active.get(Gas)!.energy, equationOfState(hydrogenDensity(density)));
@@ -1181,7 +1182,6 @@ await test('new stars narrow the surrounding stellar field gradually', (t) => {
 await test('only collapsing gas becomes stars and each cluster keeps its birth properties', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  world.set(Time, { now: 1 });
   const dense = { density: 1e10, pressure: 1e6, smoothing: 0.625 };
   const first = world.spawn(Clock({ end: 1 }), Gas(dense), Mass({ value: 100 }), Position);
   const second = world.spawn(
@@ -1194,6 +1194,7 @@ await test('only collapsing gas becomes stars and each cluster keeps its birth p
   );
   const waiting = world.spawn(Clock({ end: 2 }), Gas(dense), Mass);
   const diffuse = world.spawn(Clock({ end: 1 }), Gas, Mass);
+  advanceTime(world);
   spriteActions(world).attach();
 
   t.mock.method(Math, 'random', () => 0);
@@ -1213,7 +1214,6 @@ await test('a new star returns mass, momentum and metals to the remaining gas', 
   const world = createWorld();
   t.after(() => world.destroy());
   const now = ticksFor(0, LONGEST_STEP);
-  world.set(Time, { now });
   const star = world.spawn(
     Gas,
     Position,
@@ -1222,7 +1222,15 @@ await test('a new star returns mass, momentum and metals to the remaining gas', 
     Acceleration,
     Clock({ end: now })
   );
-  const gas = world.spawn(Gas, Position({ x: 1 }), Velocity, Mass({ value: 2 }), Acceleration, Clock);
+  const gas = world.spawn(
+    Gas,
+    Position({ x: 1 }),
+    Velocity,
+    Mass({ value: 2 }),
+    Acceleration,
+    Clock({ end: 2 * now })
+  );
+  advanceTime(world);
   gasActions(world).refreshTree();
   star.remove(Gas);
   star.add(Star({ age: LONGEST_STEP, birthMass: 10, metals: 0.01 }));

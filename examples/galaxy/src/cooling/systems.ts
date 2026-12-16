@@ -1,7 +1,7 @@
-import { Global, R, type World } from 'koota';
+import { type Cursor, R, type ReadonlyCursor, type World } from 'koota';
 import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
-import { Clock, Time } from '../time/traits';
+import { Active, Clock } from '../time/traits';
 import { cool } from './rates';
 
 /**
@@ -11,11 +11,9 @@ import { cool } from './rates';
  * way GADGET does, Katz et al. 1996.
  */
 export function coolGas(world: World) {
-  const gas = world.query(Gas, R(Clock, Global(Time)));
-  for (const [{ energy, density, metals }, { start, end }, { now }, { count }] of gas.tables()) {
-    for (let i = 0; i < count; i++) {
-      if (end[i] !== now) continue;
-      energy[i] = cool((end[i] - start[i]) * TICK, energy[i], density[i], metals[i]);
-    }
-  }
+  world.query(Active, Gas, R(Clock)).each(radiate);
+}
+
+function radiate(gas: Cursor<typeof Gas>, { start, end }: ReadonlyCursor<typeof Clock>) {
+  gas.energy = cool((end - start) * TICK, gas.energy, gas.density, gas.metals);
 }

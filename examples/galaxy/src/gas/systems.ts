@@ -1,9 +1,9 @@
-import { Global, R, type World } from 'koota';
+import { type Cursor, R, type ReadonlyCursor, type World } from 'koota';
 import { bodyActions } from '../bodies/actions';
 import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
 import { TICK } from '../time/steps';
-import { Clock, Time } from '../time/traits';
+import { Active, Clock } from '../time/traits';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { gasActions, gasBodies } from './actions';
@@ -59,12 +59,10 @@ export function updateGas(world: World) {
 
 /** Applies half a step of heating from compression and shocks, alongside the half kicks. */
 export function heatGas(world: World) {
-  const gas = world.query(Gas, R(Clock, Global(Time)));
-  for (const [{ energy, energyRate }, { start, end }, { now }, { count }] of gas.tables()) {
-    for (let i = 0; i < count; i++) {
-      if (end[i] !== now && start[i] !== now) continue;
-      const half = ((end[i] - start[i]) * TICK) / 2;
-      energy[i] = Math.max(energy[i] + energyRate[i] * half, 0);
-    }
-  }
+  world.query(Active, Gas, R(Clock)).each(heat);
+}
+
+function heat(gas: Cursor<typeof Gas>, { start, end }: ReadonlyCursor<typeof Clock>) {
+  const half = ((end - start) * TICK) / 2;
+  gas.energy = Math.max(gas.energy + gas.energyRate * half, 0);
 }

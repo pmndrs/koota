@@ -9,6 +9,11 @@ export const Time = trait({ now: 0, delta: 0, elapsed: 0 });
 // step in megayears that the body's physics allows, lowered by any domain that needs it shorter
 export const Clock = trait({ start: f64(0), end: f64(0), limit: f64(Infinity) });
 
+// Held by the bodies whose step ends at the current time. Advancing time gives it to them and
+// takes it from the rest, so the systems of a step walk only the bodies they update. It is stored
+// apart from the tables, so a body keeps its row as it wakes and sleeps
+export const Active = trait().setStorage('sparse');
+
 // Current is the caller's timestamp in milliseconds. Speed and rate are the requested and
 // achieved megayears per second. A negative balance means the last step ran ahead of the clock.
 export const Pace = trait({ current: -1, seconds: 0, speed: 1, owed: 0, rate: 0 });

@@ -1,10 +1,10 @@
-import { Global, R, type World } from 'koota';
+import { type Entity, Global, R, type ReadonlyCursor, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { equationOfState } from '../cooling/rates';
 import { gasActions } from '../gas/actions';
 import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
-import { Clock, Time } from '../time/traits';
+import { Active, Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX, G, hydrogenDensity } from '../units';
 import { starActions } from './actions';
 import { ejecta } from './enrichment';
@@ -39,26 +39,26 @@ function formationRate(pressure: number) {
  * holds. It keeps its mass, motion and metals.
  */
 export function formStars(world: World) {
-  const particles = world.query(R(Gas, Clock, Mass, Global(Time)));
-  // Adding Star moves a particle's row, so the adds wait until the tables are walked.
-  world.defer(() => {
-    for (const [gas, { start, end }, mass, { now }, { count, entities }] of particles.tables()) {
-      for (let i = 0; i < count; i++) {
-        if (end[i] !== now) continue;
-        const hydrogen = hydrogenDensity(gas.density[i]);
-        if (hydrogen < threshold(gas.metals[i])) continue;
-        // Gas well above the equation of state, such as gas a supernova just heated, cannot collapse.
-        if (gas.energy[i] > 10 ** 0.5 * equationOfState(hydrogen)) continue;
-
-        const delta = (end[i] - start[i]) * TICK;
-        if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure[i]) * delta)) {
-          entities[i].add(Star({ birthMass: mass.value[i], metals: gas.metals[i] }));
-        }
-      }
-    }
-  });
-  // Star is now on the particles that collapsed. They shed Gas together.
+  world.query(Active, R(Gas, Clock, Mass)).each(collapse);
+  // The walk has added Star to the particles that collapsed. They shed Gas together.
   world.query(Star, Gas).remove(Gas);
+}
+
+function collapse(
+  gas: ReadonlyCursor<typeof Gas>,
+  { start, end }: ReadonlyCursor<typeof Clock>,
+  mass: ReadonlyCursor<typeof Mass>,
+  entity: Entity
+) {
+  const hydrogen = hydrogenDensity(gas.density);
+  if (hydrogen < threshold(gas.metals)) return;
+  // Gas well above the equation of state, such as gas a supernova just heated, cannot collapse.
+  if (gas.energy > 10 ** 0.5 * equationOfState(hydrogen)) return;
+
+  const delta = (end - start) * TICK;
+  if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure) * delta)) {
+    entity.add(Star({ birthMass: mass.value, metals: gas.metals }));
+  }
 }
 
 // The last massive stars die about 30 million years after the cluster forms
@@ -86,9 +86,8 @@ export function explodeSupernovae(world: World) {
 export function enrichGas(world: World) {
   gasActions(world).absorb((give) => {
     world
-      .query(R(Star, Clock, Position, Velocity, Global(Time)), Mass)
-      .each((star, { start, end }, position, velocity, { now }, mass) => {
-        if (end !== now) return;
+      .query(Active, R(Star, Clock, Position, Velocity), Mass)
+      .each((star, { start, end }, position, velocity, mass) => {
         const { ejected, metals } = ejecta(star, (end - start) * TICK);
         // A star keeps what no gas was near enough to receive
         if (ejected > 0 && give(position, velocity, ejected, metals)) mass.value -= ejected;
