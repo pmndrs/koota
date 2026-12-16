@@ -105,7 +105,7 @@ world.defer(() => {
 
 [`R(Global(Time))`](../advanced/query-modifiers.md#global) reads the world value once per call to `tables`. A missing world trait yields no rows.
 
-Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables.
+Rows start at zero in each table. `count` is the number of rows to process, `entities[i]` is the entity at row `i`, and `offset` counts rows in earlier tables. Select [`Row`](../advanced/query-modifiers.md#row) to get an entity's table and row from `each` or `get`.
 
 `id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows.
 

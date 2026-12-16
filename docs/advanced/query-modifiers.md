@@ -182,6 +182,47 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 > - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`. For other traits the walk runs at the same speed.
 > - `Read` is ignored inside `Not`, `Or` and tracking modifiers.
 
+## Row
+
+The `Row` term hands `each` and `get` where an entity is stored: its table and its row there. `row.table` is the table [`tables()`](../query/introduction.md#whole-tables) hands out, and `row.index` is the entity's row in it.
+
+```js
+import { Row } from 'koota'
+
+world.query(Position, Row).each((position, row, entity) => {
+  row.table.entities[row.index] === entity // true
+  // The row among all the rows of the query
+  const at = row.table.offset + row.index
+})
+```
+
+That makes it the way back into data you keep by row. Fill a buffer from `tables()`, then walk only some of the entities and read their rows from it.
+
+```js
+const IsActive = trait().setStorage('sparse')
+const bodies = world.query(Position, Mass)
+
+// IsActive is sparse, so it filters rows and the tables stay those of bodies
+world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
+  position.x += forces[row.table.offset + row.index] / mass.value
+})
+```
+
+`get` hands over the row of one entity, alone or beside its traits.
+
+```js
+const row = bodies.select(Row).get(entity)
+const [position, at] = bodies.select(Position, Row).get(entity)
+```
+
+> [!NOTE]
+>
+> - `Row` only selects. The entities are the ones the other parameters match.
+> - The row is one object that moves on with the walk, or with the next `get` on the view, like a cursor. It is good until entities enter, leave or move, which a walk holds off until it ends.
+> - `table.offset` counts the rows of the query's own tables. A trait in tables narrows them, so ask the query whose rows you index: `bodies.select(Row).get(entity)`.
+> - The query has to keep its entities in tables. One with a tracking modifier, `Where`, a relation target or a key term throws, and so does an ordered relation.
+> - `tables()` hands out no row for it, since each entry already ends with its table.
+
 ## Tracking modifiers
 
 Tracking modifiers report what changed since their query last ran. Each one is created with a function, so that every reader gets its own.

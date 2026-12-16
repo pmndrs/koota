@@ -795,6 +795,27 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 `Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/advanced/query-modifiers.md#read) for the details.
 
+#### Row
+
+The `Row` term hands `each` and `get` where an entity is stored: its table and its row there. Use it to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
+
+```js
+import { Row } from 'koota'
+
+const bodies = world.query(Position, Mass)
+
+// IsActive is sparse, so it filters rows and the tables stay those of bodies
+world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
+  // table.offset counts the rows of earlier tables, as it does in tables()
+  position.x += forces[row.table.offset + row.index] / mass.value
+})
+
+// The row of one entity
+const row = bodies.select(Row).get(entity)
+```
+
+`Row` filters nothing. The row moves on with the walk like a cursor. See the [query modifier API](docs/advanced/query-modifiers.md#row) for the details.
+
 ### Tracking modifiers
 
 Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. A query only returns what an entity has now, so removals are read from [`onRemove`](#reading-removed-data) instead.
