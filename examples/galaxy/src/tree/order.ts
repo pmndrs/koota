@@ -14,25 +14,16 @@ export function repairOrder(
   let result: 'stable' | 'moved' = 'stable';
   const { entity, pointIndex, sourceIndex } = order;
   for (const [, { entities, count }, offset] of sources.tables()) {
-    order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
       const i = offset + row;
       const body = entities[row];
       const n = pointIndex[i];
-      if (
-        sourceIndex[n] === i &&
-        entity[n] === body &&
-        order.offset[i] === offset &&
-        n < state.builtCount
-      ) {
-        continue;
-      }
+      if (sourceIndex[n] === i && entity[n] === body && n < state.builtCount) continue;
       const slot = state.pointById[getEntityId(body)];
       if (slot >= state.builtCount || entity[slot] !== body) return 'build';
       result = 'moved';
       pointIndex[i] = slot;
       sourceIndex[slot] = i;
-      order.offset[i] = offset;
     }
   }
   return result;
@@ -42,10 +33,8 @@ export function repairOrder(
 export function indexPoints(state: State, order: Order, sources: Positions) {
   for (let n = 0; n < state.count; n++) order.pointIndex[order.sourceIndex[n]] = n;
   for (const [, { entities, count }, offset] of sources.tables()) {
-    order.cursor[offset] = offset;
     for (let row = 0; row < count; row++) {
-      const i = offset + row;
-      const n = order.pointIndex[i];
+      const n = order.pointIndex[offset + row];
       const body = entities[row];
       const id = getEntityId(body);
       if (id >= state.pointById.length) {
@@ -55,23 +44,18 @@ export function indexPoints(state: State, order: Order, sources: Positions) {
       }
       state.pointById[id] = n;
       order.entity[n] = body;
-      order.offset[i] = offset;
     }
   }
 }
 
-/** Group the surviving points by source table while preserving their leaf order. */
-export function groupByTable(state: State, order: Order, positions: Columns<typeof TreePoint>) {
+/** Empty the leaf slots whose body left, so a search passes over them. */
+export function dropDeparted(state: State, order: Order, positions: Columns<typeof TreePoint>) {
   const { count } = state;
-  const { sourceIndex, pointIndex, byTable, cursor } = order;
-
+  const { sourceIndex, pointIndex } = order;
   for (let n = 0; n < state.builtCount; n++) {
     const i = sourceIndex[n];
-    if (i < 0 || i >= count || pointIndex[i] !== n) {
-      sourceIndex[n] = -1;
-      positions.x[n] = positions.y[n] = positions.z[n] = NaN;
-      continue;
-    }
-    byTable[cursor[order.offset[i]]++] = n;
+    if (i >= 0 && i < count && pointIndex[i] === n) continue;
+    sourceIndex[n] = -1;
+    positions.x[n] = positions.y[n] = positions.z[n] = NaN;
   }
 }

@@ -8,7 +8,7 @@ import {
   type World,
 } from 'koota';
 import { buildTree } from './build';
-import { groupByTable, indexPoints, repairOrder } from './order';
+import { dropDeparted, indexPoints, repairOrder } from './order';
 import { OctreeNode, PointOrder, Tree, TreePoint } from './traits';
 
 export type Positions = {
@@ -112,12 +112,11 @@ export function updateTree(tree: TreePool, sources: Positions, rebuild: boolean)
 
   for (const [positions, order] of points.tables()) {
     if (rebuild) indexPoints(state, order, sources);
-    if (changed || rebuild) groupByTable(state, order, positions);
-    const { byTable, sourceIndex } = order;
+    if (changed || rebuild) dropDeparted(state, order, positions);
+    const { pointIndex } = order;
     for (const [{ x, y, z }, { count }, offset] of sources.tables()) {
-      for (let j = offset; j < offset + count; j++) {
-        const n = byTable[j];
-        const row = sourceIndex[n] - offset;
+      for (let row = 0; row < count; row++) {
+        const n = pointIndex[offset + row];
         positions.x[n] = x[row];
         positions.y[n] = y[row];
         positions.z[n] = z[row];

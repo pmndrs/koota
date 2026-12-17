@@ -22,10 +22,6 @@ export const PointOrder = trait({
   entity: 0 as Entity,
   sourceIndex: i32.shared(-1),
   pointIndex: i32(0),
-  // Each source table has a span of leaf slots, kept in search order.
-  offset: i32(0),
-  cursor: i32(0),
-  byTable: i32(0),
   active: i32.shared(0),
 });
 

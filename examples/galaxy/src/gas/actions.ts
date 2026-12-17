@@ -63,7 +63,7 @@ export const gasActions = createActions((world) => {
     return slot < state.builtCount && order.entity[slot] === body ? slot : -1;
   }
 
-  // Copy whole tables for the workers. Only the kernel radii and step limits need leaf order.
+  // Copy whole tables for the workers. Only the kernel radii and step limits go by leaf slot.
   function gatherParticles(
     { order, pointData }: GasView,
     particles: Columns<typeof GasParticle>,
@@ -81,10 +81,9 @@ export const gasActions = createActions((world) => {
       particles.balsara.set(gas.balsara.subarray(0, count), offset);
       particles.density.set(gas.density.subarray(0, count), offset);
 
-      for (let j = offset; j < offset + count; j++) {
-        const i = order.byTable[j];
-        const source = order.sourceIndex[i];
-        const row = source - offset;
+      for (let row = 0; row < count; row++) {
+        const source = offset + row;
+        const i = order.pointIndex[source];
         pointData.h[i] = gas.smoothing[row];
         limits[i] = Infinity;
         if (end[row] === now) {

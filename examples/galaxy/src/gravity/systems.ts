@@ -16,17 +16,14 @@ export function updateGravity(world: World) {
   const full = timeActions(world).allActive(bodies);
 
   gravity.refreshTree(full, (view) => {
-    // Keep nearby targets together while workers write directly to each body's table.
-    const { byTable, sourceIndex, active: rows } = view.order;
+    // Workers read and write each body's table directly, so a table's due rows are the work.
+    const { active: rows } = view.order;
     const pool = world.get(Workers);
     const sources = gravitySources(view);
     const pulled = bodies.select(R(Position), Acceleration, R(Clock, Global(Time)));
-    for (const [position, acceleration, { end }, { now }, table, offset] of pulled.tables()) {
+    for (const [position, acceleration, { end }, { now }, table] of pulled.tables()) {
       let count = 0;
-      for (let i = offset; i < offset + table.count; i++) {
-        const row = sourceIndex[byTable[i]] - offset;
-        if (end[row] === now) rows[count++] = row;
-      }
+      for (let row = 0; row < table.count; row++) if (end[row] === now) rows[count++] = row;
       if (count) run(pool, { kind: 'gravity', sources, position, acceleration, rows, count });
     }
   });
