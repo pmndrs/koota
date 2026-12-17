@@ -137,6 +137,7 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
       const { instance } = part;
       globals.terms.push({
         instance,
+        field: part.type === 'globalRead' ? part.field : undefined,
         at: instance.trait[$internal].type === 'tag' ? -1 : argument++,
       });
     }

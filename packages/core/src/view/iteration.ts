@@ -114,6 +114,22 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
+    // Scalar selections read the bound column directly. Tuples use the read cursor below.
+    const field = binding.fields?.[j];
+    if (field?.stride === 0) {
+      const pages = `s${j}[${JSON.stringify(field.key)}]`;
+      if (traitCtx.storage === 'table') {
+        table.push({ index: j, bind: `var field${j} = ${pages}[tb${j}];`, probe: `${pages}[tp]` });
+        args.push(`field${j}[to${j}]`);
+      } else {
+        const bind = `var field${j} = ${pages}[pg];`;
+        rebind.push(bind);
+        rebindPooled.push(bind);
+        args.push(`field${j}[off]`);
+      }
+      continue;
+    }
+
     // Storage writes the source that finds a record. The walk only names its locals.
     const c = `c${j}`;
     const packed =
@@ -130,7 +146,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
         pools.push(j);
         rebindPooled.push(cursor.compilePool(c, `s${j}`, `k${j}`));
       }
-      args.push(c);
+      args.push(field ? `${c}[${JSON.stringify(field.key)}]` : c);
       const pair = `cursors[${j}]`;
       // A read cursor has no setters and no change flag.
       if (w === -1) {
@@ -223,9 +239,16 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       else paged = true;
       // A read world trait is copied out once, so its fields are values the walk already holds.
       if (once) {
+        const field = part.field;
+        if (field?.stride === 0) {
+          globalBind.push(
+            `var gv${j} = instances[${j}].store[${JSON.stringify(field.key)}][${page}][${offset}];`
+          );
+          return `gv${j}`;
+        }
         globals.push(`var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store;`);
         globalBind.push(cursor.compileCopy(c, `gs${j}`, page, offset));
-        return c;
+        return field ? `${c}[${JSON.stringify(field.key)}]` : c;
       }
       // The world's row is bound once and its fields are written in place like any other row.
       const source = cursor.compile(c, `gs${j}`, page, offset);
@@ -847,7 +870,11 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   }
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
-    if (prepared?.[i] === trait) continue;
+    if (binding.fields?.[i]?.stride === 0) {
+      cursors[i] = undefined;
+      continue;
+    }
+    if (prepared?.[i] === trait && cursors[i] !== undefined) continue;
     cursors[i] = trait[$internal].cursor?.create();
   }
   cursors.length = traits.length;
@@ -859,7 +886,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     else if (part.type === 'row') buffers.row ??= createRow();
     else if (part.type === 'global') {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
-    } else if (part.type === 'globalRead') {
+    } else if (part.type === 'globalRead' && part.field?.stride !== 0) {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createCopy();
     }
   }

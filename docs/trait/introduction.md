@@ -229,6 +229,31 @@ IsHovered.storage // 'sparse'
 
 Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
 
+## Field references
+
+A schema trait exposes a stable reference to each declared field. The reference still selects entities by their trait, including when the field is zero or false. A tag or factory trait has no selectable fields.
+
+```ts
+const Health = trait({ hp: 100, max: 100 })
+const Time = trait({ delta: 0, elapsed: 0 })
+const { hp } = Health.field
+const unit = world.spawn(Health)
+world.add(Time)
+
+unit.get(hp) // 100
+world.get(unit, hp) // 100
+world.get(Time.field.delta) // 0
+
+const units = world.query(Health)
+units.select(hp).get(unit) // 100
+units.select(hp, Global(Time.field.delta)).each((value, dt) => draw(value, dt))
+const LowHealth = Where(hp, (value) => value < 20)
+```
+
+`entity.get` and `world.get` return `undefined` when the trait is absent. A view's `get` requires a matching entity that holds the selected traits. A field in `tables()` returns its column. Scalar fields pass their value to `each` and view lookups. For a tuple, entity and world reads return a snapshot, while a view lends a read-only tuple cursor.
+
+Fields are read-only. Write to `Health` to change HP. A write to any field of `Health` can recheck `LowHealth`. A field passed to `Global` reads the world value once per walk. Field names such as `Player.field.name` and `Line.field.length` work like any other key.
+
 ## Trait record
 
 The state of a given entity-trait pair is called a trait record and is like the row of a table in a database. When the trait store is SoA the record returned is a snapshot of the state. For AoS, it is the stored value, which can be an object reference or a primitive. A tag has no data, so it has no record and `get` returns `undefined`. Check for it with `has`.

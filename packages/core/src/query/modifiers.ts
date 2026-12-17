@@ -2,8 +2,9 @@ import { assertsEnabled } from '../build-flags';
 import { $internal, $stable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import { isTraitField } from '../trait/field';
 import { resolveTrait } from '../trait/trait';
-import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
+import type { ExtractModifierTraits, TagTrait, Trait, TraitField, TraitInput } from '../trait/types';
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
   GlobalModifier,
@@ -176,16 +177,16 @@ export const Or = <T extends OrParameter[]>(...params: T): OrModifier<T> => {
 
 let nextValueId = 0;
 
-/** Matches the current value of one data trait without projecting it into each. */
-export function Where<T extends Trait>(
+/** Matches a trait or one field of it without projecting it into each. */
+export function Where<T extends Trait | TraitField>(
   trait: T extends TagTrait ? never : T,
   predicate: ValuePredicate<T>
 ): Modifier<[], 'where'> {
   return trait[$internal].valueModifiers?.get(predicate) ?? createWhere(trait, predicate);
 }
 
-function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
-  if (assertsEnabled && trait[$internal].type === 'tag') {
+function createWhere(trait: Trait | TraitField, predicate: ValuePredicate): WhereModifier {
+  if (assertsEnabled && typeof trait === 'function' && trait[$internal].type === 'tag') {
     throw new Error('Koota: [WHERE_TRAIT] Where requires a trait with data.');
   }
   const modifier: WhereModifier = {
@@ -213,11 +214,11 @@ export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
  * visits none of them while the world does not hold the trait. For tables, use
  * Read(Global(T)) to read the world value once per call.
  */
-export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
+export function Global<T extends Trait | TraitField>(trait: T): GlobalModifier<T> {
   return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;
 }
 
-function createGlobal(trait: Trait): GlobalModifier {
+function createGlobal(trait: Trait | TraitField): GlobalModifier {
   const modifier: GlobalModifier = {
     type: 'global',
     [$modifier]: true,
@@ -287,7 +288,7 @@ export function Read<T extends ReadTerm[]>(...terms: T): ReadModifier<T> {
 
 function readOne(term: ReadTerm): ReadModifier {
   const read =
-    typeof term === 'function'
+    typeof term === 'function' || isTraitField(term)
       ? term[$internal].readModifier
       : term.inputs[0][$internal].globalReadModifier;
   return read ?? createRead([term]);
@@ -306,7 +307,11 @@ function readMany(...terms: ReadTerm[]): ReadModifier {
 }
 
 function createRead(terms: ReadTerm[]): ReadModifier {
-  const traits = terms.filter((term) => typeof term === 'function');
+  const traits: Trait[] = [];
+  for (const term of terms) {
+    if (typeof term === 'function') traits.push(term);
+    else if (isTraitField(term)) traits.push(term.trait);
+  }
   const modifier: ReadModifier = {
     type: 'read',
     [$modifier]: true,
@@ -325,12 +330,13 @@ function createRead(terms: ReadTerm[]): ReadModifier {
     const shared = readCache.get(first);
     if (shared === undefined) readCache.set(first, [modifier]);
     else shared.push(modifier);
-  } else if (typeof first === 'function') first[$internal].readModifier = modifier;
-  else first.inputs[0][$internal].globalReadModifier = modifier;
+  } else if (typeof first === 'function' || isTraitField(first)) {
+    first[$internal].readModifier = modifier;
+  } else first.inputs[0][$internal].globalReadModifier = modifier;
   return modifier;
 }
 
-export function isReadModifier(modifier: Modifier): modifier is ReadModifier {
+export function isReadModifier(modifier: Modifier | TraitField): modifier is ReadModifier {
   return modifier.type === 'read';
 }
 

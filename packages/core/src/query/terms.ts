@@ -5,6 +5,7 @@ import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
+import { isTraitField, readField } from '../trait/field';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
@@ -165,10 +166,15 @@ function ensureQueryFilters(query: QueryInstance) {
 
 /** Bind a predicate to this world's trait store. */
 function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
-  const [trait, predicate] = modifier.inputs;
-  const instance = ensureTraitInstance(ctx, trait);
+  const [input, predicate] = modifier.inputs;
+  const instance = ensureTraitInstance(ctx, typeof input === 'function' ? input : input.trait);
   // A stamped trait reports its writes, which is how a write reaches the query.
   ensureTraitStamps(ctx, instance);
+  if (isTraitField(input)) {
+    const tuple = input.stride ? [] : undefined;
+    const test = predicate as (value: unknown) => boolean;
+    return { instance, test: (eid) => test(readField(ctx, instance, input, eid, tuple)) };
+  }
   const read = bindValueReader(ctx, instance);
   return { instance, test: (eid) => predicate(read(eid)) };
 }
@@ -317,7 +323,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         for (let j = 0; j < traits.length; j++) ensureTraitInstance(ctx, traits[j]);
       }
     } else {
-      const t = parameter as Trait;
+      const t = isTraitField(parameter) ? parameter.trait : (parameter as Trait);
       required.push(ensureTraitInstance(ctx, t));
     }
   }
@@ -349,7 +355,10 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     values?.length === 1 &&
     masks.length === 4 &&
     parameters.every(
-      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
+      (p) =>
+        typeof p === 'function' ||
+        isTraitField(p) ||
+        (isModifier(p) && (p.type === 'where' || p.type === 'read'))
     )
   ) {
     const [generation, required, forbidden] = masks;

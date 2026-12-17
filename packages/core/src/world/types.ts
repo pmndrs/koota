@@ -26,6 +26,8 @@ import type {
   ExtractSchema,
   SetTraitCallback,
   Trait,
+  TraitField,
+  FieldValue,
   SubscribeTrait,
   TraitInit,
   TraitInstance,
@@ -175,6 +177,8 @@ export type World = {
   upsert<T extends Trait>(trait: T, value: TraitInit<ExtractSchema<T>>): void;
   remove(entity: Entity, ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]): void;
   remove(...traits: (Trait | Identifier | IdentifierPair)[]): void;
+  get<F extends TraitField>(field: F): FieldValue<F> | undefined;
+  get<F extends TraitField>(entity: Entity, field: F): FieldValue<F> | undefined;
   get<T extends Trait | RelationPair>(
     entity: Entity,
     trait: T

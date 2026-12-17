@@ -37,7 +37,7 @@ import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
 import { query, queryFirst } from '../query/view';
-import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
+import { setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import { resolveSharedSetValue } from '../storage/entity-access';
@@ -57,7 +57,7 @@ import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
 import { clearTraitInstances } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
-import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitField, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
@@ -196,14 +196,14 @@ function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): bool
 
 function getOtherForm(
   ctx: WorldContext,
-  first: Entity | Trait,
-  second: Trait | RelationPair | Record<string, unknown> | undefined,
+  first: Entity | Trait | TraitField,
+  second: Trait | TraitField | RelationPair | Record<string, unknown> | undefined,
   out: Record<string, unknown> | undefined
 ) {
   if (typeof first !== 'number') {
     return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
   }
-  return getRelationPairRecord(ctx, first, second as RelationPair, out);
+  return getTrait(ctx, first, second as RelationPair | TraitField, out);
 }
 
 function getTraitSlow(
@@ -343,8 +343,8 @@ const worldMethods: ThisType<World> = {
   },
 
   get(
-    first: Entity | Trait,
-    second?: Trait | RelationPair | Record<string, unknown>,
+    first: Entity | Trait | TraitField,
+    second?: Trait | TraitField | RelationPair | Record<string, unknown>,
     out?: Record<string, unknown>
   ) {
     const ctx = this[$internal];
@@ -695,7 +695,11 @@ function removeWorldTrait(
   removeTrait(ctx, ctx.worldEntity, traits);
 }
 
-function getWorldTrait(ctx: WorldContext, trait: Trait, out: Record<string, unknown> | undefined) {
+function getWorldTrait(
+  ctx: WorldContext,
+  trait: Trait | TraitField,
+  out: Record<string, unknown> | undefined
+) {
   assertTrait(trait);
   return ctx.worldEntity === null ? undefined : getTrait(ctx, ctx.worldEntity, trait, out);
 }

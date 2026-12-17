@@ -21,7 +21,15 @@ import type {
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { CursorSet, Store } from '../storage/types';
-import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
+import type {
+  Cursor,
+  FieldCursor,
+  IsTag,
+  ReadonlyCursor,
+  Trait,
+  TraitField,
+  TraitInstance,
+} from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -44,28 +52,30 @@ export type InstancesFromParameters<
         ? IsTag<First> extends false
           ? [Read extends true ? ReadonlyCursor<First> : Cursor<First>]
           : []
-        : First extends SelfModifier | IndexModifier
-          ? Walk extends true
-            ? [First extends SelfModifier ? Entity : number]
-            : []
-          : First extends ReadModifier<infer R extends ReadTerm[]>
-            ? InstancesFromParameters<R, false, true>
-            : First extends GlobalModifier<infer G>
-              ? InstancesFromParameters<[G], false, Read>
-              : First extends RowModifier
-                ? [TableRow]
-                : First extends Modifier
-                  ? IsNotModifier<First> extends true
-                    ? []
-                    : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-                  : Walk extends true
-                    ? First extends RelationPair
-                      ? RelationInstances<
-                          First['relation'][typeof $internal]['exclusive'],
-                          First['target']
-                        >
-                      : []
-                    : []),
+        : First extends TraitField
+          ? [FieldCursor<First>]
+          : First extends SelfModifier | IndexModifier
+            ? Walk extends true
+              ? [First extends SelfModifier ? Entity : number]
+              : []
+            : First extends ReadModifier<infer R extends ReadTerm[]>
+              ? InstancesFromParameters<R, false, true>
+              : First extends GlobalModifier<infer G>
+                ? InstancesFromParameters<[G], false, Read>
+                : First extends RowModifier
+                  ? [TableRow]
+                  : First extends Modifier
+                    ? IsNotModifier<First> extends true
+                      ? []
+                      : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
+                    : Walk extends true
+                      ? First extends RelationPair
+                        ? RelationInstances<
+                            First['relation'][typeof $internal]['exclusive'],
+                            First['target']
+                          >
+                        : []
+                      : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Walk, Read> : []),
     ]
   : [];
@@ -194,6 +204,8 @@ export type ViewBinding = {
   written: TraitInstance[];
   /** Data traits, targets, world traits, Row, Self and Index in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
+  /** Field selections by row trait position, allocated on the first field. */
+  fields: TraitField[] | null;
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
   /** What the query last laid out for this selection, made on first use. */
@@ -253,6 +265,7 @@ export type GlobalProjection = {
 export type ReadProjection = {
   instance: TraitInstance;
   type: 'read' | 'globalRead';
+  field?: TraitField;
   storage: object;
 };
 

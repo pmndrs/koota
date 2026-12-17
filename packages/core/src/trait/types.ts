@@ -2,7 +2,7 @@ import type { RowMarks } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
-import type { $internal } from '../internal';
+import type { $internal, $stable } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
 import type {
@@ -23,6 +23,7 @@ import type {
   AoSFactory,
   CursorCompiler,
   ReadonlySchemaCursor,
+  ReadonlyStore,
   RequiredField,
   RowAccessors,
   Schema,
@@ -155,6 +156,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** A plain trait with constant defaults can initialize a row without running user code. */
   readonly direct: boolean;
   registered: boolean;
+  fields: Record<string, TraitField> | undefined;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */
@@ -174,7 +176,33 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   identifier: Identifier | undefined;
 };
 
+/** A read of one column. The owning trait still decides membership and change events. */
+export type TraitField<S extends Schema = any, K extends string = string> = {
+  readonly type: 'field';
+  readonly [$internal]: Pick<
+    TraitContext,
+    'readModifier' | 'globalReadModifier' | 'globalModifier' | 'valueModifiers'
+  >;
+  readonly trait: Trait<S>;
+  readonly key: K;
+  readonly stride: number;
+  readonly id: number;
+  readonly [$stable]: true;
+};
+
+export type FieldValue<F extends TraitField> = TraitRecordFromSchema<F['trait']['schema']>[F['key'] &
+  keyof TraitRecordFromSchema<F['trait']['schema']>];
+
+export type FieldCursor<F extends TraitField> = ReadonlySchemaCursor<F['trait']['schema']>[F['key'] &
+  keyof ReadonlySchemaCursor<F['trait']['schema']>];
+
+type TraitFields<S extends Schema> = S extends AoSFactory | Record<string, never>
+  ? Record<never, never>
+  : { readonly [K in keyof S & string]: TraitField<S, K> };
+
 export type Trait<TSchema extends Schema = any> = {
+  /** Stable, read-only selections of the fields of a schema trait. */
+  readonly field: TraitFields<TSchema>;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
@@ -266,6 +294,9 @@ export type ExtractStore<T extends Trait> = T extends {
 }
   ? Store
   : never;
+type FieldStore<F extends TraitField> = ReadonlyStore<ExtractStore<F['trait']>>;
+export type FieldPages<F extends TraitField> = FieldStore<F>[F['key'] & keyof FieldStore<F>];
+
 export type ExtractIsTag<T extends Trait> = T extends { [$internal]: { type: 'tag' } } ? true : false;
 
 export type IsTag<T extends Trait> = ExtractIsTag<T>;

@@ -2,6 +2,7 @@ import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
 import { $internal } from '../internal';
+import { readField } from '../trait/field';
 import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
@@ -111,13 +112,13 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
 
 /**
  * Puts the world values read for this call in every entry. A schema record is one object that
- * updates in place, so only a value stored whole, which can be replaced between calls, is written.
+ * updates in place. Selected scalars and whole stored values can change between calls.
  */
 function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unknown[]) {
   const terms = globals.terms;
   for (let i = 0; i < terms.length; i++) {
-    const { instance, at } = terms[i];
-    if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
+    const { instance, at, field } = terms[i];
+    if (at < 0 || (field?.stride !== 0 && instance.trait[$internal].cursor !== undefined)) continue;
     for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
   }
 }
@@ -150,14 +151,23 @@ function refreshTables(
     const table = readTable(ctx, node.id);
     let entry = byId[node.id];
     if (entry === undefined) {
-      const columns: unknown[] = binding.instances.map((instance) =>
-        getArchetypeColumns(instance, node.id)
-      );
+      const columns: unknown[] = binding.instances.map((instance, index) => {
+        const field = binding.fields?.[index];
+        return field
+          ? (instance.store as Record<string, unknown[]>)[field.key][node.id]
+          : getArchetypeColumns(instance, node.id);
+      });
       // World values go in at their place in the selection.
       if (values !== null) {
         const terms = cache.globals!.terms;
         for (let t = 0; t < terms.length; t++) {
-          if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
+          const { at, field } = terms[t];
+          if (at >= 0) {
+            const value = field?.stride
+              ? (values[t] as Record<string, unknown>)[field.key]
+              : values[t];
+            columns.splice(at, 0, value);
+          }
         }
       }
       entry = byId[node.id] = [...columns, table, offset];
@@ -193,11 +203,12 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
   if (ctx.worldEntity === null) return;
   const eid = getEntityId(ctx.worldEntity);
   for (let i = 0; i < globals.terms.length; i++) {
-    const { instance, at } = globals.terms[i];
+    const { instance, at, field } = globals.terms[i];
     if (!holdsTrait(ctx, eid, instance)) return;
     if (at < 0) continue;
     const { cursor, get } = instance.trait[$internal];
-    if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
+    if (field?.stride === 0) values[i] = readField(ctx, instance, field, eid);
+    else if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
     else {
       const copy = (values[i] ??= cursor.createCopy());
       cursor.readCopy(ctx, eid, instance.store, copy);

@@ -3,12 +3,13 @@ import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
 import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
-import type { QueryParameter, TableRow } from '../query/types';
+import type { QueryParameter, ReadTerm, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import { isTraitField } from '../trait/field';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { storageEpoch } from '../trait/trait';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { Trait, TraitField, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
 
@@ -22,6 +23,7 @@ const entityBinding: ViewBinding = {
   stores: [],
   written: [],
   projection: [],
+  fields: null,
   targets: [],
   layout: null,
   view: null,
@@ -62,6 +64,7 @@ export function refreshViewBinding(binding: ViewBinding) {
     stores.length = 0;
     binding.written.length = 0;
     projection.length = 0;
+    binding.fields = null;
     binding.targets.length = 0;
     fillViewBinding(ctx, scope, binding.params, binding);
   }
@@ -102,6 +105,7 @@ export function ensureViewBinding(
     stores: [],
     written: [],
     projection: [],
+    fields: null,
     targets: [],
     layout: null,
     view: null,
@@ -141,26 +145,21 @@ export function matchesViewBinding(
       argument++;
       continue;
     }
-    if (isModifier(param)) {
+    if (isModifier(param) || isTraitField(param)) {
       if (param.type === 'not') continue;
       if (isSelectionModifier(param)) {
         if (projection[argument++] !== param) return false;
         continue;
       }
-      if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
-        const read = isReadModifier(param);
+      const read = isReadModifier(param);
+      if (read || isTraitField(param) || isGlobalModifier(param)) {
         const count = read ? param.inputs.length : 1;
         for (let t = 0; t < count; t++) {
           const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
-          if (row && trait[$internal].type === 'tag') continue;
-          const instance = getTraitInstance(ctx.traitInstances, trait);
-          const mode = row ? 'read' : read ? 'globalRead' : 'global';
-          if (instance === undefined || projection[argument++] !== internProjection(instance, mode))
-            return false;
-          if (row) index++;
+          const part = projectTerm(ctx, term, read, false);
+          if (part === null) continue;
+          if (part === undefined || projection[argument++] !== part) return false;
+          if (part.type === 'read') index++;
         }
         continue;
       }
@@ -204,31 +203,27 @@ function fillViewBinding(
       bindPairProjection(ctx, scope, param, binding);
       continue;
     }
-    if (isModifier(param)) {
+    if (isModifier(param) || isTraitField(param)) {
       if (param.type === 'not') continue;
       if (isSelectionModifier(param)) {
         projection.push(param);
         targets.push(undefined);
         continue;
       }
-      if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
-        const read = isReadModifier(param);
+      const read = isReadModifier(param);
+      if (read || isTraitField(param) || isGlobalModifier(param)) {
         const count = read ? param.inputs.length : 1;
         for (let t = 0; t < count; t++) {
           const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
-          if (row && trait[$internal].type === 'tag') continue;
-          const instance = ensureTraitInstance(ctx, trait);
-          // A read trait is walked with the row but is none of the traits a walk may write. A
-          // world trait is required of the world and is none of the walked traits.
-          if (row) {
-            traits.push(trait);
-            instances.push(instance);
-            stores.push(instance.store);
+          const part = projectTerm(ctx, term, read, true);
+          if (!part) continue;
+          if (part.type === 'read') {
+            if (part.field) (binding.fields ??= [])[traits.length] = part.field;
+            traits.push(part.instance.trait);
+            instances.push(part.instance);
+            stores.push(part.instance.store);
           }
-          projection.push(internProjection(instance, row ? 'read' : read ? 'globalRead' : 'global'));
+          projection.push(part);
           targets.push(undefined);
         }
         continue;
@@ -258,6 +253,23 @@ function fillViewBinding(
   }
 }
 
+/**
+ * A field always reads its owner. Row tags add no argument, while a global tag gates the walk.
+ * Matching a cached binding must leave an unregistered trait alone.
+ */
+function projectTerm(ctx: WorldContext, term: ReadTerm, read: boolean, register: boolean) {
+  const row = typeof term === 'function' || isTraitField(term);
+  const input = row ? term : term.inputs[0];
+  const field = typeof input === 'function' ? undefined : input;
+  const trait = typeof input === 'function' ? input : input.trait;
+  if (row && trait[$internal].type === 'tag') return null;
+  const instance = register
+    ? ensureTraitInstance(ctx, trait)
+    : getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) return;
+  return internProjection(instance, row ? 'read' : read || field ? 'globalRead' : 'global', field);
+}
+
 /** Registers relation storage and resolves its target query once when a binding is created. */
 function bindPairProjection(
   ctx: WorldContext,
@@ -277,7 +289,9 @@ function bindPairProjection(
 
 const projections = new WeakMap<
   TraitInstance,
-  { [M in TraitProjection['type']]?: TraitProjection }
+  { [M in TraitProjection['type']]?: TraitProjection } & {
+    fields?: Map<TraitField, { read?: TraitProjection; globalRead?: TraitProjection }>;
+  }
 >();
 
 /**
@@ -285,10 +299,22 @@ const projections = new WeakMap<
  * entry is for where the trait is stored, so a trait that has moved gets a new one and nothing
  * compiled for the old storage is found under it.
  */
-function internProjection(instance: TraitInstance, mode: TraitProjection['type']): TraitProjection {
+function internProjection(
+  instance: TraitInstance,
+  mode: TraitProjection['type'],
+  field?: TraitField
+): TraitProjection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
   const storage = instance.trait[$internal].storageKey;
+  if (field && (mode === 'read' || mode === 'globalRead')) {
+    const fields = (modes.fields ??= new Map());
+    let reads = fields.get(field);
+    if (!reads) fields.set(field, (reads = {}));
+    const entry = reads[mode];
+    if (entry?.storage === storage) return entry;
+    return (reads[mode] = { instance, type: mode, storage, field });
+  }
   const entry = modes[mode];
   if (entry !== undefined && entry.storage === storage) return entry;
   return (modes[mode] = { instance, type: mode, storage } as TraitProjection);

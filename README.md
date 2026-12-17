@@ -1049,6 +1049,26 @@ const ids = moving.map((entity) => entity.id()) // Build a new array in view ord
 
 A query promises no order. Use an [ordered query view](#ordered-query-views) or an [ordered relation](#ordered-relations) when order matters.
 
+### Reading one field
+
+Pass a field in the same place as its trait to read one value. The field belongs to the trait, so `Health.field.hp` and `Shield.field.hp` are distinct.
+
+```ts
+const Health = trait({ hp: 100, max: 100 })
+const unit = world.spawn(Health)
+const { hp } = Health.field
+
+unit.get(Health.field.hp) // 100
+world.get(unit, hp) // 100
+world.query(Health).select(hp).get(unit) // 100
+world.query(hp).each((value) => drawHealth(value))
+
+const Depleted = Where(hp, (value) => value <= 0)
+world.query(Depleted, Self).each((entity) => entity.destroy())
+```
+
+Field selections are read-only. Write through the owning trait with `unit.set(Health, { hp: 50 })` or a writable cursor. See [field references](docs/trait/introduction.md#field-references) for tuple fields and world traits.
+
 ### Walking a query
 
 Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.

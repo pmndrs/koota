@@ -4,6 +4,7 @@ import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
+import { getTraitFields } from './field';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -73,6 +74,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     // Another kind brings accessors of its own, which say nothing of this.
     direct: accessors === undefined && storesDirectly(schema, type),
     registered: false,
+    fields: undefined,
     valueModifiers: undefined,
     globalModifier: undefined,
     readModifier: undefined,
@@ -119,6 +121,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
+  Object.defineProperty(Trait, 'field', { get: getTraitFields });
   return Trait;
 }
 
