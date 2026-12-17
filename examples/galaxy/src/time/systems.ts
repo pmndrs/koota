@@ -1,6 +1,15 @@
-import { type Cursor, type Entity, Global, R, type ReadonlyCursor, Self, type World } from 'koota';
-import { TICK, ticksFor } from './steps';
-import { Active, Clock, Pace, Time } from './traits';
+import {
+  type Cursor,
+  type Entity,
+  Global,
+  Not,
+  R,
+  type ReadonlyCursor,
+  Self,
+  type World,
+} from 'koota';
+import { endStep, TICK, ticksFor, TOP_RUNG } from './steps';
+import { Active, Clock, Pace, Rung, Time } from './traits';
 
 /** The caller supplies a monotonic clock in milliseconds. The first sample starts the clock. */
 export function updateTime(world: World, now: number, maxSeconds = Infinity) {
@@ -9,40 +18,39 @@ export function updateTime(world: World, now: number, maxSeconds = Infinity) {
   world.set(Pace, { current: now, seconds });
 }
 
-// The soonest end of any body's step and the bodies whose step ends then. The walk's callback is
-// created once and keeps what it finds in objects, which lets the walk run without a check or an
-// allocation at each body
-const soonest = { end: Infinity, count: 0 };
-const due: Entity[] = [];
-const findSoonest = ({ end }: ReadonlyCursor<typeof Clock>, entity: Entity) => {
-  if (end > soonest.end) return;
-  if (end < soonest.end) {
-    soonest.end = end;
-    soonest.count = 0;
-  }
-  due[soonest.count++] = entity;
-};
-
-/** Moves time to the soonest end of any body's step and marks the bodies whose step ends then. */
+/**
+ * Moves time to the soonest end of any body's step and marks the bodies whose step ends then. The
+ * lowest rung that holds a body ends first, and with it every rung whose period divides that time.
+ * A body that has not started a step is due at once.
+ */
 export function advanceTime(world: World) {
   const time = world.get(Time)!;
-  soonest.end = Infinity;
-  soonest.count = 0;
-  world.query(R(Clock), Self).each(findSoonest);
-  const now = soonest.end === Infinity ? time.now : soonest.end;
+  let now = time.now;
+  world.query(Active).remove(Active);
+  const unstarted = world.query(Clock, Not(Rung));
+  if (unstarted.length > 0) {
+    unstarted.add(Active);
+  } else {
+    let rung = 0;
+    while (rung <= TOP_RUNG && world.lookup(Rung(rung)) === undefined) rung++;
+    if (rung <= TOP_RUNG) {
+      now = (Math.floor(now / 2 ** rung) + 1) * 2 ** rung;
+      for (; rung <= TOP_RUNG && now % 2 ** rung === 0; rung++) {
+        world.query(Rung(rung)).add(Active);
+      }
+    }
+  }
   const delta = (now - time.now) * TICK;
   world.set(Time, { now, delta, elapsed: time.elapsed + delta });
-  world.query(Active).remove(Active);
-  for (let i = 0; i < soonest.count; i++) due[i].add(Active);
 }
 
 /** Starts the next step of each active body, as long as its physics allows. */
 export function assignSteps(world: World) {
-  world.query(Active, Clock, R(Global(Time))).each(assign);
+  world.query(Active, Clock, R(Global(Time)), Self).each(assign);
 }
 
-function assign(clock: Cursor<typeof Clock>, { now }: ReadonlyCursor<typeof Time>) {
+function assign(clock: Cursor<typeof Clock>, { now }: ReadonlyCursor<typeof Time>, body: Entity) {
   clock.start = now;
-  clock.end = now + ticksFor(now, clock.limit);
+  clock.end = endStep(body, now, ticksFor(now, clock.limit));
   clock.limit = Infinity;
 }

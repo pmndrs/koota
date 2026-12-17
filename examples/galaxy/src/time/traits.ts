@@ -1,4 +1,4 @@
-import { f64, trait } from 'koota';
+import { f64, identifier, trait } from 'koota';
 
 // Simulated time. Now counts ticks, each a fixed fraction of the longest step. Delta is how long
 // the last step lasted and elapsed the total, both in megayears
@@ -8,6 +8,11 @@ export const Time = trait({ now: 0, delta: 0, elapsed: 0 });
 // the end of its step, and only active bodies have their forces updated. Limit is the longest next
 // step in megayears that the body's physics allows, lowered by any domain that needs it shorter
 export const Clock = trait({ start: f64(0), end: f64(0), limit: f64(Infinity) });
+
+// The rung of the step hierarchy a body's step ends on. Rung n ends every 2^n ticks, so the bodies
+// on a rung end together and time finds the due bodies by rung. A body with a clock and no rung
+// has not started a step
+export const Rung = identifier<number>({ exclusive: false });
 
 // Held by the bodies whose step ends at the current time. Advancing time gives it to them and
 // takes it from the rest, so the systems of a step walk only the bodies they update. It is stored

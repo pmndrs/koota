@@ -49,11 +49,14 @@ import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
 import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
 import { advanceTime, assignSteps } from '../src/time/systems';
-import { Clock } from '../src/time/traits';
+import { Clock, Rung } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
 import { energyOf, G, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
 import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
+
+// A body partway through a step that began at tick zero and ends at the given tick
+const stepTo = (end: number) => [Clock({ end }), Rung(Math.log2(end))] as const;
 
 await test('the approach passes nearby stars and keeps magnifying the distant field', () => {
   const camera = createCamera();
@@ -102,7 +105,7 @@ await test('a synthetic clock can pause and resume a galaxy between adaptive ste
 await test('a slow step keeps its time credit and only requests more work when behind', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  world.spawn(Clock({ end: ticksFor(0, LONGEST_STEP) }));
+  world.spawn(...stepTo(ticksFor(0, LONGEST_STEP)));
   world.set(Pace, { seconds: 1, speed: LONGEST_STEP / 2 });
   const frame = () => {
     let budget = 1;
@@ -244,7 +247,7 @@ await test('gravity follows active bodies across tables when one becomes a star'
   const world = createWorld();
   t.after(() => world.destroy());
   const spawn = (x: number, end: number) =>
-    world.spawn(Position({ x }), Mass({ value: 1 }), Acceleration, Clock({ end }));
+    world.spawn(Position({ x }), Mass({ value: 1 }), Acceleration, ...stepTo(end));
   const left = spawn(-10, 1);
   const right = spawn(10, 1);
   const sleeping = Array.from({ length: 9 }, (_, i) => spawn(i - 4, 2));
@@ -265,8 +268,8 @@ await test('dense gas cools to its pressure floor only when its step ends', (t) 
   const density = 1e9;
   const energy = energyOf(1e6, IONIZED_WEIGHT);
   const now = ticksFor(0, 1);
-  const active = world.spawn(Gas({ density, energy }), Clock({ end: now }));
-  const sleeping = world.spawn(Gas({ density, energy }), Clock({ end: 2 * now }));
+  const active = world.spawn(Gas({ density, energy }), ...stepTo(now));
+  const sleeping = world.spawn(Gas({ density, energy }), ...stepTo(2 * now));
   advanceTime(world);
   coolGas(world);
 
@@ -1184,17 +1187,17 @@ await test('only collapsing gas becomes stars and each cluster keeps its birth p
   const world = createWorld();
   t.after(() => world.destroy());
   const dense = { density: 1e10, pressure: 1e6, smoothing: 0.625 };
-  const first = world.spawn(Clock({ end: 1 }), Gas(dense), Mass({ value: 100 }), Position);
+  const first = world.spawn(...stepTo(1), Gas(dense), Mass({ value: 100 }), Position);
   const second = world.spawn(
-    Clock({ end: 1 }),
+    ...stepTo(1),
     Gas({ ...dense, metals: 0.01 }),
     Mass({ value: 50 }),
     Position,
     Velocity,
     Sprite({ key: 42 })
   );
-  const waiting = world.spawn(Clock({ end: 2 }), Gas(dense), Mass);
-  const diffuse = world.spawn(Clock({ end: 1 }), Gas, Mass);
+  const waiting = world.spawn(...stepTo(2), Gas(dense), Mass);
+  const diffuse = world.spawn(...stepTo(1), Gas, Mass);
   advanceTime(world);
   spriteActions(world).attach();
 

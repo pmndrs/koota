@@ -1,5 +1,5 @@
 import { createActions, type Entity, R } from 'koota';
-import { TICK, ticksFor } from '../time/steps';
+import { endStep, TICK, ticksFor } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { Acceleration, Velocity } from './traits';
 
@@ -18,14 +18,15 @@ export const bodyActions = createActions((world) => {
       const [clock, velocity, acceleration] = bodies.get(entity);
       clock.limit = Math.min(clock.limit, duration);
       if (clock.end === now) return 0;
-      const end = now + ticksFor(now, duration);
+      const ticks = ticksFor(now, duration);
+      const end = now + ticks;
       if (end >= clock.end) return 0;
 
       const cut = (clock.end - end) * TICK;
       velocity.x -= (acceleration.x * cut) / 2;
       velocity.y -= (acceleration.y * cut) / 2;
       velocity.z -= (acceleration.z * cut) / 2;
-      clock.end = end;
+      clock.end = endStep(entity, now, ticks);
       return cut;
     },
   };
