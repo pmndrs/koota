@@ -1,7 +1,6 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
-import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
 import { requestStorage } from '../trait/promotion';
@@ -9,7 +8,6 @@ import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import { reviewWalks } from './archetypes';
-import { destroyTableEntities } from './bulk';
 import { ensureSelectionLayout } from './layout';
 import type {
   ColumnGlobals,
@@ -217,27 +215,14 @@ export function readTable(ctx: WorldContext, id: number): Table {
   const node = ctx.archetypes.byId[id];
   const table = ctx.tableHandles[id];
   if (table !== undefined && table.revision === node.version) return table;
-  return (ctx.tableHandles[id] = createTable(ctx, node));
+  return (ctx.tableHandles[id] = createTable(node));
 }
 
-function createTable(ctx: WorldContext, node: Archetype): Table {
-  const entities: readonly Entity[] = node.entities;
-  const revision = node.version;
-  function destroy(count: number) {
-    // A saved method must never target replacement rows.
-    if (node.version !== revision) {
-      throw new Error('Koota: The table changed since tables() returned it. Call tables() again.');
-    }
-    destroyTableEntities(ctx, node, entities, count);
-  }
+function createTable(node: Archetype): Table {
   return {
     id: node.id,
-    revision,
-    count: entities.length,
-    entities,
-    destroy,
-    destroyAll() {
-      destroy(entities.length);
-    },
+    revision: node.version,
+    count: node.entities.length,
+    entities: node.entities,
   };
 }

@@ -55,13 +55,7 @@ export const particleActions = createActions((world) => {
       world.set(ParticleCycle, { limit });
       const particles = world.query(Position, Velocity, Size, Color);
       if (particles.length > limit) {
-        world.defer(() => {
-          for (const [table, offset] of particles.select().tables()) {
-            const keep = limit - offset;
-            if (keep <= 0) table.destroyAll();
-            else if (keep < table.count) table.destroy(table.count - keep);
-          }
-        });
+        particles.destroy(particles.length - limit);
       } else if (!world.get(ParticleCycle)!.drain) {
         emit(limit - particles.length, 'in-flight');
       }

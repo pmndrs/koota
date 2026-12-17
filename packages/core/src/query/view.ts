@@ -31,7 +31,12 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes, reviewWalks } from './archetypes';
-import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
+import {
+  addTraitsToView,
+  destroySomeViewEntities,
+  destroyViewEntities,
+  removeTraitsFromView,
+} from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
 import { isQuery } from './query';
 import {
@@ -105,6 +110,10 @@ class View implements QueryView<any> {
 
   tables() {
     return getQueryTables(this.query, this.binding);
+  }
+
+  destroy(count: number) {
+    destroySomeViewEntities(this, count);
   }
 
   destroyAll() {

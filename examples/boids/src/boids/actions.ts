@@ -26,17 +26,8 @@ export const boidActions = createActions((world) => {
         throw new RangeError('Boid count must be a non-negative integer');
       }
       const boids = world.query(Position, Velocity);
-      if (count < boids.length) {
-        world.defer(() => {
-          for (const [table, offset] of boids.select().tables()) {
-            const keep = count - offset;
-            if (keep <= 0) table.destroyAll();
-            else if (keep < table.count) table.destroy(table.count - keep);
-          }
-        });
-      } else {
-        for (let i = boids.length; i < count; i++) spawn();
-      }
+      if (count < boids.length) boids.destroy(boids.length - count);
+      else for (let i = boids.length; i < count; i++) spawn();
     },
     initialize() {
       for (let i = 0; i < BOID_COUNT; i++) spawn();
