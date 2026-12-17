@@ -130,10 +130,10 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   let globals: ColumnGlobals | null = null;
   let argument = 0;
   for (const part of binding.projection) {
-    if (typeof part === 'function' || part.mode === 'read') argument++;
-    else if (part.mode === 'global' || part.mode === 'globalRead') {
+    if (typeof part === 'function' || part.type === 'read') argument++;
+    else if (part.type === 'global' || part.type === 'globalRead') {
       globals ??= { writable: false, terms: [] };
-      if (part.mode === 'global') globals.writable = true;
+      if (part.type === 'global') globals.writable = true;
       const { instance } = part;
       globals.terms.push({
         instance,

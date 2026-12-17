@@ -36,11 +36,10 @@ export function compileTableCursor(
 /**
  * Source for the walk of runs of rows. A run is a stretch of rows in one archetype, listed as the
  * archetype's id, the first row and the count of entities up to the end of the run. Every cursor
- * binds its column once per run and seeks by row. Only Self, change records and storage
- * addressed by entity need the row's handle.
+ * binds its column once per run and seeks by row. A walk may need the members array once
+ * per run, the entity at every row, or neither.
  *
- * Marks limit the walk to the rows of the run that are in it. The pooled cursor heuristic
- * counts only the rows visited.
+ * Marks limit the walk to the rows of the run that are in it.
  *
  * The first row of a run is stepped before the loop. A callback that reads a const, a let or an
  * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
@@ -57,12 +56,10 @@ export function compileTableRunLoop(
   byEntity: string[],
   body: string,
   marks: MarkedRows | null,
-  self: boolean,
-  tracked: boolean,
+  handles: 'none' | 'run' | 'row',
   perRun: string
 ) {
-  const load = self || byEntity.length !== 0;
-  const row = `${load ? 'var entity = members[row];' : ''}
+  const row = `${handles === 'row' ? 'var entity = members[row];' : ''}
         ${columns.map(({ index }) => `var to${index} = row;`).join(' ')}
         ${
           byEntity.length === 0
@@ -81,12 +78,12 @@ export function compileTableRunLoop(
         }
       }`
       : `${marks.bind}
-      ${marks.rows(byEntity.length === 0 ? row : `n = (n + 1) | 0; ${row}`)}`;
-  return `var first = 0${marks === null || byEntity.length === 0 ? '' : ', n = 0'}${byEntity.length === 0 ? '' : ', previous = -1'};
+      ${marks.rows(row)}`;
+  return `var first = 0${byEntity.length === 0 ? '' : ', previous = -1'};
     for (var r = 0; r < runs.length; r += 3) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
       var delta = first - start, limit = end - delta;
-      ${load || tracked ? 'var members = ctx.archetypes.byId[pg].entities;' : ''}
+      ${handles !== 'none' ? 'var members = ctx.archetypes.byId[pg].entities;' : ''}
       ${columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' ')}
       ${perRun}
       ${rows}

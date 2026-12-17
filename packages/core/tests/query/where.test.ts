@@ -45,9 +45,9 @@ describe('Where', () => {
     const healthy = world.spawn(Health);
     const check = vi.fn(isLow);
     const filter = Where(Health, check);
-    const matches = world.query(filter);
-    check.mockClear();
     const handles = world.query(Self, filter);
+    check.mockClear();
+    const matches = world.query(filter);
     const visit = vi.fn();
     handles.each(visit);
     expect(visit).toHaveBeenCalledExactlyOnceWith(low);

@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, f32, Global, Read, Self, trait, type Entity } from 'koota';
+import { createQuery, createWorld, f32, Global, Index, Read, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -14,7 +14,7 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
   const setup = () => {
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position({ x: i }), Velocity);
-    const query = createQuery(Position, Velocity, Self);
+    const query = createQuery(Position, Velocity, Self, Index);
     return { world, query };
   };
 
@@ -35,9 +35,8 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
     // Record the handles in walk order and check their sum outside the timed loop.
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
     yield () => {
-      let i = 0;
-      world.query(query).each((_position, _velocity, entity) => {
-        seen[i++] = entity;
+      world.query(query).each((_position, _velocity, entity, i) => {
+        seen[i] = entity;
       });
     };
     world.destroy();

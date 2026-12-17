@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Self, trait, type Entity, type QueryView } from '../../src';
+import { createWorld, Index, Row, Self, trait, type Entity, type QueryView } from '../../src';
 import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
@@ -77,21 +77,25 @@ describe('Sorted query views', () => {
     }
   );
 
-  it('appends an index only to the ordered walk of a shared selection', () => {
+  it('keeps the sorted position independent of the table row', () => {
     const a = world.spawn(Position({ x: 2 }));
     const b = world.spawn(Position({ x: 1 }));
     const points = world.query(Position, Self);
     const sorted = points.sort(ascending);
     const seen: Entity[] = [];
 
-    sorted.each((_position, entity, index) => {
+    sorted.each((...args) => expect(args).toHaveLength(2));
+    const ordered = sorted.select(Index, Self, Row);
+    type Visit = Parameters<typeof ordered.each>[0];
+    const visit: Visit = (index, entity, row) => {
       expectTypeOf(index).toEqualTypeOf<number>();
       expect(index).toBe(seen.length);
+      expect(sorted.at(index)).toBe(entity);
+      expect(row.table.entities[row.index]).toBe(entity);
       seen.push(entity);
-      points.each((...args) => expect(args).toHaveLength(2));
-    });
+    };
+    ordered.each(visit);
     expect(seen).toEqual([b, a]);
-    sorted.select().each((index) => expect(sorted.at(index)).toBe(seen[index]));
   });
 
   it('writes selections in sorted order and shares manual invalidation', () => {
@@ -102,7 +106,7 @@ describe('Sorted query views', () => {
     const sorted = world
       .query(Position, Rank)
       .sort((a, b) => direction * ascending(a, b), [Position]);
-    const ranks = sorted.select(Rank);
+    const ranks = sorted.select(Rank, Index);
     ranks.each((rank, index) => {
       rank.value = index + 1;
     });

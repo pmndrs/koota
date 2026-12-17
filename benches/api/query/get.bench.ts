@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Read, record, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Index, Read, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
@@ -10,7 +10,7 @@ const Link = trait({ to: 0 });
  * Each entity reads the position of another it links to, as a child reads its parent's. The rows
  * differ only in how that read is made.
  *
- * Every callback is made once and keeps what it read by the linked index. A callback made
+ * Every callback is made once and keeps what it read by its place in the walk. A callback made
  * for each walk that reads a const from outside stops V8 from hoisting anything out of the loop,
  * which costs a row more than the read measured here. A total kept outside the callback would
  * make every step wait on the one before it.
@@ -24,7 +24,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
         world.spawn(Position({ x: i + 0.5, y: 0.25 }), Link({ to: (i * 7) & (COUNT - 1) }))
       );
     }
-    const query = createQuery(Position, Link);
+    const query = createQuery(Position, Link, Index);
     const seen: number[] = Array.from({ length: COUNT }, () => 0.5);
     const checksum = () => {
       world.destroy();
@@ -36,9 +36,9 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
   bench('entity.get(Position)', function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
-    const read = (_position: unknown, link: { to: number }) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const other = entities[link.to].get(Position)!;
-      seen[link.to] = other.x + other.y;
+      seen[i] = other.x + other.y;
     };
     yield () => {
       world.query(query).each(read);
@@ -50,9 +50,9 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const read = (_position: unknown, link: { to: number }) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       entities[link.to].get(Position, other);
-      seen[link.to] = other.x + other.y;
+      seen[i] = other.x + other.y;
     };
     yield () => {
       world.query(query).each(read);
@@ -64,9 +64,9 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const read = (_position: unknown, link: { to: number }) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       world.get(entities[link.to], Position, other);
-      seen[link.to] = other.x + other.y;
+      seen[i] = other.x + other.y;
     };
     yield () => {
       world.query(query).each(read);
@@ -78,9 +78,9 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const positions = world.query(query).select(Read(Position));
-    const read = (_position: unknown, link: { to: number }) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const other = positions.get(entities[link.to]);
-      seen[link.to] = other.x + other.y;
+      seen[i] = other.x + other.y;
     };
     yield () => {
       world.query(query).each(read);
@@ -92,9 +92,9 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const linked = world.query(query).select(Read(Position, Link));
-    const read = (_position: unknown, link: { to: number }) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const [other, otherLink] = linked.get(entities[link.to]);
-      seen[link.to] = other.x + other.y + otherLink.to;
+      seen[i] = other.x + other.y + otherLink.to;
     };
     yield () => {
       world.query(query).each(read);

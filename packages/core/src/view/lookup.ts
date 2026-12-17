@@ -49,16 +49,15 @@ export function createLookup(view: LookupView): Lookup {
   const scope = binding.scope!;
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   // Whether each selected trait is only read, in trait order, and what each value handed over is:
-  // a trait by its place among them, or -1 for the row. Anything else a walk is handed comes
-  // from outside the entity's row.
+  // a trait by its place among them, or -1 for the row. Self and Index belong only to each.
   const reads: boolean[] = [];
   const places: number[] = [];
   for (const part of projection) {
-    if (typeof part === 'function' || part.mode === 'read') {
+    if (typeof part === 'function' || part.type === 'read') {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
-    } else if (part.mode === 'row') places.push(-1);
-    else if (part.mode !== 'self') return unreadable;
+    } else if (part.type === 'row') places.push(-1);
+    else if ('instance' in part) return unreadable;
   }
   if (places.length === 0) return unreadable;
 

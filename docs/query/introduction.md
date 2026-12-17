@@ -55,10 +55,10 @@ Read `moving.length` for the count or `moving.first` for the first entity. Use `
 
 Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
 
-Only sorted queries and ordered relation lists append an index to `each`. Use `forEach((entity, index) => ...)` on any view when you only need the entity and its position in the walk.
+Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row.index` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
 
 ```js
-import { Self } from 'koota'
+import { Index, Self } from 'koota'
 
 function move(position, velocity) {
   // A cursor reads and writes the entity's row in place
@@ -67,12 +67,17 @@ function move(position, velocity) {
 }
 
 moving.each(move)
+const xCoordinates = new Float32Array(moving.length)
+moving.select(Index, Position).each((index, position) => {
+  xCoordinates[index] = position.x
+})
+
 moving.select(Self, Position).each((entity, position) => {
   if (position.y < 0) entity.destroy()
 })
 ```
 
-`Self` only affects `each`. It leaves query membership, the values returned by `get(entity)` and the columns returned by `tables()` unchanged.
+`Self` and `Index` only affect `each`. They leave query membership, the values returned by `get(entity)` and the columns returned by `tables()` unchanged.
 
 Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 

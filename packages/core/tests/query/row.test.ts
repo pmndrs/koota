@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, type Entity, R, Row, Self, type Table, trait } from '../../src';
+import { createWorld, type Entity, Index, R, Row, Self, type Table, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Mass = trait({ value: 1 });
@@ -36,6 +36,26 @@ describe('Row', () => {
 
     // Row selects and leaves the matching entities alone.
     expect(seen).toBe(10);
+  });
+
+  it('counts just the visited rows across tables and restarts on each walk', () => {
+    const indices: number[] = [];
+    world.query(Position, Index, Self).each((position, index, entity) => {
+      indices.push(index);
+      if (position.x % 2 === 0) entity.add(IsActive);
+    });
+    expect(indices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+    const active = world.query(IsActive, Index, Position);
+    world.onChange(Position, () => {});
+    for (let pass = 0; pass < 2; pass++) {
+      indices.length = 0;
+      active.each((index, position) => {
+        indices.push(index);
+        position.x++;
+      });
+      expect(indices).toEqual([0, 1, 2, 3, 4]);
+    }
   });
 
   it('tracks writes by row without requesting Self', () => {

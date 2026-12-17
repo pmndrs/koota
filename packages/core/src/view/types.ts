@@ -4,6 +4,7 @@ import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
 import type {
   GlobalModifier,
+  IndexModifier,
   IsNotModifier,
   Modifier,
   Query,
@@ -13,6 +14,7 @@ import type {
   ReadTerm,
   RowModifier,
   SelfModifier,
+  SelectionModifier,
   TableRow,
   UnwrapModifierData,
 } from '../query/types';
@@ -34,7 +36,7 @@ type RelationInstances<
  */
 export type InstancesFromParameters<
   T extends QueryParameter[],
-  Entities extends boolean = true,
+  Walk extends boolean = true,
   Read extends boolean = false,
 > = T extends [infer First, ...infer Rest]
   ? [
@@ -42,9 +44,9 @@ export type InstancesFromParameters<
         ? IsTag<First> extends false
           ? [Read extends true ? ReadonlyCursor<First> : Cursor<First>]
           : []
-        : First extends SelfModifier
-          ? Entities extends true
-            ? [Entity]
+        : First extends SelfModifier | IndexModifier
+          ? Walk extends true
+            ? [First extends SelfModifier ? Entity : number]
             : []
           : First extends ReadModifier<infer R extends ReadTerm[]>
             ? InstancesFromParameters<R, false, true>
@@ -56,7 +58,7 @@ export type InstancesFromParameters<
                   ? IsNotModifier<First> extends true
                     ? []
                     : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-                  : Entities extends true
+                  : Walk extends true
                     ? First extends RelationPair
                       ? RelationInstances<
                           First['relation'][typeof $internal]['exclusive'],
@@ -64,7 +66,7 @@ export type InstancesFromParameters<
                         >
                       : []
                     : []),
-      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Entities, Read> : []),
+      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Walk, Read> : []),
     ]
   : [];
 
@@ -126,8 +128,8 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   /** Returns a new array of callback results in view order. */
   map<U>(callback: (entity: Entity, index: number) => U): U[];
   /**
-   * Passes selected data in term order. Self passes the current entity at its position.
-   * Only sorted queries and ordered relation lists append an index.
+   * Passes only the selected values in term order. Self selects the current entity and Index
+   * its zero-based position in this walk.
    * Relation target arrays are read only and hold until the callback returns. A wildcard pair
    * passes the relation's own list, so writing to it corrupts the relation.
    */
@@ -144,8 +146,6 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
  * including during a walk.
  */
 export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends QueryView<T> {
-  each(callback: (...args: [...InstancesFromParameters<T>, index: number]) => void): this;
-  each(callback: (...args: InstancesFromParameters<T>) => void): this;
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
@@ -155,16 +155,10 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   invalidate(): void;
 }
 
-interface OrderedSelection<T extends QueryParameter[]> extends EntityView<T> {
-  each(callback: (...args: [...InstancesFromParameters<T>, index: number]) => void): this;
-  each(callback: (...args: InstancesFromParameters<T>) => void): this;
-  select<U extends QueryParameter[]>(...params: U): OrderedSelection<U>;
+/** Explicit edits apply in call order when the outermost defer scope ends. */
+export interface MutableOrderedView<T extends QueryParameter[] = []> extends EntityView<T> {
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
-}
-
-/** Explicit edits apply in call order when the outermost defer scope ends. */
-export interface MutableOrderedView<T extends QueryParameter[] = []> extends OrderedSelection<T> {
   indexOf(entity: Entity): number;
   add(entity: Entity): this;
   insert(entity: Entity, index: number): this;
@@ -193,7 +187,7 @@ export type ViewBinding = {
   stores: Store<any>[];
   /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
-  /** Data traits, targets, world traits, Row and Self in query order. All but world tags are callback arguments. */
+  /** Data traits, targets, world traits, Row, Self and Index in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
@@ -232,7 +226,7 @@ export type LiveView = LookupView & {
  */
 export type TargetProjection = {
   instance: TraitInstance;
-  mode: 'slot' | 'filter';
+  type: 'slot' | 'filter';
   /** The storage the trait had when the entry was made. A trait that moves gets a new entry. */
   storage: object;
 };
@@ -243,7 +237,7 @@ export type TargetProjection = {
  */
 export type GlobalProjection = {
   instance: TraitInstance;
-  mode: 'global';
+  type: 'global';
   storage: object;
 };
 
@@ -253,18 +247,15 @@ export type GlobalProjection = {
  */
 export type ReadProjection = {
   instance: TraitInstance;
-  mode: 'read' | 'globalRead';
+  type: 'read' | 'globalRead';
   storage: object;
 };
-
-/** The row's location or entity handle. Neither selects a trait. */
-export type RowProjection = { mode: 'row' } | { mode: 'self' };
 
 /** An entry that reads a trait of the world, so it is interned for where the trait is stored. */
 export type TraitProjection = TargetProjection | GlobalProjection | ReadProjection;
 
 /** A callback argument that is not a walked trait handed over for writing. */
-export type Projection = TraitProjection | RowProjection;
+export type Projection = TraitProjection | SelectionModifier;
 
 /** A filter a supplier applies to the targets of a pair, with the set of targets that pass it. */
 export type TargetFilter = {
@@ -333,11 +324,8 @@ export type Iterate<R = void> = (
 export type ViewIterators = {
   /** Flushes borrowed tuples after each callback. */
   each: Iterate;
-  /**
-   * Also records changes to observed traits, after the ones already recorded, and returns the
-   * number of changes.
-   */
-  track: (...args: [...Parameters<Iterate>, changed: number]) => number;
+  /** Records changes to observed traits and returns the number of changes. */
+  track: Iterate<number>;
   /**
    * Walks every list in the buffers in turn, each as its runs of rows when it has them. Only a
    * scope with rows puts lists there, so any other set has none.

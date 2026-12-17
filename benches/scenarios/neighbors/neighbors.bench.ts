@@ -18,7 +18,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Read, record, Self, type Entity, type World } from 'koota';
+import { createWorld, Index, Read, record, Self, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -38,7 +38,6 @@ const grid = {
   order: new Array<Entity>(COUNT).fill(0 as Entity),
   walked: new Array<Entity>(COUNT).fill(0 as Entity),
   buckets: new Int32Array(COUNT),
-  count: 0,
   // The buckets one particle has read, so two cells that share a bucket are read once
   visited: new Int32Array(27),
 };
@@ -50,8 +49,7 @@ function bucketOf(cellX: number, cellY: number, cellZ: number) {
   );
 }
 
-function placeParticle(position: { x: number; y: number; z: number }, entity: Entity) {
-  const index = grid.count++;
+function placeParticle(position: { x: number; y: number; z: number }, entity: Entity, index: number) {
   const bucket = bucketOf(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
   grid.buckets[index] = bucket;
   grid.walked[index] = entity;
@@ -61,9 +59,8 @@ function placeParticle(position: { x: number; y: number; z: number }, entity: En
 /** Groups the particles by cell with a counting sort, since positions move between frames. */
 function groupByCell(world: World) {
   const { start, next, order, walked, buckets } = grid;
-  grid.count = 0;
   start.fill(0);
-  world.query(Position, Self).each(placeParticle);
+  world.query(Position, Self, Index).each(placeParticle);
   // Each bucket's count becomes where its run starts
   for (let b = 0, at = 0; b <= BUCKETS; b++) {
     const size = start[b];

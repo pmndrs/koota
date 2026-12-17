@@ -38,7 +38,7 @@ import {
   removeTraitsFromView,
 } from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
-import { isQuery } from './query';
+import { isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
   ensureQueryInstance,
@@ -419,7 +419,7 @@ export function findIdentifiedEntity(
   let matches = true;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
-    if (typeof param === 'function') continue;
+    if (typeof param === 'function' || isSelectionModifier(param)) continue;
     if (!isIdentifierPair(param) || param.identifier[$internal].scope !== undefined) return null;
     const owner = getRootIdentifierOwners(ctx, param);
     if (typeof owner === 'object') return null;

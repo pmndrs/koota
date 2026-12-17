@@ -3,6 +3,7 @@ import {
   createChanged,
   createQuery,
   createWorld,
+  Index,
   IsExcluded,
   Not,
   Or,
@@ -406,17 +407,18 @@ describe('Query', () => {
     const entity = world.spawn(Point);
     const points = world.query(Point);
     const first = world.query(createQuery(Self, Point));
-    const last = world.query(createQuery(Point, Self));
+    const last = world.query(createQuery(Point, Self, Index));
 
     expect(first).toBe(points.select(Self, Point));
-    expect(last).toBe(world.query(Point, Self));
+    expect(last).toBe(world.query(Point, Self, Index));
     expect(last.select(Point)).toBe(points);
     points.each((...args) => expect(args).toHaveLength(1));
     first.each((self, point) => {
       expect(self).toBe(entity);
       point.x++;
     });
-    last.each((point, self) => expect([point.x, self]).toEqual([2, entity]));
+    last.each((point, self, index) => expect([point.x, self, index]).toEqual([2, entity, 0]));
+    expect(last.get(entity).x).toBe(2);
     expect(first.get(entity).x).toBe(2);
     const [column, table] = last.tables()[0];
     expect(column.x[0]).toBe(2);

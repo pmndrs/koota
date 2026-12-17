@@ -3,7 +3,7 @@ import { $internal, $stable, isStable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
 import type { Trait } from '../trait/types';
-import type { Modifier, Query, QueryHash, QueryParameter } from './types';
+import type { Modifier, Query, QueryHash, QueryParameter, SelectionModifier } from './types';
 
 let queryId = 0;
 
@@ -151,9 +151,9 @@ export const createQueryHash = (
       if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
       continue;
     }
-    // Row and Self only affect the order of callback arguments. Neither filters the matches.
-    if (param.type === 'row' || param.type === 'self') {
-      if (ordered) sortBuf[cursor++] = param.type === 'row' ? 0.5 : 0.75;
+    // Only the ordered key distinguishes selections with the same membership.
+    if (isSelectionModifier(param)) {
+      if (ordered) sortBuf[cursor++] = param.id;
       continue;
     }
     // A read term joins the membership the bare term joins. The ordered key sets it apart, since
@@ -215,6 +215,13 @@ export const createQueryHash = (
  */
 export /* @inline @pure */ function isQuery(value: unknown): value is Query<any> {
   return !!(value as Query | null | undefined)?.[$query];
+}
+
+/** These terms supply arguments without adding membership conditions. */
+export function isSelectionModifier(param: QueryParameter): param is SelectionModifier {
+  return (
+    isModifier(param) && (param.type === 'row' || param.type === 'self' || param.type === 'index')
+  );
 }
 
 export /* @inline @pure */ function isModifier(param: unknown): param is Modifier {
