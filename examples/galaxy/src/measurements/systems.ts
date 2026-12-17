@@ -1,8 +1,8 @@
 import { R, type World } from 'koota';
 import { BlackHole } from '../black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
-import { DarkMatter } from '../dark-matter/traits';
 import { Gas } from '../gas/traits';
+import { DarkMatter } from '../halo/traits';
 import { Star } from '../stars/traits';
 import { Time } from '../time/traits';
 import { Measurements } from './traits';

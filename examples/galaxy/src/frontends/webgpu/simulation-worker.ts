@@ -1,5 +1,5 @@
 import { cosmosActions } from '../../cosmos/actions';
-import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
+import { DARK_MATTER_COUNT, GAS_COUNT } from '../../halo/config';
 import { runSteps } from '../../schedule';
 import { timeActions } from '../../time/actions';
 import { updateTime } from '../../time/systems';
@@ -33,7 +33,7 @@ if (typeof SharedArrayBuffer !== 'undefined' && typeof Worker !== 'undefined') {
   const helpers: Worker[] = [];
   world.add(Workers(createPool(helpers)));
   for (let i = 0; i < count; i++) {
-    const helper = new Worker(new URL('../../workers/worker.ts', import.meta.url), {
+    const helper = new Worker(new URL('../../helpers/worker.ts', import.meta.url), {
       type: 'module',
     });
     helper.addEventListener('message', () => helpers.push(helper), { once: true });

@@ -1,20 +1,8 @@
-import { type Entity, R, type TraitRecord, type World } from 'koota';
-import { Mass, type Position, Velocity } from '../bodies/traits';
-import { gasActions } from '../gas/actions';
-import { kernel, NEIGHBORS } from '../gas/kernel';
+import { R, type TraitRecord, type World } from 'koota';
+import { Mass, Velocity } from '../bodies/traits';
+import type { Neighbor } from '../gas/actions';
+import { kernel } from '../gas/kernel';
 import { Gas } from '../gas/traits';
-
-type Neighbor = { entity: Entity; dx: number; dy: number; dz: number; r: number };
-
-export function nearestGas(world: World, position: TraitRecord<typeof Position>) {
-  const neighbors: Neighbor[] = [];
-  gasActions(world).forEachNeighbor(position, (entity, dx, dy, dz) => {
-    neighbors.push({ entity, dx, dy, dz, r: Math.hypot(dx, dy, dz) });
-  });
-  neighbors.sort((a, b) => a.r - b.r);
-  neighbors.length = Math.min(neighbors.length, NEIGHBORS);
-  return neighbors;
-}
 
 /** Smooth the gas flow relative to the black hole using the gas particles' own kernel. */
 export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typeof Velocity>) {

@@ -6,6 +6,7 @@ import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { gravityActions, gravityBodies } from './actions';
 import { ACCURACY, SOFTENING } from './config';
+import { solveGravity } from './forces';
 import { Drift } from './traits';
 import { gravitySources } from './tree/search';
 
@@ -24,7 +25,8 @@ export function updateGravity(world: World) {
     for (const [position, acceleration, { end }, { now }, table] of pulled.tables()) {
       let count = 0;
       for (let row = 0; row < table.count; row++) if (end[row] === now) rows[count++] = row;
-      if (count) run(pool, { kind: 'gravity', sources, position, acceleration, rows, count });
+      if (!count) continue;
+      run(pool, { kind: 'gravity', sources, position, acceleration, rows, count }, solveGravity);
     }
   });
   if (bodies.length === 0) return;

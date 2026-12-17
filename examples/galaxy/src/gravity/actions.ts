@@ -7,7 +7,7 @@ import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { Drift } from './traits';
 import { gravityTree, orderBranches } from './tree/build';
-import { refit, type RefitWork } from './tree/refit';
+import { refit, refitBranches, type RefitWork } from './tree/refit';
 import type { GravityView } from './tree/search';
 
 export const gravityBodies = createQuery(Position, Mass, Acceleration, Clock);
@@ -38,7 +38,7 @@ export const gravityActions = createActions((world) => {
           sourceIndex: order.sourceIndex,
           count: batches,
         };
-        run(world.get(Workers), work);
+        run(world.get(Workers), work, refitBranches);
         // Only the ancestors shared by multiple branches need to wait for all workers.
         refit(work, nodeData.batchEnd[batches - 1], state.nodeCount);
         visit?.(view);

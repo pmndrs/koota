@@ -1,8 +1,8 @@
 import { type Cursor, R, type ReadonlyColumns, type World } from 'koota';
 import { vec3 } from 'math/view';
 import { Mass, Position, Velocity } from '../../bodies/traits';
-import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
+import { DarkMatter } from '../../halo/traits';
 import { Star } from '../../stars/traits';
 import { KM_PER_S } from '../../units';
 import { measureStars, stellarWidth } from './stellar-density';

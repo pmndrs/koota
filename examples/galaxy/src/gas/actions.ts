@@ -32,6 +32,8 @@ import {
 
 export const gasBodies = createQuery(Position, Velocity, Mass, Acceleration, Gas, Clock);
 
+export type Neighbor = { entity: Entity; dx: number; dy: number; dz: number; r: number };
+
 type Give = (
   position: Readonly<TraitRecord<typeof Position>>,
   velocity: Readonly<TraitRecord<typeof Velocity>>,
@@ -101,6 +103,27 @@ export const gasActions = createActions((world) => {
     return active;
   }
 
+  /**
+   * Ends a particle's step sooner, which wakes it early. Its first half step of heating assumed
+   * the longer step, so the part beyond the new end is taken back, as its kick is.
+   */
+  function shortenStep(entity: Entity, duration: number) {
+    const cut = bodyActions(world).shortenStep(entity, duration);
+    if (!cut) return;
+    const gas = gases.get(entity);
+    gas.energy = Math.max(gas.energy - (gas.energyRate * cut) / 2, 0);
+  }
+
+  /** Visit nearby gas in the last tree, skipping particles that have since left the gas. */
+  function forEachNeighbor(
+    { x, y, z }: Readonly<TraitRecord<typeof Position>>,
+    visit: (entity: Entity, dx: number, dy: number, dz: number, radius: number) => void
+  ) {
+    findAround(gasTree(world), x, y, z, NEIGHBORS, 0.5, (entity, dx, dy, dz, radius) => {
+      if (bodies.has(entity)) visit(entity, dx, dy, dz, radius);
+    });
+  }
+
   return {
     /** Refresh positions for neighbor searches and lend the columns to a force solve. */
     refreshTree(rebuild = false, solve?: GasSolve) {
@@ -118,14 +141,17 @@ export const gasActions = createActions((world) => {
       });
     },
 
-    /** Visit nearby gas in the last tree, skipping particles that have since left the gas. */
-    forEachNeighbor(
-      { x, y, z }: Readonly<TraitRecord<typeof Position>>,
-      visit: (entity: Entity, dx: number, dy: number, dz: number, radius: number) => void
-    ) {
-      findAround(gasTree(world), x, y, z, NEIGHBORS, 0.5, (entity, dx, dy, dz, radius) => {
-        if (bodies.has(entity)) visit(entity, dx, dy, dz, radius);
+    forEachNeighbor,
+
+    /** The gas nearest a point in the last tree, closest first, with where each lies from it. */
+    nearest(position: Readonly<TraitRecord<typeof Position>>) {
+      const neighbors: Neighbor[] = [];
+      forEachNeighbor(position, (entity, dx, dy, dz) => {
+        neighbors.push({ entity, dx, dy, dz, r: Math.hypot(dx, dy, dz) });
       });
+      neighbors.sort((a, b) => a.r - b.r);
+      neighbors.length = Math.min(neighbors.length, NEIGHBORS);
+      return neighbors;
     },
 
     /**
@@ -195,14 +221,14 @@ export const gasActions = createActions((world) => {
       });
     },
 
+    shortenStep,
+
     /** Add energy per unit mass and shorten the step for the new sound speed. */
     heat(entity: Entity, rise: number) {
       const gas = gases.get(entity);
-      const energy = gas.energy + rise;
-      const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
-      const cut = bodyActions(world).shortenStep(entity, (COURANT * gas.smoothing) / sound);
-      // Undo the part of the first half step of heating beyond the new end.
-      gas.energy = Math.max(energy - (gas.energyRate * cut) / 2, 0);
+      gas.energy += rise;
+      const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * gas.energy);
+      shortenStep(entity, (COURANT * gas.smoothing) / sound);
     },
   };
 });

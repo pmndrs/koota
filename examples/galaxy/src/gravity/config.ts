@@ -1,4 +1,4 @@
-import { DARK_MATTER_COUNT, VIRIAL_RADIUS } from '../cosmos/config';
+import { DARK_MATTER_COUNT, VIRIAL_RADIUS } from '../halo/config';
 
 // How small a node must look from a body before its mass pulls as one point, the Barnes & Hut 1986
 // criterion. Lower is more exact

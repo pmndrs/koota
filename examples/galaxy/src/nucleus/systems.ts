@@ -1,7 +1,7 @@
 import { createAdded, type Entity, Not, R, Self, type World } from 'koota';
-import { nearestGas } from '../black-holes/surroundings';
 import { BlackHole } from '../black-holes/traits';
 import { Mass, Position, Velocity } from '../bodies/traits';
+import { gasActions } from '../gas/actions';
 import { kernel } from '../gas/kernel';
 import { SOFTENING } from '../gravity/config';
 import { Star } from '../stars/traits';
@@ -81,7 +81,7 @@ export function settleStars(world: World) {
     if (distance >= 2 * SOFTENING) continue;
 
     // Measure the local flow with the same neighbors and kernel as black hole feeding.
-    const neighbors = nearestGas(world, position);
+    const neighbors = gasActions(world).nearest(position);
     const h = Math.max(neighbors.at(-1)?.r ?? 0, 1e-8) * 1.0001;
     if (own <= 0) continue;
     let cloud = own * kernel(0, h);

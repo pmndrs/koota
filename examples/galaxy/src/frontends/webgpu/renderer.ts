@@ -1,4 +1,4 @@
-import { DARK_MATTER_COUNT, GAS_COUNT } from '../../cosmos/config';
+import { DARK_MATTER_COUNT, GAS_COUNT } from '../../halo/config';
 import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { createDustTextures } from './dust';

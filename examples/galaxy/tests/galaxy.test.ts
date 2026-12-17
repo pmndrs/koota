@@ -18,8 +18,6 @@ import { BlackHole, Outbursts } from '../src/black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { equationOfState } from '../src/cooling/rates';
 import { coolGas } from '../src/cooling/systems';
-import { BARYON_FRACTION, HALO_MASS } from '../src/cosmos/config';
-import { DarkMatter } from '../src/dark-matter/traits';
 import { spriteActions } from '../src/frontends/webgpu/actions';
 import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
@@ -40,6 +38,9 @@ import { updateGravity } from '../src/gravity/systems';
 import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
+import { BARYON_FRACTION, HALO_MASS } from '../src/halo/config';
+import { DarkMatter } from '../src/halo/traits';
+import { createNodePool } from '../src/helpers/node';
 import { measureGalaxy } from '../src/measurements/systems';
 import { Measurements } from '../src/measurements/traits';
 import { settleStars } from '../src/nucleus/systems';
@@ -52,7 +53,6 @@ import { advanceTime, assignSteps } from '../src/time/systems';
 import { Clock, Rung } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
 import { energyOf, G, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
-import { createNodePool } from '../src/workers/node';
 import { Workers } from '../src/workers/traits';
 
 // A body partway through a step that began at tick zero and ends at the given tick

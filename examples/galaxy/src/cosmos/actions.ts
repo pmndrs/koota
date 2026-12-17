@@ -1,10 +1,7 @@
 import { createActions, Index, Not, Or, R, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
-import { DarkMatter } from '../dark-matter/traits';
 import { NEIGHBORS } from '../gas/kernel';
 import { Gas } from '../gas/traits';
-import { Clock } from '../time/traits';
-import { ADIABATIC_INDEX } from '../units';
 import {
   BARYON_FRACTION,
   DARK_MATTER_COUNT,
@@ -13,8 +10,17 @@ import {
   SPIN,
   VIRIAL_RADIUS,
   VIRIAL_SPEED,
-} from './config';
-import { densityAt, radialDispersion2, sampleRadius, sampleSpeed, TOTAL_MASS } from './hernquist';
+} from '../halo/config';
+import {
+  densityAt,
+  radialDispersion2,
+  sampleRadius,
+  sampleSpeed,
+  TOTAL_MASS,
+} from '../halo/hernquist';
+import { DarkMatter } from '../halo/traits';
+import { Clock } from '../time/traits';
+import { ADIABATIC_INDEX } from '../units';
 
 function randomDirection(length: number) {
   const z = Math.random() * 2 - 1;

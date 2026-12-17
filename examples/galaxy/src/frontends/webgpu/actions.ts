@@ -1,8 +1,8 @@
 import { createActions, getEntityId, Self } from 'koota';
 import { vec3 } from 'math/view';
 import { Position } from '../../bodies/traits';
-import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
+import { DarkMatter } from '../../halo/traits';
 import { Star } from '../../stars/traits';
 import { OrbitCamera, Sprite, WebGPURenderer } from './traits';
 

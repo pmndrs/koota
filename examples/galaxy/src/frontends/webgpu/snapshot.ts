@@ -1,9 +1,9 @@
 import { R, type ReadonlyColumns, Row, type TraitRecord, type World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
-import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
 import { SOFTENING } from '../../gravity/config';
+import { DarkMatter } from '../../halo/traits';
 import { Measurements } from '../../measurements/traits';
 import { NuclearOrbit } from '../../nucleus/traits';
 import { Star } from '../../stars/traits';

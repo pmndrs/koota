@@ -1,10 +1,10 @@
 import { type Entity, R, type TraitRecord, type World } from 'koota';
 import { Mass, type Position } from '../bodies/traits';
+import { gasActions } from '../gas/actions';
 import { OPENING_ANGLE, SOFTENING } from '../gravity/config';
 import { gravityTree } from '../gravity/tree/build';
 import { potentialAt } from '../gravity/tree/search';
 import { withTree } from '../tree/view';
-import { nearestGas } from './surroundings';
 
 type Candidate = { entity: Entity; x: number; y: number; z: number; potential: number };
 
@@ -27,7 +27,7 @@ export function findDeepest(
   const candidates: Candidate[] = [
     { entity: hole, x: position.x, y: position.y, z: position.z, potential: 0 },
   ];
-  for (const neighbor of nearestGas(world, position)) {
+  for (const neighbor of gasActions(world).nearest(position)) {
     if (neighbor.r > 3 * SOFTENING) break;
     candidates.push({
       entity: neighbor.entity,

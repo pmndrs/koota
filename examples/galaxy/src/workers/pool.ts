@@ -1,10 +1,8 @@
-import { type GasWork, solveGas } from '../gas/forces';
-import { type GravityWork, solveGravity } from '../gravity/forces';
-import { refit, type RefitWork } from '../gravity/tree/refit';
-
-type Work = GravityWork | GasWork | RefitWork;
+/** Work is a number of independent items. A solver handles any run of them on any thread. */
+export type Work = { kind: string; count: number };
+export type Solve<W extends Work> = (work: W, start: number, end: number) => void;
+export type Assignment = { work: Work; control: Int32Array };
 type Helper = { postMessage(message: Assignment): void; terminate(): void };
-type Assignment = { work: Work; control: Int32Array };
 export type Pool = ReturnType<typeof createPool>;
 
 const CHUNK = 16;
@@ -12,17 +10,9 @@ const NEXT = 0;
 const PENDING = 1;
 const FAILED = 2;
 
-function solve(work: Work, start: number, end: number) {
-  if (work.kind === 'gravity') solveGravity(work, start, end);
-  else if (work.kind === 'refit') {
-    const { batchEnd } = work.nodeData;
-    refit(work, start === 0 ? 0 : batchEnd[start - 1], batchEnd[end - 1]);
-  } else solveGas(work, start, end);
-}
-
-// Dense parts of the galaxy take longer to search. Claim nearby targets together until
-// there are none left. The coordinator takes chunks too.
-function takeChunks({ work, control }: Assignment) {
+// Items differ in cost, so each thread claims a chunk at a time until none are left. The
+// coordinator takes chunks too.
+function takeChunks<W extends Work>(work: W, control: Int32Array, solve: Solve<W>) {
   while (true) {
     const start = Atomics.add(control, NEXT, CHUNK);
     if (start >= work.count) return;
@@ -30,10 +20,10 @@ function takeChunks({ work, control }: Assignment) {
   }
 }
 
-export function help(assignment: Assignment) {
-  const { control } = assignment;
+/** A helper thread takes chunks of the work it was posted, with the solver for its kind. */
+export function help<W extends Work>({ work, control }: Assignment, solve: Solve<W>) {
   try {
-    takeChunks(assignment);
+    takeChunks(work as W, control, solve);
   } catch (error) {
     Atomics.store(control, FAILED, 1);
     throw error;
@@ -55,7 +45,8 @@ export function createPool(helpers: Helper[]) {
   };
 }
 
-export function run(pool: Pool | undefined, work: Work) {
+/** Solve every item of the work, on this thread alone when the pool is missing or the work small. */
+export function run<W extends Work>(pool: Pool | undefined, work: W, solve: Solve<W>) {
   // Leave at least two chunks per thread to cover the cost of dispatch.
   const threads = Math.floor(work.count / (2 * CHUNK));
   if (!pool || !pool.helpers.length || threads < 2) {
@@ -69,7 +60,7 @@ export function run(pool: Pool | undefined, work: Work) {
   Atomics.store(control, PENDING, count);
   try {
     for (let i = 0; i < count; i++) helpers[i].postMessage(assignment);
-    takeChunks(assignment);
+    takeChunks(work, control, solve);
     for (let left = Atomics.load(control, PENDING); left > 0; left = Atomics.load(control, PENDING)) {
       if (Atomics.wait(control, PENDING, left, 10000) === 'timed-out') {
         throw new Error('Galaxy worker did not finish');

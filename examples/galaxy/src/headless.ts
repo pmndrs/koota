@@ -1,8 +1,8 @@
 import { cosmosActions } from './cosmos/actions';
+import { createNodePool } from './helpers/node';
 import { runSchedule } from './schedule';
 import { Star } from './stars/traits';
 import { Time } from './time/traits';
-import { createNodePool } from './workers/node';
 import { Workers } from './workers/traits';
 import { createWorld } from './world';
 

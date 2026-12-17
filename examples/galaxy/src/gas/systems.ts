@@ -1,5 +1,4 @@
 import { type Columns, type Cursor, R, type ReadonlyCursor, Row, type World } from 'koota';
-import { bodyActions } from '../bodies/actions';
 import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
 import { TICK } from '../time/steps';
@@ -7,7 +6,7 @@ import { Active, Clock } from '../time/traits';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { gasActions, gasBodies } from './actions';
-import { limitSteps } from './forces';
+import { limitSteps, solveGas } from './forces';
 import { Gas, GasForce, GasParticle, GasStep } from './traits';
 import { refreshReach } from './tree/build';
 import { gasSources, type GasView } from './tree/search';
@@ -16,28 +15,23 @@ import { gasSources, type GasView } from './tree/search';
 export function updateGas(world: World) {
   const bodies = world.query(gasBodies);
   const full = timeActions(world).allActive(bodies);
-  const { shortenStep } = bodyActions(world);
+  const gas = gasActions(world);
 
-  gasActions(world).refreshTree(full, (view, particles, forces, steps, count, starts) => {
+  gas.refreshTree(full, (view, particles, forces, steps, count, starts) => {
     // Sleeping kernels still move with their particles.
     if (!count) return refreshReach(view);
     const { active } = view.order;
     const pool = world.get(Workers);
     const sources = gasSources(view);
-    run(pool, { kind: 'density', sources, particles, active, count });
+    run(pool, { kind: 'density', sources, particles, active, count }, solveGas);
     refreshReach(view);
-    run(pool, { kind: 'pairs', sources, particles, active, count, forces });
+    run(pool, { kind: 'pairs', sources, particles, active, count, forces }, solveGas);
     const cuts = limitSteps(view, forces, steps);
 
     // A sleeping neighbor whose step was shortened wakes early.
-    const sleeping = bodies.select(Gas);
     for (let n = 0; n < cuts; n++) {
       const i = steps.cut[n];
-      const body = view.order.entity[i];
-      const cut = shortenStep(body, steps.limit[i]);
-      if (!cut) continue;
-      const gas = sleeping.get(body);
-      gas.energy = Math.max(gas.energy - (gas.energyRate * cut) / 2, 0);
+      gas.shortenStep(view.order.entity[i], steps.limit[i]);
     }
 
     writeBack(world, view, particles, forces, steps, starts);

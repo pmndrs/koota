@@ -7,6 +7,12 @@ export type RefitWork = Pick<GravityView, 'points' | 'nodes' | 'nodeData'> & {
   count: number;
 };
 
+/** Refit the branches of a run of batches, each one independent of the others. */
+export function refitBranches(work: RefitWork, start: number, end: number) {
+  const { batchEnd } = work.nodeData;
+  refit(work, start === 0 ? 0 : batchEnd[start - 1], batchEnd[end - 1]);
+}
+
 /** Refit bounds and mass together. Every parent sums its children in the same order on any thread. */
 export function refit(
   { nodes, nodeData, points, sorted, sourceIndex }: RefitWork,

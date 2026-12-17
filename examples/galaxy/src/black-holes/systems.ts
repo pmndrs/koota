@@ -8,7 +8,7 @@ import { accrete } from './accretion';
 import { blackHoleActions } from './actions';
 import { HEATING_TEMPERATURE } from './config';
 import { findDeepest } from './sinking';
-import { nearestGas, survey } from './surroundings';
+import { survey } from './surroundings';
 import { BlackHole, Outbursts } from './traits';
 
 /**
@@ -56,7 +56,7 @@ export function feedBlackHoles(world: World) {
   world
     .query(BlackHole, Velocity, Mass, R(Position, Global(Time)))
     .each((hole, velocity, mass, position, { delta }) => {
-      const neighbors = nearestGas(world, position);
+      const neighbors = gasActions(world).nearest(position);
       const gas = survey(world, neighbors, velocity);
       accrete(hole, gas, delta);
       hole.inflowRate = gas.inflow.inflowRate;
@@ -88,7 +88,7 @@ export function heatAroundBlackHoles(world: World) {
   const masses = world.query(R(Mass));
   world.query(BlackHole, R(Position)).each((hole, { x, y, z }) => {
     const at = { x, y, z };
-    const neighbors = nearestGas(world, at).map(({ entity }) => entity);
+    const neighbors = gas.nearest(at).map(({ entity }) => entity);
     const rise = coolingActions(world).energyToExpand(neighbors, HEATING_TEMPERATURE);
     let heated = false;
 
