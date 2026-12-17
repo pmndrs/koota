@@ -36,11 +36,10 @@ export function compileTableCursor(
 /**
  * Source for the walk of runs of rows. A run is a stretch of rows in one archetype, listed as the
  * archetype's id, the first row and the count of entities up to the end of the run. Every cursor
- * binds its column once per run and seeks by row. The body reads the local i as the entity's
- * index, which counts on from first0.
+ * binds its column once per run and seeks by row. A walk may need the members array once
+ * per run, the entity at every row, or neither.
  *
- * Marks limit the walk to the rows of the run that are in it. They bring a bind that runs once
- * per run and the loops over those rows, and the index then counts the rows visited.
+ * Marks limit the walk to the rows of the run that are in it.
  *
  * The first row of a run is stepped before the loop. A callback that reads a const, a let or an
  * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
@@ -57,9 +56,10 @@ export function compileTableRunLoop(
   byEntity: string[],
   body: string,
   marks: MarkedRows | null,
-  perRun = ''
+  handles: 'none' | 'run' | 'row',
+  perRun: string
 ) {
-  const row = `var entity = members[row];
+  const row = `${handles === 'row' ? 'var entity = members[row];' : ''}
         ${columns.map(({ index }) => `var to${index} = row;`).join(' ')}
         ${
           byEntity.length === 0
@@ -70,23 +70,20 @@ export function compileTableRunLoop(
         ${body}`;
   const rows =
     marks === null
-      ? `var shift = (delta + first0) | 0;
-      if (start < limit) {
-        var row = start, i = (row + shift) | 0;
+      ? `if (start < limit) {
+        var row = start;
         ${row}
         for (row = (start + 1) | 0; row < limit; row = (row + 1) | 0) {
-          i = (row + shift) | 0;
           ${row}
         }
       }`
       : `${marks.bind}
-      ${marks.rows(`var i = n; n = (n + 1) | 0;
-          ${row}`)}`;
-  return `var first = 0${marks === null ? '' : ', n = first0 | 0'}${byEntity.length === 0 ? '' : ', previous = -1'};
+      ${marks.rows(row)}`;
+  return `var first = 0${byEntity.length === 0 ? '' : ', previous = -1'};
     for (var r = 0; r < runs.length; r += 3) {
       var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
       var delta = first - start, limit = end - delta;
-      var members = ctx.archetypes.byId[pg].entities;
+      ${handles !== 'none' ? 'var members = ctx.archetypes.byId[pg].entities;' : ''}
       ${columns.map(({ index, bind }) => `var tb${index} = pg; ${bind}`).join(' ')}
       ${perRun}
       ${rows}

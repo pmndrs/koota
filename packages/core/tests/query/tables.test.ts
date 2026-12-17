@@ -478,4 +478,23 @@ describe('Query tables', () => {
     position.x[0] = 0;
     expect(sorted.entities).toEqual([first, second]);
   });
+
+  it('refuses to hand out a table that holds an entity being destroyed', () => {
+    const Position = trait({ x: 0 });
+    const positions = world.query(Position);
+    const leaving = world.spawn(Position);
+    world.spawn(Position);
+    let error: unknown;
+    world.onExit([Position], () => {
+      try {
+        world.defer(() => positions.tables());
+      } catch (caught) {
+        error = caught;
+      }
+    });
+
+    leaving.destroy();
+    expect(error).toMatchObject({ message: expect.stringContaining('being destroyed') });
+    expect(positions).toHaveLength(1);
+  });
 });

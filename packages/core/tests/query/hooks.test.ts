@@ -7,6 +7,7 @@ import {
   Not,
   Or,
   relation,
+  Self,
   trait,
   type Entity,
 } from '../../src';
@@ -154,7 +155,7 @@ describe('query hooks', () => {
       const other = world.spawn(Position, Value);
       const seen: Entity[][] = [];
       const report = () => {
-        const moving = world.query(Position, Value);
+        const moving = world.query(Position, Value, Self);
         const walked: Entity[] = [];
         moving.each((_position, _value, entity) => walked.push(entity));
         expect(members(walked)).toEqual(members(moving));
@@ -182,7 +183,7 @@ describe('query hooks', () => {
       const scores: number[] = [];
       const stop = world.onExit([Position], (entity) => {
         scores.push(entity.get(Value)!.value);
-        world.query(Value).each((_value, member) => remaining.push(member));
+        world.query(Value, Self).each((_value, member) => remaining.push(member));
       });
 
       dying.destroy();
@@ -222,7 +223,7 @@ describe('query hooks', () => {
       // The same removal made inside a walk applies when the walk ends.
       const other = world.spawn(Foo, Bar);
       events.length = 0;
-      world.query(Foo, Bar).each((walked) => {
+      world.query(Foo, Bar, Self).each((walked) => {
         walked.remove(Foo, Bar);
       });
       expect(other.has(Bar)).toBe(false);

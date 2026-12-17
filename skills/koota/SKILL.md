@@ -36,7 +36,7 @@ pet.targetFor(ChildOf) // player
 world.query(ChildOf(player)) // Every child of player
 
 // A system is a function of the world
-// each passes one record per data trait in query order, then the entity
+// each passes one record per data trait in query order
 // R marks the terms the walk only reads, which leaves Position as the one it writes
 export function updateMovement(world: World) {
   world.query(Position, R(Velocity, Global(Time)), Not(IsFrozen)).each((position, velocity, time) => {
@@ -55,9 +55,11 @@ actions(world).spawnPlayer()
 
 **Walks**
 
-- What `each` passes is a cursor on the entity's row, only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- The trait cursors passed to `each` are valid only inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
 - A tuple field of a cursor is a tuple cursor, not an array: `position.$0`, `position.at(i)`, `position.set(i, value)`, `position.read(out)`, `position.write(array)`. `position[0]` does not work.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the change check for a read term, which makes it faster for observed traits, and assigning to one throws.
+- Import `Self` from `koota` to pass the current entity at its position in `query` or `select`, as in `world.query(Position, Self).each((position, entity) => ...)`. A filter such as `world.query(Self, Where(Health, isLow))` passes only matching entities. `Self` and `Index` leave `get` and `tables` unchanged.
+- Select `Index` for the zero-based position in this walk, including on sorted views and ordered relations. For example, `children.select(Position, Index).each((position, index) => ...)`. It counts across tables. `Row.index` is the physical row in one table. Every view supports `forEach((entity, index) => ...)`.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - In callback walks, hooks and `world.defer`, structural changes apply in call order when the outermost scope ends. `set` needs an existing trait, so pass initial values to `spawn` or `add`, or use `upsert`.
 - A deferred `spawn` returns a handle you can use in relations and queued commands. Until it runs, `isAlive()` returns false and queries omit the entity.
@@ -69,7 +71,7 @@ actions(world).spawnPlayer()
 - Use `R(Global(Time))` with `each` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
 - Loop over `query.tables()` as `[position, velocity, { count, entities }, offset]`. Use only rows below `count`. Row `i` belongs to `entities[i]`. `offset` counts the rows of earlier tables, so upload at destination row `offset`. Tables are good until a structural change and the array is reused by the next call, so use them right away and wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 - `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. The call that brings a trait back to tables throws while a walk or hook holds rows, and moves rows of tables already taken from other queries. Use `each` for sparse filters or sorted results. A sort keyed on a written column refreshes on its next read.
-- Use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
+- A table is data: `id`, `revision`, `count` and `entities`. Destroy through the query with `view.destroy(count)` or `view.destroyAll()`.
 - Select `Row` to get an entity's table and row from `each` or `get`, in any query: `world.query(IsActive, Position, Row).each((position, row) => ...)` or `bodies.select(Row).get(entity)`. `row.table.entities[row.index]` is the entity. To index a buffer filled from `tables()`, save `starts[table.id] = offset` in that loop and read `starts[row.table.id] + row.index`. The row moves on with the walk.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
@@ -92,7 +94,7 @@ actions(world).spawnPlayer()
 **Queries**
 
 - `world.query(...)` returns a live view. Use `view.toArray()` to keep a copy of the current matches.
-- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` to change every match in one call. `add` preserves existing values.
+- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` to change every match in one call. `add` preserves existing values. `view.destroy(count)` destroys up to `count` of the matches, and which ones is not promised.
 - A deferred batch finds its matches when it runs. For example, `world.query(Position).add(Velocity)` includes entities spawned with `Position` earlier in the same scope. On sorted views, hooks run in view order.
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.

@@ -54,7 +54,7 @@ const goblin = world.spawn(Position({ x: 10, y: 10 }), Velocity, Mesh)
 `world.query(...)` returns a live [query view](#query-views) of matching entities. [Walk the view](#walking-a-query) with `each` to update their data. Koota detects writes to traits observed by `onChange`, `Changed` or `Where`.
 
 ```js
-// each passes each trait as its own argument, then the entity and index
+// each passes one argument per data trait in query order
 // Writes land in the stores directly. Run this in a loop
 world.query(Position, Velocity).each((position, velocity) => {
   position.x += velocity.x * delta
@@ -420,7 +420,7 @@ flowchart BT
 ```
 
 ```js
-import { ordered, relation, trait } from 'koota'
+import { Index, ordered, relation, trait } from 'koota'
 
 const Position = trait({ x: 0 })
 const ChildOf = relation()
@@ -444,7 +444,7 @@ Iterate and update traits in child order. Each child must have the traits passed
 children.at(0) // childB
 const ids = children.map((child) => child.id())
 
-children.select(Position).each((position, child, index) => {
+children.select(Position, Index).each((position, index) => {
   position.x = index * 100
 })
 ```
@@ -482,14 +482,16 @@ const containsSilver = world.query(Contains(silver)) // Returns [inventory]
 const containsAnything = world.query(Contains('*')) // Returns [inventory, chest]
 ```
 
-`each` passes targets discovered by `Relation('*')` and `Relation(query)` in query order before the source entity. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array of the matching targets. Concrete `Relation(entity)` pairs only filter and contribute no callback argument.
+`each` passes targets discovered by `Relation('*')` and `Relation(query)` in query order. Use `Self` for the source entity. Exclusive relations pass an `Entity`. Non-exclusive relations pass a read only array of the matching targets. Concrete `Relation(entity)` pairs only filter and contribute no callback argument.
 
 ```js
-world.query(Targeting('*')).each((target, entity) => {
+import { Self } from 'koota'
+
+world.query(Targeting('*'), Self).each((target, entity) => {
   entity.remove(Targeting(target))
 })
 
-world.query(Contains('*')).each((contents, inventory) => {
+world.query(Contains('*'), Self).each((contents, inventory) => {
   for (const item of contents) {
     inventory.remove(Contains(item))
   }
@@ -731,7 +733,7 @@ const targets = world.query(Or(ChildOf(redTeam), ChildOf(blueTeam), IsBoss))
 The `Where` modifier filters entities by a trait's current value. Matches stay live as values are written.
 
 ```js
-import { Where } from 'koota'
+import { Self, Where } from 'koota'
 
 // Define the predicate once and reuse it
 const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
@@ -739,6 +741,9 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
 warnings.length // 1
+
+// Where filters the matches. Self passes only the matching entities.
+world.query(Self, LowHealth).each((entity) => showWarning(entity))
 
 // Writes through set, each or entity.changed update the matches
 unit.set(Health, { current: 80 })
@@ -1046,19 +1051,33 @@ A query promises no order. Use an [ordered query view](#ordered-query-views) or 
 
 ### Walking a query
 
-Use `each` to read or update trait values. Use `forEach` when you only need the entity and its index.
+Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
+
+Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row.index` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
 
 ```js
-// A cursor for each trait comes in query order, followed by the entity and its index
-moving.each((position, velocity, entity, index) => {
+import { Index, Self } from 'koota'
+
+moving.each((position, velocity) => {
   // A cursor reads and writes the entity's row in place
   position.x += velocity.x
   position.y += velocity.y
 })
 
+const xCoordinates = new Float32Array(moving.length)
+moving.select(Index, Position).each((index, position) => {
+  xCoordinates[index] = position.x
+})
+
+moving.select(Self, Position).each((entity, position) => {
+  if (position.y < 0) entity.destroy()
+})
+
 // Visit the same matches by entity
 moving.forEach((entity, index) => draw(entity, index))
 ```
+
+`Self` and `Index` only affect `each`. They leave query membership, the values returned by `get(entity)` and the columns returned by `tables()` unchanged.
 
 Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot.
 
@@ -1081,10 +1100,8 @@ for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
 }
 ```
 
-Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
-
 > 👉 **`each` or `tables()`**<br>
-> Start with `each`. It works with every query, hands you a cursor per trait and the entity, detects writes to observed traits and holds structural changes until the walk ends.
+> Start with `each`. It works with every query, passes the selected values, detects writes to observed traits and holds structural changes until the walk ends.
 >
 > Reach for `tables()` when you need the columns themselves:
 >
@@ -1115,7 +1132,7 @@ for (const [position, { count }] of world.query(Position, Velocity).select(Posit
 
 ### Batch operations
 
-Use `add`, `remove` or `destroyAll` to change every match in one call.
+Use `add`, `remove` or `destroyAll` to change every match in one call, or `destroy` to take a number of them.
 
 ```js
 // Add missing traits. Enemies that already have Health keep their current value
@@ -1126,6 +1143,9 @@ world.query(IsBurning).remove(IsBurning)
 
 // Removal hooks and relation cascades still run
 world.query(IsDead).destroyAll()
+
+// Destroy 100 of the particles. Which ones is not promised
+world.query(IsParticle).destroy(100)
 ```
 
 Koota can move whole tables at once when traits use constant defaults and no listeners need individual events. Hooks run in view order. [Relation cascades](#auto-destroy) can destroy entities outside the view.

@@ -71,7 +71,7 @@ world.query(Or(IsBoss, Not(IsHidden, IsDisabled)))
 The `Where` modifier filters entities by a trait's current value. Matches stay live as values are written.
 
 ```js
-import { Where } from 'koota'
+import { Self, Where } from 'koota'
 
 // Define the predicate once and reuse it
 const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
@@ -79,6 +79,9 @@ const LowHealth = Where(Health, (health) => health.current < health.max * 0.25)
 const unit = world.spawn(Position, Health({ current: 10, max: 100 }))
 const warnings = world.query(Position, LowHealth)
 warnings.length // 1
+
+// Where filters the matches. Self passes only the matching entities.
+world.query(Self, LowHealth).each((entity) => showWarning(entity))
 
 // Writes through set, each or entity.changed update the matches
 unit.set(Health, { current: 80 })
@@ -187,9 +190,9 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 The `Row` term hands `each` and `get` an entity's table and its row in that table. `row.table` is the table [`tables()`](../query/introduction.md#whole-tables) hands out, and `row.index` is the entity's row in it.
 
 ```js
-import { Row } from 'koota'
+import { Row, Self } from 'koota'
 
-world.query(Position, Row).each((position, row, entity) => {
+world.query(Position, Row, Self).each((position, row, entity) => {
   row.table.entities[row.index] === entity // true
 })
 ```

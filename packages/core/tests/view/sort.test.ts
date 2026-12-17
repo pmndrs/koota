@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, trait, type Entity, type QueryView } from '../../src';
+import { createWorld, Index, Row, Self, trait, type Entity, type QueryView } from '../../src';
 import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
@@ -77,6 +77,27 @@ describe('Sorted query views', () => {
     }
   );
 
+  it('keeps the sorted position independent of the table row', () => {
+    const a = world.spawn(Position({ x: 2 }));
+    const b = world.spawn(Position({ x: 1 }));
+    const points = world.query(Position, Self);
+    const sorted = points.sort(ascending);
+    const seen: Entity[] = [];
+
+    sorted.each((...args) => expect(args).toHaveLength(2));
+    const ordered = sorted.select(Index, Self, Row);
+    type Visit = Parameters<typeof ordered.each>[0];
+    const visit: Visit = (index, entity, row) => {
+      expectTypeOf(index).toEqualTypeOf<number>();
+      expect(index).toBe(seen.length);
+      expect(sorted.at(index)).toBe(entity);
+      expect(row.table.entities[row.index]).toBe(entity);
+      seen.push(entity);
+    };
+    ordered.each(visit);
+    expect(seen).toEqual([b, a]);
+  });
+
   it('writes selections in sorted order and shares manual invalidation', () => {
     const Rank = trait({ value: 0 });
     const a = world.spawn(Position({ x: 2 }), Rank);
@@ -85,8 +106,8 @@ describe('Sorted query views', () => {
     const sorted = world
       .query(Position, Rank)
       .sort((a, b) => direction * ascending(a, b), [Position]);
-    const ranks = sorted.select(Rank);
-    ranks.each((rank, _entity, index) => {
+    const ranks = sorted.select(Rank, Index);
+    ranks.each((rank, index) => {
       rank.value = index + 1;
     });
     expect(b.get(Rank)!.value).toBe(1);
@@ -124,7 +145,7 @@ describe('Sorted query views', () => {
 
     switch (mode) {
       case 'each':
-        sorted.each((_position, entity) => visit(entity));
+        sorted.select(Self).each(visit);
         break;
       case 'forEach':
         sorted.forEach(visit);

@@ -15,11 +15,13 @@ export {
   createAdded,
   createChanged,
   Global,
+  Index,
   Not,
   Or,
   Read,
   Read as R,
   Row,
+  Self,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -45,9 +47,11 @@ export type {
   QueryHash,
   ValuePredicate,
   GlobalModifier,
+  IndexModifier,
   ReadModifier,
   ReadTerm,
   RowModifier,
+  SelfModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {

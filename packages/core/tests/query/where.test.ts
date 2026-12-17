@@ -8,6 +8,7 @@ import {
   Not,
   Or,
   relation,
+  Self,
   trait,
   Where,
   type Entity,
@@ -37,6 +38,29 @@ describe('Where', () => {
       return h.current > 50;
     });
     expect(world.query(high)).toHaveLength(0);
+  });
+
+  it('passes only matching handles to Self and shares the live Where filter', () => {
+    const low = world.spawn(Health({ current: 10 }));
+    const healthy = world.spawn(Health);
+    const check = vi.fn(isLow);
+    const filter = Where(Health, check);
+    const handles = world.query(Self, filter);
+    check.mockClear();
+    const matches = world.query(filter);
+    const visit = vi.fn();
+    handles.each(visit);
+    expect(visit).toHaveBeenCalledExactlyOnceWith(low);
+    expect(check).not.toHaveBeenCalled();
+
+    const [health, table] = world.query(Health).tables()[0];
+    health.current[table.entities.indexOf(healthy)] = 1;
+    healthy.changed(Health);
+    low.set(Health, { current: 100 });
+    visit.mockClear();
+    handles.each(visit);
+    expect(visit).toHaveBeenCalledExactlyOnceWith(healthy);
+    expect(matches.toArray()).toEqual([healthy]);
   });
 
   it('warns when new predicates keep registering queries on one trait', () => {
@@ -97,7 +121,7 @@ describe('Where', () => {
         h.current -= 40;
       });
     injure();
-    const view = world.query(Position, LowHealth);
+    const view = world.query(Position, LowHealth, Self);
     injure();
     expect(view.first).toBe(unit);
     view.each((p, entity) => {
@@ -128,7 +152,7 @@ describe('Where', () => {
     'visits the starting matches in %s when a later entity leaves',
     (walk) => {
       const units = Array.from({ length: 4 }, () => world.spawn(Health({ current: 1 })));
-      const view = world.query(LowHealth);
+      const view = world.query(Self, LowHealth);
       const seen: Entity[] = [];
       view[walk]((entity) => {
         seen.push(entity);
@@ -440,7 +464,7 @@ describe('Where', () => {
       const second = world.spawn(Health, Position);
       if (tracked) world.onChange(Position, () => {});
       const entered = vi.fn();
-      world.query(Health, Position).each((h, _p, unit) => {
+      world.query(Health, Position, Self).each((h, _p, unit) => {
         if (unit === first) world.onEnter([LowHealth], entered);
         h.current = 5;
       });

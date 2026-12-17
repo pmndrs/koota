@@ -4,7 +4,12 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from '../query/bulk';
+import {
+  addTraitsToView,
+  destroySomeViewEntities,
+  destroyViewEntities,
+  removeTraitsFromView,
+} from '../query/bulk';
 import { getQueryTables } from '../query/tables';
 import type { QueryInstance, QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
@@ -159,6 +164,10 @@ class SortedView extends ListView implements OrderedView<any> {
 
   get entities(): readonly Entity[] {
     return this.source.ensure();
+  }
+
+  destroy(count: number) {
+    destroySomeViewEntities(this, count);
   }
 
   destroyAll() {

@@ -10,7 +10,7 @@
  * the declared group should cost.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Not, Or, trait, type Entity } from 'koota';
+import { createWorld, Not, Or, Self, trait, type Entity } from 'koota';
 import { warmArchetypes } from '../../warm-archetypes';
 
 const COUNT = 10_000;
@@ -288,7 +288,7 @@ function benchDynamicTraits(declared: boolean) {
     yield {
       bench: () => {
         scatter(entities, (entity) => entity.add(Tag));
-        world.query(Position, Tag).each(shed);
+        world.query(Position, Tag, Self).each(shed);
       },
       snapshot: () => world.query(Position, Tag).length,
     };

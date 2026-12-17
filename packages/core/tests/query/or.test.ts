@@ -7,6 +7,7 @@ import {
   Not,
   Or,
   relation,
+  Self,
   trait,
   Where,
 } from '../../src';
@@ -70,7 +71,7 @@ describe('Or branches', () => {
     const other = world.spawn(Active, Name({ value: 'player' }));
     world.spawn(Active);
     world.spawn(Name);
-    const matches = world.query(Active, Or(U, Or(Name, Parent(target))));
+    const matches = world.query(Active, Or(U, Or(Name, Parent(target))), Self);
     expect(new Set(matches)).toEqual(new Set([child, other]));
     child.remove(Parent(target));
     expect(matches.toArray()).toEqual([other]);

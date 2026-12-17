@@ -153,7 +153,7 @@ export class EntityView {
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores, 0);
+      buffers.iterators!.each(ctx, entities, length, callback, buffers, binding.stores);
       endEach(ctx, buffers);
     } else {
       walkDetecting(ctx, binding, entities, length, callback, buffers);

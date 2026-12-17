@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, Self, type World } from 'koota';
 import { vec3 } from 'math';
 import { Pointer } from '../input/traits';
 import { NeighborOf } from '../neighbors/traits';
@@ -33,7 +33,7 @@ export function applySeparation(world: World) {
   const { personalSpace, separation } = flockSettings;
 
   world
-    .query(Acceleration, R(Position), NeighborOf('*'))
+    .query(Acceleration, R(Position), NeighborOf('*'), Self)
     .each(({ value: acceleration }, { value: position }, neighbors, entity) => {
       position.read(own);
       for (const neighbor of neighbors) {

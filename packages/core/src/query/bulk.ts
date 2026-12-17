@@ -29,43 +29,40 @@ export function destroyViewEntities(view: EntityView) {
   runCommand(view.ctx, applyDestroy, view.ctx.worldEntity!, view, undefined);
 }
 
-/**
- * Destroys the last entities a table showed. Inside a scope the command waits, so it keeps the
- * handles, since earlier commands can move those rows or put different entities in their place.
- */
-export function destroyTableEntities(
-  ctx: WorldContext,
-  node: Archetype,
-  entities: readonly Entity[],
-  count: number
-) {
+/** Destroys up to count of the view's entities, once the command reaches the head of the log. */
+export function destroySomeViewEntities(view: EntityView, count: number) {
   if (!Number.isSafeInteger(count) || count < 0) {
-    throw new RangeError('Koota: table.destroy(count) requires a non-negative safe integer.');
+    throw new RangeError('Koota: destroy(count) requires a non-negative safe integer.');
   }
-  if (count === 0 || entities.length === 0) return;
-  if (count === 1 || entities.length === 1) {
-    runCommand(ctx, applyDestroyEntity, entities[entities.length - 1], undefined, undefined);
-    return;
-  }
-  const first = Math.max(0, entities.length - count);
-  const table = { node, first, version: node.version };
-  // A command that runs at once, or first when an outermost scope ends, sees the same rows.
-  const snapshot = ctx.deferDepth <= 1 && ctx.commandCount === 0 ? undefined : entities.slice(first);
-  runCommand(ctx, applyDestroyTable, ctx.worldEntity!, table, snapshot);
+  if (count !== 0) runCommand(view.ctx, applyDestroySome, view.ctx.worldEntity!, view, count);
 }
 
-function applyDestroyTable(
-  ctx: WorldContext,
-  _world: Entity,
-  table: { node: Archetype; first: number; version: number },
-  snapshot: Entity[] | undefined
-) {
-  if (table.node.version === table.version) {
-    if (destroyArchetypeEntities(ctx, [table.node], table.first)) return;
+/**
+ * Which entities go is not promised, so the cheapest do. The last rows of an archetype leave no
+ * gap for another row to fill, and rows nobody is told about are released together. They are
+ * taken table by table from the last one. A view that holds only some rows of its archetypes
+ * gives up the last of its entities one by one.
+ */
+function applyDestroySome(ctx: WorldContext, _world: Entity, view: EntityView, count: number) {
+  const nodes = findWholeArchetypes(view);
+  if (nodes === null) {
+    const matches = view.toArray();
+    const tail = matches.slice(Math.max(0, matches.length - count));
+    applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
+    return;
   }
-  // Removing the last row first avoids filling gaps with rows that are about to go.
-  const tail = snapshot ?? table.node.entities.slice(table.first);
-  applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
+  const table: Archetype[] = [];
+  for (let i = nodes.length - 1; i >= 0 && count > 0; i--) {
+    const node = nodes[i];
+    const rows = node.entities.length;
+    if (rows === 0) continue;
+    const first = Math.max(0, rows - count);
+    count -= rows - first;
+    table[0] = node;
+    if (destroyArchetypeEntities(ctx, table, first)) continue;
+    // Removing the last row first avoids filling gaps with rows that are about to go.
+    applyToMatches(ctx, node.entities.slice(first).reverse(), applyDestroyEntity, undefined);
+  }
 }
 
 export function addTraitsToView(view: EntityView, traits: ConfigurableTrait[]) {

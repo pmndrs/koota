@@ -1,4 +1,4 @@
-import { Global, Not, R, type Entity, type World } from 'koota';
+import { Global, Not, R, Self, type Entity, type World } from 'koota';
 import { Dragging } from '../input/traits';
 import { springActions } from '../springs/actions';
 import { Scale } from '../springs/traits';
@@ -59,7 +59,7 @@ export function updateBallCollision(world: World) {
   }[] = [];
   world
     .query(R(Ball, Position), Velocity)
-    .select(R(Ball, Position))
+    .select(R(Ball, Position), Self)
     .each(({ radius: baseRadius }, { x, y }, entity) => {
       const radius = baseRadius * (entity.get(Scale)?.value ?? 1);
       circles.push({
@@ -146,13 +146,13 @@ export function collideWithWalls(world: World) {
 
 export function updateIdleStatus(world: World) {
   // Add IsIdle to stopped balls
-  world.query(R(Ball, Velocity), Not(IsIdle), Not(Dragging)).each((_ball, velocity, entity) => {
+  world.query(R(Ball, Velocity), Not(IsIdle), Not(Dragging), Self).each((_ball, velocity, entity) => {
     const speed = Math.sqrt(velocity.x ** 2 + velocity.y ** 2);
     if (speed < 0.1) entity.add(IsIdle);
   });
 
   // Remove IsIdle from moving balls
-  world.query(R(Ball, Velocity), IsIdle, Not(Dragging)).each((_ball, velocity, entity) => {
+  world.query(R(Ball, Velocity), IsIdle, Not(Dragging), Self).each((_ball, velocity, entity) => {
     const speed = Math.sqrt(velocity.x ** 2 + velocity.y ** 2);
     if (speed >= 0.1) entity.remove(IsIdle);
   });
@@ -164,7 +164,7 @@ export function updateIdleStatus(world: World) {
 }
 
 export function tickWobbleCooldowns(world: World) {
-  world.query(WobbleCooldown, R(Global(Time))).each((cooldown, { delta }, entity) => {
+  world.query(WobbleCooldown, R(Global(Time)), Self).each((cooldown, { delta }, entity) => {
     cooldown.remaining -= delta;
     if (cooldown.remaining <= 0) entity.remove(WobbleCooldown);
   });
@@ -174,7 +174,7 @@ export function updateIdleWobble(world: World) {
   const { impulse } = springActions(world);
   const { current } = world.get(Time)!;
 
-  world.query(R(WobblesOnIdle), IsIdle, Not(WobbleCooldown)).each((wobblesOnIdle, entity) => {
+  world.query(R(WobblesOnIdle), IsIdle, Not(WobbleCooldown), Self).each((wobblesOnIdle, entity) => {
     if (current < wobblesOnIdle.startsAt) return;
     impulse(entity, wobblesOnIdle.strength);
     entity.add(WobbleCooldown({ remaining: wobblesOnIdle.cooldown }));

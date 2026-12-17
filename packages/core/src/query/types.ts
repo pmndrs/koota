@@ -57,18 +57,20 @@ export type Table = {
   readonly count: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
-  /** Queues destruction of up to count entities from the end of this table. */
-  destroy(this: void, count: number): void;
-  /** Queues destruction of every entity in this table. */
-  destroyAll(this: void): void;
 };
 
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
- * Deferred add, remove and destroyAll commands resolve matches once when each command runs.
+ * Deferred add, remove, destroy and destroyAll commands resolve matches once when each command
+ * runs.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
+  /**
+   * Destroys up to count entities in the query, respecting defer scopes. Which ones is not
+   * promised. They are the cheapest to destroy, taken from the end.
+   */
+  destroy(count: number): void;
   /** Destroys the entities in the query, respecting defer scopes. */
   destroyAll(): void;
   /**
@@ -190,6 +192,14 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
 
 /** Selects where an entity is stored. It joins no membership. */
 export type RowModifier = Modifier<[], 'row'>;
+
+/** Selects the current entity for each without filtering. */
+export type SelfModifier = Modifier<[], 'self'>;
+
+/** Selects the zero-based position in this walk. */
+export type IndexModifier = Modifier<[], 'index'>;
+
+export type SelectionModifier = RowModifier | SelfModifier | IndexModifier;
 
 /**
  * Where an entity is stored: its table and its row there. It is borrowed. A walk moves it on

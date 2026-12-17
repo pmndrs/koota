@@ -47,14 +47,19 @@ Use the view to walk matches one at a time or change them in a batch.
 | [Add traits to every match](#adding-and-removing-traits-on-query-matches)      | `moving.add(IsActive)`    |
 | [Remove traits from every match](#adding-and-removing-traits-on-query-matches) | `moving.remove(IsActive)` |
 | [Destroy every match](#destroying-query-matches)                               | `moving.destroyAll()`     |
+| [Destroy a number of matches](#destroying-query-matches)                       | `moving.destroy(100)`     |
 
 Read `moving.length` for the count or `moving.first` for the first entity. Use `moving.toArray()` to keep a copy of the current entity handles.
 
 ### Walking a query
 
-Use `each` to read or update trait values for each match. The callback receives a cursor for each trait in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
+Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
+
+Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row.index` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
 
 ```js
+import { Index, Self } from 'koota'
+
 function move(position, velocity) {
   // A cursor reads and writes the entity's row in place
   position.x += velocity.x
@@ -62,7 +67,17 @@ function move(position, velocity) {
 }
 
 moving.each(move)
+const xCoordinates = new Float32Array(moving.length)
+moving.select(Index, Position).each((index, position) => {
+  xCoordinates[index] = position.x
+})
+
+moving.select(Self, Position).each((entity, position) => {
+  if (position.y < 0) entity.destroy()
+})
 ```
+
+`Self` and `Index` only affect `each`. They leave query membership, the values returned by `get(entity)` and the columns returned by `tables()` unchanged.
 
 Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
@@ -81,7 +96,7 @@ for (const [position, velocity, { delta }, { count }] of moving.tables()) {
 ```
 
 > [!NOTE]
-> **`each` or `tables()`.** Start with `each`. It works with every query, hands you a cursor per trait and the entity, detects writes to observed traits and holds structural changes until the walk ends. Reach for `tables()` when you need the columns themselves:
+> **`each` or `tables()`.** Start with `each`. It works with every query, passes the selected values, detects writes to observed traits and holds structural changes until the walk ends. Reach for `tables()` when you need the columns themselves:
 >
 > - **A whole column at once**, such as an upload to a GPU buffer or a `fill`.
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
@@ -130,9 +145,7 @@ Use `each` for sparse traits and filters, `Where`, tracking queries or sorted re
 
 Writes bypass change detection. Use `count` even when an array has spare capacity.
 
-`table.destroy(n)` destroys the last `n` entities in this table, starting from the end. Inside `world.defer` it waits like any other change. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
-
-Both table methods target the entities visible in the table. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.
+A table is data. To destroy entities, use [`destroy` or `destroyAll`](#destroying-query-matches) on the query.
 
 To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
 
@@ -184,6 +197,14 @@ Koota can move whole tables together when the change uses constant defaults and 
 world.query(IsDead).destroyAll()
 ```
 
+`destroy(count)` destroys up to `count` of them. Which ones is not promised. Koota takes the cheapest, from the end of the query's tables. Pass a non-negative safe integer. Zero does nothing and a count past the matches destroys them all.
+
+```js
+// Trim the particles to a limit
+const particles = world.query(IsParticle)
+if (particles.length > limit) particles.destroy(particles.length - limit)
+```
+
 ### Deferred batch operations
 
 Inside a callback walk, a hook or `world.defer`, each batch command finds its matches once when it runs. Earlier commands can change which entities match. Structural changes queued by hooks run after the commands already waiting.
@@ -226,7 +247,7 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 Structural changes made inside a walk are deferred until the walk ends. Spawns, adds, removals and destroys apply in call order once the outermost scope ends, so each one is visited with its traits intact.
 
 ```js
-world.query(Health).each((health, entity) => {
+world.query(Health, Self).each((health, entity) => {
   if (health.current <= 0) entity.destroy()
 
   // The destroy is held until the walk ends
@@ -280,17 +301,19 @@ world.defer(() => {
 
 ## Relation targets in each
 
-A [relation](../advanced/relations.md) in a query can hand `each` the targets it finds. They come in query order, alongside trait records and before the entity.
+A [relation](../advanced/relations.md) in a query can hand `each` the targets it finds. They come in query order, alongside trait records. `Self` selects the source entity.
 
 ```ts
 const ChildOf = relation({ exclusive: true })
 const Contains = relation()
 
-world.query(Position, ChildOf('*'), Contains('*')).each((position, parent, contents, entity) => {
-  // parent is an Entity, contents is a readonly Entity[]
-})
+world
+  .query(Position, ChildOf('*'), Contains('*'), Self)
+  .each((position, parent, contents, entity) => {
+    // parent is an Entity, contents is a readonly Entity[]
+  })
 
-world.query(Position, ChildOf(parent)).each((position, child) => {
+world.query(Position, ChildOf(parent), Self).each((position, child) => {
   // parent is already known, so the callback receives position and child
 })
 ```

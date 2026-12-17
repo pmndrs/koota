@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, relation, trait, type Entity } from 'koota';
+import { createWorld, Index, relation, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -149,13 +149,13 @@ group(`relation walks ${COUNT} @relation @query`, () => {
     const parent = world.spawn();
     let expected = 0;
     for (let i = 0; i < COUNT; i++) expected += world.spawn(Parent(parent));
-    // The walk records each entity by its place in the list. A total kept in a variable outside
-    // the callback would make every step wait on the one before it and hide the walk.
+    // The walk records each entity by its place in the walk. A counter or total kept in a
+    // variable outside the callback would cost more than the walk and hide it.
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
 
     yield {
       bench: () => {
-        world.query(Parent(parent)).each((entity, i) => {
+        world.query(Parent(parent), Self, Index).each((entity, i) => {
           seen[i] = entity;
         });
       },
