@@ -1,10 +1,10 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, Self, type World } from 'koota';
 import { Circle, Mass, Position, Velocity } from '../bodies/traits';
 import { Time } from '../time/traits';
 import { Repulse } from './traits';
 
 export function handleRepulse(world: World) {
-  const repulsors = world.query(Repulse, R(Position), Circle, R(Global(Time)));
+  const repulsors = world.query(Repulse, R(Position), Circle, R(Global(Time)), Self);
   if (repulsors.length === 0) return;
 
   // Destroys wait until the walk of repulsors ends, so the tables stay good for all of it.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorld, getStore, Not, trait, type World } from '../../src';
+import { createWorld, getStore, Not, Self, trait, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -49,7 +49,7 @@ describe('trait storage', () => {
     const first = world.spawn(Position);
     const second = world.spawn(Position, Slide({ speed: 5, ticks: 1 }));
     const idle = world.spawn(Position);
-    const sliding = world.query(Position, Slide);
+    const sliding = world.query(Position, Slide, Self);
     const ended = vi.fn();
     world.onExit([Position, Slide], ended);
     const step = () =>

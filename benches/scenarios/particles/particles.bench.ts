@@ -10,7 +10,7 @@
  * stores the heat by entity id, which leaves the particle where it is.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, trait, type Entity, type World } from 'koota';
+import { createWorld, R, Self, trait, type Entity, type World } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -45,8 +45,8 @@ function createParticles(world: World, born: number, heatByEntity: boolean) {
     for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
     for (let i = 0; i < born; i++) newborn[i] = world.spawn(Position({ x: i + 0.5 }), Velocity, Age);
     world.query(Position, R(Velocity)).each(move);
-    world.query(Heat).each(cool);
-    world.query(Age).each(age);
+    world.query(Heat, Self).each(cool);
+    world.query(Age, Self).each(age);
   };
   return { frame, Position, Velocity, Heat };
 }

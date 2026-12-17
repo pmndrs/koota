@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, Self, type World } from 'koota';
 import { Vector3 } from 'three';
 import { Camera, Follows, IsFirstPerson } from '../camera/traits';
 import { Input } from '../characters/traits';
@@ -29,7 +29,7 @@ const seatOffset = new Vector3();
 
 // Runs after physics so riders sit on wherever their mount ended up this frame.
 export function updateRiders(world: World) {
-  world.query(Rides('*'), Position, Rotation).each((mount, position, rotation, rider) => {
+  world.query(Rides('*'), Position, Rotation, Self).each((mount, position, rotation, rider) => {
     const mountPosition = mount.get(Position);
     const mountRotation = mount.get(Rotation);
     const seat = mount.get(Rideable)?.seat;

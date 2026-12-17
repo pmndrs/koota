@@ -58,7 +58,7 @@ export function createLookup(view: LookupView): Lookup {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
     } else if (part.mode === 'row') places.push(-1);
-    else return unreadable;
+    else if (part.mode !== 'self') return unreadable;
   }
   if (places.length === 0) return unreadable;
 

@@ -131,6 +131,8 @@ world.query(Position, Velocity).each((position, velocity) => {
 Values are compared shallowly, just like React. Tuples are compared per element, so a write to one element through a tuple cursor is detected. Other objects and arrays are only detected as changed if a new object or array is assigned. To mutate one in place, flag the change yourself with `changed`.
 
 ```js
+import { Self } from 'koota'
+
 const Inventory = trait({ items: () => [] })
 
 // ❌ This change will not be detected since the array is mutated and will pass the comparison
@@ -144,7 +146,7 @@ world.query(Inventory).each((inventory) => {
 })
 
 // ✅ This change is manually flagged and we still get to mutate for performance
-world.query(Inventory).each((inventory, entity) => {
+world.query(Inventory, Self).each((inventory, entity) => {
   inventory.items.push(item)
   entity.changed(Inventory)
 })

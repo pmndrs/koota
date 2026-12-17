@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, trait, type Entity, type QueryView } from '../../src';
+import { createWorld, Self, trait, type Entity, type QueryView } from '../../src';
 import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
@@ -77,6 +77,23 @@ describe('Sorted query views', () => {
     }
   );
 
+  it('appends an index only to the ordered walk of a shared selection', () => {
+    const a = world.spawn(Position({ x: 2 }));
+    const b = world.spawn(Position({ x: 1 }));
+    const points = world.query(Position, Self);
+    const sorted = points.sort(ascending);
+    const seen: Entity[] = [];
+
+    sorted.each((_position, entity, index) => {
+      expectTypeOf(index).toEqualTypeOf<number>();
+      expect(index).toBe(seen.length);
+      seen.push(entity);
+      points.each((...args) => expect(args).toHaveLength(2));
+    });
+    expect(seen).toEqual([b, a]);
+    sorted.select().each((index) => expect(sorted.at(index)).toBe(seen[index]));
+  });
+
   it('writes selections in sorted order and shares manual invalidation', () => {
     const Rank = trait({ value: 0 });
     const a = world.spawn(Position({ x: 2 }), Rank);
@@ -86,7 +103,7 @@ describe('Sorted query views', () => {
       .query(Position, Rank)
       .sort((a, b) => direction * ascending(a, b), [Position]);
     const ranks = sorted.select(Rank);
-    ranks.each((rank, _entity, index) => {
+    ranks.each((rank, index) => {
       rank.value = index + 1;
     });
     expect(b.get(Rank)!.value).toBe(1);
@@ -124,7 +141,7 @@ describe('Sorted query views', () => {
 
     switch (mode) {
       case 'each':
-        sorted.each((_position, entity) => visit(entity));
+        sorted.select(Self).each(visit);
         break;
       case 'forEach':
         sorted.forEach(visit);

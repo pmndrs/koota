@@ -53,9 +53,13 @@ Read `moving.length` for the count or `moving.first` for the first entity. Use `
 
 ### Walking a query
 
-Use `each` to read or update trait values for each match. The callback receives a cursor for each trait in query order, followed by the entity and its index. Use `forEach` when you only need the entity and index.
+Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
+
+Only sorted queries and ordered relation lists append an index to `each`. Use `forEach((entity, index) => ...)` on any view when you only need the entity and its position in the walk.
 
 ```js
+import { Self } from 'koota'
+
 function move(position, velocity) {
   // A cursor reads and writes the entity's row in place
   position.x += velocity.x
@@ -63,7 +67,12 @@ function move(position, velocity) {
 }
 
 moving.each(move)
+moving.select(Self, Position).each((entity, position) => {
+  if (position.y < 0) entity.destroy()
+})
 ```
+
+`Self` only affects `each`. It leaves query membership, the values returned by `get(entity)` and the columns returned by `tables()` unchanged.
 
 Koota detects writes to observed traits in `each`. A cursor moves on with the walk, so call `entity.get(Position)` to keep a snapshot. Structural changes wait until the outermost walk ends.
 
@@ -82,7 +91,7 @@ for (const [position, velocity, { delta }, { count }] of moving.tables()) {
 ```
 
 > [!NOTE]
-> **`each` or `tables()`.** Start with `each`. It works with every query, hands you a cursor per trait and the entity, detects writes to observed traits and holds structural changes until the walk ends. Reach for `tables()` when you need the columns themselves:
+> **`each` or `tables()`.** Start with `each`. It works with every query, passes the selected values, detects writes to observed traits and holds structural changes until the walk ends. Reach for `tables()` when you need the columns themselves:
 >
 > - **A whole column at once**, such as an upload to a GPU buffer or a `fill`.
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
@@ -233,7 +242,7 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 Structural changes made inside a walk are deferred until the walk ends. Spawns, adds, removals and destroys apply in call order once the outermost scope ends, so each one is visited with its traits intact.
 
 ```js
-world.query(Health).each((health, entity) => {
+world.query(Health, Self).each((health, entity) => {
   if (health.current <= 0) entity.destroy()
 
   // The destroy is held until the walk ends
@@ -287,17 +296,19 @@ world.defer(() => {
 
 ## Relation targets in each
 
-A [relation](../advanced/relations.md) in a query can hand `each` the targets it finds. They come in query order, alongside trait records and before the entity.
+A [relation](../advanced/relations.md) in a query can hand `each` the targets it finds. They come in query order, alongside trait records. `Self` selects the source entity.
 
 ```ts
 const ChildOf = relation({ exclusive: true })
 const Contains = relation()
 
-world.query(Position, ChildOf('*'), Contains('*')).each((position, parent, contents, entity) => {
-  // parent is an Entity, contents is a readonly Entity[]
-})
+world
+  .query(Position, ChildOf('*'), Contains('*'), Self)
+  .each((position, parent, contents, entity) => {
+    // parent is an Entity, contents is a readonly Entity[]
+  })
 
-world.query(Position, ChildOf(parent)).each((position, child) => {
+world.query(Position, ChildOf(parent), Self).each((position, child) => {
   // parent is already known, so the callback receives position and child
 })
 ```

@@ -153,7 +153,7 @@ function eachPaged(
   const pages = sparseLayout(query);
   beginDefer(ctx);
   const walk = (buffers.paged ??= buffers.iterators!.bindPages!(buffers, binding.stores));
-  guardWalk(walk, ctx, callback, pages, 0, buffers);
+  guardWalk(walk, ctx, callback, pages, buffers);
   endRowWalk(ctx, buffers);
 }
 
@@ -284,7 +284,7 @@ class RowView extends View {
       // The rows come from the runs, so the walk is handed no list. The guard ends the walk when
       // the callback throws and is the only call between here and the loop.
       if (runs !== null) {
-        guardWalk(buffers.dense ?? bindDenseWalk(buffers, binding), ctx, callback, runs, 0, buffers);
+        guardWalk(buffers.dense ?? bindDenseWalk(buffers, binding), ctx, callback, runs, buffers);
       }
       endRowWalk(ctx, buffers);
       return this;

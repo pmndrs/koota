@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, type Entity, R, Row, type Table, trait } from '../../src';
+import { createWorld, type Entity, R, Row, Self, type Table, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Mass = trait({ value: 1 });
@@ -20,7 +20,7 @@ describe('Row', () => {
   });
 
   it('hands each the table and the row of every entity', () => {
-    const positions = world.query(Position, Row);
+    const positions = world.query(Position, Row, Self);
     const tables = positions.tables().map(([, table]) => table);
     let seen = 0;
 
@@ -36,6 +36,22 @@ describe('Row', () => {
 
     // Row selects and leaves the matching entities alone.
     expect(seen).toBe(10);
+  });
+
+  it('tracks writes by row without requesting Self', () => {
+    const changed: Entity[] = [];
+    world.onChange(Position, (entity) => changed.push(entity));
+    const expected: Entity[] = [];
+    world.query(Position, Row).each((...args) => {
+      expect(args).toHaveLength(2);
+      const [position, row] = args;
+      if (position.x % 2 === 0) {
+        expected.push(row.table.entities[row.index]);
+        position.x++;
+      }
+    });
+    expect(expected).toHaveLength(5);
+    expect(changed).toEqual(expected);
   });
 
   it('finds an entity in a buffer laid out by tables()', () => {
@@ -54,7 +70,7 @@ describe('Row', () => {
 
     // A sparse trait filters the walk and leaves the rows where they are.
     const visited: Entity[] = [];
-    world.query(IsActive, R(Position), Row).each((position, row, entity) => {
+    world.query(IsActive, R(Position), Row, Self).each((position, row, entity) => {
       visited.push(entity);
       expect(values[starts[row.table.id] + row.index]).toBe(position.x);
     });
@@ -70,7 +86,7 @@ describe('Row', () => {
     expectTypeOf(row).toEqualTypeOf<Row>();
     expect(row.table.entities[row.index]).toBe(last);
 
-    const [position, beside] = positions.select(R(Position), Row).get(last);
+    const [position, beside] = positions.select(Self, R(Position), Row).get(last);
     expect(position.x).toBe(last.get(Position)!.x);
     expect(beside.table.entities[beside.index]).toBe(last);
   });

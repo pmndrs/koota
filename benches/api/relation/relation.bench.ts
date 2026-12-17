@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, relation, trait, type Entity } from 'koota';
+import { createWorld, relation, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -149,14 +149,14 @@ group(`relation walks ${COUNT} @relation @query`, () => {
     const parent = world.spawn();
     let expected = 0;
     for (let i = 0; i < COUNT; i++) expected += world.spawn(Parent(parent));
-    // The walk records each entity by its place in the list. A total kept in a variable outside
-    // the callback would make every step wait on the one before it and hide the walk.
+    // Record the handles in walk order and check their sum outside the timed loop.
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
 
     yield {
       bench: () => {
-        world.query(Parent(parent)).each((entity, i) => {
-          seen[i] = entity;
+        let i = 0;
+        world.query(Parent(parent), Self).each((entity) => {
+          seen[i++] = entity;
         });
       },
       snapshot: () => {

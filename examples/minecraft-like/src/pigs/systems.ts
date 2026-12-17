@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, Self, type World } from 'koota';
 import { random } from 'math/random';
 import { Input } from '../characters/traits';
 import { IsGrounded, Velocity } from '../physics/traits';
@@ -8,7 +8,7 @@ import { Wander } from './traits';
 export function updateWanderInput(world: World) {
   const { delta } = world.get(Time)!;
 
-  world.query(Wander, Input, R(Velocity)).each((wander, input, velocity, entity) => {
+  world.query(Wander, Input, R(Velocity), Self).each((wander, input, velocity, entity) => {
     // A rider is steering, so the mount has no mind of its own.
     if (world.queryFirst(Rides(entity))) return;
 

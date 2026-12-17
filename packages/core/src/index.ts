@@ -20,6 +20,7 @@ export {
   Read,
   Read as R,
   Row,
+  Self,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -48,6 +49,7 @@ export type {
   ReadModifier,
   ReadTerm,
   RowModifier,
+  SelfModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {

@@ -47,8 +47,9 @@ group(`React useTrait ${COUNT} @react @hooks`, () => {
         flushSync(() => {
           if (step === 0) render();
           else {
-            world.query(Position).each((position, _entity, i) => {
-              if (i % step === 0) position.x++;
+            let i = 0;
+            world.query(Position).each((position) => {
+              if (i++ % step === 0) position.x++;
             });
           }
         });

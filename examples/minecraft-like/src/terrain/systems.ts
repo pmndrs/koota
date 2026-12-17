@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { Self, type World } from 'koota';
 import { Vector3 } from 'three';
 import { HITS_TO_BREAK, isSolidBlock } from '../blocks/kinds';
 import { Block, BlockDamage, BlockKind, Blocks } from '../blocks/traits';
@@ -55,7 +55,7 @@ export function updateConstruction(world: World) {
 export function updateReveal(world: World) {
   const { delta } = world.get(Time)!;
 
-  world.query(Reveal).each((reveal, entity) => {
+  world.query(Reveal, Self).each((reveal, entity) => {
     reveal.elapsed += delta;
     if (reveal.elapsed >= reveal.delay + reveal.duration) entity.remove(Reveal);
   });

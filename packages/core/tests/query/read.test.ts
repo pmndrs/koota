@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, Global, R, Read, trait } from '../../src';
+import { createWorld, Global, R, Read, Self, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ x: 1 });
@@ -47,7 +47,7 @@ describe('Read', () => {
     world.spawn(Position({ x: 5 }));
     const seen: number[] = [];
 
-    const query = world.query(R(Position, Global(Time), Velocity));
+    const query = world.query(R(Position, Global(Time), Velocity), Self);
     expect(query).toHaveLength(1);
 
     query.each((position, time, velocity, entity) => {

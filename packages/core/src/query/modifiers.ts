@@ -15,6 +15,7 @@ import type {
   ReadModifier,
   ReadTerm,
   RowModifier,
+  SelfModifier,
   TableRow,
   ValuePredicate,
   WhereModifier,
@@ -234,21 +235,28 @@ export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier
   return modifier.type === 'global';
 }
 
+function selectionModifier<T extends 'self' | 'row'>(type: T): Modifier<[], T> {
+  return {
+    type,
+    [$modifier]: true,
+    [$stable]: true,
+    id: 0,
+    traits: [],
+    traitIds: [],
+    pairs: null,
+    modifiers: null,
+    inputs: null,
+  };
+}
+
+/** Passes the current entity to each at this position without changing which entities match. */
+export const Self: SelfModifier = selectionModifier('self');
+
 /**
  * Hands each and get where the entity is stored as one more value: its table and its row there.
  * It filters nothing, so the entities are the ones the other terms match.
  */
-export const Row: RowModifier = {
-  type: 'row',
-  [$modifier]: true,
-  [$stable]: true,
-  id: 0,
-  traits: [],
-  traitIds: [],
-  pairs: null,
-  modifiers: null,
-  inputs: null,
-};
+export const Row: RowModifier = selectionModifier('row');
 
 /**
  * What a walk or get hands over for the Row term. The two share a name, as a class and its

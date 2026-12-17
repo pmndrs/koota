@@ -12,6 +12,7 @@ import type {
   ReadModifier,
   ReadTerm,
   RowModifier,
+  SelfModifier,
   TableRow,
   UnwrapModifierData,
 } from '../query/types';
@@ -33,7 +34,7 @@ type RelationInstances<
  */
 export type InstancesFromParameters<
   T extends QueryParameter[],
-  Targets extends boolean = true,
+  Entities extends boolean = true,
   Read extends boolean = false,
 > = T extends [infer First, ...infer Rest]
   ? [
@@ -41,25 +42,29 @@ export type InstancesFromParameters<
         ? IsTag<First> extends false
           ? [Read extends true ? ReadonlyCursor<First> : Cursor<First>]
           : []
-        : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? InstancesFromParameters<R, false, true>
-          : First extends GlobalModifier<infer G>
-            ? InstancesFromParameters<[G], false, Read>
-            : First extends RowModifier
-              ? [TableRow]
-              : First extends Modifier
-                ? IsNotModifier<First> extends true
-                  ? []
-                  : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-                : Targets extends true
-                  ? First extends RelationPair
-                    ? RelationInstances<
-                        First['relation'][typeof $internal]['exclusive'],
-                        First['target']
-                      >
-                    : []
-                  : []),
-      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Targets, Read> : []),
+        : First extends SelfModifier
+          ? Entities extends true
+            ? [Entity]
+            : []
+          : First extends ReadModifier<infer R extends ReadTerm[]>
+            ? InstancesFromParameters<R, false, true>
+            : First extends GlobalModifier<infer G>
+              ? InstancesFromParameters<[G], false, Read>
+              : First extends RowModifier
+                ? [TableRow]
+                : First extends Modifier
+                  ? IsNotModifier<First> extends true
+                    ? []
+                    : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
+                  : Entities extends true
+                    ? First extends RelationPair
+                      ? RelationInstances<
+                          First['relation'][typeof $internal]['exclusive'],
+                          First['target']
+                        >
+                      : []
+                    : []),
+      ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Entities, Read> : []),
     ]
   : [];
 
@@ -85,9 +90,9 @@ type LookupValue<I extends unknown[]> = number extends I['length']
 export type ViewGet<T extends QueryParameter[]> = QueryParameter[] extends T
   ? (entity: Entity) => unknown
   : OutsideRow<T[number]> extends never
-    ? LookupValue<InstancesFromParameters<T>> extends never
+    ? LookupValue<InstancesFromParameters<T, false>> extends never
       ? never
-      : (entity: Entity) => LookupValue<InstancesFromParameters<T>>
+      : (entity: Entity) => LookupValue<InstancesFromParameters<T, false>>
     : never;
 
 /** Implementation signature behind each view's typed get. */
@@ -121,10 +126,12 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
   /** Returns a new array of callback results in view order. */
   map<U>(callback: (entity: Entity, index: number) => U): U[];
   /**
+   * Passes selected data in term order. Self passes the current entity at its position.
+   * Only sorted queries and ordered relation lists append an index.
    * Relation target arrays are read only and hold until the callback returns. A wildcard pair
    * passes the relation's own list, so writing to it corrupts the relation.
    */
-  each(callback: (...args: [...InstancesFromParameters<T>, Entity, number]) => void): this;
+  each(callback: (...args: InstancesFromParameters<T>) => void): this;
   /** Selects accessors without filtering. Every entity must carry the selected traits. */
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
   /** Whether the entity is in the view. */
@@ -137,6 +144,8 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
  * including during a walk.
  */
 export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> extends QueryView<T> {
+  each(callback: (...args: [...InstancesFromParameters<T>, index: number]) => void): this;
+  each(callback: (...args: InstancesFromParameters<T>) => void): this;
   /** Borrowed read-only array. Refreshes on access unless a view walk is active. */
   readonly entities: readonly Entity[];
   /** The entity at a place in the order. A negative index counts from the end. */
@@ -146,10 +155,16 @@ export interface OrderedView<T extends QueryParameter[] = QueryParameter[]> exte
   invalidate(): void;
 }
 
-/** Explicit edits apply in call order when the outermost defer scope ends. */
-export interface MutableOrderedView<T extends QueryParameter[] = []> extends EntityView<T> {
+interface OrderedSelection<T extends QueryParameter[]> extends EntityView<T> {
+  each(callback: (...args: [...InstancesFromParameters<T>, index: number]) => void): this;
+  each(callback: (...args: InstancesFromParameters<T>) => void): this;
+  select<U extends QueryParameter[]>(...params: U): OrderedSelection<U>;
   /** The entity at a place in the order. A negative index counts from the end. */
   at(index: number): Entity | undefined;
+}
+
+/** Explicit edits apply in call order when the outermost defer scope ends. */
+export interface MutableOrderedView<T extends QueryParameter[] = []> extends OrderedSelection<T> {
   indexOf(entity: Entity): number;
   add(entity: Entity): this;
   insert(entity: Entity, index: number): this;
@@ -178,7 +193,7 @@ export type ViewBinding = {
   stores: Store<any>[];
   /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
-  /** Data traits, target projections, world traits and rows in query order. All but world tags are callback arguments. */
+  /** Data traits, targets, world traits, Row and Self in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
   targets: (SparseSet | undefined)[];
@@ -193,10 +208,7 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
-  /**
-   * The scope's own walk goes through several lists in turn. Its iterators take the runs of each
-   * list from the buffers and continue the callback index from one list into the next.
-   */
+  /** The scope walks several lists in turn, taking runs of rows from its buffers. */
   chained: boolean;
   /** The scope's row filter, which its walk of rows is compiled with. */
   filter: MarkTest | null;
@@ -245,8 +257,8 @@ export type ReadProjection = {
   storage: object;
 };
 
-/** Where the entity is stored, which belongs to no trait. One entry serves every selection. */
-export type RowProjection = { mode: 'row' };
+/** The row's location or entity handle. Neither selects a trait. */
+export type RowProjection = { mode: 'row' } | { mode: 'self' };
 
 /** An entry that reads a trait of the world, so it is interned for where the trait is stored. */
 export type TraitProjection = TargetProjection | GlobalProjection | ReadProjection;
@@ -315,9 +327,7 @@ export type Iterate<R = void> = (
   length: number,
   callback: Callback,
   buffers: IterationBuffers,
-  stores: Store<any>[],
-  /** The index the callback receives for the first entity. */
-  base: number
+  stores: Store<any>[]
 ) => R;
 
 export type ViewIterators = {
@@ -370,14 +380,9 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-export type PagedWalk = (
-  ctx: WorldContext,
-  callback: Callback,
-  pages: QueryLayoutCache,
-  base: number
-) => void;
+export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayoutCache) => void;
 
-export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[], base: number) => R;
+export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[]) => R;
 
 export type IterationBuffers = {
   /** The build of the binding the buffers were prepared for. */

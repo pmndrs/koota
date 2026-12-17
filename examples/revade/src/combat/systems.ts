@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, Self, type World } from 'koota';
 import { vec3 } from 'math';
 import { random } from 'math/random';
 import { Bullet } from '../bullets/traits';
@@ -14,7 +14,7 @@ export function pushEnemies(world: World) {
   const direction = vec3.create();
   const position = vec3.create();
   const velocity = vec3.create();
-  world.query(IsPlayer, R(Transform, Movement)).each((transform, pushing, player) => {
+  world.query(IsPlayer, R(Transform, Movement), Self).each((transform, pushing, player) => {
     transform.position.read(position);
     pushing.velocity.read(velocity);
     const nearby = index.getNearbyEntities(...position, 2);
@@ -40,7 +40,7 @@ export function hitEnemies(world: World) {
   const position = vec3.create();
   world
     .query(Bullet, Transform)
-    .select(R(Transform))
+    .select(R(Transform), Self)
     .each((transform, bullet) => {
       transform.position.read(position);
       const nearby = index.getNearbyEntities(...position, 2);
@@ -69,7 +69,7 @@ export function destroyDying(world: World) {
 }
 
 export function tickShields(world: World) {
-  world.query(Shield, R(Global(Time))).each((shield, { delta }, entity) => {
+  world.query(Shield, R(Global(Time)), Self).each((shield, { delta }, entity) => {
     shield.age += delta;
     if (shield.age >= shield.duration) entity.remove(Shield, IsShieldVisible);
     else if (Math.sin(shield.age * 8 * Math.PI) > 0) entity.add(IsShieldVisible);
@@ -78,7 +78,7 @@ export function tickShields(world: World) {
 }
 
 export function tickExplosions(world: World) {
-  world.query(Explosion, R(Global(Time))).each((explosion, { delta }, entity) => {
+  world.query(Explosion, R(Global(Time)), Self).each((explosion, { delta }, entity) => {
     explosion.age += delta;
     if (explosion.age >= explosion.duration) entity.destroy();
   });

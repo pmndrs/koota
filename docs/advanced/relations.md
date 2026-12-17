@@ -176,7 +176,7 @@ Iterate and update traits in child order. Each child must have the traits passed
 children.at(0) // childB
 const ids = children.map((child) => child.id())
 
-children.select(Position).each((position, child, index) => {
+children.select(Position).each((position, index) => {
   position.x = index * 100
 })
 ```

@@ -116,8 +116,15 @@ export class ListView extends EntityView {
   declare source: OrderedSource;
 
   constructor(ctx: WorldContext, source: OrderedSource, binding: ViewBinding) {
-    // A scoped binding keeps its walk buffers. A relation list borrows the world's.
-    super(ctx, binding, source, source, binding.scope === null ? ctx : binding);
+    // A sorted view shares its binding with the base query but its callbacks also take an index.
+    // Keep its walk buffers separate. Relation lists borrow the world's buffers.
+    super(
+      ctx,
+      binding,
+      source,
+      source,
+      binding.scope === null ? ctx : { walkBuffers: [], walkDepth: 0 }
+    );
   }
 
   override getSource(): OrderedSource {

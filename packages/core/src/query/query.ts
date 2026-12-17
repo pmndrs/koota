@@ -151,10 +151,9 @@ export const createQueryHash = (
       if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
       continue;
     }
-    // A row selects where an entity is stored and joins no membership. Only the ordered key
-    // names it, with a half that no other term gives.
-    if (param.type === 'row') {
-      if (ordered) sortBuf[cursor++] = 0.5;
+    // Row and Self only affect the order of callback arguments. Neither filters the matches.
+    if (param.type === 'row' || param.type === 'self') {
+      if (ordered) sortBuf[cursor++] = param.type === 'row' ? 0.5 : 0.75;
       continue;
     }
     // A read term joins the membership the bare term joins. The ordered key sets it apart, since

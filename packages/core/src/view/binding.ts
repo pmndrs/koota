@@ -10,8 +10,7 @@ import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { ensureViewIterators } from './iteration';
-import type { Projection, RowProjection, TraitProjection, ViewBinding, ViewScope } from './types';
+import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
@@ -49,7 +48,7 @@ export function refreshViewBinding(binding: ViewBinding) {
   // A world trait is none of the walked traits, so its entry says where it was stored.
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
-    if (typeof part === 'function' || part.mode === 'row') continue;
+    if (typeof part === 'function' || part.mode === 'row' || part.mode === 'self') continue;
     if (part.storage !== part.instance.trait[$internal].storageKey) moved = true;
   }
   const chained = scope !== null && scope.nodes !== null;
@@ -69,7 +68,7 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.untracked = -1;
   binding.chained = chained;
   binding.filter = filter;
-  binding.iterators = scope === null ? ensureViewIterators(binding.traits, binding.projection) : null;
+  binding.iterators = null;
 }
 
 /** A scope caches a binding for each distinct projection. A list binds without one. */
@@ -117,7 +116,6 @@ export function ensureViewBinding(
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
-  else binding.iterators = ensureViewIterators(binding.traits, binding.projection);
   return binding;
 }
 
@@ -145,8 +143,8 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
-      if (param.type === 'row') {
-        if (projection[argument++] !== rowProjection) return false;
+      if (param.type === 'row' || param.type === 'self') {
+        if (projection[argument++] !== rowProjections[param.type]) return false;
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
@@ -208,8 +206,8 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') continue;
-      if (param.type === 'row') {
-        projection.push(rowProjection);
+      if (param.type === 'row' || param.type === 'self') {
+        projection.push(rowProjections[param.type]);
         targets.push(undefined);
         continue;
       }
@@ -296,8 +294,8 @@ function internProjection(instance: TraitInstance, mode: TraitProjection['mode']
   return (modes[mode] = { instance, mode, storage } as TraitProjection);
 }
 
-/** The Row term's entry in a projection. It reads no trait, so one serves every selection. */
-const rowProjection: RowProjection = { mode: 'row' };
+/** Row and Self read no trait, so each entry serves every selection. */
+const rowProjections = { row: { mode: 'row' }, self: { mode: 'self' } } as const;
 
 /**
  * The row a walk or a lookup hands over for the Row term. Each keeps one and writes it for every
@@ -316,7 +314,13 @@ function matchesPairProjection(
   entry: Trait | Projection | undefined,
   target: SparseSet | undefined
 ): boolean {
-  if (entry === undefined || typeof entry === 'function' || entry.mode === 'row') return false;
+  if (
+    entry === undefined ||
+    typeof entry === 'function' ||
+    entry.mode === 'row' ||
+    entry.mode === 'self'
+  )
+    return false;
   const instance = getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait);
   if (instance !== entry.instance) return false;
   const exclusive = pair.relation[$internal].exclusive;

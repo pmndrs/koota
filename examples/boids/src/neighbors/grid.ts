@@ -1,4 +1,4 @@
-import { R, type Entity, type World } from 'koota';
+import { R, Self, type Entity, type World } from 'koota';
 import type { Vec3 } from 'math';
 import { Position, Velocity } from '../boids/traits';
 
@@ -14,7 +14,7 @@ export function buildNeighborGrid(world: World, radius: number) {
   const boids: GridBoid[] = [];
   world
     .query(R(Position), Velocity)
-    .select(R(Position))
+    .select(R(Position), Self)
     .each(({ value: position }, entity) => {
       const { $0: x, $1: y, $2: z } = position;
       if (x < minX) minX = x;

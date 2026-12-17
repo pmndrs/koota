@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { whenSettled, createChanged, createWorld, relation, trait, type Entity } from '../../src';
+import {
+  Self,
+  whenSettled,
+  createChanged,
+  createWorld,
+  relation,
+  trait,
+  type Entity,
+} from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ dx: 0 });
@@ -112,7 +120,7 @@ describe('deferred structural changes', () => {
     const c = world.spawn(Position);
     const visited: Entity[] = [];
 
-    world.query(Position).each((position, entity) => {
+    world.query(Position, Self).each((position, entity) => {
       visited.push(entity);
       position.x = 1;
       if (entity !== a) return;
@@ -143,7 +151,7 @@ describe('deferred structural changes', () => {
     const b = world.spawn(Position, Tag);
 
     world.query(Position).forEach((entity) => {
-      world.query(Tag).each((tagged) => {
+      world.query(Tag, Self).each((tagged) => {
         if (tagged === entity) tagged.remove(Tag);
       });
       // The nested walk ended, but the outer one still holds the scope.
@@ -221,7 +229,7 @@ describe('deferred structural changes', () => {
     a.remove(Position);
     expect(a.has(Position)).toBe(false);
     expect(world.query(Position).toArray()).toEqual([b]);
-    world.query(Position).each((_position, entity) => {
+    world.query(Position, Self).each((_position, entity) => {
       entity.remove(Position);
       expect(entity.has(Position)).toBe(true);
     });
@@ -335,7 +343,7 @@ describe('deferred structural changes', () => {
     const entities = [world.spawn(Position), world.spawn(Position)];
     world.onRemove(Position, (entity) => entity.add(Tag));
 
-    world.query(Position).each((_, entity) => entity.remove(Position));
+    world.query(Position, Self).each((_, entity) => entity.remove(Position));
 
     for (const entity of entities) {
       expect(entity.has(Position)).toBe(false);
