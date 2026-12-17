@@ -2,6 +2,8 @@ import { readArchetypeId, readRow } from '../archetype/row-pages';
 import { sharedRows, sharedSpace } from '../archetype/space';
 import { $internal, $read, $stable } from '../internal';
 import { getStride } from '../storage/schema';
+import { fieldPages } from '../storage/stores';
+import type { Column } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { Trait, TraitField, TraitInstance } from './types';
 
@@ -56,7 +58,7 @@ export function readField(
   const rows = ctx.archetypes.rows;
   const page = instance.splits ? readArchetypeId(rows, eid) : eid >>> 10;
   const offset = instance.splits ? readRow(rows, eid) : eid & 1023;
-  const column = (instance.store as Record<string, ArrayLike<unknown>[]>)[field.key][page];
+  const column = fieldPages(instance.store, field.key)[page];
   const stride = field.stride;
   if (stride === 0) return column[offset];
   const out = tuple ?? new Array(stride);
@@ -71,21 +73,21 @@ export function readField(
 function createFieldReader(trait: Trait, key: string) {
   const context = trait[$internal];
   const mask = context.sharedMask;
-  let tables: ArrayLike<unknown>[] | undefined;
-  let sparse: ArrayLike<unknown>[] | undefined;
+  let tables: Column[] | undefined;
+  let sparse: Column[] | undefined;
   return (eid: number) => {
     if (context.storage === 'table') {
       const page = readArchetypeId(sharedRows, eid);
       if (page === 0) return;
       tables ??= (
-        sharedSpace.tables.get(context.id)?.store as Record<string, ArrayLike<unknown>[]> | undefined
+        sharedSpace.tables.get(context.id)?.store as Record<string, Column[]> | undefined
       )?.[key];
       return tables?.[page]?.[readRow(sharedRows, eid)];
     }
     const page = eid >>> 10,
       offset = eid & 1023;
     if ((mask.table[page][offset << 2] & mask.bit) === 0) return;
-    sparse ??= (context.sharedStore as Record<string, ArrayLike<unknown>[]>)[key];
+    sparse ??= fieldPages(context.sharedStore, key);
     return sparse[page][offset];
   };
 }

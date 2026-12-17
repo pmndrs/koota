@@ -81,8 +81,11 @@ function trackedWrite(target: string, value: string, then: string, narrows: bool
   return `if (${target} !== ${value}) { ${target} = ${value}; ${then} }`;
 }
 
-export function createCursorCompiler(schema: Schema, table = false): CursorCompiler {
-  const keys = Object.keys(schema);
+export function createCursorCompiler(
+  schema: Schema,
+  table = false,
+  keys = Object.keys(schema)
+): CursorCompiler {
   const strides = keys.map((key) => getStride(schema, key));
   const columns = keys.map((key): CursorColumn => {
     const field = (schema as Record<string, unknown>)[key];
@@ -105,6 +108,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let reader: CursorCompiler['createReader'] | undefined;
   let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
+    firstKey: keys[0],
     create() {
       Cursors ??= compileCursorSetClass(keys, strides, columns, prefix);
       return new Cursors();

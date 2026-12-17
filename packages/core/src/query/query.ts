@@ -3,8 +3,16 @@ import { $internal, $stable, isStable } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
 import { isTraitField } from '../trait/field';
-import type { Trait, TraitField } from '../trait/types';
-import type { Modifier, Query, QueryHash, QueryParameter, SelectionModifier } from './types';
+import type { Trait } from '../trait/types';
+import type {
+  GlobalModifier,
+  Modifier,
+  Query,
+  QueryHash,
+  QueryParameter,
+  ReadTerm,
+  SelectionModifier,
+} from './types';
 
 let queryId = 0;
 
@@ -102,6 +110,12 @@ function hashOr(param: Modifier, cursor: number, ordered: boolean): string {
   return (ordered ? keys : keys.sort()).join(',');
 }
 
+/** Fields have negative ordered keys. A global field is always read only. */
+function globalKey(term: GlobalModifier, read: boolean) {
+  const input = term.inputs[0];
+  return isTraitField(input) ? -1.5 - input.id : input.id + (read ? 0.1875 : 0.125);
+}
+
 export const createQueryHash = (
   parameters: readonly QueryParameter[],
   base = 0,
@@ -147,17 +161,14 @@ export const createQueryHash = (
       continue;
     }
 
-    // Fields require their owner. Negative ids distinguish row fields from world fields in the ordered key.
+    // Fields require their owner and select their own column.
     if (isTraitField(param)) {
       sortBuf[cursor++] = ordered ? -1 - param.id : param.trait.id;
       continue;
     }
     // A global selects data and joins no membership, so only the ordered key names it.
     if (param.type === 'global') {
-      if (ordered) {
-        const input = param.inputs![0] as Trait | TraitField;
-        sortBuf[cursor++] = isTraitField(input) ? -1.5 - input.id : input.id + 0.125;
-      }
+      if (ordered) sortBuf[cursor++] = globalKey(param as GlobalModifier, false);
       continue;
     }
     // Only the ordered key distinguishes selections with the same membership.
@@ -168,15 +179,12 @@ export const createQueryHash = (
     // A read term joins the membership the bare term joins. The ordered key sets it apart, since
     // it hands the walk another kind of value.
     if (param.type === 'read') {
-      const terms = param.inputs as readonly (Trait | TraitField | Modifier)[];
+      const terms = param.inputs as readonly ReadTerm[];
       for (let j = 0; j < terms.length; j++) {
         const term = terms[j];
         if (typeof term === 'function') sortBuf[cursor++] = ordered ? term.id + 0.0625 : term.id;
         else if (isTraitField(term)) sortBuf[cursor++] = ordered ? -1 - term.id : term.trait.id;
-        else if (ordered) {
-          const input = term.inputs![0] as Trait | TraitField;
-          sortBuf[cursor++] = isTraitField(input) ? -1.5 - input.id : input.id + 0.1875;
-        }
+        else if (ordered) sortBuf[cursor++] = globalKey(term, true);
       }
       continue;
     }

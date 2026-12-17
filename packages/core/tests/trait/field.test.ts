@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
-  $internal,
   createQuery,
   createWorld,
   getStore,
@@ -67,6 +66,9 @@ describe('field selectors', () => {
     worlds.push(world);
     const unit = world.spawn(Health, Shield);
     expectTypeOf(unit.get(Health.field.id)).toEqualTypeOf<string | undefined>();
+    const selected = unit.has(Health) ? Health.field.id : Shield.field.hp;
+    expectTypeOf(unit.get(selected)).toEqualTypeOf<string | number | undefined>();
+    expectTypeOf(world.get(unit, selected)).toEqualTypeOf<string | number | undefined>();
     expect(Health.field).toBe(Health.field);
     expect(Health.field.hp).not.toBe(Shield.field.hp);
     expect(unit.get(Health.field.id)).toBe('player');
@@ -81,10 +83,8 @@ describe('field selectors', () => {
     expect(low.first).toBeUndefined();
     unit.set(Health, { hp: 4 });
     expect(low.first).toBe(unit);
-    expect(Object.hasOwn(Health.field, 'storage')).toBe(true);
     expect('storage' in Shield.field).toBe(false);
     expect('level' in Health.field).toBe(false);
-    expect(Reflect.get(Shield.field, 'storage')).toBeUndefined();
   });
 
   it('keeps machine methods available alongside fields with the same names', () => {
@@ -139,6 +139,8 @@ describe('field selectors', () => {
     world.spawn(Position);
     const points = world.query(Stats, Position);
     const values = points.select(hp, Position, name);
+    expect(points.select(R(hp), Position, R(name))).toBe(values);
+    expect(points.select(name, Position, hp).get(last)[0]).toBe('two');
     const hits = world.query(createQuery(hp));
     expect(hits).toBe(world.query(Stats).select(hp));
     expect(hits).not.toBe(world.query(createQuery(max)));
@@ -226,7 +228,7 @@ describe('field selectors', () => {
   });
 
   it('returns tuple snapshots from get and borrowed tuple cursors from views', () => {
-    const Point = trait({ xy: [1, 2], z: 3 });
+    const Point = trait({ z: 3, velocity: [0, 0], xy: [1, 2] });
     const { xy } = Point.field;
     const world = createWorld();
     worlds.push(world);
@@ -241,6 +243,27 @@ describe('field selectors', () => {
     points.each((pair) => values.push(pair.$1));
     expect(values).toEqual([2, 5]);
     expect(world.query(Where(xy, ([x]) => x === 1)).first).toBe(a);
+  });
+
+  it.each(['table', 'sparse'] as const)('reads a %s world tuple once per walk', (storage) => {
+    const Camera = trait({ zoom: 1, eye: [2, 3], target: [4, 5] }).setStorage(storage);
+    const Point = trait({ x: 1 });
+    const world = createWorld();
+    worlds.push(world);
+    world.add(Camera);
+    world.spawn(Point);
+    world.spawn(Point);
+    const { target, zoom } = Camera.field;
+    const points = world.query(Point.field.x, Global(target), Global(zoom));
+    const seen: number[] = [];
+    points.each((x, focus, scale) => {
+      seen.push((focus.$0 + x) * scale);
+      world.set(Camera, { target: [6, 7], zoom: 2 });
+    });
+    expect(seen).toEqual([5, 5]);
+    expect(points.tables()[0][1].read()).toEqual([6, 7]);
+    world.set(Camera, { target: [8, 9] });
+    expect(points.tables()[0][1].read()).toEqual([8, 9]);
   });
 
   it('keeps selected values live when a trait changes storage', () => {
@@ -260,12 +283,12 @@ describe('field selectors', () => {
     }
     const first = units[0];
     first.add(Stats({ hp: 2 }));
-    expect(Stats[$internal].storage).toBe('sparse');
+    expect(Stats.storage).toBe('sparse');
     expect(first.get(hp)).toBe(2);
     expect(get(first)).toBe(2);
     expect(low.first).toBe(first);
     expect(hits.tables()[0][0][0]).toBe(2);
-    expect(Stats[$internal].storage).toBe('table');
+    expect(Stats.storage).toBe('table');
     first.set(Stats, { hp: 7 });
     expect(first.get(hp)).toBe(7);
     expect(get(first)).toBe(7);

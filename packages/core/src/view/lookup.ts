@@ -8,8 +8,7 @@ import { readTable } from '../query/tables';
 import { readAoS } from '../storage/accessors';
 import { notifyChangeSubscribers } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
-import type { Trait } from '../trait/types';
-import { createRow, refreshViewBinding } from './binding';
+import { createRow, refreshViewBinding, rowCursor } from './binding';
 import type { Lookup, LookupView, ViewBinding } from './types';
 
 /**
@@ -44,18 +43,16 @@ import type { Lookup, LookupView, ViewBinding } from './types';
  */
 export function createLookup(view: LookupView): Lookup {
   const { ctx, binding } = view;
-  const { traits, instances, stores, projection } = binding;
+  const { reads, instances, stores, projection } = binding;
   // Only a query view has a get, so its scope is the query.
   const scope = binding.scope!;
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
-  // Whether each selected trait is only read, in trait order, and what each value handed over is:
-  // a trait by its place among them, or -1 for the row. Self and Index belong only to each.
-  const reads: boolean[] = [];
+  // Record each trait's place, or -1 for the row. Self and Index belong only to each.
+  let index = 0;
   const places: number[] = [];
   for (const part of projection) {
     if (typeof part === 'function' || part.type === 'read') {
-      places.push(reads.length);
-      reads.push(typeof part !== 'function');
+      places.push(index++);
     } else if (part.type === 'row') places.push(-1);
     else if ('instance' in part) return unreadable;
   }
@@ -64,37 +61,36 @@ export function createLookup(view: LookupView): Lookup {
   let key = places.map((place) => (place === -1 ? 'row' : '')).join('|') + ':';
   const guaranteed: boolean[] = [];
   const bound: unknown[] = [];
-  for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-    const context = trait[$internal];
+  for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
+    const trait = instance.trait;
+    const context = trait[$internal];
     const table = context.storage === 'table';
     // An exposed tracking batch can outlive changes to the traits an entity holds.
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
     key += `${trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
-    const field = binding.fields?.[i];
+    const field = reads[i]?.field;
     if (field) key += `f${field.id},`;
-    const scalar = field?.stride === 0;
-    const cursor = scalar ? undefined : context.cursor;
+    const cursor = rowCursor(binding, i);
     bound.push(
-      scalar ? (stores[i] as Record<string, unknown>)[field.key] : stores[i],
+      stores[i],
       instance,
       table ? instance.inArchetype : instance.masks,
       instance.bitflag,
       context.get,
-      cursor?.createLookup(reads[i] ? 'read' : 'plain', stores[i]),
+      cursor?.createLookup(reads[i] ? 'read' : 'plain', instance.store),
       // A written trait that is watched hands out the cursor that tells of its writes.
       reads[i]
         ? undefined
-        : cursor?.createLookup('write', stores[i], (entity) =>
+        : cursor?.createLookup('write', instance.store, (entity) =>
             notifyChangeSubscribers(ctx, entity, instance)
           )
     );
   }
 
   view.lookupState = { moved: false };
-  return ensureLookupFactory(key, traits, binding.fields, reads, guaranteed, places)(
+  return ensureLookupFactory(key, binding, guaranteed, places)(
     ctx,
     ctx.archetypes.rows,
     view,
@@ -147,14 +143,13 @@ const factories = new Map<string, LookupFactory>();
  */
 function ensureLookupFactory(
   key: string,
-  traits: Trait[],
-  fields: ViewBinding['fields'],
-  reads: boolean[],
+  binding: ViewBinding,
   guaranteed: boolean[],
   places: number[]
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
+  const { instances, reads } = binding;
   const names = [
     'ctx',
     'rows',
@@ -183,8 +178,9 @@ function ensureLookupFactory(
     plain.push('rw.table = readTable(ctx, ta); rw.index = row;');
     watched.push('rw.table = readTable(ctx, ta); rw.index = row;');
   }
-  for (let t = 0; t < traits.length; t++) {
-    const context = traits[t][$internal];
+  for (let t = 0; t < instances.length; t++) {
+    const { trait } = instances[t];
+    const context = trait[$internal];
     const table = context.storage === 'table';
     if (table) tables = true;
     else sparse = true;
@@ -196,13 +192,13 @@ function ensureLookupFactory(
     if (assertsEnabled && !guaranteed[t]) {
       checks.push(
         table
-          ? `if (h${t}[ta] !== true) throw missingError(entity, ${traits[t].id});`
-          : `if ((h${t}[pg][off << 2] & f${t}) === 0) throw missingError(entity, ${traits[t].id});`
+          ? `if (h${t}[ta] !== true) throw missingError(entity, ${trait.id});`
+          : `if ((h${t}[pg][off << 2] & f${t}) === 0) throw missingError(entity, ${trait.id});`
       );
     }
-    const field = fields?.[t];
+    const field = reads[t]?.field;
     if (!reads[t]) written.push(t);
-    const cursor = field?.stride === 0 ? undefined : context.cursor;
+    const cursor = rowCursor(binding, t);
     if (cursor === undefined) {
       // The stored value itself is handed over, as a walk hands it.
       const value =
@@ -236,10 +232,7 @@ function ensureLookupFactory(
   // What is handed over, in selection order. A cursor and the row are held for good.
   const handed = places.map((place) => (place === -1 ? 'rw' : values[place]));
   const handedWatched = places.map((place) => (place === -1 ? 'rw' : watchedValues[place]));
-  const kept = places.map(
-    (place) =>
-      place === -1 || (fields?.[place]?.stride !== 0 && traits[place][$internal].cursor !== undefined)
-  );
+  const kept = places.map((place) => place === -1 || rowCursor(binding, place) !== undefined);
   const single = places.length === 1;
   const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');
@@ -265,7 +258,7 @@ function ensureLookupFactory(
   }`
   }
   return function get(entity) {
-    ${traits.some((trait) => isMovable(trait[$internal])) ? 'if (state.moved) return renew(view, entity);' : ''}
+    ${instances.some(({ trait }) => isMovable(trait[$internal])) ? 'if (state.moved) return renew(view, entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
     ${tables ? `var w = rows[${sparse ? 'pg' : page}]; ${compileRowAt('w', sparse ? 'off' : offset)}` : ''}

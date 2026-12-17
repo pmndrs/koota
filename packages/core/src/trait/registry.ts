@@ -4,6 +4,7 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
+import { fieldPages } from '../storage/stores';
 import type { World, WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
@@ -122,7 +123,10 @@ export function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C>;
-export /* @pure */ function getStore(ctxOrWorld: WorldContext | World, input: Trait | TraitField) {
+export /* @pure */ function getStore(
+  ctxOrWorld: WorldContext | World,
+  input: Trait | TraitField
+): unknown {
   const trait = isTraitField(input) ? input.trait : input;
   // Asked of the definition, since the world may not have met the trait yet.
   if (trait[$internal].storage === 'table') {
@@ -131,9 +135,7 @@ export /* @pure */ function getStore(ctxOrWorld: WorldContext | World, input: Tr
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  return isTraitField(input)
-    ? (instance.store as Record<string, unknown>)[input.key]
-    : instance.store;
+  return isTraitField(input) ? fieldPages(instance.store, input.key) : instance.store;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {

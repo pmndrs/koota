@@ -2,28 +2,29 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
+import { isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
 import type { QueryParameter, ReadTerm, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
-import { isTraitField } from '../trait/field';
+import { createCursorCompiler } from '../storage/cursors';
+import { fieldPages } from '../storage/stores';
+import { isTraitField, readField } from '../trait/field';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitField, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
+import type { Projection, TraitProjection, ValueProjection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
 const entityBinding: ViewBinding = {
   walkBuffers: [],
   walkDepth: 0,
   params: [],
-  traits: [],
+  reads: [],
   instances: [],
   stores: [],
   written: [],
   projection: [],
-  fields: null,
   targets: [],
   layout: null,
   view: null,
@@ -46,8 +47,10 @@ export function refreshViewBinding(binding: ViewBinding) {
   const { ctx, scope, instances, stores, projection } = binding;
   if (ctx === null) return;
   let moved = false;
-  for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) moved = true;
-  // A world trait is none of the walked traits, so its entry says where it was stored.
+  // Writes bind the whole store. Read projections track moves by storage key, even for one column.
+  for (let i = 0; i < instances.length; i++) {
+    if (!binding.reads[i] && instances[i].store !== stores[i]) moved = true;
+  }
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
     if (!('instance' in part)) continue;
@@ -59,14 +62,13 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.built = storageEpoch;
   binding.layout = null;
   if (moved) {
-    binding.traits.length = 0;
+    binding.reads.length = 0;
     instances.length = 0;
     stores.length = 0;
     binding.written.length = 0;
     projection.length = 0;
-    binding.fields = null;
     binding.targets.length = 0;
-    fillViewBinding(ctx, scope, binding.params, binding);
+    projectView(ctx, scope, binding.params, binding, 'bind');
   }
   binding.untracked = -1;
   binding.chained = chained;
@@ -100,12 +102,11 @@ export function ensureViewBinding(
     walkBuffers: [],
     walkDepth: 0,
     params,
-    traits: [],
+    reads: [],
     instances: [],
     stores: [],
     written: [],
     projection: [],
-    fields: null,
     targets: [],
     layout: null,
     view: null,
@@ -118,7 +119,7 @@ export function ensureViewBinding(
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
   };
-  fillViewBinding(ctx, scope, params, binding);
+  projectView(ctx, scope, params, binding, 'bind');
   if (cache) cache.push(binding);
   return binding;
 }
@@ -130,144 +131,85 @@ export function matchesViewBinding(
   params: QueryParameter[],
   binding: ViewBinding
 ): boolean {
-  if (sameParams(binding.params, params)) return true;
-  const { stores, projection, targets } = binding;
-  let index = 0;
-  let argument = 0;
-  for (let i = 0; i < params.length; i++) {
-    const param = params[i];
-    if (isIdentifierPair(param) || isIdentifier(param)) continue;
-    if (isRelationPair(param)) {
-      if (typeof param.target === 'number') continue;
-      if (!matchesPairProjection(ctx, scope, param, projection[argument], targets[argument])) {
-        return false;
-      }
-      argument++;
-      continue;
-    }
-    if (isModifier(param) || isTraitField(param)) {
-      if (param.type === 'not') continue;
-      if (isSelectionModifier(param)) {
-        if (projection[argument++] !== param) return false;
-        continue;
-      }
-      const read = isReadModifier(param);
-      if (read || isTraitField(param) || isGlobalModifier(param)) {
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const part = projectTerm(ctx, term, read, false);
-          if (part === null) continue;
-          if (part === undefined || projection[argument++] !== part) return false;
-          if (part.type === 'read') index++;
-        }
-        continue;
-      }
-      for (let j = 0; j < param.traits.length; j++) {
-        const trait = param.traits[j];
-        if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
-        if (
-          projection[argument++] !== trait ||
-          getTraitInstance(ctx.traitInstances, trait)?.store !== stores[index]
-        )
-          return false;
-        index++;
-      }
-    } else {
-      const trait = param as Trait;
-      if (trait[$internal].type === 'tag') continue;
-      if (
-        projection[argument++] !== trait ||
-        getTraitInstance(ctx.traitInstances, trait)?.store !== stores[index]
-      )
-        return false;
-      index++;
-    }
-  }
-  return argument === projection.length;
-}
-
-/** Collects the stored traits of a parameter list in order, registering any that are new. */
-function fillViewBinding(
-  ctx: WorldContext,
-  scope: ViewScope | null,
-  params: QueryParameter[],
-  binding: ViewBinding
-) {
-  const { traits, instances, stores, written, projection, targets } = binding;
-  for (let i = 0; i < params.length; i++) {
-    const param = params[i];
-    if (isIdentifierPair(param) || isIdentifier(param)) continue;
-    if (isRelationPair(param)) {
-      if (typeof param.target === 'number') continue;
-      bindPairProjection(ctx, scope, param, binding);
-      continue;
-    }
-    if (isModifier(param) || isTraitField(param)) {
-      if (param.type === 'not') continue;
-      if (isSelectionModifier(param)) {
-        projection.push(param);
-        targets.push(undefined);
-        continue;
-      }
-      const read = isReadModifier(param);
-      if (read || isTraitField(param) || isGlobalModifier(param)) {
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const part = projectTerm(ctx, term, read, true);
-          if (!part) continue;
-          if (part.type === 'read') {
-            if (part.field) (binding.fields ??= [])[traits.length] = part.field;
-            traits.push(part.instance.trait);
-            instances.push(part.instance);
-            stores.push(part.instance.store);
-          }
-          projection.push(part);
-          targets.push(undefined);
-        }
-        continue;
-      }
-      for (let j = 0; j < param.traits.length; j++) {
-        const trait = param.traits[j];
-        if (trait[$internal].type === 'tag' || trait[$internal].relation) continue;
-        traits.push(trait);
-        projection.push(trait);
-        targets.push(undefined);
-        const instance = ensureTraitInstance(ctx, trait);
-        instances.push(instance);
-        written.push(instance);
-        stores.push(instance.store);
-      }
-    } else {
-      const trait = param as Trait;
-      if (trait[$internal].type === 'tag') continue;
-      traits.push(trait);
-      projection.push(trait);
-      targets.push(undefined);
-      const instance = ensureTraitInstance(ctx, trait);
-      instances.push(instance);
-      written.push(instance);
-      stores.push(instance.store);
-    }
-  }
+  return sameParams(binding.params, params) || projectView(ctx, scope, params, binding, 'match');
 }
 
 /**
- * A field always reads its owner. Row tags add no argument, while a global tag gates the walk.
- * Matching a cached binding must leave an unregistered trait alone.
+ * Interpret the selection in the same order when binding and when matching a cached binding.
+ * Only binding may register a trait. A row term has a store, other arguments have none.
  */
-function projectTerm(ctx: WorldContext, term: ReadTerm, read: boolean, register: boolean) {
-  const row = typeof term === 'function' || isTraitField(term);
-  const input = row ? term : term.inputs[0];
-  const field = typeof input === 'function' ? undefined : input;
-  const trait = typeof input === 'function' ? input : input.trait;
-  if (row && trait[$internal].type === 'tag') return null;
-  const instance = register
-    ? ensureTraitInstance(ctx, trait)
-    : getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
-  return internProjection(instance, row ? 'read' : read || field ? 'globalRead' : 'global', field);
+function projectView(
+  ctx: WorldContext,
+  scope: ViewScope | null,
+  params: QueryParameter[],
+  binding: ViewBinding,
+  mode: 'bind' | 'match'
+): boolean {
+  const { reads, instances, stores, written, projection, targets } = binding;
+  const bind = mode === 'bind';
+  let row = 0;
+  let argument = 0;
+  for (const param of params) {
+    if (isIdentifierPair(param) || isIdentifier(param)) continue;
+    if (isRelationPair(param)) {
+      if (typeof param.target === 'number') continue;
+      if (bind) bindPairProjection(ctx, scope, param, binding);
+      else if (!matchesPairProjection(ctx, scope, param, projection[argument], targets[argument]))
+        return false;
+      argument++;
+      continue;
+    }
+    const bare = typeof param === 'function';
+    if (!bare && param.type === 'not') continue;
+    if (!bare && isSelectionModifier(param)) {
+      if (bind) {
+        projection.push(param);
+        targets.push(undefined);
+      } else if (projection[argument++] !== param) return false;
+      continue;
+    }
+
+    // A Read lists its inputs in argument order. Other modifiers project their data traits.
+    const read = !bare && isReadModifier(param);
+    const single = bare || isTraitField(param) || isGlobalModifier(param);
+    const terms = single ? null : read ? param.inputs : param.traits;
+    const count = single ? 1 : terms!.length;
+    for (let j = 0; j < count; j++) {
+      const term: ReadTerm = single ? param : terms![j];
+      const global = typeof term !== 'function' && !isTraitField(term);
+      const input = global ? term.inputs[0] : term;
+      const field = typeof input === 'function' ? undefined : input;
+      const trait = typeof input === 'function' ? input : input.trait;
+      const context = trait[$internal];
+      if (!global && context.type === 'tag') continue;
+      if (!single && !read && context.relation) continue;
+
+      const instance = bind
+        ? ensureTraitInstance(ctx, trait)
+        : getTraitInstance(ctx.traitInstances, trait);
+      if (instance === undefined) return false;
+      const part = global
+        ? internProjection(instance, read || field ? 'globalRead' : 'global', field)
+        : read || field
+          ? internProjection(instance, 'read', field)
+          : trait;
+      if (!bind) {
+        if (projection[argument++] !== part) return false;
+        if (typeof part === 'function' && stores[row] !== instance.store) return false;
+        if (!global) row++;
+        continue;
+      }
+
+      projection.push(part);
+      targets.push(undefined);
+      if (global) continue;
+      if (typeof part === 'function') written.push(instance);
+      reads.push(typeof part !== 'function' && part.type === 'read' ? part : undefined);
+      instances.push(instance);
+      stores.push(field?.stride === 0 ? fieldPages(instance.store, field.key) : instance.store);
+    }
+  }
+  return bind || argument === projection.length;
 }
 
 /** Registers relation storage and resolves its target query once when a binding is created. */
@@ -287,12 +229,7 @@ function bindPairProjection(
   binding.targets.push(matches);
 }
 
-const projections = new WeakMap<
-  TraitInstance,
-  { [M in TraitProjection['type']]?: TraitProjection } & {
-    fields?: Map<TraitField, { read?: TraitProjection; globalRead?: TraitProjection }>;
-  }
->();
+const projections = new WeakMap<TraitInstance, Record<string, TraitProjection>>();
 
 /**
  * One interned entry per instance and mode, so bindings and iterator caches compare identity. An
@@ -306,18 +243,37 @@ function internProjection(
 ): TraitProjection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
-  const storage = instance.trait[$internal].storageKey;
-  if (field && (mode === 'read' || mode === 'globalRead')) {
-    const fields = (modes.fields ??= new Map());
-    let reads = fields.get(field);
-    if (!reads) fields.set(field, (reads = {}));
-    const entry = reads[mode];
-    if (entry?.storage === storage) return entry;
-    return (reads[mode] = { instance, type: mode, storage, field });
+  const context = instance.trait[$internal];
+  const storage = context.storageKey;
+  const key = field ? mode + field.id : mode;
+  const entry = modes[key];
+  if (entry?.storage === storage) return entry;
+  // Scalars need no cursor. A tuple cursor only binds or copies the selected column.
+  let cursor = context.cursor;
+  if (field) {
+    cursor =
+      field.stride === 0
+        ? undefined
+        : createCursorCompiler(instance.trait.schema, context.storage === 'table', [field.key]);
   }
-  const entry = modes[mode];
-  if (entry !== undefined && entry.storage === storage) return entry;
-  return (modes[mode] = { instance, type: mode, storage } as TraitProjection);
+  return (modes[key] = { instance, type: mode, storage, field, cursor });
+}
+
+/** Global values without a cursor are read once for each walk or tables call. */
+export function readGlobalValue(
+  ctx: WorldContext,
+  { instance, field }: ValueProjection,
+  eid: number
+) {
+  return field
+    ? readField(ctx, instance, field, eid)
+    : instance.trait[$internal].get(ctx, eid, instance.store);
+}
+
+/** The cursor bound to a read selection, or the trait's own cursor for a write. */
+export function rowCursor(binding: ViewBinding, index: number) {
+  const read = binding.reads[index];
+  return read ? read.cursor : binding.instances[index].trait[$internal].cursor;
 }
 
 /**

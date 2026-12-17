@@ -25,6 +25,7 @@ import type {
   EntityView,
   OrderedView,
   SortKeySelector,
+  ValueProjection,
   ViewBinding,
   ViewGet,
 } from '../view/types';
@@ -452,7 +453,7 @@ export type SelectionLayout = {
  */
 export type ColumnGlobals = {
   writable: boolean;
-  terms: { instance: TraitInstance; at: number; field?: TraitField }[];
+  terms: { part: ValueProjection; at: number }[];
 };
 
 export type TableEntry = [...any[], Table, number];

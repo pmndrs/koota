@@ -119,11 +119,11 @@ export function walksPages(query: QueryInstance, layout: SelectionLayout) {
 }
 
 function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {
-  const { traits, instances } = binding;
+  const { instances } = binding;
   let tables = 0;
   // Every entity the query takes holds each trait it requires, wherever the trait is stored.
   let required = true;
-  for (let i = 0; i < traits.length; i++) {
+  for (let i = 0; i < instances.length; i++) {
     if (instances[i].splits) tables++;
     if (!requiresTrait(query.masks, instances[i])) required = false;
   }
@@ -134,16 +134,14 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     else if (part.type === 'global' || part.type === 'globalRead') {
       globals ??= { writable: false, terms: [] };
       if (part.type === 'global') globals.writable = true;
-      const { instance } = part;
       globals.terms.push({
-        instance,
-        field: part.type === 'globalRead' ? part.field : undefined,
-        at: instance.trait[$internal].type === 'tag' ? -1 : argument++,
+        part,
+        at: part.instance.trait[$internal].type === 'tag' ? -1 : argument++,
       });
     }
   }
   const layout: SelectionLayout = {
-    storage: tables === 0 ? 'sparse' : tables === traits.length ? 'table' : 'mixed',
+    storage: tables === 0 ? 'sparse' : tables === instances.length ? 'table' : 'mixed',
     required,
     globals,
     packed: required && query.nodes !== null,

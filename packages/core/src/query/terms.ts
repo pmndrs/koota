@@ -8,7 +8,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { isTraitField, readField } from '../trait/field';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
-import type { TagTrait, Trait, TraitInstance } from '../trait/types';
+import type { TagTrait, Trait, TraitField, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesMaskWord, readHeld } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
@@ -170,18 +170,17 @@ function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilte
   const instance = ensureTraitInstance(ctx, typeof input === 'function' ? input : input.trait);
   // A stamped trait reports its writes, which is how a write reaches the query.
   ensureTraitStamps(ctx, instance);
-  if (isTraitField(input)) {
-    const tuple = input.stride ? [] : undefined;
-    const test = predicate as (value: unknown) => boolean;
-    return { instance, test: (eid) => test(readField(ctx, instance, input, eid, tuple)) };
-  }
-  const read = bindValueReader(ctx, instance);
+  const read = bindValueReader(ctx, instance, input);
   return { instance, test: (eid) => predicate(read(eid)) };
 }
 
-/** Reuse one complete record when reading a column-backed trait for a predicate. */
-function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
-  const traitCtx = instance.trait[$internal];
+/** Each predicate borrows one buffer for a tuple or a whole schema record. */
+function bindValueReader(ctx: WorldContext, instance: TraitInstance, input: Trait | TraitField) {
+  if (isTraitField(input)) {
+    const tuple = input.stride ? [] : undefined;
+    return (eid: number) => readField(ctx, instance, input, eid, tuple);
+  }
+  const traitCtx = input[$internal];
   if (traitCtx.type !== 'soa') return (eid: number) => traitCtx.get(ctx, eid, instance.store);
   let record: ReturnType<typeof traitCtx.get>;
   return (eid: number) => {

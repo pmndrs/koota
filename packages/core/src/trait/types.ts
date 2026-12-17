@@ -190,11 +190,17 @@ export type TraitField<S extends Schema = any, K extends string = string> = {
   readonly [$stable]: true;
 };
 
-export type FieldValue<F extends TraitField> = TraitRecordFromSchema<F['trait']['schema']>[F['key'] &
-  keyof TraitRecordFromSchema<F['trait']['schema']>];
+// Keep the schema and key together when a caller chooses between different fields.
+type FieldAt<T, K> = T[K & keyof T];
 
-export type FieldCursor<F extends TraitField> = ReadonlySchemaCursor<F['trait']['schema']>[F['key'] &
-  keyof ReadonlySchemaCursor<F['trait']['schema']>];
+export type FieldValue<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<TraitRecordFromSchema<S>, K> : never;
+
+export type FieldCursor<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<ReadonlySchemaCursor<S>, K> : never;
+
+export type FieldPages<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<ReadonlyStore<Store<S>>, K> : never;
 
 type TraitFields<S extends Schema> = S extends AoSFactory | Record<string, never>
   ? Record<never, never>
@@ -294,8 +300,6 @@ export type ExtractStore<T extends Trait> = T extends {
 }
   ? Store
   : never;
-type FieldStore<F extends TraitField> = ReadonlyStore<ExtractStore<F['trait']>>;
-export type FieldPages<F extends TraitField> = FieldStore<F>[F['key'] & keyof FieldStore<F>];
 
 export type ExtractIsTag<T extends Trait> = T extends { [$internal]: { type: 'tag' } } ? true : false;
 

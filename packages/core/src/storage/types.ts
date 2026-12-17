@@ -223,6 +223,8 @@ export type LookupSource = {
 
 /** Creates runtime cursors and compiles the storage code that drives them during a walk. */
 export type CursorCompiler = {
+  /** One bound column is enough to test whether a table holds the trait. */
+  readonly firstKey: string;
   create(): CursorSet;
   /** A write cursor for one row that stays bound for a whole walk. */
   createFixed(): object;
