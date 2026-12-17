@@ -18,7 +18,7 @@ export function updateGas(world: World) {
   const full = timeActions(world).allActive(bodies);
   const { shortenStep } = bodyActions(world);
 
-  gasActions(world).refreshTree(full, (view, particles, forces, steps, count) => {
+  gasActions(world).refreshTree(full, (view, particles, forces, steps, count, starts) => {
     // Sleeping kernels still move with their particles.
     if (!count) return refreshReach(view);
     const { active } = view.order;
@@ -40,22 +40,21 @@ export function updateGas(world: World) {
       gas.energy = Math.max(gas.energy - (gas.energyRate * cut) / 2, 0);
     }
 
-    // The workers were handed whole tables back to back, so a row is found there by where its
-    // table starts.
-    const starts: number[] = [];
-    for (const [, { id }, offset] of sleeping.tables()) starts[id] = offset;
     writeBack(world, view, particles, forces, steps, starts);
   });
 }
 
-/** Hands the active particles what the workers solved for them. */
+/**
+ * Hands the active particles what the workers solved for them. The workers were handed whole
+ * tables back to back, so a row is found there by where its table starts.
+ */
 function writeBack(
   world: World,
   view: GasView,
   particles: Columns<typeof GasParticle>,
   forces: Columns<typeof GasForce>,
   steps: Columns<typeof GasStep>,
-  starts: number[]
+  starts: readonly number[]
 ) {
   world.query(Active, Gas, Acceleration, Clock, Row).each((gas, acceleration, clock, row) => {
     const source = starts[row.table.id] + row.index;

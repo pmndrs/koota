@@ -43,7 +43,8 @@ type GasSolve = (
   particles: Columns<typeof GasParticle>,
   forces: Columns<typeof GasForce>,
   steps: Columns<typeof GasStep>,
-  count: number
+  count: number,
+  starts: readonly number[]
 ) => void;
 
 export const gasActions = createActions((world) => {
@@ -52,6 +53,8 @@ export const gasActions = createActions((world) => {
   // Mass, metal mass and momentum due to each leaf slot, and whether its particle is still gas.
   let gains = new Float64Array(0);
   let live = new Uint8Array(0);
+  // Where each body table begins in the worker inputs, by table id.
+  const starts: number[] = [];
 
   // The leaf slot a body was given when the tree was built, or -1 for a body that is not in it.
   function slotOf({ state, order }: GasView, body: Entity) {
@@ -67,7 +70,8 @@ export const gasActions = createActions((world) => {
   ) {
     let active = 0;
     const tables = bodies.select(R(Velocity, Mass, Gas, Clock, Global(Time))).tables();
-    for (const [velocity, mass, gas, { start, end }, { now }, { count }, offset] of tables) {
+    for (const [velocity, mass, gas, { start, end }, { now }, { id, count }, offset] of tables) {
+      starts[id] = offset;
       particles.mass.set(mass.value.subarray(0, count), offset);
       particles.vx.set(velocity.x.subarray(0, count), offset);
       particles.vy.set(velocity.y.subarray(0, count), offset);
@@ -109,7 +113,7 @@ export const gasActions = createActions((world) => {
         const scratch = tree.points.select(GasParticle, GasForce, GasStep);
         for (const [particles, forces, steps] of scratch.tables()) {
           const count = gatherParticles(view, particles, steps);
-          solve(view, particles, forces, steps, count);
+          solve(view, particles, forces, steps, count, starts);
         }
       });
     },
