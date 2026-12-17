@@ -11,6 +11,7 @@ import {
   Self,
   trait,
   type Entity,
+  type QueryParameter,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
@@ -448,6 +449,16 @@ describe('Query', () => {
     expect(first.get(Position)!.x).toBe(11);
     expect(second.get(Tags)!.list).toEqual(['second']);
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('walks a query whose parameters are listed at runtime', () => {
+    const params: QueryParameter[] = [Position, Self];
+    const entity = world.spawn(Position({ x: 3 }));
+    const seen: unknown[] = [];
+
+    world.query(...params).each((position, walked) => seen.push(position.x, walked));
+
+    expect(seen).toEqual([3, entity]);
   });
 
   it('should get all queryable entities from an emtpy query', () => {

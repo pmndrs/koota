@@ -97,6 +97,11 @@ export type ViewGet<T extends QueryParameter[]> = QueryParameter[] extends T
       : (entity: Entity) => LookupValue<InstancesFromParameters<T, false>>
     : never;
 
+/** What each calls. A selection of no known length takes any callback. */
+export type EachCallback<T extends QueryParameter[]> = number extends T['length']
+  ? (...args: any[]) => void
+  : (...args: InstancesFromParameters<T>) => void;
+
 /** Implementation signature behind each view's typed get. */
 export type Lookup = (entity: Entity) => unknown;
 
@@ -133,7 +138,7 @@ export interface EntityView<T extends QueryParameter[] = QueryParameter[]> {
    * Relation target arrays are read only and hold until the callback returns. A wildcard pair
    * passes the relation's own list, so writing to it corrupts the relation.
    */
-  each(callback: (...args: InstancesFromParameters<T>) => void): this;
+  each(callback: EachCallback<T>): this;
   /** Selects accessors without filtering. Every entity must carry the selected traits. */
   select<U extends QueryParameter[]>(...params: U): EntityView<U>;
   /** Whether the entity is in the view. */

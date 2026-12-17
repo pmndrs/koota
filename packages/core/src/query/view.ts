@@ -310,9 +310,11 @@ export function bindQueryView(
   query: QueryInstance,
   params: QueryParameter[]
 ): QueryView<any> {
-  const binding = query.viewBindings[0];
-  if (binding !== undefined && binding.params === params && binding.view !== null) {
-    return binding.view as View;
+  // A parameter list keeps its identity between runs, so each projection finds its own binding.
+  const bindings = query.viewBindings;
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = bindings[i];
+    if (binding.params === params && binding.view !== null) return binding.view as View;
   }
   return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params));
 }
