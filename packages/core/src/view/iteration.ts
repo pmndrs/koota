@@ -190,9 +190,9 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       return 'rw';
     }
     if (part.type === 'index') {
-      // Lists have i already. A walk across tables counts only the rows it visits.
+      // A single list already has i. A walk across lists or tables counts the rows it visits.
       countIndex = chained;
-      return chained ? 'ordinal' : 'i';
+      return null;
     }
     if (part.type === 'self') {
       self = true;
@@ -262,7 +262,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
     globals.push(...globalBind);
   }
-  if (countIndex) globals.push('var ordinal = 0;');
   if (givesRow) globals.push('var rw = buffers.row;');
   const tableOfRun = givesRow ? 'rw.table = readTable(ctx, pg);' : '';
   const rowOfRun = givesRow ? 'rw.index = row;' : '';
@@ -286,16 +285,20 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     ${hoist.join('\n    ')}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
-  const call = `callback(${projectedArgs.filter(Boolean).join(', ')});`;
+  const call = (count: boolean) =>
+    `callback(${projectedArgs
+      .map((arg) => arg ?? (count ? 'ordinal' : 'i'))
+      .filter(Boolean)
+      .join(', ')});`;
   // The step for one entity is the same under every loop. An observed walk adds what runs before
   // and after the callback.
-  const step = (kind: CursorKind, row: string, entity = 'entity') => `
+  const step = (kind: CursorKind, row: string, entity = 'entity', count = false) => `
       ${seek.join('\n      ')}
       ${read.join('\n      ')}
       ${row}
       ${kind === 'write' ? snapshot.join('\n      ') : ''}
-      ${call}
-      ${countIndex ? 'ordinal++;' : ''}
+      ${call(count)}
+      ${count ? 'ordinal = (ordinal + 1) | 0;' : ''}
       ${kind === 'write' ? detect.map((emit) => emit(entity)).join('\n      ') : ''}`;
 
   const loop = (body: string, observed = false) => {
@@ -339,10 +342,9 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   const runLoop = (kind: CursorKind, binds: string[]) => {
     // A tracked walk that needs no entity otherwise reads it only after a write.
     const handles = self || binds.length > 0 ? 'row' : kind === 'write' ? 'run' : 'none';
-    // With marks, the page switch test needs the number visited. Reuse Index when requested.
-    const count = kind === 'plain' && swaps && marks !== null && !countIndex;
-    let body = step(kind, rowOfRun, handles === 'row' ? 'entity' : 'members[row]');
-    if (count) body += 'ordinal++;';
+    // With marks, the page switch test needs the number visited even without Index.
+    const count = countIndex || (kind === 'plain' && swaps && marks !== null);
+    const body = step(kind, rowOfRun, handles === 'row' ? 'entity' : 'members[row]', count);
     const loop = compileTableRunLoop(table, binds, body, marks, handles, tableOfRun);
     return count ? `var ordinal = 0; ${loop}` : loop;
   };
@@ -419,6 +421,15 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   // that lie in runs come as the one list there is and are walked as rows, through guardWalk,
   // which ends the walk when the callback throws. Any other lists are walked by entity, in one
   // loop that reads the world traits once for them all.
+  const lists = (kind: CursorKind) => {
+    const body = step(kind, rowOfEntity, 'entity', countIndex);
+    return `${countIndex ? 'var ordinal = 0;' : ''}
+    var all = buffers.lists, lens = buffers.lengths;
+    for (var n = 0; n < count; n++) {
+      var entities = all[n], length = lens[n];
+      ${kind === 'plain' ? loop(guard(body)) : loop(body, true)}
+    }`;
+  };
   const several = `if (count === 0) return;
     ${
       rowed
@@ -428,11 +439,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     }
     ${setup('plain')}
     ${begin('plain')}
-    var all = buffers.lists, lens = buffers.lengths;
-    for (var n = 0; n < count; n++) {
-      var entities = all[n], length = lens[n];
-      ${loop(guard(plain))}
-    }
+    ${lists('plain')}
     ${ended}`;
   const track =
     setup('write') + begin('write') + tracking + loop(observed, true) + finish + 'return changed;';
@@ -447,11 +454,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     ${setup('write')}
     ${begin('write')}
     ${tracking}
-    var all = buffers.lists, lens = buffers.lengths;
-    for (var n = 0; n < count; n++) {
-      var entities = all[n], length = lens[n];
-      ${loop(observed, true)}
-    }
+    ${lists('write')}
     ${finish}
     return changed;`;
 
