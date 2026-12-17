@@ -131,6 +131,31 @@ const parent = world.defer(() => {
 world.query(ChildOf(parent)).length // 1
 ```
 
+## Systems
+
+A system is a function of the world, such as one step of a frame. `system` wraps one and returns a function you call the same way. Extra arguments and the return value pass through.
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world, speed) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta * speed
+  })
+})
+
+updateMovement(world, 2)
+```
+
+A system reads and writes the world like any function. While it runs, the queries it makes are its own.
+
+Koota compiles a walk for each query. Functions that walk one query with different callbacks share that walk and slow each other down several times over. A system gets a walk of its own for each query it makes, so one never slows another.
+
+A system called inside another keeps walks of its own. A query view made outside a system and walked inside one stays shared.
+
+> [!NOTE]
+> A system is made once, at module level. Each one keeps compiled walks, so do not create systems in a loop or per frame. An `async` system is its own only until its first `await`.
+
 ## Reset and destroy
 
 ```js

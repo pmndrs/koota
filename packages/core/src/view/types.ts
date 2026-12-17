@@ -200,6 +200,8 @@ export type ViewBinding = {
   chained: boolean;
   /** The scope's row filter, which its walk of rows is compiled with. */
   filter: MarkTest | null;
+  /** The system the binding belongs to. Only queries made while that system runs find it. */
+  owner: object | null;
 };
 
 /** What a supplier's live view tells a walk of its sequence. */

@@ -128,9 +128,12 @@ class View implements QueryView<any> {
     removeTraitsFromView(this, traits);
   }
 
-  /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
+  /**
+   * Views are cached per binding on the query, so selecting every frame allocates nothing. A
+   * selection of a system's view belongs to the same system.
+   */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    const binding = ensureViewBinding(this.ctx, this.query, params);
+    const binding = ensureViewBinding(this.ctx, this.query, params, this.binding.owner);
     if (binding === this.binding) return this as unknown as QueryView<U>;
     return ensureLiveView(this.ctx, this.query, binding) as unknown as QueryView<U>;
   }
@@ -304,17 +307,43 @@ function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBi
   return view;
 }
 
-/** Resolves the live view for this run's parameters. */
+/**
+ * Resolves the live view for this run's parameters. The first binding of a query is the one this
+ * looks at, and it belongs to code outside any system once such code runs the query, and before
+ * that to the first system that did.
+ */
 export function bindQueryView(
   ctx: WorldContext,
   query: QueryInstance,
   params: QueryParameter[]
 ): QueryView<any> {
   const binding = query.viewBindings[0];
-  if (binding !== undefined && binding.params === params && binding.view !== null) {
+  if (
+    binding !== undefined &&
+    binding.owner === ctx.system &&
+    binding.params === params &&
+    binding.view !== null
+  ) {
     return binding.view as View;
   }
-  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params));
+  return findQueryView(ctx, query, params);
+}
+
+/** A system that shares its query finds its own view past the first binding. */
+function findQueryView(
+  ctx: WorldContext,
+  query: QueryInstance,
+  params: QueryParameter[]
+): QueryView<any> {
+  const owner = ctx.system;
+  const bindings = query.viewBindings;
+  for (let i = 1; i < bindings.length; i++) {
+    const binding = bindings[i];
+    if (binding.owner === owner && binding.params === params && binding.view !== null) {
+      return binding.view as View;
+    }
+  }
+  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params, owner));
 }
 
 function runQueryInstance<T extends QueryParameter[]>(

@@ -115,6 +115,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     walkBuffers: [],
     walkDepth: 0,
     actionInstances: [],
+    system: null,
     notQueries: [],
     unlistedQueries: [],
     tableHandles: [],
