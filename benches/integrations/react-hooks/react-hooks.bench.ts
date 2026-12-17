@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import './setup-dom';
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, type Entity } from 'koota';
+import { createWorld, Index, trait, type Entity } from 'koota';
 import { useTrait, WorldProvider } from 'koota/react';
 import { createElement as h } from 'react';
 import { COUNT } from '../../size';
@@ -47,9 +47,8 @@ group(`React useTrait ${COUNT} @react @hooks`, () => {
         flushSync(() => {
           if (step === 0) render();
           else {
-            let i = 0;
-            world.query(Position).each((position) => {
-              if (i++ % step === 0) position.x++;
+            world.query(Position, Index).each((position, i) => {
+              if (i % step === 0) position.x++;
             });
           }
         });
