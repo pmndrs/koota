@@ -46,8 +46,8 @@ catalogs:
       specifier: ^31.1.0
       version: 31.1.0
     math:
-      specifier: 0.0.0-canary-20261203-14f51529
-      version: 0.0.0-canary-20261203-14f51529
+      specifier: 0.0.0-canary-20261216-4fdbb02a
+      version: 0.0.0-canary-20261216-4fdbb02a
     react:
       specifier: ^19.3.1
       version: 19.3.1
@@ -122,7 +122,7 @@ importers:
         version: link:../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -153,7 +153,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
       three:
         specifier: 'catalog:'
         version: 0.187.0
@@ -181,7 +181,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -215,7 +215,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -243,7 +243,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -336,7 +336,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
       three:
         specifier: 'catalog:'
         version: 0.187.0
@@ -404,7 +404,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261203-14f51529
+        version: 0.0.0-canary-20261216-4fdbb02a
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -2066,8 +2066,8 @@ packages:
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
-  math@0.0.0-canary-20261203-14f51529:
-    resolution: {integrity: sha512-+ysu+iNSobIGsXbAnCjUFDchzasNSnpxOC7ZstMj65I4GtX5GzxaYienAyGYHOsmRU7BrFKHmAoGmRrsQZWTFw==}
+  math@0.0.0-canary-20261216-4fdbb02a:
+    resolution: {integrity: sha512-ASlupk9Awx+EirwGhpMDS2501Qou5cZtO8fBPI1M+lXJUho/1H0JLP6vtC/AAN6J2Cxt0E+DpH5K87IO7oWufQ==}
 
   merge2@1.4.1:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
@@ -3719,7 +3719,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  math@0.0.0-canary-20261203-14f51529: {}
+  math@0.0.0-canary-20261216-4fdbb02a: {}
 
   merge2@1.4.1: {}
 
