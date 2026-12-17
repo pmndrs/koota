@@ -97,6 +97,20 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let paged = false;
   let givesRow = false;
 
+  // Optional table columns can mask a missing row independently. Required columns agree on it.
+  let scalars = 0;
+  if (requiredTables) {
+    for (const trait of traits) {
+      const { storage, cursor } = trait[$internal];
+      if (storage === 'table' && cursor?.scalar) scalars++;
+    }
+  }
+  const bindRow: string[] | undefined = scalars > 1 ? [] : undefined;
+  if (bindRow) {
+    hoist.push('var at = buffers.offset;');
+    seek.push('at.index = row;');
+  }
+
   // Whether each walked trait is only read, in trait order.
   const reads: boolean[] = [];
   for (const part of projection) {
@@ -118,7 +132,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const c = `c${j}`;
     const packed =
       traitCtx.storage === 'table'
-        ? compileTableCursor(j, `s${j}`, c, `r${j}`, traits[j])
+        ? compileTableCursor(j, `s${j}`, c, `r${j}`, traits[j], bindRow)
         : undefined;
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
@@ -301,8 +315,10 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       ${count ? 'ordinal = (ordinal + 1) | 0;' : ''}
       ${kind === 'write' ? detect.map((emit) => emit(entity)).join('\n      ') : ''}`;
 
+  // Bind inside the walk so V8 can reuse the row register for each cursor's scalar fields.
+  const start = bindRow?.join(' ') ?? '';
   const loop = (body: string, observed = false) => {
-    if (table.length > 0) return compileTableLoop(table, rebind, body, requiredTables);
+    if (table.length > 0) return start + compileTableLoop(table, rebind, body, requiredTables);
     if (rebind.length > 0) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
@@ -345,7 +361,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     // With marks, the page switch test needs the number visited even without Index.
     const count = countIndex || (kind === 'plain' && swaps && marks !== null);
     const body = step(kind, rowOfRun, handles === 'row' ? 'entity' : 'members[row]', count);
-    const loop = compileTableRunLoop(table, binds, body, marks, handles, tableOfRun);
+    const loop = start + compileTableRunLoop(table, binds, body, marks, handles, tableOfRun);
     return count ? `var ordinal = 0; ${loop}` : loop;
   };
   const dense = (kind: CursorKind) => `function bind_${kind}(buffers, stores) {
@@ -487,6 +503,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     tracks: ${chained ? `function tracks(ctx, count, callback, buffers, stores) {${tracks}}` : 'undefined'},
     bind: ${rowed ? 'bind_plain' : 'undefined'},
     ranged: ${rowed},
+    shared: ${bindRow !== undefined},
     bindPages: ${byPage ? 'bind_pages' : 'undefined'},
   };`
   )(
@@ -786,6 +803,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     denseTracked: undefined,
     paged: undefined,
     cursors: [],
+    offset: undefined,
     targetSnapshots: [],
     globals: [],
     row: undefined,
@@ -848,10 +866,16 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     buffers.binding = binding;
     return;
   }
+  const previous = buffers.iterators?.shared;
+  buffers.iterators = binding.iterators ??=
+    binding.scope === null ? ensureListIterators(binding) : compileViewIterators(binding);
+  const shared = buffers.iterators.shared;
+  // Keep the row store clear of array length and typed array buffer slots.
+  if (shared) buffers.offset ??= { pad0: 0, pad1: 0, pad2: 0, index: 0 };
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
-    if (prepared?.[i] === trait) continue;
-    cursors[i] = trait[$internal].cursor?.create();
+    if (previous === shared && prepared?.[i] === trait) continue;
+    cursors[i] = trait[$internal].cursor?.create(shared);
   }
   cursors.length = traits.length;
   buffers.globals.length = 0;
@@ -867,8 +891,6 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     }
   }
   buffers.binding = binding;
-  buffers.iterators = binding.iterators ??=
-    binding.scope === null ? ensureListIterators(binding) : compileViewIterators(binding);
 }
 
 /** Only tracked walks take atomic snapshots, so only they drop the user objects held in them. */

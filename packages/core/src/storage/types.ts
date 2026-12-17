@@ -223,7 +223,9 @@ export type LookupSource = {
 
 /** Creates runtime cursors and compiles the storage code that drives them during a walk. */
 export type CursorCompiler = {
-  create(): CursorSet;
+  /** Whether the cursor has a row offset for scalar fields. */
+  scalar: boolean;
+  create(shared?: boolean): CursorSet;
   /** A write cursor for one row that stays bound for a whole walk. */
   createFixed(): object;
   /**
@@ -244,7 +246,13 @@ export type CursorCompiler = {
     store: Store<any>,
     visit: (record: object | undefined, index: number) => void
   ): (entities: readonly Entity[]) => void;
-  compile(cursor: string, store: string, page?: string, offset?: string): CursorSource;
+  compile(
+    cursor: string,
+    store: string,
+    page?: string,
+    offset?: string,
+    bindRow?: string[]
+  ): CursorSource;
   /**
    * The bind for a walk that keeps a cursor of its own for each page, in a list by page that the
    * pool local names. A page change then takes the page's cursor, where the bind of one cursor

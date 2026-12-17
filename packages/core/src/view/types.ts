@@ -356,6 +356,8 @@ export type ViewIterators = {
   bind: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
   /** Whether the selection can be walked row by row, as runs of rows. */
   ranged: boolean;
+  /** Required table cursors advance together when two or more have scalar fields. */
+  shared: boolean;
   /**
    * Makes the walk by page of entity ids for a set of buffers. Undefined unless every selected
    * trait is stored by entity id.
@@ -384,6 +386,8 @@ export type IterationBuffers = {
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */
   cursors: (CursorSet | undefined)[];
+  /** Row offset shared by required table cursors for this walk depth. */
+  offset: { pad0: number; pad1: number; pad2: number; index: number } | undefined;
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
   targetSnapshots: Entity[][];
   /** The cursor, copy or stored value of each world trait this walk hands over, by projection position. */

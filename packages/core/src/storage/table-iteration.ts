@@ -14,7 +14,8 @@ export function compileTableCursor(
   store: string,
   cursor: string,
   record: string,
-  trait: Trait
+  trait: Trait,
+  bindRow?: string[]
 ): { column: TableCursor; source: CursorSource | undefined; read: string } {
   const compiler = trait[$internal].cursor;
   if (compiler === undefined) {
@@ -24,7 +25,7 @@ export function compileTableCursor(
       read: `var ${record} = records${index}[to${index}];`,
     };
   }
-  const source = compiler.compile(cursor, store, `tb${index}`, `to${index}`);
+  const source = compiler.compile(cursor, store, `tb${index}`, `to${index}`, bindRow);
   const key = JSON.stringify(Object.keys(trait.schema)[0]);
   return {
     column: { index, bind: source.bind, probe: `${store}[${key}][tp]` },

@@ -97,7 +97,9 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let prefix = '$';
   while (keys.some((key) => key.startsWith(prefix))) prefix += '$';
 
+  const scalar = strides.some((stride) => stride === 0);
   let Cursors: (new () => CursorSet) | undefined;
+  let Shared: (new () => CursorSet) | undefined;
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
   const Lookups: Partial<Record<CursorKind | 'read', new (...bound: unknown[]) => object>> = {};
@@ -105,7 +107,12 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let reader: CursorCompiler['createReader'] | undefined;
   let tableReader: CursorCompiler['createTableReader'] | undefined;
   return {
-    create() {
+    scalar,
+    create(shared = false) {
+      if (shared && table && scalar) {
+        Shared ??= compileCursorSetClass(keys, strides, columns, prefix, true);
+        return new Shared();
+      }
       Cursors ??= compileCursorSetClass(keys, strides, columns, prefix);
       return new Cursors();
     },
@@ -114,7 +121,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
         const bound = new Map<string, unknown>();
         Fixed = compileOnce<new () => object>(
           `'use strict';
-          ${createCursorClassSource(bound, 'Fixed', keys, strides, columns, prefix, 'write', true)}
+          ${createCursorClassSource(bound, 'Fixed', keys, strides, columns, prefix, 'write', 'fixed')}
           return Fixed;`,
           bound
         );
@@ -260,12 +267,15 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       const first = strides[0] === 0 ? `${prefix}0` : `${prefix}t0.${prefix}a`;
       return `${cursor} = ${pool}[pg]; if (${cursor}.${first} === null) { ${stored.join(' ')} } ${tuples.join(' ')}`;
     },
-    compile(cursor, store, page = 'pg', offset = 'off') {
+    compile(cursor, store, page = 'pg', offset = 'off', bindRow) {
       let hoist = '';
       const init: string[] = [];
       const bind: string[] = [];
       const seek: string[] = [];
-      if (strides.some((stride) => stride === 0)) seek.push(`${cursor}.${prefix}o = ${offset};`);
+      if (scalar) {
+        if (bindRow) bindRow.push(`${cursor}.${prefix}o = at;`);
+        else seek.push(`${cursor}.${prefix}o = ${offset};`);
+      }
 
       // Scalar fields of a growing table share one page with tables. Other columns bind directly.
       if (columns.some((column, k) => column.growing && strides[k] === 0)) {
@@ -309,14 +319,15 @@ function compileCursorSetClass(
   keys: string[],
   strides: number[],
   columns: CursorColumn[],
-  prefix: string
+  prefix: string,
+  shared = false
 ): new () => CursorSet {
   const bound = new Map<string, unknown>();
   return compileOnce(
     `'use strict';
-    ${createCursorClassSource(bound, 'Write', keys, strides, columns, prefix, 'write')}
-    ${createCursorClassSource(bound, 'Plain', keys, strides, columns, prefix, 'plain')}
-    ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
+    ${createCursorClassSource(bound, 'Write', keys, strides, columns, prefix, 'write', shared ? 'shared' : 'own')}
+    ${createCursorClassSource(bound, 'Plain', keys, strides, columns, prefix, 'plain', shared ? 'shared' : 'own')}
+    ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read', shared ? 'shared' : 'own')}
     function Cursors() { this.write = new Write(); this.plain = new Plain(); this.read = new Read(); }
     return Cursors;`,
     bound
@@ -575,20 +586,22 @@ function createCursorClassSource(
   columns: CursorColumn[],
   prefix: string,
   kind: CursorKind | 'read',
-  fixed = false
+  offsetKind: 'fixed' | 'own' | 'shared' = 'own'
 ) {
   // Schema fields are enumerable own properties. Every cursor of this kind shares their accessors.
   const slots: string[] = [];
-  const owner = JSON.stringify([Cursor, keys, strides, columns, prefix]);
+  const owner = JSON.stringify([Cursor, keys, strides, columns, prefix, offsetKind]);
+  const shared = offsetKind === 'shared';
+  const row = shared ? `this.${prefix}o.index` : `this.${prefix}o`;
   const accessors = keys.map((key, k) => {
     const data = columns[k].growing
       ? `this.${prefix}page[${JSON.stringify(key)}]`
       : `this.${prefix}${k}`;
-    let get = `return ${data}[this.${prefix}o];`;
+    let get = `return ${data}[${row}];`;
     let set =
       kind === 'write'
-        ? `var p = ${data}, o = this.${prefix}o; ${trackedWrite('p[o]', 'v', `this.${prefix}changed = true;`, columns[k].narrows)}`
-        : `${data}[this.${prefix}o] = v;`;
+        ? `var p = ${data}, o = ${row}; ${trackedWrite('p[o]', 'v', `this.${prefix}changed = true;`, columns[k].narrows)}`
+        : `${data}[${row}] = v;`;
     if (strides[k] === 0) {
       if (!columns[k].growing) slots.push(hidden(`${prefix}${k}`, 'null'));
     } else {
@@ -614,9 +627,14 @@ function createCursorClassSource(
     slots.unshift(hidden(`${prefix}page`, 'null'));
   // Keep per-row writes clear of the offsets V8 uses for array length and typed array buffers.
   // A fixed cursor keeps its offset and change flag clear of the row cursor's writes too.
-  const offset = fixed ? 5 : 3;
+  const offset = offsetKind === 'fixed' ? 5 : 3;
   while (slots.length < offset) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
-  slots.splice(offset, 0, hidden(`${prefix}o`, '0'), hidden(`${prefix}changed`, 'false'));
+  slots.splice(
+    offset,
+    0,
+    hidden(`${prefix}o`, shared ? 'null' : '0'),
+    hidden(`${prefix}changed`, 'false')
+  );
   // The accessors are kept in an object with a constructor of its own. A literal with the schema's
   // keys would share its shape with an app's own objects that have the same keys.
   return `function ${Cursor}FieldSet() { ${accessors.join(' ')} }
