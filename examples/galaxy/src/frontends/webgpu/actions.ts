@@ -1,4 +1,5 @@
 import { createActions, getEntityId } from 'koota';
+import { vec3 } from 'math/view';
 import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
@@ -25,9 +26,7 @@ export const spriteActions = createActions((world) => ({
       });
     // Dark matter gives no light of its own, so it is shown the same faint blue throughout
     world.query(Sprite, DarkMatter).each((sprite) => {
-      sprite.light.$0 = 0.3 * 0.08;
-      sprite.light.$1 = 0.35 * 0.08;
-      sprite.light.$2 = 0.65 * 0.08;
+      vec3.set(sprite.light, 0.3 * 0.08, 0.35 * 0.08, 0.65 * 0.08);
       sprite.size = 0.2;
     });
   },

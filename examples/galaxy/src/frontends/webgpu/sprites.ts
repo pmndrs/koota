@@ -1,4 +1,5 @@
 import { type Cursor, R, type ReadonlyColumns, type World } from 'koota';
+import { vec3 } from 'math/view';
 import { Mass, Position, Velocity } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
 import { Gas } from '../../gas/traits';
@@ -58,9 +59,7 @@ export function placeLuminous(world: World) {
   }
   measureStars(world);
   world.query(Sprite, R(Position, Velocity, Star)).each((sprite, { x, y, z }, velocity, { age }) => {
-    sprite.position.$0 = x;
-    sprite.position.$1 = y;
-    sprite.position.$2 = z;
+    vec3.set(sprite.position, x, y, z);
     spreadStar(sprite, age, velocity.x, velocity.y, velocity.z);
   });
 }
