@@ -69,7 +69,7 @@ actions(world).spawnPlayer()
 - Use `R(Global(Time))` with `each` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
 - Loop over `query.tables()` as `[position, velocity, { count, entities }, offset]`. Use only rows below `count`. Row `i` belongs to `entities[i]`. `offset` counts the rows of earlier tables, so upload at destination row `offset`. Tables are good until a structural change and the array is reused by the next call, so use them right away and wrap a loop that spawns, adds, removes or destroys in `world.defer`.
 - `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. The call that brings a trait back to tables throws while a walk or hook holds rows, and moves rows of tables already taken from other queries. Use `each` for sparse filters or sorted results. A sort keyed on a written column refreshes on its next read.
-- Use `table.destroy(n)` for the last `n` entities or `table.destroyAll()` for the whole table.
+- A table is data: `id`, `revision`, `count` and `entities`. Destroy through the query with `view.destroy(count)` or `view.destroyAll()`.
 - Select `Row` to get an entity's table and row from `each` or `get`, in any query: `world.query(IsActive, Position, Row).each((position, row) => ...)` or `bodies.select(Row).get(entity)`. `row.table.entities[row.index]` is the entity. To index a buffer filled from `tables()`, save `starts[table.id] = offset` in that loop and read `starts[row.table.id] + row.index`. The row moves on with the walk.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
@@ -92,7 +92,7 @@ actions(world).spawnPlayer()
 **Queries**
 
 - `world.query(...)` returns a live view. Use `view.toArray()` to keep a copy of the current matches.
-- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` to change every match in one call. `add` preserves existing values.
+- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` to change every match in one call. `add` preserves existing values. `view.destroy(count)` destroys up to `count` of the matches, and which ones is not promised.
 - A deferred batch finds its matches when it runs. For example, `world.query(Position).add(Velocity)` includes entities spawned with `Position` earlier in the same scope. On sorted views, hooks run in view order.
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.

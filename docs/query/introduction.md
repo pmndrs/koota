@@ -47,6 +47,7 @@ Use the view to walk matches one at a time or change them in a batch.
 | [Add traits to every match](#adding-and-removing-traits-on-query-matches)      | `moving.add(IsActive)`    |
 | [Remove traits from every match](#adding-and-removing-traits-on-query-matches) | `moving.remove(IsActive)` |
 | [Destroy every match](#destroying-query-matches)                               | `moving.destroyAll()`     |
+| [Destroy a number of matches](#destroying-query-matches)                       | `moving.destroy(100)`     |
 
 Read `moving.length` for the count or `moving.first` for the first entity. Use `moving.toArray()` to keep a copy of the current entity handles.
 
@@ -130,9 +131,7 @@ Use `each` for sparse traits and filters, `Where`, tracking queries or sorted re
 
 Writes bypass change detection. Use `count` even when an array has spare capacity.
 
-`table.destroy(n)` destroys the last `n` entities in this table, starting from the end. Inside `world.defer` it waits like any other change. Pass a non-negative safe integer. Zero does nothing and a count larger than the table clears it. Use `table.destroyAll()` to clear just this table or `query.destroyAll()` to clear all matches.
-
-Both table methods target the entities visible in the table. Earlier deferred changes can move those entities, but replacements are safe. Normal removal hooks and relationship cascades still run.
+A table is data. To destroy entities, use [`destroy` or `destroyAll`](#destroying-query-matches) on the query.
 
 To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
 
@@ -182,6 +181,14 @@ Koota can move whole tables together when the change uses constant defaults and 
 
 ```js
 world.query(IsDead).destroyAll()
+```
+
+`destroy(count)` destroys up to `count` of them. Which ones is not promised. Koota takes the cheapest, from the end of the query's tables. Pass a non-negative safe integer. Zero does nothing and a count past the matches destroys them all.
+
+```js
+// Trim the particles to a limit
+const particles = world.query(IsParticle)
+if (particles.length > limit) particles.destroy(particles.length - limit)
 ```
 
 ### Deferred batch operations

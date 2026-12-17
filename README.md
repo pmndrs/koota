@@ -1081,8 +1081,6 @@ for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
 }
 ```
 
-Use `table.destroy(n)` to destroy the last `n` entities or `table.destroyAll()` to clear the table.
-
 > 👉 **`each` or `tables()`**<br>
 > Start with `each`. It works with every query, hands you a cursor per trait and the entity, detects writes to observed traits and holds structural changes until the walk ends.
 >
@@ -1115,7 +1113,7 @@ for (const [position, { count }] of world.query(Position, Velocity).select(Posit
 
 ### Batch operations
 
-Use `add`, `remove` or `destroyAll` to change every match in one call.
+Use `add`, `remove` or `destroyAll` to change every match in one call, or `destroy` to take a number of them.
 
 ```js
 // Add missing traits. Enemies that already have Health keep their current value
@@ -1126,6 +1124,9 @@ world.query(IsBurning).remove(IsBurning)
 
 // Removal hooks and relation cascades still run
 world.query(IsDead).destroyAll()
+
+// Destroy 100 of the particles. Which ones is not promised
+world.query(IsParticle).destroy(100)
 ```
 
 Koota can move whole tables at once when traits use constant defaults and no listeners need individual events. Hooks run in view order. [Relation cascades](#auto-destroy) can destroy entities outside the view.
