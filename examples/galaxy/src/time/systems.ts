@@ -1,4 +1,4 @@
-import { type Cursor, type Entity, Global, R, type ReadonlyCursor, type World } from 'koota';
+import { type Cursor, type Entity, Global, R, type ReadonlyCursor, Self, type World } from 'koota';
 import { TICK, ticksFor } from './steps';
 import { Active, Clock, Pace, Time } from './traits';
 
@@ -28,7 +28,7 @@ export function advanceTime(world: World) {
   const time = world.get(Time)!;
   soonest.end = Infinity;
   soonest.count = 0;
-  world.query(R(Clock)).each(findSoonest);
+  world.query(R(Clock), Self).each(findSoonest);
   const now = soonest.end === Infinity ? time.now : soonest.end;
   const delta = (now - time.now) * TICK;
   world.set(Time, { now, delta, elapsed: time.elapsed + delta });

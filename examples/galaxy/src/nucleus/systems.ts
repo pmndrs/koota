@@ -1,4 +1,4 @@
-import { createAdded, type Entity, Not, R, type World } from 'koota';
+import { createAdded, type Entity, Not, R, Self, type World } from 'koota';
 import { nearestGas } from '../black-holes/surroundings';
 import { BlackHole } from '../black-holes/traits';
 import { Mass, Position, Velocity } from '../bodies/traits';
@@ -37,7 +37,7 @@ export function settleStars(world: World) {
   if (!hole) return;
   const born: Entity[] = [];
   // Stars added before there was a black hole have aged by now
-  world.query(Added(Star), Not(NuclearOrbit)).each(({ age }, entity) => {
+  world.query(Added(Star), Not(NuclearOrbit), Self).each(({ age }, entity) => {
     if (age === 0) born.push(entity);
   });
   if (!born.length) return;

@@ -1,4 +1,4 @@
-import { createActions, getEntityId } from 'koota';
+import { createActions, getEntityId, Self } from 'koota';
 import { vec3 } from 'math/view';
 import { Position } from '../../bodies/traits';
 import { DarkMatter } from '../../dark-matter/traits';
@@ -20,7 +20,7 @@ export const spriteActions = createActions((world) => ({
     world.query(Position).add(Sprite);
     world
       .query(Position, Sprite)
-      .select(Sprite)
+      .select(Sprite, Self)
       .each((sprite, entity) => {
         if (sprite.key === -1) sprite.key = getEntityId(entity);
       });

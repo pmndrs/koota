@@ -1,4 +1,4 @@
-import { type Entity, Global, R, type World } from 'koota';
+import { type Entity, Global, R, Self, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { coolingActions } from '../cooling/actions';
 import { gasActions } from '../gas/actions';
@@ -19,7 +19,7 @@ export function seedBlackHoles(world: World) {
   if (world.queryFirst(BlackHole)) return;
   let densest: Entity | undefined;
   let most = 0;
-  world.query(R(Gas)).each(({ density }, entity) => {
+  world.query(R(Gas), Self).each(({ density }, entity) => {
     if (density <= most) return;
     most = density;
     densest = entity;
@@ -32,7 +32,7 @@ export function sinkBlackHoles(world: World) {
   const velocities = world.query(R(Velocity));
   world
     .query(BlackHole, Position, Velocity, Mass)
-    .select(Position, Velocity, R(Mass))
+    .select(Position, Velocity, R(Mass), Self)
     .each((position, velocity, mass, entity) => {
       const deepest = findDeepest(world, entity, position, mass.value);
       if (!deepest) return;

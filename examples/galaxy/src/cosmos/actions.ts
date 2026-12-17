@@ -1,4 +1,4 @@
-import { createActions, Not, Or, R, type World } from 'koota';
+import { createActions, Index, Not, Or, R, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { DarkMatter } from '../dark-matter/traits';
 import { NEIGHBORS } from '../gas/kernel';
@@ -48,7 +48,7 @@ function seedHalo(world: World) {
  * kelvin. It is gas left from the Big Bang, so every metal in it comes from the stars that form.
  */
 function seedGas(world: World) {
-  const particles = world.query(Gas, Position, Velocity, Mass, Not(Clock));
+  const particles = world.query(Gas, Position, Velocity, Mass, Index, Not(Clock));
   const total = particles.length;
   const each = (HALO_MASS * BARYON_FRACTION) / total;
   const positions: { x: number; y: number; z: number; r: number; axis: number }[] = [];
@@ -67,7 +67,7 @@ function seedGas(world: World) {
   const j0 = (Math.SQRT2 * SPIN * VIRIAL_SPEED * VIRIAL_RADIUS) / b;
   positions.sort((a, b) => a.axis - b.axis);
 
-  particles.each((gas, position, velocity, mass, _entity, rank) => {
+  particles.each((gas, position, velocity, mass, rank) => {
     mass.value = each;
     const { x, y, z, r, axis } = positions[rank];
     const share = (rank + 0.5) / total;

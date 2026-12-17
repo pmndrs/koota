@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { Self, type World } from 'koota';
 import { Outbursts } from '../../black-holes/traits';
 import { Supernovae } from '../../stars/traits';
 import { Pace } from '../../time/traits';
@@ -25,7 +25,7 @@ export function startFlashes(world: World) {
 export function drawFlashes(world: World) {
   const renderer = world.get(WebGPURenderer)!;
   const { seconds } = world.get(Pace)!;
-  world.query(Flash).each((flash, entity) => {
+  world.query(Flash, Self).each((flash, entity) => {
     flash.age += seconds;
     const t = flash.age / flash.life;
     if (t >= 1) {

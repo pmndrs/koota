@@ -1,4 +1,4 @@
-import { Not, R, type World } from 'koota';
+import { Not, R, Self, type World } from 'koota';
 import { vec3 } from 'math';
 import { RADIATIVE_EFFICIENCY, SEED_MASS } from '../../black-holes/config';
 import { BlackHole } from '../../black-holes/traits';
@@ -16,7 +16,7 @@ import { Marker, OrbitCamera, WebGPURenderer } from './traits';
 export function followBlackHoles(world: World) {
   world
     .query(Position, BlackHole, Not(Marker))
-    .select(R(Position))
+    .select(R(Position), Self)
     .each(({ x, y, z }, entity) => entity.add(Marker({ position: [x, y, z] })));
 
   const camera = world.get(OrbitCamera)!;

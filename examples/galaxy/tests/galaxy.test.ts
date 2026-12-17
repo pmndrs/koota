@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Entity, getEntityId, R } from 'koota';
+import { type Entity, getEntityId, R, Self } from 'koota';
 import { vec4 } from 'math';
 import {
   cosmosActions,
@@ -750,7 +750,7 @@ await test('the halo and gas start with their share of the mass and a sprite per
     const bodies = world.query(kind, Position, Velocity, Mass, Acceleration, Clock, Sprite);
     assert.equal(bodies.length, total);
     const particleMass = (HALO_MASS * fraction) / total;
-    bodies.select(R(Mass, Sprite)).each((mass, sprite, entity) => {
+    bodies.select(R(Mass, Sprite), Self).each((mass, sprite, entity) => {
       assert.equal(mass.value, particleMass);
       assert.equal(sprite.key, getEntityId(entity));
     });

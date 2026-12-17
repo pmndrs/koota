@@ -1,4 +1,4 @@
-import { type Entity, Global, R, type ReadonlyCursor, type World } from 'koota';
+import { type Entity, Global, R, type ReadonlyCursor, Self, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { equationOfState } from '../cooling/rates';
 import { gasActions } from '../gas/actions';
@@ -39,7 +39,7 @@ function formationRate(pressure: number) {
  * holds. It keeps its mass, motion and metals.
  */
 export function formStars(world: World) {
-  world.query(Active, R(Gas, Clock, Mass)).each(collapse);
+  world.query(Active, R(Gas, Clock, Mass), Self).each(collapse);
   // The walk has added Star to the particles that collapsed. They shed Gas together.
   world.query(Star, Gas).remove(Gas);
 }

@@ -6,6 +6,7 @@ import {
   getEntityId,
   Global,
   R,
+  Self,
   type TraitRecord,
 } from 'koota';
 import { bodyActions } from '../bodies/actions';
@@ -148,7 +149,7 @@ export const gasActions = createActions((world) => {
             gains.fill(0);
             live.fill(0);
             // Particles that left the gas after the tree was built take no share.
-            bodies.select(R(Mass)).each((_, entity) => {
+            bodies.select(Self).each((entity) => {
               const slot = slotOf(view, entity);
               if (slot >= 0) live[slot] = 1;
             });
@@ -180,7 +181,7 @@ export const gasActions = createActions((world) => {
         if (!search) return;
 
         // Gas can move between tables after the tree is built. Follow its entity.
-        bodies.select(Velocity, Mass, Gas).each((velocity, mass, gas, entity) => {
+        bodies.select(Velocity, Mass, Gas, Self).each((velocity, mass, gas, entity) => {
           const at = 5 * slotOf(view, entity);
           if (at < 0 || gains[at] === 0) return;
           const own = mass.value;
