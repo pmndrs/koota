@@ -1,7 +1,6 @@
 import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowLookup } from '../archetype/row-pages';
-import type { MarkTest } from '../archetype/types';
 import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -22,7 +21,7 @@ import {
 import type { CursorKind, TableCursor } from '../storage/types';
 import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
 import { holdsTrait } from '../trait/membership';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
 import { createRow, refreshViewBinding } from './binding';
@@ -41,10 +40,8 @@ const iteratorCache: IteratorCache = { keys: new WeakMap(), iterators: undefined
 
 let iteratorSerial = 0;
 
-export function ensureViewIterators(
-  traits: Trait[],
-  projection: ViewBinding['projection']
-): ViewIterators {
+function ensureListIterators(binding: ViewBinding): ViewIterators {
+  const { projection } = binding;
   let cache = iteratorCache;
   for (let i = 0; i < projection.length; i++) {
     // A trait is keyed by its storage, so a set compiled for storage it has left is never found.
@@ -57,7 +54,7 @@ export function ensureViewIterators(
     }
     cache = next;
   }
-  return (cache.iterators ??= compileViewIterators(traits, projection));
+  return (cache.iterators ??= compileViewIterators(binding));
 }
 
 /**
@@ -70,13 +67,13 @@ export function ensureViewIterators(
  * A row is the record the buffers keep, written for each entity before the callback. A walk of
  * runs has the table and the row at hand. Any other walk reads them off the entity's row.
  */
-function compileViewIterators(
-  traits: Trait[],
-  projection: ViewBinding['projection'],
-  chained = false,
-  filter: MarkTest | null = null,
-  requiredTables = false
-): ViewIterators {
+function compileViewIterators(binding: ViewBinding): ViewIterators {
+  const { traits, projection, scope, chained } = binding;
+  // A tracking batch can keep an entity after it loses a required column.
+  const requiredTables =
+    scope !== null &&
+    !scope.isTracking &&
+    binding.instances.every((instance) => !instance.splits || requiresTrait(scope.masks, instance));
   const accessors: unknown[] = [];
   const bind: string[] = [];
   const hoist: string[] = [];
@@ -87,7 +84,7 @@ function compileViewIterators(
   const rebindPooled: string[] = [];
   const pools: number[] = [];
   const seek: string[] = [];
-  const detect: string[] = [];
+  const detect: ((entity: string) => string)[] = [];
   const snapshot: string[] = [];
   const args: string[] = [];
   const table: TableCursor[] = [];
@@ -104,14 +101,15 @@ function compileViewIterators(
   const reads: boolean[] = [];
   for (const part of projection) {
     if (typeof part === 'function') reads.push(false);
-    else if (part.mode === 'read') reads.push(true);
+    else if (part.type === 'read') reads.push(true);
   }
 
   for (let j = 0; j < traits.length; j++) {
     const traitCtx = traits[j][$internal];
     // The trait's place among the written traits, or -1 for a read trait.
     const w = reads[j] ? -1 : writes++;
-    const record = `{ changedEntities[changed] = entity; changedTraits[changed++] = T${j}; }`;
+    const record = (entity: string) =>
+      `{ changedEntities[changed] = ${entity}; changedTraits[changed++] = T${j}; }`;
     bind.push(`var T${j} = traits[${j}];`);
     hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
@@ -148,7 +146,10 @@ function compileViewIterators(
       );
       seek.push(source.seek);
       // Every field is written in place, so only the flag is read after the callback.
-      detect.push(`if (observed${j} && ${source.changed}) { ${source.changed} = false; ${record} }`);
+      detect.push(
+        (entity) =>
+          `if (observed${j} && ${source.changed}) { ${source.changed} = false; ${record(entity)} }`
+      );
       continue;
     }
 
@@ -170,22 +171,36 @@ function compileViewIterators(
     args.push(`r${j}`);
     if (w === -1) continue;
     snapshot.push(`if (observed${j}) snapshotAtomic(r${j}, snapshots, ${j});`);
-    detect.push(`if (observed${j} && atomicChanged(r${j}, snapshots[${j}])) ${record}`);
+    detect.push(
+      (entity) => `if (observed${j} && atomicChanged(r${j}, snapshots[${j}])) ${record(entity)}`
+    );
   }
 
   // Target values are passed as arguments and never enter trait writeback or tracking.
   // Match sets belong to the binding, so shared iterators read them per walk.
   const located = rebind.length > 0 || table.length > 0;
   let traitIndex = 0;
+  let self = false;
+  let countIndex = false;
+  let needsId = accessors.length > 0;
   const projectedArgs = projection.map((part, j) => {
-    if (typeof part === 'function' || part.mode === 'read') return args[traitIndex++];
-    if (part.mode === 'row') {
+    if (typeof part === 'function' || part.type === 'read') return args[traitIndex++];
+    if (part.type === 'row') {
       givesRow = true;
       return 'rw';
     }
-    if (part.mode === 'global' || part.mode === 'globalRead') {
+    if (part.type === 'index') {
+      // Lists have i already. A walk across tables counts only the rows it visits.
+      countIndex = chained;
+      return chained ? 'ordinal' : 'i';
+    }
+    if (part.type === 'self') {
+      self = true;
+      return 'entity';
+    }
+    if (part.type === 'global' || part.type === 'globalRead') {
       const { cursor, type, storage } = part.instance.trait[$internal];
-      const once = part.mode === 'globalRead';
+      const once = part.type === 'globalRead';
       gates.push(
         `var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once}); if (gk${j} === 0)`
       );
@@ -224,6 +239,7 @@ function compileViewIterators(
     // A walk that knows the page of each entity takes a page of targets once for all of them.
     // A walk of rows does, so a scope with rows always reads its targets by page.
     const byPage = located || chained;
+    if (!byPage) needsId = true;
     hoist.push(`var rt${j} = instances[${j}].relationTargets${byPage ? `, rp${j}` : ''};`);
     if (byPage) {
       rebind.push(`rp${j} = rt${j}[pg];`);
@@ -231,7 +247,7 @@ function compileViewIterators(
     }
     const slot = byPage ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
     // The walk's defer scope keeps every target list as it is, so the stored value is passed as is.
-    if (part.mode === 'slot') return slot;
+    if (part.type === 'slot') return slot;
     hoist.push(`var ts${j} = buffers.targetSnapshots[${j}];`);
     hoist.push(`var tf${j} = buffers.binding.targets[${j}];`);
     return `filterTargetSnapshot(${slot}, ts${j}, tf${j})`;
@@ -239,13 +255,14 @@ function compileViewIterators(
 
   // World traits are read before the first row. A walk whose world lacks one has no value to
   // hand over, so it returns with no row walked and its caller ends it as usual. A plain walk
-  // hands back nothing and a tracked one the changes it was given.
+  // hands back nothing and a tracked one reports no changes.
   if (tabled || paged) {
     globals.push(`var index = ctx.worldEntity & ${ENTITY_ID_MASK};`);
     if (tabled) globals.push(`${compileRowLookup('ctx.archetypes.rows')} var ga = p, gr = o;`);
     if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
     globals.push(...globalBind);
   }
+  if (countIndex) globals.push('var ordinal = 0;');
   if (givesRow) globals.push('var rw = buffers.row;');
   const tableOfRun = givesRow ? 'rw.table = readTable(ctx, pg);' : '';
   const rowOfRun = givesRow ? 'rw.index = row;' : '';
@@ -258,7 +275,7 @@ function compileViewIterators(
       rw.index = rwi[rws + 1];`
     : '';
   const begin = (kind: CursorKind, rows = rowsOfEntities) => {
-    const miss = kind === 'write' ? 'return changed0;' : 'return;';
+    const miss = kind === 'write' ? 'return 0;' : 'return;';
     return [...gates.map((gate) => `${gate} ${miss}`), ...globals, rows].join('\n    ');
   };
   // A world trait the walk wrote is published once, after the last row.
@@ -269,26 +286,25 @@ function compileViewIterators(
     ${hoist.join('\n    ')}
     ${kind === 'plain' ? plainCursors.join('\n    ') : ''}`;
   // Each trait is passed as its own argument, so the values stay in registers.
-  // A walk over several lists passes the index it has reached. A walk of runs counts from it,
-  // and a walk by entity adds it as an int32, which costs nothing when the callback ignores it.
-  const call = (index: string) =>
-    `callback(${[...projectedArgs.filter(Boolean), 'entity', index].join(', ')});`;
+  const call = `callback(${projectedArgs.filter(Boolean).join(', ')});`;
   // The step for one entity is the same under every loop. An observed walk adds what runs before
   // and after the callback.
-  const step = (index: string, before: string[] = [], after: string[] = [], row = rowOfEntity) => `
+  const step = (kind: CursorKind, row: string, entity = 'entity') => `
       ${seek.join('\n      ')}
       ${read.join('\n      ')}
       ${row}
-      ${before.join('\n      ')}
-      ${call(index)}
-      ${after.join('\n      ')}`;
+      ${kind === 'write' ? snapshot.join('\n      ') : ''}
+      ${call}
+      ${countIndex ? 'ordinal++;' : ''}
+      ${kind === 'write' ? detect.map((emit) => emit(entity)).join('\n      ') : ''}`;
 
-  const loop = (body: string) => {
+  const loop = (body: string, observed = false) => {
     if (table.length > 0) return compileTableLoop(table, rebind, body, requiredTables);
     if (rebind.length > 0) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
-      var entity = entities[i], eid = entity & ${ENTITY_ID_MASK};
+      ${self || givesRow || needsId || observed ? 'var entity = entities[i];' : ''}
+      ${needsId ? `var eid = entity & ${ENTITY_ID_MASK};` : ''}
       ${body}
     }`;
   };
@@ -298,18 +314,17 @@ function compileViewIterators(
   const guard = (body: string) => `try {${body}
       } catch (error) { endEach(ctx, buffers); throw error; }`;
 
-  const listed = chained ? '(i + first0) | 0' : 'i';
-  const plain = step(listed);
-  const observed = step(listed, snapshot, detect);
+  const rowed = chained && accessors.length === 0;
+  const plain = step('plain', rowOfEntity);
+  const observed = step('write', rowOfEntity);
   const tracking = `${tracked.join(' ')}
     var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
-    var changedTraits = buffers.changedTraits, changed = changed0;`;
+    var changedTraits = buffers.changedTraits, changed = 0;`;
   // A scope with rows is walked row by row. A table trait is read from its column in the row's
   // archetype and a trait stored by entity id from the row's entity. Marks limit the walk to the
   // rows the scope's test of traits held by entity id asks for. Any other sequence is walked by
   // entity, with the loop above.
-  const rowed = chained && accessors.length === 0;
-  const marks = filter === null ? null : compileMarkedRows(filter);
+  const marks = chained && binding.filter !== null ? compileMarkedRows(binding.filter) : null;
   // The plain walk of rows marks its traits as possibly written when it is done, so whoever
   // started it has only the scope to close.
   const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
@@ -320,25 +335,35 @@ function compileViewIterators(
   // buffers the other walk when the count says so.
   const swaps = pools.length > 0;
   const turn = 'turns = (turns + 1) | 0;';
-  const turned = marks === null ? 'first' : '(n - first0)';
-  const dense = (kind: CursorKind, body: string) => `function bind_${kind}(buffers, stores) {
+  const turned = marks === null ? 'first' : 'ordinal';
+  const runLoop = (kind: CursorKind, binds: string[]) => {
+    // A tracked walk that needs no entity otherwise reads it only after a write.
+    const handles = self || binds.length > 0 ? 'row' : kind === 'write' ? 'run' : 'none';
+    // With marks, the page switch test needs the number visited. Reuse Index when requested.
+    const count = kind === 'plain' && swaps && marks !== null && !countIndex;
+    let body = step(kind, rowOfRun, handles === 'row' ? 'entity' : 'members[row]');
+    if (count) body += 'ordinal++;';
+    const loop = compileTableRunLoop(table, binds, body, marks, handles, tableOfRun);
+    return count ? `var ordinal = 0; ${loop}` : loop;
+  };
+  const dense = (kind: CursorKind) => `function bind_${kind}(buffers, stores) {
     ${setup(kind)}
     ${kind === 'plain' ? 'var walked = buffers.binding.written, pooled;' : ''}
-    return function dense(ctx, callback, runs, first0, changed0) {
+    return function dense(ctx, callback, runs) {
       ${begin(kind, '')}
       ${kind === 'write' ? tracking : swaps ? 'var turns = 0;' : ''}
-      ${compileTableRunLoop(table, kind === 'plain' && swaps ? [turn, ...rebind] : rebind, body, marks, tableOfRun)}
+      ${runLoop(kind, kind === 'plain' && swaps ? [turn, ...rebind] : rebind)}
       ${finish}
       ${kind === 'write' ? 'return changed;' : written}
       ${kind === 'plain' && swaps ? `if ((turns << 2) > ${turned}) buffers.dense = (pooled ??= bind_pooled(buffers, stores, dense));` : ''}
     }
   }`;
   // The lists of cursors grow with the world's pages before the loop, which holds no call.
-  const densePooled = (body: string) => `function bind_pooled(buffers, stores, single) {
+  const densePooled = () => `function bind_pooled(buffers, stores, single) {
     ${setup('plain')}
     var walked = buffers.binding.written;
     ${pools.map((j) => `var k${j} = [], K${j} = c${j}.constructor;`).join(' ')}
-    return function dense(ctx, callback, runs, first0) {
+    return function dense(ctx, callback, runs) {
       ${begin('plain', '')}
       var turns = 0;
       ${pools
@@ -347,7 +372,7 @@ function compileViewIterators(
       var c${j} = k${j}[0];`
         )
         .join('\n      ')}
-      ${compileTableRunLoop(table, [turn, ...rebindPooled], body, marks, tableOfRun)}
+      ${runLoop('plain', [turn, ...rebindPooled])}
       ${finish}
       ${written}
       if ((turns << 3) < ${turned}) buffers.dense = single;
@@ -363,20 +388,21 @@ function compileViewIterators(
     var walked = buffers.binding.written;
     return function pages(ctx, callback, layout) {
       ${begin('plain')}
-      var offsets = layout.offsets, members = layout.entities, ids = layout.pageIds;
+      var offsets = layout.offsets, ids = layout.pageIds;
+      ${self || givesRow ? 'var members = layout.entities;' : ''}
       var starts = layout.pageStarts, counts = layout.pageCounts, firsts = layout.pageFirsts;
       for (var p = 0, total = layout.pageCount; p < total; p++) {
         var pg = ids[p], i = starts[p], end = i + counts[p], shift = firsts[p] - i;
         ${rebind.join(' ')}
         if (firsts[p] >= 0) {
           for (; i < end; i = (i + 1) | 0) {
-            var entity = members[i], off = (i + shift) | 0;
-            ${step('i')}
+            ${self || givesRow ? 'var entity = members[i];' : ''} var off = (i + shift) | 0;
+            ${plain}
           }
         } else {
           for (; i < end; i = (i + 1) | 0) {
-            var entity = members[i], off = offsets[i];
-            ${step('i')}
+            ${self || givesRow ? 'var entity = members[i];' : ''} var off = offsets[i];
+            ${plain}
           }
         }
       }
@@ -397,37 +423,34 @@ function compileViewIterators(
     ${
       rowed
         ? `var runs = buffers.listRuns[0];
-    if (runs) { guardWalk(${bound('plain')}, ctx, callback, runs, 0, buffers); return; }`
+    if (runs) { guardWalk(${bound('plain')}, ctx, callback, runs, buffers); return; }`
         : ''
     }
     ${setup('plain')}
     ${begin('plain')}
-    var all = buffers.lists, lens = buffers.lengths, first0 = 0;
+    var all = buffers.lists, lens = buffers.lengths;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
-      ${loop(guard(step('(i + first0) | 0')))}
-      first0 = (first0 + length) | 0;
+      ${loop(guard(plain))}
     }
     ${ended}`;
   const track =
-    setup('write') + begin('write') + tracking + loop(observed) + finish + 'return changed;';
+    setup('write') + begin('write') + tracking + loop(observed, true) + finish + 'return changed;';
   // The same lists with a change observer. The changes of every list are counted together.
   const tracks = `if (count === 0) return 0;
     ${
       rowed
         ? `var runs = buffers.listRuns[0];
-    if (runs) return callTrackWalk(${bound('write')}, ctx, callback, runs, 0, 0);`
+    if (runs) return callTrackWalk(${bound('write')}, ctx, callback, runs);`
         : ''
     }
-    var changed0 = 0;
     ${setup('write')}
     ${begin('write')}
     ${tracking}
-    var all = buffers.lists, lens = buffers.lengths, first0 = 0;
+    var all = buffers.lists, lens = buffers.lengths;
     for (var n = 0; n < count; n++) {
       var entities = all[n], length = lens[n];
-      ${loop(step('(i + first0) | 0', snapshot, detect))}
-      first0 = (first0 + length) | 0;
+      ${loop(observed, true)}
     }
     ${finish}
     return changed;`;
@@ -451,12 +474,12 @@ function compileViewIterators(
     `'use strict';
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
-  ${rowed ? dense('plain', step('i', [], [], rowOfRun)) + dense('write', step('i', snapshot, detect, rowOfRun)) : ''}
-  ${rowed && swaps ? densePooled(step('i', [], [], rowOfRun)) : ''}
+  ${rowed ? dense('plain') + dense('write') : ''}
+  ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   return {
-    each: function each(ctx, entities, length, callback, buffers, stores, first0) {${each}},
-    track: function track(ctx, entities, length, callback, buffers, stores, first0, changed0) {${track}},
+    each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
+    track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
     lists: ${chained ? `function lists(ctx, count, callback, buffers, stores) {${several}}` : 'undefined'},
     tracks: ${chained ? `function tracks(ctx, count, callback, buffers, stores) {${tracks}}` : 'undefined'},
     bind: ${rowed ? 'bind_plain' : 'undefined'},
@@ -468,9 +491,7 @@ function compileViewIterators(
     traits.slice(),
     // Relation and world trait instances by projection position, so the hoists read storage
     // with one load.
-    projection.map((part) =>
-      typeof part === 'function' || part.mode === 'row' ? undefined : part.instance
-    ),
+    projection.map((part) => ('instance' in part ? part.instance : undefined)),
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
@@ -541,15 +562,14 @@ function commitAtomicGlobal(
  * well past that.
  */
 export function guardWalk<R>(
-  walk: (ctx: WorldContext, callback: Callback, rows: R, first: number) => void,
+  walk: (ctx: WorldContext, callback: Callback, rows: R) => void,
   ctx: WorldContext,
   callback: Callback,
   runs: R,
-  first: number,
   buffers: IterationBuffers
 ) {
   try {
-    return walk(ctx, callback, runs, first);
+    return walk(ctx, callback, runs);
   } catch (error) {
     endEach(ctx, buffers);
     throw error;
@@ -561,27 +581,18 @@ for (let i = 0; i < 32; i++) {
     undefined!,
     undefined!,
     undefined!,
-    0,
     undefined!
   );
 }
 
 /** Keeps tracked row walks out of the surrounding try block so V8 hoists loop invariants. */
 function callTrackWalk(
-  walk: (
-    ctx: WorldContext,
-    callback: Callback,
-    runs: number[],
-    first: number,
-    changed: number
-  ) => number,
+  walk: DenseWalk<number>,
   ctx: WorldContext,
   callback: Callback,
-  runs: number[],
-  first: number,
-  changed: number
-): number {
-  return walk(ctx, callback, runs, first, changed);
+  runs: number[]
+) {
+  return walk(ctx, callback, runs);
 }
 for (let i = 0; i < 32; i++) {
   callTrackWalk(
@@ -594,9 +605,7 @@ for (let i = 0; i < 32; i++) {
         },
     undefined!,
     undefined!,
-    undefined!,
-    0,
-    0
+    undefined!
   );
 }
 
@@ -666,12 +675,12 @@ export function walkDetecting(
   if (!trackTraits(written, buffers.tracked)) {
     binding.untracked = ctx.trackingRevision;
     // The untracked walk ends itself when the callback throws.
-    iterators.each(ctx, entities, length, callback, buffers, stores, 0);
+    iterators.each(ctx, entities, length, callback, buffers, stores);
     endEach(ctx, buffers);
     return;
   }
   try {
-    const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores, 0, 0);
+    const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores);
     // The loop has read its last row, so a row that leaves now can edit the list in place.
     releaseWalkReader(buffers);
     notifyWalkChanges(ctx, buffers.changedEntities, buffers.changedTraits, changedCount);
@@ -683,9 +692,7 @@ export function walkDetecting(
 
 /**
  * The each walk of a sequence that lies in several lists, which its supplier has put in the
- * buffers with the runs of each. One compiled loop goes through them all, and the callback index
- * runs on from one list into the next. Kept small and free of a try block, so a walk of one list
- * is no slower for going through it.
+ * buffers with the runs of each. One compiled loop goes through them all.
  */
 export function walkLists(
   ctx: WorldContext,
@@ -817,8 +824,7 @@ export function takeIterationBuffers(
  * Prepares buffers for a projection. Cursors already created for the same trait are kept. A
  * binding that arrives without iterators compiles its own, since every generated function with
  * the same source would otherwise share one feedback vector and its callback site would turn
- * megamorphic across queries. A binding nothing caches was given the shared set for its
- * projection when it was created.
+ * megamorphic across queries. Relation lists share one set per projection.
  */
 function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding) {
   const { traits, projection } = binding;
@@ -849,28 +855,17 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
     if (typeof part === 'function') continue;
-    if (part.mode === 'filter') buffers.targetSnapshots[i] ??= [];
-    else if (part.mode === 'row') buffers.row ??= createRow();
-    else if (part.mode === 'global') {
+    if (part.type === 'filter') buffers.targetSnapshots[i] ??= [];
+    else if (part.type === 'row') buffers.row ??= createRow();
+    else if (part.type === 'global') {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
-    } else if (part.mode === 'globalRead') {
+    } else if (part.type === 'globalRead') {
       buffers.globals[i] = part.instance.trait[$internal].cursor?.createCopy();
     }
   }
   buffers.binding = binding;
-  const scope = binding.scope;
-  // A tracking batch keeps its entities even after one loses a required column.
-  const requiredTables =
-    scope !== null &&
-    !scope.isTracking &&
-    binding.instances.every((instance) => !instance.splits || requiresTrait(scope.masks, instance));
-  buffers.iterators = binding.iterators ??= compileViewIterators(
-    traits,
-    projection,
-    binding.chained,
-    binding.filter,
-    requiredTables
-  );
+  buffers.iterators = binding.iterators ??=
+    binding.scope === null ? ensureListIterators(binding) : compileViewIterators(binding);
 }
 
 /** Only tracked walks take atomic snapshots, so only they drop the user objects held in them. */

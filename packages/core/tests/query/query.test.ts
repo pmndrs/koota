@@ -3,12 +3,15 @@ import {
   createChanged,
   createQuery,
   createWorld,
+  Index,
   IsExcluded,
   Not,
   Or,
   relation,
+  Self,
   trait,
   type Entity,
+  type QueryParameter,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
@@ -158,7 +161,7 @@ describe('Query', () => {
     world.spawn(Position({ x: 4 }), Transform({ xy: [4, 5], mass: 6 }));
     if (tracked) world.onChange(Transform, () => {});
 
-    world.query(Position, Transform).each((position, transform, entity) => {
+    world.query(Position, Transform, Self).each((position, transform, entity) => {
       expect(Object.keys(position)).toEqual(['x', 'y']);
       expect(Object.keys(transform)).toEqual(['xy', 'mass']);
       expect({ ...position }).toEqual(entity.get(Position));
@@ -206,7 +209,7 @@ describe('Query', () => {
 
     expect(() =>
       world.query(Name).each(() => {
-        world.query(Position).each((position, walked) => {
+        world.query(Position, Self).each((position, walked) => {
           // Deferred by the walk, so it only applies once the walk has ended.
           walked.add(IsPlayer);
           position.x = 5;
@@ -227,7 +230,7 @@ describe('Query', () => {
     const second = world.spawn(IsPlayer);
     const visited: Entity[] = [];
 
-    world.query(IsPlayer).each((entity) => visited.push(entity));
+    world.query(IsPlayer, Self).each((entity) => visited.push(entity));
 
     expect(visited).toEqual([first, second]);
   });
@@ -400,22 +403,62 @@ describe('Query', () => {
     expect(world.query(Changed(Name)).toArray()).toEqual([other]);
   });
 
-  it('each passes each trait as an argument followed by the entity and index', () => {
+  it('projects Self only where requested across cached queries and selections', () => {
+    const Point = trait({ x: 1 }).setStorage('table');
+    const entity = world.spawn(Point);
+    const points = world.query(Point);
+    const first = world.query(createQuery(Self, Point));
+    const last = world.query(createQuery(Point, Self, Index));
+
+    expect(first).toBe(points.select(Self, Point));
+    expect(last).toBe(world.query(Point, Self, Index));
+    expect(last.select(Point)).toBe(points);
+    points.each((...args) => expect(args).toHaveLength(1));
+    first.each((self, point) => {
+      expect(self).toBe(entity);
+      point.x++;
+    });
+    last.each((point, self, index) => expect([point.x, self, index]).toEqual([2, entity, 0]));
+    expect(last.get(entity).x).toBe(2);
+    expect(first.get(entity).x).toBe(2);
+    const [column, table] = last.tables()[0];
+    expect(column.x[0]).toBe(2);
+    expect(table.entities[0]).toBe(entity);
+
+    const visit = vi.fn();
+    world.query(Self).each(visit);
+    expect(visit).toHaveBeenCalledExactlyOnceWith(entity);
+    visit.mockClear();
+    points.select().each(visit);
+    expect(visit).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('passes Self in the requested position between trait values', () => {
     const Tags = trait(() => ({ list: [] as string[] }));
     const first = world.spawn(Position({ x: 1 }), Tags);
     const second = world.spawn(Position({ x: 2 }), Tags);
     const changed = vi.fn();
     world.onChange(Position, changed);
 
-    world.query(Position, Tags).each((position, tags, entity, index) => {
+    world.query(Position, Self, Tags).each((position, entity, tags) => {
       position.x += 10;
-      tags.list.push(String(index));
-      expect(entity).toBe(index === 0 ? first : second);
+      tags.list.push(entity === first ? 'first' : 'second');
+      expect(entity).toBe(position.x === 11 ? first : second);
     });
 
     expect(first.get(Position)!.x).toBe(11);
-    expect(second.get(Tags)!.list).toEqual(['1']);
+    expect(second.get(Tags)!.list).toEqual(['second']);
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('walks a query whose parameters are listed at runtime', () => {
+    const params: QueryParameter[] = [Position, Self];
+    const entity = world.spawn(Position({ x: 3 }));
+    const seen: unknown[] = [];
+
+    world.query(...params).each((position, walked) => seen.push(position.x, walked));
+
+    expect(seen).toEqual([3, entity]);
   });
 
   it('should get all queryable entities from an emtpy query', () => {
@@ -538,10 +581,10 @@ describe('Query', () => {
       const changed = vi.fn();
       if (tracked) world.onChange(Position, changed);
 
-      world.query(Position).each((position, entity, index) => {
+      world.query(Position, Self).each((position, entity) => {
         visited.push(entity);
         position.x += 10;
-        if (index !== 0) return;
+        if (visited.length !== 1) return;
         second.destroy();
         replacement = world.spawn(Position({ x: 7 }));
         inner = [...world.query(Position)];

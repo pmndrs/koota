@@ -8,6 +8,7 @@ import {
   record,
   relation,
   required,
+  Self,
   setColumnStagger,
   trait,
   u8,
@@ -380,7 +381,7 @@ describe('Trait', () => {
     const moved = world.spawn(Sprite({ position: [3, 4], opacity: 128 }), Tag);
 
     let added!: Entity;
-    world.query(Sprite).each((sprite, entity) => {
+    world.query(Sprite, Self).each((sprite, entity) => {
       if (entity === first) added = world.spawn(Sprite, Tag);
       sprite.position.$0++;
       sprite.opacity--;
@@ -460,7 +461,7 @@ describe('Trait', () => {
       const body = world.spawn(Body({ position: [1, 2, 3] }), Push({ force: [10, 20, 30] }));
       const out: Vec3 = [0, 0, 0];
 
-      world.query(Body, Read(Push)).each(({ position, rotation }, { force }, entity) => {
+      world.query(Body, Read(Push), Self).each(({ position, rotation }, { force }, entity) => {
         if (entity !== body) return;
         expectTypeOf(position.$0).toEqualTypeOf<number>();
         expectTypeOf(position.read()).toEqualTypeOf<[number, number, number]>();

@@ -7,6 +7,7 @@ import {
   identifier,
   Not,
   relation,
+  Self,
   trait,
   type Entity,
   type World,
@@ -208,7 +209,12 @@ describe('Scoped identifiers', () => {
     const otherArm = world.spawn(ChildOf(other), Name('arm'));
     const motor = world.spawn(ChildOf(arm), Name('motor'), Position);
     const otherMotor = world.spawn(ChildOf(otherArm), Name('motor'), Position);
-    const query = createQuery(Name('motor'), ChildOf(Name('arm'), ChildOf(RobotId(101))), Position);
+    const query = createQuery(
+      Name('motor'),
+      ChildOf(Name('arm'), ChildOf(RobotId(101))),
+      Position,
+      Self
+    );
 
     expect(world.query(Name('motor'), ChildOf(arm), Position).toArray()).toEqual([motor]);
     expect(

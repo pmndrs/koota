@@ -38,7 +38,7 @@ import {
   removeTraitsFromView,
 } from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
-import { isQuery } from './query';
+import { isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
   ensureQueryInstance,
@@ -153,7 +153,7 @@ function eachPaged(
   const pages = sparseLayout(query);
   beginDefer(ctx);
   const walk = (buffers.paged ??= buffers.iterators!.bindPages!(buffers, binding.stores));
-  guardWalk(walk, ctx, callback, pages, 0, buffers);
+  guardWalk(walk, ctx, callback, pages, buffers);
   endRowWalk(ctx, buffers);
 }
 
@@ -284,7 +284,7 @@ class RowView extends View {
       // The rows come from the runs, so the walk is handed no list. The guard ends the walk when
       // the callback throws and is the only call between here and the loop.
       if (runs !== null) {
-        guardWalk(buffers.dense ?? bindDenseWalk(buffers, binding), ctx, callback, runs, 0, buffers);
+        guardWalk(buffers.dense ?? bindDenseWalk(buffers, binding), ctx, callback, runs, buffers);
       }
       endRowWalk(ctx, buffers);
       return this;
@@ -310,9 +310,11 @@ export function bindQueryView(
   query: QueryInstance,
   params: QueryParameter[]
 ): QueryView<any> {
-  const binding = query.viewBindings[0];
-  if (binding !== undefined && binding.params === params && binding.view !== null) {
-    return binding.view as View;
+  // A parameter list keeps its identity between runs, so each projection finds its own binding.
+  const bindings = query.viewBindings;
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = bindings[i];
+    if (binding.params === params && binding.view !== null) return binding.view as View;
   }
   return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params));
 }
@@ -419,7 +421,7 @@ export function findIdentifiedEntity(
   let matches = true;
   for (let i = 0; i < params.length; i++) {
     const param = params[i];
-    if (typeof param === 'function') continue;
+    if (typeof param === 'function' || isSelectionModifier(param)) continue;
     if (!isIdentifierPair(param) || param.identifier[$internal].scope !== undefined) return null;
     const owner = getRootIdentifierOwners(ctx, param);
     if (typeof owner === 'object') return null;

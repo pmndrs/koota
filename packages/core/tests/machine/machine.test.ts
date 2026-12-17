@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createWorld,
+  Self,
   trait,
   machine,
   createAdded,
@@ -278,10 +279,10 @@ describe('machines', () => {
       world.query(createChanged()(Value));
       world.query(createChanged()(Tuple));
     }
-    world.query(Value).each((_value, entity) => State.enter(entity, Value({ n: 7 })));
+    world.query(Value, Self).each((_value, entity) => State.enter(entity, Value({ n: 7 })));
     expect(entity.get(Value)).toEqual({ n: 7 });
     State.enter(entity, Tuple);
-    world.query(Tuple).each((_tuple, entity) => {
+    world.query(Tuple, Self).each((_tuple, entity) => {
       State.enter(entity, Value);
       State.enter(entity, Tuple({ xy: [8, 9] }));
     });
@@ -294,7 +295,7 @@ describe('machines', () => {
     const world = createWorld();
     const entities = Array.from({ length: 3 }, () => world.spawn(Download));
     const visited: unknown[] = [];
-    world.query(Wanted).each((entity) => {
+    world.query(Wanted, Self).each((entity) => {
       visited.push(entity);
       Download.enter(entity, Loading);
       expect(entity.has(Wanted)).toBe(true);

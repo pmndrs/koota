@@ -1,4 +1,4 @@
-import { Not, R, type World } from 'koota';
+import { Not, R, Self, type World } from 'koota';
 import { Quaternion, Vector3 } from 'three';
 import { Camera, Follows, IsFirstPerson } from '../camera/traits';
 import { IsGrounded, Velocity } from '../physics/traits';
@@ -20,7 +20,7 @@ export function updateCharacterController(world: World) {
   const { delta } = world.get(Time)!;
 
   world
-    .query(R(CharacterController, Input), Rotation, Velocity)
+    .query(R(CharacterController, Input), Rotation, Velocity, Self)
     .each((controller, input, rotation, velocity, entity) => {
       const hasInput = input.x !== 0 || input.y !== 0;
       const targetX = input.x * controller.maxSpeed;
@@ -60,7 +60,7 @@ export function updateCharacterController(world: World) {
     });
 }
 export function updateCharacterState(world: World) {
-  world.query(Locomotion, R(Velocity), Not(IsRiding)).each((velocity, entity) => {
+  world.query(Locomotion, R(Velocity), Not(IsRiding), Self).each((velocity, entity) => {
     const state = !entity.has(IsGrounded)
       ? IsAirborne
       : Math.hypot(velocity.x, velocity.z) > 0.1

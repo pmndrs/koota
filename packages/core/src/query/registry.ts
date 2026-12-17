@@ -20,7 +20,7 @@ import { recheckQuery } from './updates';
 import { matchesQuery, matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, clearQueryResults } from './membership';
 
-import { createQueryHash, isStableParameter } from './query';
+import { createQueryHash, isSelectionModifier, isStableParameter } from './query';
 import {
   bindDirectTargetFilter,
   bindTargetFilter,
@@ -45,7 +45,10 @@ export function registerQuery<T extends QueryParameter[]>(
   const query: QueryInstance = {
     version: 0,
     ctx,
-    parameters,
+    // Views keep the full selection. Matching and tracking depend only on membership terms.
+    parameters: parameters.some(isSelectionModifier)
+      ? parameters.filter((param) => !isSelectionModifier(param))
+      : parameters,
     identifierFilters: undefined,
     hash: '',
     queryId: -1,
@@ -93,7 +96,7 @@ export function registerQuery<T extends QueryParameter[]>(
 
   const checksTraitless = compileQueryTerms(ctx, query);
   query.traitless = checksTraitless;
-  query.hash = createQueryHash(parameters);
+  query.hash = createQueryHash(query.parameters);
   // A trait registration hook can build the same query while its terms are being compiled.
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;

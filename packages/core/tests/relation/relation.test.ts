@@ -8,6 +8,7 @@ import {
   record,
   relation,
   required,
+  Self,
   trait,
   type Entity,
 } from '../../src';
@@ -531,9 +532,8 @@ describe('Relation', () => {
 
     const visited: number[] = [];
 
-    world.query(ChildOf(parent)).each((entity, index) => {
+    world.query(ChildOf(parent), Self).each((entity) => {
       visited.push(entity);
-      expect(index).toBe(visited.length - 1);
     });
 
     expect(visited.length).toBe(3);
@@ -567,7 +567,7 @@ describe('Relation', () => {
     const child3 = world.spawn(ChildOf(parent));
 
     const visited: number[] = [];
-    world.query(ChildOf(parent)).each((entity) => {
+    world.query(ChildOf(parent), Self).each((entity) => {
       visited.push(entity);
       entity.remove(ChildOf(parent));
     });

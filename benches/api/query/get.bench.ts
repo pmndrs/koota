@@ -1,5 +1,5 @@
 import { bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Read, record, trait, type Entity } from 'koota';
+import { createQuery, createWorld, Index, Read, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
@@ -24,7 +24,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
         world.spawn(Position({ x: i + 0.5, y: 0.25 }), Link({ to: (i * 7) & (COUNT - 1) }))
       );
     }
-    const query = createQuery(Position, Link);
+    const query = createQuery(Position, Link, Index);
     const seen: number[] = Array.from({ length: COUNT }, () => 0.5);
     const checksum = () => {
       world.destroy();
@@ -36,7 +36,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
   bench('entity.get(Position)', function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
-    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const other = entities[link.to].get(Position)!;
       seen[i] = other.x + other.y;
     };
@@ -50,7 +50,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       entities[link.to].get(Position, other);
       seen[i] = other.x + other.y;
     };
@@ -64,7 +64,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
-    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       world.get(entities[link.to], Position, other);
       seen[i] = other.x + other.y;
     };
@@ -78,7 +78,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const positions = world.query(query).select(Read(Position));
-    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const other = positions.get(entities[link.to]);
       seen[i] = other.x + other.y;
     };
@@ -92,7 +92,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const linked = world.query(query).select(Read(Position, Link));
-    const read = (_position: unknown, link: { to: number }, _entity: Entity, i: number) => {
+    const read = (_position: unknown, link: { to: number }, i: number) => {
       const [other, otherLink] = linked.get(entities[link.to]);
       seen[i] = other.x + other.y + otherLink.to;
     };

@@ -7,6 +7,7 @@ import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trai
 import { $modifier, isModifier, isStableParameter, sameParams } from './query';
 import type {
   GlobalModifier,
+  IndexModifier,
   Modifier,
   ModifierCache,
   ModifierInput,
@@ -15,6 +16,8 @@ import type {
   ReadModifier,
   ReadTerm,
   RowModifier,
+  SelfModifier,
+  SelectionModifier,
   TableRow,
   ValuePredicate,
   WhereModifier,
@@ -234,21 +237,35 @@ export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier
   return modifier.type === 'global';
 }
 
+// Fractional ids keep selection keys distinct from trait ids in the ordered query hash.
+function selectionModifier<T extends SelectionModifier['type']>(
+  type: T,
+  id: number
+): Modifier<[], T> {
+  return {
+    type,
+    [$modifier]: true,
+    [$stable]: true,
+    id,
+    traits: [],
+    traitIds: [],
+    pairs: null,
+    modifiers: null,
+    inputs: null,
+  };
+}
+
+/** Passes the current entity to each at this position without changing which entities match. */
+export const Self: SelfModifier = selectionModifier('self', 0.75);
+
+/** Passes the zero-based position in this walk. Every call to each starts at zero. */
+export const Index: IndexModifier = selectionModifier('index', 0.875);
+
 /**
  * Hands each and get where the entity is stored as one more value: its table and its row there.
  * It filters nothing, so the entities are the ones the other terms match.
  */
-export const Row: RowModifier = {
-  type: 'row',
-  [$modifier]: true,
-  [$stable]: true,
-  id: 0,
-  traits: [],
-  traitIds: [],
-  pairs: null,
-  modifiers: null,
-  inputs: null,
-};
+export const Row: RowModifier = selectionModifier('row', 0.5);
 
 /**
  * What a walk or get hands over for the Row term. The two share a name, as a class and its

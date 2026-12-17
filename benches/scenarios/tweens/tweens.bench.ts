@@ -18,7 +18,7 @@
  * The benches split the frame into its tweens and its draw.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, trait, type Entity } from 'koota';
+import { createWorld, R, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -98,10 +98,10 @@ function createTweens(tweensByEntity: boolean) {
     if (--tween.left === 0) entity.remove(Spin);
   }
   const advance = () => {
-    world.query(Position, Slide).each(slide);
-    world.query(Opacity, Fade).each(fade);
-    world.query(Size, Grow).each(grow);
-    world.query(Rotation, Spin).each(spin);
+    world.query(Position, Slide, Self).each(slide);
+    world.query(Opacity, Fade, Self).each(fade);
+    world.query(Size, Grow, Self).each(grow);
+    world.query(Rotation, Spin, Self).each(spin);
   };
 
   // Every element goes to a buffer, as it would on its way to a renderer.

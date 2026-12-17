@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createChanged, createWorld, ordered, relation, trait, type Entity } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  Index,
+  ordered,
+  relation,
+  Self,
+  trait,
+  type Entity,
+} from '../../src';
 
 describe('Ordered relation views', () => {
   const world = createWorld();
@@ -129,11 +138,11 @@ describe('Ordered relation views', () => {
     const a = world.spawn(Position, ChildOf(parent));
     const b = world.spawn(Position, ChildOf(parent));
     const children = parent.get(Children)!;
-    const selected = children.select(Position);
+    const selected = children.select(Position, Index);
     expectTypeOf(selected).not.toHaveProperty('sort');
     expect(selected).not.toHaveProperty('moveTo');
     children.moveTo(b, 0);
-    selected.each((position, _entity, index) => {
+    selected.each((position, index) => {
       position.x = index + 1;
     });
     expect(b.get(Position)!.x).toBe(1);
@@ -141,6 +150,13 @@ describe('Ordered relation views', () => {
     const c = world.spawn(Position);
     world.query(Children).each((view) => view.add(c));
     expect(selected.toArray()).toEqual([b, a, c]);
+    const seen: Entity[] = [];
+    selected.select(Self).each((...args) => expect(args).toHaveLength(1));
+    selected.select(Self, Index).each((entity, index) => {
+      expect(index).toBe(seen.length);
+      seen.push(entity);
+    });
+    expect(seen).toEqual([b, a, c]);
     expect(c.has(ChildOf(parent))).toBe(true);
   });
 

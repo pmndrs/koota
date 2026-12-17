@@ -9,6 +9,7 @@ import {
   Not,
   Or,
   relation,
+  Self,
   trait,
   type Entity,
   type World,
@@ -42,7 +43,7 @@ describe('Identifiers', () => {
     expectTypeOf(player.targetFor(Name)).toEqualTypeOf<string | undefined>();
     expectTypeOf(player.targetFor(WireId)).toEqualTypeOf<number | undefined>();
     expectTypeOf(world.lookup(WireId(123))).toEqualTypeOf<Entity | undefined>();
-    world.query(Name('kris'), WireId(123), Position).each((position, entity) => {
+    world.query(Name('kris'), WireId(123), Position, Self).each((position, entity) => {
       expectTypeOf(position).toEqualTypeOf<{ x: number }>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
       position.x = 7;
@@ -492,7 +493,7 @@ describe('Identifiers', () => {
       }
       expect(world.query(DisplayName('kris'), DisplayName('sam'))).toHaveLength(0);
       expect(world.query(DisplayName('kris'), Not(Position)).toArray()).toEqual([third]);
-      world.query(DisplayName('kris'), Position).each((position, entity) => {
+      world.query(DisplayName('kris'), Position, Self).each((position, entity) => {
         expectTypeOf(position).toEqualTypeOf<{ x: number }>();
         expectTypeOf(entity).toEqualTypeOf<Entity>();
         position.x = 7;

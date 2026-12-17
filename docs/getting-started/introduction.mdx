@@ -56,7 +56,7 @@ Queries fetch entities sharing traits. Use them to batch update entities efficie
 ```js
 // A system is a function that queries the world and updates what it finds
 function updateMovement(world, delta) {
-  // each passes each trait as its own argument, then the entity and index
+  // each passes the selected values in query order. Include Self for the entity.
   world.query(Position, Velocity).each((position, velocity) => {
     position.x += velocity.x * delta
     position.y += velocity.y * delta

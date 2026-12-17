@@ -1,5 +1,15 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createQuery, createWorld, Not, Or, ordered, relation, trait, type Entity } from '../../src';
+import {
+  createQuery,
+  createWorld,
+  Not,
+  Or,
+  ordered,
+  relation,
+  Self,
+  trait,
+  type Entity,
+} from '../../src';
 
 describe('relation targets in each', () => {
   it('passes exclusive wildcard and query targets in parameter order', () => {
@@ -15,19 +25,18 @@ describe('relation targets in each', () => {
     const changed = vi.fn();
     world.onChange(Position, changed);
 
-    const query = world.query(LayerOf('*'), Position, Draws(createQuery(IsSource)));
-    query.each((parent, position, target, entity, index) => {
+    const query = world.query(LayerOf('*'), Position, Draws(createQuery(IsSource)), Self);
+    query.each((parent, position, target, entity) => {
       expectTypeOf(parent).toEqualTypeOf<Entity>();
       expectTypeOf(target).toEqualTypeOf<Entity>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
-      expectTypeOf(index).toEqualTypeOf<number>();
-      expect([parent, target, entity, index]).toEqual([map, source, layer, 0]);
+      expect([parent, target, entity]).toEqual([map, source, layer]);
       position.x++;
     });
     expect(layer.get(Position)).toEqual({ x: 1 });
     expect(changed).toHaveBeenCalledExactlyOnceWith(layer);
 
-    world.query(LayerOf(IsMap), Draws(IsSource)).each((parent, target, entity) => {
+    world.query(LayerOf(IsMap), Draws(IsSource), Self).each((parent, target, entity) => {
       expect([parent, target, entity]).toEqual([map, source, layer]);
     });
     expect(layer.get(Draws(source))).toEqual({ opacity: 1 });
@@ -49,17 +58,16 @@ describe('relation targets in each', () => {
       Likes(gold)
     );
     const pouch = world.spawn(Position, Contains(copper), Likes(gold));
-    const query = world.query(Position, Contains('*'), Likes('*'));
+    const query = world.query(Position, Contains('*'), Likes('*'), Self);
     const saved = inventory.targetsFor(Contains);
     const changed = vi.fn();
     world.onChange(Position, changed);
     const visited: Entity[] = [];
     let first: readonly Entity[] | undefined;
 
-    query.each((position, targets, likedTargets, entity, index) => {
+    query.each((position, targets, likedTargets, entity) => {
       expectTypeOf(targets).toEqualTypeOf<readonly Entity[]>();
       expect(likedTargets).toEqual([gold]);
-      expect(index).toBe(visited.length);
       visited.push(entity);
       position.x++;
       if (entity === inventory) {
@@ -106,7 +114,7 @@ describe('relation targets in each', () => {
     const Contains = relation();
     const target = world.spawn();
     const entity = world.spawn(Position, Name, Parent(target), Contains(target));
-    const query = world.query(Position, Parent('*'), Name, Contains('*'));
+    const query = world.query(Position, Parent('*'), Name, Contains('*'), Self);
 
     query.each((position, parent, name, contents, current) => {
       expect([position.x, parent, name.value, contents, current]).toEqual([
@@ -116,16 +124,16 @@ describe('relation targets in each', () => {
         [target],
         entity,
       ]);
-      query.select(Name, Contains('*'), Parent('*')).each((name, contents, parent, current) => {
+      query.select(Name, Contains('*'), Parent('*'), Self).each((name, contents, parent, current) => {
         expect([name.value, contents, parent, current]).toEqual(['layer', [target], target, entity]);
       });
-      query.select(Position).each((position, current, index) => {
-        expect([position.x, current, index]).toEqual([1, entity, 0]);
+      query.select(Position, Self).each((position, current) => {
+        expect([position.x, current]).toEqual([1, entity]);
       });
     });
     // A cached query with the same terms in another order projects in its own order.
-    const reverse = createQuery(Contains('*'), Name, Parent('*'), Position);
-    expect(createQuery(Contains('*'), Name, Parent('*'), Position)).toBe(reverse);
+    const reverse = createQuery(Contains('*'), Name, Parent('*'), Position, Self);
+    expect(createQuery(Contains('*'), Name, Parent('*'), Position, Self)).toBe(reverse);
     expect(createQuery(Position, Parent(target))).toBe(createQuery(Position, Parent(target)));
     world.query(reverse).each((contents, name, parent, position, current) => {
       expect([contents, name.value, parent, position.x, current]).toEqual([
@@ -163,16 +171,16 @@ describe('relation targets in each', () => {
       Contains(Active),
       Contains(idle),
       Or(Parent('*'), Missing),
-      Not(Parent(Missing))
+      Not(Parent(Missing)),
+      Self
     );
     const seen: unknown[][] = [];
-    world.query(query).each((active, current, index) => {
+    world.query(query).each((active, current) => {
       expectTypeOf(active).toEqualTypeOf<readonly Entity[]>();
       expectTypeOf(current).toEqualTypeOf<Entity>();
-      expectTypeOf(index).toEqualTypeOf<number>();
-      seen.push([active.slice(), current, index]);
+      seen.push([active.slice(), current]);
     });
-    expect(seen).toEqual([[[target], entity, 0]]);
+    expect(seen).toEqual([[[target], entity]]);
 
     // The filtered array follows the target query as targets enter and leave it.
     const other = world.spawn(Active);
@@ -193,8 +201,8 @@ describe('relation targets in each', () => {
     const parent = world.spawn(Children);
     const child = world.spawn(Position, Parent(parent));
     for (const view of [
-      world.query(Position, Parent('*')).sort((a, b) => a - b),
-      parent.get(Children)!.select(Position, Parent('*')),
+      world.query(Position, Parent('*'), Self).sort((a, b) => a - b),
+      parent.get(Children)!.select(Position, Parent('*'), Self),
     ]) {
       const seen: [number, Entity, Entity][] = [];
       view.each((position, target, entity) => {
@@ -208,7 +216,7 @@ describe('relation targets in each', () => {
   it('isolates cached and concrete lookup projections across worlds and later additions', () => {
     const Parent = relation({ exclusive: true });
     const Contains = relation();
-    const query = createQuery(Parent('*'));
+    const query = createQuery(Parent('*'), Self);
     const worlds = [createWorld(), createWorld()];
     const entries = worlds.map((world) => {
       const view = world.query(query);
@@ -225,7 +233,7 @@ describe('relation targets in each', () => {
         });
         world
           .query(Parent(parent))
-          .select(Contains('*'))
+          .select(Contains('*'), Self)
           .each((targets, entity) => {
             seen.push([...targets, entity]);
           });
@@ -251,7 +259,7 @@ describe('relation targets in each', () => {
     const stripped = world.spawn(Position, ChildOf(parentA), Contains(parentA));
     const readded = world.spawn(Position, ChildOf(parentA), Contains(parentA));
     const last = world.spawn(Position, ChildOf(parentA), Contains(parentA));
-    const query = world.query(Position, ChildOf('*'), Contains('*'));
+    const query = world.query(Position, ChildOf('*'), Contains('*'), Self);
     const visited: [Entity, Entity, readonly Entity[]][] = [];
 
     query.each((_position, parent, contents, entity) => {
@@ -284,7 +292,7 @@ describe('relation targets in each', () => {
     // A sorted view holds the same defer scope while walking its own sequence.
     const sortedVisited: Entity[] = [];
     world
-      .query(Position, ChildOf('*'))
+      .query(Position, ChildOf('*'), Self)
       .sort((a, b) => a - b, [Position])
       .each((_position, parent, entity) => {
         expect(parent).toBe(parentA);

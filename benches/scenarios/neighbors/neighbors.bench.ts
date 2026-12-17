@@ -18,7 +18,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Read, record, type Entity, type World } from 'koota';
+import { createWorld, Index, Read, record, Self, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -60,7 +60,7 @@ function placeParticle(position: { x: number; y: number; z: number }, entity: En
 function groupByCell(world: World) {
   const { start, next, order, walked, buckets } = grid;
   start.fill(0);
-  world.query(Position).each(placeParticle);
+  world.query(Position, Self, Index).each(placeParticle);
   // Each bucket's count becomes where its run starts
   for (let b = 0, at = 0; b <= BUCKETS; b++) {
     const size = start[b];

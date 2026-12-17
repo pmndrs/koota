@@ -193,6 +193,14 @@ export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
 /** Selects where an entity is stored. It joins no membership. */
 export type RowModifier = Modifier<[], 'row'>;
 
+/** Selects the current entity for each without filtering. */
+export type SelfModifier = Modifier<[], 'self'>;
+
+/** Selects the zero-based position in this walk. */
+export type IndexModifier = Modifier<[], 'index'>;
+
+export type SelectionModifier = RowModifier | SelfModifier | IndexModifier;
+
 /**
  * Where an entity is stored: its table and its row there. It is borrowed. A walk moves it on
  * with each entity and get with each call, and it is good until entities enter, leave or move.

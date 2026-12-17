@@ -9,7 +9,7 @@
  * no data, so a row has nothing to move and declaring is expected to gain nothing here.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Not, relation, trait, type Entity } from 'koota';
+import { createWorld, Not, relation, trait } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -39,7 +39,7 @@ function benchAgents(tagsByEntity: boolean) {
     const selected = new Uint8Array(COUNT);
     let frames = 0;
     let counted = 0;
-    function count(_entity: Entity) {
+    function count() {
       counted++;
     }
     // Odd strides visit every agent, in an order unlike the order they were spawned in. The

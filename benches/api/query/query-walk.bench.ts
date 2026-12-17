@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, f32, Global, Read, trait, type Entity } from 'koota';
+import { createQuery, createWorld, f32, Global, Index, Read, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -14,7 +14,7 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
   const setup = () => {
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position({ x: i }), Velocity);
-    const query = createQuery(Position, Velocity);
+    const query = createQuery(Position, Velocity, Self, Index);
     return { world, query };
   };
 
@@ -32,8 +32,7 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
   bench('view each', function* () {
     warmWalks();
     const { world, query } = setup();
-    // The walk records each entity by its place in the list. A total kept in a variable outside
-    // the callback would make every step wait on the one before it and hide the walk.
+    // Record the handles in walk order and check their sum outside the timed loop.
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
     yield () => {
       world.query(query).each((_position, _velocity, entity, i) => {
@@ -245,7 +244,7 @@ group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
     warmTraits();
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Dirty));
-    const query = createQuery(Position, Dirty);
+    const query = createQuery(Position, Dirty, Self);
     const shed = (_position: unknown, entity: Entity) => {
       entity.remove(Dirty);
     };

@@ -1,4 +1,4 @@
-import { Not, R, type World } from 'koota';
+import { Not, R, Self, type World } from 'koota';
 import type { Vector3 } from 'three';
 import { Block, Blocks } from '../blocks/traits';
 import { IsRiding } from '../characters/traits';
@@ -21,7 +21,7 @@ const MIN_GROUND_NORMAL_Y = Math.SQRT1_2;
 export function resolveBoxPlaneCollisions(world: World) {
   const planes = world.query(R(PlaneCollider, Position));
 
-  world.query(Position, Velocity, R(BoxCollider)).each((position, velocity, box, entity) => {
+  world.query(Position, Velocity, R(BoxCollider), Self).each((position, velocity, box, entity) => {
     let isGrounded = false;
 
     planes.each((plane, planePosition) => {
@@ -126,7 +126,7 @@ export function resolveBoxCollisions(world: World) {
 
   world
     .query(Position, Velocity, BoxCollider)
-    .select(Position, Velocity, R(BoxCollider))
+    .select(Position, Velocity, R(BoxCollider), Self)
     .each((position, velocity, box, entity) => {
       let isGrounded = entity.has(IsGrounded);
 

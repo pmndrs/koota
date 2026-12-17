@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, Self, type World } from 'koota';
 import { quat, vec3 } from 'math';
 import { bulletActions } from '../bullets/actions';
 import { Controls } from '../input/traits';
@@ -28,7 +28,7 @@ export function firePlayerGun(world: World) {
   const { firing } = world.get(Controls)!;
   const { delta } = world.get(Time)!;
   const { spawn } = bulletActions(world);
-  world.query(IsPlayer, Gun, R(Transform)).each((gun, transform, player) => {
+  world.query(IsPlayer, Gun, R(Transform), Self).each((gun, transform, player) => {
     gun.cooldown = Math.max(0, gun.cooldown - delta);
     if (firing && gun.cooldown === 0) {
       spawn(transform.position.read(), transform.quaternion.read(), player);

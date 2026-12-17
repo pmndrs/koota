@@ -36,7 +36,7 @@ pet.targetFor(ChildOf) // player
 world.query(ChildOf(player)) // Every child of player
 
 // A system is a function of the world
-// each passes one record per data trait in query order, then the entity
+// each passes one record per data trait in query order
 // R marks the terms the walk only reads, which leaves Position as the one it writes
 export function updateMovement(world: World) {
   world.query(Position, R(Velocity, Global(Time)), Not(IsFrozen)).each((position, velocity, time) => {
@@ -55,9 +55,11 @@ actions(world).spawnPlayer()
 
 **Walks**
 
-- What `each` passes is a cursor on the entity's row, only valid inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
+- The trait cursors passed to `each` are valid only inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
 - A tuple field of a cursor is a tuple cursor, not an array: `position.$0`, `position.at(i)`, `position.set(i, value)`, `position.read(out)`, `position.write(array)`. `position[0]` does not work.
 - Wrap every term a walk only reads in `R(...)`, short for `Read(...)`, and leave bare only the traits the callback writes. The walk skips the change check for a read term, which makes it faster for observed traits, and assigning to one throws.
+- Import `Self` from `koota` to pass the current entity at its position in `query` or `select`, as in `world.query(Position, Self).each((position, entity) => ...)`. A filter such as `world.query(Self, Where(Health, isLow))` passes only matching entities. `Self` and `Index` leave `get` and `tables` unchanged.
+- Select `Index` for the zero-based position in this walk, including on sorted views and ordered relations. For example, `children.select(Position, Index).each((position, index) => ...)`. It counts across tables. `Row.index` is the physical row in one table. Every view supports `forEach((entity, index) => ...)`.
 - Tags, `Not`, `Where` and a pair with a known target such as `ChildOf(parent)` pass no argument to `each`.
 - In callback walks, hooks and `world.defer`, structural changes apply in call order when the outermost scope ends. `set` needs an existing trait, so pass initial values to `spawn` or `add`, or use `upsert`.
 - A deferred `spawn` returns a handle you can use in relations and queued commands. Until it runs, `isAlive()` returns false and queries omit the entity.

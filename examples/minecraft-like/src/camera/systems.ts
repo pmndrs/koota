@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, Self, type World } from 'koota';
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import { Look } from '../input/traits';
 import { Time } from '../time/traits';
@@ -49,7 +49,7 @@ export function updateFirstPersonController(world: World) {
   const look = world.get(Look)!;
   if (look.yaw === 0 && look.pitch === 0) return;
 
-  world.query(Camera, IsFirstPerson, FirstPersonController).each((controller, entity) => {
+  world.query(Camera, IsFirstPerson, FirstPersonController, Self).each((controller, entity) => {
     controller.yaw += look.yaw * controller.rotateSpeed;
     controller.pitch = MathUtils.clamp(
       controller.pitch + look.pitch * controller.rotateSpeed,
