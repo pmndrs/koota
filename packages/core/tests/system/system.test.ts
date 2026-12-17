@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Global, Read, system, trait, type World } from '../../src';
+import { createWorld, f64, Global, Read, system, trait, type World } from '../../src';
+import { churn } from '../utils/churn';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -126,5 +127,60 @@ describe('System', () => {
     world.spawn(Position);
     expect([count(world), count(other)]).toEqual([1, 2]);
     other.destroy();
+  });
+
+  it('hands out the tables of a system until it returns', () => {
+    const Mass = trait({ value: f64(1) });
+    for (let i = 0; i < 8; i++) world.spawn(Mass({ value: i }));
+    const sum = system((world: World) => {
+      let total = 0;
+      for (const [mass, { count }] of world.query(Mass).tables()) {
+        for (let row = 0; row < count; row++) total += mass.value[row];
+      }
+      return total;
+    });
+
+    expect(sum(world)).toBe(28);
+    world.spawn(Mass({ value: 2 }));
+    expect(sum(world)).toBe(30);
+  });
+
+  describe('storage', () => {
+    // Churn sends a trait to sparse storage. Then it settles on every point.
+    function settleHeat() {
+      const Heat = trait({ value: 0 });
+      const points = Array.from({ length: 2048 }, () => world.spawn(Position));
+      churn(points[0], Heat);
+      for (const point of points) point.add(Heat({ value: 1 }));
+      expect(Heat.storage).toBe('sparse');
+      const warm = system((world: World) => {
+        world.query(Position, Heat).each((position, heat) => {
+          position.x += heat.value;
+        });
+      });
+      return { Heat, points, warm };
+    }
+
+    it('lets a trait return to tables at the end of a system in a world at rest', () => {
+      const { Heat, points, warm } = settleHeat();
+      for (let frame = 0; frame < 3000; frame++) warm(world);
+
+      expect(Heat.storage).toBe('table');
+      expect(points[2047].get(Position)!.x).toBe(3000);
+    });
+
+    it('leaves tables taken outside a system alone until a row moves', () => {
+      const { Heat, warm } = settleHeat();
+      const [held, { count }] = world.query(Position).tables()[0];
+      for (let frame = 0; frame < 3000; frame++) warm(world);
+
+      expect(Heat.storage).toBe('sparse');
+      expect(count).toBe(2048);
+      expect(held.x[2047]).toBe(3000);
+
+      world.spawn();
+      warm(world);
+      expect(Heat.storage).toBe('table');
+    });
   });
 });

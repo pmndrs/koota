@@ -64,9 +64,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     pinned,
     storageKey: {},
     moves: 0,
-    saved: 0,
-    cost: 0,
-    removes: 0,
+    regret: 0,
+    wants: storage,
     review: undefined,
     worlds: [],
     rowAccessors: table?.rowAccessors,
@@ -197,6 +196,9 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
     table ?? createSchemaAccessors(schema, context.type);
   Object.assign(context, { add, set, get, getInto, remove, cursor });
   context.storage = storage;
+  // A trait starts over in the storage it takes.
+  context.wants = storage;
+  context.regret = 0;
   context.rowAccessors = table?.rowAccessors;
 }
 

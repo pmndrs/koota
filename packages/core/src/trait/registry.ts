@@ -39,6 +39,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     version: 0,
     removes: 0,
     reviewAt: 64,
+    seenRemoves: 0,
+    seenMembership: 0,
     movedAt: 0,
     stamps: null,
     generationId,

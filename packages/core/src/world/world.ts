@@ -1,5 +1,5 @@
 import { createArchetypeGraph } from '../archetype/graph';
-import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
+import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
@@ -30,7 +30,7 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
-import { weighRowWalks } from '../query/archetypes';
+import { closeWalkWindow, weighRowWalks } from '../query/archetypes';
 import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
@@ -116,6 +116,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     walkDepth: 0,
     actionInstances: [],
     system: null,
+    tablesMark: -1,
     notQueries: [],
     unlistedQueries: [],
     moveId: 0,
@@ -155,6 +156,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledRound: 0,
     createQueryStore,
     weighRowWalks,
+    closeWalkWindow,
     relocateQueries,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
@@ -519,7 +521,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.reservedKeys = [];
     ctx.reservedKeyCount = 0;
     ctx.pendingScopes = [];
-    keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
       const worldEntity = ctx.worldEntity!;
@@ -612,6 +613,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.walkBuffers = [];
     ctx.walkDepth = 0;
     ctx.actionInstances.length = 0;
+    ctx.tablesMark = -1;
     ctx.notQueries.length = 0;
     ctx.unlistedQueries.length = 0;
     ctx.targetQueries.length = 0;

@@ -362,12 +362,18 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * that are all matches, the stamp for marked rows.
    */
   counted: number;
-  /** How many walks of rows the query has served, for the review of a trait's storage. */
+  /**
+   * How many walks of rows the query has served, and the count at the last review of storage,
+   * which weighs the walks made since.
+   */
   walks: number;
+  seenWalks: number;
   /** The query's tables were handed out, so every trait it names has to stay in the tables. */
   usesTables: boolean;
-  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
+  /** The walk count at which the world's storage is next reviewed. */
   reviewWalks: number;
+  /** The walk count at which the tags that split the query's archetypes are next reviewed. */
+  reviewSplits: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;

@@ -3,13 +3,8 @@ import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { runAtChange } from '../command/buffer';
 import { $internal } from '../internal';
-import {
-  isMovableTag,
-  requestStorageAtChange,
-  reviewStorage,
-  reviewTagSplits,
-} from '../trait/promotion';
-import type { Trait, TraitInstance } from '../trait/types';
+import { reviewTagSplits, reviewWindow } from '../trait/promotion';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -125,45 +120,58 @@ export function stampArchetypes(nodes: Archetype[]): number {
 }
 
 /**
- * Has the trait domain review storage on what a query's walks have shown, each time their count
- * doubles.
- *
- * A trait that left the tables is weighed again when a query that names it is walked. The review
- * that moved it could only count the walks made until then, so a query first walked afterwards
- * was never in the sum.
+ * Has the trait domain review the world's storage when a query has been walked 64 times since
+ * the last review, on what the walks of every query have shown since then.
  *
  * The tags that split a frequently walked query into many sparsely populated archetypes are
- * reviewed too, even when they are never removed.
+ * reviewed too, even when they are never removed, each time the query's walks double.
  */
 export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
-  query.reviewWalks *= 2;
-  const named = query.traitInstances;
-  for (let i = 0; i < named.length; i++) {
-    if (!named[i].splits) requestStorageAtChange(ctx, named[i].trait);
-  }
+  reviewWindow(ctx);
+  if (query.walks < query.reviewSplits) return;
+  query.reviewSplits *= 2;
   if (query.nodes === null || query.nodes.length < 16) return;
   runAtChange(ctx, () => {
-    // A move finds the query's archetypes again, so they are read after each one.
-    let nodes = query.nodes;
-    if (nodes === null || nodes.length < 16) return;
-    const tags: Trait[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (node.entities.length === 0) continue;
-      const instances = node.instances;
-      for (let j = 0; j < instances.length; j++) {
-        const trait = instances[j].trait;
-        if (isMovableTag(instances[j]) && !tags.includes(trait)) tags.push(trait);
-      }
-    }
-    for (let i = 0; i < tags.length; i++) {
-      // A world in the middle of a walk cannot move its rows, so the review is run again.
-      if (reviewStorage(tags[i]) === true) return true;
-      nodes = query.nodes;
-      if (nodes === null || nodes.length < 16) return;
-    }
-    return reviewTagSplits(nodes, false);
+    const nodes = query.nodes;
+    if (nodes !== null && nodes.length >= 16) return reviewTagSplits(nodes, false);
   });
+}
+
+/**
+ * Starts the next window of walks for every query of a world, once its storage is reviewed.
+ *
+ * A window is 64 walks of a query. A query walked many times a frame ends one often, so the
+ * next window is as many walks of the most walked query as make the review cost a sixteenth of
+ * what the walks do, up to 4096. Both are weighed in nanoseconds: 16 for each archetype a
+ * weighed trait was looked for in, against 20 for a walk, 6 for each archetype with rows and 1
+ * for each row.
+ */
+export function closeWalkWindow(ctx: WorldContext, weighed: number) {
+  let length = 64;
+  if (weighed !== 0) {
+    let walked = 0;
+    let most = 0;
+    for (const query of ctx.queriesHashMap.values()) {
+      const walks = query.walks - query.seenWalks;
+      const nodes = query.nodes;
+      if (walks === 0 || nodes === null) continue;
+      let visit = 20;
+      for (let i = 0; i < nodes.length; i++) {
+        const rows = nodes[i].entities.length;
+        if (rows !== 0) visit += 6 + rows;
+      }
+      walked += walks * visit;
+      if (walks > most) most = walks;
+    }
+    const reviewed = 16 * weighed * ctx.archetypes.nodes.length;
+    if (walked !== 0) {
+      length = Math.min(4096, Math.max(64, Math.ceil((16 * reviewed * most) / walked)));
+    }
+  }
+  for (const query of ctx.queriesHashMap.values()) {
+    query.seenWalks = query.walks;
+    query.reviewWalks = query.walks + length;
+  }
 }
 
 /**
@@ -173,13 +181,19 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
  * as it lives.
  *
  * The walks of rows are weighed in nanoseconds as measured, as what storing the trait by entity
- * id saves them and what it costs them. A walk that names the trait scans its two-level mark
- * bitmap and pays 0.5 per matched row to read a data record by entity id or 0.1 to test a mark
- * bit. A walk that does not name it stops visiting each archetype that merges into its
- * counterpart without the trait, saving 6 ns per merge, and as much again for each archetype a
- * tag is known to split, when that count is given.
+ * id saves them and what it costs them, either for the walks since the last review of storage
+ * or for every walk made. A walk that names the trait pays 2.2 for each word of its two-level
+ * mark bitmap that it scans and 0.95 per matched row to read a data record by entity id or 0.55
+ * to test a mark bit. A walk that does not name it stops visiting each archetype that merges
+ * into its counterpart without the trait, saving 6 ns per merge, and as much again for each
+ * archetype a tag is known to split, when that count is given.
  */
-export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split: number) {
+export function weighRowWalks(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  split: number,
+  sinceReview: boolean
+) {
   const { generationId, bitflag, edge, splits } = instance;
   const isTag = instance.trait[$internal].type === 'tag';
   const graph = ctx.archetypes;
@@ -198,7 +212,8 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
       if (query.usesTables) needsTable = true;
     }
     const nodes = query.nodes;
-    if (query.walks === 0 || nodes === null) continue;
+    const walks = sinceReview ? query.walks - query.seenWalks : query.walks;
+    if (walks === 0 || nodes === null) continue;
     if (names) {
       const required = requiresTrait(query, instance);
       let matched = 0;
@@ -220,8 +235,8 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
       }
       // Two-level markHeads skip 1024 empty rows per bit, capping scanned words for rare traits.
       const markWords = Math.min(scanned / 32, scanned / 1024 + matched);
-      const perMatch = !isTag && required ? 0.5 : 0.1;
-      cost += query.walks * (20 + markWords + perMatch * matched);
+      const perMatch = !isTag && required ? 0.95 : 0.55;
+      cost += walks * (20 + 2.2 * markWords + perMatch * matched);
     } else {
       let merged = split;
       for (let i = 0; i < nodes.length; i++) {
@@ -236,7 +251,7 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
         const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
         if (without !== undefined && without.entities.length !== 0) merged++;
       }
-      saved += query.walks * 6 * merged;
+      saved += walks * 6 * merged;
     }
   }
   return { saved, cost, named, needsTable };

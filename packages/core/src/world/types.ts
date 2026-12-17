@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { weighRowWalks } from '../query/archetypes';
+import type { closeWalkWindow, weighRowWalks } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
@@ -61,6 +61,11 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** The system now running. A query made while one runs resolves to a view of the system's own. */
   system: object | null;
+  /**
+   * The graph revision when code outside any system was last handed tables. Until a row moves
+   * they may still be read, so the end of a system moves none while the two are equal.
+   */
+  tablesMark: number;
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */
@@ -136,6 +141,7 @@ export type WorldContext = {
   createQueryStore: typeof createQueryStore;
   /** What the world's queries have to say about where a trait is stored. */
   weighRowWalks: typeof weighRowWalks;
+  closeWalkWindow: typeof closeWalkWindow;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;

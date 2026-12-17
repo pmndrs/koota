@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorld, getStore, Not, trait, type World } from '../../src';
+import { churn } from '../utils/churn';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -101,10 +102,7 @@ describe('trait storage', () => {
 
     const other = createWorld();
     const runner = other.spawn(Position);
-    for (let i = 0; i < 200; i++) {
-      runner.add(Boost, Active);
-      runner.remove(Boost, Active);
-    }
+    churn(runner, Boost, Active);
     other.destroy();
 
     expect(Boost.storage).toBe('sparse');
@@ -121,20 +119,8 @@ describe('trait storage', () => {
     const Position = trait({ x: 0 });
     const Heat = trait({ value: 0 });
     const Flicker = trait({ value: 0 });
-    const entities = Array.from({ length: 64 }, (_, x) => world.spawn(Position({ x })));
-    const flicker = () => {
-      for (const entity of entities) {
-        entity.add(Flicker);
-        entity.remove(Flicker);
-      }
-    };
-    for (let frame = 0; frame < 3; frame++) {
-      flicker();
-      for (const entity of entities) {
-        entity.add(Heat);
-        entity.remove(Heat);
-      }
-    }
+    const entities = Array.from({ length: 2048 }, (_, x) => world.spawn(Position({ x })));
+    churn(entities[0], Heat, Flicker);
     expect([Heat.storage, Flicker.storage]).toEqual(['sparse', 'sparse']);
     entities.forEach((entity, i) => {
       if (i % 2 === 0) entity.add(Heat({ value: i }), Flicker({ value: i }));
@@ -143,14 +129,14 @@ describe('trait storage', () => {
     // Heat stops changing and is read every frame. Flicker goes on changing while it is read.
     const heated = world.query(Position, Heat);
     const flickering = world.query(Position, Flicker);
-    for (let frame = 0; frame < 5000; frame++) {
+    for (let frame = 0; frame < 4000; frame++) {
       heated.each((position, heat) => {
         position.x = heat.value;
       });
       flickering.each((position, flickered) => {
         position.x = flickered.value;
       });
-      for (let i = 1; i < 64; i += 2) {
+      for (let i = 1; i < 256; i += 2) {
         entities[i].add(Flicker);
         entities[i].remove(Flicker);
       }

@@ -89,7 +89,7 @@ for (const [position, velocity, { delta }, { count }] of moving.tables()) {
 
 Tables are handed out as they are stored, with no copy and no scope. That leaves three rules to you:
 
-- **A structural change invalidates them.** A spawn, add, removal or destroy can move rows or replace a typed column, and a write through the old column is then lost. Wrap a loop that makes one in `world.defer`, which holds the change until the loop is done.
+- **A structural change invalidates them.** A spawn, add, removal or destroy can move rows or replace a typed column, and a write through the old column is then lost. Wrap a loop that makes one in `world.defer`, which holds the change until the loop is done. Inside a [system](../world/introduction.md#systems), use them before it returns.
 - **Use them right away.** The array is reused, so the next `tables()` call on the same selection writes over it, world values included.
 - **A query's first call can move rows.** If Koota had made one of its traits sparse, the first `tables()` call brings it back, which moves rows of tables you already hold from other queries. Set the trait's storage to `'table'` to rule that out.
 

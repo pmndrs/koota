@@ -10,13 +10,15 @@
  * 3. One signal. A move ends with signalStorage, which advances the storage epoch and gives the
  *    trait a new storage key. Whatever is compiled or bound against a storage keeps one of the
  *    two. The queries of each world are told where its rows went.
- * 4. One decision. chooseStorage names the storage of a trait. A walk that needs the trait in
- *    the tables holds it there. Otherwise the cheaper storage wins by a margin of two, and a
- *    trait leaves the tables only on a minimum of evidence. Removals are counted on the trait
- *    and walks by the queries, which weigh them when asked through the world. What a world
- *    learned is kept when it is reset or destroyed.
- * 5. Bounded. Each time a trait has left the tables and come back, the margin its next moves
- *    have to show doubles, so a trait cannot go back and forth.
+ * 4. One decision. reviewWindow weighs what happened in a world since it last looked and says
+ *    where each trait is wanted. A walk that needs the trait in the tables holds it there.
+ *    Otherwise a trait moves once the other storage would have saved the price of the move.
+ *    What happened long ago is forgotten, so a trait answers a change in how it is used after
+ *    about as long whatever the age of the world.
+ * 5. Bounded. Each time a trait has left the tables and come back, the price of its next moves
+ *    doubles, so a trait cannot go back and forth.
+ * 6. Rows move when the app moves them. Weighing reads counts and moves nothing. The move waits
+ *    for the app's next structural change, or for the end of a system.
  *
  * Queries and views ask for reviews and follow the signal. Nothing here imports them.
  */
@@ -39,12 +41,13 @@ import type { Trait, TraitInstance } from './types';
 
 /**
  * A trait starts in tables, on the assumption that an entity holds it for life. A live removal
- * proves otherwise, and each removal is counted. The trait's storage is reviewed each time the
- * count doubles.
+ * proves otherwise, and each removal is counted. Each time the count doubles the world's storage
+ * is reviewed, which is the only clock of a world that walks nothing. The review waits for the
+ * change that counted the removal to finish.
  */
 export function requestReview(ctx: WorldContext, instance: TraitInstance) {
   instance.reviewAt *= 2;
-  requestStorage(ctx, instance.trait);
+  runAtChange(ctx, reviewWindow);
 }
 
 /**
@@ -61,16 +64,6 @@ export function requestStorage(ctx: WorldContext, trait: Trait) {
 }
 
 /**
- * Asks for a trait's storage to be reviewed on what walks have shown. A walk is a read and a
- * read moves no rows, so a trait that belongs elsewhere moves at the app's next structural change.
- */
-export function requestStorageAtChange(ctx: WorldContext, trait: Trait) {
-  const context = trait[$internal] as WritableContext;
-  if (!isMovable(context) || chooseStorage(trait) === context.storage) return;
-  runAtChange(ctx, (context.review ??= () => reviewStorage(trait)));
-}
-
-/**
  * Gives a trait the storage chosen for it. True when a world that uses the trait was not at
  * rest, so the review has to run again.
  */
@@ -79,84 +72,92 @@ export function reviewStorage(trait: Trait): boolean | void {
   if (storage !== trait[$internal].storage && !moveTrait(trait, storage)) return true;
 }
 
-/** What is known about a trait across its worlds. See weighWorld. */
-type Weight = {
-  saved: number;
-  cost: number;
-  removes: number;
-  rows: number;
-  merged: number;
-  mergedRows: number;
-  needsTable: boolean;
-};
-
-/**
- * The storage a trait should have, from everything known about it.
- *
- * A live walk that needs the trait in the tables decides alone.
- *
- * Otherwise the two storages are weighed in nanoseconds, as what storing the trait by entity id
- * saves and what it costs. It saves the row a change of who holds the trait would move, and the
- * archetypes a walk of other traits would visit twice. It costs the walks that name the trait a
- * test of marks and a read by entity id. The cheaper storage wins by a margin of two, which
- * doubles each time the trait has left the tables and come back.
- *
- * A trait leaves the tables only on a minimum of evidence, so setup that adds and removes it
- * once moves nothing: min(2 * rows, 512) removals, or for a tag at least 8 archetypes that it
- * splits into pairs of under 32 rows on average. It has no column, so no walk of rows reads it.
- */
+/** A live walk that needs the trait in the tables decides alone. Otherwise the last review does. */
 function chooseStorage(trait: Trait): TraitStorage {
   const context = trait[$internal];
-  const storage = context.storage;
-  if (!isMovable(context)) return storage;
-  const weight: Weight = {
-    saved: context.saved,
-    cost: context.cost,
-    removes: context.removes,
-    rows: 0,
-    merged: 0,
-    mergedRows: 0,
-    needsTable: false,
-  };
+  if (!isMovable(context)) return context.storage;
   for (let w = 0; w < context.worlds.length; w++) {
     const ctx = context.worlds[w].deref();
     const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
-    if (instance !== undefined) weighWorld(ctx!, instance, weight);
+    if (instance !== undefined && ctx!.weighRowWalks(ctx!, instance, 0, false).needsTable) {
+      return 'table';
+    }
   }
-  if (weight.needsTable) return 'table';
-  const { saved, cost, removes, merged } = weight;
-  const margin = 2 << Math.min(context.moves >> 1, 24);
-  if (storage === 'sparse') return cost > margin * saved ? 'table' : 'sparse';
-  const floor = Math.min(2 * weight.rows, 512);
-  const fragments = context.type === 'tag' && merged >= 8 && weight.mergedRows < merged * 32;
-  if (removes >= floor || fragments) return saved > margin * cost ? 'sparse' : 'table';
-  // The next review comes when the removals reach the minimum, where a doubled count may pass it.
-  for (let w = 0; w < context.worlds.length; w++) {
-    const ctx = context.worlds[w].deref();
-    const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) continue;
-    const at = Math.ceil(instance.removes + floor - removes);
-    if (at < instance.reviewAt) instance.reviewAt = at;
-  }
-  return 'table';
+  return context.wants;
 }
 
 /**
- * Adds what one world knows about a trait to a weight. Its queries say what their walks save and
- * cost and whether one of them needs the trait in the tables. A removal stands for a toggle,
- * which moves a row out and back. For a trait stored by entity id every change of who holds it
- * since it left the tables counts as a row that would have moved, a spawn or a destroy included,
- * which leans towards leaving the trait where it is.
+ * Weighs every trait of a world on what happened since the last review and says where each is
+ * wanted. A review ends a window. One comes when a query has been walked 64 times since the
+ * last, or more times than that where a review costs much beside the walks, and when a trait's
+ * count of removals doubles.
+ *
+ * The two storages are weighed in nanoseconds, as what storing the trait by entity id saved in
+ * the window and what it cost. It saves the row a change of who holds the trait would move, and
+ * the archetypes a walk of other traits would visit twice. It costs the walks that name the
+ * trait a test of marks and a read by entity id.
+ *
+ * Each trait keeps a regret, the nanoseconds its other storage would have saved since the
+ * current one last looked no worse. A window where the current storage was the cheaper one
+ * takes regret away, down to none, so what happened long ago is forgotten. The trait is wanted
+ * in the other storage once its regret has paid for the move, which is the rule of renting
+ * until the rent equals the price. One window adds at most half the price, so a burst that does
+ * not last moves nothing. A trait in the tables that nobody lost in the window gains none.
+ *
+ * A move costs 2.5 ms and 250 ns for each entity that holds the trait, as measured: the move
+ * itself, and the frames after it in which every walk and change of the trait is compiled and
+ * optimised again. The price doubles each time the trait has left the tables and come back.
  */
-function weighWorld(ctx: WorldContext, instance: TraitInstance, weight: Weight) {
+export function reviewWindow(ctx: WorldContext) {
+  let weighed = 0;
+  for (const trait of ctx.traits) {
+    const context = trait[$internal] as WritableContext;
+    const instance = getTraitInstance(ctx.traitInstances, trait);
+    if (instance === undefined) continue;
+    if (isMovable(context)) {
+      const sparse = !instance.splits;
+      const lost = sparse || instance.removes !== instance.seenRemoves;
+      // A steady trait in the tables with no regret has nothing to weigh.
+      if (lost || context.regret !== 0) {
+        const weight = weighWorld(ctx, instance);
+        weighed++;
+        if (weight.needsTable) {
+          context.regret = 0;
+          context.wants = 'table';
+        } else {
+          const gain = sparse ? weight.cost - weight.saved : weight.saved - weight.cost;
+          const price = (2_500_000 + 250 * weight.holders) * 2 ** Math.min(context.moves >> 1, 24);
+          context.regret = Math.max(0, context.regret + Math.min(lost ? gain : 0, gain, price / 2));
+          context.wants = context.regret < price ? context.storage : sparse ? 'table' : 'sparse';
+        }
+        if (context.wants !== context.storage) {
+          runAtChange(ctx, (context.review ??= () => reviewStorage(trait)));
+        }
+      }
+    }
+    instance.seenRemoves = instance.removes;
+    instance.seenMembership = instance.membership;
+  }
+  ctx.closeWalkWindow(ctx, weighed);
+}
+
+/**
+ * What one world says a trait's two storages did in the window since its last review. Its
+ * queries say what their walks saved and cost and whether one of them needs the trait in the
+ * tables. A removal stands for a toggle, which moves a row out and back. For a trait stored by
+ * entity id every change of who holds it counts as a row that would have moved, a spawn or a
+ * destroy included, which leans towards leaving the trait where it is.
+ */
+function weighWorld(ctx: WorldContext, instance: TraitInstance) {
   const { generationId, bitflag, edge, splits } = instance;
   const isTag = instance.trait[$internal].type === 'tag';
   const graph = ctx.archetypes;
   const nodes = graph.nodes;
+  // A trait already stored by entity id counts its holders in each archetype with its marks.
+  const slot = splits || instance.marks === null ? -1 : instance.marks.slot;
   let rows = 0;
   let values = 0;
-  let merged = 0;
-  let mergedRows = 0;
+  let holders = 0;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     const length = node.entities.length;
@@ -164,16 +165,17 @@ function weighWorld(ctx: WorldContext, instance: TraitInstance, weight: Weight) 
       // A holder can be on any row, so the move of an average row is weighed.
       rows += length;
       values += length * node.columns.columns.length;
+      holders += slot === -1 ? length : node.markCounts[slot];
       continue;
     }
     if ((node.words[generationId] & bitflag) === 0) continue;
-    const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
-    const withoutLength = without === undefined ? 0 : without.entities.length;
-    const count = length + withoutLength;
-    if (length !== 0 && withoutLength !== 0) {
-      merged++;
-      mergedRows += count;
-    }
+    holders += length;
+    // An empty archetype counts the rows of its counterpart only once an entity has crossed.
+    const without =
+      length === 0
+        ? node.edges[edge]
+        : findWithoutArchetype(graph, node, generationId, bitflag, edge);
+    const count = length + (without === undefined ? 0 : without.entities.length);
     rows += count;
     const carried =
       without !== undefined
@@ -181,49 +183,18 @@ function weighWorld(ctx: WorldContext, instance: TraitInstance, weight: Weight) 
         : Math.max(0, node.columns.columns.length - (isTag ? 0 : 1));
     values += count * carried;
   }
-  const walks = ctx.weighRowWalks(ctx, instance, 0);
-  const removes = instance.removes + (splits ? 0 : (instance.membership - instance.movedAt) / 2);
-  weight.saved += walks.saved + removes * 2 * weighRowMove(values, rows, graph.marked.length);
-  weight.cost += walks.cost;
-  weight.removes += removes;
-  weight.rows += rows;
-  if (walks.needsTable) weight.needsTable = true;
-  if (merged > weight.merged) {
-    weight.merged = merged;
-    weight.mergedRows = mergedRows;
-  }
-}
-
-/** What a row move costs: 18, 6.5 for each value column it carries and 4 for each marked trait. */
-function weighRowMove(values: number, rows: number, marked: number): number {
-  return 18 + (6.5 * values) / Math.max(rows, 1) + 4 * marked;
-}
-
-/**
- * Keeps what a world learned about its traits when the world is reset or destroyed, on the
- * traits themselves. A trait keeps its storage past the world, so it keeps the evidence for it.
- * A trait that never left an entity of the world has none.
- */
-export function keepEvidence(ctx: WorldContext) {
-  for (const trait of ctx.traits) {
-    const context = trait[$internal] as WritableContext;
-    if (!isMovable(context)) continue;
-    const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined || (instance.splits && instance.removes === 0)) continue;
-    const weight: Weight = {
-      saved: 0,
-      cost: 0,
-      removes: 0,
-      rows: 0,
-      merged: 0,
-      mergedRows: 0,
-      needsTable: false,
-    };
-    weighWorld(ctx, instance, weight);
-    context.saved += weight.saved;
-    context.cost += weight.cost;
-    context.removes += weight.removes;
-  }
+  const walks = ctx.weighRowWalks(ctx, instance, 0, true);
+  const removes = splits
+    ? instance.removes - instance.seenRemoves
+    : (instance.membership - instance.seenMembership) / 2;
+  // A row move costs 12, 2.4 for each value it carries and 4 for each marked trait.
+  const move = 12 + (2.4 * values) / Math.max(rows, 1) + 4 * graph.marked.length;
+  return {
+    saved: walks.saved + removes * 2 * move,
+    cost: walks.cost,
+    holders,
+    needsTable: walks.needsTable,
+  };
 }
 
 /**
@@ -277,11 +248,13 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
       }
       // Changes of who holds it are counted from here.
       instance.movedAt = instance.membership;
+      instance.seenMembership = instance.membership;
       ctx.relocateQueries(ctx, retired);
     } else {
       // The changes of who held it while it was away are the removals they would have been.
       instance.removes += (instance.membership - instance.movedAt) >> 1;
       while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
+      instance.seenRemoves = instance.removes;
       instance.splits = true;
       instance.store = table.store as never;
       instance.inArchetype = table.inArchetype;
@@ -311,7 +284,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
 }
 
 /** Whether a trait is a tag in tables that the trait domain may move. */
-export function isMovableTag(instance: TraitInstance): boolean {
+function isMovableTag(instance: TraitInstance): boolean {
   const context = instance.trait[$internal];
   return instance.splits && context.type === 'tag' && isMovable(context);
 }
@@ -413,7 +386,7 @@ export function reviewTagSplits(nodes: Archetype[], unqueriedOnly: boolean): boo
       const ctx = context.worlds[w].deref();
       const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
       if (instance === undefined) continue;
-      const walks = ctx!.weighRowWalks(ctx!, instance, unqueriedOnly ? 0 : splitCount);
+      const walks = ctx!.weighRowWalks(ctx!, instance, unqueriedOnly ? 0 : splitCount, false);
       if (walks.needsTable) needed = true;
       if (walks.named) named = true;
       cost += walks.cost;
