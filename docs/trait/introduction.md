@@ -89,6 +89,36 @@ entity.add(View({ visible: false }))
 > [!NOTE]
 > [`record(Trait)`](#trait-record) builds a record from the schema defaults, and a required value has none. `record(View)` leaves the required value `undefined` for `get` to fill. `Ref` is nothing but its required value, so `record(Ref)` is a type error and throws.
 
+## Standard JSON Schema
+
+`fromStandardSchema(schema)` returns ordinary trait fields from an object schema that implements [Standard JSON Schema](https://standardschema.dev/json-schema). For example, with Zod 4.2+ you can reuse a schema from another library and choose which columns to upload to the GPU.
+
+```ts
+import { f32, fromStandardSchema, trait } from 'koota'
+import { z } from 'zod'
+
+const MarkerSchema = z.object({
+  position: z.tuple([z.number(), z.number()]).default([0, 0]),
+  label: z.string(),
+  priority: z.number().optional(),
+})
+
+const fields = fromStandardSchema(MarkerSchema)
+const Marker = trait(fields)
+const MapMarker = trait({ ...fields, position: f32(fields.position) })
+
+const home = world.spawn(MapMarker({ label: 'Home' }))
+home.get(MapMarker) // { position: [0, 0], label: 'Home', priority: undefined }
+```
+
+The converter reads the input and output descriptions once using JSON Schema Draft 2020-12. The input tells Koota which fields a caller must supply. The output describes the stored values.
+
+- Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
+- For other fields, Koota takes the output default when present and falls back to the input default. Defaults can be primitives or nonempty fixed tuples of primitives. An optional field without a default starts as `undefined`. A required output with an optional input needs an explicit default.
+- Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
+
+Conversion requires the `~standard.jsonSchema` interface. The validation method alone cannot describe the fields. Koota never runs the schema's validation or transformations on writes. Parse external data before adding it to the world.
+
 ## Tuples
 
 A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.

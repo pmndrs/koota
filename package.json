@@ -24,7 +24,8 @@
     "oxlint-tsgolint": "^7.0.2009",
     "prettier": "3.10.2",
     "tsx": "4.23.15",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=24.11.0",
