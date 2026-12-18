@@ -1,6 +1,6 @@
-# Hot updates with Vite
+# Koota with Vite
 
-Add `koota()` to your Vite 8 config. It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config. By default it enables hot updates in browser development. You can use it alongside a framework plugin or on its own.
 
 ```ts
 // vite.config.ts
@@ -48,6 +48,42 @@ setInterval(() => {
 ```
 
 Change `10` to `20` and save. On the next tick the same player moves twice as fast from its current position. The schedule holds the same function. Koota leaves the loop, the order of systems and any changes to that order to your app.
+
+## Optimizing systems
+
+Opt in with `koota({ optimize: true })` to optimize systems in browser development and production builds. The production output uses Koota's regular APIs. It contains no HMR client or development metadata.
+
+```ts
+import { R, system, trait } from 'koota'
+
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
+
+export const move = system((world) => {
+  world.query(Position, R(Velocity)).each((position, velocity) => {
+    position.x += velocity.x
+  })
+})
+```
+
+The plugin can turn that system into the equivalent of the following code.
+
+```js
+const moving = createQuery(Position, R(Velocity))
+const advance = (position, velocity) => {
+  position.x += velocity.x
+}
+
+export const move = system((world) => {
+  world.query(moving).each(advance)
+})
+```
+
+The key is shared, and every call still queries the world passed to the system. A callback that reads a system argument like `dt` stays inside the system. A key can be lifted even when its callback stays local.
+
+The plugin looks inside functions passed directly to top-level `system()` declarations. It recognizes earlier `const` definitions in the same file and direct named imports from relative files that declare their own traits and import only Koota at runtime. It can reuse static terms in `query`, `queryFirst` and `select`. Dynamic relation targets, tracking readers and user predicates keep their original evaluation.
+
+Inside `each`, a direct read like `entity.get(Velocity).x` can use the velocity cursor already passed to the callback. A standalone `forEach` can use `each` with read-only cursors when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time. Saved snapshots, tuple reads and reads from other entities stay as written.
 
 ## What survives an edit
 

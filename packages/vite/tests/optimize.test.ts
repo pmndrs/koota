@@ -1,0 +1,217 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as core from '@koota/core';
+import { build } from 'vite';
+import { expect, it } from 'vitest';
+import { koota } from '../src/index';
+
+async function compile(source: string, traits?: string, optimize = true) {
+  const root = mkdtempSync(join(tmpdir(), 'koota-opt-'));
+  try {
+    writeFileSync(join(root, 'systems.ts'), source);
+    if (traits) writeFileSync(join(root, 'traits.ts'), traits);
+    const result = await build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [koota({ optimize })],
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: join(root, 'systems.ts'), formats: ['iife'], name: 'app' },
+        rolldownOptions: { external: ['koota'], output: { globals: { koota: 'Koota' } } },
+      },
+    });
+    const bundle = [result].flat()[0];
+    if (!('output' in bundle)) throw new Error('Expected a bundle');
+    const code = bundle.output[0].code;
+    expect(code).not.toContain('koota/vite/client');
+    return { code, app: new Function('Koota', code + '\nreturn app')(core) };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+
+it('shares keys but runs each query on the current world, with stable callbacks', async () => {
+  const { app, code } = await compile(
+    `
+    import {system as run, R, Not} from 'koota'
+    import {Position as P, Velocity, Frozen} from './traits'
+    export {P,Velocity,Frozen}
+    export const move = run(game=>{
+      const view = game.query(P, R(Velocity), Not(Frozen))
+      view.each((p,v)=>{p.x+=v.x})
+      return game.queryFirst(P, R(Velocity), Not(Frozen))
+    })
+  `,
+    `
+    import * as k from 'koota'
+    export const Position=k.trait({x:0})
+    export const Velocity=k.trait({x:1})
+    export const Frozen=k.trait()
+  `
+  );
+  expect(code.match(/\.createQuery\b/g)).toHaveLength(1);
+  expect(code).toMatch(/\.each\(__koota\d+\)/);
+  const a = core.createWorld(),
+    b = core.createWorld();
+  const first = a.spawn(app.P, app.Velocity);
+  const second = b.spawn(app.P, app.Velocity, app.Frozen);
+  expect(app.move(a)).toBe(first);
+  expect(app.move(b)).toBeUndefined();
+  second.remove(app.Frozen);
+  expect(app.move(b)).toBe(second);
+  expect(first.get(app.P)).toEqual({ x: 1 });
+  expect(second.get(app.P)).toEqual({ x: 1 });
+  a.destroy();
+  b.destroy();
+});
+
+it('keeps captures local across calls and leaves dynamic query arguments alone', async () => {
+  const { app, code } = await compile(`
+    import * as ecs from 'koota'
+    export const A=ecs.trait({x:0}), B=ecs.trait({x:100})
+    export const move=ecs.system((world, T, dt)=>{
+      let total=0
+      world.query(T).each(p=>{p.x+=dt; total+=p.x})
+      return total
+    })
+    export const other=ecs.system((world, A)=>{
+      const f = world.query(A)
+      return f.length
+    })
+  `);
+  expect(code).not.toContain('.createQuery');
+  const world = core.createWorld();
+  world.spawn(app.A, app.B);
+  world.spawn(app.A);
+  expect(app.move(world, app.A, 1)).toBe(2);
+  expect(app.move(world, app.B, 3)).toBe(103);
+  expect(app.other(world, app.B)).toBe(1);
+  world.destroy();
+});
+
+it('reuses a static selection while predicates and added readers run each tick', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,Where,createAdded,R} from 'koota'
+    export const Score=trait({x:1})
+    const Added=createAdded()
+    export default system((world,minimum)=>{
+      let total=0
+      world.query(Added(Score)).select(R(Score)).each(score=>{total+=score.x})
+      return [total,world.query(Where(Score,s=>s.x>=minimum)).length]
+    })
+  `);
+  expect(code).not.toContain('.createQuery');
+  expect(code).toMatch(/\.select\(__koota\d+\)/);
+  const world = core.createWorld();
+  world.spawn(app.Score);
+  expect(app.default(world, 1)).toEqual([1, 1]);
+  expect(app.default(world, 2)).toEqual([0, 0]);
+  world.spawn(app.Score({ x: 3 }));
+  expect(app.default(world, 2)).toEqual([3, 1]);
+  world.destroy();
+});
+
+it('uses projected scalars and leaves mutable snapshots and shadowed variables alone', async () => {
+  const { app, code } = await compile(`
+    import {trait,system,Read as R,f32,Not} from 'koota'
+    export const P=trait({x:1}), V=trait({x:f32(2)}), Tag=trait()
+    const Disabled=trait()
+    export const move=system(world=>{
+      world.query(Tag,P,R(V),Not(Disabled)).each((p,v,e)=>{
+        const snapshot = e.get(P)
+        snapshot.x=99
+        p.x += e.get(V).x
+        { const v={x:100}; p.x += e.get(V).x + v.x }
+        e.get(V).x=22
+      })
+    })
+  `);
+  expect(code).toContain('p.x += v.x');
+  const world = core.createWorld();
+  const entity = world.spawn(app.P, app.V, app.Tag);
+  app.move(world);
+  expect(entity.get(app.P)).toEqual({ x: 105 });
+  expect(entity.get(app.V)).toEqual({ x: 2 });
+  world.destroy();
+});
+
+it('retains immediate set notifications, including unchanged values and silent writes', async () => {
+  const source = `
+    import {trait,system} from 'koota'
+    export const P=trait({x:1,y:9}).setStorage('table'), V=trait({x:2})
+    export const move=system(world=>{
+      world.query(P,V).forEach((e,i)=>{
+        e.set(P,{x:e.get(P).x + e.get(V).x + i})
+        e.set(P,{x:e.get(P).x})
+        e.set(P,{x:0},false)
+      })
+      world.query(P).forEach(e=>e.set(P,{x:e.get(P).x+1}))
+    })
+  `;
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) expect(code).not.toContain('.forEach(');
+    else expect(code).not.toContain('__koota');
+    const world = core.createWorld();
+    const first = world.spawn(app.P, app.V);
+    const second = world.spawn(app.P, app.V);
+    const events: unknown[] = [];
+    world.onChange(app.P, (e) => events.push(e.get(app.P)));
+    app.move(world);
+    expect(events).toEqual([3, 3, 4, 4, 1, 1].map((x) => ({ x, y: 9 })));
+    expect(first.get(app.P)).toEqual(second.get(app.P));
+    world.destroy();
+  }
+});
+
+it('keeps forEach order when each could group sparse records by page', async () => {
+  const { app, code } = await compile(`
+    import {system,trait} from 'koota'
+    export const Score=trait({x:1}).setStorage('sparse')
+    export const rank=system(world=>{
+      world.query(Score).forEach((e,i)=>e.set(Score,{x:e.get(Score).x+i}))
+    })
+  `);
+  expect(code).toContain('.forEach(');
+  const world = core.createWorld();
+  const tag = core.trait().setStorage('table');
+  const first = world.spawn(app.Score);
+  for (let i = 0; i < 1024; i++) world.spawn();
+  const second = world.spawn(app.Score);
+  first.add(tag);
+  const order: core.Entity[] = [];
+  world.query(app.Score).forEach((e) => order.push(e));
+  expect(order).toEqual([second, first]);
+  app.rank(world);
+  app.rank(world);
+  expect(first.get(app.Score).x).toBe(3);
+  expect(second.get(app.Score).x).toBe(1);
+  world.destroy();
+});
+
+it('does not capture mutable imports, user functions or callbacks with lexical this', async () => {
+  const { code } = await compile(
+    `
+    import {system} from 'koota'
+    import {Value} from './traits'
+    export const step=system(world=>{
+      world.query(Value).each(p=>{p.x++})
+      const fake={query:()=>[1]}
+      fake.query().forEach(n=>console.log(n))
+    })
+    export const other=system(function(world){
+      world.query(Value).each(p=>{p.x+=this.delta})
+    })
+  `,
+    `
+    import {trait} from 'koota'
+    export let Value=trait({x:0})
+  `
+  );
+  expect(code).not.toContain('.createQuery');
+  expect(code).toContain('forEach((n) =>');
+  expect(code).toContain('this.delta');
+});

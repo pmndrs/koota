@@ -13,7 +13,7 @@ const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL ?? '
 const server = await createServer({
   configFile: false,
   root,
-  plugins: [koota()],
+  plugins: [koota({ optimize: true })],
   server: { host: '127.0.0.1', port: 0, fs: { allow: [root, workspace] } },
 });
 
@@ -31,8 +31,8 @@ try {
     import * as ecs from 'koota'
     import {Position} from './traits'
     export const move = ecs.system((world: ecs.World, dt: number) => {
-      world.query(Position).each(p => { p.x += dt * ${speed} })
-      return ${speed}
+      world.query(Position).each(p => { p.x += ${speed} })
+      return dt * ${speed}
     })
     export const commands = ecs.createActions(world => ({
       spawn: () => world.spawn(Position({x:${speed}}))
@@ -109,8 +109,9 @@ try {
   });
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('game.tick()'), 1);
-  write('logic.ts', logic(2));
-  await page.waitForFunction('game.tick() === 2');
+  await edit('logic.ts', logic(2));
+  assert.equal(await page.evaluate('game.tick()'), 2);
+  assert.equal(await page.evaluate('game.read().x'), 13);
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('added'), 1);
   const before = await page.evaluate('game.read().x');
