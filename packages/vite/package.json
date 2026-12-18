@@ -1,0 +1,20 @@
+{
+  "name": "@koota/vite",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "test:browser": "node --import tsx tests/browser.ts"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@koota/core": "workspace:*",
+    "magic-string": "0.30.21",
+    "playwright-core": "1.64.1",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

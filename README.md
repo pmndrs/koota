@@ -1272,6 +1272,20 @@ updateMovement(world)
 
 You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
+### Hot updates with Vite
+
+Use [Koota's Vite plugin](docs/frameworks/vite.md) to edit a running system without losing the world. Your schedule can keep calling the same function. The next call runs the edited code.
+
+```js
+// vite.config.js
+import { koota } from 'koota/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [koota()] })
+```
+
+Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

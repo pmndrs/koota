@@ -1,0 +1,256 @@
+import {
+  createActions,
+  createAdded,
+  createChanged,
+  createQuery,
+  createWorld,
+  f32,
+  identifier,
+  machine,
+  ordered,
+  record,
+  relation,
+  required,
+  system,
+  trait,
+  type World,
+} from '@koota/core';
+import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
+import { describe, it, expect } from 'vitest';
+import { begin } from '../src/client';
+
+function moduleScope() {
+  let prune = () => {};
+  const hot = {
+    data: {},
+    prune(stop: () => void) {
+      prune = stop;
+    },
+  };
+  return { load: () => begin(hot, '/game.ts'), prune: () => prune() };
+}
+
+describe('module updates', () => {
+  it('keeps a scheduled system and destructured commands alive in each world', () => {
+    const module = moduleScope();
+    const a = createWorld();
+    const b = createWorld();
+    function load(speed: number) {
+      const update = module.load();
+      const move = update.wrap(
+        'move',
+        'system',
+        system
+      )((world: World, dt: number) => world.id + speed * dt);
+      const commands = update.wrap(
+        'commands',
+        'createActions',
+        createActions
+      )((world: World) => ({
+        jump: () => world.id + speed,
+        ...(speed > 1 ? { fly: () => speed } : {}),
+      }));
+      update.commit();
+      return { move, commands };
+    }
+    const { move, commands } = load(1);
+    const { jump } = commands(a);
+    const other = commands(b);
+    expect(move(a, 2)).toBe(a.id + 2);
+    expect(jump()).toBe(a.id + 1);
+    const updated = load(3);
+    expect(updated.move).toBe(move);
+    expect(updated.commands).toBe(commands);
+    expect(commands(a).jump).toBe(jump);
+    expect(move(a, 2)).toBe(a.id + 6);
+    expect(jump()).toBe(a.id + 3);
+    expect(other.jump()).toBe(b.id + 3);
+    expect(Object.keys(other)).toContain('fly');
+    expect(other.fly()).toBe(3);
+    a.destroy();
+    b.destroy();
+  });
+
+  it('retains independent declarations, machine state, ordered relations and identifiers', () => {
+    const module = moduleScope();
+    function load() {
+      const update = module.load();
+      const world = update.wrap('world', 'createWorld', createWorld)();
+      const Idle = update.wrap('Idle', 'trait', trait)();
+      const Running = update.wrap('Running', 'trait', trait)();
+      const Mode = update.wrap(
+        'Mode',
+        'machine',
+        machine
+      )({ states: { Idle, Running }, initial: Idle });
+      const Parent = update.wrap('Parent', 'relation', relation)({ exclusive: true });
+      const Children = update.wrap('Children', 'ordered', ordered)(Parent);
+      const Name = update.wrap('Name', 'identifier', identifier)({ scope: Parent });
+      update.commit();
+      return { world, Idle, Running, Mode, Parent, Children, Name };
+    }
+    const first = load();
+    const parent = first.world.spawn(first.Children);
+    const child = first.world.spawn(first.Parent(parent), first.Name('Ada'), first.Mode);
+    first.Mode.enter(child, first.Running);
+    const next = load();
+    expect(next.Idle).not.toBe(next.Running);
+    expect(next.world).toBe(first.world);
+    expect(next.world.lookup(parent, next.Name('Ada'))).toBe(child);
+    expect(next.Mode.current(child)).toBe(next.Running);
+    expect(parent.get(next.Children).first).toBe(child);
+    next.world.destroy();
+  });
+
+  it('refreshes a query without replacing independent tracking readers', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const A = trait();
+    const B = trait();
+    world.spawn(A);
+    const entered: number[] = [];
+    function load(input: typeof A) {
+      const update = module.load();
+      const Added = update.wrap('Added', 'createAdded', createAdded)();
+      const Changed = update.wrap('Changed', 'createChanged', createChanged)();
+      const list = update.wrap('list', 'createQuery', createQuery)(input);
+      update.listen(world, 'onEnter')(list, (entity: number) => entered.push(entity));
+      update.commit();
+      return { Added, Changed, list };
+    }
+    const first = load(A);
+    expect(world.query(first.list).length).toBe(1);
+    expect(world.query(first.Added(A)).length).toBe(1);
+    const next = load(B);
+    expect(first.list).toBe(next.list);
+    expect(world.query(first.list).length).toBe(0);
+    expect(world.query(next.Added(A)).length).toBe(0);
+    expect(next.Changed).toBe(first.Changed);
+    world.spawn(A);
+    const matched = world.spawn(B);
+    expect(entered).toEqual([matched]);
+    world.destroy();
+  });
+
+  it('drops only module subscriptions on replacement and prune', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Hit = trait();
+    const events: number[] = [];
+    world.onAdd(Hit, () => events.push(0));
+    const shared = () => events.push(-1);
+    function load(n: number) {
+      const update = module.load();
+      update.listen(world, 'onAdd')(Hit, () => events.push(n));
+      update.listen(world, 'onAdd')(Hit, shared);
+      update.commit();
+    }
+    load(1);
+    world.spawn(Hit);
+    load(2);
+    world.spawn(Hit);
+    module.prune();
+    world.spawn(Hit);
+    expect(events).toEqual([0, 1, -1, 0, 2, -1, 0]);
+    world.destroy();
+  });
+});
+
+describe('field migration', () => {
+  for (const storage of ['table', 'sparse'] as const)
+    it(`preserves live ${storage} records, queries and membership across worlds`, () => {
+      const module = moduleScope();
+      function load(schema: object) {
+        const update = module.load();
+        const Position = update.wrap('Position', 'trait', trait, storage)(schema);
+        update.commit();
+        return Position;
+      }
+      const Position = load({ x: 0, xy: f32([0, 0]), old: 1 });
+      const original = record(Position);
+      expect(original).toHaveProperty('old');
+      const worlds = [createWorld(), createWorld(), createIsolatedWorld()];
+      const states = worlds.map((world, i) => {
+        world.add(Position({ x: 50 + i }));
+        const entity = world.spawn(Position({ x: i, xy: [i, 2] }));
+        const view = world.query(Position);
+        view.each(() => {});
+        view.get(entity);
+        if (storage === 'table') view.tables();
+        const stop = world.onRemove(Position, () => {
+          throw new Error('unexpected removal');
+        });
+        return { world, view, entity, stop };
+      });
+      expect(load({ x: 7, xy: f32([1, 1]), y: 42 })).toBe(Position);
+      expect(record(Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
+      for (const [i, { world, view, entity, stop }] of states.entries()) {
+        expect(world.get(Position)).toEqual({ x: 50 + i, xy: [0, 0], y: 42 });
+        expect(world.get(entity, Position)).toEqual({ x: i, xy: [i, 2], y: 42 });
+        if (i < 2) expect(entity.get(Position)).toEqual(world.get(entity, Position));
+        expect(view.get(entity)).toHaveProperty('y', 42);
+        view.each((...args) => {
+          args[0].y += 1;
+        });
+        expect(world.get(entity, Position)).toHaveProperty('y', 43);
+        if (storage === 'table') expect((view.tables()[0][0] as any).y[0]).toBe(43);
+        const next = world.spawn(Position);
+        expect(world.get(next, Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
+        const Extra = trait();
+        world.add(entity, Extra);
+        expect(world.get(entity, Position)).toHaveProperty('y', 43);
+        stop();
+        world.destroy();
+      }
+    });
+
+  it('uses a new factory on spawn without replacing existing objects', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(color: string) {
+      const update = module.load();
+      const Material = update.wrap('Material', 'trait', trait)(() => ({ color }));
+      update.commit();
+      return Material;
+    }
+    const Material = load('red');
+    const first = world.spawn(Material);
+    const original = first.get(Material);
+    expect(load('blue')).toBe(Material);
+    expect(first.get(Material)).toBe(original);
+    expect(original).toEqual({ color: 'red' });
+    expect(world.spawn(Material).get(Material)).toEqual({ color: 'blue' });
+    world.destroy();
+  });
+
+  it('keeps old values and code after a rejected edit, then accepts a correction', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(speed: number, schema: object) {
+      const update = module.load();
+      const step = update.wrap('step', 'system', system)(() => speed);
+      const data = update.wrap('data', 'trait', trait)(schema);
+      update.commit();
+      return { step, data };
+    }
+    const { step, data } = load(1, { x: 1 });
+    const entity = world.spawn(data);
+    expect(() => load(2, { x: 1, y: required() })).toThrow('needs a default');
+    expect(() => load(2, { x: 'oops' })).toThrow('incompatible field');
+    expect(() =>
+      load(2, {
+        x: 1,
+        y: () => {
+          throw new Error('bad default');
+        },
+      })
+    ).toThrow('bad default');
+    expect(step(world)).toBe(1);
+    expect(entity.get(data)).toEqual({ x: 1 });
+    load(3, { x: 5 });
+    expect(step(world)).toBe(3);
+    expect(entity.get(data)).toEqual({ x: 1 });
+    expect(world.spawn(data).get(data)).toEqual({ x: 5 });
+    world.destroy();
+  });
+});

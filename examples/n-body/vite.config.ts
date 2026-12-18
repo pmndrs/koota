@@ -1,9 +1,10 @@
 import react from '@vitejs/plugin-react';
+import { koota } from 'koota/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
   appType: 'mpa',
-  plugins: [react()],
+  plugins: [react(), koota()],
   build: {
     rolldownOptions: { input: ['index.html', 'react/index.html', 'webgpu/index.html'] },
   },

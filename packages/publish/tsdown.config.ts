@@ -1,8 +1,16 @@
 import { defineConfig } from 'tsdown';
 import inlineFunctions from 'unplugin-inline-functions/rolldown';
 
+const entry = [
+  'src/index.ts',
+  'src/isolated.ts',
+  'src/react.ts',
+  'src/vite.ts',
+  'src/vite-client.ts',
+];
+
 export default defineConfig((options) => ({
-  entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'],
+  entry,
   tsconfig: '../tsconfig-publish.json',
   format: ['esm', 'cjs'],
   fixedExtension: false,
@@ -21,6 +29,6 @@ export default defineConfig((options) => ({
       groups: [{ name: 'core', test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<!\.d)\.ts$/ }],
     },
   },
-  dts: { entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'] },
+  dts: { entry },
   plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
 }));
