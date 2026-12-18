@@ -37,7 +37,7 @@ import {
   destroyViewEntities,
   removeTraitsFromView,
 } from './bulk';
-import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
+import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout } from './layout';
 import { isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
@@ -51,16 +51,17 @@ import {
   holdsEntity,
   readMarkedRows,
   readQueryEntities,
-  readQueryVersion,
+  stampMembership,
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { getQueryTables } from './tables';
-import type { Query, QueryInstance, QueryParameter, QueryView } from './types';
+import type { Query, QueryInstance, QueryLayout, QueryParameter, QueryView } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
 
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- View shares traversal methods through EntityView.prototype.
 class View implements QueryView<any> {
   ctx: WorldContext;
   binding: ViewBinding;
@@ -145,12 +146,11 @@ function bindDenseWalk(buffers: IterationBuffers, binding: ViewBinding) {
 
 function eachPaged(
   ctx: WorldContext,
-  query: QueryInstance,
+  pages: QueryLayout,
   binding: ViewBinding,
   buffers: IterationBuffers,
   callback: Callback
 ) {
-  const pages = sparseLayout(query);
   beginDefer(ctx);
   const walk = (buffers.paged ??= buffers.iterators!.bindPages!(buffers, binding.stores));
   guardWalk(walk, ctx, callback, pages, buffers);
@@ -190,8 +190,9 @@ class RowView extends View {
     return { dense, length: dense.length };
   }
 
+  // Moving between two matching tables can change order without sending an enter or exit.
   getRevision(): number {
-    return readQueryVersion(this.query);
+    return stampMembership(this.query);
   }
 
   has(entity: Entity) {
@@ -271,9 +272,12 @@ class RowView extends View {
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;
     if (layout.packed && iterators.ranged && binding.untracked === ctx.trackingRevision) {
-      if (iterators.bindPages !== undefined && walksPages(query, layout)) {
-        eachPaged(ctx, query, binding, buffers, callback);
-        return this;
+      if (iterators.bindPages !== undefined) {
+        const pages = sparseLayout(query, layout);
+        if (pages !== null) {
+          eachPaged(ctx, pages, binding, buffers, callback);
+          return this;
+        }
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {

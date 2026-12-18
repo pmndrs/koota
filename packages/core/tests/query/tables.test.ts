@@ -266,6 +266,57 @@ describe('Query tables', () => {
     points.each(() => expect(hot.tables()[0][0].value[0]).toBe(2));
   });
 
+  it.each(['live', 'reset'])(
+    'honors a blocked table request only while its query lives (%s)',
+    (state) => {
+      const Point = trait({ x: 0 });
+      const Selected = trait();
+      const point = world.spawn(Point);
+      toggle(point, Selected);
+      point.add(Selected);
+      const selected = world.query(Point, Selected);
+      // Even a heavily walked filter needs a live query to force a move without a row change.
+      for (let i = 0; i < 2048; i++) selected.each((p) => p.x++);
+      const other = createWorld();
+      try {
+        other.spawn(Point, Selected);
+        other.query(Point).each(() => {
+          expect(() => selected.tables()).toThrow('rows cannot move');
+          expect(Selected.storage).toBe('sparse');
+          if (state === 'reset') world.reset();
+        });
+        if (state === 'reset') expect(Selected.storage).toBe('sparse');
+        else {
+          expect(Selected.storage).toBe('table');
+          expect(selected.toArray()).toEqual([point]);
+        }
+      } finally {
+        other.destroy();
+      }
+    }
+  );
+
+  it('keeps restored columns valid across subsequent reads', () => {
+    const Point = trait({ x: 0 });
+    const Selected = trait();
+    const flags = Array.from({ length: 5 }, () => trait());
+    toggle(world.spawn(Point), Selected);
+    for (let mask = 0; mask < 32; mask++) {
+      const tags = flags.filter((_, bit) => mask & (1 << bit));
+      world.spawn(Point, ...tags);
+      world.spawn(Point, ...tags, Selected);
+    }
+
+    const selected = world.query(Point, Selected);
+    const tables = selected.tables();
+    world.query(Point).each((point) => point.x++);
+    for (const [point, table] of tables) {
+      for (let row = 0; row < table.count; row++) point.x[row]++;
+    }
+    selected.each((point) => expect(point.x).toBe(2));
+    expect(selected).toHaveLength(32);
+  });
+
   it('brings traits that moved to sparse storage back to whole tables', () => {
     const Point = trait({ x: f32(0) });
     const Heat = trait({ value: 0 });

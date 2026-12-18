@@ -55,7 +55,7 @@ import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
-import { clearTraitInstances } from '../trait/registry';
+import { clearTraitInstances, getStorage } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
@@ -136,6 +136,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     reservedKeyCount: 0,
     pendingScopes: [],
     unsettled: false,
+    pendingGraphReview: undefined,
     atRest: [],
     atChange: [],
     changeMark: 0,
@@ -432,6 +433,10 @@ const worldMethods: ThisType<World> = {
 
   queryFirst,
 
+  getStorage(trait: Trait) {
+    return getStorage(this[$internal], trait);
+  },
+
   onEnter(
     args: Query<QueryParameter[]> | QueryParameter[],
     callback: (entity: Entity) => void
@@ -514,6 +519,7 @@ function releaseIsolatedStores(ctx: WorldContext) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
+    ctx.pendingGraphReview = undefined;
     ctx.atRest.length = 0;
     ctx.atChange.length = 0;
     ctx.reservedKeys = [];

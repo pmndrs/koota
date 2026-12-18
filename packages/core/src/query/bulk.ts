@@ -59,7 +59,7 @@ function applyDestroySome(ctx: WorldContext, _world: Entity, view: EntityView, c
     const first = Math.max(0, rows - count);
     count -= rows - first;
     table[0] = node;
-    if (destroyArchetypeEntities(ctx, table, first)) continue;
+    if (destroyArchetypeEntities(ctx, table, first, true)) continue;
     // Removing the last row first avoids filling gaps with rows that are about to go.
     applyToMatches(ctx, node.entities.slice(first).reverse(), applyDestroyEntity, undefined);
   }

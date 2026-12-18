@@ -166,7 +166,7 @@ export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: numb
       const instance = traits[31 - Math.clz32(low)];
       instance.membership++;
       instance.version++;
-      const remove = instance.trait[$internal].remove;
+      const remove = instance.context.remove;
       if (remove !== noop) remove(eid, instance.store);
     }
   }

@@ -1,3 +1,4 @@
+import { sharedSpace } from '../archetype/space';
 import { $internal } from '../internal';
 import { storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from '../view/binding';
@@ -7,7 +8,7 @@ import type { IterationBuffers, ViewBinding } from '../view/types';
 import { appendArchetypeLists, appendArchetypeRunsAround, holdsDyingRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { gatherQuery, readQueryEntities, requiresTrait, stampMembership } from './sources';
-import type { ColumnGlobals, QueryInstance, QueryLayoutCache, SelectionLayout } from './types';
+import type { ColumnGlobals, QueryInstance, QueryLayout, SelectionLayout } from './types';
 
 /** The first of offsets that follow one another, which a walk can count through. */
 function consecutiveStart(rows: Uint16Array | Uint32Array): number | undefined {
@@ -47,9 +48,21 @@ function collectTableLists(
   return n;
 }
 
-export function sparseLayout(query: QueryInstance): QueryLayoutCache {
+/** Build a page layout once two walks have found the same rows. A null result keeps row order. */
+export function sparseLayout(query: QueryInstance, layout: SelectionLayout): QueryLayout | null {
   const stamp = stampMembership(query);
-  if (query.layoutCache?.version === stamp) return query.layoutCache;
+  if (layout.walkedAt !== stamp) {
+    layout.walkedAt = stamp;
+    return null;
+  }
+  if (query.layoutCache?.version === stamp) return query.layoutCache.pages;
+  const pages = groupPages(query);
+  query.layoutCache = { version: stamp, pages };
+  return pages;
+}
+
+function groupPages(query: QueryInstance): QueryLayout | null {
+  const isolated = query.ctx.archetypes.space !== sharedSpace;
   const lists: (readonly Entity[])[] = [];
   const lengths: number[] = [];
   collectLists(query, lists, lengths);
@@ -61,12 +74,14 @@ export function sparseLayout(query: QueryInstance): QueryLayoutCache {
     length += lengths[l];
     for (let i = 0; i < lengths[l]; i++) {
       const id = getEntityId(list[i]) >>> 10;
+      // An isolated walk can visit each page once only if its rows are already together.
       if (cursors[id]++ === 0) ids.push(id);
+      else if (isolated && ids[ids.length - 1] !== id) return null;
     }
   }
 
   // Count first so every entity can be written straight into its final page segment.
-  ids.sort((a, b) => a - b);
+  if (!isolated) ids.sort((a, b) => a - b);
   const pageIds = Uint32Array.from(ids);
   const pageStarts = new Uint32Array(ids.length);
   const pageCounts = new Uint16Array(ids.length);
@@ -94,8 +109,7 @@ export function sparseLayout(query: QueryInstance): QueryLayoutCache {
     const from = pageStarts[i];
     pageFirsts[i] = consecutiveStart(offsets.subarray(from, from + pageCounts[i])) ?? -1;
   }
-  return (query.layoutCache = {
-    version: stamp,
+  return {
     pageCount: ids.length,
     pageIds,
     pageStarts,
@@ -103,19 +117,7 @@ export function sparseLayout(query: QueryInstance): QueryLayoutCache {
     pageFirsts,
     offsets,
     entities,
-  });
-}
-
-/**
- * Whether a walk of traits stored by entity id goes page by page. That needs the query's entities
- * listed by page, which is made again whenever they change, so it is used once two walks in a row
- * find the same entities. A walk that finds them changed goes row by row, which keeps nothing.
- */
-export function walksPages(query: QueryInstance, layout: SelectionLayout) {
-  const stamp = stampMembership(query);
-  if (layout.walkedAt === stamp) return true;
-  layout.walkedAt = stamp;
-  return false;
+  };
 }
 
 function createSelectionLayout(query: QueryInstance, binding: ViewBinding): SelectionLayout {

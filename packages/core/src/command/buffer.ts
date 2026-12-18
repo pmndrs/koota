@@ -40,8 +40,7 @@ export function runDeferred<T>(ctx: WorldContext, fn: () => T): T {
 }
 
 /**
- * A walk or a hook holds rows, so nothing may move them. An explicit scope alone only queues
- * commands, which name entities.
+ * Walks and hooks hold rows. An explicit defer scope and the log between commands hold none.
  */
 export /* @inline */ function holdsRows(ctx: WorldContext) {
   return ctx.deferDepth !== ctx.scopeDepth;
@@ -132,6 +131,7 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           if (!isEntityAllocated(ctx.entityIndex, entity)) continue;
           try {
             (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
+            if (ctx.pendingGraphReview !== undefined) reviewBetweenCommands(ctx);
           } catch (error) {
             failure ??= { error };
           }
@@ -178,8 +178,26 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
     if (ctx.deferDepth === 0 && ctx.archetypes.revision !== ctx.changeMark) runChangeWork(ctx);
     else ctx.unsettled = true;
   }
+  if (ctx.pendingGraphReview !== undefined && ctx.deferDepth === 0) runGraphReview(ctx);
   if (ctx.atRest.length !== 0 && ctx.deferDepth === 0) runRestWork(ctx);
   if (failure) throw failure.error;
+}
+
+/** Keep deferring writes while the command and its hooks have no rows in use. */
+function reviewBetweenCommands(ctx: WorldContext) {
+  ctx.scopeDepth++;
+  try {
+    runGraphReview(ctx);
+  } finally {
+    ctx.scopeDepth--;
+  }
+}
+
+function runGraphReview(ctx: WorldContext) {
+  const review = ctx.pendingGraphReview!;
+  ctx.pendingGraphReview = undefined;
+  // Another world still holds rows. An unrelated read must not finish the move.
+  if (review(ctx) === true) runAtChange(ctx, review);
 }
 
 /**

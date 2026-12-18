@@ -1,5 +1,6 @@
 import { hasOnlyTrackingReaders, isArchetypeQuiet } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
+import { sharedSpace } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
 import { removeDyingIdentifier } from '../identifier/ownership';
@@ -18,6 +19,7 @@ import {
   dropDeclinedMembership,
   dropQuietMembership,
   holdsQuietMembership,
+  holdsTrait,
 } from '../trait/membership';
 import { emitTraitRemoval } from '../trait/remove';
 import type { TraitInstance } from '../trait/types';
@@ -120,6 +122,7 @@ function releaseTrackedRow(ctx: WorldContext, entity: Entity, instances: TraitIn
  */
 function destroyCascade(ctx: WorldContext, root: Entity) {
   const entityQueue = ctx.destroyQueue;
+  const ordered: TraitInstance[] | undefined = ctx.archetypes.space === sharedSpace ? undefined : [];
   // The entity that is dying and has not finished leaving.
   let leaving: Entity | undefined;
 
@@ -156,21 +159,24 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       for (let g = 0; g < entityMasks.length; g++) {
         ctx.dyingHeld[g] = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
       }
-      if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity);
-      // The write and reconcile phases. A relation, an identifier and a machine release their own
-      // state first. All are stored by entity id. The removal of one can take another with it
-      // before its turn, so the word is read again after each.
-      for (let g = 0; g < entityMasks.length; g++) {
-        const page = entityMasks[g][pageId];
-        const traitsByBit = ctx.traitsByBit[g];
-        let rest = page[slot];
-        while (rest !== 0) {
-          const low = rest & -rest;
-          const instance = traitsByBit[31 - Math.clz32(low)];
-          if (instance.trait[$internal].kind !== 'trait') {
-            removeSpecialDyingTrait(ctx, entity, instance);
+      if (ordered) prepareIsolatedRemoval(ctx, entity, eid, ordered);
+      else {
+        if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity);
+        // The write and reconcile phases. A relation, an identifier and a machine release their own
+        // state first. All are stored by entity id. The removal of one can take another with it
+        // before its turn, so the word is read again after each.
+        for (let g = 0; g < entityMasks.length; g++) {
+          const page = entityMasks[g][pageId];
+          const traitsByBit = ctx.traitsByBit[g];
+          let rest = page[slot];
+          while (rest !== 0) {
+            const low = rest & -rest;
+            const instance = traitsByBit[31 - Math.clz32(low)];
+            if (instance.trait[$internal].kind !== 'trait') {
+              removeSpecialDyingTrait(ctx, entity, instance);
+            }
+            rest = page[slot] & ~(low | (low - 1));
           }
-          rest = page[slot] & ~(low | (low - 1));
         }
       }
       // The archetype stops listing the entity, and each plain trait then leaves and its queries
@@ -178,18 +184,26 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       // around it.
       holdDyingRow(ctx.archetypes, entity);
       leaving = entity;
-      for (let g = 0; g < entityMasks.length; g++) {
-        const traitsByBit = ctx.traitsByBit[g];
-        let rest = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
-        while (rest !== 0) {
-          const low = rest & -rest;
-          rest &= ~low;
-          const instance = traitsByBit[31 - Math.clz32(low)];
-          // A removal that declined keeps its bit. It is cleared with the rest below.
-          const context = instance.trait[$internal];
-          if (context.kind !== 'trait') continue;
-          if (context.remove !== noop) context.remove(eid, instance.store);
+      if (ordered) {
+        for (const instance of ordered) {
+          if (instance.context.kind !== 'trait' || !holdsTrait(ctx, eid, instance)) continue;
+          if (instance.context.remove !== noop) instance.context.remove(eid, instance.store);
           finishDyingTraitRemoval(ctx, entity, instance);
+        }
+      } else {
+        for (let g = 0; g < entityMasks.length; g++) {
+          const traitsByBit = ctx.traitsByBit[g];
+          let rest = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
+          while (rest !== 0) {
+            const low = rest & -rest;
+            rest &= ~low;
+            const instance = traitsByBit[31 - Math.clz32(low)];
+            // A removal that declined keeps its bit. It is cleared with the rest below.
+            const context = instance.context;
+            if (context.kind !== 'trait') continue;
+            if (context.remove !== noop) context.remove(eid, instance.store);
+            finishDyingTraitRemoval(ctx, entity, instance);
+          }
         }
       }
       releaseRow(ctx.archetypes, eid);
@@ -225,6 +239,36 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
 }
 
 /**
+ * A query can register a trait before the simulation does. Use definition order for the
+ * cascade, remove hooks and query exits so their order never depends on the assigned bits.
+ */
+function prepareIsolatedRemoval(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  ordered: TraitInstance[]
+) {
+  ordered.length = 0;
+  for (let g = 0; g < ctx.entityMasks.length; g++) {
+    for (let word = ctx.dyingHeld[g]; word !== 0; word &= word - 1) {
+      ordered.push(ctx.traitsByBit[g][31 - Math.clz32(word & -word)]);
+    }
+  }
+  ordered.sort((a, b) => a.trait.id - b.trait.id);
+  for (const instance of ordered) {
+    if (ctx.observedRemovals[instance.generationId] & instance.bitflag) {
+      emitTraitRemoval(ctx, entity, instance);
+    }
+  }
+  for (const instance of ordered) {
+    // A machine or relation can release another trait before its turn.
+    if (instance.context.kind !== 'trait' && holdsTrait(ctx, eid, instance)) {
+      removeSpecialDyingTrait(ctx, entity, instance);
+    }
+  }
+}
+
+/**
  * A hook threw while the entity was dying. What it still holds is released without running
  * hooks, so no entity stays alive half removed. The error still reaches the
  * caller.
@@ -243,7 +287,7 @@ function releaseDyingEntity(ctx: WorldContext, entity: Entity) {
       const low = rest & -rest;
       rest &= ~low;
       const instance = traitsByBit[31 - Math.clz32(low)];
-      const context = instance.trait[$internal];
+      const context = instance.context;
       if (context.kind === 'trait' && context.remove !== noop) context.remove(eid, instance.store);
       clearDyingTraitMembership(ctx, entity, instance);
       const queries = instance.queries;

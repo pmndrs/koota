@@ -9,7 +9,7 @@ import {
   reviewStorage,
   reviewTagSplits,
 } from '../trait/promotion';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -141,21 +141,21 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
   query.reviewWalks *= 2;
   const named = query.traitInstances;
   for (let i = 0; i < named.length; i++) {
-    if (!named[i].splits) requestStorageAtChange(ctx, named[i].trait);
+    if (!named[i].splits) requestStorageAtChange(ctx, named[i]);
   }
   if (query.nodes === null || query.nodes.length < 16) return;
   runAtChange(ctx, () => {
     // A move finds the query's archetypes again, so they are read after each one.
     let nodes = query.nodes;
     if (nodes === null || nodes.length < 16) return;
-    const tags: Trait[] = [];
+    const tags: TraitInstance[] = [];
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       if (node.entities.length === 0) continue;
       const instances = node.instances;
       for (let j = 0; j < instances.length; j++) {
-        const trait = instances[j].trait;
-        if (isMovableTag(instances[j]) && !tags.includes(trait)) tags.push(trait);
+        const instance = instances[j];
+        if (isMovableTag(instance) && !tags.includes(instance)) tags.push(instance);
       }
     }
     for (let i = 0; i < tags.length; i++) {
@@ -164,7 +164,7 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
       nodes = query.nodes;
       if (nodes === null || nodes.length < 16) return;
     }
-    return reviewTagSplits(nodes, false);
+    return reviewTagSplits(nodes);
   });
 }
 
@@ -191,6 +191,7 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
   let saved = 0;
   let cost = 0;
   let named = instance.queries.length !== 0;
+  let walked = false;
   let needsTable = false;
   for (const query of ctx.queriesHashMap.values()) {
     const names = query.traitInstances.includes(instance);
@@ -202,6 +203,7 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
     const nodes = query.nodes;
     if (query.walks === 0 || nodes === null) continue;
     if (names) {
+      walked = true;
       const required = requiresTrait(query, instance);
       let matched = 0;
       let scanned = 0;
@@ -241,5 +243,5 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
       saved += query.walks * 6 * merged;
     }
   }
-  return { saved, cost, named, needsTable };
+  return { saved, cost, named, walked, needsTable };
 }

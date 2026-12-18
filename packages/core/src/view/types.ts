@@ -18,7 +18,7 @@ import type {
   TableRow,
   UnwrapModifierData,
 } from '../query/types';
-import type { QueryLayoutCache, SelectionLayout } from '../query/types';
+import type { QueryLayout, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { CursorSet, Store } from '../storage/types';
 import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
@@ -373,7 +373,7 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayoutCache) => void;
+export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayout) => void;
 
 export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[]) => R;
 

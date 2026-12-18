@@ -190,7 +190,7 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   }
   if (context.storage !== storage) {
     applyStorage(this, context, storage);
-    signalStorage(this);
+    signalStorage(context);
   }
   context.pinned = true;
   return this;
@@ -217,8 +217,7 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
  * The one signal that a trait has changed storage, sent once its records are where they now
  * live. The epoch says some trait moved, and the trait's new key says which.
  */
-export function signalStorage(trait: Trait) {
-  const context = trait[$internal] as WritableContext;
+export function signalStorage(context: WritableContext) {
   context.storageKey = {};
   storageEpoch++;
 }
@@ -233,6 +232,6 @@ export function storeByEntity(trait: Trait): boolean {
   if (context.storage === 'sparse') return true;
   if (context.pinned || context.registered) return false;
   applyStorage(trait, context, 'sparse');
-  signalStorage(trait);
+  signalStorage(context);
   return true;
 }

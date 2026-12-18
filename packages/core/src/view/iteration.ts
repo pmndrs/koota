@@ -5,7 +5,6 @@ import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { hasSubscribers } from '../hook/hook';
-import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
 import { readTable } from '../query/tables';
@@ -46,7 +45,8 @@ function ensureListIterators(binding: ViewBinding): ViewIterators {
   for (let i = 0; i < projection.length; i++) {
     // A trait is keyed by its storage, so a set compiled for storage it has left is never found.
     const part = projection[i];
-    const key = typeof part === 'function' ? part[$internal].storageKey : part;
+    const key =
+      typeof part === 'function' ? binding.ctx!.traitInstances[part.id]!.context.storageKey : part;
     let next = cache.keys.get(key);
     if (next === undefined) {
       next = { keys: new WeakMap(), iterators: undefined };
@@ -105,7 +105,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   }
 
   for (let j = 0; j < traits.length; j++) {
-    const traitCtx = traits[j][$internal];
+    const traitCtx = binding.instances[j].context;
     // The trait's place among the written traits, or -1 for a read trait.
     const w = reads[j] ? -1 : writes++;
     const record = (entity: string) =>
@@ -118,7 +118,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const c = `c${j}`;
     const packed =
       traitCtx.storage === 'table'
-        ? compileTableCursor(j, `s${j}`, c, `r${j}`, traits[j])
+        ? compileTableCursor(j, `s${j}`, c, `r${j}`, binding.instances[j])
         : undefined;
     const cursor = traitCtx.cursor;
     if (cursor !== undefined) {
@@ -199,7 +199,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       return 'entity';
     }
     if (part.type === 'global' || part.type === 'globalRead') {
-      const { cursor, type, storage } = part.instance.trait[$internal];
+      const { cursor, type, storage } = part.instance.context;
       const once = part.type === 'globalRead';
       gates.push(
         `var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once}); if (gk${j} === 0)`
@@ -524,7 +524,7 @@ function readGlobal(
   if (world === null) return 0;
   const eid = getEntityId(world);
   if (!holdsTrait(ctx, eid, instance)) return 0;
-  const { get, cursor, type } = instance.trait[$internal];
+  const { get, cursor, type } = instance.context;
   if (type === 'tag' || cursor !== undefined) return 1;
   const value = (buffers.globals[slot] = get(ctx, eid, instance.store));
   if (once || !isObserved(instance)) return 1;
@@ -848,7 +848,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
     if (prepared?.[i] === trait) continue;
-    cursors[i] = trait[$internal].cursor?.create();
+    cursors[i] = binding.instances[i].context.cursor?.create();
   }
   cursors.length = traits.length;
   buffers.globals.length = 0;
@@ -858,9 +858,9 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     if (part.type === 'filter') buffers.targetSnapshots[i] ??= [];
     else if (part.type === 'row') buffers.row ??= createRow();
     else if (part.type === 'global') {
-      buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
+      buffers.globals[i] = part.instance.context.cursor?.createFixed();
     } else if (part.type === 'globalRead') {
-      buffers.globals[i] = part.instance.trait[$internal].cursor?.createCopy();
+      buffers.globals[i] = part.instance.context.cursor?.createCopy();
     }
   }
   buffers.binding = binding;
