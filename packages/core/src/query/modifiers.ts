@@ -14,6 +14,7 @@ import type {
   OrParameter,
   ReadModifier,
   ReadTerm,
+  TrackingModifierFactory,
   ValuePredicate,
   WhereModifier,
 } from './types';
@@ -125,7 +126,7 @@ export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   return null;
 }
 
-export function createAdded() {
+export function createAdded(): TrackingModifierFactory<'added'> {
   const id = createTrackingId();
   const type = `added-${id}` as const;
   const cache: ModifierCache = new WeakMap();
@@ -140,7 +141,7 @@ export function createAdded() {
   };
 }
 
-export function createChanged() {
+export function createChanged(): TrackingModifierFactory<'changed'> {
   const id = createTrackingId();
   const type = `changed-${id}` as const;
   const cache: ModifierCache = new WeakMap();

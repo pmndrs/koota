@@ -1,4 +1,4 @@
-import type { ActionRecord, ActionsInitializer, Query, World } from '@koota/core';
+import type { ActionRecord, ActionsInitializer, DefinitionMeta, Query, World } from '@koota/core';
 import { $internal } from '@koota/core/src/internal';
 import { isRequired } from '@koota/core/src/storage/schema';
 import { prepareMigration } from './schema';
@@ -124,13 +124,26 @@ export function begin(
     if (active) for (const stop of active.cleanup.splice(0)) stop();
   });
 
-  function wrap(name: string, kind: string, factory: Factory, storage?: string) {
+  function wrap(
+    name: string,
+    kind: string,
+    factory: Factory,
+    location?: DefinitionMeta['source'],
+    storage?: string
+  ) {
     return (...args: any[]) => {
       const old = previous?.bindings.get(name);
       const source = kind === 'setup' ? undefined : factory;
       if (!old) {
         const binding: Binding = { kind, factory: source, args, storage, value: undefined };
         binding.value = create(binding, factory);
+        if (location) {
+          const meta: DefinitionMeta = { name, source: location };
+          Object.defineProperty(binding.value, 'meta', { value: meta });
+          // World inspection sees the backing trait for relations and identifiers.
+          if (kind === 'relation' || kind === 'identifier')
+            Object.defineProperty(binding.value[$internal].trait, 'meta', { value: meta });
+        }
         state.bindings.set(name, binding);
         return binding.value;
       }
@@ -157,6 +170,7 @@ export function begin(
           old.args = args;
         });
       }
+      if (location) updates.push(() => Object.assign(old.value.meta.source, location));
       return old.value;
     };
   }

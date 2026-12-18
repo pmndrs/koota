@@ -1,3 +1,4 @@
+export type { DefinitionMeta } from './meta';
 export { $internal } from './internal';
 export { machine } from './machine/machine';
 export type {
@@ -36,6 +37,7 @@ export type {
   Modifier,
   Query,
   QueryModifier,
+  TrackingModifierFactory,
   QueryParameter,
   QueryView,
   Table,
