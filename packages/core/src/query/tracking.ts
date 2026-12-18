@@ -159,6 +159,7 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
           stamps: [],
           rows: new Uint32Array(0),
           touched: [],
+          count: 0,
           cap: -1,
         });
         additional.stamps.push(stamps.added);
@@ -352,10 +353,10 @@ function scanTouched(
   const extra = reader.additional!;
   if (extra.rows.length * 32 < table.entities.length)
     extra.rows = new Uint32Array((table.capacity + 31) >>> 5);
-  const { rows: marks, touched, stamps } = extra;
+  const { rows: marks, touched, stamps, count } = extra;
   let firstWord = marks.length;
   let lastWord = -1;
-  for (let i = 0; i < touched.length; i++) {
+  for (let i = 0; i < count; i++) {
     const eid = touched[i];
     const p = eid >>> 10;
     const slot = eid & 1023;
@@ -424,7 +425,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       limit = (limit >> 6) + 1;
     }
     const extra = reader.additional;
-    if (limit !== 0 && extra !== null && extra.touched.length <= extra.cap) {
+    if (limit !== 0 && extra !== null && extra.count <= extra.cap) {
       scanTouched(ctx, reader, first!, candidates, into);
     } else if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
       scanStamps(ctx, reader, first!, candidates, into);
@@ -440,7 +441,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     if (extra !== null) {
       // Collect up to about one id per 16 candidates. A negative cap forces a full
       // check after an ineligible run and on the first read.
-      extra.touched.length = 0;
+      extra.count = 0;
       extra.cap = limit === 0 ? -1 : Math.min(1024, limit << 2);
     }
   }
@@ -481,10 +482,16 @@ export function refreshTrackingQuery(
   tracked: boolean
 ) {
   const { first, additional } = query.reader!;
-  // One extra entry signals overflow. A reader that is never consumed stays bounded.
-  if (additional !== null && additional.touched.length <= additional.cap)
-    additional.touched.push(getEntityId(entity));
-  if (first !== null) touchStampBlock(first, getEntityId(entity), ctx.reads);
+  const eid = getEntityId(entity);
+  if (additional !== null) {
+    // One extra entry signals overflow. A reader that is never consumed stays bounded.
+    const count = additional.count;
+    if (count <= additional.cap) {
+      additional.touched[count] = eid;
+      additional.count = count + 1;
+    }
+  }
+  if (first !== null) touchStampBlock(first, eid, ctx.reads);
   if (!query.watched) return;
   if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
   else recheckQuery(query, entity, tracked);
