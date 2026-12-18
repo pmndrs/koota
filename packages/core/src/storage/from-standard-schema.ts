@@ -49,24 +49,27 @@ export function fromStandardSchema<Input extends object, Output extends object>(
       continue;
     }
 
-    // Some converters only describe defaults on the input side.
-    const value = Object.hasOwn(field, 'default') ? field.default : input.properties[key].default;
+    // An input default may still need a transformation before it can be stored.
+    const value = field.default;
     if (value === undefined && output.required.has(key)) {
-      throw new TypeError(`Koota: Missing default for output field "${key}".`);
+      throw new TypeError(`Koota: Missing output default for "${key}".`);
     }
     if (field.type === 'array' || Array.isArray(value)) {
-      const elements = field.prefixItems;
+      // A tuple needs both bounds. prefixItems alone permits shorter and longer arrays.
+      const length = Array.isArray(field.prefixItems) ? field.prefixItems.length : 0;
+      const maxItems = field.maxItems ?? (field.items === false ? length : undefined);
       if (
         !Array.isArray(value) ||
-        !value.length ||
-        elements?.length !== value.length ||
-        field.items ||
-        !value.every((part, i) => matchesScalar(part, elements[i].type))
+        !length ||
+        value.length !== length ||
+        field.minItems !== length ||
+        maxItems !== length ||
+        !value.every(isPrimitive)
       ) {
         throw new TypeError(`Koota: "${key}" needs a fixed tuple of primitive values.`);
       }
       fields[key] = value.slice();
-    } else if (field.type !== 'object' && (value === undefined || matchesScalar(value, field.type))) {
+    } else if (field.type !== 'object' && (value === undefined || isPrimitive(value))) {
       fields[key] = value;
     } else {
       throw new TypeError(
@@ -77,16 +80,14 @@ export function fromStandardSchema<Input extends object, Output extends object>(
   return fields as Fields<Input, Output>;
 }
 
-// An input default may need a transformation before it can be stored.
-function matchesScalar(value: unknown, type: unknown): boolean {
-  const kind = value === null ? 'null' : typeof value;
-  if (kind !== 'number' && kind !== 'string' && kind !== 'boolean' && kind !== 'null') return false;
-  if (type === undefined) return true;
-  if (Array.isArray(type)) return type.some((item) => matchesScalar(value, item));
-  return type === 'integer' ? Number.isInteger(value) : type === kind;
+function isPrimitive(value: unknown) {
+  return (
+    value === null ||
+    typeof value === 'number' ||
+    typeof value === 'string' ||
+    typeof value === 'boolean'
+  );
 }
-
-type Property = { type?: unknown; default?: unknown; prefixItems?: Property[]; items?: unknown };
 
 function readObject(schema: Record<string, unknown>) {
   const { properties, required } = schema;
@@ -101,7 +102,7 @@ function readObject(schema: Record<string, unknown>) {
     );
   }
   return {
-    properties: properties as Record<string, Property>,
+    properties: properties as Record<string, Record<string, unknown>>,
     required: new Set<string>(Array.isArray(required) ? required : []),
   };
 }

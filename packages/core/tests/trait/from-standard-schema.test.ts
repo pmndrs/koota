@@ -34,8 +34,15 @@ describe('fromStandardSchema', () => {
     expect(position.slice(0, 2)).toEqual(new Float32Array([0, 1]));
   });
 
-  it('rejects a variable-length array even when its default looks like a tuple', () => {
-    const schema = z.object({ values: z.array(z.number()).default([0, 1]) });
-    expect(() => fromStandardSchema(schema)).toThrow(/values/);
+  it('rejects defaults that cannot define the stored value', () => {
+    const status = z
+      .string()
+      .toUpperCase()
+      .prefault('ready')
+      .pipe(z.enum(['READY', 'DONE']));
+    expect(() => fromStandardSchema(z.object({ status }))).toThrow(/default.*status/);
+
+    const position = z.tuple([z.number(), z.number().optional()]).default([0, 1]);
+    expect(() => fromStandardSchema(z.object({ position }))).toThrow(/position.*fixed tuple/);
   });
 });

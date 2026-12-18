@@ -114,7 +114,8 @@ home.get(MapMarker) // { label: 'Home', position: [0, 0], priority: undefined }
 The library must expose both input and output descriptions for JSON Schema Draft 2020-12. The input determines which fields a caller must supply. The output describes the stored values.
 
 - Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
-- For other fields, Koota takes the output default when present and falls back to the input default. Defaults can be primitives or nonempty fixed tuples of primitives. A required output with an optional input needs an explicit default.
+- Koota reads defaults only from the output schema. A field that is optional on input and required on output needs an explicit output default. Input defaults may still need a transformation, as with Zod prefaults. Some libraries, including ArkType, can report defaults only on input.
+- Defaults can be primitives or nonempty tuples of primitives. The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
 - Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
 
 ## Tuples
