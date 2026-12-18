@@ -6,27 +6,40 @@ export function attachCameraControls(canvas: HTMLCanvasElement, send: SendInput)
     zooming = direction;
     send({ type: 'zoomDirection', direction });
   }
-  const drag = { active: false, x: 0, y: 0 };
+  // Track each finger separately so lifting one continues the drag from the other.
+  const held = new Map<number, { x: number; y: number }>();
+  function spread() {
+    const [a, b] = [...held.values()];
+    return Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
+  }
   canvas.addEventListener('pointerdown', (event) => {
-    drag.active = true;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    // The first finger down is alone, so any other still held missed its release
+    if (event.isPrimary) held.clear();
+    held.set(event.pointerId, { x: event.clientX, y: event.clientY });
     canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener('pointerup', () => {
-    drag.active = false;
-  });
+  function release(event: PointerEvent) {
+    held.delete(event.pointerId);
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('lostpointercapture', release);
   canvas.addEventListener('pointermove', (event) => {
-    if (!drag.active) return;
-    // A drag across the canvas's height turns the camera once around
-    const scale = (2 * Math.PI) / canvas.clientHeight;
-    send({
-      type: 'turn',
-      theta: (drag.x - event.clientX) * scale,
-      phi: (drag.y - event.clientY) * scale,
-    });
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    const pointer = held.get(event.pointerId);
+    if (!pointer) return;
+    const before = held.size === 2 ? spread() : 0;
+    const x = pointer.x - event.clientX;
+    const y = pointer.y - event.clientY;
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    if (held.size === 2) {
+      // Zoom by the ratio between the previous and current finger separation.
+      send({ type: 'zoom', amount: Math.log(before / spread()) });
+    } else if (held.size === 1) {
+      // A drag across the canvas's height turns the camera once around
+      const scale = (2 * Math.PI) / canvas.clientHeight;
+      send({ type: 'turn', theta: x * scale, phi: y * scale });
+    }
   });
   canvas.addEventListener(
     'wheel',
@@ -51,6 +64,7 @@ export function attachCameraControls(canvas: HTMLCanvasElement, send: SendInput)
     if (arrows[event.key] === zooming) setZoomDirection(0);
   });
   window.addEventListener('blur', () => {
+    held.clear();
     setZoomDirection(0);
   });
 }

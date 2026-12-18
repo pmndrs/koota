@@ -9,19 +9,22 @@ body,
 body {
   background-color: #000;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 #app > canvas {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 .panel {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  color: rgba(255, 255, 255, 0.75);
+  inset: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  color: rgba(255, 255, 255, 0.85);
   text-shadow:
     0 1px 2px #000,
     0 0 5px #000;
@@ -29,10 +32,49 @@ body {
     12px/1.5 ui-monospace,
     monospace;
   pointer-events: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
+.panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.summary {
+  position: relative;
+  width: 28ch;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-shadow: inherit;
+  white-space: pre;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.summary::after {
+  content: 'stats ▸';
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.summary[aria-expanded='true']::after {
+  content: 'stats ▾';
+}
+
+/* Only the stats scroll on short screens, leaving the controls in reach. */
 .readout {
-  margin: 0;
+  margin: 1.5em 0 0;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
   font: inherit;
 }
 
@@ -43,16 +85,28 @@ body {
   margin-top: 1em;
 }
 
-.speed input {
+.speed input,
+.switch input {
+  min-width: 0;
   margin: 0 1ch 0 0;
-  accent-color: rgba(255, 255, 255, 0.75);
+  accent-color: currentColor;
+  color: inherit;
+  pointer-events: auto;
+}
+
+.switch {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin-top: 0.5em;
+  cursor: pointer;
   pointer-events: auto;
 }
 
 .scale {
   position: fixed;
-  right: 20px;
-  bottom: 18px;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
   text-align: center;
   white-space: nowrap;
 }
@@ -66,11 +120,32 @@ body {
   filter: drop-shadow(0 1px 1px #000);
 }
 
-@media (max-height: 500px) {
+@media (pointer: coarse), (max-width: 600px), (max-height: 540px) {
+  .readout {
+    pointer-events: auto;
+  }
+}
+
+@media (pointer: coarse), (max-width: 600px) {
   .panel {
-    top: 10px;
-    left: 10px;
-    font-size: min(3vh, 12px);
-    line-height: 1.25;
+    font-size: clamp(12px, 3.6vw, 14px);
+    line-height: 1.4;
+  }
+
+  .speed {
+    grid-template-columns: 7ch minmax(0, 21ch) 10ch;
+    width: min(38ch, 100%);
+    margin-top: 0.5em;
+  }
+
+  .speed input,
+  .switch {
+    height: 44px;
+    margin-top: 0;
+  }
+
+  .switch input {
+    width: 18px;
+    height: 18px;
   }
 }
