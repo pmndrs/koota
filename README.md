@@ -1639,24 +1639,21 @@ record(Ref)
 
 #### Standard JSON Schema
 
-Use [`fromStandardSchema`](docs/trait/introduction.md#standard-json-schema) to build trait fields from a library that exposes [Standard JSON Schema](https://standardschema.dev/json-schema), such as Zod 4.2+. Pass the fields to `trait()` directly or spread them to choose typed columns.
+You can [reuse object schemas](docs/trait/introduction.md#standard-json-schema) from libraries that support [Standard JSON Schema](https://standardschema.dev/json-schema), such as Zod 4.2+.
 
 ```ts
 import { f32, fromStandardSchema, trait } from 'koota'
 import { z } from 'zod'
 
-const fields = fromStandardSchema(
-  z.object({
-    position: z.tuple([z.number(), z.number()]).default([0, 0]),
-    label: z.string(),
-  })
-)
+const schema = z.object({
+  label: z.string(), // Required on add
+  position: z.tuple([z.number(), z.number()]).default([0, 0]),
+})
 
-const Marker = trait({ ...fields, position: f32(fields.position) })
-world.spawn(Marker({ label: 'Home' }))
+const fields = fromStandardSchema(schema) // Koota skips validation on writes
+const Marker = trait(fields)
+const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
 ```
-
-Koota reads the fields once. Required inputs such as `label` become `required()` fields. Validate external data separately before writing it to the world.
 
 #### Tuples
 

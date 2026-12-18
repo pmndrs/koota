@@ -91,33 +91,31 @@ entity.add(View({ visible: false }))
 
 ## Standard JSON Schema
 
-`fromStandardSchema(schema)` returns ordinary trait fields from an object schema that implements [Standard JSON Schema](https://standardschema.dev/json-schema). For example, with Zod 4.2+ you can reuse a schema from another library and choose which columns to upload to the GPU.
+You can reuse an object schema from a library that supports [Standard JSON Schema](https://standardschema.dev/json-schema), such as Zod 4.2+. Koota reads the schema once. Validate external data separately before writing it to the world.
 
 ```ts
 import { f32, fromStandardSchema, trait } from 'koota'
 import { z } from 'zod'
 
 const MarkerSchema = z.object({
+  label: z.string(), // Required on add
   position: z.tuple([z.number(), z.number()]).default([0, 0]),
-  label: z.string(),
-  priority: z.number().optional(),
+  priority: z.number().optional(), // Starts as undefined
 })
 
-const fields = fromStandardSchema(MarkerSchema)
+const fields = fromStandardSchema(MarkerSchema) // Ordinary trait fields
 const Marker = trait(fields)
-const MapMarker = trait({ ...fields, position: f32(fields.position) })
+const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
 
 const home = world.spawn(MapMarker({ label: 'Home' }))
-home.get(MapMarker) // { position: [0, 0], label: 'Home', priority: undefined }
+home.get(MapMarker) // { label: 'Home', position: [0, 0], priority: undefined }
 ```
 
-The converter reads the input and output descriptions once using JSON Schema Draft 2020-12. The input tells Koota which fields a caller must supply. The output describes the stored values.
+The library must expose both input and output descriptions for JSON Schema Draft 2020-12. The input determines which fields a caller must supply. The output describes the stored values.
 
 - Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
-- For other fields, Koota takes the output default when present and falls back to the input default. Defaults can be primitives or nonempty fixed tuples of primitives. An optional field without a default starts as `undefined`. A required output with an optional input needs an explicit default.
+- For other fields, Koota takes the output default when present and falls back to the input default. Defaults can be primitives or nonempty fixed tuples of primitives. A required output with an optional input needs an explicit default.
 - Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
-
-Conversion requires the `~standard.jsonSchema` interface. The validation method alone cannot describe the fields. Koota never runs the schema's validation or transformations on writes. Parse external data before adding it to the world.
 
 ## Tuples
 
