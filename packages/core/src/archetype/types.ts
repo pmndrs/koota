@@ -29,6 +29,8 @@ export type Archetype = {
    */
   quiet: boolean;
   quietAt: number;
+  /** Each distinct tracking query by instance and slot, valid at the same listener revision. */
+  readerSlots: number[] | null | undefined;
   /** Storage's columns for those traits. Every row here indexes each of them. */
   columns: ColumnSet;
   /**
@@ -120,6 +122,8 @@ export type ArchetypeGraph = {
    * to mean another archetype.
    */
   retired: number[];
+  /** Most recent table reached by spawning bare traits with constant defaults. */
+  lastSpawn: Archetype | undefined;
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */

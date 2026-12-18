@@ -3,11 +3,8 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
-import {
-  reconcileMove,
-  reconcileTrackingQueries,
-  reconcileTraitQueries,
-} from '../query/reconciliation';
+import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
+import { refreshTrackingQuery } from '../query/tracking';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -17,17 +14,18 @@ import {
   holdEntityMembership,
   holdTraitMembership,
   holdsTrait,
+  stampEvent,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
-  hasOnlyTrackingReaders,
   isArchetypeQuiet,
   isTraitQuiet,
   jumpArchetype,
   stepArchetype,
+  trackingReaderSlots,
 } from './graph';
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
@@ -394,6 +392,16 @@ export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
   holdTraitAdded(batch, instance, undefined);
 }
 
+/** A matching list of bare traits reaches the same table without walking the edges again. */
+function matchesLastSpawn(last: Archetype, traits: ConfigurableTrait[]): boolean {
+  const instances = last.instances;
+  if (instances.length !== traits.length) return false;
+  for (let i = 0; i < instances.length; i++) {
+    if (instances[i].trait !== traits[i]) return false;
+  }
+  return true;
+}
+
 /** Known traits with constant defaults can be placed together without staging records. */
 export function placeWithTraits(
   ctx: WorldContext,
@@ -403,21 +411,27 @@ export function placeWithTraits(
   const graph = ctx.archetypes;
   let archetype = graph.root;
   let firstSparse = traits.length;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    if (typeof config !== 'function') return false;
-    const trait = config as Trait;
-    const context = trait[$internal];
-    if (context.kind !== 'trait' || !context.direct) return false;
-    const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) return false;
-    if (!instance.splits) {
-      if (i < firstSparse) firstSparse = i;
-      continue;
+  const last = graph.lastSpawn;
+  if (last !== undefined && matchesLastSpawn(last, traits)) {
+    archetype = last;
+  } else {
+    for (let i = 0; i < traits.length; i++) {
+      const config = traits[i];
+      if (typeof config !== 'function') return false;
+      const trait = config as Trait;
+      const context = trait[$internal];
+      if (context.kind !== 'trait' || !context.direct) return false;
+      const instance = getTraitInstance(ctx.traitInstances, trait);
+      if (instance === undefined) return false;
+      if (!instance.splits) {
+        if (i < firstSparse) firstSparse = i;
+        continue;
+      }
+      // A trait named twice is rare and goes the long way, where the first config wins.
+      if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
+      archetype = stepArchetype(graph, archetype, instance);
     }
-    // A trait named twice is rare and goes the long way, where the first config wins.
-    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
-    archetype = stepArchetype(graph, archetype, instance);
+    if (firstSparse === traits.length) graph.lastSpawn = archetype;
   }
 
   const eid = getEntityId(entity);
@@ -426,13 +440,10 @@ export function placeWithTraits(
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
   if (heard || !isArchetypeQuiet(archetype)) {
-    if (
-      firstSparse === traits.length &&
-      !ctx.notQueries.length &&
-      hasOnlyTrackingReaders(instances)
-    ) {
-      stampPlacedTraits(ctx, entity, instances);
-    } else holdPlacedTraits(ctx, traits);
+    const slots =
+      firstSparse === traits.length && !ctx.notQueries.length ? trackingReaderSlots(archetype) : null;
+    if (slots !== null) stampPlacedTraits(ctx, entity, instances, slots);
+    else holdPlacedTraits(ctx, traits);
   }
   return true;
 }
@@ -445,10 +456,21 @@ function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: En
 }
 
 /** The completed row holds each trait once. Unwatched readers only need the addition stamps. */
-function stampPlacedTraits(ctx: WorldContext, entity: Entity, instances: TraitInstance[]) {
+function stampPlacedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  slots: number[]
+) {
+  const eid = getEntityId(entity);
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
-    if (instance.trackingQueries.length) reconcileTrackingQueries(ctx, entity, instance, 'add');
+    if (instance.trackingQueries.length && instance.stamps !== null)
+      stampEvent(ctx, instance.stamps, eid, 'add');
+  }
+  for (let i = 0; i < slots.length; i += 2) {
+    const queries = instances[slots[i]].trackingQueries;
+    refreshTrackingQuery(ctx, queries[slots[i + 1]], entity, true);
   }
 }
 

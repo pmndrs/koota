@@ -50,6 +50,7 @@ export function leaveTables(
       member.inArchetype[id] = false;
       dropColumns(member.store, id);
     }
+    if (graph.lastSpawn === emptied[i]) graph.lastSpawn = undefined;
     space.byId[id] = undefined;
     graph.retired.push(id);
     graph.byKey.delete(words.join(','));
