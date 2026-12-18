@@ -1,9 +1,12 @@
 import { mat4, spherical, vec3 } from 'math';
 
+// The closest view is inside the shadow of even the first black hole.
+const nearest = 1e-12;
+const farthest = 2000;
+
 /**
- * A camera that orbits a target. Dragging turns it around the target, and the wheel or the up and
- * down arrows move it closer or farther. Turns and zooms ease out, and with no input it
- * slowly circles on its own.
+ * A camera that slowly orbits a target. Dragging the ruler sets the distance directly.
+ * Turns, pinches, wheel and arrow key movements ease out.
  */
 export function createCamera() {
   const camera = {
@@ -17,6 +20,15 @@ export function createCamera() {
     spin: { theta: 0, phi: 0, zoom: 0, wheel: 0 },
     // Which way a held arrow key zooms, in for -1 and out for 1
     zooming: 0,
+    // Equal distances along the slider change the viewing distance by equal factors.
+    get zoomLevel() {
+      return Math.log(farthest / this.orbit[0]) / Math.log(farthest / nearest);
+    },
+    set zoomLevel(level: number) {
+      this.orbit[0] = farthest * (nearest / farthest) ** level;
+      this.spin.zoom = 0;
+      this.spin.wheel = 0;
+    },
     view: mat4.create(),
     projection: mat4.create(),
     magnification: 1,
@@ -47,9 +59,7 @@ export function updateCamera(camera: Camera, seconds: number, aspect: number) {
   // Apply 95% of a wheel scroll in a quarter second at any frame rate.
   const wheel = spin.wheel * (1 - Math.exp(-12 * seconds));
   spin.wheel -= wheel;
-  // The nearest is inside the dark disk of even the first black hole, a few hundred thousand
-  // kilometers, so zooming all the way in sees only black
-  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share + wheel), 1e-12), 2000);
+  orbit[0] = Math.min(Math.max(orbit[0] * Math.exp(spin.zoom * share + wheel), nearest), farthest);
   orbit[1] += spin.theta * share - 0.0314 * seconds;
   orbit[2] += spin.phi * share;
   spin.theta -= spin.theta * share;

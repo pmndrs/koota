@@ -48,13 +48,13 @@ function formatDistance(kpc: number) {
 }
 
 // Keep the ruler fixed on screen and measure its span at the camera target.
-function scaleBar(kpcPerPixel: number) {
+function scaleBar(kpcPerPixel: number, zoom: number) {
   const width = 120;
-  return { width, label: formatDistance(width * kpcPerPixel) };
+  return { width, label: formatDistance(width * kpcPerPixel), zoom };
 }
 
 export function formatReadout(world: World, height: number) {
-  const { orbit, fov } = world.get(OrbitCamera)!;
+  const { orbit, fov, zoomLevel } = world.get(OrbitCamera)!;
   const data = world.get(Measurements)!;
   const { gasMass, stellarMass, darkMatterMass } = data;
   const total = gasMass + stellarMass;
@@ -93,7 +93,7 @@ export function formatReadout(world: World, height: number) {
   });
   return {
     text: lines.join('\n'),
-    scale: scaleBar((2 * orbit[0] * Math.tan(fov / 2)) / height),
+    scale: scaleBar((2 * orbit[0] * Math.tan(fov / 2)) / height, zoomLevel),
   };
 }
 

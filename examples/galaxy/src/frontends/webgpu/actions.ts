@@ -55,4 +55,9 @@ export const cameraActions = createActions((world) => ({
   setZoomDirection: (direction: number) => {
     world.get(OrbitCamera)!.zooming = direction;
   },
+
+  /** Jump to an absolute zoom level, from zero at the widest view to one at the closest. */
+  zoomTo: (level: number) => {
+    world.get(OrbitCamera)!.zoomLevel = level;
+  },
 }));

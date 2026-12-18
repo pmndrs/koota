@@ -14,6 +14,7 @@ type Input =
   | { type: 'resize'; width: number; height: number; ratio: number }
   | { type: 'visibility'; hidden: boolean }
   | { type: 'turn'; theta: number; phi: number }
+  | { type: 'zoomTo'; level: number }
   | { type: 'zoom'; amount: number }
   | { type: 'zoomDirection'; direction: number }
   | { type: 'speed'; speed: number }
@@ -104,6 +105,10 @@ export async function startView(
         break;
       case 'turn':
         camera.turn(input.theta, input.phi);
+        break;
+      case 'zoomTo':
+        camera.zoomTo(input.level);
+        changed = true;
         break;
       case 'zoom':
         camera.zoom(input.amount);

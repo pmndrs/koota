@@ -106,9 +106,31 @@ body {
 .scale {
   position: fixed;
   right: max(20px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) - 16px);
+  padding: 10px 0 16px;
   text-align: center;
   white-space: nowrap;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scale:focus-visible {
+  outline: 1px dotted currentColor;
+}
+
+.scale::before {
+  content: '';
+  position: absolute;
+  left: var(--zoom);
+  bottom: 13px;
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px #000;
 }
 
 .scale::after {

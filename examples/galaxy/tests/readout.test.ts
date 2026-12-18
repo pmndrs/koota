@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BlackHole } from '../src/black-holes/traits';
 import { Mass, Position, Velocity } from '../src/bodies/traits';
-import { spriteActions } from '../src/frontends/webgpu/actions';
+import { cameraActions, spriteActions } from '../src/frontends/webgpu/actions';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { formatReadout } from '../src/frontends/webgpu/readout';
 import type { Renderer } from '../src/frontends/webgpu/renderer';
@@ -83,6 +83,32 @@ await test('inflow and percentages keep their units aligned as values change', (
     assert.ok(text.includes(`inflow          ${expected} M☉/yr`));
     assert.ok(text.includes(`feeding at      ${expected}% of Eddington`));
   }
+});
+
+await test('the zoom slider covers the camera range and stops a previous zoom', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const camera = createCamera();
+  world.add(OrbitCamera(camera));
+  const controls = cameraActions(world);
+  const initial = formatReadout(world, 800).scale;
+  controls.zoom(-2);
+  updateCamera(camera, 1 / 60, 1);
+  assert.ok(formatReadout(world, 800).scale.zoom > initial.zoom);
+
+  for (const [level, distance] of [
+    [0, 2000],
+    [0.5, Math.sqrt(2000 * 1e-12)],
+    [1, 1e-12],
+  ]) {
+    controls.zoomTo(level);
+    updateCamera(camera, 1 / 60, 1);
+    assert.ok(Math.abs(camera.orbit[0] / distance - 1) < 1e-6);
+    assert.ok(Math.abs(formatReadout(world, 800).scale.zoom - level) < 1e-6);
+  }
+  controls.zoomTo(initial.zoom);
+  updateCamera(camera, 1 / 60, 1);
+  assert.equal(formatReadout(world, 800).scale.label, initial.label);
 });
 
 await test('the ruler stays fixed while its label follows the center plane through zoom', (t) => {
