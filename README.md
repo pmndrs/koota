@@ -1650,8 +1650,9 @@ const schema = z.object({
   position: z.tuple([z.number(), z.number()]).default([0, 0]),
 })
 
-const fields = fromStandardSchema(schema) // Koota skips validation on writes
-const Marker = trait(fields)
+const Marker = trait(schema) // Koota skips validation on writes
+
+const fields = fromStandardSchema(schema) // Spread the fields to choose typed columns
 const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
 ```
 

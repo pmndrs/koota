@@ -103,8 +103,9 @@ const MarkerSchema = z.object({
   priority: z.number().optional(), // Starts as undefined
 })
 
-const fields = fromStandardSchema(MarkerSchema) // Ordinary trait fields
-const Marker = trait(fields)
+const Marker = trait(MarkerSchema)
+
+const fields = fromStandardSchema(MarkerSchema) // Spread the fields to choose typed columns
 const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
 
 const home = world.spawn(MapMarker({ label: 'Home' }))

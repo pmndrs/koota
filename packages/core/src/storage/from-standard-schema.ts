@@ -1,23 +1,42 @@
 import { required } from './schema';
-import type { RequiredField } from './types';
+import type { RequiredField, TraitSchema } from './types';
 
 // The part of StandardJSONSchemaV1 Koota consumes.
 type Convert = (options: { target: 'draft-2020-12' }) => Record<string, unknown>;
-type StandardJSONSchema<Input, Output> = {
+
+export type StandardJSONSchema<Input = {}, Output = Input> = {
   readonly '~standard': {
     readonly version: 1;
     readonly vendor: string;
     readonly types?: { input: Input; output: Output } | undefined;
     readonly jsonSchema: { input: Convert; output: Convert };
   };
-};
+} & NamedObject<Input> &
+  NamedObject<Output> &
+  (StandardFields<Input, Output> extends TraitSchema ? unknown : never);
+
+// A trait needs named fields or an empty object for a tag.
+type NamedObject<T> = [T] extends [Record<string, never>]
+  ? unknown
+  : keyof T extends never
+    ? never
+    : Extract<string | number, keyof T> extends never
+      ? unknown
+      : never;
 
 // Input decides which fields need a value on add. Records always hold output values.
-type Fields<Input, Output> = {
+export type StandardFields<Input, Output> = {
   [K in keyof Input & keyof Output & string]: {} extends Pick<Input, K>
     ? Output[K]
     : RequiredField<Output[K]>;
 };
+
+export function isStandardJSONSchema(value: object): value is StandardJSONSchema {
+  const standard = (value as Partial<StandardJSONSchema>)['~standard'];
+  if (standard?.version !== 1) return false;
+  const { jsonSchema } = standard;
+  return typeof jsonSchema?.input === 'function' && typeof jsonSchema.output === 'function';
+}
 
 /**
  * Read a Standard JSON Schema once and return fields for trait(). A caller can spread the
@@ -25,7 +44,7 @@ type Fields<Input, Output> = {
  */
 export function fromStandardSchema<Input extends object, Output extends object>(
   schema: StandardJSONSchema<Input, Output>
-): Fields<Input, Output> {
+): StandardFields<Input, Output> {
   const jsonSchema = schema['~standard']?.jsonSchema;
   if (!jsonSchema) {
     throw new TypeError(
@@ -77,7 +96,7 @@ export function fromStandardSchema<Input extends object, Output extends object>(
       );
     }
   }
-  return fields as Fields<Input, Output>;
+  return fields as StandardFields<Input, Output>;
 }
 
 function isPrimitive(value: unknown) {
