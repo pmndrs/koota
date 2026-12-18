@@ -1,0 +1,8 @@
+{
+  "extends": ["@config/typescript/base.json", "./.world/tsconfig.json"],
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src/**/*", "tests", "vitest.config.ts", "world.config.ts"]
+}

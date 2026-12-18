@@ -1,0 +1,7 @@
+{
+  "extends": ["@config/typescript/react.json", "./.world/tsconfig.json"],
+  "compilerOptions": {
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src"]
+}

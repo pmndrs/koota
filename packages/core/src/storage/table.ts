@@ -1,11 +1,20 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup, readArchetypeId, readRow } from '../archetype/row-pages';
+import { tableAllocators, type ColumnFactories } from './column-allocator';
+import { getEntityId } from '../entity/handle';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
 import { createCursorCompiler } from './cursors';
 import { fieldDefault, NumericField } from './numeric';
-import { $pages, createColumn, createRowClearFunction, growColumns, type PageCache } from './stores';
+import {
+  $pages,
+  getColumnPage,
+  createColumn,
+  createRowClearFunction,
+  growColumns,
+  type PageCache,
+} from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './types';
 
@@ -17,7 +26,11 @@ import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './typ
  * entity that lacks the trait has no column for its archetype and a read answers undefined, with
  * no separate membership check. The value of a removed trait is not kept.
  */
-export function createTableAccessors(schema: Schema, type: StoreType): TableAccessors {
+export function createTableAccessors(
+  schema: Schema,
+  type: StoreType,
+  allocate?: ColumnFactories
+): TableAccessors {
   // A schema trait finds its row inside the compiled accessor, so a read is one call. The index
   // it is given is the entity id, which the entity's page of rows turns into an archetype and a
   // row.
@@ -34,7 +47,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     remove: noop,
     cursor: type === 'soa' ? createCursorCompiler(schema, true) : undefined,
     rowAccessors: {
-      clear: createRowClearFunction(schema),
+      clear: createRowClearFunction(schema, allocate),
       init: createInitializer(schema),
       write: createRowWriter(schema),
     },
@@ -324,7 +337,15 @@ export function allocateColumns(
   if (Array.isArray(store)) store[archetype] = [];
   else {
     const schema = instance.schema as Record<string, unknown>;
-    for (const key in store) store[key][archetype] = createColumn(schema[key], capacity, slot++);
+    const allocator = tableAllocators.get(instance);
+    if (allocator) (store as PageCache)[$pages] ??= [];
+    for (const key in store) {
+      const factory = allocator?.fields[key];
+      store[key][archetype] = factory
+        ? (factory(allocator!.world, capacity) as Column)
+        : createColumn(schema[key], capacity, slot);
+      slot++;
+    }
   }
 }
 
@@ -339,5 +360,22 @@ export function growArchetypeColumns(
 ) {
   const store = instance.store;
   if (Array.isArray(store)) return;
-  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity, slot);
+  return growColumns(
+    instance.schema as Record<string, unknown>,
+    store,
+    archetype,
+    capacity,
+    slot,
+    tableAllocators.get(instance)
+  );
+}
+
+/** World traits occupy a table row, but the world entity is outside ordinary queries. */
+export function unstable_getWorldColumns(ctx: WorldContext, trait: Trait) {
+  const eid = getEntityId(ctx.worldEntity!);
+  const rows = ctx.archetypes.rows;
+  const table = readArchetypeId(rows, eid);
+  const instance = ctx.traitInstances[trait.id]!;
+  if (!instance.splits) throw new Error('Koota: world columns require a table trait.');
+  return { columns: getColumnPage(instance, table), row: readRow(rows, eid) };
 }

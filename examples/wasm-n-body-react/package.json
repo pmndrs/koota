@@ -1,0 +1,30 @@
+{
+  "name": "@examples/wasm-n-body-react",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "koota-world && tsc --noEmit && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@koota/wasm": "workspace:*",
+    "@react-three/fiber": "catalog:",
+    "koota": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "three": "catalog:",
+    "@examples/fps": "workspace:*",
+    "@examples/wasm-n-body": "workspace:*"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/three": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "vite": "catalog:"
+  }
+}

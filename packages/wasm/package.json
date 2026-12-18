@@ -1,0 +1,47 @@
+{
+  "name": "@koota/wasm",
+  "version": "0.0.1",
+  "description": "Experimental Wasm-first toolchain for Koota",
+  "private": true,
+  "license": "ISC",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./build": "./src/build/index.ts",
+    "./vite": "./src/vite.ts",
+    "./register": "./src/register.ts",
+    "./kernel": {
+      "types": "./src/kernel/index.ts",
+      "default": "./.kernel/index.js"
+    },
+    "./kernel/sims": {
+      "types": "./src/kernel/sims.ts",
+      "default": "./.kernel/sims.js"
+    },
+    "./kernel/control": {
+      "types": "./src/kernel/control.ts",
+      "default": "./.kernel/control.js"
+    }
+  },
+  "bin": {
+    "koota-world": "./src/cli.ts"
+  },
+  "scripts": {
+    "generate": "node src/cli.ts",
+    "test": "vitest",
+    "lint": "oxlint",
+    "kernel": "node src/kernel/build.ts"
+  },
+  "dependencies": {
+    "@koota/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@config/oxlint": "workspace:*",
+    "@config/typescript": "workspace:*",
+    "koota": "workspace:*",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

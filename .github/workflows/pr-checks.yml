@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install Rust target for Wasm tests
+        run: rustup target add wasm32-unknown-unknown
+
       - name: Run tests
         run: pnpm test
 

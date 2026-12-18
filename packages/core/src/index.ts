@@ -82,6 +82,8 @@ export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
+export { unstable_getWorldColumns } from './storage/table';
+export { unstable_setColumnAllocator } from './storage/column-allocator';
 export { setColumnStagger } from './storage/stores';
 export {
   f16,

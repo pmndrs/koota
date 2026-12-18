@@ -126,6 +126,10 @@ The project's own conventions come first. Without any, use these.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.
 - **Traits over classes.** Put data in traits and behavior in systems and actions. Keep a class only where another library needs one.
 
+## Local Wasm experiment
+
+When the workspace contains `packages/wasm`, see its README for the Vite plugin and the separate Rust core benchmark. Rust data traits use dense table columns in Wasm memory. Walk them with `each` or use `world.query(Position, Velocity).tables()` and iterate rows below `table.count`. Rust systems use `query.tables()` and `table.columns()`. Reacquire columns after structural changes. Use `each` for queries that match only part of a table. The separate Rust kernel uses the same table interface with numeric schemas and explicit sparse storage. The workspace typecheck and Wasm tests need the Rust target `wasm32-unknown-unknown`. Launch a demo with `pnpm examples wasm-boids`.
+
 ## React and Svelte
 
 The bindings live in `koota/react` and `koota/svelte` and share their names, such as `useQuery`, `useTrait` and `useActions`. Before writing view code, read the reference for the project's framework. Each has the rules for the bindings and how an app is put together (frame loop, renderers, syncing entities to the DOM or Three.js, input).

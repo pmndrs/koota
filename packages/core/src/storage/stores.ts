@@ -1,5 +1,6 @@
 import { PAGE_SIZE } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
+import type { ColumnFactories } from './column-allocator';
 import { NumericField } from './numeric';
 import type { Column, NumericColumn, Schema, Store } from './types';
 
@@ -63,14 +64,15 @@ export function createReleaseFunction(
 
 /** The same cleanup for a row named by its page and offset, as a table row is. */
 export function createRowClearFunction(
-  schema: Schema
+  schema: Schema,
+  allocated?: ColumnFactories
 ): ((p: number, o: number, store: any) => void) | undefined {
   if (typeof schema === 'function') {
     return (p, o, store) => {
       store[p][o] = undefined;
     };
   }
-  const writes = compileClearWrites(schema);
+  const writes = compileClearWrites(schema, allocated);
   if (writes.length === 0) return;
   return new Function('p', 'o', 'store', writes.join(' ')) as (
     p: number,
@@ -80,11 +82,11 @@ export function createRowClearFunction(
 }
 
 /** One write of undefined for every element that can hold a reference, at page p and offset o. */
-function compileClearWrites(schema: Record<string, unknown>): string[] {
+function compileClearWrites(schema: Record<string, unknown>, allocated?: ColumnFactories): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
-    if (field instanceof NumericField) continue;
+    if (allocated?.[key] || field instanceof NumericField) continue;
     const column = `store[${JSON.stringify(key)}][p]`;
     if (Array.isArray(field)) {
       const refOffsets: number[] = [];
@@ -226,7 +228,8 @@ export function growColumns(
   store: Record<string, Column[]> & PageCache,
   pageId: number,
   capacity: number,
-  slot = 0
+  slot = 0,
+  allocator?: { world: object; fields: ColumnFactories }
 ) {
   const columns = store[$pages]?.[pageId];
   let replaced = false;
@@ -234,8 +237,11 @@ export function growColumns(
     const field = schema[key];
     const page = store[key][pageId];
     if (!Array.isArray(page)) {
-      const next = createColumn(field, capacity, slot) as NumericColumn;
-      next.set(page);
+      const factory = allocator?.fields[key];
+      const next = (
+        factory ? factory(allocator!.world, capacity, page) : createColumn(field, capacity, slot)
+      ) as NumericColumn;
+      if (!factory) next.set(page);
       store[key][pageId] = next;
       if (columns) columns[key] = next;
       replaced = true;

@@ -1,4 +1,5 @@
 import { $internal } from '../internal';
+import { columnAllocator, tableAllocators } from '../storage/column-allocator';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import {
   fromStandardSchema,
@@ -56,10 +57,16 @@ export function createTraitDefinition<S extends TraitSchema>(
   const isTag = !isAoS && Object.keys(schema).length === 0;
   const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
 
+  const declared = schema;
   schema = resolveSchema(schema, kind === 'relation');
+  const allocate =
+    kind === 'trait' && type === 'soa' && !pinned
+      ? columnAllocator?.bind(declared, schema)
+      : undefined;
+  if (allocate) pinned = true;
 
   const id = traitId++;
-  const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
+  const table = storage === 'table' ? createTableAccessors(schema, type, allocate) : undefined;
   const { add, set, get, getInto, remove, cursor } =
     accessors ?? table ?? createSchemaAccessors(schema, type);
   const context: TraitContext<S> = {
@@ -91,7 +98,11 @@ export function createTraitDefinition<S extends TraitSchema>(
     readModifier: undefined,
     globalReadModifier: undefined,
     createRecord: undefined,
-    onRegister: undefined,
+    onRegister: allocate
+      ? (world, instance) => {
+          tableAllocators.set(instance, { world, fields: allocate });
+        }
+      : undefined,
     machine: undefined,
     relation: null,
     kind,
