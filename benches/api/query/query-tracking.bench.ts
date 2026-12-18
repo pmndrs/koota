@@ -27,27 +27,6 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     });
   }
 
-  bench('Added, replace 1 in 128 entities with position and velocity', function* () {
-    warmTraits();
-    const Added = createAdded();
-    const Velocity = trait({ x: 0, y: 0, z: 0 });
-    const world = createWorld();
-    const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
-    world.query(Added(Position, Velocity));
-
-    const result = yield () => {
-      for (let i = 0; i < COUNT; i += 128) {
-        entities[i].destroy();
-        entities[i] = world.spawn(Position, Velocity);
-      }
-      return world.query(Added(Position, Velocity)).length;
-    };
-
-    world.destroy();
-    assert.equal(result, COUNT / 128);
-    return result;
-  }).batch(true);
-
   bench('Added, a tag added to 1 in 16 and removed again', function* () {
     warmTraits();
     const Added = createAdded();

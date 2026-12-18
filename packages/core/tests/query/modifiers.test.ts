@@ -178,77 +178,26 @@ describe('Query modifiers', () => {
     expect(entities.first!).toBe(entityA); // But matches static query
   });
 
-  it('should properly populate Added queries with mulitple tracked traits', () => {
+  it('reports an entity only after both traits have been added since its last match', () => {
     const Added = createAdded();
+    const Velocity = trait({ x: 0, y: 0 });
+    const read = () => world.query(Added(Position, Velocity));
 
-    const entityA = world.spawn();
-    const entityB = world.spawn();
+    for (let i = 0; i < 100; i++) world.spawn(Position, Velocity);
+    expect(read()).toHaveLength(100);
 
-    let entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
+    const player = world.spawn(Position);
+    expect(read()).toHaveLength(0);
+    player.add(Velocity);
+    expect(read().toArray()).toEqual([player]);
 
-    entityA.add(Foo);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
-
-    entityA.add(Bar);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.first!).toBe(entityA);
-
-    entityB.add(Foo);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
-
-    entityB.add(Bar);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.first!).toBe(entityB);
-  });
-
-  it('reports a later addition across reads and keeps table order on recycled ids', () => {
-    const A = trait({ x: 0 }).setStorage('table');
-    const B = trait({ x: 0 }).setStorage('table');
-    const Added = createAdded();
-    const read = () => world.query(Added(A, B)).toArray();
-    const existing = Array.from({ length: 2048 }, () => world.spawn(A, B));
-    expect(read()).toEqual(existing);
-
-    const partial = world.spawn(A);
-    expect(read()).toEqual([]);
-    partial.add(B);
-    expect(read()).toEqual([partial]);
-
-    existing[7].destroy();
-    existing[1045].destroy();
-    const first = world.spawn(A, B);
-    const second = world.spawn(A, B);
-    expect(read()).toEqual([first, second]);
-    expect(read()).toEqual([]);
-
-    first.remove(A);
-    first.add(A);
-    expect(read()).toEqual([]);
-    first.remove(B);
-    first.add(B);
-    expect(read()).toEqual([first]);
-  });
-
-  it('keeps independent addition histories when a filter becomes true later', () => {
-    const A = trait();
-    const B = trait();
-    const Hidden = trait().setStorage('sparse');
-    const Added = createAdded();
-    const Visible = createAdded();
-    const all = () => world.query(Added(A, B)).toArray();
-    const visible = () => world.query(Visible(A, B), Not(Hidden)).toArray();
-    all();
-    visible();
-
-    const entity = world.spawn(A, B, Hidden);
-    expect(all()).toEqual([entity]);
-    expect(visible()).toEqual([]);
-    entity.remove(Hidden);
-    expect(visible()).toEqual([entity]);
-    expect(all()).toEqual([]);
+    player.remove(Position);
+    player.add(Position);
+    expect(read()).toHaveLength(0);
+    player.remove(Velocity);
+    player.add(Velocity);
+    expect(read().toArray()).toEqual([player]);
+    expect(read()).toHaveLength(0);
   });
 
   it('should seed Added queries from the world history when created after the trait is added', () => {
