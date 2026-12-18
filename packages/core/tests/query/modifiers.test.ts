@@ -317,6 +317,31 @@ describe('Query modifiers', () => {
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
+  it('drops destroyed entities from a live Added result', () => {
+    const Added = createAdded();
+    const first = world.spawn(Position);
+    const second = world.spawn(Position);
+    const added = world.query(Added(Position));
+    expect(added.has(first)).toBe(true);
+
+    first.destroy();
+    expect(added.toArray()).toEqual([second]);
+  });
+
+  it('notifies Added subscribers on spawn and destroy', () => {
+    const Added = createAdded();
+    const enter = vi.fn();
+    const exit = vi.fn();
+    world.onEnter([Added(Position)], enter);
+    world.onExit([Added(Position)], exit);
+
+    const entity = world.spawn(Position, IsActive);
+    entity.destroy();
+
+    expect(enter).toHaveBeenCalledExactlyOnceWith(entity);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(entity);
+  });
+
   it('seeds independent Changed readers from current membership', () => {
     const Changed = createChanged();
     const untouched = world.spawn(Position);

@@ -1,4 +1,4 @@
-import { isArchetypeQuiet } from '../archetype/graph';
+import { hasOnlyTrackingReaders, isArchetypeQuiet } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
@@ -61,11 +61,9 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * The destroy of an entity nobody is told about. It has never been the target of a pair, no
- * query is anchored on it and it holds nothing but plain traits that nobody listens to, in a
- * table or by entity id. Then there is no cascade to walk and no hook to run, so its row, its
- * place in the archetype and its id go with no step per table trait and one short step per trait
- * kept by entity id. Returns false, having changed nothing, when any of that does not hold.
+ * Plain traits with no observers to notify can release their row and id directly. An unwatched
+ * tracking query also needs to forget the entity if it is in the last batch. Check all sparse
+ * memberships before evicting anything so the cascade can still run on an intact entity.
  */
 function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   const eid = getEntityId(entity);
@@ -84,12 +82,30 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   }
   const archetype = getArchetype(ctx.archetypes, entity);
   const slot = offset << 2;
-  if (!isArchetypeQuiet(archetype) || !holdsQuietMembership(ctx, pageId, slot)) return false;
   const instances = archetype.instances;
+  if (!holdsQuietMembership(ctx, pageId, slot)) return false;
+  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(ctx, entity, instances)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   dropQuietMembership(ctx, eid, pageId, slot);
   releaseRow(ctx.archetypes, eid);
   freeEntity(ctx.entityIndex, entity);
+  return true;
+}
+
+/** Unwatched readers can still hold the entity in their exposed batches. */
+function releaseTrackedRow(ctx: WorldContext, entity: Entity, instances: TraitInstance[]): boolean {
+  if (!hasOnlyTrackingReaders(instances)) return false;
+  // Forget the exposed result once even when several traits name the same query.
+  const seen = ++ctx.moveId;
+  for (let i = 0; i < instances.length; i++) {
+    const queries = instances[i].trackingQueries;
+    for (let j = 0; j < queries.length; j++) {
+      const query = queries[j];
+      if (query.seenAt === seen) continue;
+      query.seenAt = seen;
+      evictEntityFromQuery(query, entity);
+    }
+  }
   return true;
 }
 
