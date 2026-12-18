@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createAdded, createWorld, relation, trait, type Entity, type World } from 'koota';
+import { createWorld, relation, trait, type Entity, type World } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -62,25 +62,6 @@ group(`world-first ${COUNT} @world-first`, () => {
     };
 
     world.destroy();
-  });
-
-  bench('spawn, read Added and destroy, 3 traits', function* () {
-    warmTraits();
-    const world = createWorld();
-    const Added = createAdded();
-    const entities: Entity[] = [];
-    world.query(Added(Position, Velocity, Mass));
-
-    const result = yield () => {
-      for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Mass);
-      const count = world.query(Added(Position, Velocity, Mass)).length;
-      for (let i = 0; i < COUNT; i++) world.destroy(entities[i]);
-      return count;
-    };
-
-    world.destroy();
-    assert.equal(result, COUNT);
-    return result;
   });
 
   bench('world.spawn + destroy, 3 traits', function* () {

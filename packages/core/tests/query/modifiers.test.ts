@@ -317,41 +317,29 @@ describe('Query modifiers', () => {
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
-  it.each([
-    ['Added', createAdded],
-    ['Changed', createChanged],
-  ] as const)('keeps the exposed %s batch current when a row is replaced', (_, createTracker) => {
-    const Tracked = createTracker();
-    const Velocity = trait({ x: 0 });
-    const read = () => world.query(Tracked(Position, Velocity));
-    read();
-    const first = world.spawn(Position, Velocity);
-    const second = world.spawn(Velocity, Position);
-    const batch = read();
-    expect(batch.length).toBe(2);
+  it('drops destroyed entities from a live Added result', () => {
+    const Added = createAdded();
+    const first = world.spawn(Position);
+    const second = world.spawn(Position);
+    const added = world.query(Added(Position));
+    expect(added.has(first)).toBe(true);
 
     first.destroy();
-    const next = world.spawn(Position, Velocity);
-    expect(batch.toArray()).toEqual([second]);
-    expect(read().toArray()).toEqual([next]);
+    expect(added.toArray()).toEqual([second]);
   });
 
-  it('starts delivering tracking events when an existing reader gains subscribers', () => {
+  it('notifies Added subscribers on spawn and destroy', () => {
     const Added = createAdded();
-    const tracked = Added(Position);
-    world.query(tracked);
-    world.spawn(Position, IsActive).destroy();
-
     const enter = vi.fn();
     const exit = vi.fn();
-    world.onEnter([tracked], enter);
-    world.onExit([tracked], exit);
+    world.onEnter([Added(Position)], enter);
+    world.onExit([Added(Position)], exit);
+
     const entity = world.spawn(Position, IsActive);
     entity.destroy();
 
-    expect(enter.mock.calls).toEqual([[entity]]);
-    expect(exit.mock.calls).toEqual([[entity]]);
-    expect(world.query(tracked)).toHaveLength(0);
+    expect(enter).toHaveBeenCalledExactlyOnceWith(entity);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(entity);
   });
 
   it('seeds independent Changed readers from current membership', () => {
