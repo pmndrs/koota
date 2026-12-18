@@ -11,6 +11,7 @@
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
+    "@koota/wasm": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "jsdom": "catalog:",

@@ -1,0 +1,7 @@
+[package]
+name = "koota"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+koota-macros = { path = "../koota-macros" }

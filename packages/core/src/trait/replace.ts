@@ -54,7 +54,11 @@ export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], sto
   if (storage !== undefined) value.setStorage(storage);
   const context = value[$internal] as WritableContext;
   const worlds = new Set<WeakRef<WorldContext>>();
-  context.onRegister = (ctx) => worlds.add(worldRef(ctx));
+  const register = context.onRegister;
+  context.onRegister = (ctx, instance) => {
+    register?.(ctx, instance);
+    worlds.add(worldRef(ctx));
+  };
   context.schemaId = value.id;
   context.schemaListeners = new Set();
   return {

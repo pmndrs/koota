@@ -1,6 +1,8 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { compileRowLookup } from '../archetype/entity-rows';
+import { compileRowLookup, readArchetypeId, readRow } from '../archetype/entity-rows';
+import { tableAllocators, type ColumnFactories } from './column-allocator';
+import { getEntityId } from '../entity/handle';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
@@ -20,7 +22,11 @@ import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './typ
  * entity that lacks the trait has no column for its archetype and a read answers undefined, with
  * no separate membership check. The value of a removed trait is not kept.
  */
-export function createTableAccessors(schema: Schema, type: StoreType): TableAccessors {
+export function createTableAccessors(
+  schema: Schema,
+  type: StoreType,
+  allocate?: ColumnFactories
+): TableAccessors {
   // A schema trait finds its row inside the compiled accessor, so a read is one call. The index
   // it is given is the entity id, which the entity's rows turn into an archetype and a row.
   const located =
@@ -36,7 +42,7 @@ export function createTableAccessors(schema: Schema, type: StoreType): TableAcce
     remove: noop,
     cursor: type === 'soa' ? createCursorCompiler(schema, true) : undefined,
     rowAccessors: {
-      clear: createRowClearFunction(schema),
+      clear: createRowClearFunction(schema, allocate),
       init: createInitializer(schema),
       write: createRowWriter(schema),
     },
@@ -357,10 +363,21 @@ export function reserveArchetypeColumns(
   }
   const schema = instance.schema as Record<string, unknown>;
   const pages = (store as TablePages)[$pages];
+  const allocator = tableAllocators.get(instance);
   let columns = pages[archetype];
   if (!columns) {
-    columns = pages[archetype] = createTableColumns(schema, capacity, slot);
-  } else if (!growTableColumns(schema, columns, capacity, slot)) return false;
+    columns = pages[archetype] = createTableColumns(schema, capacity, slot, allocator);
+  } else if (!growTableColumns(schema, columns, capacity, slot, allocator)) return false;
   for (const key in schema) store[key][archetype] = columns[key];
   return true;
+}
+
+/** World traits occupy a table row, but the world entity is outside ordinary queries. */
+export function unstable_getWorldColumns(ctx: WorldContext, trait: Trait) {
+  const eid = getEntityId(ctx.worldEntity!);
+  const rows = ctx.archetypes.rows;
+  const table = readArchetypeId(rows, eid);
+  const instance = ctx.traitInstances[trait.id]!;
+  if (!instance.splits) throw new Error('Koota: world columns require a table trait.');
+  return { columns: (instance.store as TablePages)[$pages][table]!, row: readRow(rows, eid) };
 }

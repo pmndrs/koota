@@ -59,6 +59,7 @@ import {
 import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
 import { getTraitTarget, getTraitTargets, hasSharedTrait, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
+import { columnAllocator } from '../storage/column-allocator';
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
@@ -612,6 +613,7 @@ function clearWorld(world: World, recreate: boolean) {
     ctx.entityIndex.aliveCount = ctx.entityIndex.allocatedCount = 0;
 
     // Clear shared pages before their ids can be leased by another world.
+    columnAllocator?.release(ctx);
     releaseWorldTargetPages(ctx);
     const shared = ctx.entityIndex.allocator === sharedAllocator;
     if (shared) {

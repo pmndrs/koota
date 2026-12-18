@@ -340,6 +340,9 @@ importers:
       '@config/typescript':
         specifier: workspace:*
         version: link:../.config/typescript
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../packages/wasm
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
@@ -718,6 +721,173 @@ importers:
         specifier: 'catalog:'
         version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
 
+  examples/wasm-boids:
+    dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../../packages/wasm
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      three:
+        specifier: 'catalog:'
+        version: 0.188.0
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@types/three':
+        specifier: 'catalog:'
+        version: 0.188.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+
+  examples/wasm-n-body:
+    dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../../packages/wasm
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      three:
+        specifier: 'catalog:'
+        version: 0.188.0
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@types/three':
+        specifier: 'catalog:'
+        version: 0.188.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+
+  examples/wasm-n-body-react:
+    dependencies:
+      '@examples/fps':
+        specifier: workspace:*
+        version: link:../modules/fps
+      '@examples/wasm-n-body':
+        specifier: workspace:*
+        version: link:../wasm-n-body
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../../packages/wasm
+      '@react-three/fiber':
+        specifier: 'catalog:'
+        version: 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      three:
+        specifier: 'catalog:'
+        version: 0.188.0
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: 'catalog:'
+        version: 0.188.0
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.4.0(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16))
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+
+  examples/wasm-react-120:
+    dependencies:
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../../packages/wasm
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.4.0(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16))
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+
+  examples/wasm-revade:
+    dependencies:
+      '@koota/wasm':
+        specifier: workspace:*
+        version: link:../../packages/wasm
+      '@react-three/fiber':
+        specifier: 'catalog:'
+        version: 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      koota:
+        specifier: workspace:*
+        version: link:../../packages/publish
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
+      three:
+        specifier: 'catalog:'
+        version: 0.188.0
+    devDependencies:
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: 'catalog:'
+        version: 0.188.0
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.4.0(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16))
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+
   packages/core:
     devDependencies:
       '@config/oxlint':
@@ -940,6 +1110,28 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.1.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16))
+
+  packages/wasm:
+    dependencies:
+      '@koota/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@config/oxlint':
+        specifier: workspace:*
+        version: link:../../.config/oxlint
+      '@config/typescript':
+        specifier: workspace:*
+        version: link:../../.config/typescript
+      koota:
+        specifier: workspace:*
+        version: link:../publish
       vite:
         specifier: 'catalog:'
         version: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)

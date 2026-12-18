@@ -1,4 +1,5 @@
 import { compileFunction } from '../compile-function';
+import type { ColumnFactories } from './column-allocator';
 import { growColumn } from './columns';
 import { NumericField } from './numeric';
 import type { TableColumns } from './table-columns';
@@ -60,14 +61,15 @@ export function createReleaseFunction(
 
 /** The same cleanup for a row named by its page and offset, as a table row is. */
 export function createRowClearFunction(
-  schema: Schema
+  schema: Schema,
+  allocated?: ColumnFactories
 ): ((p: number, o: number, store: any) => void) | undefined {
   if (typeof schema === 'function') {
     return (p, o, store) => {
       store[p][o] = undefined;
     };
   }
-  const writes = compileClearWrites(schema);
+  const writes = compileClearWrites(schema, allocated);
   if (writes.length === 0) return;
   return compileFunction('p', 'o', 'store', writes.join(' ')) as (
     p: number,
@@ -77,11 +79,11 @@ export function createRowClearFunction(
 }
 
 /** One write of undefined for every element that can hold a reference, at page p and offset o. */
-function compileClearWrites(schema: Record<string, unknown>): string[] {
+function compileClearWrites(schema: Record<string, unknown>, allocated?: ColumnFactories): string[] {
   const writes: string[] = [];
   for (const key in schema) {
     const field = schema[key];
-    if (field instanceof NumericField) continue;
+    if (allocated?.[key] || field instanceof NumericField) continue;
     const column = `store[${JSON.stringify(key)}][p]`;
     if (Array.isArray(field)) {
       const refOffsets: number[] = [];

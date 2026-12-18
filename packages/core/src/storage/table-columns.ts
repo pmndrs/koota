@@ -1,4 +1,5 @@
 import { createColumn, fillColumn, getFieldStride, growColumn, takeSlots } from './columns';
+import type { TableAllocator } from './column-allocator';
 import { compileFunction } from '../compile-function';
 import { fieldDefault, NumericField } from './numeric';
 import type { Column } from './types';
@@ -15,10 +16,19 @@ export function nextCapacity(capacity: number, needed: number) {
 }
 
 /** One schema supplies one group of columns. Its first field starts at slot in the table. */
-export function createTableColumns(schema: Fields, capacity: number, slot: number) {
+export function createTableColumns(
+  schema: Fields,
+  capacity: number,
+  slot: number,
+  allocator?: TableAllocator
+) {
   const columns = new TableColumns();
   for (const key in schema) {
-    columns[key] = createColumn(schema[key], capacity, slot++);
+    const factory = allocator?.fields[key];
+    columns[key] = factory
+      ? (factory(allocator!.world, capacity) as Column)
+      : createColumn(schema[key], capacity, slot);
+    slot++;
   }
   return columns;
 }
@@ -28,12 +38,17 @@ export function growTableColumns(
   schema: Fields,
   columns: TableColumns,
   capacity: number,
-  slot: number
+  slot: number,
+  allocator?: TableAllocator
 ) {
   let replaced = false;
   for (const key in schema) {
     const before = columns[key];
-    const after = growColumn(before, schema[key], capacity, slot++);
+    const factory = allocator?.fields[key];
+    const after = factory
+      ? (factory(allocator!.world, capacity, before) as Column)
+      : growColumn(before, schema[key], capacity, slot);
+    slot++;
     if (before !== after) {
       columns[key] = after;
       replaced = true;

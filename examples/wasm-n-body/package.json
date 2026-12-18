@@ -1,0 +1,25 @@
+{
+  "name": "@examples/wasm-n-body",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "main": "./src/bodies/index.ts",
+  "scripts": {
+    "dev": "vite",
+    "build": "koota-world && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "compare": "tsx --import @koota/wasm/register src/bodies/compare.ts",
+    "headless": "tsx --import @koota/wasm/register src/headless.ts"
+  },
+  "dependencies": {
+    "@koota/wasm": "workspace:*",
+    "koota": "workspace:*",
+    "three": "catalog:",
+    "@examples/fps": "workspace:*"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/three": "catalog:",
+    "vite": "catalog:"
+  }
+}

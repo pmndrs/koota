@@ -1,0 +1,23 @@
+{
+  "name": "@examples/wasm-boids",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "koota-world && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "headless": "tsx --import @koota/wasm/register src/headless.ts"
+  },
+  "dependencies": {
+    "@koota/wasm": "workspace:*",
+    "koota": "workspace:*",
+    "three": "catalog:",
+    "@examples/fps": "workspace:*"
+  },
+  "devDependencies": {
+    "@config/typescript": "workspace:*",
+    "@types/three": "catalog:",
+    "vite": "catalog:"
+  }
+}
