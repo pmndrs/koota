@@ -9,6 +9,7 @@ import {
   Self,
   system,
   trait,
+  type DefinitionMeta,
   type World,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
@@ -32,7 +33,9 @@ describe('System', () => {
       return factor * 2 + offset;
     });
 
-    expectTypeOf(scale).toEqualTypeOf<(world: World, factor: number, offset: number) => number>();
+    expectTypeOf(scale).parameters.toEqualTypeOf<[world: World, factor: number, offset: number]>();
+    expectTypeOf(scale).returns.toEqualTypeOf<number>();
+    expectTypeOf(scale.meta).toEqualTypeOf<DefinitionMeta | undefined>();
     expect(scale(world, 3, 1)).toBe(7);
   });
 

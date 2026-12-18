@@ -5,6 +5,7 @@ import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
 import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
@@ -167,6 +168,7 @@ export type WorldContext = {
 type SubscribeWorldTrait = SubscribeTrait & SubscribeTrait<[entity: Entity]>;
 
 export type World = {
+  readonly meta?: DefinitionMeta;
   readonly id: number;
   readonly entities: Entity[];
   readonly traits: Set<Trait>;

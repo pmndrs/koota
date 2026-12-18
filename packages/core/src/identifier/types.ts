@@ -1,5 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { QueryInstance } from '../query/types';
 import type { Relation } from '../relation/types';
 import type { SharedMaskSlot } from '../trait/mask-table';
@@ -17,6 +18,7 @@ export type IdentifierOptions = {
 
 /** A namespace with at most one key per entity. Keys are exclusive by default. */
 export type Identifier<K extends IdentifierKey = any> = {
+  readonly meta?: DefinitionMeta;
   readonly [$identifier]: true;
   readonly id: number;
   readonly [$internal]: {

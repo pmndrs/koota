@@ -65,6 +65,20 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
+## Inspecting a declaration
+
+In development the plugin attaches `meta` to each of the declarations above. Read the local name and the original location of the factory call, even if the file uses TypeScript.
+
+```ts
+Position.meta?.name // 'Position'
+move.meta?.name // 'move'
+move.meta?.source // { file: '/project/src/systems.ts', line: 5, column: 20 }
+```
+
+Lines start at 1 and columns start at 0. A direct anonymous default export has the name `default`. The location follows the declaration after a successful edit. When inspecting `world.traits`, the backing traits of relations and identifiers carry the same metadata as their definitions.
+
+The `DefinitionMeta` type is available from `koota`. The property is optional and non-enumerable. Production builds and code outside the plugin have no injected metadata.
+
 ## Changing a trait
 
 Try adding `y` to the example above.

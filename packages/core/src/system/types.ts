@@ -1,7 +1,11 @@
+import type { DefinitionMeta } from '../meta';
 import type { World } from '../world/types';
 
 /** A unit of work the app calls with a world and any additional arguments. */
-export type System<A extends unknown[] = [], R = void> = (world: World, ...args: A) => R;
+export type System<A extends unknown[] = [], R = void> = {
+  readonly meta?: DefinitionMeta;
+  (world: World, ...args: A): R;
+};
 
 declare const $systemScope: unique symbol;
 

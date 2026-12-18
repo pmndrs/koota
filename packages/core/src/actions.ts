@@ -1,4 +1,5 @@
 import { $internal } from './internal';
+import type { DefinitionMeta } from './meta';
 import type { World } from './world/types';
 
 let actionsId = 0;
@@ -47,6 +48,7 @@ export function createActions<T extends ActionRecord>(
 export type ActionRecord = Record<string, (...args: any[]) => void>;
 export type ActionsInitializer<T extends ActionRecord> = (world: World) => T;
 export type Actions<T extends ActionRecord> = {
+  readonly meta?: DefinitionMeta;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Initializer function */

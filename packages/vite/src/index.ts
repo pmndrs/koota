@@ -1,3 +1,6 @@
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import type { DefinitionMeta } from '@koota/core';
+import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import type { ESTree, Plugin } from 'vite';
 
@@ -24,7 +27,17 @@ export function koota(): Plugin {
       // An edit can remove the last subscription from a module.
       const active = activeModules.has(id);
       if (!active && !code.includes('koota') && !code.includes('.on')) return;
-      const result = transformModule(code, this.parse(code), active);
+      // TypeScript and framework transforms may have moved the call before this plugin runs.
+      let map: TraceMap | undefined;
+      let locate: ReturnType<typeof getLocator> | undefined;
+      const result = transformModule(code, this.parse(code), active, (offset) => {
+        map ??= new TraceMap({ ...this.getCombinedSourcemap(), version: 3 }, file);
+        locate ??= getLocator(code, { offsetLine: 1 });
+        const { line, column } = locate(offset)!;
+        const original = originalPositionFor(map, { line, column });
+        if (original.source === null) return { file, line, column };
+        return { file: original.source, line: original.line, column: original.column };
+      });
       if (result) activeModules.add(id);
       return result;
     },
@@ -36,7 +49,12 @@ function property(node: ESTree.Expression) {
     return node.property.name;
 }
 
-function transformModule(code: string, program: ESTree.Program, active: boolean) {
+function transformModule(
+  code: string,
+  program: ESTree.Program,
+  active: boolean,
+  sourceAt: (offset: number) => DefinitionMeta['source']
+) {
   const bindings = new Map<string, string>();
   const namespaces = new Set<string>();
   const worlds = new Set<string>();
@@ -114,10 +132,11 @@ function transformModule(code: string, program: ESTree.Program, active: boolean)
     if (kind === 'createWorld') worlds.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);
+    const source = JSON.stringify(sourceAt(callee.start));
     output.overwrite(
       callee.start,
       callee.end,
-      `${scope}.wrap(${JSON.stringify(name)}, "${kind}", ${original}${storage === undefined ? '' : ', ' + storage})`
+      `${scope}.wrap(${JSON.stringify(name)}, "${kind}", ${original}, ${source}${storage === undefined ? '' : ', ' + storage})`
     );
   }
 

@@ -1,4 +1,5 @@
 import type { $stable } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -7,6 +8,7 @@ import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
+  ExtractModifierTraits,
   ExtractStore,
   IsTag,
   ReadonlyCursor,
@@ -26,6 +28,14 @@ import type {
 } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
+
+/** A tracking reader returned by createAdded or createChanged. */
+export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
+  readonly meta?: DefinitionMeta;
+  <T extends (TraitInput | RelationPair)[]>(
+    ...inputs: T
+  ): Modifier<ExtractModifierTraits<T>, `${Type}-${number}`>;
+};
 
 export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
@@ -121,6 +131,7 @@ export type IsNotModifier<T> =
 export type QueryHash = string;
 
 export type Query<T extends QueryParameter[] = QueryParameter[]> = {
+  readonly meta?: DefinitionMeta;
   readonly [$query]: true;
   readonly [$stable]: true;
   /** Public read-only ID for fast array lookups */

@@ -581,9 +581,15 @@ importers:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@jridgewell/trace-mapping':
+        specifier: 0.3.31
+        version: 0.3.31
       '@koota/core':
         specifier: workspace:*
         version: link:../core
+      locate-character:
+        specifier: 3.0.0
+        version: 3.0.0
       magic-string:
         specifier: 0.30.21
         version: 0.30.21

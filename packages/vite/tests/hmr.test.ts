@@ -30,6 +30,52 @@ function moduleScope() {
   return { load: () => begin(hot, '/game.ts'), prune: () => prune() };
 }
 
+describe('declaration metadata', () => {
+  it('names the relation and identifier traits visible to world inspectors', () => {
+    const update = moduleScope().load();
+    const world = createWorld();
+    const Parent = update.wrap('Parent', 'relation', relation, {
+      file: '/game.ts',
+      line: 1,
+      column: 15,
+    })();
+    const Name = update.wrap('Name', 'identifier', identifier, {
+      file: '/game.ts',
+      line: 2,
+      column: 13,
+    })();
+    update.commit();
+    world.spawn(Parent(world.spawn()), Name('Ada'));
+    const definitions = Array.from(world.traits, (definition) => definition.meta);
+    expect(Parent.meta.name).toBe('Parent');
+    expect(Name.meta.name).toBe('Name');
+    expect(definitions).toContain(Parent.meta);
+    expect(definitions).toContain(Name.meta);
+    world.destroy();
+  });
+
+  it('keeps names local even when two declarations share a query', () => {
+    const update = moduleScope().load();
+    const Active = trait();
+    const first = update.wrap('first', 'createQuery', createQuery, {
+      file: '/game.ts',
+      line: 1,
+      column: 14,
+    })(Active);
+    const second = update.wrap('second', 'createQuery', createQuery, {
+      file: '/game.ts',
+      line: 2,
+      column: 15,
+    })(Active);
+    update.commit();
+    expect(first.meta.name).toBe('first');
+    expect(second.meta.name).toBe('second');
+    expect(Object.keys(first)).not.toContain('meta');
+    expect(createQuery(Active).meta).toBeUndefined();
+    expect(Active.meta).toBeUndefined();
+  });
+});
+
 describe('module updates', () => {
   it('keeps a scheduled system and destructured commands alive in each world', () => {
     const module = moduleScope();
@@ -162,7 +208,7 @@ describe('field migration', () => {
       const module = moduleScope();
       function load(schema: object) {
         const update = module.load();
-        const Position = update.wrap('Position', 'trait', trait, storage)(schema);
+        const Position = update.wrap('Position', 'trait', trait, undefined, storage)(schema);
         update.commit();
         return Position;
       }

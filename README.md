@@ -1284,7 +1284,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [koota()] })
 ```
 
-Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits.
+Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits. In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
 ### Query tips for the curious
 
