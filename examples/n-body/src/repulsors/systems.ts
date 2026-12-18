@@ -1,9 +1,9 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Circle, Mass, Position, Velocity } from '../bodies/traits';
 import { Time } from '../time/traits';
 import { Repulse } from './traits';
 
-export function handleRepulse(world: World) {
+export const handleRepulse = system((world) => {
   const repulsors = world.query(Repulse, R(Position), Circle, R(Global(Time)));
   if (repulsors.length === 0) return;
 
@@ -51,4 +51,4 @@ export function handleRepulse(world: World) {
       }
     }
   });
-}
+});

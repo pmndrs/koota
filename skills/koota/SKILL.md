@@ -1,6 +1,6 @@
 ---
 name: koota
-description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react` or `koota/svelte`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
+description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react`, `koota/svelte` or `koota/vite`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
 ---
 
 # Koota
@@ -78,6 +78,7 @@ actions(world).spawnPlayer()
 
 - Create a system once at module level with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Never create one per frame or in a loop, since each keeps compiled walks.
 - A plain `function update(world: World)` still works. Functions that walk the same query with different callbacks share one walk and slow each other down, which `system` avoids.
+- For Vite 8 hot updates, add `koota()` from `koota/vite` to the Vite plugins. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Keep the schedule in a separate module. Existing references pick up new system and action code. See `docs/frameworks/vite.md` for compatible schema edits and subscription cleanup.
 
 **Reading and writing**
 

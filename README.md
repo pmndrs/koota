@@ -1227,6 +1227,20 @@ updateMovement(world)
 > 👉 **What a system changes**<br>
 > A system reads and writes the world like any function. What differs is that [its walks are its own](docs/world/introduction.md#systems). Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
 
+### Hot updates with Vite
+
+Use [Koota's Vite plugin](docs/frameworks/vite.md) to edit a running system without losing the world. Your schedule can keep calling the same function. The next call runs the edited code.
+
+```js
+// vite.config.js
+import { koota } from 'koota/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [koota()] })
+```
+
+Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.
