@@ -178,30 +178,26 @@ describe('Query modifiers', () => {
     expect(entities.first!).toBe(entityA); // But matches static query
   });
 
-  it('should properly populate Added queries with mulitple tracked traits', () => {
+  it('reports an entity only after both traits have been added since its last match', () => {
     const Added = createAdded();
+    const Velocity = trait({ x: 0, y: 0 });
+    const read = () => world.query(Added(Position, Velocity));
 
-    const entityA = world.spawn();
-    const entityB = world.spawn();
+    for (let i = 0; i < 100; i++) world.spawn(Position, Velocity);
+    expect(read()).toHaveLength(100);
 
-    let entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
+    const player = world.spawn(Position);
+    expect(read()).toHaveLength(0);
+    player.add(Velocity);
+    expect(read().toArray()).toEqual([player]);
 
-    entityA.add(Foo);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
-
-    entityA.add(Bar);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.first!).toBe(entityA);
-
-    entityB.add(Foo);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.length).toBe(0);
-
-    entityB.add(Bar);
-    entities = world.query(Added(Foo, Bar));
-    expect(entities.first!).toBe(entityB);
+    player.remove(Position);
+    player.add(Position);
+    expect(read()).toHaveLength(0);
+    player.remove(Velocity);
+    player.add(Velocity);
+    expect(read().toArray()).toEqual([player]);
+    expect(read()).toHaveLength(0);
   });
 
   it('should seed Added queries from the world history when created after the trait is added', () => {

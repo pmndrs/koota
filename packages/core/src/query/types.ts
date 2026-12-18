@@ -159,8 +159,10 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
-  only: Float64Array[] | null;
+  /** First required stamp table, or null when the reader needs the general matcher. */
+  first: Float64Array[] | null;
+  /** Further required additions and scratch space for delivering matches in table order. */
+  additional: { stamps: Float64Array[][]; rows: Uint32Array } | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
