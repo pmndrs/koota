@@ -1241,6 +1241,8 @@ export default defineConfig({ plugins: [koota()] })
 
 Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits. In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
+To [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production, use `koota({ optimize: true })`. The plugin can create reusable query keys, hoist callbacks and read fields from the current row.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.
