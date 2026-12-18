@@ -60,16 +60,23 @@ export /* @inline */ function getTrait(
   out?: Record<string, unknown>
 ) {
   if (typeof trait !== 'function') {
-    if (isTraitField(trait)) {
-      if (assertsEnabled) assertEntityAllocated(ctx, entity);
-      const instance = getTraitInstance(ctx.traitInstances, trait.trait);
-      const eid = getEntityId(entity);
-      if (instance === undefined || !holdsTrait(ctx, eid, instance)) return undefined;
-      return readField(ctx, instance, trait, eid);
-    }
-    return getRelationPairRecord(ctx, entity, trait, out);
+    return isTraitField(trait)
+      ? getFieldValue(ctx, entity, trait)
+      : getRelationPairRecord(ctx, entity, trait, out);
   }
   return getTraitRecord(ctx, entity, trait, out);
+}
+
+/**
+ * Reads one field of an entity through its world. It is a call of its own, so a caller that
+ * reads whole traits does not carry the read of a field.
+ */
+export function getFieldValue(ctx: WorldContext, entity: Entity, field: TraitField) {
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
+  const instance = getTraitInstance(ctx.traitInstances, field.trait);
+  const eid = getEntityId(entity);
+  if (instance === undefined || !holdsTrait(ctx, eid, instance)) return undefined;
+  return readField(ctx, instance, field, eid);
 }
 
 export /* @inline */ function getTraitRecord(
