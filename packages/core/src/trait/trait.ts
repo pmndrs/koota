@@ -1,5 +1,11 @@
 import { $internal } from '../internal';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
+import {
+  fromStandardSchema,
+  isStandardJSONSchema,
+  type StandardFields,
+  type StandardJSONSchema,
+} from '../storage/from-standard-schema';
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
@@ -19,9 +25,16 @@ import type {
 const tagSchema = Object.freeze({});
 let traitId = 0;
 
+type ConvertedTrait<S> =
+  S extends Record<string, never> ? TagTrait : S extends TraitSchema ? Trait<Norm<S>> : never;
+
 function createTrait(schema?: Record<string, never>): TagTrait;
+function createTrait<Input extends object, Output extends object>(
+  schema: StandardJSONSchema<Input, Output>
+): ConvertedTrait<StandardFields<Input, Output>>;
 function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
-function createTrait<S extends TraitSchema>(schema: S = tagSchema as S): Trait<Norm<S>> {
+function createTrait(schema: TraitSchema | StandardJSONSchema = tagSchema): Trait {
+  if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);
   // A plain trait starts in the tables unless setStorage declares otherwise.
   return createTraitDefinition(schema, 'trait', undefined, 'table', false);
 }
