@@ -1,14 +1,16 @@
-import { createActions, createQuery, R } from 'koota';
+import { createActions, createQuery, type Entity, R } from 'koota';
 import { Acceleration, Mass, Position } from '../bodies/traits';
 import { Clock } from '../time/traits';
+import { slotOf } from '../tree/order';
 import { updateTree } from '../tree/pool';
 import { withTree } from '../tree/view';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
+import { OPENING_ANGLE, SOFTENING } from './config';
 import { Drift } from './traits';
 import { gravityTree, orderBranches } from './tree/build';
 import { refit, refitBranches, type RefitWork } from './tree/refit';
-import type { GravityView } from './tree/search';
+import { type GravityView, potentialAt } from './tree/search';
 
 export const gravityBodies = createQuery(Position, Mass, Acceleration, Clock);
 
@@ -42,6 +44,25 @@ export const gravityActions = createActions((world) => {
         // Only the ancestors shared by multiple branches need to wait for all workers.
         refit(work, nodeData.batchEnd[batches - 1], state.nodeCount);
         visit?.(view);
+      });
+    },
+
+    /** Correct the tree potential for the moving body and each target using the same mass sample. */
+    withPotential(moving: Entity, visit: (at: (body: Entity) => number) => void) {
+      withTree(gravityTree(world), (view) => {
+        const skip = slotOf(view, moving);
+        if (skip < 0) return;
+        const { x, y, z } = view.points;
+        const { mass } = view.pointData;
+        visit((body) => {
+          const i = slotOf(view, body);
+          if (i < 0) return Infinity;
+          const potential = potentialAt(view, x[i], y[i], z[i], OPENING_ANGLE, SOFTENING);
+          const own = mass[i] / SOFTENING;
+          if (i === skip) return potential + own;
+          const distance = Math.hypot(x[i] - x[skip], y[i] - y[skip], z[i] - z[skip], SOFTENING);
+          return potential + own + mass[skip] / distance;
+        });
       });
     },
 

@@ -3,6 +3,7 @@ import { Mass, Velocity } from '../bodies/traits';
 import type { Neighbor } from '../gas/actions';
 import { kernel } from '../gas/kernel';
 import { Gas } from '../gas/traits';
+import { soundSpeedOf } from '../units';
 
 /** Smooth the gas flow relative to the black hole using the gas particles' own kernel. */
 export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typeof Velocity>) {
@@ -29,7 +30,7 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
     const y = velocity.y - own.y;
     const z = velocity.z - own.z;
     density += m;
-    sound += m * gas.soundSpeed;
+    sound += m * soundSpeedOf(gas.energy);
     vx += m * x;
     vy += m * y;
     vz += m * z;

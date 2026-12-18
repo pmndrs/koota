@@ -1,7 +1,7 @@
 /** Work is a number of independent items. A solver handles any run of them on any thread. */
 export type Work = { kind: string; count: number };
 export type Solve<W extends Work> = (work: W, start: number, end: number) => void;
-export type Assignment = { work: Work; control: Int32Array };
+export type Assignment<W extends Work = Work> = { work: W; control: Int32Array };
 type Helper = { postMessage(message: Assignment): void; terminate(): void };
 export type Pool = ReturnType<typeof createPool>;
 
@@ -21,9 +21,9 @@ function takeChunks<W extends Work>(work: W, control: Int32Array, solve: Solve<W
 }
 
 /** A helper thread takes chunks of the work it was posted, with the solver for its kind. */
-export function help<W extends Work>({ work, control }: Assignment, solve: Solve<W>) {
+export function help<W extends Work>({ work, control }: Assignment<W>, solve: Solve<W>) {
   try {
-    takeChunks(work as W, control, solve);
+    takeChunks(work, control, solve);
   } catch (error) {
     Atomics.store(control, FAILED, 1);
     throw error;

@@ -1,17 +1,23 @@
-import { solveGas } from '../gas/forces';
-import { solveGravity } from '../gravity/forces';
-import { refitBranches } from '../gravity/tree/refit';
-import { type Assignment, help, type Solve } from '../workers/pool';
+import { type GasWork, solveGas } from '../gas/forces';
+import { type GravityWork, solveGravity } from '../gravity/forces';
+import { refitBranches, type RefitWork } from '../gravity/tree/refit';
+import { type Assignment, help } from '../workers/pool';
 
-// The solver for each kind of work a helper thread can be posted
-const jobs: Record<string, Solve<never>> = {
-  gravity: solveGravity,
-  refit: refitBranches,
-  density: solveGas,
-  pairs: solveGas,
-};
+type Job = GasWork | GravityWork | RefitWork;
 
-/** Takes chunks of the work this thread was posted until none are left. */
-export function assist(assignment: Assignment) {
-  help(assignment, jobs[assignment.work.kind]);
+/** Pick the solver once per assignment, before the worker starts claiming chunks. */
+export function assist({ work, control }: Assignment<Job>) {
+  switch (work.kind) {
+    case 'gravity':
+      return help({ work, control }, solveGravity);
+    case 'refit':
+      return help({ work, control }, refitBranches);
+    case 'density':
+    case 'pairs':
+      return help({ work, control }, solveGas);
+  }
+  // A mismatched worker must still signal failure and release the waiting coordinator.
+  return help({ work: work satisfies never, control }, () => {
+    throw new Error('Unknown galaxy worker job');
+  });
 }

@@ -1,5 +1,5 @@
-import type { Entity } from 'koota';
-import { Rung } from './traits';
+import type { Cursor, Entity } from 'koota';
+import { type Clock, Rung } from './traits';
 
 // Bodies step on a hierarchy of steps, each half the one above, so a body on a short step always
 // meets those on longer steps at their ends, Makino 1991, as in GADGET-2. Dense gas at the center
@@ -26,11 +26,10 @@ export function ticksFor(now: number, duration: number) {
 }
 
 /**
- * Moves a body to the rung that ends a number of ticks from now and returns that end for its
- * clock. Every step's end comes from here, which keeps the rungs true to the clocks.
+ * Write the clock before changing the rung. A hook on the rung can move the body to another row.
  */
-export function endStep(body: Entity, now: number, ticks: number) {
+export function endStep(body: Entity, clock: Cursor<typeof Clock>, now: number, ticks: number) {
+  clock.end = now + ticks;
   const rung = Math.log2(ticks);
   if (body.targetFor(Rung) !== rung) body.add(Rung(rung));
-  return now + ticks;
 }

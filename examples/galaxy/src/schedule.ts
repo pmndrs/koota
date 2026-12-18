@@ -11,7 +11,7 @@ import { heatGas, updateGas } from './gas/systems';
 import { updateGravity } from './gravity/systems';
 import { measureGalaxy } from './measurements/systems';
 import { settleStars } from './nucleus/systems';
-import { enrichGas, explodeSupernovae, formStars } from './stars/systems';
+import { ageStars, enrichGas, explodeSupernovae, formStars } from './stars/systems';
 import { advanceTime, assignSteps, updateTime } from './time/systems';
 import { Clock, Pace, Time } from './time/traits';
 
@@ -33,8 +33,8 @@ export const schedule = [
   heatGas,
 
   coolGas,
+  ageStars,
   formStars,
-  // Reads the stars formed this step before they age
   settleStars,
   explodeSupernovae,
   enrichGas,

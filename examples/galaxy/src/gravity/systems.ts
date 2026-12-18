@@ -34,7 +34,10 @@ export function updateGravity(world: World) {
   // Distant groups pull as one mass, so forces may not cancel. Reuse the last full step's drift.
   if (full) gravity.measureDrift();
 
-  world.query(Active, Acceleration, Clock, R(Global(Drift))).each(settle);
+  world
+    .query(Active, ...gravityBodies.parameters)
+    .select(Acceleration, Clock, R(Global(Drift)))
+    .each(settle);
 }
 
 // Takes the drift out of a new acceleration and limits the next step by how fast the body falls

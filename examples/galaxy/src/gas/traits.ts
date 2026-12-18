@@ -2,8 +2,8 @@ import { f64, i32, trait } from 'koota';
 import { NEIGHBORS } from './kernel';
 
 // Energy is the internal energy per unit mass, and energyRate how fast compression and shocks
-// change it. Smoothing is the radius of the particle's kernel. Density, pressure and sound speed
-// follow from these each step. Balsara is the share of viscosity the flow gets, near one in
+// change it. Smoothing is the kernel radius. Density, pressure and sound speed are samples from
+// the last force solve, before heating and cooling. Balsara is the share of viscosity, near one in
 // shocks and near zero in shearing flow like a turning disk. Metals is the mass fraction of
 // elements heavier than helium
 export const Gas = trait({
@@ -32,7 +32,7 @@ export const GasParticle = trait({
   balsara: f64.shared(0),
 });
 
-// Each active particle writes one force and its neighbors for the ordered step limits.
+// Each active particle writes one force and its neighbors for the step limits.
 export const GasForce = trait({
   ax: f64.shared(0),
   ay: f64.shared(0),

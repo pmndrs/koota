@@ -1,5 +1,5 @@
 import type { Columns } from 'koota';
-import { ADIABATIC_INDEX } from '../units';
+import { pressureOf, soundSpeedOf } from '../units';
 import { COURANT, NEIGHBOR_RATIO, VISCOSITY } from './config';
 import { kernel, kernelSlope, NEIGHBORS } from './kernel';
 import type { GasForce, GasParticle, GasStep } from './traits';
@@ -92,11 +92,11 @@ function estimateDensity(gasTree: Search, particles: Particles, i: number) {
   }
 
   const energy = Math.max(particles.energy[row], 0);
-  const pressure = (ADIABATIC_INDEX - 1) * density * energy;
-  const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
+  const pressure = pressureOf(density, energy);
+  const sound = soundSpeedOf(energy);
   const shock = Math.abs(divergence) / density;
   const shear = Math.hypot(curlX, curlY, curlZ) / density;
-  const balsara = shock / (shock + shear + (1e-4 * sound) / h);
+  const balsara = shock > 0 ? shock / (shock + shear + (1e-4 * sound) / h) : 0;
   particles.pressure[row] = pressure;
   gasTree.h[i] = h;
   particles.density[row] = density;
@@ -188,20 +188,26 @@ function sumPairs(
 }
 
 /**
- * Propagate limits in table order so later neighbors see the limits from earlier ones. Returns
- * how many sleeping particles had their step shortened, which it lists in cut.
+ * Revisit active particles whose limit dropped so the tighter bound reaches their neighbors
+ * in any table order. Sleeping neighbors only need one entry in the list of cuts.
  */
 export function limitSteps(
   tree: GasView,
+  count: number,
   forces: Forces,
   { step, limit: limits, cut }: Columns<typeof GasStep>
 ) {
   const search = gasSearch(gasSources(tree));
+  const { active } = tree.order;
+  for (let n = 0; n < count; n++) {
+    const i = active[n];
+    limits[i] = Math.min(limits[i], forces.courant[i]);
+  }
+
+  const revisit: number[] = [];
   let cuts = 0;
-  for (let row = 0; row < tree.state.count; row++) {
-    const i = tree.order.pointIndex[row];
-    if (step[i] !== 0) continue;
-    limits[i] = Math.min(forces.courant[i], limits[i]);
+  for (let row = 0; row < count || revisit.length; row++) {
+    const i = row < count ? active[row] : revisit.pop()!;
     const longest = NEIGHBOR_RATIO * limits[i];
     const at = forces.neighborStart[i];
     let length: number;
@@ -215,11 +221,11 @@ export function limitSteps(
     } else length = indices[at];
     for (let n = start; n < start + length; n++) {
       const j = indices[n];
-      if (step[j] !== 0) {
-        if (longest >= step[j]) continue;
-        if (limits[j] === Infinity) cut[cuts++] = j;
+      if (longest < limits[j]) {
+        if (step[j] === 0) revisit.push(j);
+        else if (limits[j] === step[j]) cut[cuts++] = j;
+        limits[j] = longest;
       }
-      limits[j] = Math.min(limits[j], longest);
     }
   }
   return cuts;

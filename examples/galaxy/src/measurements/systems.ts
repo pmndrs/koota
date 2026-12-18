@@ -14,7 +14,9 @@ import { Measurements } from './traits';
 export function measureGalaxy(world: World) {
   const { elapsed } = world.get(Time)!;
   if (elapsed < world.get(Measurements)!.due) return;
-  const center = world.queryFirst(BlackHole, Position)?.get(Position) ?? { x: 0, y: 0, z: 0 };
+  const hole = world.queryFirst(BlackHole, Position);
+  const center = hole?.get(Position) ?? { x: 0, y: 0, z: 0 };
+  const bulk = hole?.get(Velocity) ?? { x: 0, y: 0, z: 0 };
 
   let gasMass = 0;
   let gasCount = 0;
@@ -52,9 +54,12 @@ export function measureGalaxy(world: World) {
       const shell = Math.round(100 * Math.log1p(Math.sqrt(x * x + y * y + z * z)));
       shells[Math.min(shell, shells.length - 1)] += mass.value[i];
       stellarMass += mass.value[i];
-      spin.x += mass.value[i] * (y * velocity.z[i] - z * velocity.y[i]);
-      spin.y += mass.value[i] * (z * velocity.x[i] - x * velocity.z[i]);
-      spin.z += mass.value[i] * (x * velocity.y[i] - y * velocity.x[i]);
+      const vx = velocity.x[i] - bulk.x;
+      const vy = velocity.y[i] - bulk.y;
+      const vz = velocity.z[i] - bulk.z;
+      spin.x += mass.value[i] * (y * vz - z * vy);
+      spin.y += mass.value[i] * (z * vx - x * vz);
+      spin.z += mass.value[i] * (x * vy - y * vx);
 
       // Winds return mass to the gas. Count what formed at birth.
       if (star.age[i] < 10) formed += star.birthMass[i];
@@ -87,10 +92,11 @@ export function measureGalaxy(world: World) {
       const height = x * axisX + y * axisY + z * axisZ;
       const radius = Math.sqrt(Math.max(x * x + y * y + z * z - height * height, 0));
       if (!(radius > 0.5 * halfMassRadius && radius < 2 * halfMassRadius)) continue;
+      const vx = velocity.x[i] - bulk.x;
+      const vy = velocity.y[i] - bulk.y;
+      const vz = velocity.z[i] - bulk.z;
       const turning =
-        (y * velocity.z[i] - z * velocity.y[i]) * axisX +
-        (z * velocity.x[i] - x * velocity.z[i]) * axisY +
-        (x * velocity.y[i] - y * velocity.x[i]) * axisZ;
+        (y * vz - z * vy) * axisX + (z * vx - x * vz) * axisY + (x * vy - y * vx) * axisZ;
       const pull = x * acceleration.x[i] + y * acceleration.y[i] + z * acceleration.z[i];
       const lift =
         height * (acceleration.x[i] * axisX + acceleration.y[i] * axisY + acceleration.z[i] * axisZ);

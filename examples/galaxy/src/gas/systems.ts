@@ -1,4 +1,4 @@
-import { type Columns, type Cursor, R, type ReadonlyCursor, Row, type World } from 'koota';
+import { type Cursor, R, type ReadonlyCursor, type World } from 'koota';
 import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
 import { TICK } from '../time/steps';
@@ -7,9 +7,9 @@ import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { gasActions, gasBodies } from './actions';
 import { limitSteps, solveGas } from './forces';
-import { Gas, GasForce, GasParticle, GasStep } from './traits';
+import { Gas } from './traits';
 import { refreshReach } from './tree/build';
-import { gasSources, type GasView } from './tree/search';
+import { gasSources } from './tree/search';
 
 /** Solve density before pairs so each particle sees its neighbors' new kernel radii. */
 export function updateGas(world: World) {
@@ -17,52 +17,48 @@ export function updateGas(world: World) {
   const full = timeActions(world).allActive(bodies);
   const gas = gasActions(world);
 
-  gas.refreshTree(full, (view, particles, forces, steps, count, starts) => {
+  gas.refreshTree(full, (view, particles, forces, steps, count) => {
     // Sleeping kernels still move with their particles.
     if (!count) return refreshReach(view);
-    const { active } = view.order;
+    const { active, entity, sourceIndex } = view.order;
     const pool = world.get(Workers);
     const sources = gasSources(view);
     run(pool, { kind: 'density', sources, particles, active, count }, solveGas);
     refreshReach(view);
     run(pool, { kind: 'pairs', sources, particles, active, count, forces }, solveGas);
-    const cuts = limitSteps(view, forces, steps);
+    const cuts = limitSteps(view, count, forces, steps);
 
-    // A sleeping neighbor whose step was shortened wakes early.
-    for (let n = 0; n < cuts; n++) {
-      const i = steps.cut[n];
-      gas.shortenStep(view.order.entity[i], steps.limit[i]);
+    // Active slots follow the same table order as the worker input columns.
+    const output = bodies.select(Gas, Acceleration, Clock);
+    let n = 0;
+    for (const [particle, acceleration, clock, table, offset] of output.tables()) {
+      while (n < count) {
+        const i = active[n];
+        const source = sourceIndex[i];
+        const row = source - offset;
+        if (row >= table.count) break;
+        n++;
+        particle.smoothing[row] = view.pointData.h[i];
+        particle.density[row] = particles.density[source];
+        particle.pressure[row] = particles.pressure[source];
+        particle.soundSpeed[row] = particles.sound[source];
+        particle.balsara[row] = particles.balsara[source];
+        particle.energyRate[row] = forces.heating[i];
+        acceleration.x[row] += forces.ax[i];
+        acceleration.y[row] += forces.ay[i];
+        acceleration.z[row] += forces.az[i];
+        clock.limit[row] = steps.limit[i];
+      }
     }
 
-    writeBack(world, view, particles, forces, steps, starts);
-  });
-}
-
-/**
- * Hands the active particles what the workers solved for them. The workers were handed whole
- * tables back to back, so a row is found there by where its table starts.
- */
-function writeBack(
-  world: World,
-  view: GasView,
-  particles: Columns<typeof GasParticle>,
-  forces: Columns<typeof GasForce>,
-  steps: Columns<typeof GasStep>,
-  starts: readonly number[]
-) {
-  world.query(Active, Gas, Acceleration, Clock, Row).each((gas, acceleration, clock, row) => {
-    const source = starts[row.table.id] + row.index;
-    const i = view.order.pointIndex[source];
-    gas.smoothing = view.pointData.h[i];
-    gas.density = particles.density[source];
-    gas.pressure = particles.pressure[source];
-    gas.soundSpeed = particles.sound[source];
-    gas.balsara = particles.balsara[source];
-    gas.energyRate = forces.heating[i];
-    acceleration.x += forces.ax[i];
-    acceleration.y += forces.ay[i];
-    acceleration.z += forces.az[i];
-    clock.limit = Math.min(clock.limit, steps.limit[i]);
+    // Rung hooks may move a body between tables. Finish all writes before they run.
+    if (!cuts) return;
+    world.defer(() => {
+      for (let n = 0; n < cuts; n++) {
+        const i = steps.cut[n];
+        gas.shortenStep(entity[i], steps.limit[i]);
+      }
+    });
   });
 }
 

@@ -1,5 +1,4 @@
 import {
-  ADIABATIC_INDEX,
   energyOf,
   hydrogenDensity,
   IONIZED_WEIGHT,
@@ -7,6 +6,7 @@ import {
   MEGAYEAR,
   NEUTRAL_WEIGHT,
   SOLAR_MASS,
+  soundSpeedOf,
   VELOCITY,
 } from '../units';
 import { metalCooling } from './metals';
@@ -34,8 +34,6 @@ export function temperatureOf(density: number, energy: number) {
   return equilibrium.temperature;
 }
 
-// The gas being cooled: how long its step lasted, and its energy, density and metals at its start
-const step = { delta: 0, start: 0, density: 0, metals: 0 };
 // Converts erg/g/s to simulation energy per unit mass per megayear
 const RATE = MEGAYEAR / (VELOCITY * 100) ** 2;
 // Converts simulation density to g/cm³
@@ -62,7 +60,7 @@ function coolingRate(density: number, energy: number, metals: number) {
 export function lastingEnergy(density: number, smoothing: number, metals: number, minimum: number) {
   let energy = energyOf(minimum, IONIZED_WEIGHT);
   for (let i = 0; i < 40; i++) {
-    const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
+    const sound = soundSpeedOf(energy);
     if (energy / coolingRate(density, energy, metals) >= smoothing / sound) break;
     energy *= 10 ** 0.1;
   }
@@ -73,8 +71,8 @@ export function lastingEnergy(density: number, smoothing: number, metals: number
  * How far gas would be from an energy it ends the step with, had it radiated at that energy's
  * rate the whole step. Zero at the answer.
  */
-function miss(energy: number) {
-  return energy - step.start + step.delta * coolingRate(step.density, energy, step.metals);
+function miss(energy: number, start: number, delta: number, density: number, metals: number) {
+  return energy - start + delta * coolingRate(density, energy, metals);
 }
 
 /**
@@ -82,17 +80,13 @@ function miss(energy: number) {
  * density and metal mass fraction it started with.
  */
 export function cool(delta: number, start: number, density: number, metals: number) {
-  step.delta = delta;
-  step.start = start;
-  step.density = density;
-  step.metals = metals;
   const floor = floorEnergy(hydrogenDensity(density));
 
   // Brackets the answer within a factor of 1.1, below the start when the gas cools and above it
   // when it heats
   let low = start;
   let high = start;
-  let lowMiss = miss(low);
+  let lowMiss = miss(low, start, delta, density, metals);
   let highMiss = lowMiss;
   for (let i = 0; i < 100 && lowMiss > 0; i++) {
     // The entire remaining cooling interval lies below the pressure floor.
@@ -100,13 +94,13 @@ export function cool(delta: number, start: number, density: number, metals: numb
     high = low;
     highMiss = lowMiss;
     low /= 1.1;
-    lowMiss = miss(low);
+    lowMiss = miss(low, start, delta, density, metals);
   }
   for (let i = 0; i < 100 && highMiss < 0; i++) {
     low = high;
     lowMiss = highMiss;
     high *= 1.1;
-    highMiss = miss(high);
+    highMiss = miss(high, start, delta, density, metals);
   }
 
   // Narrows the bracket to where a line through its ends crosses zero, halving the miss kept at
@@ -115,7 +109,7 @@ export function cool(delta: number, start: number, density: number, metals: numb
   let side = 0;
   for (let i = 0; i < 100 && lowMiss <= 0 && highMiss > lowMiss; i++) {
     energy = (low * highMiss - high * lowMiss) / (highMiss - lowMiss);
-    const middle = miss(energy);
+    const middle = miss(energy, start, delta, density, metals);
     if (Math.abs(middle) <= 1e-6 * energy) break;
     if (middle > 0) {
       high = energy;

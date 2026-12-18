@@ -3,7 +3,6 @@ import {
   createActions,
   createQuery,
   type Entity,
-  getEntityId,
   Global,
   R,
   Self,
@@ -14,21 +13,15 @@ import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { TICK } from '../time/steps';
 import { Clock, Time } from '../time/traits';
 import { fitBounds } from '../tree/build';
+import { slotOf } from '../tree/order';
 import { updateTree } from '../tree/pool';
 import { withTree } from '../tree/view';
-import { ADIABATIC_INDEX } from '../units';
+import { soundSpeedOf } from '../units';
 import { COURANT } from './config';
 import { kernel, NEIGHBORS } from './kernel';
 import { Gas, GasForce, GasParticle, GasStep } from './traits';
 import { gasTree, linkSiblings } from './tree/build';
-import {
-  findAround,
-  findEnough,
-  gasSearch,
-  gasSources,
-  type GasView,
-  type Search,
-} from './tree/search';
+import { findEnough, gasSearch, gasSources, type GasView, type Search } from './tree/search';
 
 export const gasBodies = createQuery(Position, Velocity, Mass, Acceleration, Gas, Clock);
 
@@ -46,8 +39,7 @@ type GasSolve = (
   particles: Columns<typeof GasParticle>,
   forces: Columns<typeof GasForce>,
   steps: Columns<typeof GasStep>,
-  count: number,
-  starts: readonly number[]
+  count: number
 ) => void;
 
 export const gasActions = createActions((world) => {
@@ -56,14 +48,6 @@ export const gasActions = createActions((world) => {
   // Mass, metal mass and momentum due to each leaf slot, and whether its particle is still gas.
   let gains = new Float64Array(0);
   let live = new Uint8Array(0);
-  // Where each body table begins in the worker inputs, by table id.
-  const starts: number[] = [];
-
-  // The leaf slot a body was given when the tree was built, or -1 for a body that is not in it.
-  function slotOf({ state, order }: GasView, body: Entity) {
-    const slot = state.pointById[getEntityId(body)];
-    return slot < state.builtCount && order.entity[slot] === body ? slot : -1;
-  }
 
   // Copy whole tables for the workers. Only the kernel radii and step limits go by leaf slot.
   function gatherParticles(
@@ -73,8 +57,7 @@ export const gasActions = createActions((world) => {
   ) {
     let active = 0;
     const tables = bodies.select(R(Velocity, Mass, Gas, Clock, Global(Time))).tables();
-    for (const [velocity, mass, gas, { start, end }, { now }, { id, count }, offset] of tables) {
-      starts[id] = offset;
+    for (const [velocity, mass, gas, { start, end, limit }, { now }, { count }, offset] of tables) {
       particles.mass.set(mass.value.subarray(0, count), offset);
       particles.vx.set(velocity.x.subarray(0, count), offset);
       particles.vy.set(velocity.y.subarray(0, count), offset);
@@ -86,10 +69,10 @@ export const gasActions = createActions((world) => {
       for (let row = 0; row < count; row++) {
         const source = offset + row;
         const i = order.pointIndex[source];
-        pointData.h[i] = gas.smoothing[row];
-        limits[i] = Infinity;
+        pointData.h[i] = gas.smoothing[row] > 0 ? gas.smoothing[row] : 0.5;
         if (end[row] === now) {
           order.active[active++] = i;
+          limits[i] = limit[row];
           step[i] = 0;
           particles.energy[source] = gas.energy[row];
           continue;
@@ -97,7 +80,7 @@ export const gasActions = createActions((world) => {
         // The density pass replaces these values only for active particles.
         const density = gas.density[row];
         particles.term[source] = density > 0 ? gas.pressure[row] / (density * density) : 0;
-        step[i] = (end[row] - start[row]) * TICK;
+        limits[i] = step[i] = (end[row] - start[row]) * TICK;
       }
     }
     return active;
@@ -119,8 +102,15 @@ export const gasActions = createActions((world) => {
     { x, y, z }: Readonly<TraitRecord<typeof Position>>,
     visit: (entity: Entity, dx: number, dy: number, dz: number, radius: number) => void
   ) {
-    findAround(gasTree(world), x, y, z, NEIGHBORS, 0.5, (entity, dx, dy, dz, radius) => {
-      if (bodies.has(entity)) visit(entity, dx, dy, dz, radius);
+    withTree(gasTree(world), (view) => {
+      const search = gasSearch(gasSources(view));
+      const { entity } = view.order;
+      const radius = findEnough(search, x, y, z, (i) => bodies.has(entity[i]));
+      // A visitor can start another search on this thread.
+      const slots = search.found.indices.slice(0, search.found.count);
+      for (const i of slots) {
+        visit(entity[i], search.x[i] - x, search.y[i] - y, search.z[i] - z, radius);
+      }
     });
   }
 
@@ -136,7 +126,7 @@ export const gasActions = createActions((world) => {
         const scratch = tree.points.select(GasParticle, GasForce, GasStep);
         for (const [particles, forces, steps] of scratch.tables()) {
           const count = gatherParticles(view, particles, steps);
-          solve(view, particles, forces, steps, count, starts);
+          solve(view, particles, forces, steps, count);
         }
       });
     },
@@ -180,13 +170,12 @@ export const gasActions = createActions((world) => {
             });
           }
 
-          const reach = Math.min(NEIGHBORS, view.state.count);
-          const radius = findEnough(search, x, y, z, reach, 0.5);
+          const radius = findEnough(search, x, y, z, (i) => live[i] !== 0);
           const { indices, distances, count } = search.found;
           // Gas at the edge of the search gets a little, so the shares never all vanish
           let total = 0;
           for (let n = 0; n < count; n++) {
-            distances[n] = live[indices[n]] * kernel(distances[n], radius * 1.01);
+            distances[n] = kernel(distances[n], radius * 1.01);
             total += distances[n];
           }
           if (total === 0) return false;
@@ -227,7 +216,7 @@ export const gasActions = createActions((world) => {
     heat(entity: Entity, rise: number) {
       const gas = gases.get(entity);
       gas.energy += rise;
-      const sound = Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * gas.energy);
+      const sound = soundSpeedOf(gas.energy);
       shortenStep(entity, (COURANT * gas.smoothing) / sound);
     },
   };

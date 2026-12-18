@@ -11,13 +11,7 @@ import {
   VIRIAL_RADIUS,
   VIRIAL_SPEED,
 } from '../halo/config';
-import {
-  densityAt,
-  radialDispersion2,
-  sampleRadius,
-  sampleSpeed,
-  TOTAL_MASS,
-} from '../halo/hernquist';
+import { densityAt, radialDispersion2, sampleRadius, sampleSpeed } from '../halo/hernquist';
 import { DarkMatter } from '../halo/traits';
 import { Clock } from '../time/traits';
 import { ADIABATIC_INDEX } from '../units';
@@ -84,7 +78,7 @@ function seedGas(world: World) {
     velocity.x = (speed * z) / axis;
     velocity.z = (-speed * x) / axis;
     // The gas density is the baryon share of the halo's, which sets the first smoothing length
-    const density = (BARYON_FRACTION * HALO_MASS * densityAt(r)) / TOTAL_MASS;
+    const density = BARYON_FRACTION * densityAt(r);
     gas.energy = radialDispersion2(r) / (ADIABATIC_INDEX - 1);
     gas.smoothing = Math.cbrt((3 * NEIGHBORS * each) / (4 * Math.PI * density));
   });

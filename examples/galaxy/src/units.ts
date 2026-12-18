@@ -35,6 +35,15 @@ export function energyOf(temperature: number, weight: number) {
   return (BOLTZMANN * temperature) / ((ADIABATIC_INDEX - 1) * weight * PROTON_MASS * VELOCITY ** 2);
 }
 
+/** Ideal gas pressure and sound speed from the internal energy per unit mass. */
+export function pressureOf(density: number, energy: number) {
+  return (ADIABATIC_INDEX - 1) * density * energy;
+}
+
+export function soundSpeedOf(energy: number) {
+  return Math.sqrt(ADIABATIC_INDEX * (ADIABATIC_INDEX - 1) * energy);
+}
+
 /** Hydrogen atoms per cubic centimeter in gas of a given mass density. */
 export function hydrogenDensity(density: number) {
   return (HYDROGEN_FRACTION * density * SOLAR_MASS) / KILOPARSEC ** 3 / PROTON_MASS / 1e6;

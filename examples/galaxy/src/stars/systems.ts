@@ -5,7 +5,7 @@ import { gasActions } from '../gas/actions';
 import { Gas } from '../gas/traits';
 import { TICK } from '../time/steps';
 import { Active, Clock, Time } from '../time/traits';
-import { ADIABATIC_INDEX, G, hydrogenDensity } from '../units';
+import { ADIABATIC_INDEX, G, hydrogenDensity, pressureOf } from '../units';
 import { starActions } from './actions';
 import { ejecta } from './enrichment';
 import { Star, Supernovae } from './traits';
@@ -56,7 +56,8 @@ function collapse(
   if (gas.energy > 10 ** 0.5 * equationOfState(hydrogen)) return;
 
   const delta = (end - start) * TICK;
-  if (Math.random() < 1 - Math.exp(-formationRate(gas.pressure) * delta)) {
+  const pressure = pressureOf(gas.density, gas.energy);
+  if (pressure > 0 && Math.random() < 1 - Math.exp(-formationRate(pressure) * delta)) {
     entity.add(Star({ birthMass: mass.value, metals: gas.metals }));
   }
 }
@@ -64,8 +65,8 @@ function collapse(
 // The last massive stars die about 30 million years after the cluster forms
 const DELAY = 30;
 
-/** Star clusters age, and their massive stars blow up once they burn out. */
-export function explodeSupernovae(world: World) {
+/** Age the clusters that lived through the step and record the ones due to explode. */
+export function ageStars(world: World) {
   const supernovae = world.get(Supernovae)!;
   supernovae.length = 0;
   world.query(Star, R(Position, Global(Time))).each((star, { x, y, z }, { delta }) => {
@@ -73,9 +74,12 @@ export function explodeSupernovae(world: World) {
     star.age += delta;
     if (before < DELAY && star.age >= DELAY) supernovae.push({ x, y, z, mass: star.birthMass });
   });
+}
 
+/** Heat the gas that remains after star formation. */
+export function explodeSupernovae(world: World) {
   const stars = starActions(world);
-  for (const cluster of supernovae) stars.explode(cluster);
+  for (const cluster of world.get(Supernovae)!) stars.explode(cluster);
 }
 
 /**

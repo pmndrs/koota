@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { BlackHole } from '../src/black-holes/traits';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { measureGalaxy } from '../src/measurements/systems';
 import { Measurements } from '../src/measurements/traits';
@@ -29,6 +30,35 @@ await test('rotation sets how fast the stars orbit against the circular speed', 
   assert.ok(Math.abs(rotation - 0.8) < 1e-9);
   assert.ok(Math.abs(halfMassRadius - 2) < 0.02);
   assert.equal(starCount, 8);
+});
+
+await test('rotation stays the same when the galaxy drifts', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.spawn(BlackHole, Position, Velocity);
+  // The missing quarter of the ring makes an uncorrected drift visible.
+  for (const [x, y] of [
+    [1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
+    world.spawn(
+      Star,
+      Mass({ value: 1 }),
+      Position({ x, y }),
+      Velocity({ x: -y, y: x }),
+      Acceleration({ x: -x, y: -y })
+    );
+  }
+  measureGalaxy(world);
+  assert.equal(world.get(Measurements)!.rotation, 1);
+  world.query(Velocity).each((velocity) => {
+    velocity.y += 2;
+    velocity.z -= 1;
+  });
+  world.set(Time, { elapsed: 1 });
+  measureGalaxy(world);
+  assert.equal(world.get(Measurements)!.rotation, 1);
 });
 
 await test('the galaxy is measured again only once it has aged half a megayear', (t) => {

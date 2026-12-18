@@ -29,6 +29,9 @@ export function advanceTime(world: World) {
   world.query(Active).remove(Active);
   const unstarted = world.query(Clock, Not(Rung));
   if (unstarted.length > 0) {
+    unstarted.each((clock) => {
+      clock.start = clock.end = now;
+    });
     unstarted.add(Active);
   } else {
     let rung = 0;
@@ -50,7 +53,8 @@ export function assignSteps(world: World) {
 }
 
 function assign(clock: Cursor<typeof Clock>, { now }: ReadonlyCursor<typeof Time>, body: Entity) {
+  const ticks = ticksFor(now, clock.limit);
   clock.start = now;
-  clock.end = endStep(body, now, ticksFor(now, clock.limit));
   clock.limit = Infinity;
+  endStep(body, clock, now, ticks);
 }

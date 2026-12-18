@@ -1,6 +1,6 @@
-import type { Columns, Entity } from 'koota';
-import { type TreeView, withTree } from '../../tree/view';
-import type { gasTree } from './build';
+import type { Columns } from 'koota';
+import type { TreeView } from '../../tree/view';
+import { NEIGHBORS } from '../kernel';
 import type { GasNode, GasPoint } from './traits';
 
 export type GasView = TreeView<Columns<typeof GasPoint>, Columns<typeof GasNode>>;
@@ -14,6 +14,7 @@ export function gasSources({ order, points, state, nodes, pointData, nodeData }:
     bounds: nodeData,
     nodes,
     nodeCount: state.nodeCount,
+    pointCount: state.count,
   };
 }
 
@@ -84,36 +85,27 @@ export function findNear(
   return count;
 }
 
-/** Grows the radius until it covers enough neighbors and returns it. The hits stay in found. */
+/** Count only gas that still exists. A star or a swallowed particle can still occupy a leaf. */
 export function findEnough(
   search: Search,
   x: number,
   y: number,
   z: number,
-  count: number,
-  radius: number
+  live: (slot: number) => boolean
 ) {
-  while (findNear(search, x, y, z, radius) < count) radius *= 1.5;
-  return radius;
-}
-
-/** Grow the radius until it covers enough neighbors, then visit them in leaf order. */
-export function findAround(
-  tree: ReturnType<typeof gasTree>,
-  x: number,
-  y: number,
-  z: number,
-  count: number,
-  radius: number,
-  visit: (entity: Entity, dx: number, dy: number, dz: number, radius: number) => void
-) {
-  withTree(tree, (view) => {
-    const search = gasSearch(gasSources(view));
-    radius = findEnough(search, x, y, z, Math.min(count, view.state.count), radius);
-    const { indices, count: hits } = search.found;
+  const { found, pointCount } = search;
+  const { indices, distances } = found;
+  for (let radius = 0.5; Number.isFinite(radius); radius *= 1.5) {
+    const hits = findNear(search, x, y, z, radius);
+    if (hits < NEIGHBORS && hits < pointCount) continue;
+    let count = 0;
     for (let n = 0; n < hits; n++) {
-      const i = indices[n];
-      visit(view.order.entity[i], search.x[i] - x, search.y[i] - y, search.z[i] - z, radius);
+      if (!live(indices[n])) continue;
+      indices[count] = indices[n];
+      distances[count++] = distances[n];
     }
-  });
+    found.count = count;
+    if (count >= NEIGHBORS || hits === pointCount) return radius;
+  }
+  throw new RangeError('Gas neighbor search requires finite positions');
 }

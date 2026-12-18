@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Entity, getEntityId, R, Self } from 'koota';
+import { type Entity, getEntityId, R, Self, trait } from 'koota';
 import { vec4 } from 'math';
 import {
   cosmosActions,
@@ -13,8 +13,9 @@ import {
   timeActions,
 } from '../src';
 import { SEED_MASS } from '../src/black-holes/config';
-import { feedBlackHoles, heatAroundBlackHoles } from '../src/black-holes/systems';
+import { feedBlackHoles, heatAroundBlackHoles, sinkBlackHoles } from '../src/black-holes/systems';
 import { BlackHole, Outbursts } from '../src/black-holes/traits';
+import { bodyActions } from '../src/bodies/actions';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { equationOfState } from '../src/cooling/rates';
 import { coolGas } from '../src/cooling/systems';
@@ -29,16 +30,19 @@ import { adaptExposure } from '../src/frontends/webgpu/systems';
 import { Flash, Marker, OrbitCamera, Sprite, WebGPURenderer } from '../src/frontends/webgpu/traits';
 import { lightClouds } from '../src/frontends/webgpu/volume';
 import { gasActions } from '../src/gas/actions';
+import { NEIGHBOR_RATIO } from '../src/gas/config';
+import { NEIGHBORS } from '../src/gas/kernel';
 import { updateGas } from '../src/gas/systems';
 import { Gas } from '../src/gas/traits';
 import { gasTree } from '../src/gas/tree/build';
-import { findAround, findNear, gasSearch, gasSources } from '../src/gas/tree/search';
+import { findNear, gasSearch, gasSources } from '../src/gas/tree/search';
 import { gravityActions } from '../src/gravity/actions';
 import { updateGravity } from '../src/gravity/systems';
 import { Drift } from '../src/gravity/traits';
 import { gravityTree } from '../src/gravity/tree/build';
 import { potentialAt } from '../src/gravity/tree/search';
-import { BARYON_FRACTION, HALO_MASS } from '../src/halo/config';
+import { BARYON_FRACTION, HALO_MASS, VIRIAL_RADIUS } from '../src/halo/config';
+import { densityAt } from '../src/halo/hernquist';
 import { DarkMatter } from '../src/halo/traits';
 import { createNodePool } from '../src/helpers/node';
 import { measureGalaxy } from '../src/measurements/systems';
@@ -46,13 +50,20 @@ import { Measurements } from '../src/measurements/traits';
 import { settleStars } from '../src/nucleus/systems';
 import { NuclearOrbit } from '../src/nucleus/traits';
 import { runSteps } from '../src/schedule';
-import { enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
+import { ageStars, enrichGas, explodeSupernovae, formStars } from '../src/stars/systems';
 import { Star } from '../src/stars/traits';
 import { LONGEST_STEP, TICK, ticksFor } from '../src/time/steps';
 import { advanceTime, assignSteps } from '../src/time/systems';
-import { Clock, Rung } from '../src/time/traits';
+import { Active, Clock, Rung } from '../src/time/traits';
 import { withTree } from '../src/tree/view';
-import { energyOf, G, hydrogenDensity, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../src/units';
+import {
+  ADIABATIC_INDEX,
+  energyOf,
+  G,
+  hydrogenDensity,
+  IONIZED_WEIGHT,
+  NEUTRAL_WEIGHT,
+} from '../src/units';
 import { Workers } from '../src/workers/traits';
 
 // A body partway through a step that began at tick zero and ends at the given tick
@@ -128,17 +139,54 @@ await test('all gas clocks can be active while another body sleeps', (t) => {
   t.after(() => world.destroy());
   const time = timeActions(world);
   const gas = world.query(Gas, Clock);
-  const particle = world.spawn(Clock({ end: 1 }), Gas);
-  world.spawn(Clock({ end: 2 }), DarkMatter);
+  world.spawn(...stepTo(1), Gas);
+  world.spawn(...stepTo(2), DarkMatter);
 
-  world.set(Time, { now: 1 });
+  advanceTime(world);
   assert.equal(time.allActive(gas), true);
   assert.equal(time.allActive(), false);
 
-  particle.set(Clock, { end: 2 });
+  assignSteps(world);
   assert.equal(time.allActive(gas), false);
-  world.set(Time, { now: 2 });
+  advanceTime(world);
   assert.equal(time.allActive(), true);
+});
+
+await test('a new gas body gets its first forces at the current tick', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.spawn(...stepTo(8));
+  advanceTime(world);
+  assignSteps(world);
+  const body = world.spawn(Position, Velocity, Mass({ value: 1 }), Acceleration, Gas, Clock);
+
+  advanceTime(world);
+  updateGas(world);
+
+  assert.ok(body.has(Active));
+  assert.deepEqual(body.get(Clock), { start: 8, end: 8, limit: Infinity });
+  assert.ok(body.get(Gas)!.density > 0);
+  assert.equal(body.get(Gas)!.balsara, 0);
+});
+
+await test('shortening a step stays with its body when a rung hook moves the row', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const spawn = () => world.spawn(...stepTo(64), Velocity, Acceleration);
+  const first = spawn();
+  const other = spawn();
+  const moved = trait().setStorage('table');
+  world.onAdd(Rung, (body) => body.add(moved));
+
+  bodyActions(world).shortenStep(first, 2 * TICK);
+
+  assert.ok(first.has(moved));
+  assert.equal(first.get(Clock)!.end, 2);
+  assert.equal(other.get(Clock)!.end, 64);
+  advanceTime(world);
+  assert.equal(world.get(Time)!.now, 2);
+  assert.ok(first.has(Active));
+  assert.ok(!other.has(Active));
 });
 
 await test('workers match serial forces and clocks across full and partial steps', (t) => {
@@ -171,11 +219,18 @@ await test('workers match serial forces and clocks across full and partial steps
     bodies[1].set(Position, { x: 50 });
     bodies[2].set(Mass, { value: 100 });
     for (const [i, body] of bodies.entries()) {
-      body.set(Clock, { end: i % 3 ? 1 : ticksFor(0, LONGEST_STEP), limit: Infinity });
+      body.set(Clock, { limit: i % 3 ? TICK : LONGEST_STEP });
     }
+    assignSteps(world);
     advanceTime(world);
+    assert.equal(world.get(Time)!.now, 1);
+    assert.equal(world.query(Active).length, 2730);
+    const sleeping = bodies[3].get(Acceleration);
+    const active = bodies[1].get(Acceleration);
     updateGravity(world);
     updateGas(world);
+    assert.deepEqual(bodies[3].get(Acceleration), sleeping);
+    assert.notDeepEqual(bodies[1].get(Acceleration), active);
     return bodies.map((body) => [body.get(Acceleration), body.get(Gas), body.get(Clock)]);
   }
 
@@ -220,19 +275,19 @@ await test('gravity drift is the mass-weighted mean acceleration', (t) => {
 await test('the trees grow for coincident bodies and forget them when the galaxy empties', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  const gas = gasTree(world);
+  const gas = gasActions(world);
   const gravity = gravityTree(world);
 
   // Coincident bodies keep splitting until the depth limit, beyond the initial pool size.
   for (const count of [33, 0, 2]) {
     for (let i = 0; i < count; i++) {
-      world.spawn(Position, Velocity, Mass({ value: 1 }), Gas, Acceleration, Clock({ end: 1 }));
+      world.spawn(Position, Velocity, Mass({ value: 1 }), Gas, Acceleration, ...stepTo(1));
     }
     updateGravity(world);
     updateGas(world);
 
     let neighbors = 0;
-    findAround(gas, 0, 0, 0, 33, 1, () => neighbors++);
+    gas.forEachNeighbor({ x: 0, y: 0, z: 0 }, () => neighbors++);
     assert.equal(neighbors, count);
     let potential = 0;
     withTree(gravity, (view) => {
@@ -250,6 +305,7 @@ await test('gravity follows active bodies across tables when one becomes a star'
     world.spawn(Position({ x }), Mass({ value: 1 }), Acceleration, ...stepTo(end));
   const left = spawn(-10, 1);
   const right = spawn(10, 1);
+  const outside = world.spawn(Acceleration({ x: 1 }), ...stepTo(1));
   const sleeping = Array.from({ length: 9 }, (_, i) => spawn(i - 4, 2));
   updateGravity(world);
 
@@ -259,6 +315,7 @@ await test('gravity follows active bodies across tables when one becomes a star'
 
   assert.ok(left.get(Acceleration)!.x > 0);
   assert.ok(right.get(Acceleration)!.x < 0);
+  assert.equal(outside.get(Clock)!.limit, Infinity);
   for (const body of sleeping) assert.equal(body.get(Acceleration)!.x, 0);
 });
 
@@ -281,7 +338,7 @@ await test('a gas search follows the remaining particles when one becomes a star
   const world = createWorld();
   t.after(() => world.destroy());
   const spawn = (x: number) =>
-    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, Clock({ end: 1 }));
+    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, ...stepTo(1));
   const first = spawn(0);
   spawn(10);
   const last = spawn(20);
@@ -309,7 +366,7 @@ await test('a new particle replaces a removed neighbor during a partial step', (
   const world = createWorld();
   t.after(() => world.destroy());
   const spawn = (x: number) =>
-    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, Clock({ end: 1 }));
+    world.spawn(Gas, Position({ x }), Velocity, Mass, Acceleration, ...stepTo(1));
   const removed = spawn(1);
   const remaining = spawn(10);
   const gas = gasActions(world);
@@ -325,6 +382,77 @@ await test('a new particle replaces a removed neighbor during a partial step', (
   assert.deepEqual(new Set(neighbors), new Set([remaining, replacement]));
 });
 
+await test('gas searches and ejecta reach beyond particles that have become stars', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const gas = gasActions(world);
+  const center = { x: 0, y: 0, z: 0 };
+  const spawn = (x: number) =>
+    world.spawn(Position({ x }), Velocity, Mass({ value: 1 }), Gas, Acceleration, Clock);
+  const inner = Array.from({ length: NEIGHBORS }, (_, i) => spawn(i / (3 * NEIGHBORS)));
+  const outer = spawn(0.6);
+  gas.refreshTree();
+  inner[0].remove(Gas);
+  inner[0].add(Star);
+
+  const neighbors = gas.nearest(center);
+  assert.equal(neighbors.length, NEIGHBORS);
+  assert.equal(neighbors.at(-1)!.entity, outer);
+
+  for (const body of inner.slice(1)) body.remove(Gas);
+  gas.absorb((give) => assert.ok(give(center, center, 1, 0)));
+  assert.equal(outer.get(Mass)!.value, 2);
+  outer.remove(Gas);
+  assert.deepEqual(gas.nearest(center), []);
+});
+
+await test('a search inside a gas visitor leaves the outer neighborhood intact', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const gas = gasActions(world);
+  const cloud = (x: number) =>
+    Array.from({ length: NEIGHBORS }, () =>
+      world.spawn(Position({ x }), Velocity, Mass({ value: 1 }), Gas, Acceleration, Clock)
+    );
+  const left = cloud(-1);
+  cloud(1);
+  gas.refreshTree();
+  const visited: Entity[] = [];
+  gas.forEachNeighbor({ x: -1, y: 0, z: 0 }, (body) => {
+    if (!visited.length) gas.nearest({ x: 1, y: 0, z: 0 });
+    visited.push(body);
+  });
+  assert.deepEqual(new Set(visited), new Set(left));
+});
+
+await test('gas step limits propagate across active neighbors in either insertion order', (t) => {
+  function steps(reverse: boolean) {
+    const world = createWorld();
+    t.after(() => world.destroy());
+    const bodies = Array.from({ length: 25 }, (_, i) => {
+      const x = reverse ? 24 - i : i;
+      return world.spawn(
+        Position({ x }),
+        Velocity,
+        Mass({ value: 1 }),
+        Acceleration,
+        Clock,
+        Gas({ smoothing: 3, energy: x === 0 ? 1e4 : 1e-3 })
+      );
+    });
+    advanceTime(world);
+    updateGas(world);
+    assignSteps(world);
+    if (reverse) bodies.reverse();
+    return bodies.map((body) => body.get(Clock)!.end);
+  }
+  const forward = steps(false);
+  assert.deepEqual(steps(true), forward);
+  for (let i = 1; i < forward.length; i++) {
+    assert.ok(forward[i] <= NEIGHBOR_RATIO * forward[i - 1]);
+  }
+});
+
 await test('gas feels pressure from a sleeping neighbor whose kernel reaches it and wakes it', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
@@ -335,7 +463,7 @@ await test('gas feels pressure from a sleeping neighbor whose kernel reaches it 
       Velocity,
       Mass({ value: 1 }),
       Acceleration,
-      Clock({ end })
+      ...(end ? stepTo(end) : [Clock])
     );
   const later = ticksFor(0, LONGEST_STEP);
   const active = spawn(-0.5, 0.02, 0);
@@ -374,13 +502,14 @@ await test('a short gas step reaches every sleeping neighbor in separate dense c
         Velocity,
         Mass({ value: 1 }),
         Acceleration,
-        Clock({ end })
+        ...(end ? stepTo(end) : [Clock])
       );
     spawn(0, 0);
     return Array.from({ length: count }, (_, i) => spawn(1 + i / count, later));
   }
   const hot = cloud(10, 200, 1000);
   const cold = cloud(-10, 600, 1);
+  advanceTime(world);
   updateGas(world);
 
   const hotEnd = hot[0].get(Clock)!.end;
@@ -421,6 +550,35 @@ function observeNucleus(world: ReturnType<typeof createWorld>) {
   world.add(WebGPURenderer(renderer), OrbitCamera(camera));
   return renderer.lens;
 }
+
+await test('sinking uses the masses gravity saw before enrichment', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const hole = world.spawn(
+    BlackHole({ mass: 1 }),
+    Position,
+    Velocity,
+    Mass({ value: 1 }),
+    Acceleration,
+    Clock
+  );
+  const near = world.spawn(
+    Gas,
+    Position({ x: 1 }),
+    Velocity,
+    Mass({ value: 1 }),
+    Acceleration,
+    Clock
+  );
+  world.spawn(Gas, Position({ x: 2 }), Velocity, Mass({ value: 10 }), Acceleration, Clock);
+  gasActions(world).refreshTree();
+  gravityActions(world).refreshTree();
+
+  near.set(Mass, { value: 3.1 });
+  sinkBlackHoles(world);
+
+  assert.equal(hole.get(Position)!.x, 1);
+});
 
 await test('a growing black hole has a larger shadow and longer disk orbits', (t) => {
   const world = createWorld();
@@ -616,7 +774,7 @@ await test('inflow counts both opposing streams relative to a moving black hole'
   const hole = world.spawn(BlackHole({ mass: 1 }), Position, Velocity({ x: 3 }), Mass({ value: 2 }));
   const stream = (x: number, vx: number) =>
     world.spawn(
-      Gas({ smoothing: 1, soundSpeed: 0.02 }),
+      Gas({ smoothing: 1, energy: 0.00036 }),
       Position({ x }),
       Velocity({ x: vx, z: -x }),
       Mass({ value: 2 }),
@@ -652,7 +810,7 @@ await test('a black hole spins the way the gas it swallows turns', (t) => {
   const hole = world.spawn(BlackHole({ mass: 1e6 }), Position, Velocity, Mass({ value: 1e9 }));
   const orbit = (x: number, z: number) =>
     world.spawn(
-      Gas({ smoothing: 1, soundSpeed: 1 }),
+      Gas({ smoothing: 1, energy: 1 / (ADIABATIC_INDEX * (ADIABATIC_INDEX - 1)) }),
       Position({ x }),
       Velocity({ z }),
       Mass({ value: 1e9 }),
@@ -745,6 +903,13 @@ await test('the halo and gas start with their share of the mass and a sprite per
   t.after(() => world.destroy());
   cosmosActions(world).initialize();
   spriteActions(world).attach();
+
+  // The halo is least dense at its edge, so this bounds the volume of every initial kernel.
+  const edgeDensity = BARYON_FRACTION * densityAt(VIRIAL_RADIUS);
+  world.query(R(Gas, Mass)).each((gas, mass) => {
+    const volume = (4 * Math.PI * gas.smoothing ** 3) / 3;
+    assert.ok(volume > 0 && volume * edgeDensity <= NEIGHBORS * mass.value);
+  });
 
   for (const [kind, total, fraction] of [
     [DarkMatter, DARK_MATTER_COUNT, 1 - BARYON_FRACTION],
@@ -1186,7 +1351,7 @@ await test('new stars narrow the surrounding stellar field gradually', (t) => {
 await test('only collapsing gas becomes stars and each cluster keeps its birth properties', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  const dense = { density: 1e10, pressure: 1e6, smoothing: 0.625 };
+  const dense = { density: 1e10, energy: 0.00015, smoothing: 0.625 };
   const first = world.spawn(...stepTo(1), Gas(dense), Mass({ value: 100 }), Position);
   const second = world.spawn(
     ...stepTo(1),
@@ -1214,17 +1379,46 @@ await test('only collapsing gas becomes stars and each cluster keeps its birth p
   assert.equal(world.query(Star).length, 2);
 });
 
-await test('a new star returns mass, momentum and metals to the remaining gas', (t) => {
+await test('a star keeps its birth mass and age zero through the step that formed it', (t) => {
   const world = createWorld();
   t.after(() => world.destroy());
-  const now = ticksFor(0, LONGEST_STEP);
+  t.mock.method(Math, 'random', () => 0);
+  const now = ticksFor(0, 1);
+  const star = world.spawn(
+    ...stepTo(now),
+    Gas({ smoothing: 0.01, energy: 0.001 }),
+    Position,
+    Velocity,
+    Mass({ value: 1e9 }),
+    Acceleration
+  );
+  world.spawn(
+    ...stepTo(2 * now),
+    Gas({ smoothing: 0.1, energy: 1 }),
+    Position({ x: 1 }),
+    Velocity,
+    Mass({ value: 1 }),
+    Acceleration
+  );
+
+  runSchedule(world);
+
+  assert.ok(world.get(Time)!.delta > 0);
+  assert.equal(star.get(Star)!.age, 0);
+  assert.equal(star.get(Mass)!.value, 1e9);
+});
+
+await test('a star returns mass, momentum and metals to the remaining gas', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const now = ticksFor(0, LONGEST_STEP / 2);
   const star = world.spawn(
     Gas,
     Position,
     Velocity({ x: 3 }),
     Mass({ value: 10 }),
     Acceleration,
-    Clock({ end: now })
+    ...stepTo(now)
   );
   const gas = world.spawn(
     Gas,
@@ -1232,12 +1426,12 @@ await test('a new star returns mass, momentum and metals to the remaining gas', 
     Velocity,
     Mass({ value: 2 }),
     Acceleration,
-    Clock({ end: 2 * now })
+    ...stepTo(2 * now)
   );
   advanceTime(world);
   gasActions(world).refreshTree();
   star.remove(Gas);
-  star.add(Star({ age: LONGEST_STEP, birthMass: 10, metals: 0.01 }));
+  star.add(Star({ age: now * TICK, birthMass: 10, metals: 0.01 }));
 
   enrichGas(world);
 
@@ -1264,9 +1458,11 @@ await test('a cluster heats nearby gas once as its massive stars die', (t) => {
   );
   gasActions(world).refreshTree();
 
+  ageStars(world);
   explodeSupernovae(world);
   const heated = gas.get(Gas)!.energy;
   assert.ok(heated > 0);
+  ageStars(world);
   explodeSupernovae(world);
   assert.equal(gas.get(Gas)!.energy, heated);
 });

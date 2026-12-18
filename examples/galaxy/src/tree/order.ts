@@ -1,9 +1,17 @@
-import { getEntityId, type Columns, type TraitRecord } from 'koota';
+import { getEntityId, type Columns, type Entity, type TraitRecord } from 'koota';
 import type { Positions } from './pool';
 import type { PointOrder, Tree, TreePoint } from './traits';
 
 type State = TraitRecord<typeof Tree>;
 type Order = Columns<typeof PointOrder>;
+
+/** Look up a body in the last tree, even if its table row has since changed. */
+export function slotOf({ state, order }: { state: State; order: Order }, body: Entity) {
+  const slot = state.pointById[getEntityId(body)];
+  return slot < state.builtCount && order.entity[slot] === body && order.sourceIndex[slot] >= 0
+    ? slot
+    : -1;
+}
 
 /** Preserve leaf slots across table moves. The full handle distinguishes a reused id. */
 export function repairOrder(

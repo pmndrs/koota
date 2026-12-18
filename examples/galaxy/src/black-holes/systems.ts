@@ -29,17 +29,17 @@ export function seedBlackHoles(world: World) {
 
 /** Moves each black hole onto the neighbor deepest in the potential and gives it that motion. */
 export function sinkBlackHoles(world: World) {
-  const velocities = world.query(R(Velocity));
+  const neighbors = world.query(R(Position, Velocity));
   world
     .query(BlackHole, Position, Velocity, Mass)
-    .select(Position, Velocity, R(Mass), Self)
-    .each((position, velocity, mass, entity) => {
-      const deepest = findDeepest(world, entity, position, mass.value);
+    .select(Position, Velocity, Self)
+    .each((position, velocity, entity) => {
+      const deepest = findDeepest(world, entity, position);
       if (!deepest) return;
-      const moving = velocities.get(deepest.entity);
-      position.x = deepest.x;
-      position.y = deepest.y;
-      position.z = deepest.z;
+      const [target, moving] = neighbors.get(deepest);
+      position.x = target.x;
+      position.y = target.y;
+      position.z = target.z;
       velocity.x = moving.x;
       velocity.y = moving.y;
       velocity.z = moving.z;

@@ -26,7 +26,7 @@ export const bodyActions = createActions((world) => {
       velocity.x -= (acceleration.x * cut) / 2;
       velocity.y -= (acceleration.y * cut) / 2;
       velocity.z -= (acceleration.z * cut) / 2;
-      clock.end = endStep(entity, now, ticks);
+      endStep(entity, clock, now, ticks);
       return cut;
     },
   };

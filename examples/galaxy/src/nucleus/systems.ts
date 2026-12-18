@@ -29,7 +29,7 @@ function shellAt(radius: number) {
  * cluster infall. Neumayer, Seth & Böker (2020), §§7.2–7.3, review both channels.
  * https://doi.org/10.1007/s00159-020-00125-0
  *
- * Read newborn stars between formation and aging. Only later estimates of the nuclear
+ * Read newborn stars just after formation. Only later estimates of the nuclear
  * mass profile use these orbits. The galaxy keeps the original bodies for all forces.
  */
 export function settleStars(world: World) {
