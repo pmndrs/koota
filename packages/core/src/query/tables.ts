@@ -1,4 +1,3 @@
-import { sharedSpace } from '../archetype/space';
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
@@ -60,8 +59,8 @@ function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
  * Checks that a selection can be handed out as whole tables and gives its layout the cache that
  * keeps them.
  *
- * A shared query reserves its row traits in tables and can restore them when no rows are held.
- * In an isolated world a query can only use the whole tables it already matches.
+ * The query reserves its row traits in tables for as long as it lives and can restore them when
+ * no rows are held. In an isolated world this request is the only read that shapes storage.
  */
 function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
   let layout = binding.layout!;
@@ -76,10 +75,8 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
     );
   }
   if (query.nodes === null) throw createPartialTablesError(query);
-  const shared = query.ctx.archetypes.space === sharedSpace;
   const columns = binding.instances.length;
   if (isPartial(query, layout, columns)) {
-    if (!shared) throw createPartialTablesError(query);
     const named = query.traitInstances;
     // Declared storage and machine states cannot move.
     for (let i = 0; i < named.length; i++) {
@@ -100,7 +97,7 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
       );
     }
   }
-  query.usesTables = shared;
+  query.usesTables = true;
   return (layout.tables = {
     revision: -1,
     entries: [],
@@ -187,17 +184,12 @@ function refreshTables(
   cache.revision = ctx.archetypes.revision;
 }
 
-/** Point to the sparse row trait when a storage declaration could make whole tables possible. */
+/** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
     const { kind, machine, storage } = instance.context;
     return kind === 'trait' && machine === undefined && storage === 'sparse';
   });
-  if (sparse && query.ctx.archetypes.space !== sharedSpace) {
-    return new Error(
-      `Koota: tables() requires whole tables. Trait ${sparse.trait.id} is sparse. Use setStorage('table') before use, or use each().`
-    );
-  }
   return new Error(
     sparse === undefined
       ? 'Koota: tables() requires whole tables. Use each() when only some rows match.'
