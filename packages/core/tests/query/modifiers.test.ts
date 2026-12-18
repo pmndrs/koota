@@ -204,6 +204,53 @@ describe('Query modifiers', () => {
     expect(entities.first!).toBe(entityB);
   });
 
+  it('reports a later addition across reads and keeps table order on recycled ids', () => {
+    const A = trait({ x: 0 }).setStorage('table');
+    const B = trait({ x: 0 }).setStorage('table');
+    const Added = createAdded();
+    const read = () => world.query(Added(A, B)).toArray();
+    const existing = Array.from({ length: 2048 }, () => world.spawn(A, B));
+    expect(read()).toEqual(existing);
+
+    const partial = world.spawn(A);
+    expect(read()).toEqual([]);
+    partial.add(B);
+    expect(read()).toEqual([partial]);
+
+    existing[7].destroy();
+    existing[1045].destroy();
+    const first = world.spawn(A, B);
+    const second = world.spawn(A, B);
+    expect(read()).toEqual([first, second]);
+    expect(read()).toEqual([]);
+
+    first.remove(A);
+    first.add(A);
+    expect(read()).toEqual([]);
+    first.remove(B);
+    first.add(B);
+    expect(read()).toEqual([first]);
+  });
+
+  it('keeps independent addition histories when a filter becomes true later', () => {
+    const A = trait();
+    const B = trait();
+    const Hidden = trait().setStorage('sparse');
+    const Added = createAdded();
+    const Visible = createAdded();
+    const all = () => world.query(Added(A, B)).toArray();
+    const visible = () => world.query(Visible(A, B), Not(Hidden)).toArray();
+    all();
+    visible();
+
+    const entity = world.spawn(A, B, Hidden);
+    expect(all()).toEqual([entity]);
+    expect(visible()).toEqual([]);
+    entity.remove(Hidden);
+    expect(visible()).toEqual([entity]);
+    expect(all()).toEqual([]);
+  });
+
   it('should seed Added queries from the world history when created after the trait is added', () => {
     const Added = createAdded();
 
