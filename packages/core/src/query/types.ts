@@ -162,7 +162,7 @@ export type TrackingReader = {
   /** First required stamp table, or null when the reader needs the general matcher. */
   first: Float64Array[] | null;
   /** Further required additions and scratch space for delivering matches in table order. */
-  additional: { stamps: Float64Array[][]; rows: Uint32Array } | null;
+  additional: { stamps: Float64Array[][]; rows: Uint32Array; touched: number[]; cap: number } | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
