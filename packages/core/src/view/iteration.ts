@@ -24,13 +24,14 @@ import { holdsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { createRow, refreshViewBinding } from './binding';
+import { createRow, readGlobalValue, refreshViewBinding, rowCursor } from './binding';
 import type {
   DenseWalk,
   Callback,
   IterationBufferPool,
   IterationBuffers,
   IteratorCache,
+  ValueProjection,
   ViewBinding,
   ViewIterators,
 } from './types';
@@ -68,7 +69,7 @@ function ensureListIterators(binding: ViewBinding): ViewIterators {
  * runs has the table and the row at hand. Any other walk reads them off the entity's row.
  */
 function compileViewIterators(binding: ViewBinding): ViewIterators {
-  const { traits, projection, scope, chained } = binding;
+  const { instances, reads, projection, scope, chained } = binding;
   // A tracking batch can keep an entity after it loses a required column.
   const requiredTables =
     scope !== null &&
@@ -97,30 +98,23 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let paged = false;
   let givesRow = false;
 
-  // Whether each walked trait is only read, in trait order.
-  const reads: boolean[] = [];
-  for (const part of projection) {
-    if (typeof part === 'function') reads.push(false);
-    else if (part.type === 'read') reads.push(true);
-  }
-
-  for (let j = 0; j < traits.length; j++) {
-    const traitCtx = traits[j][$internal];
+  for (let j = 0; j < instances.length; j++) {
+    const { trait } = instances[j];
+    const traitCtx = trait[$internal];
     // The trait's place among the written traits, or -1 for a read trait.
     const w = reads[j] ? -1 : writes++;
     const record = (entity: string) =>
       `{ changedEntities[changed] = ${entity}; changedTraits[changed++] = T${j}; }`;
     bind.push(`var T${j} = traits[${j}];`);
-    hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
-    // Storage writes the source that finds a record. The walk only names its locals.
+    // A scalar field is already a column of values, like a trait stored whole.
+    const field = reads[j]?.field;
+    hoist.push(`var s${j} = stores[${j}];`);
     const c = `c${j}`;
+    const cursor = rowCursor(binding, j);
     const packed =
-      traitCtx.storage === 'table'
-        ? compileTableCursor(j, `s${j}`, c, `r${j}`, traits[j])
-        : undefined;
-    const cursor = traitCtx.cursor;
+      traitCtx.storage === 'table' ? compileTableCursor(j, `s${j}`, c, `r${j}`, cursor) : undefined;
     if (cursor !== undefined) {
       const source = packed ? packed.source! : cursor.compile(c, `s${j}`);
       if (source.hoist) hoist.push(source.hoist);
@@ -130,7 +124,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
         pools.push(j);
         rebindPooled.push(cursor.compilePool(c, `s${j}`, `k${j}`));
       }
-      args.push(c);
+      args.push(field ? `${c}[${JSON.stringify(field.key)}]` : c);
       const pair = `cursors[${j}]`;
       // A read cursor has no setters and no change flag.
       if (w === -1) {
@@ -158,7 +152,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     if (packed) {
       table.push(packed.column);
       read.push(packed.read);
-    } else if (traitCtx.get === readAoS) {
+    } else if (field || traitCtx.get === readAoS) {
       const record = compileSparseRecord(j, `s${j}`, `r${j}`);
       rebind.push(record.bind);
       rebindPooled.push(record.bind);
@@ -199,18 +193,17 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       return 'entity';
     }
     if (part.type === 'global' || part.type === 'globalRead') {
-      const { cursor, type, storage } = part.instance.trait[$internal];
+      const { type, storage } = part.instance.trait[$internal];
+      const { cursor, field } = part;
       const once = part.type === 'globalRead';
-      gates.push(
-        `var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once}); if (gk${j} === 0)`
-      );
+      gates.push(`var gk${j} = readGlobal(ctx, projection[${j}], buffers, ${j}); if (gk${j} === 0)`);
       // A tag has no value, so it gates the walk and adds no argument.
       if (type === 'tag') return '';
       if (cursor === undefined) {
         globals.push(`var gv${j} = buffers.globals[${j}];`);
         if (!once) {
           globalFlush.push(
-            `if (gk${j} === 2) commitAtomicGlobal(ctx, instances[${j}], buffers, ${j});`
+            `if (gk${j} === 2) commitAtomicGlobal(ctx, projection[${j}].instance, buffers, ${j});`
           );
         }
         return `gv${j}`;
@@ -223,24 +216,24 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       else paged = true;
       // A read world trait is copied out once, so its fields are values the walk already holds.
       if (once) {
-        globals.push(`var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store;`);
+        globals.push(`var ${c} = buffers.globals[${j}], gs${j} = projection[${j}].instance.store;`);
         globalBind.push(cursor.compileCopy(c, `gs${j}`, page, offset));
-        return c;
+        return field ? `${c}[${JSON.stringify(field.key)}]` : c;
       }
       // The world's row is bound once and its fields are written in place like any other row.
       const source = cursor.compile(c, `gs${j}`, page, offset);
       globals.push(
-        `var ${c} = buffers.globals[${j}], gs${j} = instances[${j}].store; ${source.hoist} ${source.init}`
+        `var ${c} = buffers.globals[${j}], gs${j} = projection[${j}].instance.store; ${source.hoist} ${source.init}`
       );
       globalBind.push(`${source.bind} ${source.changed} = false; ${source.seek}`);
-      globalFlush.push(`if (${source.changed}) commitGlobal(ctx, instances[${j}]);`);
+      globalFlush.push(`if (${source.changed}) commitGlobal(ctx, projection[${j}].instance);`);
       return c;
     }
     // A walk that knows the page of each entity takes a page of targets once for all of them.
     // A walk of rows does, so a scope with rows always reads its targets by page.
     const byPage = located || chained;
     if (!byPage) needsId = true;
-    hoist.push(`var rt${j} = instances[${j}].relationTargets${byPage ? `, rp${j}` : ''};`);
+    hoist.push(`var rt${j} = projection[${j}].instance.relationTargets${byPage ? `, rp${j}` : ''};`);
     if (byPage) {
       rebind.push(`rp${j} = rt${j}[pg];`);
       rebindPooled.push(`rp${j} = rt${j}[pg];`);
@@ -458,7 +451,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   return new Function(
     'a',
     'traits',
-    'instances',
+    'projection',
     'snapshotAtomic',
     'atomicChanged',
     'filterTargetSnapshot',
@@ -488,10 +481,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   };`
   )(
     accessors,
-    traits.slice(),
-    // Relation and world trait instances by projection position, so the hoists read storage
-    // with one load.
-    projection.map((part) => ('instance' in part ? part.instance : undefined)),
+    instances.map(({ trait }) => trait),
+    projection.slice(),
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
@@ -515,20 +506,19 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
  */
 function readGlobal(
   ctx: WorldContext,
-  instance: TraitInstance,
+  part: ValueProjection,
   buffers: IterationBuffers,
-  slot: number,
-  once: boolean
+  slot: number
 ): number {
+  const { instance, cursor } = part;
   const world = ctx.worldEntity;
   if (world === null) return 0;
   const eid = getEntityId(world);
   if (!holdsTrait(ctx, eid, instance)) return 0;
-  const { get, cursor, type } = instance.trait[$internal];
-  if (type === 'tag' || cursor !== undefined) return 1;
-  const value = (buffers.globals[slot] = get(ctx, eid, instance.store));
-  if (once || !isObserved(instance)) return 1;
-  snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
+  if (instance.trait[$internal].type === 'tag' || cursor !== undefined) return 1;
+  const value = (buffers.globals[slot] = readGlobalValue(ctx, part, eid));
+  if (part.type === 'globalRead' || !isObserved(instance)) return 1;
+  snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.instances.length + slot);
   return 2;
 }
 
@@ -547,7 +537,7 @@ function commitAtomicGlobal(
   const snapshots = buffers.atomicSnapshots;
   const changed = atomicChanged(
     buffers.globals[slot],
-    snapshots[buffers.binding!.traits.length + slot]
+    snapshots[buffers.binding!.instances.length + slot]
   );
   clearAtomicSnapshots(snapshots);
   if (changed) notifyTraitChanged(ctx, ctx.worldEntity!, instance);
@@ -827,7 +817,7 @@ export function takeIterationBuffers(
  * megamorphic across queries. Relation lists share one set per projection.
  */
 function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding) {
-  const { traits, projection } = binding;
+  const { instances, reads, projection } = binding;
   // Buffers prepared for an earlier build of a binding hold cursors and walks for where its
   // traits were stored then. A binding that was not built again keeps the walk it bound, since
   // V8 only treats what a walk closes over as constant while the walk is bound once.
@@ -840,17 +830,16 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
   const cursors = buffers.cursors;
-  const prepared = buffers.binding?.traits;
+  const prepared = buffers.binding;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {
     buffers.binding = binding;
     return;
   }
-  for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-    if (prepared?.[i] === trait) continue;
-    cursors[i] = trait[$internal].cursor?.create();
+  for (let i = 0; i < instances.length; i++) {
+    if (prepared?.instances[i] === instances[i] && prepared.reads[i] === reads[i]) continue;
+    cursors[i] = rowCursor(binding, i)?.create();
   }
-  cursors.length = traits.length;
+  cursors.length = instances.length;
   buffers.globals.length = 0;
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
@@ -858,9 +847,9 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     if (part.type === 'filter') buffers.targetSnapshots[i] ??= [];
     else if (part.type === 'row') buffers.row ??= createRow();
     else if (part.type === 'global') {
-      buffers.globals[i] = part.instance.trait[$internal].cursor?.createFixed();
+      buffers.globals[i] = part.cursor?.createFixed();
     } else if (part.type === 'globalRead') {
-      buffers.globals[i] = part.instance.trait[$internal].cursor?.createCopy();
+      buffers.globals[i] = part.cursor?.createCopy();
     }
   }
   buffers.binding = binding;

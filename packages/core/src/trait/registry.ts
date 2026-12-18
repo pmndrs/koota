@@ -4,10 +4,19 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
+import { fieldPages } from '../storage/stores';
 import type { World, WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
-import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
+import { isTraitField } from './field';
+import type {
+  ExtractStore,
+  FieldPages,
+  Trait,
+  TraitField,
+  TraitInstance,
+  TraitInstanceArray,
+} from './types';
 
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
@@ -60,6 +69,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
         : shared && traitCtx.kind === 'trait'
           ? (ensureSharedStore(trait) as never)
           : traitCtx.createStore(),
+    fieldPages: undefined,
     subscribedQueryCount: 0,
     queries: [],
     keptQueryCount: 0,
@@ -105,10 +115,20 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
  * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
  * @deprecated Walk a query with each, or read whole columns through its tables.
  */
-export /* @pure */ function getStore<C extends Trait = Trait>(
+export function getStore<F extends TraitField>(
+  ctxOrWorld: WorldContext | World,
+  field: F
+): FieldPages<F>;
+/** @deprecated Walk a query with each, or read whole columns through its tables. */
+export function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
-): ExtractStore<C> {
+): ExtractStore<C>;
+export /* @pure */ function getStore(
+  ctxOrWorld: WorldContext | World,
+  input: Trait | TraitField
+): unknown {
+  const trait = isTraitField(input) ? input.trait : input;
   // Asked of the definition, since the world may not have met the trait yet.
   if (trait[$internal].storage === 'table') {
     throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
@@ -116,7 +136,7 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  return instance.store as ExtractStore<C>;
+  return isTraitField(input) ? fieldPages(instance.store, input.key) : instance.store;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {

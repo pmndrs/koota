@@ -10,6 +10,7 @@ import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
+import { createTraitFields } from './field';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -66,6 +67,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     id,
     sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
+    fieldColumns: [],
     createStore: createStoreFactory(schema),
     add,
     set,
@@ -132,6 +134,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
+  Object.defineProperty(Trait, 'field', { value: createTraitFields(Trait) });
   return Trait;
 }
 

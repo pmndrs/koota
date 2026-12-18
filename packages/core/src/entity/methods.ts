@@ -31,7 +31,7 @@ import {
 } from '../trait/hooks';
 import { getTrait, setTrait, setTraitChanged } from '../trait/record';
 import { detachEntityTrait, removeManyTraits, removeOneTrait } from '../trait/remove';
-import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitField, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './destroy';
 import { assertEntityAllocated, isEntityAlive } from './entity-index';
 import { getEntityGeneration, getEntityId } from './handle';
@@ -56,7 +56,7 @@ function hasPair(entity: Entity, pair: RelationPair | IdentifierPair) {
 
 function getWithWorld(
   entity: Entity,
-  trait: Trait | RelationPair,
+  trait: Trait | RelationPair | TraitField,
   out: Record<string, unknown> | undefined
 ) {
   return getTrait(getEntityContext(entity), entity, trait, out);
@@ -179,7 +179,7 @@ export function installEntityMethods() {
       return setTraitChanged(getEntityContext(this), this, trait);
     },
 
-    get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
+    get(this: Entity, trait: Trait | RelationPair | TraitField, out?: Record<string, unknown>) {
       // A trait's record is read by entity id alone, from storage every world with entity
       // methods shares. Two-branch dispatch avoids a Phi node so V8 constant-folds both M1 and M2.
       if (!assertsEnabled) {

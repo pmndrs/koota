@@ -11,6 +11,7 @@ import {
 } from '../internal';
 import type { Trait } from '../trait/types';
 import { createRowReader, createRowSetter } from './accessors';
+import { fieldPages } from './stores';
 import type { EntityAccess, Schema } from './types';
 
 /**
@@ -37,6 +38,7 @@ export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unkno
       `${compileRowLookup('rows')} if (p === 0 || s0[p] === undefined) ${miss}`;
     read = createRowReader(schema, locate('return miss();'), rows, store);
     write = createRowSetter(schema, locate('return;'), rows, store);
+    for (const columns of context.fieldColumns) columns.tables = fieldPages(store, columns.key);
   }
   access[$read] = read;
   access[$write] = write;

@@ -2,9 +2,10 @@ import type { RowMarks } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
-import type { $internal } from '../internal';
+import type { $internal, $stable } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
+import type { Column, FieldColumns } from '../storage/types';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -23,6 +24,7 @@ import type {
   AoSFactory,
   CursorCompiler,
   ReadonlySchemaCursor,
+  ReadonlyStore,
   RequiredField,
   RowAccessors,
   Schema,
@@ -121,6 +123,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    * Undefined until such a world registers the trait, and for a table trait.
    */
   readonly sharedStore: Store<S> | undefined;
+  /** What the readers of the trait's fields read, one for each field of a schema. */
+  readonly fieldColumns: FieldColumns[];
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
@@ -174,7 +178,44 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   identifier: Identifier | undefined;
 };
 
+/** A read of one column. The owning trait still decides membership and change events. */
+export type TraitField<S extends Schema = any, K extends string = string> = {
+  readonly type: 'field';
+  readonly [$internal]: Pick<
+    TraitContext,
+    'readModifier' | 'globalReadModifier' | 'globalModifier' | 'valueModifiers'
+  >;
+  readonly trait: Trait<S>;
+  readonly key: K;
+  readonly stride: number;
+  readonly id: number;
+  /** The position of the field in its schema. */
+  readonly index: number;
+  readonly [$stable]: true;
+};
+
+// Keep the schema and key together when a caller chooses between different fields.
+type FieldAt<T, K> = T[K & keyof T];
+
+export type FieldValue<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<TraitRecordFromSchema<S>, K> : never;
+
+/** A caller-owned array that get copies a tuple field into. A field of one value takes none. */
+export type FieldOut<F extends TraitField> = Extract<FieldValue<F>, unknown[]>;
+
+export type FieldCursor<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<ReadonlySchemaCursor<S>, K> : never;
+
+export type FieldPages<F extends TraitField> =
+  F extends TraitField<infer S, infer K> ? FieldAt<ReadonlyStore<Store<S>>, K> : never;
+
+type TraitFields<S extends Schema> = S extends AoSFactory | Record<string, never>
+  ? Record<never, never>
+  : { readonly [K in keyof S & string]: TraitField<S, K> };
+
 export type Trait<TSchema extends Schema = any> = {
+  /** Stable, read-only selections of the fields of a schema trait. */
+  readonly field: TraitFields<TSchema>;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
@@ -266,6 +307,7 @@ export type ExtractStore<T extends Trait> = T extends {
 }
   ? Store
   : never;
+
 export type ExtractIsTag<T extends Trait> = T extends { [$internal]: { type: 'tag' } } ? true : false;
 
 export type IsTag<T extends Trait> = ExtractIsTag<T>;
@@ -320,6 +362,11 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   bitflag: number;
   trait: T;
   store: Store<S>;
+  /**
+   * The pages of each field of the store, by the field's position in the schema. Listed when a
+   * field is first read through the world.
+   */
+  fieldPages: Column[][] | undefined;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
   /**

@@ -9,6 +9,9 @@ import type {
   SubscribeTrait,
   TraitInit,
   TraitOut,
+  TraitField,
+  FieldOut,
+  FieldValue,
   TraitRecord,
   TraitValue,
 } from '../trait/types';
@@ -50,6 +53,9 @@ export type EntityMethods = {
     flagChanged?: boolean
   ) => void;
   get: {
+    <F extends TraitField>(field: F): FieldValue<F> | undefined;
+    /** Copies a tuple field into out and returns it, without allocating. */
+    <F extends TraitField>(field: F, out: FieldOut<F>): FieldValue<F> | undefined;
     <T extends Trait | RelationPair>(trait: T): TraitRecord<ExtractSchema<T>> | undefined;
     /** Fills out in place and returns it, without allocating. */
     <T extends Trait | RelationPair, O extends TraitOut<T>>(trait: T, out: O): O | undefined;

@@ -8,11 +8,12 @@ import type { Relation, RelationPair } from '../relation/types';
 import { createRecordFunction } from '../storage/accessors';
 import type { RequiredField } from '../storage/types';
 import type { WorldContext } from '../world/types';
+import { isTraitField, readField } from './field';
 import { notifyChanged, notifyChangeSubscribers } from './hooks';
 import { assertTraitMembership, createTraitMembershipError, holdsTrait } from './membership';
 import { getTraitInstance } from './registry';
 import { resolveTrait } from './trait';
-import type { ExtractSchema, Trait, TraitInstance, TraitRecord } from './types';
+import type { ExtractSchema, Trait, TraitField, TraitInstance, TraitRecord } from './types';
 
 /**
  * Creates a record of the schema defaults, such as a scratch record for get to fill. Each call
@@ -55,13 +56,27 @@ export /* @inline */ function setTrait(
 export /* @inline */ function getTrait(
   ctx: WorldContext,
   entity: Entity,
-  trait: Trait | RelationPair,
+  trait: Trait | RelationPair | TraitField,
   out?: Record<string, unknown>
 ) {
   if (typeof trait !== 'function') {
-    return getRelationPairRecord(ctx, entity, trait, out);
+    return isTraitField(trait)
+      ? getFieldValue(ctx, entity, trait, out as unknown[] | undefined)
+      : getRelationPairRecord(ctx, entity, trait, out);
   }
   return getTraitRecord(ctx, entity, trait, out);
+}
+
+/**
+ * Reads one field of an entity through its world. It is a call of its own, so a caller that
+ * reads whole traits does not carry the read of a field.
+ */
+export function getFieldValue(ctx: WorldContext, entity: Entity, field: TraitField, out?: unknown[]) {
+  if (assertsEnabled) assertEntityAllocated(ctx, entity);
+  const instance = getTraitInstance(ctx.traitInstances, field.trait);
+  const eid = getEntityId(entity);
+  if (instance === undefined || !holdsTrait(ctx, eid, instance)) return undefined;
+  return readField(ctx, instance, field, eid, out);
 }
 
 export /* @inline */ function getTraitRecord(

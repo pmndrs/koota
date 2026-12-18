@@ -20,8 +20,16 @@ import type {
 } from '../query/types';
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
-import type { CursorSet, Store } from '../storage/types';
-import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
+import type { Column, CursorCompiler, CursorSet, Store } from '../storage/types';
+import type {
+  Cursor,
+  FieldCursor,
+  IsTag,
+  ReadonlyCursor,
+  Trait,
+  TraitField,
+  TraitInstance,
+} from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 // Concrete targets only filter. Discovered targets pass one entity or an array by relation policy.
@@ -44,28 +52,30 @@ export type InstancesFromParameters<
         ? IsTag<First> extends false
           ? [Read extends true ? ReadonlyCursor<First> : Cursor<First>]
           : []
-        : First extends SelfModifier | IndexModifier
-          ? Walk extends true
-            ? [First extends SelfModifier ? Entity : number]
-            : []
-          : First extends ReadModifier<infer R extends ReadTerm[]>
-            ? InstancesFromParameters<R, false, true>
-            : First extends GlobalModifier<infer G>
-              ? InstancesFromParameters<[G], false, Read>
-              : First extends RowModifier
-                ? [TableRow]
-                : First extends Modifier
-                  ? IsNotModifier<First> extends true
-                    ? []
-                    : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-                  : Walk extends true
-                    ? First extends RelationPair
-                      ? RelationInstances<
-                          First['relation'][typeof $internal]['exclusive'],
-                          First['target']
-                        >
-                      : []
-                    : []),
+        : First extends TraitField
+          ? [FieldCursor<First>]
+          : First extends SelfModifier | IndexModifier
+            ? Walk extends true
+              ? [First extends SelfModifier ? Entity : number]
+              : []
+            : First extends ReadModifier<infer R extends ReadTerm[]>
+              ? InstancesFromParameters<R, false, true>
+              : First extends GlobalModifier<infer G>
+                ? InstancesFromParameters<[G], false, Read>
+                : First extends RowModifier
+                  ? [TableRow]
+                  : First extends Modifier
+                    ? IsNotModifier<First> extends true
+                      ? []
+                      : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
+                    : Walk extends true
+                      ? First extends RelationPair
+                        ? RelationInstances<
+                            First['relation'][typeof $internal]['exclusive'],
+                            First['target']
+                          >
+                        : []
+                      : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Walk, Read> : []),
     ]
   : [];
@@ -186,10 +196,11 @@ export type ViewBinding = {
   walkBuffers: IterationBuffers[];
   walkDepth: number;
   params: QueryParameter[];
-  traits: Trait[];
-  /** The world's instance of each trait, parallel to traits. */
+  /** Row traits in selection order. A writable trait has no read projection. */
   instances: TraitInstance[];
-  stores: Store<any>[];
+  reads: (ValueProjection | undefined)[];
+  /** Scalars bind just their column pages. Cursors bind the whole store. */
+  stores: (Store<any> | Column[])[];
   /** The instances a walk may write, in trait order. Read traits are left out. */
   written: TraitInstance[];
   /** Data traits, targets, world traits, Row, Self and Index in query order. All but world tags are callback arguments. */
@@ -237,27 +248,19 @@ export type TargetProjection = {
 };
 
 /**
- * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
- * the walk. Interned like a pair's entry.
+ * A row read requires its owner on the entity. A global requires it on the world.
+ * Global reads take one snapshot per walk. A field always selects a read.
  */
-export type GlobalProjection = {
+export type ValueProjection = {
   instance: TraitInstance;
-  type: 'global';
+  type: 'read' | 'globalRead' | 'global';
+  cursor: CursorCompiler | undefined;
+  field?: TraitField;
   storage: object;
 };
 
-/**
- * A trait a walk reads and never writes. Read is a trait of the row, which stays among the walked
- * traits. GlobalRead is the world's value, read once per walk. Interned like a pair's entry.
- */
-export type ReadProjection = {
-  instance: TraitInstance;
-  type: 'read' | 'globalRead';
-  storage: object;
-};
-
-/** An entry that reads a trait of the world, so it is interned for where the trait is stored. */
-export type TraitProjection = TargetProjection | GlobalProjection | ReadProjection;
+/** An entry tied to a trait instance and where it is stored. */
+export type TraitProjection = TargetProjection | ValueProjection;
 
 /** A callback argument that is not a walked trait handed over for writing. */
 export type Projection = TraitProjection | SelectionModifier;
@@ -323,7 +326,7 @@ export type Iterate<R = void> = (
   length: number,
   callback: Callback,
   buffers: IterationBuffers,
-  stores: Store<any>[]
+  stores: ViewBinding['stores']
 ) => R;
 
 export type ViewIterators = {

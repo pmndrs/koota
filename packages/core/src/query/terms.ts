@@ -5,9 +5,10 @@ import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
+import { isTraitField, readField } from '../trait/field';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
-import type { TagTrait, Trait, TraitInstance } from '../trait/types';
+import type { TagTrait, Trait, TraitField, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesMaskWord, readHeld } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
@@ -165,17 +166,21 @@ function ensureQueryFilters(query: QueryInstance) {
 
 /** Bind a predicate to this world's trait store. */
 function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
-  const [trait, predicate] = modifier.inputs;
-  const instance = ensureTraitInstance(ctx, trait);
+  const [input, predicate] = modifier.inputs;
+  const instance = ensureTraitInstance(ctx, typeof input === 'function' ? input : input.trait);
   // A stamped trait reports its writes, which is how a write reaches the query.
   ensureTraitStamps(ctx, instance);
-  const read = bindValueReader(ctx, instance);
+  const read = bindValueReader(ctx, instance, input);
   return { instance, test: (eid) => predicate(read(eid)) };
 }
 
-/** Reuse one complete record when reading a column-backed trait for a predicate. */
-function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
-  const traitCtx = instance.trait[$internal];
+/** Each predicate borrows one buffer for a tuple or a whole schema record. */
+function bindValueReader(ctx: WorldContext, instance: TraitInstance, input: Trait | TraitField) {
+  if (isTraitField(input)) {
+    const tuple = input.stride ? [] : undefined;
+    return (eid: number) => readField(ctx, instance, input, eid, tuple);
+  }
+  const traitCtx = input[$internal];
   if (traitCtx.type !== 'soa') return (eid: number) => traitCtx.get(ctx, eid, instance.store);
   let record: ReturnType<typeof traitCtx.get>;
   return (eid: number) => {
@@ -317,7 +322,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
         for (let j = 0; j < traits.length; j++) ensureTraitInstance(ctx, traits[j]);
       }
     } else {
-      const t = parameter as Trait;
+      const t = isTraitField(parameter) ? parameter.trait : (parameter as Trait);
       required.push(ensureTraitInstance(ctx, t));
     }
   }
@@ -349,7 +354,10 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     values?.length === 1 &&
     masks.length === 4 &&
     parameters.every(
-      (p) => typeof p === 'function' || (isModifier(p) && (p.type === 'where' || p.type === 'read'))
+      (p) =>
+        typeof p === 'function' ||
+        isTraitField(p) ||
+        (isModifier(p) && (p.type === 'where' || p.type === 'read'))
     )
   ) {
     const [generation, required, forbidden] = masks;

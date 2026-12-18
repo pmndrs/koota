@@ -3,6 +3,11 @@ import type { TraitInstance } from '../trait/types';
 import { NumericField } from './numeric';
 import type { Column, NumericColumn, Schema, Store } from './types';
 
+/** A field has one column per page, indexed by archetype or by entity page. */
+export /* @inline @pure */ function fieldPages(store: unknown, key: string): Column[] {
+  return (store as Record<string, Column[]>)[key];
+}
+
 type ColumnPage = Record<string, Column>;
 type PageFactory = (store: Record<string, Column[]>, id: number) => ColumnPage;
 

@@ -261,6 +261,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
         graph.space === sharedSpace ? (ensureSharedStore(trait) as never) : context.createStore();
       instance.splits = false;
       instance.store = store;
+      instance.fieldPages = undefined;
       instance.inArchetype = [];
       const retired = leaveTables(
         graph,
@@ -284,6 +285,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
       while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
       instance.splits = true;
       instance.store = table.store as never;
+      instance.fieldPages = undefined;
       instance.inArchetype = table.inArchetype;
       // Every mark goes with the membership it followed. The column of marks stays, empty, and
       // is filled again if the trait leaves again.

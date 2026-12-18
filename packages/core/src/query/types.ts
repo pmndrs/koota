@@ -8,6 +8,10 @@ import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
   ExtractStore,
+  FieldCursor,
+  FieldPages,
+  FieldValue,
+  TraitField,
   IsTag,
   ReadonlyCursor,
   Stamps,
@@ -21,6 +25,7 @@ import type {
   EntityView,
   OrderedView,
   SortKeySelector,
+  ValueProjection,
   ViewBinding,
   ViewGet,
 } from '../view/types';
@@ -29,7 +34,7 @@ import type { $modifier, $parameters, $query } from './query';
 
 export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
-  Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
+  Trait | TraitField | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
 export type QuerySubscriber = (entity: Entity) => void;
 /** A relation filter runs after every query it reads has finished updating. */
 export type QueryInputs = {
@@ -179,14 +184,19 @@ export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = st
 };
 
 /** Reads one borrowed trait value. The predicate must be pure and must not retain the value. */
-export type ValuePredicate<T extends Trait = Trait> = (value: Readonly<TraitRecord<T>>) => boolean;
+export type ValuePredicate<T extends Trait | TraitField = Trait> = (
+  value: Readonly<T extends TraitField ? FieldValue<T> : T extends Trait ? TraitRecord<T> : never>
+) => boolean;
 
 export type WhereModifier = Modifier<[], 'where'> & {
-  inputs: readonly [Trait, ValuePredicate];
+  inputs: readonly [Trait | TraitField, ValuePredicate];
 };
 
 /** Selects the world's own value of a trait. It joins no membership. */
-export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
+export type GlobalModifier<T extends Trait | TraitField = Trait | TraitField> = Modifier<
+  [],
+  'global'
+> & {
   inputs: readonly [T];
 };
 
@@ -213,7 +223,7 @@ export type TableRow = {
 };
 
 /** A term a walk can be handed read only. */
-export type ReadTerm = Trait | GlobalModifier;
+export type ReadTerm = Trait | TraitField | GlobalModifier;
 
 /**
  * Hands a walk the value of each of its terms read only, in the order given. A trait is required
@@ -443,7 +453,7 @@ export type SelectionLayout = {
  */
 export type ColumnGlobals = {
   writable: boolean;
-  terms: { instance: TraitInstance; at: number }[];
+  terms: { part: ValueProjection; at: number }[];
 };
 
 export type TableEntry = [...any[], Table, number];
@@ -499,17 +509,25 @@ type StoreArguments<
                 Pages
               >,
             ]
-        : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? StoreArguments<R, Pages, true>
-          : First extends GlobalModifier<infer G>
-            ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [ReadonlyCursor<G>]
-              : []
-            : First extends Modifier
-              ? IsNotModifier<First> extends true
-                ? []
-                : StoreArguments<UnwrapModifierData<First>, Pages, Read>
-              : []),
+        : First extends TraitField
+          ? [StoreArgument<FieldPages<First>, Pages>]
+          : First extends ReadModifier<infer R extends ReadTerm[]>
+            ? StoreArguments<R, Pages, true>
+            : First extends GlobalModifier<infer G>
+              ? G extends TraitField
+                ? Pages extends true
+                  ? [FieldCursor<G>]
+                  : []
+                : G extends Trait
+                  ? [Pages, Read, IsTag<G>] extends [true, true, false]
+                    ? [ReadonlyCursor<G>]
+                    : []
+                  : []
+              : First extends Modifier
+                ? IsNotModifier<First> extends true
+                  ? []
+                  : StoreArguments<UnwrapModifierData<First>, Pages, Read>
+                : []),
       ...(Rest extends QueryParameter[] ? StoreArguments<Rest, Pages, Read> : []),
     ]
   : number extends T['length']
