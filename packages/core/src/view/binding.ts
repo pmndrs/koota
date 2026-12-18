@@ -52,7 +52,7 @@ export function refreshViewBinding(binding: ViewBinding) {
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
     if (!('instance' in part)) continue;
-    if (part.storage !== part.instance.trait[$internal].storageKey) moved = true;
+    if (part.storage !== part.instance.context.storageKey) moved = true;
   }
   const chained = scope !== null && scope.nodes !== null;
   const filter = scope === null ? null : scope.rowFilter;
@@ -316,7 +316,7 @@ const projections = new WeakMap<
 function internProjection(instance: TraitInstance, mode: TraitProjection['type']): TraitProjection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
-  const storage = instance.trait[$internal].storageKey;
+  const storage = instance.context.storageKey;
   const entry = modes[mode];
   if (entry !== undefined && entry.storage === storage) return entry;
   return (modes[mode] = { instance, type: mode, storage } as TraitProjection);

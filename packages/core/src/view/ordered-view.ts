@@ -3,7 +3,6 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { listeners } from '../hook/hook';
-import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import {
   addTraitsToView,
@@ -318,7 +317,7 @@ class SortedKeys {
     let reader: ((entities: readonly Entity[]) => void) | undefined;
     let readerEpoch = -1;
     this.collect = (entities) => {
-      const { cursor, get } = trait[$internal];
+      const { cursor, get } = instance.context;
       const store = instance.store;
       if (cursor && entities.length !== 0) {
         if (readerEpoch !== storageEpoch) {

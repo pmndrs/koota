@@ -28,6 +28,7 @@ import {
   trackingReaderSlots,
 } from './graph';
 import { markRow, unmarkRow } from './marks';
+import { sharedSpace } from './space';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
@@ -121,19 +122,27 @@ export function moveArchetypeEntities(
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
       if (!instance.splits || instance.inArchetype[from.id] === true) continue;
-      const write = instance.trait[$internal].rowAccessors!.write;
+      const write = instance.context.rowAccessors!.write;
       if (write !== undefined) {
         for (let row = first; row < first + count; row++)
           write(instance.store, to.id, row, undefined);
       }
       instance.version++;
     }
+    // A shared world weighs the cost of one batch. An isolated world counts the same removals
+    // as a listener sees, in the order each trait crosses its threshold within the batch.
+    const removals = graph.space === sharedSpace ? 1 : count;
+    let reviews: TraitInstance[] | undefined;
     for (let i = 0; i < removed.length; i++) {
       const instance = removed[i];
       if (!instance.splits || instance.inArchetype[from.id] !== true) continue;
-      // Leaving together is one move, so the review that weighs moves counts it once.
-      if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+      instance.removes += removals;
+      if (instance.removes >= instance.reviewAt) (reviews ??= []).push(instance);
       dropTableMembership(instance);
+    }
+    if (reviews) {
+      reviews.sort((a, b) => a.reviewAt - a.removes - (b.reviewAt - b.removes));
+      for (const instance of reviews) requestReview(ctx, instance);
     }
   }
 }
@@ -145,7 +154,7 @@ function holdArchetypeTrait(
   length: number,
   instance: TraitInstance
 ) {
-  const add = instance.trait[$internal].add;
+  const add = instance.context.add;
   const { masks, bitflag, store } = instance;
   for (let n = 0; n < length; n++) {
     const entities = archetypes[n].entities;
@@ -160,7 +169,7 @@ function holdArchetypeTrait(
 
 /** Takes a trait stored by entity id from each entity of the archetypes that holds it. */
 function dropArchetypeTrait(archetypes: Archetype[], length: number, instance: TraitInstance) {
-  const remove = instance.trait[$internal].remove;
+  const remove = instance.context.remove;
   const { masks, bitflag, store } = instance;
   for (let n = 0; n < length; n++) {
     const entities = archetypes[n].entities;
@@ -208,7 +217,7 @@ export function addSparseTraits(
 ) {
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
-    const add = instance.trait[$internal].add;
+    const add = instance.context.add;
     if (add !== noop) add(ctx, eid, instance.store, values[i]);
   }
   const pageId = eid >>> 10;
@@ -239,7 +248,7 @@ export function removeSparseTraits(
   const slot = (eid & 1023) << 2;
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
-    const remove = instance.trait[$internal].remove;
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
     instance.masks[pageId][slot] &= ~instance.bitflag;
     instance.membership++;
@@ -322,7 +331,7 @@ function moveRecords(
   let tableAdds = false;
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
-    const context = instance.trait[$internal];
+    const context = instance.context;
     if (!instance.splits) context.add(ctx, eid, instance.store, values[i]);
     else {
       tableAdds = true;
@@ -343,20 +352,20 @@ function moveRecords(
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
       if (!instance.splits) continue;
-      instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, values[i]);
+      instance.context.rowAccessors!.write?.(instance.store, to.id, row, values[i]);
     }
   }
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
-    const remove = instance.trait[$internal].remove;
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
   }
 }
 
 /* Only initializers may call user code. Finish them before placing the first row. */
 export function placeWithOneTrait(ctx: WorldContext, entity: Entity, trait: Trait, value: unknown) {
-  const context = trait[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? ensureTraitInstance(ctx, trait);
+  const context = instance.context;
   const graph = ctx.archetypes;
   const eid = getEntityId(entity);
   if (!instance.splits) return placeOneSparseTrait(ctx, entity, instance, value);
@@ -381,7 +390,7 @@ function placeOneSparseTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  instance.context.add(ctx, eid, instance.store, value);
   placeRow(ctx.archetypes, ctx.archetypes.root, entity, eid);
   holdEntityMembership(eid, instance);
   return instance;
@@ -440,7 +449,7 @@ function readSpawnValues(ctx: WorldContext, eid: number, list: SpawnList, config
       const bare = typeof config === 'function';
       const value = bare ? undefined : (config as TraitTuple)[1];
       const instance = instances[i];
-      const context = instance.trait[$internal];
+      const context = instance.context;
       if (!instance.splits) context.add(ctx, eid, instance.store, value);
       else if (!bare || !context.direct) configs[i] = context.rowAccessors!.init(value);
     }
@@ -454,7 +463,7 @@ function readSpawnValues(ctx: WorldContext, eid: number, list: SpawnList, config
 function discardSparseValues(eid: number, instances: TraitInstance[], count: number) {
   for (let i = 0; i < count; i++) {
     const instance = instances[i];
-    if (!instance.splits) instance.trait[$internal].remove(eid, instance.store);
+    if (!instance.splits) instance.context.remove(eid, instance.store);
   }
 }
 
@@ -464,7 +473,7 @@ function writeSpawnValues(list: SpawnList, row: number, records: unknown[]) {
   for (let i = 0; i < instances.length; i++) {
     const record = records[i];
     const instance = instances[i];
-    const context = instance.trait[$internal];
+    const context = instance.context;
     if (!instance.splits || (context.direct && record === traits[i])) continue;
     context.rowAccessors!.write?.(instance.store, archetype.id, row, record);
   }
@@ -569,7 +578,7 @@ export function addTableTrait(
   value: unknown
 ) {
   const graph = ctx.archetypes;
-  const traitCtx = instance.trait[$internal];
+  const traitCtx = instance.context;
   const accessors = traitCtx.rowAccessors!;
   // A tag stores nothing, so it has no record to make or write.
   const write = accessors.write;
@@ -603,7 +612,7 @@ export function addEntityTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  instance.context.add(ctx, eid, instance.store, value);
   holdEntityMembership(eid, instance);
 
   if (
@@ -649,7 +658,7 @@ export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: Tr
 /** The references the value holds are let go where it stands and the mask records the loss. */
 export function removeEntityTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const eid = getEntityId(entity);
-  const remove = instance.trait[$internal].remove;
+  const remove = instance.context.remove;
   if (remove !== noop) remove(eid, instance.store);
   dropEntityMembership(eid, instance);
 

@@ -90,7 +90,7 @@ function resolveSpawnList(
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     list.traits[i] = trait;
     list.instances[i] = instance;
-    if (!instance.splits || !trait[$internal].direct) list.direct = false;
+    if (!instance.splits || !instance.context.direct) list.direct = false;
     if (instance.splits) list.archetype = stepArchetype(graph, list.archetype, instance);
   }
   while (list.traits.length > configs.length) {

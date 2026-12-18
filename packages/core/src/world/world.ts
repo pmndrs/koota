@@ -56,7 +56,7 @@ import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
-import { clearTraitInstances } from '../trait/registry';
+import { clearTraitInstances, getStorage } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
@@ -439,6 +439,10 @@ const worldMethods: ThisType<World> = {
   query,
 
   queryFirst,
+
+  getStorage(trait: Trait) {
+    return getStorage(this[$internal], trait);
+  },
 
   onEnter(
     args: Query<QueryParameter[]> | QueryParameter[],

@@ -169,7 +169,7 @@ function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilte
 
 /** Reuse one complete record when reading a column-backed trait for a predicate. */
 function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
-  const traitCtx = instance.trait[$internal];
+  const traitCtx = instance.context;
   if (traitCtx.type !== 'soa') return (eid: number) => traitCtx.get(ctx, eid, instance.store);
   let record: ReturnType<typeof traitCtx.get>;
   return (eid: number) => {

@@ -96,9 +96,11 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * wrap a loop that makes one in world.defer. The array is reused by the next call.
    * Each tuple holds the selected columns and Read(Global(T)) values, then the table and its
    * offset, the number of rows in the tables before it in this result.
-   * Requires whole tables and keeps the query's row traits in table storage. The first call
-   * can move rows and invalidate other columns. If a walk, hook or another world's defer
-   * scope blocks the move, the call throws and retries the move when that scope ends.
+   * Requires whole tables. In isolated worlds, a sparse filter or column throws. Pin the
+   * row traits with setStorage('table') before use to guarantee whole tables.
+   * In worlds with entity methods the first call can restore and reserve table storage,
+   * invalidating other columns. If a walk, hook or another world's defer scope blocks the
+   * move, the call throws and retries the move when that scope ends.
    * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
   tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
@@ -401,7 +403,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   walks: number;
   /** The query requested tables, so every row trait it names must stay in the tables. */
   usesTables: boolean;
-  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
+  /** The next walk count that triggers a storage review. Zero disables reviews in isolated worlds. */
   reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
@@ -489,7 +491,7 @@ export type QueryLayout = {
   entities: readonly Entity[];
 };
 
-export type QueryLayoutCache = QueryLayout & { version: number };
+export type QueryLayoutCache = { version: number; pages: QueryLayout | null };
 
 export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, false>;
 

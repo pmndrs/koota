@@ -1,3 +1,4 @@
+import { sharedSpace } from '../archetype/space';
 import { syncTraitQuiet } from '../archetype/graph';
 import { runAtRest } from '../command/buffer';
 import { listeners } from '../hook/hook';
@@ -94,7 +95,7 @@ export function registerQuery<T extends QueryParameter[]>(
     counted: 0,
     walks: 0,
     usesTables: false,
-    reviewWalks: 16,
+    reviewWalks: ctx.archetypes.space === sharedSpace ? 16 : 0,
     countedAt: -1,
     traitless: false,
     viewBindings: [],

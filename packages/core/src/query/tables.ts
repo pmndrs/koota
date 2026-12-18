@@ -1,8 +1,8 @@
+import { sharedSpace } from '../archetype/space';
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
-import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
 import { requestTable } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
@@ -60,9 +60,8 @@ function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
  * Checks that a selection can be handed out as whole tables and gives its layout the cache that
  * keeps them.
  *
- * Every trait the query names has to be in the tables, and the query keeps them there for as long
- * as it lives. One that the trait domain moved out is brought back first, which moves rows, so it
- * needs a world where no walk or hook holds a row.
+ * A shared query reserves its row traits in tables and can restore them when no rows are held.
+ * In an isolated world a query can only use the whole tables it already matches.
  */
 function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
   let layout = binding.layout!;
@@ -77,12 +76,14 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
     );
   }
   if (query.nodes === null) throw createPartialTablesError(query);
+  const shared = query.ctx.archetypes.space === sharedSpace;
   const columns = binding.instances.length;
   if (isPartial(query, layout, columns)) {
+    if (!shared) throw createPartialTablesError(query);
     const named = query.traitInstances;
     // Declared storage and machine states cannot move.
     for (let i = 0; i < named.length; i++) {
-      if (!named[i].splits && !isMovable(named[i].trait[$internal])) {
+      if (!named[i].splits && !isMovable(named[i].context)) {
         throw createPartialTablesError(query);
       }
     }
@@ -99,7 +100,7 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
       );
     }
   }
-  query.usesTables = true;
+  query.usesTables = shared;
   return (layout.tables = {
     revision: -1,
     entries: [],
@@ -114,7 +115,7 @@ function restoreTables(query: QueryInstance) {
   const { ctx, traitInstances } = query;
   for (const instance of traitInstances) {
     if (instance.splits) continue;
-    const blocked = requestTable(ctx, instance.trait);
+    const blocked = requestTable(ctx, instance);
     if (blocked === undefined) continue;
     runAtRest(blocked, () => {
       if (ctx.queriesHashMap.get(query.hash) === query) restoreTables(query);
@@ -131,7 +132,7 @@ function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unk
   const terms = globals.terms;
   for (let i = 0; i < terms.length; i++) {
     const { instance, at } = terms[i];
-    if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
+    if (at < 0 || instance.context.cursor !== undefined) continue;
     for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
   }
 }
@@ -186,12 +187,17 @@ function refreshTables(
   cache.revision = ctx.archetypes.revision;
 }
 
-/** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
+/** Point to the sparse row trait when a storage declaration could make whole tables possible. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
-    const { kind, machine, storage } = instance.trait[$internal];
+    const { kind, machine, storage } = instance.context;
     return kind === 'trait' && machine === undefined && storage === 'sparse';
   });
+  if (sparse && query.ctx.archetypes.space !== sharedSpace) {
+    return new Error(
+      `Koota: tables() requires whole tables. Trait ${sparse.trait.id} is sparse. Use setStorage('table') before use, or use each().`
+    );
+  }
   return new Error(
     sparse === undefined
       ? 'Koota: tables() requires whole tables. Use each() when only some rows match.'
@@ -210,7 +216,7 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
     const { instance, at } = globals.terms[i];
     if (!holdsTrait(ctx, eid, instance)) return;
     if (at < 0) continue;
-    const { cursor, get } = instance.trait[$internal];
+    const { cursor, get } = instance.context;
     if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
     else {
       const copy = (values[i] ??= cursor.createCopy());

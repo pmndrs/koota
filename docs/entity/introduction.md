@@ -164,5 +164,6 @@ entity.get(Position)
 >
 > - An isolated world owns everything it allocates, so it is freed when you drop the last reference. Other worlds are held by the shared table until `world.destroy()` is called.
 > - Each isolated world numbers its entities from zero, so an entity only means something to the world that spawned it.
+> - An isolated world chooses storage from its own structural changes. Extra query walks, passive listeners and activity in other worlds leave its row order alone. Reading a shared tracking query still consumes its reports.
 > - Importing `koota/isolated` removes the methods from the `Entity` type across the whole program. Everything else is imported from `koota` as usual, and the React and Svelte bindings work unchanged.
 > - Create all of your worlds from `koota/isolated` or none of them. An entity method called on an entity of an isolated world is not caught, and reaches whichever ordinary world holds that id.

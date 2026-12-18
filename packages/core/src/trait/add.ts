@@ -58,7 +58,7 @@ export function addOneTrait(ctx: WorldContext, entity: Entity, config: Configura
           if (ctx.unsettled) settleWorld(ctx);
         }
       } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
-        const add = trait[$internal].add;
+        const add = instance.context.add;
         if (add !== noop) add(ctx, eid, instance.store, undefined);
         holdEntityMembership(eid, instance);
       }
@@ -378,7 +378,7 @@ function applyAttachTrait(ctx: WorldContext, entity: Entity, config: Configurabl
     return;
   }
   if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
-  const traitCtx = trait[$internal];
+  const traitCtx = instance.context;
   if (isTraitQuiet(instance) && traitCtx.direct && value === undefined) {
     if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
     holdEntityMembership(eid, instance);
@@ -439,7 +439,7 @@ export /* @inline */ function upsertTrait(
   if (ctx.deferDepth === 0 && typeof trait === 'function' && hasTraitMembership(ctx, entity, trait)) {
     // Upsert takes no callback, so the value is written as given.
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+    instance.context.set(ctx, getEntityId(entity), instance.store, value);
     notifyTraitChanged(ctx, entity, instance);
   } else /* @cold */ {
     // Pairs and additions run out of line so the present trait write stays small enough to inline.
@@ -458,7 +458,7 @@ export function applyUpsertTrait(
   if (typeof trait === 'function') {
     const instance = getTraitInstance(ctx.traitInstances, trait);
     if (instance !== undefined && hasTraitMembership(ctx, entity, trait)) {
-      trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+      instance.context.set(ctx, getEntityId(entity), instance.store, value);
       notifyTraitChanged(ctx, entity, instance);
     } else {
       applyAddOne(ctx, entity, [trait, value]);

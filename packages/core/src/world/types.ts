@@ -218,6 +218,8 @@ export type World = {
   destroy(entity: Entity): void;
   destroy(): void;
   reset(): void;
+  /** Where this world stores the trait, or where it would start if first used now. */
+  getStorage(trait: Trait): Trait['storage'];
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
    * Spawns, adds, removals, destroys and machine transitions apply in call order when the
