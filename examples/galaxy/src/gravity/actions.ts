@@ -1,16 +1,17 @@
-import { createActions, createQuery, type Entity, R } from 'koota';
+import { createActions, createQuery, type Entity, Global, R } from 'koota';
 import { Acceleration, Mass, Position } from '../bodies/traits';
-import { Clock } from '../time/traits';
+import { Clock, Time } from '../time/traits';
 import { slotOf } from '../tree/order';
 import { updateTree } from '../tree/pool';
 import { withTree } from '../tree/view';
 import { run } from '../workers/pool';
 import { Workers } from '../workers/traits';
 import { OPENING_ANGLE, SOFTENING } from './config';
+import { solveGravity } from './forces';
 import { Drift } from './traits';
 import { gravityTree, orderBranches } from './tree/build';
 import { refit, refitBranches, type RefitWork } from './tree/refit';
-import { type GravityView, potentialAt } from './tree/search';
+import { gravitySources, type GravityView, potentialAt } from './tree/search';
 
 export const gravityBodies = createQuery(Position, Mass, Acceleration, Clock);
 
@@ -45,6 +46,20 @@ export const gravityActions = createActions((world) => {
         refit(work, nodeData.batchEnd[batches - 1], state.nodeCount);
         visit?.(view);
       });
+    },
+
+    /** Give the workers the due rows of each table so they can write accelerations in place. */
+    pullActive: (view: GravityView) => {
+      const { active: rows } = view.order;
+      const pool = world.get(Workers);
+      const sources = gravitySources(view);
+      const pulled = bodies.select(R(Position), Acceleration, R(Clock, Global(Time)));
+      for (const [position, acceleration, { end }, { now }, table] of pulled.tables()) {
+        let count = 0;
+        for (let row = 0; row < table.count; row++) if (end[row] === now) rows[count++] = row;
+        if (!count) continue;
+        run(pool, { kind: 'gravity', sources, position, acceleration, rows, count }, solveGravity);
+      }
     },
 
     /** Correct the tree potential for the moving body and each target using the same mass sample. */

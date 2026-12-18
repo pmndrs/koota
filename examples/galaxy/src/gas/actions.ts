@@ -20,7 +20,7 @@ import { soundSpeedOf } from '../units';
 import { COURANT } from './config';
 import { kernel, NEIGHBORS } from './kernel';
 import { Gas, GasForce, GasParticle, GasStep } from './traits';
-import { gasTree, linkSiblings } from './tree/build';
+import { gasTree, linkSiblings, refreshReach } from './tree/build';
 import { findEnough, gasSearch, gasSources, type GasView, type Search } from './tree/search';
 
 export const gasBodies = createQuery(Position, Velocity, Mass, Acceleration, Gas, Clock);
@@ -34,13 +34,14 @@ type Give = (
   metals: number
 ) => boolean;
 
+// The solve returns the number of sleeping neighbors in the cut list.
 type GasSolve = (
   view: GasView,
   particles: Columns<typeof GasParticle>,
   forces: Columns<typeof GasForce>,
   steps: Columns<typeof GasStep>,
   count: number
-) => void;
+) => number;
 
 export const gasActions = createActions((world) => {
   const bodies = world.query(gasBodies);
@@ -86,6 +87,48 @@ export const gasActions = createActions((world) => {
     return active;
   }
 
+  function applyForces(
+    { order, pointData }: GasView,
+    particles: Columns<typeof GasParticle>,
+    forces: Columns<typeof GasForce>,
+    steps: Columns<typeof GasStep>,
+    count: number,
+    cuts: number
+  ) {
+    const { active, entity, sourceIndex } = order;
+    // Active slots follow the same table order as the worker input columns.
+    const output = bodies.select(Gas, Acceleration, Clock);
+    let n = 0;
+    for (const [particle, acceleration, clock, table, offset] of output.tables()) {
+      while (n < count) {
+        const i = active[n];
+        const source = sourceIndex[i];
+        const row = source - offset;
+        if (row >= table.count) break;
+        n++;
+        particle.smoothing[row] = pointData.h[i];
+        particle.density[row] = particles.density[source];
+        particle.pressure[row] = particles.pressure[source];
+        particle.soundSpeed[row] = particles.sound[source];
+        particle.balsara[row] = particles.balsara[source];
+        particle.energyRate[row] = forces.heating[i];
+        acceleration.x[row] += forces.ax[i];
+        acceleration.y[row] += forces.ay[i];
+        acceleration.z[row] += forces.az[i];
+        clock.limit[row] = steps.limit[i];
+      }
+    }
+
+    // Rung hooks may move a body between tables. Finish all writes before they run.
+    if (!cuts) return;
+    world.defer(() => {
+      for (let n = 0; n < cuts; n++) {
+        const i = steps.cut[n];
+        shortenStep(entity[i], steps.limit[i]);
+      }
+    });
+  }
+
   /**
    * Ends a particle's step sooner, which wakes it early. Its first half step of heating assumed
    * the longer step, so the part beyond the new end is taken back, as its kick is.
@@ -115,7 +158,7 @@ export const gasActions = createActions((world) => {
   }
 
   return {
-    /** Refresh positions for neighbor searches and lend the columns to a force solve. */
+    /** Refresh the gas tree and, when given a solver, apply its forces and step limits. */
     refreshTree(rebuild = false, solve?: GasSolve) {
       const tree = gasTree(world);
       const built = updateTree(tree, bodies.select(R(Position)), rebuild);
@@ -126,7 +169,10 @@ export const gasActions = createActions((world) => {
         const scratch = tree.points.select(GasParticle, GasForce, GasStep);
         for (const [particles, forces, steps] of scratch.tables()) {
           const count = gatherParticles(view, particles, steps);
-          solve(view, particles, forces, steps, count);
+          // Sleeping kernels still move with their particles.
+          if (!count) return refreshReach(view);
+          const cuts = solve(view, particles, forces, steps, count);
+          applyForces(view, particles, forces, steps, count, cuts);
         }
       });
     },

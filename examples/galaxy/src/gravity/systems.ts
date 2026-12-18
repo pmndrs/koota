@@ -1,14 +1,10 @@
 import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
-import { Acceleration, Position } from '../bodies/traits';
+import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
-import { Active, Clock, Time } from '../time/traits';
-import { run } from '../workers/pool';
-import { Workers } from '../workers/traits';
+import { Active, Clock } from '../time/traits';
 import { gravityActions, gravityBodies } from './actions';
 import { ACCURACY, SOFTENING } from './config';
-import { solveGravity } from './forces';
 import { Drift } from './traits';
-import { gravitySources } from './tree/search';
 
 /** Every body contributes mass. Only bodies whose step ends now receive a new acceleration. */
 export function updateGravity(world: World) {
@@ -16,19 +12,7 @@ export function updateGravity(world: World) {
   const gravity = gravityActions(world);
   const full = timeActions(world).allActive(bodies);
 
-  gravity.refreshTree(full, (view) => {
-    // Workers read and write each body's table directly, so a table's due rows are the work.
-    const { active: rows } = view.order;
-    const pool = world.get(Workers);
-    const sources = gravitySources(view);
-    const pulled = bodies.select(R(Position), Acceleration, R(Clock, Global(Time)));
-    for (const [position, acceleration, { end }, { now }, table] of pulled.tables()) {
-      let count = 0;
-      for (let row = 0; row < table.count; row++) if (end[row] === now) rows[count++] = row;
-      if (!count) continue;
-      run(pool, { kind: 'gravity', sources, position, acceleration, rows, count }, solveGravity);
-    }
-  });
+  gravity.refreshTree(full, gravity.pullActive);
   if (bodies.length === 0) return;
 
   // Distant groups pull as one mass, so forces may not cancel. Reuse the last full step's drift.

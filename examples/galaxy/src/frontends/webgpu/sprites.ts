@@ -1,4 +1,4 @@
-import { type Cursor, R, type ReadonlyColumns, type World } from 'koota';
+import { type Cursor, R, type World } from 'koota';
 import { vec3 } from 'math/view';
 import { Mass, Position, Velocity } from '../../bodies/traits';
 import { Gas } from '../../gas/traits';
@@ -7,15 +7,6 @@ import { Star } from '../../stars/traits';
 import { KM_PER_S } from '../../units';
 import { measureStars, stellarWidth } from './stellar-density';
 import { Sprite } from './traits';
-
-/** Narrows three columns of doubles into one of single precision. */
-function narrow(into: Float32Array, { x, y, z }: ReadonlyColumns<typeof Position>, count: number) {
-  for (let row = 0; row < count; row++) {
-    into[row * 3] = x[row];
-    into[row * 3 + 1] = y[row];
-    into[row * 3 + 2] = z[row];
-  }
-}
 
 /**
  * Spreads a star cluster's samples as it ages and stretches them along its orbit. Its light comes
@@ -45,18 +36,20 @@ function spreadStar(sprite: Cursor<typeof Sprite>, age: number, vx: number, vy: 
  * cluster with its age and how far it has spread.
  */
 export function placeLuminous(world: World) {
-  const clouds = world.query(Sprite, R(Position, Gas, Mass, Velocity));
-  for (const [sprite, position, gas, mass, velocity, { count }] of clouds.tables()) {
-    narrow(sprite.position, position, count);
-    narrow(sprite.drift, velocity, count);
-    for (let row = 0; row < count; row++) {
-      sprite.size[row] = 2 * gas.smoothing[row];
-      sprite.state[row * 4] = gas.density[row];
-      sprite.state[row * 4 + 1] = gas.energy[row];
-      sprite.state[row * 4 + 2] = gas.metals[row];
-      sprite.state[row * 4 + 3] = mass.value[row];
-    }
-  }
+  world
+    .query(Sprite, R(Position, Gas, Mass, Velocity))
+    .each((sprite, position, gas, mass, velocity) => {
+      vec3.set(sprite.position, position.x, position.y, position.z);
+      vec3.set(sprite.drift, velocity.x, velocity.y, velocity.z);
+      sprite.size = 2 * gas.smoothing;
+
+      const state = sprite.state;
+      state.$0 = gas.density;
+      state.$1 = gas.energy;
+      state.$2 = gas.metals;
+      state.$3 = mass.value;
+    });
+
   measureStars(world);
   world.query(Sprite, R(Position, Velocity, Star)).each((sprite, { x, y, z }, velocity, { age }) => {
     vec3.set(sprite.position, x, y, z);
@@ -66,8 +59,7 @@ export function placeLuminous(world: World) {
 
 /** Moves the dark matter's sprites to where it is. A frontend skips this while it is hidden. */
 export function placeDarkMatter(world: World) {
-  const halo = world.query(Sprite, R(Position), DarkMatter);
-  for (const [sprite, position, { count }] of halo.tables()) {
-    narrow(sprite.position, position, count);
-  }
+  world.query(Sprite, R(Position), DarkMatter).each((sprite, { x, y, z }) => {
+    vec3.set(sprite.position, x, y, z);
+  });
 }
