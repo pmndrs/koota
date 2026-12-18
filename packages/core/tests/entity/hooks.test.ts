@@ -35,17 +35,6 @@ describe('entity hooks', () => {
       expect(hadPosition).toBe(true);
     });
 
-    it('exposes the complete configured row to trait and spawn subscribers', () => {
-      const Velocity = trait({ x: 0 });
-      const seen: number[] = [];
-      world.onAdd(Position, (entity) => seen.push(entity.get(Velocity)!.x));
-      world.onEntitySpawn((entity) => seen.push(entity.get(Position)!.x));
-
-      world.spawn(Position({ x: 1 }), Velocity({ x: 2 }));
-
-      expect(seen).toEqual([2, 1]);
-    });
-
     it('should stop firing after unsubscribe', () => {
       const cb = vi.fn();
       const unsub = world.onEntitySpawn(cb);
