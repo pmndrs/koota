@@ -15,6 +15,20 @@ import type { NumericArray, NumericDescriptor, NumericInfo } from './numeric';
 export type NumericColumn = NumericArray['prototype'];
 export type Column = unknown[] | NumericColumn;
 
+/**
+ * The columns of one field that its readers by entity id read, in the stores that worlds with
+ * entity methods share. Each list is filled when its store is made and is the store's own from
+ * then on, so the readers follow it as it grows. Until then it holds no column.
+ */
+export type FieldColumns = {
+  key: string;
+  trait: number;
+  /** By archetype, in the trait's table. */
+  tables: (Column | undefined)[];
+  /** By entity page, in the store kept by entity id. */
+  sparse: (Column | undefined)[];
+};
+
 // The prototype accepts either backing buffer. The length constructor always uses ArrayBuffer.
 type NumericStorage<A extends NumericArray, S extends boolean> = S extends true
   ? A['prototype']

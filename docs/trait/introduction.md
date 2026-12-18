@@ -250,7 +250,7 @@ units.select(hp, Global(Time.field.delta)).each((value, dt) => draw(value, dt))
 const LowHealth = Where(hp, (value) => value < 20)
 ```
 
-`entity.get` and `world.get` return `undefined` when the trait is absent. A view's `get` requires a matching entity that holds the selected traits. A field in `tables()` returns its column. Scalar fields pass their value to `each` and view lookups. For a tuple, entity and world reads return a snapshot, while a view lends a read-only tuple cursor.
+`entity.get` and `world.get` return `undefined` when the trait is absent. A view's `get` requires a matching entity that holds the selected traits. A field in `tables()` returns its column. Scalar fields pass their value to `each` and view lookups. For a tuple, entity and world reads return a snapshot, while a view lends a read-only tuple cursor. Pass an array you own as the last argument, as in `unit.get(position, out)`, and the tuple is copied into it without allocating.
 
 Fields are read-only. Write to `Health` to change HP. A write to any field of `Health` can recheck `LowHealth`. A field passed to `Global` reads the world value once per walk. Field names such as `Player.field.name` and `Line.field.length` work like any other key.
 

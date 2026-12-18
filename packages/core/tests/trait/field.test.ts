@@ -245,6 +245,26 @@ describe('field selectors', () => {
     expect(world.query(Where(xy, ([x]) => x === 1)).first).toBe(a);
   });
 
+  it.each(['table', 'sparse'] as const)('copies a %s tuple into an array it is given', (storage) => {
+    const Point = trait({ xy: [1, 2], z: 3 }).setStorage(storage);
+    const { xy } = Point.field;
+    const world = createWorld();
+    worlds.push(world);
+    world.add(Point({ xy: [8, 9] }));
+    const point = world.spawn(Point({ xy: [4, 5] }));
+    const bare = world.spawn();
+    const out: [number, number] = [0, 0];
+    expect(point.get(xy, out)).toBe(out);
+    expect(out).toEqual([4, 5]);
+    point.set(Point, { xy: [6, 7] });
+    expect(world.get(point, xy, out)).toBe(out);
+    expect(out).toEqual([6, 7]);
+    expect(world.get(xy, out)).toBe(out);
+    expect(out).toEqual([8, 9]);
+    expect(bare.get(xy, out)).toBeUndefined();
+    expect(out).toEqual([8, 9]);
+  });
+
   it.each(['table', 'sparse'] as const)('reads a %s world tuple once per walk', (storage) => {
     const Camera = trait({ zoom: 1, eye: [2, 3], target: [4, 5] }).setStorage(storage);
     const Point = trait({ x: 1 });

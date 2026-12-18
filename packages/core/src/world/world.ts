@@ -212,19 +212,19 @@ function getOtherForm(
     return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
   }
   if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-    // A field of one value has two readers by entity id, picked as a trait's are.
+    // A field has two readers by entity id, picked as a trait's are.
     const moved = (second as EntityAccess)[$movedRead];
     if (moved !== undefined) {
       if (ctx.traitInstances[(second as TraitField).trait.id] === undefined) return undefined;
       const eid = getEntityId(first);
       return (second as EntityAccess)[$movedSparse] === true
-        ? moved(eid)
-        : (second as EntityAccess)[$read]!(eid);
+        ? moved(eid, out)
+        : (second as EntityAccess)[$read]!(eid, out);
     }
   }
   // The second argument is no trait here, so it is a field or a pair.
   return isTraitField(second)
-    ? getFieldValue(ctx, first, second)
+    ? getFieldValue(ctx, first, second, out as unknown[] | undefined)
     : getRelationPairRecord(ctx, first, second as RelationPair, out);
 }
 

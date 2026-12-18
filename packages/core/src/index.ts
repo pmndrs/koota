@@ -108,6 +108,7 @@ export type {
   TraitOut,
   TraitInit,
   TraitField,
+  FieldOut,
   FieldValue,
   FieldCursor,
   TraitRecord,

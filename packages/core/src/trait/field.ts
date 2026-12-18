@@ -1,10 +1,10 @@
-import { readArchetypeId, readRow } from '../archetype/row-pages';
-import { sharedRows, sharedSpace } from '../archetype/space';
+import { sharedRows } from '../archetype/space';
 import { sharedPageOwners } from '../entity/page-allocator';
 import { $held, $internal, $movedRead, $movedSparse, $read, $stable } from '../internal';
+import { noop } from '../storage/accessors';
 import { getStride } from '../storage/schema';
 import { fieldPages } from '../storage/stores';
-import type { Column, EntityAccess } from '../storage/types';
+import type { EntityAccess, FieldColumns } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { Trait, TraitField, TraitInstance } from './types';
 
@@ -31,8 +31,8 @@ function createField(trait: Trait, key: string): TraitField {
 
 /**
  * A field reference. Its readers by entity are laid out as a trait's are, so entity.get picks
- * one the same way: the first reads the tables and the second reads by entity id. Only a field
- * of one value has them. A tuple is read through the world.
+ * one the same way: the first reads the tables and the second reads by entity id. A tuple's
+ * readers copy it into a new array, or into the one they are given.
  */
 class Field {
   // Declared only. An emitted class field is written twice, and V8 folds a field written once.
@@ -44,8 +44,8 @@ class Field {
   declare index: number;
   declare [$stable]: true;
   declare [$internal]: TraitField[typeof $internal];
-  declare [$read]: ((eid: number) => unknown) | undefined;
-  declare [$movedRead]: ((eid: number) => unknown) | undefined;
+  declare [$read]: (eid: number, out?: unknown[]) => unknown;
+  declare [$movedRead]: (eid: number, out?: unknown[]) => unknown;
 
   constructor(trait: Trait, key: string) {
     const context = trait[$internal];
@@ -62,10 +62,19 @@ class Field {
       globalModifier: undefined,
       valueModifiers: undefined,
     };
-    const columns: FieldColumns | undefined =
-      this.stride === 0 ? { context, key, tables: [undefined], sparse: [undefined] } : undefined;
-    this[$read] = columns && bindTableReader(sharedRows, columns);
-    this[$movedRead] = columns && bindEntityReader(context.sharedMask, columns);
+    const stride = this.stride;
+    // Each list starts as it will be once filled, an array of columns and gaps, so a reader sees
+    // one kind of array.
+    const columns: FieldColumns = { key, trait: trait.id, tables: [undefined], sparse: [undefined] };
+    context.fieldColumns.push(columns);
+    this[$read] =
+      stride === 0
+        ? bindTableReader(sharedRows, columns)
+        : compileTupleReader(stride, 'table')(sharedRows, columns, noop);
+    this[$movedRead] =
+      stride === 0
+        ? bindEntityReader(context.sharedMask, columns)
+        : compileTupleReader(stride, 'entity')(context.sharedMask, columns, noop, findSparsePages);
   }
 
   /**
@@ -107,13 +116,6 @@ export function readField(
 }
 
 /**
- * What the readers of a field keep. Entity methods share these pages across worlds. A field can
- * be selected before registration, so each list starts with no column and is found by the first
- * read that misses. Storage moves keep both lists. Only their pages change as worlds come and go.
- * A list starts as it will be once found, an array of columns and gaps, so a reader sees one
- * kind of array.
- */
-/**
  * The pages of each field of an instance's store, in the order of the schema. The instance keeps
  * the list from its first field read until its store changes, and a field finds its own pages
  * there by position.
@@ -125,55 +127,88 @@ function listFieldPages(instance: TraitInstance) {
   ));
 }
 
-type FieldColumns = {
-  context: Trait[typeof $internal];
-  key: string;
-  tables: (Column | undefined)[];
-  sparse: (Column | undefined)[];
-};
-
-/** Everything a reader closes over is a parameter, which is read without a check. */
+/**
+ * The reader of one value from the tables. An entity that is not placed, or whose table lacks the
+ * trait, has no column. Everything a reader closes over is a parameter, which is read without a
+ * check.
+ */
 function bindTableReader(rows: Uint32Array[], columns: FieldColumns) {
   return (eid: number) => {
     const row = rows[eid >>> 10],
       slot = (eid << 22) >>> 21,
       id = row[slot];
     const column = columns.tables[id];
-    if (id === 0 || column === undefined) return findTableValue(columns, eid);
+    if (id === 0 || column === undefined) return;
     return column[row[slot + 1]];
   };
 }
 
+/** The reader of one value by entity id, for an entity the trait's mask says holds it. */
 function bindEntityReader(mask: Trait[typeof $internal]['sharedMask'], columns: FieldColumns) {
   return (eid: number) => {
     const page = eid >>> 10,
       offset = eid & 1023;
     if ((mask.table[page][offset << 2] & mask.bit) === 0) return;
-    const column = columns.sparse[page];
-    return column === undefined ? findSparseValue(columns, eid) : column[offset];
+    const column = columns.sparse[page] ?? findSparsePages(columns, eid)[page];
+    return column[offset];
   };
 }
 
+type TupleReader = (eid: number, out?: unknown[]) => unknown;
+type TupleReaderFactory = (
+  source: unknown,
+  columns: FieldColumns,
+  miss: () => void,
+  find?: typeof findSparsePages
+) => TupleReader;
+
+// One factory per tuple length and kind of storage, shared by every field of that length.
+const tupleReaders = new Map<string, TupleReaderFactory>();
+
 /**
- * A table read that found no column. The trait has no table until a world with entity methods
- * uses it. Once it is found, the entity is not placed or does not hold the trait.
+ * The reader of a tuple field. It finds the column as the reader of one value does, from the rows
+ * of the tables or from the trait's mask by entity id, and copies the tuple element by element
+ * into out or into a new array. An entity with no tuple to read leaves through a call that has
+ * never run, which V8 takes as a path that is not there, so the new array of a read that only
+ * looks at its elements is never made.
  */
-function findTableValue(columns: FieldColumns, eid: number) {
-  if (columns.tables[0] !== undefined) return;
-  const store = sharedSpace.tables.get(columns.context.id)?.store;
-  if (store === undefined) return;
-  columns.tables = fieldPages(store, columns.key);
-  const id = readArchetypeId(sharedRows, eid);
-  return id === 0 ? undefined : columns.tables[id]?.[readRow(sharedRows, eid)];
+function compileTupleReader(stride: number, storage: 'table' | 'entity'): TupleReaderFactory {
+  const name = storage + stride;
+  let factory = tupleReaders.get(name);
+  if (factory === undefined) {
+    const elements = Array.from({ length: stride }, (_, i) => i);
+    const locate =
+      storage === 'table'
+        ? `var row = source[eid >>> 10], slot = (eid << 22) >>> 21, id = row[slot];
+          var column = columns.tables[id];
+          if (id === 0 || column === undefined) return miss();
+          var b = row[slot + 1] * ${stride};`
+        : `var page = eid >>> 10, offset = eid & 1023;
+          if ((source.table[page][offset << 2] & source.bit) === 0) return miss();
+          var column = columns.sparse[page] ?? find(columns, eid)[page];
+          var b = offset * ${stride};`;
+    factory = new Function(
+      'source',
+      'columns',
+      'miss',
+      'find',
+      `return function (eid, out) {
+          ${locate}
+          if (out === undefined) return [${elements.map((i) => `column[b + ${i}]`).join(', ')}];
+          ${elements.map((i) => `out[${i}] = column[b + ${i}];`).join(' ')}
+          return out;
+        };`
+    ) as TupleReaderFactory;
+    tupleReaders.set(name, factory);
+  }
+  return factory;
 }
 
-/** A read by entity id that found no column. The entity holds the trait, so its page is there. */
-function findSparseValue(columns: FieldColumns, eid: number) {
-  const page = eid >>> 10;
-  const shared = columns.context.sharedStore;
-  // A machine state keeps a store per world, which the owner of the entity's page holds.
-  const store = shared ?? sharedPageOwners[page]!.traitInstances[columns.context.id]!.store;
-  const pages = fieldPages(store, columns.key);
-  if (shared !== undefined) columns.sparse = pages;
-  return pages[page][eid & 1023];
+/**
+ * The pages of a read by entity id that found no column. Only a machine state has none, since it
+ * keeps a store per world, which the owner of the entity's page holds.
+ */
+function findSparsePages(columns: FieldColumns, eid: number) {
+  const store = sharedPageOwners[eid >>> 10]!.traitInstances[columns.trait]!.store;
+  return fieldPages(store, columns.key);
 }

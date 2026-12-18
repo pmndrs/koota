@@ -1,6 +1,7 @@
 import { $internal, type $read, type $write } from '../internal';
 import { createRowReader, createRowSetter, writeAoS } from '../storage/accessors';
 import { grantEntityAccess } from '../storage/entity-access';
+import { fieldPages } from '../storage/stores';
 import type { EntityAccess, Schema } from '../storage/types';
 import type { Trait, TraitInstanceArray } from './types';
 
@@ -34,6 +35,7 @@ export function ensureSharedStore(trait: Trait): unknown {
       'var p = index >>> 10, o = index & 1023; if ((rows.table[p][o << 2] & rows.bit) === 0) return;';
     read = createRowReader(schema, locateRead, mask, store);
     write = createRowSetter(schema, locateWrite, mask, store);
+    for (const columns of context.fieldColumns) columns.sparse = fieldPages(store, columns.key);
   } else if (context.type === 'aos') {
     const pages = store as unknown[][];
     read = (eid) =>

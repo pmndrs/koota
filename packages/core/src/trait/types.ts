@@ -5,7 +5,7 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal, $stable } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
-import type { Column } from '../storage/types';
+import type { Column, FieldColumns } from '../storage/types';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -123,6 +123,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    * Undefined until such a world registers the trait, and for a table trait.
    */
   readonly sharedStore: Store<S> | undefined;
+  /** What the readers of the trait's fields read, one for each field of a schema. */
+  readonly fieldColumns: FieldColumns[];
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */
@@ -197,6 +199,9 @@ type FieldAt<T, K> = T[K & keyof T];
 
 export type FieldValue<F extends TraitField> =
   F extends TraitField<infer S, infer K> ? FieldAt<TraitRecordFromSchema<S>, K> : never;
+
+/** A caller-owned array that get copies a tuple field into. A field of one value takes none. */
+export type FieldOut<F extends TraitField> = Extract<FieldValue<F>, unknown[]>;
 
 export type FieldCursor<F extends TraitField> =
   F extends TraitField<infer S, infer K> ? FieldAt<ReadonlySchemaCursor<S>, K> : never;

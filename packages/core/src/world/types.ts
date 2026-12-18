@@ -27,6 +27,7 @@ import type {
   SetTraitCallback,
   Trait,
   TraitField,
+  FieldOut,
   FieldValue,
   SubscribeTrait,
   TraitInit,
@@ -179,6 +180,9 @@ export type World = {
   remove(...traits: (Trait | Identifier | IdentifierPair)[]): void;
   get<F extends TraitField>(field: F): FieldValue<F> | undefined;
   get<F extends TraitField>(entity: Entity, field: F): FieldValue<F> | undefined;
+  /** Copies a tuple field into out and returns it, without allocating. */
+  get<F extends TraitField>(field: F, out: FieldOut<F>): FieldValue<F> | undefined;
+  get<F extends TraitField>(entity: Entity, field: F, out: FieldOut<F>): FieldValue<F> | undefined;
   get<T extends Trait | RelationPair>(
     entity: Entity,
     trait: T
