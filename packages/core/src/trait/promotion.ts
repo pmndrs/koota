@@ -1,7 +1,7 @@
 /**
  * The trait domain owns which storage each trait uses. A trait starts in tables and declared
  * storage is kept. A shared space weighs reads against moves. An isolated space uses only
- * structural changes so that extra reads have no effect on storage.
+ * what the app asks its world to hold, so that observing the world has no effect on storage.
  *
  * 1. A move preserves membership and values and fires no hooks. Ordinary reads can request
  *    a review, but automatic moves wait for a structural change that moves rows.
@@ -12,9 +12,10 @@
  * 3. One signal. A move ends with signalStorage, which advances the storage epoch and gives the
  *    trait a new storage key. Whatever is compiled or bound against a storage keeps one of the
  *    two. The queries of each world are told where its rows went.
- * 4. Worlds with entity methods share a layout. Their walks count toward storage choices
- *    and whole-table queries keep their traits in tables. Isolated worlds use their own
- *    removals and table fragmentation so extra readers cannot change row order.
+ * 4. A query that takes whole tables keeps its traits in tables for as long as it lives. Worlds
+ *    with entity methods share a layout and their walks count toward storage choices. An
+ *    isolated world uses its own removals, table fragmentation and whole-table queries. A walk,
+ *    a count or a listener leaves nothing a storage choice reads, so it cannot change row order.
  * 5. To discourage repeated moves, each round trip doubles the margin required for the
  *    next automatic move, up to a fixed limit.
  *
@@ -182,15 +183,16 @@ function weighWorld(ctx: WorldContext, instance: TraitInstance, weight: Weight) 
     values += count * carried;
   }
   const removes = instance.removes + (splits ? 0 : (instance.membership - instance.movedAt) / 2);
-  // Both query walks and mark columns depend on which readers have visited the world.
+  // Both query walks and mark columns depend on which readers have visited the world. A query
+  // that takes whole tables is a request the world keeps, so it counts in every space.
   const shared = graph.space === sharedSpace;
   weight.saved += removes * 2 * weighRowMove(values, rows, shared ? graph.marked.length : 0);
+  const walks = ctx.weighRowWalks(ctx, instance, 0);
   if (shared) {
-    const walks = ctx.weighRowWalks(ctx, instance, 0);
     weight.saved += walks.saved;
     weight.cost += walks.cost;
-    if (walks.needsTable) weight.needsTable = true;
   }
+  if (walks.needsTable) weight.needsTable = true;
   weight.removes += removes;
   weight.rows += rows;
   if (merged > weight.merged) {
@@ -428,24 +430,22 @@ function findCombinatorialTags(
 }
 
 /**
- * An isolated world moves the tags that split its tables regardless of who queries them.
+ * A query that takes whole tables keeps its tags there. An isolated world moves every other tag
+ * that splits its tables, regardless of who names or walks it.
  * In a shared space, prefer moving tags no query names. A registered filter may soon be walked,
  * so it moves only if the remaining tables are still fragmented and no walk uses it yet.
- * Later reviews weigh the walks a move saves against those it slows down. A query that takes
- * whole tables in a shared space keeps its tags there. True when a world still holds rows.
+ * Later reviews weigh the walks a move saves against those it slows down. True when a world
+ * still holds rows.
  */
 export function reviewTagSplits(nodes: Archetype[], creating?: WorldContext): boolean | void {
   const splitInfo = findCombinatorialTags(nodes, creating !== undefined);
   if (splitInfo.size === 0) return;
+  const isolated = creating !== undefined && creating.archetypes.space !== sharedSpace;
   const candidates: TraitInstance[] = [];
   const unwalked: TraitInstance[] = [];
   for (const [tag, { splitCount, sparse }] of splitInfo) {
     const context = tag.context;
     if (context.storage !== 'table' || context.moves !== 0) continue;
-    if (creating && creating.archetypes.space !== sharedSpace) {
-      candidates.push(tag);
-      continue;
-    }
     let cost = 0;
     let saved = 0;
     let named = false;
@@ -455,7 +455,7 @@ export function reviewTagSplits(nodes: Archetype[], creating?: WorldContext): bo
       const instance = ctx && getTraitInstance(ctx.traitInstances, tag.trait);
       if (instance === undefined) continue;
       const walks = ctx!.weighRowWalks(ctx!, instance, creating ? 0 : splitCount);
-      if (walks.needsTable || (creating && walks.walked)) {
+      if (walks.needsTable || (creating && !isolated && walks.walked)) {
         needed = true;
         break;
       }
@@ -465,7 +465,7 @@ export function reviewTagSplits(nodes: Archetype[], creating?: WorldContext): bo
     }
     if (needed) continue;
     if (creating) {
-      if (!named) candidates.push(tag);
+      if (isolated || !named) candidates.push(tag);
       else unwalked.push(tag);
     } else if (!named || (sparse && saved > 2 * cost)) {
       if (moveTrait(tag, 'sparse')) return true;

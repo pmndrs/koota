@@ -15,7 +15,6 @@ describe('Storage in isolated worlds', () => {
       if (observe) {
         for (const flag of flags) expect(world.query(Body, flag)).toHaveLength(1);
         active.each(() => {});
-        active.tables();
         world.onEnter([Body, flags[1]], () => {});
       }
 
@@ -36,7 +35,7 @@ describe('Storage in isolated worlds', () => {
     expect(run(true)).toEqual(run(false));
   });
 
-  it('replays the same inputs with extra readers, listeners and a second active world', () => {
+  it('replays the same inputs and table requests with extra readers, listeners and a second active world', () => {
     const Body = trait({ x: 0 });
     const flags = Array.from({ length: 7 }, () => trait());
     const Added = createAdded();
@@ -66,6 +65,10 @@ describe('Storage in isolated worlds', () => {
         const mask = random() >>> 25;
         const entity = world.spawn(Body({ x: step }), ...flags.filter((_, bit) => mask & (1 << bit)));
         trace.push(entity, world.queryFirst(Body, flag));
+        // The simulation asks for whole tables itself, which is part of its inputs.
+        for (const [, table] of world.query(R(Body), flags[0]).tables()) {
+          for (let row = 0; row < table.count; row++) trace.push(table.entities[row]);
+        }
         if (step % 3 === 0) world.query(Body, flag).destroy(2);
         if (step % 7 === 0) world.query(Body).remove(flag);
         world.query(R(Body), Self).each((body, current) => {
@@ -140,33 +143,38 @@ describe('Storage in isolated worlds', () => {
     expect(walk()).toEqual(initial);
   });
 
-  it('reads whole tables without reserving or restoring them', () => {
+  it('keeps and restores the traits of a query that reads whole tables', () => {
     const Body = trait({ x: 0 });
     const Flag = trait();
+    const Mark = trait();
     const world = createWorld();
     expect(world.getStorage(Body)).toBe('table');
     // Inspecting a trait leaves the application free to declare its storage.
     Body.setStorage('table');
-    const held = world.spawn(Body, Flag);
+    const held = world.spawn(Body, Flag, Mark);
     const other = world.spawn(Body);
     const flagged = world.query(Body, Flag);
+    const marked = world.query(Body, Mark);
     expect(flagged.tables()).toHaveLength(1);
     for (let i = 0; i < 128; i++) {
-      world.add(other, Flag);
-      world.remove(other, Flag);
+      world.add(other, Flag, Mark);
+      world.remove(other, Flag, Mark);
     }
 
-    expect(world.getStorage(Flag)).toBe('sparse');
-    const before = world.query(Body).toArray();
-    expect(() => flagged.tables()).toThrow(/setStorage.*each/);
-    expect(world.query(Body).toArray()).toEqual(before);
-    expect(world.getStorage(Flag)).toBe('sparse');
-    expect(flagged.toArray()).toEqual([held]);
-    // Neither a failed request nor a busy reader may schedule a later move.
-    for (let i = 0; i < 2048; i++) flagged.each(() => {});
+    // The request keeps Flag in tables. Nothing asked for Mark, so it moved.
+    expect(world.getStorage(Flag)).toBe('table');
+    expect(world.getStorage(Mark)).toBe('sparse');
+    expect(flagged.tables()).toHaveLength(1);
+    // A busy reader is no request.
+    for (let i = 0; i < 2048; i++) marked.each(() => {});
     world.spawn(Body);
-    expect(world.getStorage(Flag)).toBe('sparse');
-    expect(world.query(Body).tables()).toHaveLength(1);
+    expect(world.getStorage(Mark)).toBe('sparse');
+    // The first request brings the trait back.
+    const [[body, table]] = marked.tables();
+    expect(world.getStorage(Mark)).toBe('table');
+    expect(table.count).toBe(1);
+    expect(table.entities[0]).toBe(held);
+    expect(body.x[0]).toBe(0);
   });
 
   it('counts removals in a batch the same way with and without a listener', () => {
