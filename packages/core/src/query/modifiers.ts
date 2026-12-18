@@ -96,6 +96,11 @@ function createModifier<TType extends string>(
       // A wildcard pair is the relation's membership, which the trait masks cover.
       inputs[count++] = input.relation[$internal].trait;
     } else {
+      if (assertsEnabled && isTraitField(input)) {
+        throw new Error(
+          'Koota: [FIELD_MODIFIER] Not, Or, Added and Changed take a trait, not one of its fields.'
+        );
+      }
       inputs[count++] = resolveTrait(input);
     }
   }
