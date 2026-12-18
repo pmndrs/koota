@@ -115,8 +115,10 @@ export type WorldContext = {
   reservedKeyCount: number;
   /** Parents the commands in the log give their entities, by the id of the scoping relation's trait. */
   pendingScopes: (Map<Entity, Entity> | undefined)[];
-  /** Set when a command or a settled callback is queued, so a scope end reads one field. */
+  /** Set when work is queued, so a scope end reads one field. */
   unsettled: boolean;
+  /** A fragmentation review can move rows between commands, before the whole log settles. */
+  pendingGraphReview: RestWork | undefined;
   /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
   atRest: RestWork[];
   /**
@@ -139,7 +141,7 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** How many of the open scopes are world.defer calls, which hold no row themselves. */
+  /** How many open scopes only queue commands and hold no rows themselves. */
   scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;

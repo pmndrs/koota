@@ -1,9 +1,10 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
+import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
-import { requestStorage } from '../trait/promotion';
+import { requestTable } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
@@ -64,7 +65,6 @@ function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
  * needs a world where no walk or hook holds a row.
  */
 function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
-  const { ctx } = query;
   let layout = binding.layout!;
   if (layout.globals?.writable) {
     throw new Error(
@@ -86,16 +86,16 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
         throw createPartialTablesError(query);
       }
     }
-    // The query says what it needs before the first trait is reviewed.
-    query.usesTables = true;
-    for (let i = 0; i < named.length; i++) {
-      if (!named[i].splits) requestStorage(ctx, named[i].trait);
+    // Declare the requirement once, even when several calls meet the same open walk.
+    if (!query.usesTables) {
+      query.usesTables = true;
+      restoreTables(query);
     }
     layout = ensureSelectionLayout(query, binding);
     if (isPartial(query, layout, columns)) {
-      // The review runs once the world is at rest, so a later call finds whole tables.
+      // The request follows the blocking scope, even if it belongs to another world.
       throw new Error(
-        "Koota: tables() has to bring a trait back to the tables, and rows cannot move while a walk or a hook holds them. Call tables() on this query first, or declare the storage of its traits 'table'."
+        "Koota: tables() has to bring a trait back to the tables, and rows cannot move during a walk, a hook or another world's defer scope. Call tables() on this query first, or declare the storage of its traits 'table'."
       );
     }
   }
@@ -107,6 +107,20 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
     globals: layout.globals,
     values: [],
   });
+}
+
+/** The request belongs to the query and expires with it, even when another world holds rows. */
+function restoreTables(query: QueryInstance) {
+  const { ctx, traitInstances } = query;
+  for (const instance of traitInstances) {
+    if (instance.splits) continue;
+    const blocked = requestTable(ctx, instance.trait);
+    if (blocked === undefined) continue;
+    runAtRest(blocked, () => {
+      if (ctx.queriesHashMap.get(query.hash) === query) restoreTables(query);
+    });
+    return;
+  }
 }
 
 /**

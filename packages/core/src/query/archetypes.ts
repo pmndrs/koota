@@ -164,7 +164,7 @@ export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
       nodes = query.nodes;
       if (nodes === null || nodes.length < 16) return;
     }
-    return reviewTagSplits(nodes, false);
+    return reviewTagSplits(nodes);
   });
 }
 
@@ -191,6 +191,7 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
   let saved = 0;
   let cost = 0;
   let named = instance.queries.length !== 0;
+  let walked = false;
   let needsTable = false;
   for (const query of ctx.queriesHashMap.values()) {
     const names = query.traitInstances.includes(instance);
@@ -202,6 +203,7 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
     const nodes = query.nodes;
     if (query.walks === 0 || nodes === null) continue;
     if (names) {
+      walked = true;
       const required = requiresTrait(query, instance);
       let matched = 0;
       let scanned = 0;
@@ -241,5 +243,5 @@ export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split:
       saved += query.walks * 6 * merged;
     }
   }
-  return { saved, cost, named, needsTable };
+  return { saved, cost, named, walked, needsTable };
 }

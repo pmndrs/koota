@@ -143,8 +143,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly saved: number;
   readonly cost: number;
   readonly removes: number;
-  /** The review of the trait's storage that waits for a world to be at rest, made on first use. */
-  readonly review: (() => boolean | void) | undefined;
+  /** One automatic storage review per trait, shared by its worlds. */
+  readonly review: ((ctx: WorldContext) => void) | undefined;
   /**
    * The worlds that have registered the trait, which a change of storage has to reach. Held
    * weakly, since a world with ids of its own is collected once it is dropped.

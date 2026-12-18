@@ -143,6 +143,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     reservedKeyCount: 0,
     pendingScopes: [],
     unsettled: false,
+    pendingGraphReview: undefined,
     atRest: [],
     atChange: [],
     changeMark: 0,
@@ -521,6 +522,7 @@ function releaseIsolatedStores(ctx: WorldContext) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
+    ctx.pendingGraphReview = undefined;
     ctx.atRest.length = 0;
     ctx.atChange.length = 0;
     ctx.reservedKeys = [];
