@@ -1,6 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
-import type { TraitInstance } from '../trait/types';
+import type { Trait, TraitInstance } from '../trait/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -97,6 +97,12 @@ export type ArchetypeSpace = {
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
+/**
+ * A list of table traits with constant defaults, in the order a spawn gave them, and the
+ * archetype of an entity that holds exactly those.
+ */
+export type SpawnList = { traits: Trait[]; archetype: Archetype };
+
 export type ArchetypeGraph = {
   space: ArchetypeSpace;
   /** The space's archetypes by id and its rows, held here so a read skips the space. */
@@ -122,8 +128,14 @@ export type ArchetypeGraph = {
    * to mean another archetype.
    */
   retired: number[];
-  /** Most recent table reached by spawning bare traits with constant defaults. */
-  lastSpawn: Archetype | undefined;
+  /**
+   * The lists of bare traits that spawns have resolved, each with the archetype it leads to. A
+   * list sits in the slot a hash of its trait ids picks, and a later list replaces it there.
+   * The length is a power of two.
+   */
+  spawnLists: (SpawnList | undefined)[];
+  /** The list in spawnLists that the last spawn of bare traits matched. */
+  lastSpawnList: SpawnList | undefined;
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */

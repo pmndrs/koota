@@ -50,13 +50,15 @@ export function leaveTables(
       member.inArchetype[id] = false;
       dropColumns(member.store, id);
     }
-    if (graph.lastSpawn === emptied[i]) graph.lastSpawn = undefined;
     space.byId[id] = undefined;
     graph.retired.push(id);
     graph.byKey.delete(words.join(','));
     graph.nodes.splice(graph.nodes.indexOf(emptied[i]), 1);
   }
   for (let i = 0; i < graph.nodes.length; i++) graph.nodes[i].edges[edge] = undefined;
+  // A list that named the trait led to an archetype that is gone.
+  graph.spawnLists.fill(undefined);
+  graph.lastSpawnList = undefined;
   graph.revision++;
   return emptied;
 }

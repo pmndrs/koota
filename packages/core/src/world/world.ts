@@ -593,6 +593,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
+      graph.spawnLists.fill(undefined);
+      graph.lastSpawnList = undefined;
       graph.leaving = undefined;
       graph.leavingId = -1;
       const batch = ctx.writeBatch;

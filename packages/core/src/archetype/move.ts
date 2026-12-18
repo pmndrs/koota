@@ -31,7 +31,7 @@ import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
-import type { Archetype, ArchetypeGraph } from './types';
+import type { Archetype, ArchetypeGraph, SpawnList } from './types';
 
 /** A move in one direction lists nothing for the other. */
 export const NONE: never[] = [];
@@ -392,14 +392,54 @@ export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
   holdTraitAdded(batch, instance, undefined);
 }
 
-/** A matching list of bare traits reaches the same table without walking the edges again. */
-function matchesLastSpawn(last: Archetype, traits: ConfigurableTrait[]): boolean {
-  const instances = last.instances;
-  if (instances.length !== traits.length) return false;
-  for (let i = 0; i < instances.length; i++) {
-    if (instances[i].trait !== traits[i]) return false;
-  }
+/** A list holds these traits when it names the same ones in the same order. */
+function matchesSpawnList(list: SpawnList, traits: ConfigurableTrait[]): boolean {
+  const known = list.traits;
+  if (known.length !== traits.length) return false;
+  for (let i = 0; i < known.length; i++) if (known[i] !== traits[i]) return false;
   return true;
+}
+
+/**
+ * The archetype a list of bare traits led to on an earlier spawn, or undefined. The list the
+ * last spawn matched is tried first, since spawns of one kind tend to come in runs. Any other
+ * list is found by a hash of its trait ids.
+ */
+function findSpawnArchetype(
+  graph: ArchetypeGraph,
+  traits: ConfigurableTrait[]
+): Archetype | undefined {
+  const last = graph.lastSpawnList;
+  if (last !== undefined && matchesSpawnList(last, traits)) return last.archetype;
+  let hash = traits.length;
+  for (let i = 0; i < traits.length; i++) {
+    const config = traits[i];
+    if (typeof config !== 'function') return undefined;
+    hash = (Math.imul(hash, 31) + (config as Trait).id) | 0;
+  }
+  const lists = graph.spawnLists;
+  const list = lists[hash & (lists.length - 1)];
+  if (list === undefined || !matchesSpawnList(list, traits)) return undefined;
+  graph.lastSpawnList = list;
+  return list.archetype;
+}
+
+/** Keeps a list the walk below has just checked, in place of the list its slot held. */
+function rememberSpawnList(graph: ArchetypeGraph, traits: ConfigurableTrait[], archetype: Archetype) {
+  let hash = traits.length;
+  for (let i = 0; i < traits.length; i++) hash = (Math.imul(hash, 31) + (traits[i] as Trait).id) | 0;
+  const lists = graph.spawnLists;
+  const slot = hash & (lists.length - 1);
+  let list = lists[slot];
+  if (list === undefined) {
+    list = lists[slot] = { traits: traits.slice() as Trait[], archetype };
+  } else {
+    const known = list.traits;
+    for (let i = 0; i < traits.length; i++) known[i] = traits[i] as Trait;
+    while (known.length > traits.length) known.pop();
+    list.archetype = archetype;
+  }
+  graph.lastSpawnList = list;
 }
 
 /** Known traits with constant defaults can be placed together without staging records. */
@@ -409,12 +449,10 @@ export function placeWithTraits(
   traits: ConfigurableTrait[]
 ): boolean {
   const graph = ctx.archetypes;
-  let archetype = graph.root;
   let firstSparse = traits.length;
-  const last = graph.lastSpawn;
-  if (last !== undefined && matchesLastSpawn(last, traits)) {
-    archetype = last;
-  } else {
+  let archetype = findSpawnArchetype(graph, traits);
+  if (archetype === undefined) {
+    archetype = graph.root;
     for (let i = 0; i < traits.length; i++) {
       const config = traits[i];
       if (typeof config !== 'function') return false;
@@ -431,7 +469,7 @@ export function placeWithTraits(
       if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
       archetype = stepArchetype(graph, archetype, instance);
     }
-    if (firstSparse === traits.length) graph.lastSpawn = archetype;
+    if (firstSparse === traits.length) rememberSpawnList(graph, traits, archetype);
   }
 
   const eid = getEntityId(entity);
