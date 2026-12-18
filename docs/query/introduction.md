@@ -139,7 +139,7 @@ The query must match whole tables and require every selected column. Table tags 
 
 `tables()` [keeps](../trait/introduction.md#specifying-storage) the query's row traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse.
 
-Bringing a trait back moves rows. If a walk or a hook holds rows at that moment, the call throws and the trait returns once they end. To rule this out, call `tables()` on the query before them or set the trait's storage to `'table'`. The call also throws for a table that holds an entity being destroyed, as in an `onExit` callback for that entity.
+Bringing a trait back moves rows in every world that uses it. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists. To avoid a move in a loop, call `tables()` on the query before taking any columns you need to keep, or set the trait's storage to `'table'`. The call also throws for a table that holds an entity being destroyed, as in an `onExit` callback for that entity.
 
 Use `each` for sparse traits and filters, `Where`, tracking queries or sorted results.
 

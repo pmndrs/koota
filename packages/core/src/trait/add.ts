@@ -14,7 +14,7 @@ import { readArchetypeId } from '../archetype/row-pages';
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnLists, returnTraitList, startList } from '../command/batch';
-import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -55,6 +55,7 @@ export function addOneTrait(ctx: WorldContext, entity: Entity, config: Configura
       if (instance.splits) {
         if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
           addTableTrait(ctx, entity, instance, undefined);
+          if (ctx.unsettled) settleWorld(ctx);
         }
       } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
         const add = trait[$internal].add;

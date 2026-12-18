@@ -1109,7 +1109,7 @@ for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
 > - **Rows indexed freely**, such as visiting each pair of entities once.
 >
-> In exchange, the query has to match whole tables, so it cannot use sparse traits, `Where` or tracking modifiers, and a sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
+> The query has to match whole tables, so it cannot use traits declared sparse, `Where` or tracking modifiers. A sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`. A first call to `tables()` can [restore table storage](#specifying-storage) and move rows.
 
 #### Select traits on queries for updates
 
@@ -1782,7 +1782,9 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens as part of a spawn, add, removal or destroy that moves a row, never during a walk or another read. It keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
+Koota can move a trait to sparse storage when entities gain and lose it often, or when combinations of tags split entities into many small tables. Creating a query or reading its count leaves Koota free to move its tags. If walking a sparse trait costs more than the move saves, Koota can move it back. Each round trip requires stronger evidence.
+
+**Automatic moves happen only as part of a spawn, add, removal or destroy that moves a row.** Koota can reorganize tables between deferred commands once the walk and its hooks have finished. A move preserves every value and membership and fires no hooks. All worlds using the same trait share its storage choice. If another world is walking rows or inside `world.defer`, automatic moves wait for another row change.
 
 ##### Specifying storage
 
@@ -1800,7 +1802,7 @@ IsHovered.storage // 'sparse'
 
 `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
+`tables()` explicitly requests table storage. Its first call can move rows, invalidating columns from earlier calls on other queries. Koota keeps the required traits in tables for the life of the query. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists.
 
 #### Trait record
 

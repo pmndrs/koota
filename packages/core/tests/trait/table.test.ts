@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorld, getStore, Not, Self, trait, type World } from '../../src';
+import { createWorld, getStore, Not, Self, trait, type Entity, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -190,5 +190,159 @@ describe('trait storage', () => {
     expect(Velocity.storage).toBe('table');
     expect(tags.filter((tag) => tag.storage === 'sparse').length).toBeGreaterThan(30);
     expect(moving).toHaveLength(400);
+  });
+
+  it.each(['unqueried', 'counted'])('moves fragmented %s tags during deferred additions', (use) => {
+    const Body = trait({ x: 0 });
+    const Active = trait();
+    const tags = Array.from({ length: 8 }, () => trait());
+    const counts = use === 'counted' ? tags.map((tag) => world.query(Body, tag)) : [];
+    for (let i = 0; i < 2048; i++) world.spawn(Body, Active);
+    const bodies: Entity[] = [];
+    let movedBeforeHighBit: boolean | undefined;
+    // The first addition of the high bit follows 128 different combinations of the low bits.
+    world.onAdd(tags[7], () => {
+      movedBeforeHighBit ??= tags[0].storage === 'sparse';
+    });
+
+    world.query(Body, Self).each((body, entity) => {
+      const mask = bodies.length;
+      bodies.push(entity);
+      body.x = mask + 1;
+      for (let bit = 0; bit < tags.length; bit++) {
+        if (mask & (1 << bit)) entity.add(tags[bit]);
+      }
+    });
+
+    expect(movedBeforeHighBit).toBe(true);
+    expect(Active.storage).toBe('table');
+    expect(world.query(Body, Active)).toHaveLength(bodies.length);
+    for (const [bit, tag] of tags.entries()) {
+      expect(members(counts[bit] ?? world.query(Body, tag))).toEqual(
+        members(bodies.filter((_, x) => x & (1 << bit)))
+      );
+    }
+    expect(bodies.map((entity) => entity.get(Body)!.x)).toEqual(bodies.map((_, x) => x + 1));
+  });
+
+  it('keeps a pending filter in tables when the other flags account for the fragmentation', () => {
+    const Body = trait({ x: 0 });
+    const flags = Array.from({ length: 6 }, () => trait());
+    const active = world.query(Body, flags[0]);
+    for (let x = 0; x < 64; x++) {
+      world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
+    }
+
+    expect(flags[0].storage).toBe('table');
+    expect(world.query(Body).tables()).toHaveLength(2);
+    expect(active).toHaveLength(32);
+    active.each((body) => expect(body.x % 2).toBe(1));
+  });
+
+  it('preserves walked filters and whole tables while collapsing flags used for counts', () => {
+    const Body = trait({ x: 0 });
+    const flags = Array.from({ length: 7 }, () => trait());
+    const views = flags.map((tag) => world.query(Body, tag));
+    const both = world.query(Body, flags[2], flags[3]);
+    const first = world.spawn(Body({ x: 127 }), ...flags);
+    views[0].tables();
+    views[1].each((body) => body.x++);
+
+    world.defer(() => {
+      for (let x = 0; x < 127; x++) {
+        world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
+      }
+    });
+
+    expect(world.query(Body).tables()).toHaveLength(4);
+    expect(views[0].tables()).toHaveLength(2);
+    expect(flags[1].storage).toBe('table');
+    for (const view of views) expect(view).toHaveLength(64);
+    expect(both).toHaveLength(32);
+    first.remove(flags[2]);
+    expect(both).toHaveLength(31);
+    expect(first.get(Body)!.x).toBe(128);
+  });
+
+  it.each(['each', 'defer'])('keeps shared rows stable during %s in another world', (scope) => {
+    const Body = trait({ x: 0 });
+    const flags = Array.from({ length: 6 }, () => trait());
+    const other = createWorld();
+    const first = other.spawn(Body, ...flags);
+    const shared = flags.map((flag) => other.query(Body, flag));
+    try {
+      const fragment = () => {
+        world.defer(() => {
+          for (let x = 0; x < 64; x++) {
+            world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
+          }
+        });
+      };
+      const bodies = other.query(Body);
+      if (scope === 'each') {
+        bodies.each((body) => {
+          fragment();
+          body.x++;
+        });
+      } else {
+        other.defer(() => {
+          const [[body]] = bodies.tables();
+          fragment();
+          body.x[0]++;
+        });
+      }
+
+      expect(first.get(Body)!.x).toBe(1);
+      // A blocked review must wait for a row change, even after the other world is free.
+      world.query(Body).each((body) => body.x++);
+      expect(flags.every((tag) => tag.storage === 'table')).toBe(true);
+      world.spawn(Body);
+      expect(flags.every((tag) => tag.storage === 'sparse')).toBe(true);
+      for (const view of shared) expect(view.toArray()).toEqual([first]);
+      expect(first.get(Body)!.x).toBe(1);
+    } finally {
+      other.destroy();
+    }
+  });
+
+  it('finishes a quiet tag addition before handing out rows', () => {
+    const Body = trait({ x: 0 });
+    const flags = Array.from({ length: 5 }, () => trait());
+    const Selected = trait();
+    const pairs = Array.from({ length: 32 }, (_, mask) => {
+      const tags = flags.filter((_, bit) => mask & (1 << bit));
+      world.spawn(Body, ...tags);
+      return world.spawn(Body, ...tags);
+    });
+    const bodies = world.query(Body);
+    for (const entity of pairs) {
+      entity.add(Selected);
+      const storage = Selected.storage;
+      world.defer(() => bodies.length);
+      expect(Selected.storage).toBe(storage);
+    }
+    expect(world.query(Selected)).toHaveLength(32);
+  });
+
+  it('retries blocked removal reviews only when a row changes', () => {
+    const Body = trait({ x: 0 });
+    const Selected = trait();
+    const entity = world.spawn(Body);
+    const other = createWorld();
+    try {
+      other.spawn(Body, Selected);
+      other.query(Body).each(() => {
+        for (let i = 0; i < 128; i++) {
+          entity.add(Selected);
+          entity.remove(Selected);
+        }
+      });
+      world.query(Body).each((body) => body.x++);
+      expect(Selected.storage).toBe('table');
+      world.spawn(Body);
+      expect(Selected.storage).toBe('sparse');
+    } finally {
+      other.destroy();
+    }
   });
 });
