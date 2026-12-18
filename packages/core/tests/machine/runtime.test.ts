@@ -48,3 +48,19 @@ it.each(['enter', 'add', 'upsert'] as const)(
     }
   }
 );
+
+it('reads a state field by entity with assertions disabled', () => {
+  const Idle = trait();
+  const Charging = trait({ level: 10, rate: 2 });
+  const Battery = machine({ states: { Idle, Charging }, initial: Idle });
+  const world = createWorld();
+  try {
+    const entity = world.spawn(Battery);
+    expect(entity.get(Charging.field.level)).toBeUndefined();
+    Battery.enter(entity, Charging({ level: 4 }));
+    expect(entity.get(Charging.field.level)).toBe(4);
+    expect(entity.get(Charging.field.rate)).toBe(2);
+  } finally {
+    world.destroy();
+  }
+});

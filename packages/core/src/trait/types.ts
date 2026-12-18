@@ -156,7 +156,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** A plain trait with constant defaults can initialize a row without running user code. */
   readonly direct: boolean;
   registered: boolean;
-  fields: Record<string, TraitField> | undefined;
   /** Shared inline value filters, keyed by predicate identity. */
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */
