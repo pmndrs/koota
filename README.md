@@ -1637,6 +1637,25 @@ entity.get(View, view) // { object: mesh, visible: true }
 record(Ref)
 ```
 
+#### Standard JSON Schema
+
+You can [reuse object schemas](docs/trait/introduction.md#standard-json-schema) from libraries that support [Standard JSON Schema](https://standardschema.dev/json-schema), such as Zod 4.2+.
+
+```ts
+import { f32, fromStandardSchema, trait } from 'koota'
+import { z } from 'zod'
+
+const schema = z.object({
+  label: z.string(), // Required on add
+  position: z.tuple([z.number(), z.number()]).default([0, 0]),
+})
+
+const Marker = trait(schema) // Koota skips validation on writes
+
+const fields = fromStandardSchema(schema) // Spread the fields to choose typed columns
+const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
+```
+
 #### Tuples
 
 A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.

@@ -80,6 +80,7 @@ export type {
 export { getStore } from './trait/registry';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
+export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
 export { setColumnStagger } from './storage/stores';
 export {

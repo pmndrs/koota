@@ -89,6 +89,36 @@ entity.add(View({ visible: false }))
 > [!NOTE]
 > [`record(Trait)`](#trait-record) builds a record from the schema defaults, and a required value has none. `record(View)` leaves the required value `undefined` for `get` to fill. `Ref` is nothing but its required value, so `record(Ref)` is a type error and throws.
 
+## Standard JSON Schema
+
+You can reuse an object schema from a library that supports [Standard JSON Schema](https://standardschema.dev/json-schema), such as Zod 4.2+. Koota reads the schema once. Validate external data separately before writing it to the world.
+
+```ts
+import { f32, fromStandardSchema, trait } from 'koota'
+import { z } from 'zod'
+
+const MarkerSchema = z.object({
+  label: z.string(), // Required on add
+  position: z.tuple([z.number(), z.number()]).default([0, 0]),
+  priority: z.number().optional(), // Starts as undefined
+})
+
+const Marker = trait(MarkerSchema)
+
+const fields = fromStandardSchema(MarkerSchema) // Spread the fields to choose typed columns
+const MapMarker = trait({ ...fields, position: f32(fields.position) }) // Float32Array for GPU uploads
+
+const home = world.spawn(MapMarker({ label: 'Home' }))
+home.get(MapMarker) // { label: 'Home', position: [0, 0], priority: undefined }
+```
+
+The library must expose both input and output descriptions for JSON Schema Draft 2020-12. The input determines which fields a caller must supply. The output describes the stored values.
+
+- Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
+- Koota reads defaults only from the output schema. A field that is optional on input and required on output needs an explicit output default. Input defaults may still need a transformation, as with Zod prefaults. Some libraries, including ArkType, can report defaults only on input.
+- Defaults can be primitives or nonempty tuples of primitives. The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
+- Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
+
 ## Tuples
 
 A tuple is a fixed-size field such as a vector, quaternion, matrix or Euler. Its default sets its length, and the field is stored by value like any other primitive.
