@@ -1109,7 +1109,7 @@ for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
 > - **Rows indexed freely**, such as visiting each pair of entities once.
 >
-> The query has to match whole tables, so it cannot use traits declared sparse, `Where` or tracking modifiers. A sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`. A first call to `tables()` can [restore table storage](#specifying-storage) and move rows.
+> The query has to match whole tables, so it cannot use traits declared sparse, `Where` or tracking modifiers. A sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`. A first call to `tables()` can [restore table storage](#specifying-storage) and move rows in worlds with entity methods. In isolated worlds it throws if any row trait is sparse.
 
 #### Select traits on queries for updates
 
@@ -1538,6 +1538,7 @@ entity.get(Position)
 
 - An isolated world owns everything it allocates. Nothing global refers to it, so it is freed when you drop the last reference.
 - Each isolated world numbers its entities from zero, so an entity only means something to the world that spawned it.
+- An isolated world chooses storage from its own structural changes. Extra query walks, passive listeners and activity in other worlds leave its row order alone. Reading a shared tracking query still consumes its reports.
 - Importing `koota/isolated` removes the methods from the `Entity` type across the whole program. Everything else is imported from `koota` as usual, and the React and Svelte bindings work unchanged.
 - Create all of your worlds from `koota/isolated` or none of them. An entity method called on an entity of an isolated world is not caught, and reaches whichever world from `createWorld` holds that id.
 
@@ -1782,9 +1783,13 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota can move a trait to sparse storage when entities gain and lose it often, or when combinations of tags split entities into many small tables. Creating a query or reading its count leaves Koota free to move its tags. If walking a sparse trait costs more than the move saves, Koota can move it back. Each round trip requires stronger evidence.
+Koota can move a trait to sparse storage when entities gain and lose it often, or when combinations of tags split entities into many small tables. Creating a query or reading its count leaves Koota free to move its tags.
 
-**Automatic moves happen only as part of a spawn, add, removal or destroy that moves a row.** Koota can reorganize tables between deferred commands once the walk and its hooks have finished. A move preserves every value and membership and fires no hooks. All worlds using the same trait share its storage choice. If another world is walking rows or inside `world.defer`, automatic moves wait for another row change.
+**Automatic moves happen only as part of a spawn, add, removal or destroy that moves a row.** Koota can reorganize tables between deferred commands once the walk and its hooks have finished. A move preserves every value and membership and fires no hooks.
+
+**Worlds with entity methods** share the storage shown by `Trait.storage`. If walking a sparse trait costs more than the move saves, Koota can move it back. Each round trip requires stronger evidence. If another world is walking rows or inside `world.defer`, automatic moves wait for another row change.
+
+**Isolated worlds** choose storage independently. Only removals and table fragmentation can trigger a move to sparse storage. A trait that moves stays sparse until reset. Extra reads and activity in other worlds cannot change when it moves. Use `world.getStorage(Trait)` to inspect the current choice without registering the trait.
 
 ##### Specifying storage
 
@@ -1802,7 +1807,9 @@ IsHovered.storage // 'sparse'
 
 `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
-`tables()` explicitly requests table storage. Its first call can move rows, invalidating columns from earlier calls on other queries. Koota keeps the required traits in tables for the life of the query. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists.
+In an isolated world, `tables()` reads the current layout. A later call can throw if a filter or column has moved to sparse storage. Use `each()` to follow automatic moves, or declare every row trait and filter with `.setStorage('table')` before use.
+
+In a world with entity methods, `tables()` explicitly requests table storage. Its first call can move rows, invalidating columns from earlier calls on other queries. Koota keeps the required traits in tables for the life of the query. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists.
 
 #### Trait record
 

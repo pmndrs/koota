@@ -64,7 +64,7 @@ export function removeOneTrait(
           if (ctx.unsettled) settleWorld(ctx);
         }
       } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) {
-        const remove = instance.trait[$internal].remove;
+        const remove = instance.context.remove;
         if (remove !== noop) remove(eid, instance.store);
         dropEntityMembership(eid, instance);
       }
@@ -415,7 +415,7 @@ function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
   const bit = instance.bitflag;
   if ((mask & bit) === 0) return;
   if (instance.quiet) {
-    const remove = trait[$internal].remove;
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
     page[maskSlot] = mask & ~bit;
     instance.membership++;

@@ -1,22 +1,42 @@
-import { ensureTraitTable } from '../archetype/space';
+import { ensureTraitTable, sharedSpace } from '../archetype/space';
 import { beginDefer, endDefer } from '../command/buffer';
-import { sharedAllocator } from '../entity/page-allocator';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
+import { applyStorage, isMovable, type WritableContext } from './trait';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
+/** An isolated world starts with fresh evidence, even after a reset or a move in another space. */
+function isolatedContext(trait: Trait) {
+  const context: WritableContext = {
+    ...trait[$internal],
+    sharedStore: undefined,
+    worlds: [],
+    moves: 0,
+    saved: 0,
+    cost: 0,
+    removes: 0,
+    review: undefined,
+  };
+  if (context.storage !== 'table') {
+    applyStorage(trait, context, 'table');
+    context.storageKey = {};
+  }
+  return context;
+}
+
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
-  const traitCtx = trait[$internal];
-  traitCtx.registered = true;
-  traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
+  const definition = trait[$internal];
+  definition.registered = true;
 
   let slot: number;
   let generationId: number;
-  const shared = ctx.entityIndex.allocator === sharedAllocator;
+  const shared = ctx.archetypes.space === sharedSpace;
+  const traitCtx = !shared && isMovable(definition) ? isolatedContext(trait) : definition;
+  if (isMovable(traitCtx)) traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
   if (shared) {
     slot = claimMaskSlot(traitCtx.sharedMask);
     // Each world walks only the shared tables its own traits use.
@@ -52,6 +72,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     marks: null,
     bitflag: 1 << (slot % 31),
     trait,
+    context: traitCtx,
     // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
     // kinds keep more than records, per world.
     store:
@@ -109,14 +130,21 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
   ctxOrWorld: WorldContext | World,
   trait: C
 ): ExtractStore<C> {
-  // Asked of the definition, since the world may not have met the trait yet.
-  if (trait[$internal].storage === 'table') {
-    throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
-  }
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
+  if (getStorage(ctx, trait) === 'table') {
+    throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
+  }
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   return instance.store as ExtractStore<C>;
+}
+
+// Inspecting storage must not register a trait or decide its placement.
+export function getStorage(ctx: WorldContext, trait: Trait) {
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (instance) return instance.context.storage;
+  const definition = trait[$internal];
+  return ctx.archetypes.space !== sharedSpace && isMovable(definition) ? 'table' : definition.storage;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {
@@ -165,7 +193,8 @@ export /* @inline @pure */ function hasTraitInstance(
  */
 export function clearTraitInstances(ctx: WorldContext): void {
   for (const trait of ctx.traits) {
-    const traitCtx = trait[$internal];
+    const traitCtx = getTraitInstance(ctx.traitInstances, trait)!.context;
+    if (!isMovable(traitCtx)) continue;
     const worlds = traitCtx.worlds;
     const at = worlds.indexOf(ctx.ref!);
     if (at !== -1) {

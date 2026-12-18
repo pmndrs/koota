@@ -146,8 +146,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   /** One automatic storage review per trait, shared by its worlds. */
   readonly review: ((ctx: WorldContext) => void) | undefined;
   /**
-   * The worlds that have registered the trait, which a change of storage has to reach. Held
-   * weakly, since a world with ids of its own is collected once it is dropped.
+   * The worlds that share this movable storage. An isolated context has one owner.
    */
   readonly worlds: WeakRef<WorldContext>[];
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
@@ -179,7 +178,7 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /** Where the trait's records live. A plain trait starts in the tables unless declared otherwise. */
+  /** Storage in worlds with entity methods. Use world.getStorage(trait) for an isolated world. */
   readonly storage: TraitStorage;
   /**
    * Sets where the trait's records live and returns the trait. In a table a record sits in the
@@ -319,6 +318,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   marks: RowMarks | null;
   bitflag: number;
   trait: T;
+  /** Accessors and storage decisions belong to the space that owns these rows. */
+  context: TraitContext;
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;

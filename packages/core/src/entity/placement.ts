@@ -77,7 +77,7 @@ function prepareTraits(
     let value: unknown = Array.isArray(selected) ? selected[1] : undefined;
     const instance = ensureTraitInstance(ctx, trait);
     if (instances.includes(instance)) continue;
-    const context = trait[$internal];
+    const context = instance.context;
     if (instance.splits) {
       archetype = stepArchetype(graph, archetype, instance);
       if (value !== undefined || !context.direct) value = context.rowAccessors!.init(value);
@@ -91,7 +91,7 @@ function prepareTraits(
 
 function discardRecords(eid: number, instances: TraitInstance[]) {
   for (const instance of instances) {
-    const context = instance.trait[$internal];
+    const context = instance.context;
     if (context.relation) clearPairRecords(instance, eid, context.relation[$internal].exclusive);
     else if (!instance.splits && !instance.identifier) context.remove(eid, instance.store);
   }
@@ -110,7 +110,7 @@ function commitTraits(
   const row = placeRow(ctx.archetypes, archetype, entity, eid);
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
-    const context = instance.trait[$internal];
+    const context = instance.context;
     const value = values[i];
     if (context.relation) {
       commitRelationPair(

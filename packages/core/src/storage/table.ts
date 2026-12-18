@@ -94,7 +94,7 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
         layout += (field instanceof NumericField ? field.array.name : '') + stride + ',';
       }
     }
-    const clear = member.trait[$internal].rowAccessors!.clear;
+    const clear = member.context.rowAccessors!.clear;
     if (clear !== undefined) {
       clears.push(clear);
       clearStores.push(store);

@@ -78,7 +78,7 @@ export /* @inline */ function getTraitRecord(
   if (!data.splits && !(data.masks[eid >>> 10][(eid & 1023) << 2] & data.bitflag)) {
     return undefined;
   }
-  const traitCtx = trait[$internal];
+  const traitCtx = data.context;
   return out === undefined
     ? traitCtx.get(ctx, eid, data.store)
     : traitCtx.getInto(ctx, eid, data.store, out);
@@ -97,7 +97,7 @@ export /* @inline */ function setTraitRecord(
   if (typeof value === 'function') {
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
-  trait[$internal].set(ctx, eid, data.store, value);
+  data.context.set(ctx, eid, data.store, value);
   data.version++;
   if (triggerChanged !== false && data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
@@ -117,7 +117,7 @@ export function resolveSetTraitCallback(
   data: TraitInstance,
   index: number
 ) {
-  const value = callback(trait[$internal].get(ctx, index, data.store));
+  const value = callback(data.context.get(ctx, index, data.store));
   if (assertsEnabled) {
     assertEntityAllocated(ctx, entity);
     // Trait removal retains the instance, so membership is read again.
