@@ -55,15 +55,32 @@ export /* @inline */ function isTraitQuiet(instance: TraitInstance): boolean {
   return instance.quiet;
 }
 
-/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
-export function syncTraitQuiet(instance: TraitInstance) {
-  instance.quiet =
+/** Hooks and live query lists need the full publication and removal paths. */
+function hasNoListeners(instance: TraitInstance) {
+  return (
     instance.queries.length === 0 &&
-    instance.trackingQueries.length === 0 &&
     instance.anchorRelations.length === 0 &&
     instance.addHook.count === 0 &&
     instance.removeHook.count === 0 &&
-    instance.changeHook.count === 0;
+    instance.changeHook.count === 0
+  );
+}
+
+/** A tracking query can gain a subscriber after the archetype was last checked. */
+export function hasOnlyTrackingReaders(instances: TraitInstance[]): boolean {
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (instance.quiet) continue;
+    const queries = instance.trackingQueries;
+    if (queries.length === 0 || !hasNoListeners(instance)) return false;
+    for (let j = 0; j < queries.length; j++) if (queries[j].watched) return false;
+  }
+  return true;
+}
+
+/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
+export function syncTraitQuiet(instance: TraitInstance) {
+  instance.quiet = instance.trackingQueries.length === 0 && hasNoListeners(instance);
   instance.watched = instance.stamps !== null || instance.changeHook.count !== 0;
 }
 

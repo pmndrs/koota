@@ -317,6 +317,43 @@ describe('Query modifiers', () => {
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('keeps the exposed %s batch current when a row is replaced', (_, createTracker) => {
+    const Tracked = createTracker();
+    const Velocity = trait({ x: 0 });
+    const read = () => world.query(Tracked(Position, Velocity));
+    read();
+    const first = world.spawn(Position, Velocity);
+    const second = world.spawn(Velocity, Position);
+    const batch = read();
+    expect(batch.length).toBe(2);
+
+    first.destroy();
+    const next = world.spawn(Position, Velocity);
+    expect(batch.toArray()).toEqual([second]);
+    expect(read().toArray()).toEqual([next]);
+  });
+
+  it('starts delivering tracking events when an existing reader gains subscribers', () => {
+    const Added = createAdded();
+    const tracked = Added(Position);
+    world.query(tracked);
+    world.spawn(Position, IsActive).destroy();
+
+    const enter = vi.fn();
+    const exit = vi.fn();
+    world.onEnter([tracked], enter);
+    world.onExit([tracked], exit);
+    const entity = world.spawn(Position, IsActive);
+    entity.destroy();
+
+    expect(enter.mock.calls).toEqual([[entity]]);
+    expect(exit.mock.calls).toEqual([[entity]]);
+    expect(world.query(tracked)).toHaveLength(0);
+  });
+
   it('seeds independent Changed readers from current membership', () => {
     const Changed = createChanged();
     const untouched = world.spawn(Position);

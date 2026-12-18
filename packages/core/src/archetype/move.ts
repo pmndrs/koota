@@ -3,7 +3,11 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
-import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
+import {
+  reconcileMove,
+  reconcileTrackingQueries,
+  reconcileTraitQueries,
+} from '../query/reconciliation';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -18,7 +22,13 @@ import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { isArchetypeQuiet, isTraitQuiet, jumpArchetype, stepArchetype } from './graph';
+import {
+  hasOnlyTrackingReaders,
+  isArchetypeQuiet,
+  isTraitQuiet,
+  jumpArchetype,
+  stepArchetype,
+} from './graph';
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
@@ -415,7 +425,15 @@ export function placeWithTraits(
   const instances = archetype.instances;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
-  if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, traits);
+  if (heard || !isArchetypeQuiet(archetype)) {
+    if (
+      firstSparse === traits.length &&
+      !ctx.notQueries.length &&
+      hasOnlyTrackingReaders(instances)
+    ) {
+      stampPlacedTraits(ctx, entity, instances);
+    } else holdPlacedTraits(ctx, traits);
+  }
   return true;
 }
 
@@ -423,6 +441,14 @@ function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: En
   const row = placeRow(graph, archetype, entity, eid);
   if (archetype.columns.columns.length !== 0) {
     ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
+  }
+}
+
+/** The completed row holds each trait once. Unwatched readers only need the addition stamps. */
+function stampPlacedTraits(ctx: WorldContext, entity: Entity, instances: TraitInstance[]) {
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (instance.trackingQueries.length) reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
 }
 
