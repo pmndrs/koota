@@ -63,6 +63,31 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     world.destroy();
   });
 
+  bench('spawn with position and velocity values', function* () {
+    warmTraits();
+    const world = createWorld();
+    const entities: Entity[] = [];
+
+    yield {
+      bench: () => {
+        for (let i = 0; i < COUNT; i++) {
+          entities[i] = world.spawn(Position({ x: i + 0.5, y: 1.5, z: 2.5 }), Velocity({ x: 3.5 }));
+        }
+      },
+      after: () => {
+        for (let i = 0; i < COUNT; i++) entities[i].destroy();
+      },
+      snapshot: () => {
+        const last = entities[COUNT - 1];
+        assert.equal(last.get(Position)!.x, COUNT - 0.5);
+        assert.equal(last.get(Velocity)!.x, 3.5);
+        return entities.length;
+      },
+    };
+
+    world.destroy();
+  });
+
   bench('destroy entities with 3 traits', function* () {
     warmTraits();
     const Tag = trait();

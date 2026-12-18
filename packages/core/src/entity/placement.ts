@@ -129,7 +129,7 @@ function commitTraits(
     } else {
       if (instance.splits) context.rowAccessors!.write?.(instance.store, archetype.id, row, value);
       holdTraitMembership(eid, instance);
-      holdPlacedTrait(ctx, instance);
+      if (!instance.quiet) holdPlacedTrait(ctx, instance);
     }
   }
 }
