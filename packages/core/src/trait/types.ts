@@ -3,6 +3,7 @@ import type { Entity } from '../entity/types';
 import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
 import type {
@@ -175,6 +176,7 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
 };
 
 export type Trait<TSchema extends Schema = any> = {
+  readonly meta?: DefinitionMeta;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */

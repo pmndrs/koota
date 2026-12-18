@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import type { Identifier } from '../identifier/types';
 import type { $internal, $stable } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { Query, QueryParameter } from '../query/types';
 import type { AoSFactory, RequiredField, Schema, RelationSchema } from '../storage/types';
 import type { Trait, TraitInit } from '../trait/types';
@@ -97,6 +98,7 @@ type RelationCall<T extends Trait, Exclusive extends boolean> = {
 };
 
 export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolean> = {
+  readonly meta?: DefinitionMeta;
   readonly [$relation]: true;
   [$internal]: {
     trait: T;

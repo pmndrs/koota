@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Global, Read, system, trait, type World } from '../../src';
+import { createWorld, Global, Read, system, trait, type DefinitionMeta, type World } from '../../src';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -19,7 +19,9 @@ describe('System', () => {
       return factor * 2 + offset;
     });
 
-    expectTypeOf(scale).toEqualTypeOf<(world: World, factor: number, offset: number) => number>();
+    expectTypeOf(scale).parameters.toEqualTypeOf<[world: World, factor: number, offset: number]>();
+    expectTypeOf(scale).returns.toEqualTypeOf<number>();
+    expectTypeOf(scale.meta).toEqualTypeOf<DefinitionMeta | undefined>();
     expect(scale(world, 3, 1)).toBe(7);
   });
 
