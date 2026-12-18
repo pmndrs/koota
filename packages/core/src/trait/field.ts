@@ -41,6 +41,7 @@ class Field {
   declare key: string;
   declare stride: number;
   declare id: number;
+  declare index: number;
   declare [$stable]: true;
   declare [$internal]: TraitField[typeof $internal];
   declare [$read]: ((eid: number) => unknown) | undefined;
@@ -53,6 +54,7 @@ class Field {
     this.key = key;
     this.stride = getStride(trait.schema, key);
     this.id = fieldId++;
+    this.index = Object.keys(trait.schema).indexOf(key);
     this[$stable] = true;
     this[$internal] = {
       readModifier: undefined,
@@ -96,7 +98,7 @@ export function readField(
     page = row[offset << 1];
     offset = row[(offset << 1) + 1];
   }
-  const column = fieldPages(instance.store, field.key)[page];
+  const column = (instance.fieldPages ?? listFieldPages(instance))[field.index][page];
   const stride = field.stride;
   if (stride === 0) return column[offset];
   const out = tuple ?? new Array(stride);
@@ -111,6 +113,18 @@ export function readField(
  * A list starts as it will be once found, an array of columns and gaps, so a reader sees one
  * kind of array.
  */
+/**
+ * The pages of each field of an instance's store, in the order of the schema. The instance keeps
+ * the list from its first field read until its store changes, and a field finds its own pages
+ * there by position.
+ */
+function listFieldPages(instance: TraitInstance) {
+  const store = instance.store;
+  return (instance.fieldPages = Object.keys(instance.trait.schema).map((key) =>
+    fieldPages(store, key)
+  ));
+}
+
 type FieldColumns = {
   context: Trait[typeof $internal];
   key: string;

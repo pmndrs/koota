@@ -5,6 +5,7 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal, $stable } from '../internal';
 import type { MachineContext, MachineInstance } from '../machine/types';
 import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
+import type { Column } from '../storage/types';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -186,6 +187,8 @@ export type TraitField<S extends Schema = any, K extends string = string> = {
   readonly key: K;
   readonly stride: number;
   readonly id: number;
+  /** The position of the field in its schema. */
+  readonly index: number;
   readonly [$stable]: true;
 };
 
@@ -354,6 +357,11 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   bitflag: number;
   trait: T;
   store: Store<S>;
+  /**
+   * The pages of each field of the store, by the field's position in the schema. Listed when a
+   * field is first read through the world.
+   */
+  fieldPages: Column[][] | undefined;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
   /**
