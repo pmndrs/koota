@@ -113,7 +113,7 @@ function addTrackingModifier(
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
       group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
-      ensureTraitStamps(ctx, instance);
+      ensureTraitStamps(ctx, instance, trackingType === 'change');
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;

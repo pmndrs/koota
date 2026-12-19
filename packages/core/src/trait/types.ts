@@ -434,5 +434,6 @@ export type TraitInstanceArray = (TraitInstance | undefined)[];
  */
 export type Stamps = {
   added: Float64Array[];
-  changed: Float64Array[];
+  /** Created when a Changed reader or a value filter first needs writes. */
+  changed: Float64Array[] | null;
 };

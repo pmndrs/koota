@@ -249,7 +249,7 @@ export function matchesTrackingGroup(
     for (let p = 0; p < pairs.length; p++) {
       const stamps = pairs[p].stamps;
       if (stamps === null || !hasFilterPair(ctx, entity, pairs[p])) return false;
-      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+      if (readStamp(type === 'add' ? stamps.added : stamps.changed!, eid) <= since) return false;
     }
     return true;
   }
@@ -258,7 +258,7 @@ export function matchesTrackingGroup(
       const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
       const stamps = instance.stamps;
       if (stamps === null || !holdsTrait(ctx, eid, instance)) return false;
-      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+      if (readStamp(type === 'add' ? stamps.added : stamps.changed!, eid) <= since) return false;
     }
   }
   return true;
