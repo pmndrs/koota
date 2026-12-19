@@ -1,14 +1,13 @@
 import { MAX_DARK_MATTER_COUNT, MAX_GAS_COUNT } from '../../halo/config';
-import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { countGridSize, darkMatterCode, densityColorCode, haloBlend } from './dark-matter';
 import { createDustTextures } from './dust';
 import { gasCloudCode } from './gas-clouds';
 import { FLOW_LENGTH, FLOW_SIZE } from './gas-flow';
-import { inflowCode } from './inflow';
 import { createInterior, interiorCode } from './interstellar-gas';
+import { createDiskPasses, createLens, type Lens, placeLens } from './lens';
 import { createShading, NEBULA_DIAMETER } from './shading';
-import { CLUSTER_BATCH_SIZE, starlightCode } from './starlight';
+import { starlightCode } from './starlight';
 import { haloCode, lightClouds, volumeCode } from './volume';
 
 // What every shader sees each frame: the camera's matrices, the canvas size in pixels, how many
@@ -23,9 +22,9 @@ import { haloCode, lightClouds, volumeCode } from './volume';
 // Then the inner orbit count, disk and dust radii in kpc, cloud rotation in radians,
 // shimmer lag in log scale, diffuse fraction of starlight, blend into the gas volume
 // and the halo's ray count along each axis. Last the black hole's spin axis, how thin its
-// disk is from 0 for the swollen flow of a starved hole to 1, its Bondi radius in kpc and the
-// radius in kpc of the innermost star that orbits it. The nuclear disk uses samples per population,
-// the interior blend, the compact cluster's share and phase and the number of populations.
+// disk is from 0 for the swollen flow of a starved hole to 1, and its Bondi radius in kpc.
+// Nuclear detail controls how many samples resolve each nearby stellar population.
+// The last fields blend dark matter and track visible inflow and glare from all disks.
 const frameCode = /* wgsl */ `
   struct Frame {
     projection: mat4x4f,
@@ -64,34 +63,34 @@ const frameCode = /* wgsl */ `
     axis: vec3f,
     thin: f32,
     influence: f32,
-    cusp: f32,
     samples: f32,
     nuclearDetail: f32,
-    clusterShare: f32,
-    clusterPhase: f32,
-    nuclearPopulations: f32,
     haloBlend: f32,
+    hasInflow: f32,
+    glare: f32,
+    radiation: vec2f,
   };
   @group(0) @binding(0) var<uniform> frame: Frame;
 
   // Turns a direction in the galaxy's frame into one whose y runs along the hole's spin,
   // about the line where the disk crosses the galaxy's plane.
   fn toSpin(v: vec3f) -> vec3f {
+    if (frame.axis.y < -0.99999) { return vec3f(v.x, -v.y, -v.z); }
     let k = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), v);
     let twice = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), k);
     return v + k + twice / max(1.0 + frame.axis.y, 1e-4);
   }
 
   fn fromSpin(v: vec3f) -> vec3f {
+    if (frame.axis.y < -0.99999) { return vec3f(v.x, -v.y, -v.z); }
     let k = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), v);
     let twice = cross(vec3f(-frame.axis.z, 0.0, frame.axis.x), k);
     return v - k + twice / max(1.0 + frame.axis.y, 1e-4);
   }
 
-  // Zoom is logarithmic. Fade across several doublings of the disk radius in CSS pixels.
-  fn diskDetail() -> f32 {
-    let radius = frame.diskRadius * frame.scale / (frame.lensDepth * frame.pixel);
-    return smoothstep(log2(3.0), log2(83.0), log2(max(radius, 1.0)));
+  // Use the same angular distribution as the simulation at unresolved radii.
+  fn diskIllumination(mu: f32) -> f32 {
+    return frame.radiation.x + frame.radiation.y * abs(mu) * (1.0 + 2.0 * abs(mu));
   }
 
   // Gas and starlight each have their own pair of targets. Only gas saturates as it piles up.
@@ -198,7 +197,8 @@ const frameCode = /* wgsl */ `
   }
 `;
 
-// Stars, nebulae and the central glow all see the same dust column up to their depth.
+// Stars and nebulae all see the same dust column up to their depth.
+// Wavelength dependence of extinction, Cardelli et al. (1989). https://doi.org/10.1086/167900
 const dustCode = /* wgsl */ `
   ${interiorCode}
   @group(2) @binding(0) var dust: texture_2d<f32>;
@@ -263,9 +263,9 @@ const pointCode = /* wgsl */ `
   @group(1) @binding(5) var<storage, read> drifts: array<f32>;
   @group(1) @binding(6) var<storage, read> ages: array<f32>;
   @group(1) @binding(7) var<storage, read> birthRadii: array<f32>;
-  // The last binding holds dust for the gas pass and orbital elements for the stellar passes.
+  // The last binding holds dust for gas or mass, binding and local detail for stars.
   @group(1) @binding(8) var<storage, read> opacities: array<f32>;
-  @group(1) @binding(8) var<storage, read> orbits: array<f32>;
+  @group(1) @binding(8) var<storage, read> populations: array<f32>;
 
   struct Varyings {
     @builtin(position) position: vec4f,
@@ -281,6 +281,7 @@ const pointCode = /* wgsl */ `
     @location(9) @interpolate(flat) parent: vec4f,
     @location(10) @interpolate(flat) toCloud: vec4f,
     @location(11) @interpolate(flat) front: vec4f,
+    @location(12) @interpolate(flat) glowRadius: f32,
   };
 
   // A corner of a particle's quad, as wide as wanted in pixels but no smaller than the smallest
@@ -337,56 +338,68 @@ const pointCode = /* wgsl */ `
     return out;
   }
 
-  // Divide the luminosity of each population between its disk and the compact cluster.
-  // The samples within each group share that light, independent of the camera distance.
+  // Coarse and fine points use distinct members of the same four associations.
+  // A binding change never changes a point's key, location or emergence time.
+  fn sampleStar(
+    i: u32, center: vec3f, group: u32, member: u32,
+    tint: vec3f, weight: f32, corner: vec2f, fine: f32,
+  ) -> Varyings {
+    var out: Varyings;
+    let site = quarterKey(group ^ 0x1b873593u, member % 4u);
+    let key = quarterKey(group, member);
+    let visible = transmission(group, site, key, ages[i]);
+    if (visible == 0.0) { return out; }
+    let offset = stellarOffset(i, group, site, key);
+    let view = frame.view * vec4f(center + offset, 1.0);
+    if (view.z >= 0.0) { return out; }
+    let across = starDiameter * frame.scale / (-view.z * 2.0 * frame.pixel);
+    let gain = select(min(across, 16.0), nuclearGain(view.xyz), fine > 0.0);
+    let light = starlight(tint, key, weight) * visible * gain * gain;
+    return placeStar(view.xyz, frame.projection * view, light, key, corner, fine);
+  }
+
   @vertex
   fn nuclearVertex(
     @builtin(vertex_index) index: u32,
     @builtin(instance_index) instance: u32,
   ) -> Varyings {
     var out: Varyings;
-    let each = u32(ceil(frame.samples));
-    let row = u32(frame.stars) + 5u * (instance / each);
-    let particle = u32(orbits[row]);
-    let age = ages[particle];
-    let share = nuclearShare(particle, age);
+    // One extra quad per population carries the light between its stars.
+    let each = u32(ceil(frame.samples)) + 1u;
+    let particle = u32(populations[3u * u32(frame.stars) + instance / each]);
+    let share = nearbyShare(particle);
     if (share <= 0.0) { return out; }
-
     let leaf = instance % each;
-    let cluster = mixBits(u32(keys[particle]));
-    let key = mixBits(cluster ^ ((leaf + 1u) * 2654435769u));
-    var offset: vec3f;
-    var weight: f32;
-    var disk = 0.0;
-    if (leaf < 8u) {
-      // Resolve the cluster by its projected half-light radius in two-pixel blocks.
-      // Keep the same orbits as three points split into eight.
-      let blocks = clusterBlocks();
-      let detail = smoothstep(14.0, 34.0, blocks);
-      let resolved = frame.clusterShare * (1.0 - clusterGlow(blocks));
-      weight = resolved * mix(sampleWeight(leaf, 3u), sampleWeight(leaf, 8u), detail);
-      offset = clusterPoint(key);
-    } else {
-      let orbit = vec4f(orbits[row + 1u], orbits[row + 2u], orbits[row + 3u], orbits[row + 4u]);
-      offset = orbitPoint(orbit, cluster, key, age);
-      // Keep the disk's innermost orbits as fine as the compact cluster.
-      disk = smoothstep(4.0 * clusterRadius, 12.0 * clusterRadius, length(offset));
-      // Blend two normalized distributions so new orbits start dark and the disk keeps its light.
-      let count = frame.samples - 8.0;
-      let a = sampleWeight(leaf - 8u, u32(count));
-      let b = sampleWeight(leaf - 8u, u32(count) + 1u);
-      weight = (1.0 - frame.clusterShare) * mix(a, b, fract(count));
-    }
-    if (weight <= 0.0) { return out; }
-    let hole = vec3f(frame.holeX, frame.holeY, frame.holeZ) * frame.lensDepth;
-    let view = hole + (frame.view * vec4f(offset, 0.0)).xyz;
-    if (view.z >= 0.0) { return out; }
     let at = 3u * particle;
+    let center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
     let tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
-    let gain = nuclearGain(view);
-    let light = starlight(tint, key, weight) * share * gain * gain;
-    let clip = frame.projection * vec4f(view, 1.0);
-    return placeStar(view, clip, light, key, cornerOf(index), disk);
+    let group = mixBits(u32(keys[particle]));
+    // The compact, slow-moving part of a mature population contributes the dither.
+    let width = 0.08 * sizes[particle];
+    let parent = frame.view * vec4f(center, 1.0);
+    let radius = width * frame.scale / (2.0 * frame.pixel * max(-parent.z, 1e-9));
+    let glow = nuclearGlowShare(particle, radius);
+    if (leaf == each - 1u) {
+      if (glow <= 0.0 || parent.z >= 0.0) { return out; }
+      let clip = frame.projection * parent;
+      let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
+      let gain = nuclearGain(parent.xyz);
+      out.block = blockOf(clip);
+      out.position = blockCorner(out.block, cornerOf(index), ceil(3.2 * radius), clip);
+      out.depth = -parent.z;
+      out.cloud = vec4f(scatter(group), 0.0);
+      out.glowRadius = radius;
+      // A Gaussian with this dispersion integrates to 2πσ² blocks.
+      let power = share * glow * gain * gain / (6.283185 * radius * radius);
+      out.tint = tint * power * throughDust(uv, out.depth, width);
+      return out;
+    }
+    let a = sampleWeight(leaf, u32(frame.samples));
+    let b = sampleWeight(leaf, u32(frame.samples) + 1u);
+    let weight = mix(a, b, fract(frame.samples));
+    let association = quarterKey(group, leaf % 4u);
+    let light = tint * share * (1.0 - glow);
+    return sampleStar(particle, center, association, 16u + leaf / 4u, light, weight, cornerOf(index), 1.0);
   }
 
   @vertex
@@ -400,69 +413,41 @@ const pointCode = /* wgsl */ `
     let at = 3u * particle;
     let leaf = instance % leaves;
     let star = layer.star > 0.0;
-    var center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
-    var tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
-    var size = select(sizes[particle], layer.size, layer.size > 0.0);
+    let center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
+    let tint = vec3f(lights[at], lights[at + 1u], lights[at + 2u]);
+    let size = select(sizes[particle], layer.size, layer.size > 0.0);
     // A layer drawn from the columns of another kind of particle skips those that give it no light
     if (all(tint == vec3f(0.0))) {
       return out;
     }
-    var key = mixBits(u32(keys[particle]));
-    var nursery = vec3f(0.0);
+    let seed = mixBits(u32(keys[particle]));
+    let key = quarterKey(seed, leaf % 4u);
     let age = ages[particle];
-    let member = leaf / 4u;
-    var share = 1.0;
-    var diffuse = 0.0;
+    let corner = cornerOf(index);
     if (star) {
       let depth = max(-(frame.view * vec4f(center, 1.0)).z, 1e-30);
-      diffuse = fieldShare(age, depth);
-      let nuclear = nuclearShare(particle, age);
-      if (nuclear >= 1.0) { return out; }
-      tint *= 1.0 - nuclear;
-      share = lightShare(member, size * frame.scale / (frame.pixel * depth), age);
-      if (share == 0.0) { return out; }
+      let weight = lightShare(leaf / 4u, size * frame.scale / (frame.pixel * depth), age);
+      if (weight == 0.0) { return out; }
+      let light = tint * (1.0 - nearbyShare(particle)) * (1.0 - fieldShare(age, depth));
+      return sampleStar(particle, center, key, leaf / 4u, light, weight, corner, 0.0);
     }
+
+    // The four pockets of ionized gas share a direction across the stellar nursery.
     let radius = birthRadii[particle];
-    let group = quarterKey(key, leaf % 4u);
-    let association = scatter(group) * associationRadius(radius, age);
-    center += association;
-    if (star) {
-      key = quarterKey(group, member);
-      let visible = transmission(group, key, age);
-      if (visible == 0.0) { return out; }
-      // Birth offsets and relative velocities remain fixed for each member. Its position
-      // depends on simulated age, even if several steps passed between snapshots.
-      center += scatter(key) * min(0.1 * radius, 0.06);
-      center += motion(key ^ 0xd26371acu) * size;
-      let along = (roll(key, 0x27d4eb2fu) - 0.5) * sqrt(12.0);
-      center += along * vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
-      tint = starlight(tint, key, share) * (visible * (1.0 - diffuse));
-      // Fixed photometric reference, independent of how far the stars have spread.
-      size = starDiameter;
-    } else {
-      // The four pockets of ionized gas share a direction across the stellar nursery.
-      nursery = normalize(scatter(key ^ 0x3f25c0b3u));
-      let offset = nursery * (f32(leaf) - 1.5) * 0.065 * size;
-      center += offset;
-      let extent = max(radius, size);
-      let region = association + offset;
-      out.parent = vec4f(scatter(key) + frequency * region / extent, 0.5 * frequency * size / extent);
-      key = group;
-    }
-    let corner = cornerOf(index);
-    let view = frame.view * vec4f(center, 1.0);
-    let nebulaRadius = select(0.5 * size, 0.0, star);
+    let association = scatter(key) * associationRadius(radius, age);
+    let nursery = normalize(scatter(seed ^ 0x3f25c0b3u));
+    let offset = nursery * (f32(leaf) - 1.5) * 0.065 * size;
+    let region = association + offset;
+    let extent = max(radius, size);
+    out.parent = vec4f(scatter(seed) + frequency * region / extent, 0.5 * frequency * size / extent);
+    let view = frame.view * vec4f(center + region, 1.0);
+    let nebulaRadius = 0.5 * size;
     if (view.z >= nebulaRadius) { return out; }
     let depth = max(-view.z, nebulaRadius);
     let clip = frame.projection * vec4f(view.xy, -depth, 1.0);
     let wanted = size * frame.scale / depth;
     out.corner = corner;
     out.depth = depth;
-    if (star) {
-      let across = wanted / (2.0 * frame.pixel);
-      let light = tint * pow(min(across, 16.0), 2.0);
-      return placeStar(view.xyz, clip, light, key, corner, 0.0);
-    }
     let pixels = wanted / frame.pixel;
     let resolved = nebulaDetail(pixels);
     let axis = normalize(nursery + 1.2 * scatter(key ^ 0x7b923d21u));
@@ -497,9 +482,13 @@ const pointCode = /* wgsl */ `
   @fragment
   fn fragmentMain(in: Varyings) -> Light {
     if (layer.star > 0.0) {
+      let delta = blockAt(in.position.xy) - in.block;
+      if (in.glowRadius > 0.0) {
+        let glow = nuclearGlow(delta, in.glowRadius, in.cloud.xyz, in.depth);
+        return split(in.tint * glow, 0.0, in.depth);
+      }
       // A distant point spills into adjacent blocks and four spikes. Cap the
       // brightness of the center and glare separately to preserve the star's color.
-      let delta = blockAt(in.position.xy) - in.block;
       let apart = abs(delta);
       let r2 = dot(apart, apart);
       let glare = pow(6.0, -r2);
@@ -534,10 +523,9 @@ const pointCode = /* wgsl */ `
   }
 `;
 
-// Flashes and unresolved galactic nuclei share the same grid as the stars.
-const spriteCode = /* wgsl */ `
+// Transient flashes share the same pixel grid as the stars.
+const flashCode = /* wgsl */ `
   ${frameCode}
-  ${dustCode}
   struct Varyings {
     @builtin(position) position: vec4f,
     @location(0) color: vec3f,
@@ -545,8 +533,6 @@ const spriteCode = /* wgsl */ `
     @location(2) half: f32,
     @location(3) @interpolate(flat) block: vec2f,
     @location(4) @interpolate(flat) spikes: vec2f,
-    @location(5) @interpolate(flat) nucleus: f32,
-    @location(6) @interpolate(flat) visibility: f32,
   };
 
   @vertex
@@ -555,13 +541,10 @@ const spriteCode = /* wgsl */ `
     @location(0) center: vec3f,
     @location(1) size: f32,
     @location(2) color: vec3f,
-    @location(3) nucleus: f32,
   ) -> Varyings {
     let corner = cornerOf(index);
     var out: Varyings;
-    // Sprites are placed from what the camera looks at, so they stay put as the camera closes to
-    // within a fraction of a black hole's size, far finer than single precision holds far from
-    // the galaxy's middle
+    // Flash positions are relative to the camera target to preserve precision at close range.
     let view = vec4f((frame.view * vec4f(center, 0.0)).xyz - vec3f(0.0, 0.0, frame.distance), 1.0);
     if (view.z >= 0.0) { return out; }
     // A point's light falls as the square of its distance, and its spikes shrink with it. Within
@@ -569,28 +552,10 @@ const spriteCode = /* wgsl */ `
     let near = min(1.0, 40.0 / max(-view.z, 1e-3));
     out.half = size * 0.5 * near;
     out.color = color * near * near;
-    out.nucleus = nucleus;
     out.spikes = diffraction(normalize(view.xyz).xy);
     let clip = frame.projection * view;
     out.block = blockOf(clip);
     out.depth = -view.z;
-    if (nucleus > 0.5) {
-      // Compress the rise in apparent brightness over the inner kiloparsec.
-      let approach = smoothstep(0.0, 4.0, -log2(out.depth));
-      out.half *= 1.0 + 0.35 * approach;
-      out.color *= (1.0 + 2.0 * approach) * (1.0 - diskDetail());
-      // The lens spreads light that reached the eye from the point itself.
-      let uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
-      var through = luminance(throughDust(uv, out.depth, 0.0));
-      if (frame.supply > 0.0 && out.color.r > 0.0) {
-        // Follow the same ray as the gas pass, stopping at the nucleus.
-        let distance = frame.lensDepth / frame.lensMass;
-        let pixel = (out.block + 0.5) * 2.0 * frame.pixel;
-        let ray = lensRay(pixel, distance);
-        through *= 1.0 - traceInflow(ray, distance, dither(out.block), DiskHit()).a;
-      }
-      out.visibility = mix(smoothstep(0.12, 0.9, through), through, approach);
-    }
     out.position = blockCorner(out.block, corner, ceil(out.half * 0.5), clip);
     return out;
   }
@@ -599,41 +564,6 @@ const spriteCode = /* wgsl */ `
   fn fragmentMain(in: Varyings) -> Light {
     let delta = blockAt(in.position.xy) - in.block;
     let across = abs(delta) * 2.0;
-    if (in.nucleus > 0.5) {
-      // A hot core spills into a halo of its own color. Anchor its dither to the source.
-      let r2 = dot(across, across) / max(in.half * in.half, 1e-6);
-      let core = exp2(-260.0 * r2);
-      let halo = exp2(-10.0 * r2);
-      // Trade light between complementary Bayer patterns. Neighboring blocks
-      // share a phase so one fleck brightens as the next one fades.
-      let threshold = dither(delta);
-      let grain = floor(4.0 * halo + threshold);
-      let inverse = floor(4.0 * halo + (1.0 - threshold));
-      let seed = scatter(pack2x16float(floor(delta * 0.5)));
-      let zoom = log(frame.projection[1].y / in.depth) + frame.shimmerLag;
-      let eye = (vec4f(0.0, 0.0, 1.0, 0.0) * frame.view).xyz;
-      let lens = (7.0 + 3.0 * seed.x) * zoom + 16.0 * dot(eye, seed);
-      let t = frame.viewTime * (4.0 + 2.0 * seed.x);
-      let phase = sin(t + 6.283185 * seed.y + lens);
-      let pattern = 0.25 * mix(grain, inverse, smoothstep(-0.25, 0.85, phase));
-      // Stagger the four glints in each group by a quarter cycle.
-      let stagger = 1.570796 * (delta.x + 2.0 * delta.y);
-      let shimmer = 0.6 * sin(1.83 * t + 6.283185 * seed.z - lens + stagger);
-      let flecks = pattern * (1.0 + (1.0 - halo * halo) * shimmer);
-      let glow = 0.065 * mix(halo, flecks, 0.76);
-      // Give the steady point a stylized 1.2 pc glow. Keep the peak fixed
-      // and narrow the glow as the illuminated dust ring resolves.
-      let pixels = frame.scale / (frame.pixel * in.depth);
-      let limit = 0.32 * in.half / (1.0 + 0.25 * frame.dustRadius * pixels);
-      let radius = min(0.0012 * pixels, limit);
-      let q = dot(across, across) / (radius * radius);
-      let wing = max(1.0 - 0.08 * q, 0.0) / (1.0 + q);
-      let point = wing * wing;
-      let light = in.color * (max(point, core * in.visibility) + glow * in.visibility);
-      let lit = smoothstep(0.0, 0.8, luminance(in.color) * frame.exposure);
-      let cover = 0.6 * point * lit * (1.0 - in.visibility);
-      return Light(vec4f(0.0), vec4f(light, cover));
-    }
     let along = min(across / max(in.half, 1e-3), vec2f(1.0));
     let core = exp(-dot(across, across) / 2.0);
     let spikes = (1.0 - along) * (1.0 - along) * exp(-2.0 * across.yx * across.yx);
@@ -642,6 +572,7 @@ const spriteCode = /* wgsl */ `
 `;
 
 // The sky and the accretion flow share the same light rays at different resolutions.
+// Strong-field deflection, Bozza (2002). https://doi.org/10.1103/PhysRevD.66.103001
 const lensCode = /* wgsl */ `
   const shadowRadius = 3.0 * sqrt(3.0);
   struct LensRay { direction: vec3f, hole: vec3f, along: f32, side: vec3f, b: f32 };
@@ -765,7 +696,7 @@ const toneCode = /* wgsl */ `
       glow = mix(glow, background + lit * bent.z, frame.inside * (2.0 - frame.inside));
     }
     var stars = vec3f(0.0);
-    if (frame.diffuse > 0.0 || frame.nuclearPopulations > 0.0) {
+    if (frame.diffuse > 0.0) {
       stars = textureSampleLevel(field, linear, position.xy / frame.viewport, 0.0).rgb;
     }
     let foreground = textureLoad(front, vec2i(position.xy), 0);
@@ -783,32 +714,34 @@ const toneCode = /* wgsl */ `
     let threshold = dither(block);
     let stepped = floor(brightness * steps + threshold) / steps;
     let sky = showDensity(min(color * stepped / max(brightness, 1e-4), vec3f(1.0)), position.xy);
-    if (frame.heat <= 0.0) { return vec4f(sky, 1.0); }
+    if (frame.hasInflow == 0.0) { return vec4f(sky, 1.0); }
     // Adjust to the bright nucleus and preserve stars crossing in front of it.
-    let distance = frame.lensDepth / frame.lensMass;
-    let near = frame.heat * (1.0 - smoothstep(12.0, 22.0, log(distance)));
     let starlight = smoothstep(0.45, 0.95, luminance(sky));
-    let background = sky * (1.0 - 0.72 * near * (1.0 - starlight));
-    var flow = textureLoad(inflow, vec2i(block), 0);
-    if (frame.inside > 0.0) {
-      // The central inflow is already tone mapped, so soften extinction in display space.
-      let uvw = sightline(position.xy / frame.viewport, frame.lensDepth);
-      let column = textureSampleLevel(sight, linear, uvw, 0.0).a;
-      let through = mix(vec3f(1.0), exp(-0.24 * dustDepth(column, 1.5)), frame.inside);
-      flow = vec4f(flow.rgb * through, flow.a * luminance(through));
-    }
+    let background = sky * (1.0 - 0.72 * frame.glare * (1.0 - starlight));
+    let uv = position.xy / (2.0 * frame.pixel * vec2f(textureDimensions(inflow)));
+    let flow = mix(textureLoad(inflow, vec2i(block), 0), textureSampleLevel(inflow, linear, uv, 0.0), 0.7);
     return vec4f(mix(flow.rgb + (1.0 - flow.a) * background, sky, cover), 1.0);
   }
 `;
 
-// Each sprite is eight numbers in a row: position, size, color and shape.
-export const SPRITE_STRIDE = 8;
-export type SpriteBatch = { data: Float32Array; count: number; buffer: GPUBuffer };
+// Each flash carries its position, size and color.
+const FLASH_STRIDE = 7;
+type FlashBatch = { data: Float32Array; count: number; buffer: GPUBuffer };
 // The sprite columns of a layer's particles, each uploaded from the table column of its name.
 // Gas is uploaded as its state and how much of it still shows and a star with its age, and their
 // light and dust are worked out from those on the GPU
 type Columns = Record<
-  'position' | 'light' | 'size' | 'key' | 'drift' | 'age' | 'birthRadius' | 'dust' | 'state' | 'fade',
+  | 'position'
+  | 'light'
+  | 'size'
+  | 'key'
+  | 'drift'
+  | 'age'
+  | 'birthRadius'
+  | 'dust'
+  | 'state'
+  | 'fade'
+  | 'incident',
   GPUBuffer
 >;
 type PointLayer = {
@@ -871,7 +804,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     entries: [
       ...cloudBindings,
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
       { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
+      { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
     ],
   });
   function grid(format: GPUTextureFormat) {
@@ -883,6 +818,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     });
   }
   const flow = grid('rgba16float');
+  const incident = grid('rgba16float');
   const youngStars = grid('r16float');
   const haloField = device.createTexture({
     dimension: '3d',
@@ -894,7 +830,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     layout: 'auto',
     compute: { module: device.createShaderModule({ code: frameCode + haloCode }) },
   });
-  const flowData = new Float16Array(FLOW_LENGTH);
+  const flowData = new Float16Array(FLOW_LENGTH / 2);
   const lightData = new Float16Array(FLOW_SIZE ** 3);
   const pointModule = device.createShaderModule({ code: pointCode });
   const pointLayout = device.createPipelineLayout({
@@ -948,7 +884,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       age: createColumn(stars, 1),
       birthRadius: createColumn(stars, 1),
       dust: createColumn(gas, 1),
-      state: createColumn(capacity, kind === 'stars' ? 6 : kind === 'gas' ? 4 : 1),
+      incident: createColumn(gas, 4),
+      // Gas state or stellar mass, binding, local detail and nearby row indices.
+      state: createColumn(capacity, kind === 'darkMatter' ? 1 : 4),
       fade: createColumn(gas, 1),
     };
   }
@@ -986,7 +924,8 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
             columns.size,
             columns.key,
             columns.drift,
-            columns.age,
+            // Gas shares the stellar age slot with the incident light vector.
+            columns === gasColumns ? columns.incident : columns.age,
             columns.birthRadius,
             shape === 'glow' ? columns.dust : columns.state,
           ].map((buffer, i) => ({ binding: i + 1, resource: { buffer } })),
@@ -1002,14 +941,12 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
   const stars = createColumns(MAX_GAS_COUNT, 'stars');
   const nebulae = { ...stars, light: createColumn(MAX_GAS_COUNT, 3) };
 
-  const spriteModule = device.createShaderModule({
-    code: spriteCode + lensCode + diskCode + inflowCode,
-  });
-  const spriteBatch = (): SpriteBatch => ({
-    data: new Float32Array(64 * SPRITE_STRIDE),
+  const flashModule = device.createShaderModule({ code: flashCode });
+  const flashBatch = (): FlashBatch => ({
+    data: new Float32Array(64 * FLASH_STRIDE),
     count: 0,
     buffer: device.createBuffer({
-      size: 64 * SPRITE_STRIDE * 4,
+      size: 64 * FLASH_STRIDE * 4,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     }),
   });
@@ -1211,6 +1148,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       { binding: 3, resource: flow.createView() },
       { binding: 4, resource: halo },
       { binding: 5, resource: youngStars.createView() },
+      { binding: 6, resource: incident.createView() },
     ],
   });
   const center = frameData.subarray(60, 63);
@@ -1242,7 +1180,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       fragment: { module: pointModule, entryPoint: 'fieldFragment', targets: [target] },
       primitive: { topology: 'triangle-strip' },
     }),
-    // The same stellar populations resolved into orbits near the nucleus
+    // Resolve nearby populations on either side of the binding threshold.
     nuclearPipeline: device.createRenderPipeline({
       layout: pointLayout,
       vertex: { module: pointModule, entryPoint: 'nuclearVertex' },
@@ -1253,8 +1191,17 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, cloudLayout] }),
       vertex: { module: toneModule },
       fragment: {
-        module: device.createShaderModule({ code: frameCode + lensCode + volumeCode }),
-        targets: [{ format: target.format }, { format: target.format }],
+        module: device.createShaderModule({ code: frameCode + lensCode + interiorCode + volumeCode }),
+        targets: [
+          {
+            format: target.format,
+            blend: {
+              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+            },
+          },
+          target,
+        ],
       },
     }),
     cloudGroup: device.createBindGroup({
@@ -1262,7 +1209,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       entries: [
         ...clouds,
         { binding: 3, resource: halo },
+        { binding: 4, resource: interior.rays },
         { binding: 5, resource: dustTextures.density },
+        { binding: 6, resource: linear },
       ],
     }),
     // The gas and young clusters share a volume that an orbit can reuse.
@@ -1280,13 +1229,17 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     uploadVolume: (field: Float32Array, positions?: Float32Array, ages?: Float32Array) => {
       haloTime = undefined;
       interior.invalidate();
-      flowData.set(field);
-      device.queue.writeTexture(
-        { texture: flow },
-        flowData,
-        { bytesPerRow: 8 * FLOW_SIZE, rowsPerImage: FLOW_SIZE },
-        [FLOW_SIZE, FLOW_SIZE, FLOW_SIZE]
-      );
+      let start = 0;
+      for (const texture of [flow, incident]) {
+        flowData.set(field.subarray(start, start + flowData.length));
+        device.queue.writeTexture(
+          { texture },
+          flowData,
+          { bytesPerRow: 8 * FLOW_SIZE, rowsPerImage: FLOW_SIZE },
+          [FLOW_SIZE, FLOW_SIZE, FLOW_SIZE]
+        );
+        start += flowData.length;
+      }
       if (!positions || !ages || !lightClouds(positions, ages, lightData)) return;
       device.queue.writeTexture(
         { texture: youngStars },
@@ -1302,28 +1255,25 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       nebulae: createLayer(nebulae, 'glow', 1, 3, NEBULA_DIAMETER),
       stars: createLayer(stars, 'star'),
     },
-    // Glows add their light before the lens bends it
-    glowPipeline: device.createRenderPipeline({
-      layout: device.createPipelineLayout({
-        bindGroupLayouts: [frameLayout, null, pointPipeline.getBindGroupLayout(2)],
-      }),
+    // Flashes add their light before the lens bends it
+    flashPipeline: device.createRenderPipeline({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout] }),
       vertex: {
-        module: spriteModule,
+        module: flashModule,
         buffers: [
           {
-            arrayStride: SPRITE_STRIDE * 4,
+            arrayStride: FLASH_STRIDE * 4,
             stepMode: 'instance',
             attributes: [
               { shaderLocation: 0, offset: 0, format: 'float32x3' },
               { shaderLocation: 1, offset: 12, format: 'float32' },
               { shaderLocation: 2, offset: 16, format: 'float32x3' },
-              { shaderLocation: 3, offset: 28, format: 'float32' },
             ],
           },
         ],
       },
       fragment: {
-        module: spriteModule,
+        module: flashModule,
         targets: [target, target],
       },
       primitive: { topology: 'triangle-strip' },
@@ -1332,47 +1282,21 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     exposure: 1 / 0.6,
     viewTime: 0,
     elapsed: 0,
-    // Where the black hole that bends light is, and its mass as GM / c² in kiloparsecs, zero to
-    // bend nothing
-    lens: {
-      x: 0,
-      y: 0,
-      z: 0,
-      mass: 0,
-      heat: 0,
-      supply: 0,
-      radius: 0,
-      flux: 0,
-      flowTime: 0,
-      phase: 0,
-      rotation: 0,
-      orbits: 0,
-      diskRadius: 0,
-      dustRadius: 0,
-      spin: [0, 0, 0],
-      pattern: [0, 0, 0, 0],
-      axis: [0, 1, 0],
-      thin: 0,
-      bondiRadius: 0,
-      // Share of nuclear light in the compact cluster and its inner radius
-      clusterShare: 0,
-      clusterPhase: 0,
-      cuspRadius: 0,
-    },
-    nucleus: 0,
-    nuclearMass: 0,
+    lens: createLens(),
+    lenses: [] as Lens[],
+    diskPasses: createDiskPasses(device, frameLayout, frameData, frameGroup),
+    nearbyStars: 0,
     // What the camera looks at, which sprites are placed from
     origin: [0, 0, 0] as [number, number, number],
-    glows: spriteBatch(),
+    flashes: flashBatch(),
   };
 }
 
 export type Renderer = Awaited<ReturnType<typeof createRenderer>>;
 
 /** Adds a point of light to a batch, growing it when full. */
-export function addSprite(
+export function addFlash(
   renderer: Renderer,
-  shape: 'flash' | 'nucleus',
   x: number,
   y: number,
   z: number,
@@ -1382,8 +1306,8 @@ export function addSprite(
   b: number,
   opacity: number
 ) {
-  const batch = renderer.glows;
-  if ((batch.count + 1) * SPRITE_STRIDE > batch.data.length) {
+  const batch = renderer.flashes;
+  if ((batch.count + 1) * FLASH_STRIDE > batch.data.length) {
     const data = new Float32Array(batch.data.length * 2);
     data.set(batch.data);
     batch.data = data;
@@ -1393,7 +1317,7 @@ export function addSprite(
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
   }
-  const at = batch.count++ * SPRITE_STRIDE;
+  const at = batch.count++ * FLASH_STRIDE;
   const { data } = batch;
   data[at] = x - renderer.origin[0];
   data[at + 1] = y - renderer.origin[1];
@@ -1402,44 +1326,6 @@ export function addSprite(
   data[at + 4] = r * opacity;
   data[at + 5] = g * opacity;
   data[at + 6] = b * opacity;
-  data[at + 7] = shape === 'nucleus' ? 1 : 0;
-}
-
-/** Puts the black hole in the camera's frame: its direction and its distance. */
-function placeLens(renderer: Renderer, camera: Camera) {
-  const { frameData, lens, origin } = renderer;
-  const { view, orbit } = camera;
-  // Into the camera's frame from what it looks at, as sprites are placed, with matrices stored
-  // column by column
-  const apart = [lens.x - origin[0], lens.y - origin[1], lens.z - origin[2]];
-  const seen = [0, 0, -orbit[0]];
-  for (let row = 0; row < 3; row++) {
-    for (let column = 0; column < 3; column++) seen[row] += view[column * 4 + row] * apart[column];
-  }
-  const distance = Math.hypot(seen[0], seen[1], seen[2]);
-  frameData.set([seen[0] / distance, seen[1] / distance, seen[2] / distance], 37);
-  frameData[40] = lens.mass;
-  frameData[41] = distance;
-  // The inner disk can still glow after the incoming gas thins out.
-  const pixels = (lens.radius * frameData[34]) / (distance * frameData[36]);
-  const flux = lens.flux * Math.min(1, Math.max(0, (pixels - 6) / 24));
-  const disk = distance > 3 * lens.mass && distance < 1e11 * lens.mass;
-  const volume = lens.supply > 1e-4 && distance > 9 * lens.mass && (disk || flux > 0.001);
-  frameData[44] = disk || volume ? lens.heat : 0;
-  frameData[46] = volume ? lens.supply : 0;
-  frameData[47] = lens.radius;
-  frameData.set(lens.spin, 48);
-  frameData[51] = flux;
-  frameData.set(lens.pattern, 52);
-  frameData[56] = lens.phase;
-  frameData[63] = lens.orbits;
-  frameData[64] = lens.diskRadius;
-  frameData[65] = lens.dustRadius;
-  frameData[66] = lens.rotation;
-  frameData.set(lens.axis, 72);
-  frameData[75] = lens.thin;
-  frameData[76] = lens.bondiRadius;
-  frameData[77] = lens.cuspRadius;
 }
 
 // Fade over two octaves as the camera enters the central kiloparsec.
@@ -1448,17 +1334,16 @@ export function nuclearDetail(distance: number) {
   return t * t * (3 - 2 * t);
 }
 
-// Reserve eight orbits per population for the compact cluster. From 160 to 80 pc
-// resolve up to 50% more disk stars, keeping a fractional count for smooth zooms.
+// Resolve up to 50% more samples from 160 to 80 pc with a smooth transition.
 export function nuclearSamples(populations: number, distance: number) {
   if (!populations) return 0;
   const base = Math.max(16, Math.min(512, Math.floor(65536 / populations)));
   const t = Math.min(1, Math.max(0, (0.16 - distance) / 0.08));
-  return base + (base - 8) * 0.5 * t * t * (3 - 2 * t);
+  return base * (1 + 0.5 * t * t * (3 - 2 * t));
 }
 
 /**
- * Lights the particles, draws their layers and the glows over them, bends and maps the light they
+ * Lights the particles, draws their layers and transient flashes, bends and maps the light they
  * add up to onto the screen, and meters it for the exposure.
  */
 export function draw(renderer: Renderer, camera: Camera) {
@@ -1471,22 +1356,20 @@ export function draw(renderer: Renderer, camera: Camera) {
   // Keep the halo's angular size limit fixed as the lens narrows.
   frameData[35] = 511 * camera.magnification;
   frameData[36] = canvas.width / renderer.cssWidth;
-  placeLens(renderer, camera);
+  placeLens(frameData, renderer.lens, camera);
   const distance = camera.orbit[0];
-  const nucleus = renderer.nucleus;
+  const nearbyStars = renderer.nearbyStars;
   const detail = nuclearDetail(distance);
   // Round the same float32 value as the shader so the instance strides agree.
-  frameData[78] = detail ? nuclearSamples(nucleus, distance) : 0;
-  const samples = Math.ceil(frameData[78]);
-  frameData[79] = samples ? detail : 0;
-  frameData[80] = renderer.lens.clusterShare;
-  frameData[81] = renderer.lens.clusterPhase;
-  frameData[82] = layers.stars.visible && samples ? nucleus : 0;
+  frameData[77] = detail ? nuclearSamples(nearbyStars, distance) : 0;
+  const samples = Math.ceil(frameData[77]);
+  // Keep the rest of the star field steady as the first or last group changes membership.
+  frameData[78] = detail;
   const dark = layers.darkMatter;
   const showDark = dark.visible && dark.count > 0;
   const span = (distance * Math.min(canvas.width, canvas.height)) / frameData[34];
   const blend = showDark ? haloBlend(span) : 0;
-  frameData[83] = blend;
+  frameData[79] = blend;
   frameData[42] = renderer.exposure;
   frameData[43] = distance;
   frameData[45] = renderer.viewTime;
@@ -1515,10 +1398,11 @@ export function draw(renderer: Renderer, camera: Camera) {
   const stride = cellPixels >= 8 ? 2 : 1;
   frameData[70] = Math.ceil(columns / stride);
   frameData[71] = Math.ceil(rows / stride);
+  const disks = renderer.diskPasses(camera, renderer.lenses, renderer.lens, columns, rows);
   device.queue.writeBuffer(renderer.frameBuffer, 0, frameData);
-  if (renderer.glows.count > 0) {
-    const { glows } = renderer;
-    device.queue.writeBuffer(glows.buffer, 0, glows.data, 0, glows.count * SPRITE_STRIDE);
+  if (renderer.flashes.count > 0) {
+    const { flashes } = renderer;
+    device.queue.writeBuffer(flashes.buffer, 0, flashes.data, 0, flashes.count * FLASH_STRIDE);
   }
 
   let light = renderer.light;
@@ -1548,13 +1432,13 @@ export function draw(renderer: Renderer, camera: Camera) {
     gas.end();
   }
 
-  if (frameData[68] > 0 || frameData[82] > 0) {
+  if (frameData[68] > 0) {
     const field = encoder.beginRenderPass(light.fieldPass);
     field.setPipeline(renderer.fieldPipeline);
     field.setBindGroup(0, renderer.frameGroup);
     field.setBindGroup(1, layers.stars.group);
     field.setBindGroup(2, light.dustGroup);
-    field.draw(4, layers.stars.count + Math.ceil(frameData[82] / CLUSTER_BATCH_SIZE));
+    field.draw(4, layers.stars.count);
     field.end();
   }
 
@@ -1587,22 +1471,29 @@ export function draw(renderer: Renderer, camera: Camera) {
   if (layers.stars.visible && samples) {
     pass.setPipeline(renderer.nuclearPipeline);
     pass.setBindGroup(1, layers.stars.group);
-    pass.draw(4, nucleus * samples);
+    pass.draw(4, nearbyStars * (samples + 1));
   }
-  if (renderer.glows.count > 0) {
-    pass.setPipeline(renderer.glowPipeline);
-    pass.setVertexBuffer(0, renderer.glows.buffer);
-    pass.draw(4, renderer.glows.count);
+  if (renderer.flashes.count > 0) {
+    pass.setPipeline(renderer.flashPipeline);
+    pass.setVertexBuffer(0, renderer.flashes.buffer);
+    pass.draw(4, renderer.flashes.count);
   }
   pass.end();
 
-  if (frameData[44] > 0 || frameData[59] > 0) {
+  if (frameData[80] > 0 || frameData[59] > 0) {
     if (frameData[59] > 0) renderer.shapeHalo(encoder);
     const volume = encoder.beginRenderPass(light.volumePass);
     volume.setPipeline(renderer.volumePipeline);
-    volume.setBindGroup(0, renderer.frameGroup);
     volume.setBindGroup(1, renderer.cloudGroup);
-    volume.draw(3);
+    for (const { group, area } of disks) {
+      volume.setBindGroup(0, group);
+      volume.setScissorRect(area.x, area.y, area.width, area.height);
+      volume.draw(3);
+    }
+    if (!disks.length) {
+      volume.setBindGroup(0, renderer.frameGroup);
+      volume.draw(3);
+    }
     volume.end();
   }
 
@@ -1625,5 +1516,5 @@ export function draw(renderer: Renderer, camera: Camera) {
   void reading?.((typical) => {
     renderer.brightness = typical;
   });
-  renderer.glows.count = 0;
+  renderer.flashes.count = 0;
 }

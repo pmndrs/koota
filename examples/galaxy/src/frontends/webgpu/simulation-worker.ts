@@ -1,7 +1,7 @@
+import { blackHoleActions, type SpawnBlackHole } from '../../black-holes/actions';
 import { cosmosActions, type ParticleCounts } from '../../cosmos/actions';
 import { MAX_DARK_MATTER_COUNT, MAX_GAS_COUNT } from '../../halo/config';
-import { measureGalaxy } from '../../measurements/systems';
-import { runSteps } from '../../schedule';
+import { observeGalaxy, runSteps } from '../../schedule';
 import { timeActions } from '../../time/actions';
 import { updateTime } from '../../time/systems';
 import { Pace } from '../../time/traits';
@@ -18,6 +18,7 @@ export type FrameRequest = {
   speed: number;
   visible: boolean;
   counts?: ParticleCounts;
+  spawns?: SpawnBlackHole[];
   data: Float32Array<ArrayBuffer>;
 };
 export type FrameResponse = {
@@ -49,20 +50,21 @@ for (const system of simulationSchedule) system(world);
 let darkMatter = false;
 
 self.onmessage = ({ data: request }: MessageEvent<FrameRequest>) => {
-  const { now, speed, visible, counts, data } = request;
+  const { now, speed, visible, counts, spawns, data } = request;
   timeActions(world).setSpeed(speed);
   updateTime(world, now, 0.1);
   const deadline = performance.now() + 30;
   const { stepped, behind } = runSteps(world, simulationSchedule, () => performance.now() < deadline);
   const reply: FrameResponse = { rate: world.get(Pace)!.rate, behind, data };
   // Publish input at this instant, even between adaptive steps or while paused.
-  if (counts) {
-    cosmos.setParticleCounts(counts);
+  if (counts || spawns) {
+    if (counts) cosmos.setParticleCounts(counts);
+    if (spawns) for (const spawn of spawns) blackHoleActions(world).spawn(spawn);
     attachSprites(world);
-    measureGalaxy(world, true);
-  }
-  if (counts || stepped || visible !== darkMatter || !data.length) {
-    // Gas needs 12 floats, a star with an orbit needs 16 and dark matter needs 5.
+    observeGalaxy(world, { gasEdited: counts?.gas !== undefined, spawned: !!spawns });
+  } else if (stepped || !data.length) observeGalaxy(world);
+  if (counts || spawns || stepped || visible !== darkMatter || !data.length) {
+    // Gas needs 16 floats, a star needs 12 and dark matter needs 5.
     const capacity = 16 * MAX_GAS_COUNT + 5 * MAX_DARK_MATTER_COUNT;
     if (!data.length) reply.data = new Float32Array(capacity + FLOW_LENGTH);
     reply.frame = snapshot(

@@ -1,23 +1,12 @@
-import { R, type World } from 'koota';
+import type { World } from 'koota';
 import { BlackHole } from '../../black-holes/traits';
+import { Position } from '../../bodies/traits';
 import { Measurements } from '../../measurements/traits';
 import { Pace, Time } from '../../time/traits';
-import { G, KILOPARSEC, LIGHT_SPEED, SOLAR_METALLICITY } from '../../units';
-import { OrbitCamera } from './traits';
-
-function formatValue(value: number) {
-  if (value === 0) return '0';
-  if (value >= 0.001 && value < 1e5) return String(Number(value.toPrecision(3)));
-  const [mantissa, exponent] = value.toExponential(2).split('e');
-  const power = exponent
-    .replace('+', '')
-    .replace(/[-0-9]/g, (c) => '⁰¹²³⁴⁵⁶⁷⁸⁹⁻'[c === '-' ? 10 : Number(c)]);
-  return `${mantissa}×10${power}`;
-}
-
-function mass(value: number) {
-  return `${formatValue(value)} M☉`;
-}
+import { hydrogenDensity, SOLAR_METALLICITY } from '../../units';
+import { viewPosition } from './camera';
+import { formatDistance, formatValue, mass } from './format';
+import { Marker, OrbitCamera } from './traits';
 
 function rate(perMyr: number, format = formatValue) {
   return `${format(perMyr / 1e6)} M☉/yr`;
@@ -33,28 +22,33 @@ function percentage(fraction: number) {
   return `${fixedDigits(fraction * 100)}%`;
 }
 
-function distance(kpc: number) {
-  if (kpc >= 1) return { value: kpc, unit: 'kpc' };
-  if (kpc >= 1e-5) return { value: 1000 * kpc, unit: 'pc' };
-  const km = (kpc * KILOPARSEC) / 1000;
-  const au = km / 149_597_870.7;
-  return au >= 0.01 ? { value: au, unit: 'AU' } : { value: km, unit: 'km' };
-}
-
-function formatDistance(kpc: number) {
-  const { value, unit } = distance(kpc);
-  const rounded = Number(value.toPrecision(3));
-  return `${unit === 'km' ? rounded.toLocaleString('en-US') : rounded} ${unit}`;
-}
-
 // Keep the ruler fixed on screen and measure its span at the camera target.
 function scaleBar(kpcPerPixel: number, zoom: number) {
   const width = 120;
   return { width, label: formatDistance(width * kpcPerPixel), zoom };
 }
 
+// Project the same smoothed positions as the renderer, relative to the camera target.
+function projectMarkers(world: World) {
+  const camera = world.get(OrbitCamera)!;
+  const { projection, orbit } = camera;
+  return world
+    .query(BlackHole, Marker)
+    .toArray()
+    .map((body) => {
+      const id = body.get(BlackHole)!.id;
+      const [x, y, z] = viewPosition(camera, ...body.get(Marker)!.position);
+      return {
+        id,
+        x: (1 - (projection[0] * x) / z) / 2,
+        y: (1 + (projection[5] * y) / z) / 2,
+        visible: z < 0 && orbit[0] > 0.001,
+      };
+    });
+}
+
 export function formatReadout(world: World, height: number, edit = 0) {
-  const { orbit, fov, zoomLevel } = world.get(OrbitCamera)!;
+  const { orbit, fov, zoomLevel, focusId } = world.get(OrbitCamera)!;
   const data = world.get(Measurements)!;
   const { gasMass, stellarMass, darkMatterMass } = data;
   const gas = mass(gasMass);
@@ -66,7 +60,7 @@ export function formatReadout(world: World, height: number, edit = 0) {
   const lines = [
     `${(elapsed / 1000).toFixed(3)} Gyr`,
     speed ? `running at      ${achieved.toFixed(2)} Myr/s` : 'paused',
-    `to center       ${formatDistance(orbit[0])}`,
+    (focusId === 1 ? 'to center' : 'to #' + focusId).padEnd(16) + formatDistance(orbit[0]),
     '',
     'GALAXY',
     `stars           ${mass(stellarMass)}`,
@@ -82,18 +76,48 @@ export function formatReadout(world: World, height: number, edit = 0) {
     `gas             ${data.gasCount.toLocaleString('en-US')}`,
     `stars           ${data.starCount.toLocaleString('en-US')}`,
   ];
-  world.query(R(BlackHole)).each((hole) => {
+  const bodies = world
+    .query(BlackHole)
+    .toArray()
+    .map((body) => ({
+      hole: body.get(BlackHole)!,
+      at: body.get(Position),
+    }))
+    .sort((a, b) => a.hole.id - b.hole.id);
+  const ids = bodies.map(({ hole }) => hole.id);
+  const focused = bodies.find(({ hole }) => hole.id === focusId);
+  const mergers = bodies.reduce((sum, { hole }) => sum + hole.mergedIds.length, 0);
+  if (bodies.length > 1 || mergers) {
+    lines.push(`black holes     ${bodies.length}`, `mergers         ${mergers}`);
+  }
+  if (focused) {
+    const { hole, at } = focused;
     lines.push(
       '',
-      'BLACK HOLE',
+      bodies.length > 1 ? `BLACK HOLE #${hole.id}` : 'BLACK HOLE',
       `mass            ${mass(hole.mass)}`,
-      `horizon radius  ${formatDistance((2 * G * hole.mass) / LIGHT_SPEED ** 2)}`,
+      `nuclear stars   ${mass(hole.nuclearMass)}`,
+      `horizon radius  ${formatDistance(2 * hole.gravitationalRadius)}`,
+      `gas density     ${formatValue(hydrogenDensity(hole.gasDensity))} H/cm³`,
+      `sample radius   ${hole.inflowRadius ? formatDistance(hole.inflowRadius) : '-'}`,
       `inflow          ${rate(hole.inflowRate, fixedDigits)}`,
       `accretion       ${rate(hole.accretionRate)}`,
       `feeding at      ${percentage(hole.eddingtonRatio)} of Eddington`
     );
-  });
+    if (at && bodies.length > 1) {
+      for (const body of bodies) {
+        if (body === focused || !body.at) continue;
+        const { hole: other, at: pos } = body;
+        const distance = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z);
+        lines.push(`to #${other.id}`.padEnd(16) + formatDistance(distance));
+      }
+    }
+  }
   return {
+    focusId,
+    ids,
+    mergers,
+    markers: ids.length > 1 ? projectMarkers(world) : [],
     text: lines.join('\n'),
     edit,
     gasCount: data.gasCount,

@@ -1,4 +1,4 @@
-import { type Entity, Global, R, Self, type World } from 'koota';
+import { type Entity, R, Self, type World } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { coolingActions } from '../cooling/actions';
 import { gasActions } from '../gas/actions';
@@ -7,7 +7,8 @@ import { Time } from '../time/traits';
 import { accrete } from './accretion';
 import { blackHoleActions } from './actions';
 import { HEATING_TEMPERATURE } from './config';
-import { findDeepest } from './sinking';
+import { applyFriction } from './friction';
+import { findDeepest, shouldReposition } from './sinking';
 import { survey } from './surroundings';
 import { BlackHole, Outbursts } from './traits';
 
@@ -27,8 +28,14 @@ export function seedBlackHoles(world: World) {
   if (densest) blackHoleActions(world).seed(densest);
 }
 
-/** Moves each black hole onto the neighbor deepest in the potential and gives it that motion. */
+/** Pin only a lone seed without a bound stellar population. */
 export function sinkBlackHoles(world: World) {
+  const hole = world.queryFirst(BlackHole)?.get(BlackHole);
+  if (!hole) return;
+  if (!shouldReposition(hole, world.query(BlackHole).length)) {
+    applyFriction(world);
+    return;
+  }
   const neighbors = world.query(R(Position, Velocity));
   world
     .query(BlackHole, Position, Velocity, Mass)
@@ -47,34 +54,63 @@ export function sinkBlackHoles(world: World) {
 }
 
 /**
- * The black hole's particle stands for it and the gas about to fall in. Once the black hole
- * outweighs its particle, the particle takes in the nearest gas particle whole, its mass and its
- * momentum, so the black hole's growth shows in gravity, Springel et al. 2005.
+ * Springel, Di Matteo & Hernquist (2005) distinguish the accreting hole's mass from
+ * the particle mass used for gravity. https://arxiv.org/abs/astro-ph/0411108
+ * The seed carries its original gas particle. Once that reserve is used up, this model
+ * transfers fractional cloud mass and momentum instead of swallowing whole particles
+ * stochastically. A manually placed hole starts with no gas reserve.
  */
 export function feedBlackHoles(world: World) {
-  const bodies = world.query(R(Mass, Velocity));
-  world
-    .query(BlackHole, Velocity, Mass, R(Position, Global(Time)))
-    .each((hole, velocity, mass, position, { delta }) => {
-      const neighbors = gasActions(world).nearest(position);
-      const gas = survey(world, neighbors, velocity);
-      accrete(hole, gas, delta);
-      hole.inflowRate = gas.inflow.inflowRate;
-      hole.inflowRadius = gas.inflow.inflowRadius;
-      hole.inflowSpeed = gas.inflow.inflowSpeed;
-      hole.gasRotation.write(gas.inflow.gasRotation);
-      hole.inflowPattern.write(gas.inflow.inflowPattern);
-      if (hole.mass <= mass.value || neighbors.length === 0) return;
+  sampleFeeding(world, world.get(Time)!.delta);
+}
 
-      const nearest = neighbors[0].entity;
-      const [gained, incoming] = bodies.get(nearest);
-      const total = mass.value + gained.value;
-      velocity.x += (gained.value * (incoming.x - velocity.x)) / total;
-      velocity.y += (gained.value * (incoming.y - velocity.y)) / total;
-      velocity.z += (gained.value * (incoming.z - velocity.z)) / total;
-      mass.value = total;
-      nearest.destroy();
-    });
+/** Remeasure the available gas after an edit without advancing the flow or transferring mass. */
+export function refreshFeeding(world: World) {
+  gasActions(world).refreshTree(true);
+  sampleFeeding(world);
+}
+
+function sampleFeeding(world: World, delta?: number) {
+  const bodies = world.query(Mass, R(Velocity));
+  world.query(BlackHole, Velocity, Mass, R(Position)).each((hole, velocity, mass, position) => {
+    const neighbors = gasActions(world).nearest(position);
+    const gas = survey(world, neighbors, velocity);
+    accrete(hole, gas, delta ?? 0, mass.value);
+    hole.gasDensity = gas.density;
+    hole.inflowRate = gas.inflow.inflowRate;
+    hole.inflowRadius = gas.inflow.inflowRadius;
+    hole.inflowSpeed = gas.inflow.inflowSpeed;
+    hole.gasRotation.write(gas.inflow.gasRotation);
+    hole.inflowPattern.write(gas.inflow.inflowPattern);
+    if (delta === undefined) return;
+
+    // Integrate v/r for every hole, including steps between snapshots. Average
+    // the orientation over one crossing time of the surveyed gas.
+    const step = hole.inflowRadius > 0 ? delta / hole.inflowRadius : 0;
+    hole.inflowPhase += step * hole.inflowSpeed;
+    hole.inflowRotation += step * hole.gasRotation.$1;
+    const speed = Math.hypot(...gas.inflow.gasRotation, hole.inflowSpeed);
+    const tilt = -Math.expm1(-step * speed);
+    for (let i = 0; i < 3; i++) {
+      const spin = speed > 0 ? gas.inflow.gasRotation[i] / speed : 0;
+      const current = hole.circulation.at(i);
+      hole.circulation.set(i, current + (spin - current) * tilt);
+    }
+    for (const { entity } of neighbors) {
+      if (hole.mass <= mass.value) break;
+      const [cloud, incoming] = bodies.get(entity);
+      // The debit is visible to companions immediately, even when destruction is deferred.
+      const take = Math.min(hole.mass - mass.value, cloud.value);
+      if (take <= 0) continue;
+      cloud.value -= take;
+      mass.value += take;
+      const share = take / mass.value;
+      velocity.x += share * (incoming.x - velocity.x);
+      velocity.y += share * (incoming.y - velocity.y);
+      velocity.z += share * (incoming.z - velocity.z);
+      if (!cloud.value) entity.destroy();
+    }
+  });
 }
 
 /**

@@ -18,18 +18,24 @@ const EDDINGTON_TIME =
  * circles faster than sound crosses it, that is slower than the free fall Bondi assumes, by
  * (c / V_φ)³ over the disk's viscosity, Rosas-Guevara et al. 2015. A rotating disk of gas therefore
  * feeds the black hole only a trickle. Radiation caps the rate at the Eddington limit.
+ * Relative motion, Bondi & Hoyle (1944). https://doi.org/10.1093/mnras/104.5.273
+ * Spherical inflow, Bondi (1952). https://doi.org/10.1093/mnras/112.2.195
+ * Angular momentum, Rosas-Guevara et al. (2015). https://doi.org/10.1093/mnras/stv2056
  */
 export function accrete(
   hole: Cursor<typeof BlackHole>,
   gas: ReturnType<typeof survey>,
-  delta: number
+  delta: number,
+  particleMass: number
 ) {
   const motion2 = gas.soundSpeed ** 2 + gas.speed ** 2;
   const bondi =
     motion2 > 0 ? (4 * Math.PI * G * G * hole.mass ** 2 * gas.density) / motion2 ** 1.5 : 0;
   const circulation = gas.rotation > 0 ? (gas.soundSpeed / gas.rotation) ** 3 / DISK_VISCOSITY : 1;
   const eddington = hole.mass / (RADIATIVE_EFFICIENCY * EDDINGTON_TIME);
-  const rate = Math.min(bondi * Math.min(circulation, 1), eddington);
+  const supply = gas.available + Math.max(0, particleMass - hole.mass);
+  const limit = delta > 0 ? supply / ((1 - RADIATIVE_EFFICIENCY) * delta) : Infinity;
+  const rate = Math.min(bondi * Math.min(circulation, 1), eddington, limit);
 
   // What the accretion disk radiates never reaches the black hole, and a share of it heats the gas
   const grown = (1 - RADIATIVE_EFFICIENCY) * rate * delta;

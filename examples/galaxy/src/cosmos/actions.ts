@@ -49,6 +49,7 @@ function seedHalo(world: World) {
  * density equals the halo's radial velocity dispersion, the same balance the dark matter's random
  * motion holds, as in Kaufmann et al. 2007. It sits near the virial temperature, about a million
  * kelvin. It is gas left from the Big Bang, so every metal in it comes from the stars that form.
+ * https://doi.org/10.1111/j.1365-2966.2006.11314.x
  */
 function seedGas(world: World) {
   const particles = world.query(Gas, Position, Velocity, Mass, Index, Not(Clock));
@@ -63,8 +64,8 @@ function seedGas(world: World) {
 
   // Halos share one distribution of specific angular momentum, M(<j) = Mμj/(j0 + j), with μ near
   // 1.25. It is spread over cylinders around the spin axis, the gas nearer the axis holding less.
-  // Its mean, j0 b(μ), is the spin parameter times √2 times virial speed and radius, Bullock et al.
-  // 2001
+  // Its mean, j0 b(μ), is the spin parameter times √2 times virial speed and radius.
+  // Bullock et al. (2001). https://arxiv.org/abs/astro-ph/0011001
   const mu = 1 + 10 ** -0.6;
   const b = -mu * Math.log(1 - 1 / mu) - 1;
   const j0 = (Math.SQRT2 * SPIN * VIRIAL_SPEED * VIRIAL_RADIUS) / b;
@@ -195,7 +196,13 @@ export const cosmosActions = createActions((world) => {
         resize(DarkMatter, Math.min(darkMatter, MAX_DARK_MATTER_COUNT), halo);
     },
 
-    /** Fills the world with a halo of dark matter and the hot gas held in it, both at rest. */
+    /**
+     * Start with one isolated halo. Placing a black hole adds no stars, gas or dark matter.
+     * For isolated and merging galaxies see Springel, Di Matteo & Hernquist (2005).
+     * https://arxiv.org/abs/astro-ph/0411108
+     * EAGLE follows many galaxies in a cosmological volume, Schaye et al. (2015).
+     * https://arxiv.org/abs/1407.7040
+     */
     initialize() {
       resize(DarkMatter, DARK_MATTER_COUNT, halo);
       resize(Gas, GAS_COUNT, clouds);

@@ -1,4 +1,5 @@
 import { table } from '../../cooling/primordial';
+import { BARYON_FRACTION, GAS_COUNT, HALO_MASS } from '../../halo/config';
 import {
   hydrogenDensity,
   HYDROGEN_FRACTION,
@@ -7,8 +8,17 @@ import {
   SOLAR_MASS,
   SOLAR_METALLICITY,
 } from '../../units';
+import { halfLightFlux } from './gas-flow';
 
 type Stop = [at: number, r: number, g: number, b: number];
+
+// Compress direct irradiance for display while preserving the relative
+// directional contrast on a cloud in both the projected and volume passes.
+export const incidentCode = /* wgsl */ `
+  fn incidentLight(flux: vec4f) -> vec4f {
+    return flux / (flux.w + ${halfLightFlux});
+  }
+`;
 
 // A false-color view of the gas by log temperature. The cooling gas is blue,
 // the hot halo is muted amber and the hottest feedback bubbles are white.
@@ -33,6 +43,7 @@ const ages: Stop[] = [
 
 // One association spans several H II regions. With the fading edges, the bright
 // cores span tens of parsecs, guided by the PHANGS Hα catalogue (Barnes et al. 2025).
+// https://arxiv.org/abs/2510.11778
 export const NEBULA_DIAMETER = 0.18; // kpc
 
 /** A shader function that blends between color stops and holds the first and last beyond them. */
@@ -59,14 +70,17 @@ const atoms = (HYDROGEN_FRACTION * SOLAR_MASS) / PROTON_MASS / (KILOPARSEC * 100
  *
  * Gas also holds dust, which dims the starlight that passes through it. The Milky Way's gas dims
  * visible light by a magnitude for every 1.87 × 10^21 hydrogen atoms per square centimeter in the
- * way, Bohlin et al. 1978. Hot gas wears dust away, so it lasts below 10^5 K and is gone by
- * 10^6, Draine & Salpeter 1979.
+ * way. Hot gas wears dust away, so we keep dust below 10^5 K and remove it by 10^6 K.
  *
- * The gas that holds dust is gathered into clouds far smaller than a particle, each about 170
- * solar masses per square parsec through, Solomon et al. 1987. A cloud blocks no more than the
- * light that meets it however much dust it holds, so clouds of optical depth τ dim only
- * (1 - e^-τ) / τ as much as their dust would if spread evenly, Natta & Panagia 1984. The gas is
- * given the optical depth its clouds have when scattered over a square as wide as its kernel.
+ * Clouds below particle resolution have about 170 solar masses per square parsec.
+ * At optical depth τ they dim only (1 - e^-τ) / τ as much as evenly spread dust.
+ * Spread their effective optical depth over a square as wide as the gas kernel.
+ *
+ * Extinction per hydrogen column, Bohlin et al. (1978). https://doi.org/10.1086/156357
+ * Dust survival, Draine & Salpeter (1979). https://doi.org/10.1086/157165
+ * Cloud surface density, Solomon et al. (1987). https://doi.org/10.1086/165493
+ * Clumpy extinction, Natta & Panagia (1984). https://doi.org/10.1086/162681
+ * Dust and metallicity, Rémy-Ruyer et al. (2014), Table 1. https://arxiv.org/abs/1312.3442
  */
 const gasCode = /* wgsl */ `
   struct Shading { count: u32 };
@@ -79,8 +93,10 @@ const gasCode = /* wgsl */ `
   @group(0) @binding(4) var<storage, read> heats: array<f32>;
   @group(0) @binding(5) var<storage, read_write> lights: array<f32>;
   @group(0) @binding(6) var<storage, read_write> dusts: array<f32>;
+  @group(0) @binding(7) var<storage, read> incident: array<vec4f>;
 
   ${ramp('gasColor', temperatures)}
+  ${incidentCode}
 
   // The log of the temperature in kelvin, read from the table as the simulation reads it
   fn heatOf(hydrogen: f32, energy: f32) -> f32 {
@@ -105,11 +121,17 @@ const gasCode = /* wgsl */ `
     let area = sizes[row] * sizes[row];
     // Gas that has turned into stars lingers a moment and fades
     let fade = fades[row];
-    // Optically thin emission scales roughly as density squared, so a particle
-    // of fixed mass shines in proportion to its density. Soften the transition
+    // Optically thin emission scales roughly as density squared. Scale the
+    // light by the mass left after accretion. Soften the transition
     // to the unresolved cold phase and leave a trace of the diffuse halo.
     let glow = 0.27 + 0.73 * hydrogen / (hydrogen + 0.1);
-    let light = gasColor(heat) * (fade * 0.48 * glow / area);
+    let mass = states[4u * row + 3u] / ${(HALO_MASS * BARYON_FRACTION) / GAS_COUNT};
+    // Compress bolometric flux for display. The cold, metal-rich phase
+    // scatters a warmer tint. Both the volume and the distant clouds use it.
+    let lit = incidentLight(incident[row]).w;
+    let dusty = clamp(states[4u * row + 2u] / ${SOLAR_METALLICITY}, 0.0, 1.0) * clamp(6.0 - heat, 0.0, 1.0);
+    let scattered = mix(vec3f(0.38, 0.68, 1.0), vec3f(1.0, 0.68, 0.29), dusty);
+    let light = (gasColor(heat) + 1.6 * lit * scattered) * (mass * fade * 0.48 * glow / area);
     lights[3u * row] = light.r;
     lights[3u * row + 1u] = light.g;
     lights[3u * row + 2u] = light.b;
@@ -126,9 +148,11 @@ const gasCode = /* wgsl */ `
 `;
 
 /**
- * Lights each star cluster from its age in megayears. The stellar population fades as its massive
- * stars die, Bruzual & Charlot 2003. Its intrinsic light uses a fixed reference diameter, and the
- * layer divides it between the visible samples. A young cluster also lights the gas around it.
+ * Approximate fading from the current stellar mass and age. Divide the light of a population
+ * between its visible samples. A young population also lights the gas around it.
+ * Stellar populations, Bruzual & Charlot (2003). https://arxiv.org/abs/astro-ph/0309134
+ * Starburst99, Leitherer et al. (1999). https://arxiv.org/abs/astro-ph/9902334
+ * Hα fading, Barnes et al. (2021), Fig. 7. https://arxiv.org/abs/2110.05492
  */
 const starCode = /* wgsl */ `
   struct Shading { count: u32 };
@@ -136,6 +160,7 @@ const starCode = /* wgsl */ `
   @group(0) @binding(1) var<storage, read> ages: array<f32>;
   @group(0) @binding(2) var<storage, read_write> lights: array<f32>;
   @group(0) @binding(3) var<storage, read_write> glows: array<f32>;
+  @group(0) @binding(4) var<storage, read> masses: array<f32>;
 
   ${ramp('starColor', ages)}
 
@@ -145,7 +170,8 @@ const starCode = /* wgsl */ `
     if (row >= shading.count) { return; }
     let age = ages[row];
     let fading = 1.5 * min(1.0, pow(max(age, 1e-3) / 3.0, -0.8));
-    let light = starColor(log(max(age, 1.0)) / log(10.0)) * fading;
+    let mass = masses[row] / ${(HALO_MASS * BARYON_FRACTION) / GAS_COUNT};
+    let light = starColor(log(max(age, 1.0)) / log(10.0)) * fading * mass;
     lights[3u * row] = light.r;
     lights[3u * row + 1u] = light.g;
     lights[3u * row + 2u] = light.b;
@@ -155,7 +181,7 @@ const starCode = /* wgsl */ `
     let ionizing = max(1.0 - age * age / 100.0, 0.0) / (1.0 + late * late * late * late * late);
     let visible = min(age / 2.0, 1.0);
     // Four associations have the same area as one with twice the diameter.
-    let glow = vec3f(1.0, 0.19, 0.34) * (0.5 * visible * visible * (3.0 - 2.0 * visible) * ionizing);
+    let glow = vec3f(1.0, 0.19, 0.34) * (0.5 * mass * visible * visible * (3.0 - 2.0 * visible) * ionizing);
     glows[3u * row] = glow.r;
     glows[3u * row + 1u] = glow.g;
     glows[3u * row + 2u] = glow.b;
@@ -198,8 +224,8 @@ const meterCode = /* wgsl */ `
 
 type Columns = Record<'light' | 'size' | 'age', GPUBuffer>;
 type Inputs = {
-  gas: Columns & Record<'state' | 'fade' | 'dust', GPUBuffer>;
-  stars: Columns;
+  gas: Columns & Record<'state' | 'fade' | 'dust' | 'incident', GPUBuffer>;
+  stars: Columns & Record<'state', GPUBuffer>;
   nebulae: Columns;
   // How many particles a layer can hold
   capacity: number;
@@ -254,6 +280,7 @@ export function createShading(device: GPUDevice, { gas, stars, nebulae, capacity
     { buffer: heats },
     { buffer: gas.light },
     { buffer: gas.dust },
+    { buffer: gas.incident },
   ]);
   const starCount = uniform();
   const shadeStars = kernel(device.createShaderModule({ code: starCode }), [
@@ -261,6 +288,7 @@ export function createShading(device: GPUDevice, { gas, stars, nebulae, capacity
     { buffer: stars.age },
     { buffer: stars.light },
     { buffer: nebulae.light },
+    { buffer: stars.state },
   ]);
 
   // A storage binding starts on a multiple of 256 bytes, so each layer's sums get that many

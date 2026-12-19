@@ -13,7 +13,8 @@ import { Star, Supernovae } from './traits';
 /**
  * The hydrogen density in atoms per cm³ above which gas of a metal mass fraction turns cold and
  * molecular. Metals shield molecules and cool the gas, so richer gas forms stars at lower density,
- * Schaye 2004, Schaye et al. 2015.
+ * Cold phase threshold, Schaye (2004). https://doi.org/10.1086/421232
+ * Metallicity scaling in EAGLE, Schaye et al. (2015). https://arxiv.org/abs/1407.7040
  */
 function threshold(metals: number) {
   return Math.min(0.1 * (Math.max(metals, 1e-10) / 0.002) ** -0.64, 10);
@@ -21,10 +22,11 @@ function threshold(metals: number) {
 
 /**
  * The share of its mass gas turns into stars per megayear. Galaxies form stars per area in
- * proportion to the 1.4th power of their gas per area, the Kennicutt 1998 law, with Kennicutt's
- * rate scaled to a Chabrier initial mass function. A disk in vertical balance has gas per area set
- * by its midplane pressure, Σ = √(γP/G), so the law becomes one of local pressure, Schaye & Dalla
- * Vecchia 2008.
+ * proportion to the 1.4th power of their gas per area. Scale the rate to a Chabrier
+ * initial mass function. A disk in vertical balance has gas per area set
+ * by its midplane pressure, Σ = √(γP/G), so the law becomes one of local pressure.
+ * Surface densities, Kennicutt (1998). https://doi.org/10.1086/305588
+ * Pressure law, Schaye & Dalla Vecchia (2008). https://arxiv.org/abs/0709.0292
  */
 function formationRate(pressure: number) {
   // Gas per area in solar masses per square kiloparsec
@@ -58,7 +60,7 @@ function collapse(
   const delta = (end - start) * TICK;
   const pressure = pressureOf(gas.density, gas.energy);
   if (pressure > 0 && Math.random() < 1 - Math.exp(-formationRate(pressure) * delta)) {
-    entity.add(Star({ birthMass: mass.value, metals: gas.metals }));
+    entity.add(Star({ birthMass: mass.value, birthRadius: gas.smoothing, metals: gas.metals }));
   }
 }
 

@@ -6,7 +6,9 @@ import { ENERGY } from '../units';
 import type { Supernovae } from './traits';
 
 // A Chabrier initial mass function puts enough mass in stars of 6 to 100 solar masses for one
-// supernova per 58 solar masses of stars formed, Dalla Vecchia & Schaye 2012
+// supernova per 58 solar masses of stars formed.
+// Initial mass function, Chabrier (2003). https://doi.org/10.1086/376392
+// Rate and thermal feedback, Dalla Vecchia & Schaye (2012). https://arxiv.org/abs/1203.5667
 const SUPERNOVAE_PER_MASS = 0.01736;
 // Each releases 10^51 erg
 const SUPERNOVA_ENERGY = 1e44 / ENERGY;

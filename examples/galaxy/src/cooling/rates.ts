@@ -18,6 +18,7 @@ import { equilibrium, lookUp } from './primordial';
  * to resolve, so its pressure follows P ∝ ρ^(4/3), that of neutral gas at 8000 K at 0.1 atoms per
  * cm³. With this slope the smallest mass that can collapse stays the same at any density, so the
  * gas never fragments below what the particles resolve, Schaye & Dalla Vecchia 2008.
+ * https://arxiv.org/abs/0709.0292
  */
 export function equationOfState(hydrogenDensity: number) {
   return energyOf(8000, NEUTRAL_WEIGHT) * Math.cbrt(hydrogenDensity / 0.1);
@@ -56,6 +57,7 @@ function coolingRate(density: number, energy: number, metals: number) {
  * temperature, at which heated gas carries its heat across its kernel as a sound wave before
  * radiating it, so the heating drives the gas around it instead of shining away. Denser gas
  * radiates faster and needs hotter heating, Dalla Vecchia & Schaye 2012.
+ * https://arxiv.org/abs/1203.5667
  */
 export function lastingEnergy(density: number, smoothing: number, metals: number, minimum: number) {
   let energy = energyOf(minimum, IONIZED_WEIGHT);

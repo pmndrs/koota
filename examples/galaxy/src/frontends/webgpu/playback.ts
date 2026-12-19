@@ -1,3 +1,4 @@
+import { NUCLEAR_RADIUS } from '../../nucleus/traits';
 import { FLOW_LENGTH } from './gas-flow';
 import type { Snapshot } from './snapshot';
 
@@ -110,6 +111,9 @@ export function createPlayback() {
   const targetFlow = new Float32Array(FLOW_LENGTH);
   let previousGas = 0;
   let dirty = false;
+  let populations = new Float32Array(0);
+  let resolving = false;
+  const focus = [0, 0, 0];
   // Gas is shown in full while it lasts. Only the wisps that outlive it fade
   let full = new Float32Array(0);
 
@@ -123,7 +127,21 @@ export function createPlayback() {
       width: 1,
       values: full.subarray(0, frame.gas),
     };
-    for (const upload of frame.gas ? [...frame.uploads, fade] : frame.uploads) {
+    const uploads = [...frame.uploads];
+    if (frame.gas) uploads.push(fade);
+    if (frame.stars) {
+      // Mass, bound light, local detail and the list of nearby rows share one GPU buffer.
+      if (populations.length < 4 * frame.stars)
+        populations = new Float32Array(Math.max(4 * frame.stars, populations.length * 2));
+      populations.set(frame.stellarState.subarray(0, frame.stars));
+      uploads.push({
+        layer: 'stars',
+        column: 'state',
+        width: 1,
+        values: frame.stellarState.subarray(frame.stars),
+      });
+    }
+    for (const upload of uploads) {
       const { layer, column, values } = upload;
       const group = layers[layer];
       let track = group.find((c) => c.column === column);
@@ -149,6 +167,10 @@ export function createPlayback() {
       previousGas
     );
     previousGas = frame.gas;
+    if (frame.gasEdited) {
+      const light = layers.gas.find((c) => c.column === 'incident');
+      if (light) light.values.set(light.target.subarray(0, light.values.length));
+    }
     align(layers.darkMatter, frame.darkMatter);
     // The solver can run a full step ahead and starts the next step only once the clock catches
     // up. Trail the clock by longer than the solver takes when every body's step ends at once,
@@ -162,15 +184,51 @@ export function createPlayback() {
     return clouds;
   }
 
+  // Resolve the neighborhood before a star enters the binding search. Only
+  // the dithered light follows membership, over one second of running playback.
+  function resolveNucleus(dt: number, upload: (column: Upload) => void) {
+    resolving = false;
+    const state = layers.stars.find((c) => c.column === 'state');
+    if (!state || !state.values.length) return;
+    const positions = layers.stars.find((c) => c.column === 'position')!.values;
+    const { values, target } = state;
+    const count = values.length;
+    const inner2 = NUCLEAR_RADIUS ** 2;
+    const outer2 = (2 * NUCLEAR_RADIUS) ** 2;
+    let end = 3 * count;
+    for (let i = 0; i < count; i++) {
+      const direction = target[i] ? 1 : -1;
+      values[i] = Math.max(0, Math.min(1, values[i] + direction * dt));
+      const t = values[i];
+      if (t !== target[i]) resolving = true;
+      populations[count + i] = t * t * (3 - 2 * t);
+      const dx = positions[3 * i] - focus[0];
+      const dy = positions[3 * i + 1] - focus[1];
+      const dz = positions[3 * i + 2] - focus[2];
+      const r2 = dx * dx + dy * dy + dz * dz;
+      const near = Math.max(0, Math.min(1, (outer2 - r2) / (outer2 - inner2)));
+      populations[2 * count + i] = near * near * (3 - 2 * near);
+      if (near > 0) populations[end++] = i;
+    }
+    upload({ layer: 'stars', column: 'state', width: 1, values: populations.subarray(0, end) });
+  }
+
   // Keep the halo, its clock in Myr and the visible particles on the same step.
   function advance(
     seconds: number,
     speed: number,
     upload: (column: Upload) => void,
-    uploadVolume?: (field: Float32Array, positions?: Float32Array, ages?: Float32Array) => void
+    uploadVolume?: (field: Float32Array, positions?: Float32Array, ages?: Float32Array) => void,
+    target: ArrayLike<number> = focus
   ) {
-    if (!dirty && (!speed || (!ahead && !delay))) return displayed;
     const dt = speed > 0 ? seconds : 0;
+    // A paused camera can pan to another nucleus while the stars stand still.
+    const moved = focus.some((value, axis) => value !== target[axis]);
+    if (moved) for (let i = 0; i < 3; i++) focus[i] = target[i];
+    if (!dirty && (!speed || (!ahead && !delay))) {
+      if (moved || (resolving && dt > 0)) resolveNucleus(dt, upload);
+      return displayed;
+    }
     const travel = speed > 0 ? ahead / speed : 0;
     const blend = dt > 0 ? Math.min(dt / (travel + delay), 1) : 0;
     displayed += (elapsed - displayed) * blend;
@@ -181,7 +239,7 @@ export function createPlayback() {
     for (const group of Object.values(layers)) {
       for (const track of group) {
         const { column, values, target } = track;
-        if (!values.length) continue;
+        if (!values.length || (track.layer === 'stars' && column === 'state')) continue;
         if (column === 'key') {
           if (!dirty) continue;
         } else if (blend === 1) {
@@ -192,6 +250,7 @@ export function createPlayback() {
         upload(track);
       }
     }
+    resolveNucleus(dt, upload);
     uploadVolume?.(
       flow,
       layers.stars.find((c) => c.column === 'position')?.values,

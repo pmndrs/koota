@@ -1,4 +1,5 @@
 import { dustFlowCode } from './inflow';
+import { incidentCode } from './shading';
 
 // A four-kpc cube around the camera target. The cells are 50 pc wide.
 const side = 80;
@@ -25,6 +26,7 @@ export const interiorCode = /* wgsl */ `
 
 const computeCode = /* wgsl */ `
   ${dustFlowCode}
+  ${incidentCode}
 
   const side = ${side}u;
   struct Cell {
@@ -41,6 +43,7 @@ const computeCode = /* wgsl */ `
   @group(0) @binding(5) var<storage, read> dust: array<f32>;
   @group(0) @binding(6) var<storage, read> stars: array<f32>;
   @group(0) @binding(7) var<storage, read> luminosity: array<f32>;
+  @group(0) @binding(15) var<storage, read> incident: array<vec4f>;
 
   fn index(p: vec3u) -> u32 {
     return p.x + side * (p.y + side * p.z);
@@ -57,6 +60,7 @@ const computeCode = /* wgsl */ `
     var radius: f32;
     var peak: vec4f;
     var light: f32;
+    var lighting: vec3f;
     if (star) {
       p = vec3f(stars[at], stars[at + 1u], stars[at + 2u]) - frame.origin;
       if (length(p) > 2.4) { return; }
@@ -72,6 +76,7 @@ const computeCode = /* wgsl */ `
       radius = max(h, 1.5 * width / f32(side));
       let area = (h / radius) * (h / radius);
       let scale = share * area * 4096.0 / (0.7087 * radius);
+      lighting = incidentLight(incident[i]).xyz;
       peak = vec4f(colors[at], colors[at + 1u], colors[at + 2u], dust[i] * 28.0 / 3.141593) * scale;
     }
     let center = (p / width + 0.5) * f32(side) - 0.5;
@@ -92,7 +97,9 @@ const computeCode = /* wgsl */ `
         // Soften the inverse-square light profile across the unresolved association.
         atomicAdd(&cells[k].light, u32(light * u * u / (0.025 + r2) + 0.5));
       } else {
-        let value = vec4u(peak * (u * u * u * u * u * sqrt(u)) + 0.5);
+        let facing = clamp(2.0 * dot(lighting, d), -0.8, 1.0);
+        let lit = vec4f(peak.rgb * (1.0 + facing), peak.a);
+        let value = vec4u(lit * (u * u * u * u * u * sqrt(u)) + 0.5);
         atomicAdd(&cells[k].red, value.r);
         atomicAdd(&cells[k].green, value.g);
         atomicAdd(&cells[k].blue, value.b);
@@ -145,16 +152,7 @@ const computeCode = /* wgsl */ `
     let facing = dot(normal, dir) * inverseSqrt(dot(dir, dir) + 1.0) / (sums.a + 2.0);
     let light = f32(atomicLoad(&cells[i].light)) / 256.0;
     let offset = ((vec3f(cell) + 0.5) / f32(side) - 0.5) * width;
-    var shape = folds(frame.origin + offset, 0.48, 1.3, 8.0);
-    // Carry the same folds into the gas surveyed around the black hole.
-    let r = max(length(offset), width / f32(side));
-    if (frame.flux > 0.0 && r < 1.25 * frame.radius) {
-      let source = dustSource(offset / r, r);
-      let bank = textureSampleLevel(clouds, repeating, source, 2.5).rg;
-      let inside = 1.0 - smoothstep(0.35, 1.25, r / frame.radius);
-      let carried = smoothstep(vec2f(0.0, 0.12), vec2f(0.036, 0.7), bank);
-      shape = mix(shape, carried, 0.32 * frame.flux * inside);
-    }
+    let shape = folds(frame.origin + offset, 0.48, 1.3, 8.0);
 
     let clumps = 0.22 + 0.34 * shape.y + 3.5 * shape.x;
     let shade = (0.22 + smoothstep(-0.1, 0.5, facing)) * (0.18 + 1.75 * shape.y + 0.4 * shape.x);
@@ -225,7 +223,7 @@ const computeCode = /* wgsl */ `
 
 type Inputs = {
   frame: GPUBuffer;
-  gas: Record<'position' | 'size' | 'light' | 'dust', GPUBuffer>;
+  gas: Record<'position' | 'size' | 'light' | 'dust' | 'incident', GPUBuffer>;
   stars: Record<'position' | 'light', GPUBuffer>;
   clouds: GPUTextureView;
   flow: GPUTexture;
@@ -287,6 +285,7 @@ export function createInterior(device: GPUDevice, frameCode: string, inputs: Inp
         5: { buffer: gas.dust },
         6: { buffer: stars.position },
         7: { buffer: stars.light },
+        15: { buffer: gas.incident },
       }),
       illuminate: kernel('illuminate', { ...detail, 1: { buffer: cells }, 8: grid }),
       march: kernel('march', { ...detail, 12: grid, 13: linear, 14: rays }),

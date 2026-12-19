@@ -3,6 +3,7 @@ import { energyOf, HELIUM, IONIZED_WEIGHT, NEUTRAL_WEIGHT } from '../units';
 // The ultraviolet light of all the quasars and galaxies in the universe today, Haardt & Madau
 // 2012. Each is the rate per atom at which it ionizes neutral hydrogen, neutral helium and singly
 // ionized helium, in 1/s, and the heat each ionization leaves behind, in erg/s per atom
+// https://doi.org/10.1088/0004-637X/746/2/125
 const background = {
   hydrogen: 2.28e-14,
   helium: 1.24e-14,
@@ -17,6 +18,7 @@ const background = {
  * times denser than 5 × 10^-4 atoms per cm³ at 10^4 K holds enough neutral hydrogen across its own
  * Jeans length to absorb the light before it gets in, Rahmati et al. 2013. Their fit is for
  * redshifts 1 to 5 and is used here with today's background. The same share is applied to helium.
+ * https://doi.org/10.1093/mnras/stt066
  */
 function shielding(hydrogen: number, temperature: number) {
   const ratio = hydrogen / (5.1e-4 * (temperature / 1e4) ** 0.17);
@@ -31,7 +33,7 @@ const state = { h0: 0, h1: 0, he0: 0, he1: 0, he2: 0, electrons: 1 };
  * knocking electrons off atoms and ultraviolet light stripping them balance ions catching them
  * back. The light's rate per ion meeting an electron falls as electrons grow more common, so the
  * electron density is iterated to agree with the abundances it gives. Katz, Weinberg & Hernquist
- * 1996, equations 33 to 38.
+ * 1996, equations 33 to 38. https://doi.org/10.1086/192305
  */
 function solve(hydrogen: number, t: number) {
   const root = Math.sqrt(t);
@@ -78,7 +80,7 @@ function solve(hydrogen: number, t: number) {
  * gas cools slowly. Electrons also lose heat scattering microwave background photons. The
  * ultraviolet background heats the gas by what is left of each photon's energy after it frees an
  * electron, so thin gas settles near 10^4 K where the two balance. Rate coefficients are from
- * Katz, Weinberg & Hernquist 1996, after Cen 1992.
+ * Katz, Weinberg & Hernquist 1996, after Cen 1992. https://doi.org/10.1086/191630
  */
 function netCooling(hydrogen: number, t: number) {
   const { h0, h1, he0, he1, he2, electrons } = state;

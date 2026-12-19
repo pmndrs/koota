@@ -1,8 +1,8 @@
-import { f64, trait } from 'koota';
+import { trait } from 'koota';
 
-// Axis of rotation scaled by orbital radius in kpc, and angular speed in radians per Myr.
-// The particle's Position and Velocity still belong to the galaxy's gravity solver.
-// Sparse storage keeps the solver's body rows in their original order.
-export const NuclearOrbit = trait({ x: f64(0), y: f64(0), z: f64(0), omega: f64(0) }).setStorage(
-  'sparse'
-);
+// The 300 pc search radius is a model choice based on the Milky Way's nuclear stellar disk.
+// Sormani et al. (2020) https://doi.org/10.1093/mnras/staa2785
+export const NUCLEAR_RADIUS = 0.3;
+
+// Stars keep their own mass, motion and place in the gravity tree.
+export const NuclearMember = trait({ host: 0 }).setStorage('sparse');

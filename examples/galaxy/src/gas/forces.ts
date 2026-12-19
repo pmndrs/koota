@@ -43,6 +43,7 @@ function neighborsWithin({ distances, count }: Search['found'], h: number) {
  * the divergence and curl of the velocity over them. The divergence and curl tell shocks, where
  * viscosity belongs, from shear, where it would brake the disk's rotation, Balsara 1995. The
  * particle is at place i in the tree.
+ * https://doi.org/10.1016/S0021-9991(95)90221-X
  */
 function estimateDensity(gasTree: Search, particles: Particles, i: number) {
   const row = gasTree.sourceIndex[i];

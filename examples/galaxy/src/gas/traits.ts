@@ -15,6 +15,9 @@ export const Gas = trait({
   soundSpeed: f64(0),
   balsara: f64(1),
   metals: f64(0),
+  // Direct radiation in W/m². The first three components point toward the
+  // sources weighted by flux. The fourth sums the flux from all directions.
+  incident: f64([0, 0, 0, 0]),
 });
 
 // Pairs can span tables. Worker inputs follow the concatenated body tables, indexed

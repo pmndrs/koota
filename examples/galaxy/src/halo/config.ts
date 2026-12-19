@@ -14,11 +14,11 @@ export const MAX_DARK_MATTER_COUNT = 2 * DARK_MATTER_COUNT;
 // density of the universe
 export const HALO_MASS = 1e12;
 
-// Planck 2018 cosmology: the Hubble constant in km/s/Mpc and the share of matter in baryons
+// Hubble constant in km/s/Mpc and baryon fraction, Planck 2018 VI. https://arxiv.org/abs/1807.06209
 export const HUBBLE = 67.66;
 export const BARYON_FRACTION = 0.02242 / (HUBBLE / 100) ** 2 / 0.3111;
 
-// The median spin of halos, Bullock et al. 2001
+// Median halo spin, Bullock et al. (2001). https://arxiv.org/abs/astro-ph/0011001
 export const SPIN = 0.035;
 
 const hubbleRate = (HUBBLE * KM_PER_S) / 1000;
@@ -28,5 +28,5 @@ const criticalDensity = (3 * hubbleRate ** 2) / (8 * Math.PI * G);
 export const VIRIAL_RADIUS = Math.cbrt((3 * HALO_MASS) / (4 * Math.PI * 200 * criticalDensity));
 export const VIRIAL_SPEED = Math.sqrt((G * HALO_MASS) / VIRIAL_RADIUS);
 
-// How centrally concentrated a halo of this mass is in Planck cosmology, Dutton & Macciò 2014
+// Concentration in Planck cosmology, Dutton & Macciò (2014). https://doi.org/10.1093/mnras/stu742
 export const CONCENTRATION = 10 ** (0.905 - 0.101 * Math.log10((HALO_MASS * HUBBLE) / 100 / 1e12));

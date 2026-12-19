@@ -14,6 +14,7 @@ import { Sprite } from './traits';
  */
 function spreadStar(sprite: Cursor<typeof Sprite>, age: number, vx: number, vy: number, vz: number) {
   // Start with the gas velocity dispersion of about 10 km/s, Tamburro et al. 2009.
+  // https://arxiv.org/abs/0903.0183
   // Blend into the local stellar field as the association dissolves.
   const { position, drift } = sprite;
   const width = stellarWidth(position.$0, position.$1, position.$2);
@@ -48,12 +49,17 @@ export function placeLuminous(world: World) {
       state.$1 = gas.energy;
       state.$2 = gas.metals;
       state.$3 = mass.value;
+      sprite.incident.$0 = gas.incident.$0;
+      sprite.incident.$1 = gas.incident.$1;
+      sprite.incident.$2 = gas.incident.$2;
+      sprite.incident.$3 = gas.incident.$3;
     });
 
   measureStars(world);
-  world.query(Sprite, R(Position, Velocity, Star)).each((sprite, { x, y, z }, velocity, { age }) => {
+  world.query(Sprite, R(Position, Velocity, Star)).each((sprite, { x, y, z }, velocity, star) => {
     vec3.set(sprite.position, x, y, z);
-    spreadStar(sprite, age, velocity.x, velocity.y, velocity.z);
+    sprite.birthRadius = star.birthRadius || 0.3;
+    spreadStar(sprite, star.age, velocity.x, velocity.y, velocity.z);
   });
 }
 

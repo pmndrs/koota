@@ -1,13 +1,11 @@
 import { DARK_MATTER_COUNT, VIRIAL_RADIUS } from '../halo/config';
 
 // How small a node must look from a body before its mass pulls as one point, the Barnes & Hut 1986
-// criterion. Lower is more exact
+// criterion. Lower is more exact. https://doi.org/10.1038/324446a0
 export const OPENING_ANGLE = 0.7;
-// Each body's mass is spread over this many kiloparsecs, so two bodies passing close don't fling
-// each other apart. A body stands for millions of stars, not one, so the spread is physical. The
-// fewer the particles in a halo, the larger it must be before close passes stop dominating. This
-// is the smallest that keeps them from doing so, the virial radius over the square root of their
-// number, Power et al. 2003. About one kiloparsec
+// Limit close encounters between massive simulation particles. Use the acceleration
+// bound ε_acc in Power et al. (2003), Eq. 14. Their empirical optimum in Eq. 15 is
+// four times larger. https://arxiv.org/abs/astro-ph/0201544
 export const SOFTENING = VIRIAL_RADIUS / Math.sqrt(DARK_MATTER_COUNT);
-// The share of the softening a body may fall in one step, from GADGET-2
+// Gravity time step accuracy, GADGET-2, Springel (2005). https://arxiv.org/abs/astro-ph/0505010
 export const ACCURACY = 0.025;

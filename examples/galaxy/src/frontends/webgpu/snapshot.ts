@@ -1,17 +1,18 @@
 import { R, type ReadonlyColumns, Row, type TraitRecord, type World } from 'koota';
+import { shouldReposition } from '../../black-holes/sinking';
 import { BlackHole } from '../../black-holes/traits';
 import { Mass, Position } from '../../bodies/traits';
 import { Gas } from '../../gas/traits';
 import { SOFTENING } from '../../gravity/config';
 import { DarkMatter } from '../../halo/traits';
 import { Measurements } from '../../measurements/traits';
-import { NuclearOrbit } from '../../nucleus/traits';
+import { NuclearMember } from '../../nucleus/traits';
 import { Star } from '../../stars/traits';
 import { Pace, Time } from '../../time/traits';
 import { gasFlow } from './gas-flow';
 import type { Renderer } from './renderer';
 import { placeDarkMatter, placeLuminous } from './sprites';
-import { Flash, Playback, Sprite, WebGPURenderer } from './traits';
+import { Flash, Marker, OrbitCamera, Playback, Sprite, WebGPURenderer } from './traits';
 
 type Upload = {
   layer: 'gas' | 'stars' | 'darkMatter';
@@ -85,7 +86,12 @@ export function snapshot(
     fields: (keyof ReadonlyColumns<typeof Sprite>)[]
   ) {
     const columns = fields.map((field) => {
-      const width = field === 'state' ? 4 : field === 'position' || field === 'drift' ? 3 : 1;
+      const width =
+        field === 'state' || field === 'incident'
+          ? 4
+          : field === 'position' || field === 'drift'
+            ? 3
+            : 1;
       const values = data.subarray(cursor, cursor + length * width);
       cursor += length * width;
       if (length) uploads.push({ layer, column: field, width, values });
@@ -99,8 +105,24 @@ export function snapshot(
   }
 
   const gas = world.query(Sprite, Gas).select(R(Sprite));
-  const copyGas = collect('gas', gas.length, ['key', 'position', 'size', 'state', 'drift']);
+  const copyGas = collect('gas', gas.length, [
+    'key',
+    'position',
+    'size',
+    'state',
+    'drift',
+    'incident',
+  ]);
   for (const [sprite, { count }, offset] of gas.tables()) copyGas(sprite, count, offset);
+
+  // Match each table's masses to its sprite rows even when the queries visit them in a different order.
+  const starts: number[] = [];
+  function copyMass(kind: typeof Star | typeof DarkMatter, target: Float32Array) {
+    target.fill(0);
+    for (const [mass, { id, count }] of world.query(Sprite, kind, Mass).select(R(Mass)).tables()) {
+      target.set(mass.value.subarray(0, count), starts[id]);
+    }
+  }
 
   const stars = world.query(Sprite, Star).select(R(Sprite));
   const copy = collect('stars', stars.length, [
@@ -111,35 +133,33 @@ export function snapshot(
     'birthRadius',
     'drift',
   ]);
-  // A share per star followed by the parent row and four orbital elements per orbit.
-  // Keep the galaxy's rows intact for playback, gas lighting and the exterior view.
+  // Current mass and instantaneous membership. Playback resolves the light of each population.
   const start = cursor;
-  cursor += stars.length;
-  data.fill(0, start, cursor);
-  const starts: number[] = [];
+  cursor += 2 * stars.length;
+  data.fill(0, start + stars.length, cursor);
   for (const [sprite, { id, count }, offset] of stars.tables()) {
     copy(sprite, count, offset);
     starts[id] = offset;
   }
-  let nuclearMass = 0;
-  const settled = world.query(Star, Sprite, NuclearOrbit, Mass);
-  settled.select(R(Sprite, NuclearOrbit, Mass), Row).each((sprite, orbit, mass, row) => {
-    const particle = starts[row.table.id] + row.index;
-    // Taper the outer half of the nuclear disk. Keep the youngest stars with
-    // their birth clouds until the last H II regions fade at 10 Myr.
-    const r = Math.hypot(orbit.x, orbit.y, orbit.z);
-    const edge = Math.min(1, Math.max(0, (0.3 - r) / 0.15));
-    const share = edge * edge * (3 - 2 * edge);
-    const age = Math.min(1, Math.max(0, (sprite.age - 10) / 30));
-    nuclearMass += mass.value * share * age * age * (3 - 2 * age);
-    data[start + particle] = share;
-    data[cursor++] = particle;
-    data[cursor++] = orbit.x;
-    data[cursor++] = orbit.y;
-    data[cursor++] = orbit.z;
-    data[cursor++] = orbit.omega;
+  copyMass(Star, data.subarray(start, start + stars.length));
+  world
+    .query(Star, Sprite, Mass, NuclearMember)
+    .select(Row)
+    .each((row) => {
+      const particle = starts[row.table.id] + row.index;
+      data[start + stars.length + particle] = 1;
+    });
+  const stellarState = data.subarray(start, cursor);
+  const bodies = world.query(BlackHole, Position);
+  const holes = bodies.toArray().map((entity) => {
+    const hole = entity.get(BlackHole)!;
+    const at = entity.get(Position)!;
+    // Only the lone seed jumps to neighboring gas. Smoothing pairs would hide their separation.
+    return {
+      hole,
+      position: shouldReposition(hole, bodies.length) ? nucleusPosition(at, uploads) : at,
+    };
   });
-  const nucleus = data.subarray(start, cursor);
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
   if (visible && darkMatter.length) {
@@ -149,23 +169,10 @@ export function snapshot(
       copyHalo(sprite, count, offset);
       starts[id] = offset;
     }
-    masses.fill(0);
-    for (const [mass, { id, count }] of world
-      .query(Sprite, DarkMatter, Mass)
-      .select(R(Mass))
-      .tables()) {
-      masses.set(mass.value.subarray(0, count), starts[id]);
-    }
+    copyMass(DarkMatter, masses);
     uploads.push({ layer: 'darkMatter', column: 'state', width: 1, values: masses });
   }
 
-  const holes = world
-    .query(BlackHole, Position)
-    .toArray()
-    .map((entity) => ({
-      hole: entity.get(BlackHole)!,
-      position: nucleusPosition(entity.get(Position)!, uploads),
-    }));
   const flashes = world.query(Flash);
   const bursts = flashes.toArray().map((entity) => entity.get(Flash)!);
   flashes.destroyAll();
@@ -177,8 +184,7 @@ export function snapshot(
     ahead: Math.max(0, -world.get(Pace)!.owed),
     gas: gas.length,
     stars: stars.length,
-    nucleus,
-    nuclearMass,
+    stellarState,
     darkMatter: visible ? darkMatter.length : 0,
     time: world.get(Time)!,
     measurements: world.get(Measurements)!,
@@ -192,23 +198,37 @@ export function present(world: World, frame: Snapshot) {
   const { layers } = renderer;
   layers.gas.count = world.get(Playback)!.receive(frame);
   layers.stars.count = layers.nebulae.count = frame.stars;
-  // These elements stay fixed between snapshots. Copy them before returning the buffer.
-  renderer.nucleus = (frame.nucleus.length - frame.stars) / 5;
-  renderer.nuclearMass = frame.nuclearMass;
-  if (renderer.nucleus)
-    renderer.device.queue.writeBuffer(layers.stars.columns.state, 0, frame.nucleus);
+  if (!frame.stars) renderer.nearbyStars = 0;
   layers.darkMatter.count = frame.darkMatter;
   world.set(Time, frame.time);
   world.set(Measurements, frame.measurements);
   for (const flash of frame.bursts) world.spawn(Flash(flash));
 
-  // Keep the marker on the rendering side so it can ease toward every new position.
-  const markers = world.query(BlackHole).toArray();
-  for (const [i, { hole, position }] of frame.holes.entries()) {
-    if (markers[i]) {
-      markers[i].set(BlackHole, hole);
-      markers[i].set(Position, position);
+  // Table order can change when a neighbor merges. Keep each marker with its own hole.
+  const markers = new Map(
+    world
+      .query(BlackHole)
+      .toArray()
+      .map((e) => [e.get(BlackHole)!.id, e])
+  );
+  const firstCompanion = markers.size === 1 && frame.holes.length > 1;
+  const camera = world.get(OrbitCamera);
+  for (const { hole, position } of frame.holes) {
+    const body = markers.get(hole.id);
+    if (body) {
+      const merged = body.get(BlackHole)!.mergedIds.length !== hole.mergedIds.length;
+      if (frame.gasEdited && body.has(Marker)) body.get(Marker)!.lens.time = -1;
+      if (body.has(Marker) && (merged || firstCompanion)) {
+        body.set(Marker, { position: [position.x, position.y, position.z], velocity: [0, 0, 0] });
+      }
+      body.set(BlackHole, hole);
+      body.set(Position, position);
+      markers.delete(hole.id);
     } else world.spawn(BlackHole(hole), Position(position));
   }
-  for (let i = frame.holes.length; i < markers.length; i++) markers[i].destroy();
+  for (const entity of markers.values()) entity.destroy();
+  if (camera && markers.has(camera.focusId)) {
+    const remnant = frame.holes.find(({ hole }) => hole.mergedIds.includes(camera.focusId));
+    camera.focusId = remnant?.hole.id ?? 1;
+  }
 }

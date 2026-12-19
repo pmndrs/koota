@@ -4,6 +4,7 @@ import {
   MAX_DARK_MATTER_COUNT,
   MAX_GAS_COUNT,
 } from '../../halo/config';
+import { mountHoleControls } from './hole-controls';
 import type { Readout } from './readout';
 import type { SendInput } from './view';
 
@@ -25,30 +26,33 @@ export function mountPanel(send: SendInput) {
         </div>
         <pre id="stats" role="tabpanel" aria-labelledby="stats-tab" tabindex="0"></pre>
         <div id="controls" role="tabpanel" aria-labelledby="controls-tab">
-          <div class="slider">
-            <label for="speed">speed</label>
-            <output for="speed"></output>
-            <input id="speed" type="range" />
-            <span class="track" aria-hidden="true"></span>
+          <div class="populations">
+            <div class="slider">
+              <label for="speed">speed</label>
+              <output for="speed"></output>
+              <input id="speed" type="range" />
+              <span class="track" aria-hidden="true"></span>
+            </div>
+            <div class="slider">
+              <label for="gas">gas particles</label>
+              <span id="gas-mass"></span>
+              <output for="gas"></output>
+              <input id="gas" type="range" aria-describedby="gas-mass" />
+              <span class="track" aria-hidden="true"></span>
+            </div>
+            <div class="slider">
+              <label for="halo">dark matter</label>
+              <span id="halo-mass"></span>
+              <output for="halo"></output>
+              <input id="halo" type="range" aria-describedby="halo-mass" />
+              <span class="track" aria-hidden="true"></span>
+            </div>
+            <div class="options">
+              <label><input type="checkbox" aria-keyshortcuts="d" />show dark matter</label>
+              <button>reset counts</button>
+            </div>
           </div>
-          <div class="slider">
-            <label for="gas">gas particles</label>
-            <span id="gas-mass"></span>
-            <output for="gas"></output>
-            <input id="gas" type="range" aria-describedby="gas-mass" />
-            <span class="track" aria-hidden="true"></span>
-          </div>
-          <div class="slider">
-            <label for="halo">dark matter</label>
-            <span id="halo-mass"></span>
-            <output for="halo"></output>
-            <input id="halo" type="range" aria-describedby="halo-mass" />
-            <span class="track" aria-hidden="true"></span>
-          </div>
-          <div class="options">
-            <label><input type="checkbox" aria-keyshortcuts="d" />show dark matter</label>
-            <button>reset counts</button>
-          </div>
+          <section class="holes" aria-label="Black holes"></section>
         </div>
       </div>
     </section>
@@ -103,6 +107,10 @@ export function mountPanel(send: SendInput) {
   });
 
   const updateCounts = mountControls(panel, box, send);
+  const updateHoles = mountHoleControls(panel, (input) => {
+    send(input);
+    if (input.type === 'spawn' && compact.matches) expand(false);
+  });
   const updateScale = mountScale(panel, send);
   document.body.appendChild(panel);
   return (data: Readout) => {
@@ -112,6 +120,7 @@ export function mountPanel(send: SendInput) {
     if (summary.textContent !== clock) summary.textContent = clock;
     if (readout.textContent !== stats) readout.textContent = stats;
     updateCounts(data);
+    updateHoles(data);
     updateScale(data.scale);
   };
 }

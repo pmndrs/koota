@@ -1,7 +1,6 @@
-import { createActions, getEntityId, Not, Self, type World } from 'koota';
+import { createActions, getEntityId, Not, R, Self, type World } from 'koota';
+import { BlackHole } from '../../black-holes/traits';
 import { Position } from '../../bodies/traits';
-import { Gas } from '../../gas/traits';
-import { Star } from '../../stars/traits';
 import { OrbitCamera, Sprite, WebGPURenderer } from './traits';
 
 /** New samples need stable keys before the next snapshot, even when time is paused. */
@@ -14,14 +13,7 @@ export function attachSprites(world: World) {
 }
 
 export const spriteActions = createActions((world) => ({
-  attach: () => {
-    // Star is added before the batch sheds Gas. Keep its last kernel even between snapshots.
-    world.onAdd(Star, (entity) => {
-      const gas = entity.get(Gas);
-      if (gas && entity.has(Sprite)) entity.set(Sprite, { birthRadius: gas.smoothing });
-    });
-    attachSprites(world);
-  },
+  attach: () => attachSprites(world),
 
   toggleDarkMatter: () => {
     const { darkMatter } = world.get(WebGPURenderer)!.layers;
@@ -30,6 +22,17 @@ export const spriteActions = createActions((world) => ({
 }));
 
 export const cameraActions = createActions((world) => ({
+  /** Cycle in label order, including offscreen holes and skipping merged ones. */
+  cycleFocus: (direction: -1 | 1) => {
+    const camera = world.get(OrbitCamera)!;
+    const ids: number[] = [];
+    world.query(R(BlackHole)).each(({ id }) => ids.push(id));
+    if (ids.length < 2) return;
+    ids.sort((a, b) => a - b);
+    const current = ids.indexOf(camera.focusId);
+    camera.focusId = ids[(current + direction + ids.length) % ids.length];
+  },
+
   /** Horizontal and vertical orbit angles in radians. */
   turn: (theta: number, phi: number) => {
     const { spin } = world.get(OrbitCamera)!;

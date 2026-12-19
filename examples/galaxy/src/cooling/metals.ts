@@ -1,11 +1,12 @@
 // The metal mass fraction of the Sun in the abundances the table below was computed for, Anders &
-// Grevesse 1989
+// Grevesse 1989. https://doi.org/10.1016/0016-7037(89)90286-X
 const TABLE_METALS = 0.0194;
 
 // How much faster gas of solar metallicity radiates than metal free gas, in erg cm³/s per hydrogen
 // atom pair, every twentieth of a decade from 10^4 to 10^8.5 K. Each value is the difference
 // between the solar and the metal free curves of Sutherland & Dopita 1993, in collisional
 // ionization equilibrium. Carbon and oxygen lines peak near 10^5 K and iron near 10^6 K
+// https://doi.org/10.1086/191823
 const excess = [
   -25.88, -24.48, -23.64, -22.98, -22.58, -22.4, -22.32, -22.22, -22.06, -21.91, -21.75, -21.61,
   -21.48, -21.36, -21.26, -21.16, -21.07, -20.99, -20.94, -20.89, -20.89, -20.92, -20.92, -20.9,
@@ -23,6 +24,7 @@ const excess = [
  * excess scales with metallicity. Below 10^4 K the gas is neutral and has no electrons to excite
  * them. The table assumes collisional equilibrium, which overstates metal cooling in thin gas the
  * ultraviolet background ionizes further, Wiersma et al. 2009.
+ * https://doi.org/10.1111/j.1365-2966.2008.14191.x
  */
 export function metalCooling(temperature: number, metals: number) {
   const at = (Math.log10(temperature) - 4) / 0.05;

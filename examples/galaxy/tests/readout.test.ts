@@ -53,7 +53,10 @@ await test('the HUD measures the whole galaxy even when dark matter is hidden', 
   assert.equal(frame.measurements.darkMatterMass, 8e7);
   assert.ok(Math.abs(frame.measurements.halfMassRadius - 1) < 0.01);
 
-  const renderer = { layers: { gas: {}, stars: {}, nebulae: {}, darkMatter: {} } } as Renderer;
+  const renderer = {
+    layers: { gas: {}, stars: { columns: { state: {} } }, nebulae: {}, darkMatter: {} },
+    device: { queue: { writeBuffer() {} } },
+  } as unknown as Renderer;
   view.add(WebGPURenderer(renderer), OrbitCamera(createCamera()), Playback);
   present(view, structuredClone(frame));
   const { text } = formatReadout(view, 1080);

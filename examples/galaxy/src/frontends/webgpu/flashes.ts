@@ -2,7 +2,7 @@ import { Self, type World } from 'koota';
 import { Outbursts } from '../../black-holes/traits';
 import { Supernovae } from '../../stars/traits';
 import { Pace } from '../../time/traits';
-import { addSprite } from './renderer';
+import { addFlash } from './renderer';
 import { Flash, WebGPURenderer } from './traits';
 
 /**
@@ -21,7 +21,7 @@ export function startFlashes(world: World) {
   }
 }
 
-/** Ages each flash, adds those still alive to the glows to draw and ends the rest. */
+/** Age each flash and draw it until its light fades. */
 export function drawFlashes(world: World) {
   const renderer = world.get(WebGPURenderer)!;
   const { seconds } = world.get(Pace)!;
@@ -37,6 +37,6 @@ export function drawFlashes(world: World) {
     const { position: at, color: tint } = flash;
     const size = flash.from + (flash.to - flash.from) * grown;
     const fade = (1 - t) ** 2;
-    addSprite(renderer, 'flash', at.$0, at.$1, at.$2, size, tint.$0, tint.$1, tint.$2, fade);
+    addFlash(renderer, at.$0, at.$1, at.$2, size, tint.$0, tint.$1, tint.$2, fade);
   });
 }

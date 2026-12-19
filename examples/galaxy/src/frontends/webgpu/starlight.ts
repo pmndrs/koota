@@ -1,8 +1,9 @@
-// Sum the light of these populations before shading their shared profile.
-export const CLUSTER_BATCH_SIZE = 32;
-
 // A particle represents a stellar population. These samples describe its light only.
 // Use the sprite key throughout so that zoom, table moves and the frame rate never reseed it.
+// Dispersal of stellar structure, Gieles et al. (2008). https://arxiv.org/abs/0809.2295
+// Embedded lifetime, Ramambason et al. (2025). https://arxiv.org/abs/2507.01508
+// Hierarchical birth sites, Krumholz et al. (2019). https://arxiv.org/abs/1812.01615
+// Age gradients in Orion and NGC 2024, Getman et al. (2014). https://arxiv.org/abs/1403.2742
 export const starlightCode = /* wgsl */ `
   // The light meter and both stellar passes use this reference diameter in kpc.
   const starDiameter = 0.15;
@@ -17,15 +18,33 @@ export const starlightCode = /* wgsl */ `
     return 2.0 * (scatter(key) + scatter(key ^ 0xa7bc391du) + scatter(key ^ 0x39ed203bu));
   }
 
+  fn orbitalShear(at: u32, key: u32) -> vec3f {
+    let along = (roll(key, 0x27d4eb2fu) - 0.5) * sqrt(12.0);
+    return along * vec3f(drifts[at], drifts[at + 1u], drifts[at + 2u]);
+  }
+
   // The exposed phase starts within a few Myr, Ramambason et al. 2025 (PHANGS-JWST).
-  // Part of the clearing time is shared by the association and part varies within it.
+  // Nearby sites share some of their obscuring gas. The offsets below spread the
+  // emergence of their light over the first few Myr without changing the model age.
   fn clearingTime(group: u32) -> f32 {
     return 2.0 * roll(group, 0xa511e9b3u);
   }
 
-  fn transmission(group: u32, key: u32, age: f32) -> f32 {
-    let delay = clearingTime(group) + roll(key, 0x213c735fu);
-    return smoothstep(delay, delay + 1.0, age);
+  fn transmission(group: u32, site: u32, key: u32, age: f32) -> f32 {
+    let delay = clearingTime(group) + 1.6 * roll(site, 0xe247b23du) + 1.8 * roll(key, 0x213c735fu);
+    return smoothstep(delay, delay + 1.0 + roll(key, 0x912cd13bu), age);
+  }
+
+  // Both levels of detail sample the same birth sites. Slow members stay together
+  // longer while the rest spread with age and stretch along the population's orbit.
+  fn stellarOffset(i: u32, group: u32, site: u32, key: u32) -> vec3f {
+    let radius = associationRadius(birthRadii[i], ages[i]);
+    let pocket = min(0.16 * radius, 0.08) * (scatter(site) + 0.32 * scatter(key));
+    // The mean square of this multiplier is about one, matching the diffuse field.
+    let speed = roll(key, 0x74a65b23u);
+    let spread = 0.08 + 2.1 * speed * speed;
+    let travel = motion(key ^ 0xd26371acu) * sizes[i] + orbitalShear(3u * i, key);
+    return radius * scatter(group) + pocket + spread * travel;
   }
 
   // Fade between one, four and sixteen samples per association as it resolves. Each level
@@ -56,58 +75,19 @@ export const starlightCode = /* wgsl */ `
     @location(3) uv: vec2f,
   };
 
-  // Compress the increase in brightness over the last few parsecs equally
-  // for the cluster's resolved points and its unresolved light.
+  // Compress the increase in brightness over the last few parsecs.
   fn nuclearGain(view: vec3f) -> f32 {
     let across = starDiameter * frame.scale / (-view.z * 2.0 * frame.pixel);
     return min(across, 16.0 * sqrt(1.0 + 1.4 / (length(view) + 0.015)));
   }
 
-  // Project the median half-light radius in kpc (Neumayer et al. 2020, §5.1).
-  const clusterRadius = 0.0033;
-  fn clusterBlocks() -> f32 {
-    return clusterRadius * frame.scale / (2.0 * frame.pixel * frame.lensDepth);
-  }
-
-  // Keep the unresolved light in the field until the stars separate.
-  fn clusterGlow(blocks: f32) -> f32 {
-    return 0.36 * (1.0 - smoothstep(18.0, 36.0, blocks));
-  }
-
-  fn clusterField(index: u32, batch: u32) -> Field {
-    var out: Field;
-    let blocks = clusterBlocks();
-    let share = frame.clusterShare * clusterGlow(blocks);
-    if (share <= 0.0) { return out; }
-    var tint = vec3f(0.0);
-    let first = batch * ${CLUSTER_BATCH_SIZE}u;
-    let end = min(first + ${CLUSTER_BATCH_SIZE}u, u32(frame.nuclearPopulations));
-    for (var row = first; row < end; row++) {
-      let i = u32(orbits[u32(frame.stars) + 5u * row]);
-      let at = 3u * i;
-      tint += vec3f(lights[at], lights[at + 1u], lights[at + 2u]) * nuclearShare(i, ages[i]);
-    }
-    // The field kernel encloses half its light at 0.4 of its outer radius.
-    let center = vec3f(frame.holeX, frame.holeY, frame.holeZ) * frame.lensDepth;
-    let corner = cornerOf(index);
-    let clip = frame.projection * vec4f(center + vec3f(corner * (2.5 * clusterRadius), 0.0), 1.0);
-    let gain = nuclearGain(center) / (2.5 * blocks);
-    out.position = clip;
-    out.depth = vec2f(-center.z, clusterRadius);
-    out.uv = clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5;
-    out.corner = corner;
-    out.radiance = tint * share * gain * gain * (4.0 / 3.141593);
-    return out;
-  }
-
   @vertex
   fn fieldVertex(@builtin(vertex_index) index: u32, @builtin(instance_index) i: u32) -> Field {
-    if (i >= u32(frame.stars)) { return clusterField(index, i - u32(frame.stars)); }
     var out: Field;
     let at = 3u * i;
     let center = vec3f(positions[at], positions[at + 1u], positions[at + 2u]);
     let view = frame.view * vec4f(center, 1.0);
-    let share = fieldShare(ages[i], -view.z) * (1.0 - nuclearShare(i, ages[i]));
+    let share = fieldShare(ages[i], -view.z) * (1.0 - nearbyShare(i));
     if (share == 0.0) { return out; }
     // Match the dispersion and orbital shear of the individual samples.
     let birth = associationRadius(birthRadii[i], ages[i]);
@@ -136,11 +116,36 @@ export const starlightCode = /* wgsl */ `
     return vec4f(in.radiance * (u * u * u) * transmitted, 0.0);
   }
 
-  // Keep young stars with their H II regions until the gas clears. Fade the
-  // stellar field and its points by the same fraction that goes to the nucleus.
-  fn nuclearShare(i: u32, age: f32) -> f32 {
-    if (frame.nuclearDetail <= 0.0) { return 0.0; }
-    return frame.nuclearDetail * smoothstep(10.0, 40.0, age) * orbits[i];
+  // Retain the original bright points while the camera resolves fainter neighbors.
+  fn nearbyShare(i: u32) -> f32 {
+    return 0.8 * frame.nuclearDetail * populations[2u * u32(frame.stars) + i];
+  }
+
+  // Let a compact cluster glow as it resolves, then return its light to the
+  // individual stars when the camera gets close enough to see between them.
+  fn nuclearGlowShare(i: u32, radius: f32) -> f32 {
+    let bound = populations[u32(frame.stars) + i];
+    return 0.16 * bound * smoothstep(10.0, 40.0, ages[i]) * smoothstep(0.8, 2.5, radius)
+      * (1.0 - smoothstep(12.0, 32.0, radius));
+  }
+
+  // Keep complementary Bayer patterns anchored to each stellar population.
+  // Neighboring blocks trade light as the eye moves and the stars twinkle.
+  fn nuclearGlow(delta: vec2f, radius: f32, seed: vec3f, depth: f32) -> f32 {
+    let halo = exp(-0.5 * dot(delta, delta) / (radius * radius));
+    let threshold = dither(delta + floor(4.0 * seed.xy));
+    let grain = floor(3.0 * halo + threshold);
+    let inverse = floor(3.0 * halo + 1.0 - threshold);
+    let fleck = scatter(pack2x16float(floor(delta * 0.5)) ^ bitcast<u32>(seed.z));
+    let zoom = log(frame.projection[1].y / depth) + frame.shimmerLag;
+    let eye = (vec4f(0.0, 0.0, 1.0, 0.0) * frame.view).xyz;
+    let lens = (7.0 + 3.0 * fleck.x) * zoom + 16.0 * dot(eye, fleck);
+    let t = frame.viewTime * (4.0 + 2.0 * fleck.x);
+    let phase = sin(t + 6.283185 * fleck.y + lens);
+    let pattern = mix(grain, inverse, smoothstep(-0.25, 0.85, phase)) / 3.0;
+    let stagger = 1.570796 * (delta.x + 2.0 * delta.y);
+    let shimmer = 0.6 * sin(1.83 * t + 6.283185 * fleck.z - lens + stagger);
+    return mix(halo, pattern * (1.0 + (1.0 - halo * halo) * shimmer), 0.91);
   }
 
   // The sum of the first n cubes is the square of the nth triangular number.
@@ -148,34 +153,6 @@ export const starlightCode = /* wgsl */ `
     let rank = max(f32(count) - f32(leaf), 0.0);
     let sum = 0.5 * f32(count) * f32(count + 1u);
     return rank * rank * rank / (sum * sum);
-  }
-
-  fn circle(axis: vec3f, angle: f32) -> vec3f {
-    let across = normalize(cross(axis, select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(axis.x) > 0.7)));
-    return cos(angle) * across + sin(angle) * cross(axis, across);
-  }
-
-  // Dehnen (1993) https://doi.org/10.1093/mnras/265.1.250
-  // We choose γ = 1.5, giving M(<r)/M = (r/(r+a))^1.5. Draw the inner 98% to
-  // keep the tail within the nuclear disk and slow the fastest turns for playback.
-  fn clusterPoint(key: u32) -> vec3f {
-    let q = pow(0.98 * roll(key, 0x7feb352du), 2.0 / 3.0);
-    let radius = max(frame.cusp, 0.0025 * q / (1.0 - q));
-    let angle = 6.283185 * roll(key, 0x68bc21ebu) + frame.clusterPhase * 2.0 * (1.0 - q);
-    return radius * circle(normalize(motion(key)), angle);
-  }
-
-  // Spread the cluster along its orbital plane. Nearby orbits shear at the
-  // circular speed at birth. Compress turns faster than one per Myr for playback.
-  fn orbitPoint(orbit: vec4f, cluster: u32, star: u32, age: f32) -> vec3f {
-    let radius = length(orbit.xyz);
-    let axis = orbit.xyz / radius;
-    let spread = motion(star);
-    let wide = radius * exp(0.5 * spread.x);
-    var turning = orbit.w * radius / wide;
-    if (turning > 6.283185) { turning = 6.283185 * (1.0 + log(turning / 6.283185)); }
-    let angle = 6.283185 * roll(cluster, 0x68bc21ebu) + 0.5 * spread.z + turning * age;
-    return wide * (circle(axis, angle) + 0.1 * spread.y * axis);
   }
 
   fn starlight(tint: vec3f, key: u32, share: f32) -> vec3f {

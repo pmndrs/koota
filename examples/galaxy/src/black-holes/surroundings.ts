@@ -5,11 +5,17 @@ import { kernel } from '../gas/kernel';
 import { Gas } from '../gas/traits';
 import { soundSpeedOf } from '../units';
 
-/** Smooth the gas flow relative to the black hole using the gas particles' own kernel. */
+/**
+ * Estimate feeding conditions from the nearest gas. The sample radius can exceed the
+ * Bondi radius, so this is a local flow estimate even with refined gravity.
+ * Resolution limits, Beckmann et al. (2018). https://arxiv.org/abs/1803.03014
+ * Gas mass refinement for comparison, Curtis & Sijacki (2015). https://arxiv.org/abs/1502.03445
+ */
 export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typeof Velocity>) {
   // The kernel reaches just past the farthest neighbor.
   const h = neighbors.length > 0 ? neighbors[neighbors.length - 1].r * 1.0001 : 0;
   let density = 0;
+  let available = 0;
   let sound = 0;
   let vx = 0;
   let vy = 0;
@@ -22,9 +28,10 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
   const pattern: [number, number, number, number] = [0, 0, 0, 0];
   const bodies = world.query(R(Mass, Velocity, Gas));
   for (const { entity, dx, dy, dz, r } of neighbors) {
-    if (h === 0) break;
     const [mass, velocity, gas] = bodies.get(entity);
     const bodyMass = mass.value;
+    available += bodyMass;
+    if (!bodyMass || !h) continue;
     const m = bodyMass * kernel(r, h);
     const x = velocity.x - own.x;
     const y = velocity.y - own.y;
@@ -38,7 +45,8 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
     ly += m * (dz * x - dx * z);
     lz += m * (dx * y - dy * x);
 
-    // Instantaneous shell flux Σ m |v_r| / Δr, Muratov et al. 2015.
+    // Apply the shell flux Σ m |v_r| / Δr to inward motion around the hole.
+    // Muratov et al. (2015) use it for galactic winds. https://arxiv.org/abs/1501.03155
     // Measure only inward motion in the black hole's rest frame.
     if (r < 0.5 * h) continue;
     const radial = (dx * x + dy * y + dz * z) / r;
@@ -62,6 +70,7 @@ export function survey(world: World, neighbors: Neighbor[], own: TraitRecord<typ
   const scale = density > 0 ? 1 / (density * h) : 0;
   const gasRotation: [number, number, number] = [lx * scale, ly * scale, lz * scale];
   return {
+    available,
     density,
     soundSpeed: density > 0 ? sound / density : 0,
     speed: density > 0 ? Math.hypot(vx, vy, vz) / density : 0,

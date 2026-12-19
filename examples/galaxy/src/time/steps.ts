@@ -5,6 +5,8 @@ import { type Clock, Rung } from './traits';
 // meets those on longer steps at their ends, Makino 1991, as in GADGET-2. Dense gas at the center
 // of the galaxy takes steps thousands of times shorter than the halo around it, and only the
 // bodies whose step ends are updated.
+// Hierarchical steps, Makino (1991). https://doi.org/10.1093/pasj/43.6.859
+// GADGET-2, Springel (2005). https://arxiv.org/abs/astro-ph/0505010
 
 // The longest step in megayears. Gravity and the gas set each body's step, so this only bounds
 // bodies far out in the halo, where the pull is weak and the gas thin

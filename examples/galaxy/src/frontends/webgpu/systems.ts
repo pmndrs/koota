@@ -17,9 +17,12 @@ export function interpolateSprites(world: World) {
     seconds,
     speed,
     ({ layer, column, values }) => {
+      if (layer === 'stars' && column === 'state')
+        renderer.nearbyStars = values.length - 3 * renderer.layers.stars.count;
       renderer.device.queue.writeBuffer(renderer.layers[layer].columns[column], 0, values);
     },
-    renderer.uploadVolume
+    renderer.uploadVolume,
+    world.get(OrbitCamera)!.target
   );
 }
 

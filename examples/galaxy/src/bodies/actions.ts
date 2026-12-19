@@ -12,6 +12,7 @@ export const bodyActions = createActions((world) => {
      * updated in time, Durier & Dalla Vecchia 2012. The first half kick assumed the longer step,
      * so the part of it beyond the new end is taken back. Returns how much shorter the step
      * became in megayears.
+     * https://doi.org/10.1111/j.1365-2966.2011.19712.x
      */
     shortenStep: (entity: Entity, duration: number) => {
       const { now } = world.get(Time)!;

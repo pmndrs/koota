@@ -53,6 +53,7 @@ export const haloCode = /* wgsl */ `
   @group(0) @binding(3) var gasMap: texture_3d<f32>;
   @group(0) @binding(4) var output: texture_storage_3d<rgba16float, write>;
   @group(0) @binding(5) var youngStars: texture_3d<f32>;
+  @group(0) @binding(6) var incident: texture_3d<f32>;
 
   ${haloSampling}
 
@@ -67,6 +68,10 @@ export const haloCode = /* wgsl */ `
     return textureSampleLevel(gasMap, repeating, gridUV(p), 0.0);
   }
 
+  fn stellarLight(p: vec3f) -> f32 {
+    return textureSampleLevel(youngStars, repeating, gridUV(p), 0.0).r;
+  }
+
   // Crossfade two 16 Myr traces so neither the banks nor the wisps snap at a reset.
   fn traces() -> vec3f {
     let age = fract(frame.elapsed / 16.0 + vec2f(0.0, 0.5)) * 16.0;
@@ -78,7 +83,7 @@ export const haloCode = /* wgsl */ `
     return 0.57 * tex.g + 0.43 * smoothstep(0.0, 0.075, tex.r);
   }
 
-  // Follow the gas back with a midpoint step. A second sample toward the core
+  // Follow the gas back with a midpoint step. A second sample toward the light
   // tells us which faces of a bank catch the light.
   fn cloudShape(p: vec3f, velocity: vec3f, radial: vec3f, age: f32) -> vec2f {
     let drift = fluid(p - 0.5 * age * velocity).xyz;
@@ -113,7 +118,19 @@ export const haloCode = /* wgsl */ `
     let gradient = vec3f(dx.w, dy.w, dz.w) / 1.4;
     let compression = smoothstep(0.0, 0.10, -(dx.x + dy.y + dz.z) / 1.4);
     let contrast = smoothstep(0.4, 2.5, length(gradient));
-    let radial = normalize(offset);
+    // A cloud's lit face stays in world space as the camera changes targets.
+    let radiation = textureSampleLevel(incident, repeating, gridUV(p), 0.0);
+    let local = stellarLight(p);
+    var radial = -radiation.xyz;
+    if (local > 0.0) {
+      let span = vec3f(0.5, 0.0, 0.0);
+      let slope = vec3f(
+        stellarLight(p - span.xyz) - stellarLight(p + span.xyz),
+        stellarLight(p - span.yxz) - stellarLight(p + span.yxz),
+        stellarLight(p - span.yzx) - stellarLight(p + span.yzx)
+      );
+      radial += (1.0 - radiation.w) * slope * inverseSqrt(0.01 + dot(slope, slope));
+    }
     let age = traces();
     let a = cloudShape(p, gas.xyz, radial, age.x);
     let b = cloudShape(p, gas.xyz, radial, age.y);
@@ -124,7 +141,7 @@ export const haloCode = /* wgsl */ `
     let lit = max(0.0, slope);
     let haze = (1.0 - smoothstep(2.5, haloRadius, r)) / (1.0 + 0.19 * r * r);
     // Converging streams develop texture. Dense gas keeps it as the flow settles.
-    let activity = max(compression, smoothstep(4.5, 7.0, gas.w));
+    let activity = max(radiation.w, max(compression, smoothstep(4.5, 7.0, gas.w)));
     let dense = smoothstep(0.36, 3.2, gas.w);
     let depth = activity * dense * haze * (0.6 + body);
     let light = 8.4 * (0.22 + 0.28 * compression + 0.40 * contrast);
@@ -139,8 +156,7 @@ export const haloCode = /* wgsl */ `
     glow.x += 3.0 * starlight() * haze * diffuse * max(0.0, bankLight);
 
     // Keep broad blue folds in shade and reserve warm edges for gas near young stars.
-    let local = textureSampleLevel(youngStars, repeating, gridUV(p), 0.0).r;
-    let shade = starlight() / (1.0 + 0.7 * local);
+    let shade = starlight() / (1.0 + 0.7 * local + 2.0 * radiation.w);
     glow *= 1.0 - shade * vec3f(0.56, 0.50, 0.94);
     // Advect the fine structure once per volume cell along the measured velocity.
     let fineA = textureSampleLevel(clouds, repeating, 0.108 * (p - age.x * gas.xyz), 0.6).g;
@@ -156,6 +172,8 @@ export const volumeCode = /* wgsl */ `
   @group(1) @binding(1) var clouds: texture_3d<f32>;
   @group(1) @binding(2) var repeating: sampler;
   @group(1) @binding(3) var halo: texture_3d<f32>;
+  @group(1) @binding(4) var sight: texture_3d<f32>;
+  @group(1) @binding(6) var linear: sampler;
 
   ${haloSampling}
   ${diskCode}
@@ -234,7 +252,17 @@ export const volumeCode = /* wgsl */ `
   fn fragmentMain(@builtin(position) pixel: vec4f) -> Volume {
     let center = pixel.xy * 2.0 * frame.pixel;
     var out: Volume;
-    if (frame.heat > 0.0) { out.inflow = inflowLight(center, floor(pixel.xy)); }
+    if (frame.heat > 0.0) {
+      out.inflow = inflowLight(center, floor(pixel.xy));
+      // Attenuate each disk at its own depth before blending overlapping flows.
+      // The disk is already tone mapped, so soften extinction in display space.
+      if (frame.inside > 0.0) {
+        let uvw = sightline(center / frame.viewport, max(0.0, -frame.holeZ * frame.lensDepth));
+        let column = textureSampleLevel(sight, linear, uvw, 0.0).a;
+        let through = mix(vec3f(1.0), exp(-0.24 * dustDepth(column, 1.5)), frame.inside);
+        out.inflow *= vec4f(through, luminance(through));
+      }
+    }
     if (frame.halo > 0.0 && all(pixel.xy < frame.haloSize)) {
       out.halo = haloLight(pixel.xy / frame.haloSize * frame.viewport);
     }

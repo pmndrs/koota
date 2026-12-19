@@ -1,4 +1,7 @@
+import { incidentCode } from './shading';
+
 export const gasCloudCode = /* wgsl */ `
+  ${incidentCode}
   // Gas and dust share the projected kernel and move together.
   struct GasVaryings {
     @builtin(position) position: vec4f,
@@ -12,6 +15,7 @@ export const gasCloudCode = /* wgsl */ `
     @location(7) @interpolate(flat) flow: vec3f,
     @location(8) @interpolate(flat) detail: vec4f,
     @location(9) @interpolate(flat) strength: f32,
+    @location(10) @interpolate(flat) lighting: vec3f,
   };
 
   struct GasLight {
@@ -48,6 +52,7 @@ export const gasCloudCode = /* wgsl */ `
   }
 
   @group(2) @binding(5) var cloudDensity: texture_3d<f32>;
+  @group(1) @binding(6) var<storage, read> incident: array<vec4f>;
   override coarse: bool;
   const detailThreshold = 0.005;
 
@@ -119,7 +124,7 @@ export const gasCloudCode = /* wgsl */ `
     let toCenter = (vec4f(plane.xyz, 0.0) * frame.view).xyz / radius;
     return GasVaryings(placed.position, corner, light.behind, light.front,
       vec2f(pastFocus(depth), sigma / 16.0), offset, toCenter, seed, flow,
-      cloudDetail(pixels), strength * kept);
+      cloudDetail(pixels), strength * kept, incidentLight(incident[instance]).xyz);
   }
 
   fn stretch(p: vec3f, flow: vec3f) -> vec3f {
@@ -297,7 +302,10 @@ export const gasCloudCode = /* wgsl */ `
       moments = mix(moments, sampled * mix(1.0, wisps, 0.72) / total, 0.97 * detail);
     }
     // Dust traces the clumps more closely than the diffuse gas glow.
-    let emission = mix(mix(1.0, wisps, 0.83), moments.x, 0.25);
+    // Pick out the side facing the sources. Opposing beams leave the gas
+    // bright with little directional contrast.
+    let facing = clamp(dot(in.lighting, in.offset) * 2.0, -0.8, 1.0);
+    let emission = mix(mix(1.0, wisps, 0.83), moments.x, 0.25) * (1.0 + facing);
     let profile = vec4f(vec3f(emission), moments.x) * weight;
     let dustMoments = moments * (in.front.a * weight);
     return GasLight(in.behind * profile, in.front * profile, vec4f(dustMoments, 0.0));

@@ -1,5 +1,5 @@
 import { R, type World } from 'koota';
-import { BlackHole } from '../black-holes/traits';
+import { primaryHole } from '../black-holes/actions';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { Gas } from '../gas/traits';
 import { DarkMatter } from '../halo/traits';
@@ -14,7 +14,7 @@ import { Measurements } from './traits';
 export function measureGalaxy(world: World, force = false) {
   const { elapsed } = world.get(Time)!;
   if (!force && elapsed < world.get(Measurements)!.due) return;
-  const hole = world.queryFirst(BlackHole, Position);
+  const hole = primaryHole(world);
   const center = hole?.get(Position) ?? { x: 0, y: 0, z: 0 };
   const bulk = hole?.get(Velocity) ?? { x: 0, y: 0, z: 0 };
 

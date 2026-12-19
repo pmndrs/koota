@@ -52,6 +52,17 @@ export function attachCameraControls(canvas: HTMLCanvasElement, send: SendInput)
   // Leave arrow keys to a focused slider or the scrolling stats.
   const arrows: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
   window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input, select, textarea, [contenteditable]')
+      )
+        return;
+      event.preventDefault();
+      if (!event.repeat) send({ type: 'cycleFocus', direction: event.key === 'ArrowLeft' ? -1 : 1 });
+      return;
+    }
     if (!(event.key in arrows)) return;
     if (event.target instanceof Element && event.target.closest('[role="tabpanel"]')) return;
     event.preventDefault();

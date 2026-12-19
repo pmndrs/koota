@@ -7,6 +7,7 @@ function lobe(wave: number, peak: number, below: number, above: number) {
 /**
  * The color a screen shows for a spectrum given as power per nanometer, at full brightness. The
  * eye's three responses are the fits of Wyman, Sloan & Shirley 2013 to the CIE 1931 observer.
+ * https://jcgt.org/published/0002/02/01/
  */
 function shown(spectrum: (nm: number) => number) {
   let x = 0;
@@ -40,7 +41,7 @@ function shown(spectrum: (nm: number) => number) {
 // 100,000 K. Hotter surfaces all show the same pale blue, since the eye sees only the tail of
 // their light. A hot flow too thin to glow as a surface shines by its electrons instead, with a
 // spectrum that falls as ν^-0.6 like the flares of the Milky Way's black hole, Hornstein et al.
-// 2007. The colors are encoded for the screen.
+// 2007. The colors are encoded for the screen. https://doi.org/10.1086/520762
 export const blackbodyCode = /* wgsl */ `
   const thinGlow = ${shown((nm) => nm ** -1.4)};
   const blackbodies = array(${Array.from({ length: 17 }, (_, i) => {

@@ -52,6 +52,7 @@ export function measureStars(world: World) {
  * Approximate the distance to the 16th neighbor from the local number density and use it as
  * the Gaussian full width at half maximum, following Torrey et al. 2015. Limit the extent of
  * isolated particles so a lone star population cannot paint a whole galaxy.
+ * https://arxiv.org/abs/1411.3717
  */
 export function stellarWidth(x: number, y: number, z: number) {
   const count = density(x, y, z);

@@ -2,6 +2,12 @@ import { blackbodyCode } from './blackbody';
 
 // Mass sets the length and time scales, and accretion sets the light. The simulation cannot
 // resolve individual streams here, so their shape and lifetime are illustrative.
+// Pattern speeds, Conroy et al. (2023). https://arxiv.org/abs/2304.03826
+// Plunging flows, Mummery & Stone (2024). https://doi.org/10.1093/mnras/stae1643
+// Thick flows, Narayan & Yi (1995). https://arxiv.org/abs/astro-ph/9411058
+// Multiple disk crossings, Gralla, Holz & Wald (2019). https://arxiv.org/abs/1906.00873
+// Frequency shift, Luminet (1979). https://ui.adsabs.harvard.edu/abs/1979A%26A....75..228L/abstract
+// NASA visualization. https://science.nasa.gov/svs/black-hole-accretion-disk-visualization/
 export const diskCode = /* wgsl */ `
   ${blackbodyCode}
 
@@ -41,17 +47,24 @@ export const diskCode = /* wgsl */ `
     return mix(a, b, smoothstep(0.0, 1.0, fract(cycle)));
   }
 
-  // Gas moving toward the eye beams more light into it than gas moving away.
-  fn plasma(u: f32, direction: vec3f, momentum: f32) -> f32 {
+  // Circular Schwarzschild orbits and a static observer at finite distance.
+  // Approximate the plunge by holding the orbital speed at its ISCO value.
+  fn frequencyShift(u: f32, momentum: f32, distance: f32) -> f32 {
+    let orbit = min(u, 1.0 / 6.0);
+    let gravity = (1.0 - 2.0 * u) / (1.0 - 2.0 / distance);
+    let transverse = (1.0 - 3.0 * orbit) / (1.0 - 2.0 * orbit);
+    return sqrt(gravity * transverse) / (1.0 + momentum * orbit * sqrt(orbit));
+  }
+
+  fn plasma(u: f32, direction: vec3f) -> f32 {
     let r = 1.0 / u;
     let turn = atan2(direction.x, direction.z) / 6.283185;
     let lane = log(r);
     let bands = arcs(turn, lane, 0.0, 1.35, 1.0);
     let knots = arcs(turn, lane, 0.0, 1.65, 3.0);
     let density = (0.075 + 1.05 * sqrt(bands)) * (0.54 + sqrt(knots));
-    let streams = 0.26 * smoothstep(9.0, 22.0, r) * frame.heat;
-    let boost = 1.0 / (1.0 + momentum * u * sqrt(u));
-    return density * (pow(6.7 * u, 2.45) + streams) * boost * boost;
+    let streams = 0.14 * smoothstep(9.0, 22.0, r) * frame.heat;
+    return (0.24 + density) * (pow(6.7 * u, 2.45) + streams);
   }
 
   struct DiskSegment { mid: f32, height: f32, column: f32 };
@@ -106,14 +119,17 @@ export const diskCode = /* wgsl */ `
       if (layer.column > 0.0 && at > 1.0 / 56.0 && at < 1.0 / 3.4) {
         let r = 1.0 / at;
         let direction = mix(radial, next, layer.mid);
-        let fade = smoothstep(3.4, 7.0, r) * (1.0 - 2.0 * at) * (1.0 - smoothstep(27.0, 56.0, r));
+        let fade = smoothstep(3.4, 7.0, r) * (1.0 - smoothstep(27.0, 56.0, r));
         // Fade gas at the eye and temper the brightness of long grazing paths.
         let visible = smoothstep(0.0, 0.55, length(eye - direction * (r / distance)));
         let path = 0.26 * abs(dy) + 0.012 * step * r / b;
         let alpha = 1.0 - exp(-fade * layer.column * visible * path);
-        let contribution = 3.0 * through * alpha * plasma(at, direction, momentum);
+        // Bolometric radiance scales as g⁴. Shifting the color temperature
+        // by g is equivalent to evaluating the r^(-3/4) profile at r g^(-4/3).
+        let g = frequencyShift(at, momentum, distance);
+        let contribution = 4.5 * through * alpha * plasma(at, direction) * (g*g) * (g*g);
         depth += contribution * dot(direction, dir) * r;
-        lane += contribution * log(r);
+        lane += contribution * (log(r) - (4.0 / 3.0) * log(g));
         light += contribution;
         through *= 1.0 - alpha;
       }
@@ -123,11 +139,9 @@ export const diskCode = /* wgsl */ `
       tangent = cos(step) * tangent - sin(step) * radial;
       radial = next;
     }
-    // Project the light-weighted depth onto the straight inflow ray.
-    // The photon ring sits at closest approach (depth zero).
-    let ring = exp(-5.0 * abs(b - shadowRadius) - 0.16 * momentum);
-    light += ring;
-    return DiskLight(light, depth / max(1e-9, light), (lane + ring * log(6.0)) / max(1e-9, light));
+    // All images of the disk come from crossings of the traced ray.
+    let weight = 1.0 / max(1e-9, light);
+    return DiskLight(light, depth * weight, lane * weight);
   }
 
   // Signed depth along the inflow ray from its closest approach, in GM / c².
@@ -142,12 +156,12 @@ export const diskCode = /* wgsl */ `
     let disk = traceDisk(ray, distance);
     // The swollen flow of a starved hole is too thin to shine brightly.
     let heat = disk.intensity * frame.heat * mix(0.4, 1.0, frame.thin);
-    // The gaps in the dither let the ray continue through the disk.
-    let level = floor(5.0 * heat / (heat + 0.65) + threshold);
-    if (level == 0.0) { return miss; }
-    // Five steps of brightness in the color of the gas. The dimmest keep the deepest
-    // color and the brightest wash out toward white, as on an overexposed plate.
-    let color = mix(pow(diskColor(disk.lane), vec3f(1.8)), vec3f(1.0), 0.85 * smoothstep(1.0, 4.0, level));
-    return DiskHit(vec4f(color * (0.15 + 0.17 * level), 1.0), min(limit, disk.depth));
+    if (heat < 1e-6) { return miss; }
+    // Keep faint crossings partial so the back of the disk fades into view.
+    let level = sqrt(heat / (heat + 0.85));
+    let coverage = smoothstep(0.0, 0.22, level);
+    let color = mix(pow(diskColor(disk.lane), vec3f(1.55)), vec3f(1.0), 0.88 * smoothstep(0.38, 0.95, level));
+    let glow = color * level * (0.96 + 0.08 * threshold);
+    return DiskHit(vec4f(glow, coverage), mix(limit, min(limit, disk.depth), coverage));
   }
 `;

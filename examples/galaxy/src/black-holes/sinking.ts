@@ -3,6 +3,12 @@ import type { Position } from '../bodies/traits';
 import { gasActions } from '../gas/actions';
 import { gravityActions } from '../gravity/actions';
 import { SOFTENING } from '../gravity/config';
+import type { BlackHole } from './traits';
+
+/** Bound stars, companions and merger remnants need continuous orbits. */
+export function shouldReposition(hole: TraitRecord<typeof BlackHole>, count: number) {
+  return count === 1 && !hole.mergedIds.length && !hole.nuclearMass;
+}
 
 /**
  * A black hole sinks to the bottom of its galaxy's potential well as dynamical friction from the
@@ -13,6 +19,8 @@ import { SOFTENING } from '../gravity/config';
  * fast that gas moves, the baseline of Bahé et al. 2022. It also takes on that particle's motion,
  * which theirs does not. It reads the potential from the tree gravity built this step, so it runs
  * after gravity.
+ * Dynamical friction, Chandrasekhar (1943). https://doi.org/10.1086/144517
+ * Repositioning, Bahé et al. (2022). https://doi.org/10.1093/mnras/stac1339
  */
 export function findDeepest(
   world: World,

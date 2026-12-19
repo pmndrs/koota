@@ -41,6 +41,7 @@ body {
 }
 
 .menu {
+  position: relative;
   width: min(37ch, 100%);
   max-height: 100%;
   display: flex;
@@ -48,6 +49,7 @@ body {
   color-scheme: dark;
 }
 
+.menu select,
 .menu button {
   padding: 0;
   border: 0;
@@ -95,6 +97,7 @@ body {
   color: rgb(255 255 255 / 60%);
 }
 
+.menu select:hover,
 .menu button:hover,
 .menu [aria-selected='true'] {
   color: white;
@@ -108,6 +111,7 @@ body {
 }
 
 .menu :focus-visible,
+.hole-marker:focus-visible,
 .scale:focus-visible {
   outline: 1px dotted currentColor;
   outline-offset: -1px;
@@ -121,6 +125,7 @@ body {
   font: inherit;
 }
 
+.panel:has(.hole-marker) #stats,
 #controls {
   pointer-events: auto;
 }
@@ -168,6 +173,8 @@ body {
   outline-offset: 3px;
 }
 
+.hole-heading,
+.spawn-row,
 .options {
   display: flex;
   align-items: center;
@@ -197,6 +204,88 @@ body {
 
 .options button {
   color: rgb(255 255 255 / 70%);
+}
+
+.holes {
+  margin-top: 1.5em;
+  border-top: 1px solid rgb(255 255 255 / 28%);
+}
+
+.hole-heading {
+  margin: 0.75em 0;
+  color: white;
+}
+
+.motion {
+  display: flex;
+  position: relative;
+}
+
+.motion::after {
+  content: '▾';
+  position: absolute;
+  right: 0.5ch;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.menu select {
+  appearance: none;
+  color-scheme: dark;
+  padding-right: 3ch;
+}
+
+.hole-marker {
+  position: fixed;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  pointer-events: auto;
+}
+
+.hole-marker span {
+  position: absolute;
+  top: 0;
+  left: 33px;
+}
+
+.hole-marker.left span {
+  left: auto;
+  right: 33px;
+}
+
+.hole-marker.below span {
+  top: 26px;
+}
+
+.hole-marker::before {
+  content: '';
+  position: absolute;
+  inset: 15px;
+  border: 1px solid;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 1px #000);
+}
+
+.hole-marker:hover,
+.hole-marker[aria-pressed='true'] {
+  color: white;
+}
+
+.hole-marker[aria-pressed='true'] {
+  pointer-events: none;
+}
+
+.hole-marker[aria-pressed='true']::before {
+  background: radial-gradient(white 2px, transparent 2.5px);
 }
 
 .scale {
@@ -261,19 +350,34 @@ body {
   .menu [role='tab'],
   .slider input,
   .options label,
-  .options button {
+  .options button,
+  .spawn-row > *,
+  .hole-heading,
+  .hole-heading button {
     min-height: 44px;
   }
 }
 
-/* In landscape the ruler sits beside the menu. Use the whole slider row for touch. */
-@media (min-width: 480px) and (max-height: 480px) {
-  .panel {
-    font-size: 12px;
+/* Keep the controls legible when the menu covers the target. */
+@media (max-width: 700px), (max-height: 480px) {
+  .panel:has(#details:not([hidden])) .hole-marker {
+    font-size: 0;
+    opacity: 0.45;
+    pointer-events: none;
+  }
+}
+
+/* Use the whole row for touch on smaller screens. */
+@media (max-height: 720px) {
+  .holes {
+    margin-top: 0;
   }
 
-  .menu {
-    max-height: 100%;
+  .hole-heading {
+    margin: 0;
+  }
+  .panel {
+    font-size: 12px;
   }
 
   [role='tablist'] {
@@ -282,7 +386,7 @@ body {
 
   .slider {
     grid-template-rows: 1fr 1fr;
-    height: clamp(44px, 14vh, 64px);
+    height: clamp(44px, 9vh, 58px);
     margin: 0;
   }
 
@@ -295,4 +399,147 @@ body {
     height: 100%;
     z-index: 1;
   }
+}
+
+@media (min-width: 480px) and (max-height: 480px) {
+  .menu {
+    max-height: 100%;
+  }
+}
+
+@media (min-width: 550px) and (max-height: 480px) {
+  .menu:has(#controls:not([hidden])) {
+    width: min(77ch, 100%);
+  }
+
+  .summary {
+    max-width: 37ch;
+  }
+
+  #controls:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 3ch;
+  }
+
+  .holes {
+    border-top: none;
+  }
+
+  .panel:has(#details:not([hidden]) #controls:not([hidden])) .scale {
+    top: max(16px, env(safe-area-inset-top));
+    bottom: auto;
+  }
+}
+
+/* The placement surface takes over camera input for one gesture. */
+.panel:has(.placement[open]) .scale,
+.panel:has(.placement[open]) .menu {
+  visibility: hidden;
+}
+
+.placement {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  color: white;
+  font: inherit;
+  text-shadow: inherit;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.placement,
+.placement::backdrop {
+  background: transparent;
+}
+
+.placement .hint,
+.placement button {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  line-height: 44px;
+}
+
+.placement .hint {
+  left: max(16px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.aim.near-top + .hint {
+  top: auto;
+  bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.placement button {
+  right: max(16px, env(safe-area-inset-right));
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-shadow: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.aim {
+  pointer-events: none;
+  outline: none;
+}
+
+.aim .shadow {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  width: var(--diameter);
+  height: var(--diameter);
+  box-sizing: border-box;
+  border: 1px solid;
+  border-radius: 50%;
+  background: #000;
+}
+
+.aim output {
+  position: absolute;
+  left: clamp(66px, var(--x), 100% - 66px);
+  top: calc(var(--y) - var(--diameter) * 0.5 - 20px);
+  transform: translate(-50%, -100%);
+  text-align: center;
+  font-size: 14px;
+  width: 118px;
+  white-space: nowrap;
+  padding-bottom: 11px;
+  background: radial-gradient(
+    circle at clamp(6px, var(--level), 100% - 6px) calc(100% - 3px),
+    white 0 3px,
+    transparent 3.5px
+  );
+}
+
+.aim output::after {
+  content: '';
+  position: absolute;
+  inset: auto 5px 2px;
+  height: 4px;
+  border: 1px solid;
+  border-top: none;
+}
+
+.aim.below output {
+  top: calc(var(--y) + var(--diameter) * 0.5 + 20px);
+  transform: translateX(-50%);
 }

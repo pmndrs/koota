@@ -1,9 +1,10 @@
+import type { SpawnBlackHole } from '../../black-holes/actions';
 import type { ParticleCounts } from '../../cosmos/actions';
 import { timeActions } from '../../time/actions';
 import { Pace } from '../../time/traits';
 import { createWorld } from '../../world';
 import { cameraActions, spriteActions } from './actions';
-import { createCamera } from './camera';
+import { createCamera, placementOffset } from './camera';
 import { formatReadout, type Readout } from './readout';
 import { createRenderer } from './renderer';
 import { schedule } from './schedule';
@@ -20,6 +21,10 @@ type Input =
   | { type: 'zoomDirection'; direction: number }
   | { type: 'speed'; speed: number }
   | { type: 'particles'; counts: ParticleCounts; edit: number }
+  | { type: 'placing'; active: boolean }
+  | { type: 'spawn'; x: number; y: number; mass: number; infall: boolean }
+  | { type: 'focus'; id: number }
+  | { type: 'cycleFocus'; direction: -1 | 1 }
   | { type: 'darkMatter' };
 
 export type SendInput = (input: Input) => void;
@@ -38,6 +43,7 @@ export async function startView(
     type: 'module',
   });
   let hidden = false;
+  let spawns: SpawnBlackHole[] | undefined;
   let counts: ParticleCounts | undefined;
   // The single transfer buffer allows one request in flight while newer edits accumulate.
   let requestedEdit = 0;
@@ -56,10 +62,12 @@ export async function startView(
       speed: world.get(Pace)!.speed,
       visible: renderer.layers.darkMatter.visible,
       counts,
+      spawns,
     };
     simulation.postMessage(request, [data.buffer]);
     sentEdit = requestedEdit;
     counts = undefined;
+    spawns = undefined;
     data = undefined;
   }
 
@@ -79,9 +87,10 @@ export async function startView(
       const distance = orbit[0];
       for (const system of schedule) system(world, now);
       requestSnapshot();
-      if (changed || distance !== orbit[0]) {
+      if (changed || distance !== orbit[0] || (lastReadout?.markers.length ?? 0) > 0) {
         const next = formatReadout(world, height, appliedEdit);
         if (
+          next.markers.length ||
           next.text !== lastReadout?.text ||
           next.scale.label !== lastReadout.scale.label ||
           next.edit !== lastReadout.edit
@@ -137,6 +146,27 @@ export async function startView(
       case 'particles':
         counts = { ...counts, ...input.counts };
         requestedEdit = input.edit;
+        break;
+      case 'placing':
+        world.get(OrbitCamera)!.placing = input.active;
+        break;
+      case 'spawn': {
+        const camera = world.get(OrbitCamera)!;
+        (spawns ??= []).push({
+          mass: input.mass,
+          infall: input.infall,
+          around: camera.focusId,
+          offset: placementOffset(camera, input.x, input.y),
+        });
+        break;
+      }
+      case 'focus':
+        world.get(OrbitCamera)!.focusId = input.id;
+        changed = true;
+        break;
+      case 'cycleFocus':
+        camera.cycleFocus(input.direction);
+        changed = true;
         break;
       case 'darkMatter':
         spriteActions(world).toggleDarkMatter();

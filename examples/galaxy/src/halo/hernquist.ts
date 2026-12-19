@@ -3,11 +3,13 @@ import { CONCENTRATION, HALO_MASS, VIRIAL_RADIUS } from './config';
 
 // Cosmological halos follow the NFW profile, whose mass grows without limit. The Hernquist profile
 // matches it in the middle, where the galaxy forms, yet has a finite mass and closed forms for
-// its potential, velocity dispersion and distribution function (Hernquist 1990).
+// its potential, velocity dispersion and distribution function.
+// NFW, Navarro, Frenk & White (1997). https://arxiv.org/abs/astro-ph/9611107
+// Hernquist (1990). https://doi.org/10.1086/168845
 
 const c = CONCENTRATION;
 // The scale radius that gives an NFW halo's central density when the total mass is the halo mass,
-// Springel, Di Matteo & Hernquist 2005
+// Springel, Di Matteo & Hernquist (2005), Eq. 2. https://arxiv.org/abs/astro-ph/0411108
 const matched = (VIRIAL_RADIUS / c) * Math.sqrt(2 * (Math.log(1 + c) - c / (1 + c)));
 // This halo holds its whole mass inside the virial radius, so its total is larger. A larger scale
 // radius keeps the same central density, which leaves 10 to 15% more mass than NFW inside 20 kpc.

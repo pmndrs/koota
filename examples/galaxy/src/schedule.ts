@@ -1,7 +1,10 @@
 import type { World } from 'koota';
+import { resolveBlackHolePairs } from './black-holes/pairs';
+import { updateRadiation } from './black-holes/radiation';
 import {
   feedBlackHoles,
   heatAroundBlackHoles,
+  refreshFeeding,
   seedBlackHoles,
   sinkBlackHoles,
 } from './black-holes/systems';
@@ -10,7 +13,7 @@ import { coolGas } from './cooling/systems';
 import { heatGas, updateGas } from './gas/systems';
 import { updateGravity } from './gravity/systems';
 import { measureGalaxy } from './measurements/systems';
-import { settleStars } from './nucleus/systems';
+import { measureNuclei } from './nucleus/systems';
 import { ageStars, enrichGas, explodeSupernovae, formStars } from './stars/systems';
 import { advanceTime, assignSteps, updateTime } from './time/systems';
 import { Clock, Pace, Time } from './time/traits';
@@ -18,14 +21,15 @@ import { Clock, Pace, Time } from './time/traits';
 /**
  * One run advances the simulation to the next time a body's step ends. Every body drifts, the
  * bodies whose step ended get new forces and finish their leapfrog kick, and the gas among them
- * cools and forms stars. The nucleus estimates unresolved orbits without moving the bodies.
+ * cools and forms stars. Nuclear membership follows the current stellar masses and motion.
  * Stars explode and black holes feed and heat their surroundings.
  * Then each active body starts a new step as long as its physics allows. Last, the galaxy as a
  * whole is measured when a measurement is due.
  */
-export const schedule = [
+export const physics = [
   advanceTime,
   moveBodies,
+  resolveBlackHolePairs,
 
   updateGravity,
   updateGas,
@@ -35,7 +39,6 @@ export const schedule = [
   coolGas,
   ageStars,
   formStars,
-  settleStars,
   explodeSupernovae,
   enrichGas,
   seedBlackHoles,
@@ -43,6 +46,7 @@ export const schedule = [
   sinkBlackHoles,
   feedBlackHoles,
   heatAroundBlackHoles,
+  measureNuclei,
 
   assignSteps,
   kickBodies,
@@ -50,6 +54,20 @@ export const schedule = [
 
   measureGalaxy,
 ];
+
+// Heating affects the next step. Incident light is an instantaneous observation,
+// so a batch of adaptive steps only needs one pass over the gas at the end.
+export const schedule = [...physics, updateRadiation];
+
+/** Sample the current state, including edits made while the clock is paused. */
+export function observeGalaxy(world: World, edit?: { gasEdited: boolean; spawned: boolean }) {
+  if (edit) {
+    if (edit.spawned || edit.gasEdited) refreshFeeding(world);
+    if (edit.spawned) measureNuclei(world);
+    measureGalaxy(world, true);
+  }
+  updateRadiation(world);
+}
 
 /**
  * Run whole steps until the galaxy catches up. A step can overshoot, so the next call waits
@@ -87,5 +105,5 @@ export function runSchedule(world: World, now?: number) {
     return;
   }
   updateTime(world, now);
-  runSteps(world, schedule);
+  if (runSteps(world, physics).stepped) observeGalaxy(world);
 }
