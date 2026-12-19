@@ -191,4 +191,25 @@ describe('trait storage', () => {
     expect(tags.filter((tag) => tag.storage === 'sparse').length).toBeGreaterThan(30);
     expect(moving).toHaveLength(400);
   });
+
+  it('keeps telling remove subscribers after a trait moves to sparse storage', () => {
+    const Position = trait({ x: 0 });
+    const tags = Array.from({ length: 40 }, () => trait());
+    const [Cursed] = tags;
+    const lifted = vi.fn();
+    world.onRemove(Cursed, lifted);
+    for (const tag of tags) world.spawn(tag);
+    const player = world.spawn(Position, Cursed);
+    world.spawn(Position).destroy();
+
+    for (let i = 0; i < 400 && Cursed.storage === 'table'; i++) {
+      const entity = world.spawn(Position);
+      for (let b = 0; b < 6; b++) entity.add(tags[(i * 7 + b * 11) % tags.length]);
+    }
+    expect(Cursed.storage).toBe('sparse');
+    expect(lifted).not.toHaveBeenCalled();
+
+    player.destroy();
+    expect(lifted).toHaveBeenCalledExactlyOnceWith(player);
+  });
 });

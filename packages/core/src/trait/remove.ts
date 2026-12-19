@@ -38,7 +38,7 @@ import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
 import type { WorldContext } from '../world/types';
-import { dropEntityMembership, holdsTrait } from './membership';
+import { dropEntityMembership, holdsTrait, joinRemovalWords } from './membership';
 import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance } from './types';
 
@@ -204,8 +204,8 @@ function applyRemoveBatch(
   entity: Entity,
   traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
-  // A world that has had no remove subscriber has no one to tell.
-  if (ctx.observedRemovals.length !== 0) {
+  // A world with no remove subscriber has no one to tell.
+  if (joinRemovalWords(ctx, 3) !== 0) {
     for (let i = 0; i < traits.length; i++) {
       if (traits.indexOf(traits[i]) === i) emitNamedRemoval(ctx, entity, traits[i]);
     }

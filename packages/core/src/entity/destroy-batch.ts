@@ -3,11 +3,7 @@ import { releaseRows } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { needsNotification } from '../command/settled';
 import type { QuerySubscriptions } from '../query/types';
-import {
-  dropQuietMembership,
-  getMembershipLoudness,
-  holdsQuietMembership,
-} from '../trait/membership';
+import { dropQuietMembership, holdsQuietMembership, joinRemovalWords } from '../trait/membership';
 import type { WorldContext } from '../world/types';
 import { freeEntity } from './entity-index';
 import { getEntityId } from './handle';
@@ -79,13 +75,14 @@ export function destroyArchetypeEntities(
   // A world where no entity was ever a target and nothing loud is kept by entity id has no
   // entity to ask.
   const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
-  const loudness = getMembershipLoudness(ctx);
+  const loud = joinRemovalWords(ctx, 1) !== 0;
+  const kept = ctx.removalWords.length !== 0;
   for (let n = 0; n < archetypes.length; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
     if (entities.length <= first) continue;
     if (!isArchetypeQuiet(archetype)) return false;
-    if (!targeted && loudness !== 2) continue;
+    if (!targeted && !loud) continue;
     for (let i = first; i < entities.length; i++) {
       const eid = getEntityId(entities[i]);
       const pageId = eid >>> 10;
@@ -93,7 +90,7 @@ export function destroyArchetypeEntities(
       if (
         targetFlags[pageId]?.[offset] ||
         targetQueries[pageId]?.[offset] !== undefined ||
-        (loudness === 2 && !holdsQuietMembership(ctx, pageId, offset << 2))
+        (loud && !holdsQuietMembership(ctx, pageId, offset << 2))
       ) {
         return false;
       }
@@ -109,7 +106,7 @@ export function destroyArchetypeEntities(
     for (let i = 0; i < instances.length; i++) instances[i].version++;
     for (let i = first; i < entities.length; i++) {
       const entity = entities[i];
-      if (loudness !== 0) {
+      if (kept) {
         const eid = getEntityId(entity);
         dropQuietMembership(ctx, eid, eid >>> 10, (eid & 1023) << 2);
       }

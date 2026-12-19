@@ -2,6 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { listeners } from '../hook/hook';
 import { $internal } from '../internal';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import {
@@ -241,6 +242,11 @@ class SortedSource extends OrderedSource {
     this.sorter = sorter;
     this.traits = traits.slice();
     this.instances = this.traits.map((trait) => ensureTraitInstance(base.ctx, trait));
+    for (const instance of this.instances) {
+      if (instance.sorted) continue;
+      instance.sorted = true;
+      listeners.revision++;
+    }
     this.revisions = this.traits.map(() => -1);
   }
 

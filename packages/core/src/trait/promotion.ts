@@ -253,6 +253,7 @@ function moveTrait(trait: Trait, to: TraitStorage): boolean {
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     const graph = ctx.archetypes;
     const from = instance.store;
+    ctx.removalWordsAt = -1;
     // The table stays in its space while the trait is away, and so do the reader, writer and
     // list of archetypes the trait first took from it. They serve again when it comes back.
     const table = ensureTraitTable(graph.space, trait);
