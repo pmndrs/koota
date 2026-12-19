@@ -67,7 +67,26 @@ Keep modules that you edit often focused on Koota declarations. Private helpers 
 
 Koota prepares the replacements for one module together. If a check or initializer fails, the previous definitions and listeners stay active. Correct the edit and save again to continue. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
 
-Keep action initializers free of side effects. They can run during an edit that later fails. Put mutations in the commands they return. If you change a trait schema or query terms in the same module as an active action initializer, Koota rejects the edit to avoid capturing the previous definition. Keep these declarations in separate modules and read the current query inside the command.
+## Organizing actions
+
+Keep traits in `traits.ts`. In `actions.ts`, an initializer can bind a live query view and reuse it across commands. Declare the query alongside the actions if you want to edit its terms.
+
+```ts
+// bodies/actions.ts
+import { createActions, createQuery } from 'koota'
+import { Position, Velocity } from './traits'
+
+export const bodies = createQuery(Position, Velocity)
+
+export const bodyActions = createActions((world) => {
+  const view = world.query(bodies)
+  return { count: () => view.length }
+})
+```
+
+Editing `traits.ts` preserves the view across compatible schema changes. Editing `bodies` reruns the initializer with the new terms in every active world. A cached `count` command keeps working. If the query is declared in another module, call `world.query(bodies)` inside the command to pick up changes to its terms.
+
+Initializers can run during an edit that later fails. Keep them free of side effects and put mutations in commands. Read snapshots such as `record(Position)` inside the command when you need current defaults. Koota rejects a schema change in the same module as an active initializer because it could read the old schema.
 
 ## Inspecting a declaration
 

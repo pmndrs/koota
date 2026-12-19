@@ -2,7 +2,7 @@ import { createActions, type Entity } from 'koota';
 import { Vector3 } from 'three';
 import { CharacterController, Input, IsAirborne, IsRiding, Locomotion } from '../characters/traits';
 import { BoxCollider, IsGrounded, Velocity } from '../physics/traits';
-import { PLAYER_COLLIDER_SIZE } from '../player/actions';
+import { PLAYER_COLLIDER_SIZE } from '../player/config';
 import { Player } from '../player/traits';
 import { Position } from '../transform';
 import { Rideable, Rides } from './traits';

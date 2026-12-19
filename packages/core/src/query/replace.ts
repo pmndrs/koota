@@ -4,7 +4,20 @@ import type { Query, QuerySubscriber } from './types';
 
 type Stop = () => void;
 type Follow = (next: Query, rollback: Stop[]) => Stop | undefined;
+type QueryInputs = ReadonlyMap<ReturnType<typeof replaceableQuery>, Query>;
 const followers = new WeakMap<Query, Set<Follow>>();
+let inputs: QueryInputs | undefined;
+
+/** Synchronous initializers can bind views to the new terms before the module commits. */
+export function withQueryInputs(queries: QueryInputs, initialize: () => void) {
+  const outer = inputs;
+  inputs = queries;
+  try {
+    initialize();
+  } finally {
+    inputs = outer;
+  }
+}
 
 /** Module subscriptions follow the declaration even when another module owns the listener. */
 export function followQuery(
@@ -40,16 +53,19 @@ export function followQuery(
 
 /** Each declaration follows one immutable interned query at a time. */
 export function replaceableQuery(current: Query) {
+  function read(): Query {
+    return inputs?.get(binding) ?? current;
+  }
   const value: Query = {
     ...current,
     get id() {
-      return current.id;
+      return read().id;
     },
     get hash() {
-      return current.hash;
+      return read().hash;
     },
     get parameters() {
-      return current.parameters;
+      return read().parameters;
     },
   };
   const listeners = new Set<Follow>();
@@ -65,5 +81,6 @@ export function replaceableQuery(current: Query) {
       for (const move of moves) move?.();
     };
   }
-  return { value, prepare };
+  const binding = { value, prepare };
+  return binding;
 }

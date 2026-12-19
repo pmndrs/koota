@@ -297,37 +297,66 @@ describe('module updates', () => {
     world.destroy();
   });
 
-  it('rejects edits that would initialize commands against old data definitions', () => {
+  it('binds cached action views to the edited query in every active world or none', () => {
     const module = moduleScope();
-    const world = createWorld();
+    const a = createWorld();
+    const b = createWorld();
     const A = trait();
     const B = trait();
-    world.spawn(A);
-    function load(term: typeof A, x: number, speed: number) {
+    a.spawn(A);
+    b.spawn(B);
+    function load(term: typeof A, fail?: World) {
       const edit = module.load();
       const key = edit.wrap('key', 'createQuery', createQuery)(term);
-      const Point = edit.wrap('Point', 'trait', trait)({ x });
       const actions = edit.wrap(
         'actions',
         'createActions',
         createActions
       )((world: World) => {
-        const view = world.query(key);
-        const point = record(Point);
-        return { read: () => [view.length, point.x, speed] };
+        const bodies = world.query(key);
+        if (world === fail) throw new Error('incomplete edit');
+        return { count: () => bodies.length };
       });
       edit.commit();
-      return { key, Point, actions };
+      return { key, actions };
     }
-    const { actions, key, Point } = load(A, 1, 1);
+    const { key, actions } = load(A);
+    const first = actions(a).count;
+    const second = actions(b).count;
+    expect(() => load(B, b)).toThrow('incomplete edit');
+    expect([first(), second(), a.query(key).length]).toEqual([1, 0, 1]);
+    expect(load(B).key).toBe(key);
+    expect([first(), second(), a.query(key).length]).toEqual([0, 1, 0]);
+    a.spawn(B);
+    expect(first()).toBe(1);
+    a.destroy();
+    b.destroy();
+  });
+
+  it('rejects edits that would initialize commands against an old trait schema', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(x: number, speed: number) {
+      const edit = module.load();
+      const Point = edit.wrap('Point', 'trait', trait)({ x });
+      const actions = edit.wrap(
+        'actions',
+        'createActions',
+        createActions
+      )(() => {
+        const point = record(Point);
+        return { read: () => [point.x, speed] };
+      });
+      edit.commit();
+      return { Point, actions };
+    }
+    const { actions, Point } = load(1, 1);
     const { read } = actions(world);
-    expect(() => load(B, 1, 2)).toThrow('previous schema or query');
-    expect(() => load(A, 2, 2)).toThrow('previous schema or query');
-    expect(world.query(key).length).toBe(1);
+    expect(() => load(2, 2)).toThrow('previous schema');
     expect(record(Point)).toEqual({ x: 1 });
-    expect(read()).toEqual([1, 1, 1]);
-    load(A, 1, 3);
-    expect(read()).toEqual([1, 1, 3]);
+    expect(read()).toEqual([1, 1]);
+    load(1, 3);
+    expect(read()).toEqual([1, 3]);
     world.destroy();
   });
 

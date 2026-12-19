@@ -25,18 +25,25 @@ try {
     import {trait as define, createAdded} from 'koota'
     type Point = { x: number }
     export const Position = define({ ${fields} }).setStorage('table')
+    export const Active = define()
     export const Added = createAdded()
   `;
-  const logic = (speed: number) => `
+  const logic = (speed: number, activeOnly = false) => `
     import * as ecs from 'koota'
-    import {Position} from './traits'
+    import {Position, Active} from './traits'
     export const move = ecs.system((world: ecs.World, dt: number) => {
       world.query(Position).each(p => { p.x += dt * ${speed} })
       return ${speed}
     })
-    export const commands = ecs.createActions(world => ({
-      spawn: () => world.spawn(Position({x:${speed}}))
-    }))
+    export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
+    export const commands = ecs.createActions(world => {
+      const view = world.query(bodies)
+      return {
+        spawn: () => world.spawn(Position({x:${speed}})),
+        countBodies: () => view.length,
+        readY: entity => view.get(entity).y
+      }
+    })
   `;
   const setup = (weight: number) => `
     import {createWorld} from 'koota'
@@ -65,13 +72,14 @@ try {
     import { world, player } from './world'
     import './events'
     const schedule = [move]
-    const {spawn} = commands(world)
+    const {spawn, countBodies, readY} = commands(world)
     window.added = 0
     window.spawned = 0
     window.game = {
       meta: Position.meta,
       names: [Position, Added, move, commands, world].map(value => value.meta.name),
       tick: () => schedule[0](world,1), read: () => player.get(Position),
+      countBodies, readY: () => readY(player),
       spawn: () => spawn().get(Position).x, count: () => world.entities.length,
       entries: () => world.query(Added(Position)).length
     }
@@ -112,11 +120,14 @@ try {
   write('logic.ts', logic(2));
   await page.waitForFunction('game.tick() === 2');
   assert.equal(await page.evaluate('game.spawn()'), 2);
+  assert.equal(await page.evaluate('game.countBodies()'), 2);
+  assert.equal(await page.evaluate('game.readY()'), undefined);
   assert.equal(await page.evaluate('added'), 1);
   const before = await page.evaluate('game.read().x');
   write('traits.ts', '\n\n' + traits('x:1, y:7'));
   await page.waitForFunction('game.read().y === 7');
   assert.equal(await page.evaluate('game.meta.source.line'), 6);
+  assert.equal(await page.evaluate('game.readY()'), 7);
   assert.deepEqual(await page.evaluate('game.read()'), { x: before, y: 7 });
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('added'), 1);
@@ -137,9 +148,10 @@ try {
   assert.equal(await page.evaluate('game.meta.source.line'), 4);
   await edit('logic.ts', logic(8) + '\nthrow new Error("incomplete edit")', 'incomplete edit');
   assert.equal(await page.evaluate('game.tick()'), 2);
-  write('logic.ts', logic(3));
+  write('logic.ts', logic(3, true));
   await page.waitForFunction('game.tick() === 3');
   assert.equal(await page.evaluate('game.spawn()'), 3);
+  assert.equal(await page.evaluate('game.countBodies()'), 0);
   assert.deepEqual(errors, []);
   assert.equal(loads, 1);
   console.log(

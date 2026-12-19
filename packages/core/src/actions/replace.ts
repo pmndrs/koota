@@ -52,7 +52,7 @@ export function replaceableActions(initialize: Initialize) {
     return instance.commands;
   });
 
-  function prepare(next: Initialize, label: string, changingData: boolean) {
+  function prepare(next: Initialize, label: string, changingSchema: boolean) {
     if (typeof next !== 'function') throw new TypeError(`${label} needs a function.`);
     const commits: (() => void)[] = [];
     for (const ref of worlds) {
@@ -63,9 +63,9 @@ export function replaceableActions(initialize: Initialize) {
         worlds.delete(ref);
         continue;
       }
-      if (changingData) {
+      if (changingSchema) {
         throw new Error(
-          `${label} could read the previous schema or query. Keep initialized actions in a separate module from changing data definitions.`
+          `${label} could read the previous schema. Keep traits in a separate module from initialized actions.`
         );
       }
       commits.push(instance.prepare(next));

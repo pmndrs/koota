@@ -3,7 +3,7 @@ import { $internal } from '@koota/core';
 import { replaceableActions } from '@koota/core/src/actions/replace';
 import { prepareIdentifier } from '@koota/core/src/identifier/replace';
 import { prepareMachine } from '@koota/core/src/machine/replace';
-import { followQuery, replaceableQuery } from '@koota/core/src/query/replace';
+import { followQuery, replaceableQuery, withQueryInputs } from '@koota/core/src/query/replace';
 import { replaceableRelation } from '@koota/core/src/relation/replace';
 import { replaceableSystem } from '@koota/core/src/system/replace';
 import { replaceableTrait } from '@koota/core/src/trait/replace';
@@ -17,7 +17,7 @@ type Binding = {
   args: any[];
   storage?: TraitStorage;
   value: any;
-  prepare?: (input: any, label: string, changingData: boolean) => Commit;
+  prepare?: (input: any, label: string, changingSchema: boolean) => Commit;
   query?: ReturnType<typeof replaceableQuery>;
 };
 
@@ -56,7 +56,6 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
   const queries = new Map<ReturnType<typeof replaceableQuery>, Query>();
   const subscriptions: (() => void)[] = [];
   const rollback: (() => void)[] = [];
-  let changingQueries = false;
 
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;
@@ -136,7 +135,7 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
         if (!prepare) throw new Error(`${label} changed. Keeping the previous definition.`);
         if (kind === 'trait') changingTraits.add(old.value);
         const queue = kind === 'createActions' ? initializers : preparations;
-        queue.push(() => prepare(args[0], label, changingQueries || changingTraits.size > 0));
+        queue.push(() => prepare(args[0], label, changingTraits.size > 0));
         commits.push(() => {
           old.args = args;
         });
@@ -192,11 +191,11 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
         for (const start of subscriptions) start();
         for (const [query, next] of queries) {
           const publish = query.prepare(next, rollback);
-          if (!publish) continue;
-          changingQueries = true;
-          commits.push(publish);
+          if (publish) commits.push(publish);
         }
-        for (const prepare of initializers) commits.push(prepare());
+        withQueryInputs(queries, () => {
+          for (const prepare of initializers) commits.push(prepare());
+        });
         for (const prepare of preparations) commits.push(prepare());
       } catch (error) {
         for (const stop of rollback) stop();
