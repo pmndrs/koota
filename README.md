@@ -1252,9 +1252,9 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 
 ### Systems
 
-Systems are optional. A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
 
-Your app decides when systems run and in what order. You can use a plain function or wrap it once with `system()` to give it [its own query views](docs/world/introduction.md#systems).
+Your app decides when systems run and in what order. Wrap a function once with `system()` to give it [its own query views](docs/world/introduction.md#systems).
 
 ```js
 import { system } from 'koota'
@@ -1269,6 +1269,8 @@ const updateMovement = system((world) => {
 // Call it like the function it wraps. Extra arguments and the return value pass through
 updateMovement(world)
 ```
+
+Systems are optional. You can also use plain functions.
 
 ### Query tips for the curious
 

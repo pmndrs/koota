@@ -133,9 +133,9 @@ world.query(ChildOf(parent)).length // 1
 
 ## Systems
 
-Systems are optional. A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
 
-You can use a plain function or wrap it with `system()` to give it its own query views. The wrapper passes through extra arguments and the return value.
+Wrap a function with `system()` to give it its own query views. The wrapper passes through extra arguments and the return value.
 
 ```js
 import { system } from 'koota'
@@ -157,6 +157,8 @@ Systems still share query membership and tracking history. If two systems need t
 
 > [!NOTE]
 > Create each system once at module scope. The world keeps its query views until reset or destruction. In an async system, the scope ends at the first `await`.
+
+Systems are optional. You can also use plain functions.
 
 ## Reset and destroy
 

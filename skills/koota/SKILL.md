@@ -79,9 +79,10 @@ actions(world).spawnPlayer()
 
 **Systems**
 
-- Systems are optional. A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
-- Use a plain function or wrap it once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
+- A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
+- Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
 - Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
+- Systems are optional. You can also use plain functions.
 
 **Reading and writing**
 
