@@ -1,10 +1,10 @@
-import { Global, R, Self, type World } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { vec3 } from 'math';
 import { Transform } from '../motion/traits';
 import { Time } from '../time/traits';
 import { Bullet } from './traits';
 
-export function updateBullets(world: World) {
+export const updateBullets = system((world) => {
   const position = vec3.create();
   const direction = vec3.create();
   world
@@ -16,4 +16,4 @@ export function updateBullets(world: World) {
       bullet.age += delta;
       if (bullet.age >= bullet.lifetime) entity.destroy();
     });
-}
+});

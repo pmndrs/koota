@@ -1,4 +1,4 @@
-import { Self, type World } from 'koota';
+import { Self, system } from 'koota';
 import { Vector3 } from 'three';
 import { Camera, Follows } from '../camera/traits';
 import { Input } from '../characters/traits';
@@ -10,7 +10,7 @@ const UP = new Vector3(0, 1, 0);
 const cameraForward = new Vector3();
 const cameraRight = new Vector3();
 
-export function updatePlayerInput(world: World) {
+export const updatePlayerInput = system((world) => {
   const { x, y, jump } = world.get(Controls)!;
 
   world.query(Player, Input, Self).each((input, entity) => {
@@ -36,4 +36,4 @@ export function updatePlayerInput(world: World) {
 
     input.jump = jump;
   });
-}
+});

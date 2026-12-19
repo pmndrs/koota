@@ -1,11 +1,11 @@
-import { Global, Not, R, Self, type Entity, type World } from 'koota';
+import { Global, Not, R, Self, system, type Entity } from 'koota';
 import { Dragging } from '../input/traits';
 import { springActions } from '../springs/actions';
 import { Scale } from '../springs/traits';
 import { Time } from '../time/traits';
 import { Ball, Bounds, IsIdle, Position, Velocity, WobbleCooldown, WobblesOnIdle } from './traits';
 
-export function updateDragging(world: World) {
+export const updateDragging = system((world) => {
   world
     .query(Position, Velocity, R(Dragging, Global(Time)))
     .each((position, velocity, drag, { delta }) => {
@@ -23,9 +23,9 @@ export function updateDragging(world: World) {
       velocity.x += (targetVX - velocity.x) * alpha;
       velocity.y += (targetVY - velocity.y) * alpha;
     });
-}
+});
 
-export function applyFriction(world: World) {
+export const applyFriction = system((world) => {
   const { delta } = world.get(Time)!;
   const decay = Math.pow(0.95, delta * 60);
 
@@ -33,17 +33,17 @@ export function applyFriction(world: World) {
     velocity.x *= decay;
     velocity.y *= decay;
   });
-}
+});
 
-export function moveBodies(world: World) {
+export const moveBodies = system((world) => {
   const { delta } = world.get(Time)!;
   world.query(Position, R(Velocity), Not(Dragging)).each((position, velocity) => {
     position.x += velocity.x * delta;
     position.y += velocity.y * delta;
   });
-}
+});
 
-export function updateBallCollision(world: World) {
+export const updateBallCollision = system((world) => {
   const { delta } = world.get(Time)!;
   if (delta === 0) return;
 
@@ -108,9 +108,9 @@ export function updateBallCollision(world: World) {
       entity.set(Velocity, { x: velocity.x + pushX, y: velocity.y + pushY });
     }
   });
-}
+});
 
-export function collideWithWalls(world: World) {
+export const collideWithWalls = system((world) => {
   const { width, height } = world.get(Bounds)!;
   const halfWidth = width / 2;
   const halfHeight = height / 2;
@@ -142,9 +142,9 @@ export function collideWithWalls(world: World) {
   world.query(Position, Velocity, R(Ball), Not(Scale)).each((position, velocity, ball) => {
     clamp(position, velocity, ball.radius);
   });
-}
+});
 
-export function updateIdleStatus(world: World) {
+export const updateIdleStatus = system((world) => {
   // Add IsIdle to stopped balls
   world.query(R(Ball, Velocity), Not(IsIdle), Not(Dragging), Self).each((_ball, velocity, entity) => {
     const speed = Math.sqrt(velocity.x ** 2 + velocity.y ** 2);
@@ -161,16 +161,16 @@ export function updateIdleStatus(world: World) {
   world.query(Ball, IsIdle, Dragging).forEach((entity) => {
     entity.remove(IsIdle);
   });
-}
+});
 
-export function tickWobbleCooldowns(world: World) {
+export const tickWobbleCooldowns = system((world) => {
   world.query(WobbleCooldown, R(Global(Time)), Self).each((cooldown, { delta }, entity) => {
     cooldown.remaining -= delta;
     if (cooldown.remaining <= 0) entity.remove(WobbleCooldown);
   });
-}
+});
 
-export function updateIdleWobble(world: World) {
+export const updateIdleWobble = system((world) => {
   const { impulse } = springActions(world);
   const { current } = world.get(Time)!;
 
@@ -179,4 +179,4 @@ export function updateIdleWobble(world: World) {
     impulse(entity, wobblesOnIdle.strength);
     entity.add(WobbleCooldown({ remaining: wobblesOnIdle.cooldown }));
   });
-}
+});

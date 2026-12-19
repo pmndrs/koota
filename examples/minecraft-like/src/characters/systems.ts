@@ -1,4 +1,4 @@
-import { Not, R, Self, type World } from 'koota';
+import { Not, R, Self, system } from 'koota';
 import { Quaternion, Vector3 } from 'three';
 import { Camera, Follows, IsFirstPerson } from '../camera/traits';
 import { IsGrounded, Velocity } from '../physics/traits';
@@ -16,7 +16,7 @@ import {
 const UP = new Vector3(0, 1, 0);
 const targetRotation = new Quaternion();
 
-export function updateCharacterController(world: World) {
+export const updateCharacterController = system((world) => {
   const { delta } = world.get(Time)!;
 
   world
@@ -58,8 +58,8 @@ export function updateCharacterController(world: World) {
 
       if (!isGrounded) velocity.y += controller.gravity * delta;
     });
-}
-export function updateCharacterState(world: World) {
+});
+export const updateCharacterState = system((world) => {
   world.query(Locomotion, R(Velocity), Not(IsRiding), Self).each((velocity, entity) => {
     const state = !entity.has(IsGrounded)
       ? IsAirborne
@@ -68,4 +68,4 @@ export function updateCharacterState(world: World) {
         : IsIdle;
     if (!entity.has(state)) Locomotion.enter(entity, state);
   });
-}
+});

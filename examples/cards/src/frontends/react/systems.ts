@@ -1,11 +1,11 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { clamp } from 'math';
 import { cardSize } from '../../cards/size';
 import { Position, Rotation, Scale } from '../../cards/traits';
 import { Viewport } from '../../input/traits';
 import { CardElement } from './traits';
 
-export function syncToDOM(world: World) {
+export const syncToDOM = system((world) => {
   const { width, height } = world.get(Viewport)!;
   world
     .query(R(CardElement, Position, Rotation, Scale))
@@ -29,4 +29,4 @@ export function syncToDOM(world: World) {
         );
       }
     });
-}
+});

@@ -1,4 +1,4 @@
-import { Global, R, Self, type World } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { vec3 } from 'math';
 import { random } from 'math/random';
 import { Bullet } from '../bullets/traits';
@@ -9,7 +9,7 @@ import { SpatialIndex } from '../spatial/traits';
 import { Time } from '../time/traits';
 import { Explosion, IsDying, IsShieldVisible, Shield } from './traits';
 
-export function pushEnemies(world: World) {
+export const pushEnemies = system((world) => {
   const index = world.get(SpatialIndex)!;
   const direction = vec3.create();
   const position = vec3.create();
@@ -33,9 +33,9 @@ export function pushEnemies(world: World) {
     }
     if (hit) player.upsert(Shield, { age: 0 });
   });
-}
+});
 
-export function hitEnemies(world: World) {
+export const hitEnemies = system((world) => {
   const index = world.get(SpatialIndex)!;
   const position = vec3.create();
   world
@@ -53,33 +53,33 @@ export function hitEnemies(world: World) {
         bullet.add(IsDying);
       }
     });
-}
+});
 
-export function explodeDyingEnemies(world: World) {
+export const explodeDyingEnemies = system((world) => {
   world.query(IsDying, IsEnemy, R(Transform)).each((transform) => {
     world.spawn(
       Explosion({ count: random.int(Math.random, 12, 19) }),
       Transform({ position: transform.position.read() })
     );
   });
-}
+});
 
-export function destroyDying(world: World) {
+export const destroyDying = system((world) => {
   world.query(IsDying).destroyAll();
-}
+});
 
-export function tickShields(world: World) {
+export const tickShields = system((world) => {
   world.query(Shield, R(Global(Time)), Self).each((shield, { delta }, entity) => {
     shield.age += delta;
     if (shield.age >= shield.duration) entity.remove(Shield, IsShieldVisible);
     else if (Math.sin(shield.age * 8 * Math.PI) > 0) entity.add(IsShieldVisible);
     else entity.remove(IsShieldVisible);
   });
-}
+});
 
-export function tickExplosions(world: World) {
+export const tickExplosions = system((world) => {
   world.query(Explosion, R(Global(Time)), Self).each((explosion, { delta }, entity) => {
     explosion.age += delta;
     if (explosion.age >= explosion.duration) entity.destroy();
   });
-}
+});

@@ -1,10 +1,10 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { Position, Velocity } from '../../boids/traits';
 import { Time } from '../../time/traits';
 import { createInstanceBuffers } from './renderer';
 import { WebGPURenderer } from './traits';
 
-export function uploadBoids(world: World) {
+export const uploadBoids = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const boids = world.query(R(Position, Velocity));
   if (boids.length > renderer.buffers.capacity) {
@@ -23,9 +23,9 @@ export function uploadBoids(world: World) {
     queue.writeBuffer(positions, offset * 12, position.value, 0, count * 3);
     queue.writeBuffer(velocities, offset * 12, velocity.value, 0, count * 3);
   }
-}
+});
 
-export function renderBoids(world: World) {
+export const renderBoids = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const { device, context, targetView, targetFormat, depthView, buffers, count } = renderer;
   renderer.view[2] = world.get(Time)!.current / 1000;
@@ -62,4 +62,4 @@ export function renderBoids(world: World) {
   }
   pass.end();
   device.queue.submit([encoder.finish()]);
-}
+});

@@ -1,11 +1,11 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { DynamicDrawUsage, InstancedBufferAttribute, Matrix4 } from 'three';
 import { Position, Velocity } from '../../boids/traits';
 import { Time } from '../../time/traits';
 import { createBirdColorAttribute } from './paper-bird';
 import { ThreeScene } from './traits';
 
-export function syncInstances(world: World) {
+export const syncInstances = system((world) => {
   const { mesh } = world.get(ThreeScene)!;
   const boids = world.query(R(Position, Velocity));
   if (boids.length > mesh.instanceMatrix.count) {
@@ -31,10 +31,10 @@ export function syncInstances(world: World) {
   }
   mesh.count = boids.length;
   mesh.instanceMatrix.needsUpdate = true;
-}
+});
 
-export function renderScene(world: World) {
+export const renderScene = system((world) => {
   const { renderer, scene, camera, time } = world.get(ThreeScene)!;
   time.value = world.get(Time)!.current / 1000;
   renderer.render(scene, camera);
-}
+});

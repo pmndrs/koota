@@ -1,4 +1,4 @@
-import { R, Self, type World } from 'koota';
+import { R, Self, system } from 'koota';
 import { quat, vec3 } from 'math';
 import { bulletActions } from '../bullets/actions';
 import { Controls } from '../input/traits';
@@ -6,7 +6,7 @@ import { Movement, Transform } from '../motion/traits';
 import { Time } from '../time/traits';
 import { Gun, IsPlayer } from './traits';
 
-export function steerPlayer(world: World) {
+export const steerPlayer = system((world) => {
   const { x, y } = world.get(Controls)!;
   const { delta } = world.get(Time)!;
   const input = vec3.fromValues(x, y, 0);
@@ -22,9 +22,9 @@ export function steerPlayer(world: World) {
     if (x === 0 && y === 0) vec3.scale(velocity, velocity, movement.damping);
     movement.velocity.write(velocity);
   });
-}
+});
 
-export function firePlayerGun(world: World) {
+export const firePlayerGun = system((world) => {
   const { firing } = world.get(Controls)!;
   const { delta } = world.get(Time)!;
   const { spawn } = bulletActions(world);
@@ -35,4 +35,4 @@ export function firePlayerGun(world: World) {
       gun.cooldown = 0.15;
     }
   });
-}
+});

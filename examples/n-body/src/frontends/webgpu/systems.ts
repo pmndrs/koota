@@ -1,9 +1,9 @@
-import { Not, R, type World } from 'koota';
+import { Not, R, system } from 'koota';
 import { Circle, Position, Velocity } from '../../bodies/traits';
 import { Repulse } from '../../repulsors/traits';
 import { WebGPURenderer } from './traits';
 
-export function uploadBodies(world: World) {
+export const uploadBodies = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const {
     device: { queue },
@@ -33,9 +33,9 @@ export function uploadBodies(world: World) {
     queue.writeBuffer(positions, (maxBodies + offset) * 8, position.xy, 0, rows * 2);
     queue.writeBuffer(radii, (maxBodies + offset) * 4, circle.radius, 0, rows);
   }
-}
+});
 
-export function renderBodies(world: World) {
+export const renderBodies = system((world) => {
   const {
     device,
     context,
@@ -71,4 +71,4 @@ export function renderBodies(world: World) {
   if (repulsorCount) pass.draw(12 * 3, repulsorCount, 0, maxBodies);
   pass.end();
   device.queue.submit([encoder.finish()]);
-}
+});

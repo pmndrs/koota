@@ -1,9 +1,9 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { Color, ParticleCycle, Position, Size } from '../../particles/traits';
 import { createVertexBuffers } from './renderer';
 import { WebGPURenderer } from './traits';
 
-export function uploadParticles(world: World) {
+export const uploadParticles = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const { limit } = world.get(ParticleCycle)!;
   if (renderer.buffers.capacity !== limit) {
@@ -24,9 +24,9 @@ export function uploadParticles(world: World) {
     queue.writeBuffer(sizes, offset * 4, size.value, 0, count);
     queue.writeBuffer(colors, offset * 4, color.rgba, 0, count * 4);
   }
-}
+});
 
-export function renderParticles(world: World) {
+export const renderParticles = system((world) => {
   const { device, context, pipeline, camera, depthView, buffers, count } = world.get(WebGPURenderer)!;
   const encoder = device.createCommandEncoder();
   const pass = encoder.beginRenderPass({
@@ -53,4 +53,4 @@ export function renderParticles(world: World) {
   if (count > 0) pass.draw(4, count);
   pass.end();
   device.queue.submit([encoder.finish()]);
-}
+});

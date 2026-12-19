@@ -1,8 +1,8 @@
-import type { World } from 'koota';
+import { system } from 'koota';
 import { Time } from '../time/traits';
 import { Scale, ScaleSpring } from './traits';
 
-export function updateScaleSpring(world: World) {
+export const updateScaleSpring = system((world) => {
   const { delta } = world.get(Time)!;
   world.query(ScaleSpring, Scale).each((spring, scale) => {
     const displacement = scale.value - spring.target;
@@ -13,4 +13,4 @@ export function updateScaleSpring(world: World) {
     spring.velocity = velocity;
     scale.value += velocity * delta;
   });
-}
+});

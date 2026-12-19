@@ -1,4 +1,4 @@
-import { R, Self, type World } from 'koota';
+import { R, Self, system } from 'koota';
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import { Look } from '../input/traits';
 import { Time } from '../time/traits';
@@ -12,7 +12,7 @@ import {
   OrbitController,
 } from './traits';
 
-export function subscribeCameraControllerSwap(world: World) {
+export const subscribeCameraControllerSwap = system((world) => {
   const unsubscribeFirstPerson = world.onAdd(IsFirstPerson, (camera) => {
     const controller = camera.get(FirstPersonController);
     const forwardRotation = camera.targetFor(Follows)?.get(Rotation) ?? camera.get(Rotation);
@@ -41,11 +41,11 @@ export function subscribeCameraControllerSwap(world: World) {
     unsubscribeFirstPerson();
     unsubscribeThirdPerson();
   };
-}
+});
 
 const euler = new Euler(0, 0, 0, 'YXZ');
 
-export function updateFirstPersonController(world: World) {
+export const updateFirstPersonController = system((world) => {
   const look = world.get(Look)!;
   if (look.yaw === 0 && look.pitch === 0) return;
 
@@ -65,9 +65,9 @@ export function updateFirstPersonController(world: World) {
       target.changed(Rotation);
     }
   });
-}
+});
 
-export function applyFirstPerson(world: World) {
+export const applyFirstPerson = system((world) => {
   world
     .query(Camera, IsFirstPerson, R(FirstPersonController), Follows('*'), Position, Rotation)
     .each((controller, target, position, rotation) => {
@@ -77,11 +77,11 @@ export function applyFirstPerson(world: World) {
       position.copy(targetPosition).add(controller.offset);
       rotation.setFromEuler(euler.set(controller.pitch, controller.yaw, 0));
     });
-}
+});
 const UP = new Vector3(0, 1, 0);
 const matrix = new Matrix4();
 
-export function updateOrbitController(world: World) {
+export const updateOrbitController = system((world) => {
   const look = world.get(Look)!;
 
   world.query(IsThirdPerson, OrbitController).each((controller) => {
@@ -94,9 +94,9 @@ export function updateOrbitController(world: World) {
     // Log-space zoom scales evenly at every distance.
     velocity.radius += Math.log(1.1) * look.zoom * zoomSpeed * damping;
   });
-}
+});
 
-export function moveOrbit(world: World) {
+export const moveOrbit = system((world) => {
   const { delta } = world.get(Time)!;
 
   world.query(IsThirdPerson, OrbitController).each((controller) => {
@@ -121,9 +121,9 @@ export function moveOrbit(world: World) {
     velocity.phi = MathUtils.damp(velocity.phi, 0, damping, delta);
     velocity.radius = MathUtils.damp(velocity.radius, 0, damping, delta);
   });
-}
+});
 
-export function applyOrbit(world: World) {
+export const applyOrbit = system((world) => {
   world
     .query(IsThirdPerson, R(OrbitController), Position, Rotation)
     .each((controller, position, rotation) => {
@@ -133,12 +133,12 @@ export function applyOrbit(world: World) {
       matrix.lookAt(position, target, UP);
       rotation.setFromRotationMatrix(matrix);
     });
-}
+});
 
-export function updateFollowTarget(world: World) {
+export const updateFollowTarget = system((world) => {
   world.query(Follows('*'), OrbitController).each((target, controller) => {
     const targetPosition = target.get(Position);
 
     if (targetPosition) controller.target.copy(targetPosition);
   });
-}
+});

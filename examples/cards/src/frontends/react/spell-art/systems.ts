@@ -1,10 +1,10 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { Rotation } from '../../../cards/traits';
 import { ReducedMotion } from '../../../input/traits';
 import { Time } from '../../../time/traits';
 import { SpellRenderer, SpellSurface } from '../traits';
 
-export function drawSpellArt(world: World) {
+export const drawSpellArt = system((world) => {
   const renderer = world.get(SpellRenderer);
   if (!renderer) return;
   const { device, pipeline } = renderer;
@@ -39,4 +39,4 @@ export function drawSpellArt(world: World) {
     }
   });
   if (encoder) device.queue.submit([encoder.finish()]);
-}
+});

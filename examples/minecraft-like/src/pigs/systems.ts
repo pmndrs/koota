@@ -1,11 +1,11 @@
-import { R, Self, type World } from 'koota';
+import { R, Self, system } from 'koota';
 import { random } from 'math/random';
 import { Input } from '../characters/traits';
 import { IsGrounded, Velocity } from '../physics/traits';
 import { Rides } from '../riding/traits';
 import { Time } from '../time/traits';
 import { Wander } from './traits';
-export function updateWanderInput(world: World) {
+export const updateWanderInput = system((world) => {
   const { delta } = world.get(Time)!;
 
   world.query(Wander, Input, R(Velocity), Self).each((wander, input, velocity, entity) => {
@@ -39,4 +39,4 @@ export function updateWanderInput(world: World) {
     input.y = wander.heading.y;
     input.jump = false;
   });
-}
+});

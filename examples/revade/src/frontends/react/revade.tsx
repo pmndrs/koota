@@ -15,7 +15,6 @@ import { updateTime } from '../../time/systems';
 import { ExplosionParticles } from './explosion-particles';
 import { attachKeyboard } from './keyboard';
 import { schedule } from './schedule';
-import { syncTransform } from './systems';
 import { SceneObject } from './traits';
 
 export function Revade() {
@@ -100,7 +99,9 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
   const attach = useCallback(
     (group: Group | null) => {
       if (!group || !entity.isAlive()) return;
-      syncTransform(entity.get(Transform)!, group);
+      const transform = entity.get(Transform)!;
+      group.position.fromArray(transform.position);
+      group.quaternion.fromArray(transform.quaternion);
       entity.add(SceneObject(group));
       return () => {
         if (entity.isAlive()) entity.remove(SceneObject);

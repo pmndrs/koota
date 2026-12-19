@@ -1,4 +1,4 @@
-import { Not, R, Self, type World } from 'koota';
+import { Not, R, Self, system } from 'koota';
 import type { Vector3 } from 'three';
 import { Block, Blocks } from '../blocks/traits';
 import { IsRiding } from '../characters/traits';
@@ -6,7 +6,7 @@ import { Time } from '../time/traits';
 import { Position } from '../transform';
 import { BoxCollider, IsGrounded, PlaneCollider, Velocity } from './traits';
 
-export function moveEntity(world: World) {
+export const moveEntity = system((world) => {
   const { delta } = world.get(Time)!;
 
   world.query(Position, R(Velocity)).each((position, velocity) => {
@@ -14,11 +14,11 @@ export function moveEntity(world: World) {
     position.y += velocity.y * delta;
     position.z += velocity.z * delta;
   });
-}
+});
 
 const MIN_GROUND_NORMAL_Y = Math.SQRT1_2;
 
-export function resolveBoxPlaneCollisions(world: World) {
+export const resolveBoxPlaneCollisions = system((world) => {
   const planes = world.query(R(PlaneCollider, Position));
 
   world.query(Position, Velocity, R(BoxCollider), Self).each((position, velocity, box, entity) => {
@@ -62,7 +62,7 @@ export function resolveBoxPlaneCollisions(world: World) {
     if (isGrounded) entity.add(IsGrounded);
     else entity.remove(IsGrounded);
   });
-}
+});
 
 // Pushes the body out of the other box along the axis of least overlap. Returns whether the body
 // ended up standing on the other box.
@@ -119,7 +119,7 @@ function resolveOverlap(
   return false;
 }
 
-export function resolveBoxCollisions(world: World) {
+export const resolveBoxCollisions = system((world) => {
   const grid = world.get(Blocks)!;
   // Blocks are looked up from the grid around each body rather than scanned every frame.
   const colliders = world.query(Position, BoxCollider, Not(IsRiding), Not(Block));
@@ -173,4 +173,4 @@ export function resolveBoxCollisions(world: World) {
 
       if (isGrounded) entity.add(IsGrounded);
     });
-}
+});

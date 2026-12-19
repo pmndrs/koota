@@ -1,9 +1,9 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Time } from '../time/traits';
 import { SPEED } from './config';
 import { Acceleration, Circle, Mass, Position, Velocity } from './traits';
 
-export function updateGravity(world: World) {
+export const updateGravity = system((world) => {
   const tables = world
     .query(Position, Velocity, Mass, Circle, Acceleration)
     .select(R(Position, Mass), Acceleration, Velocity, R(Global(Time)))
@@ -53,12 +53,12 @@ export function updateGravity(world: World) {
       velocity[i * 2 + 1] += ay * delta;
     }
   }
-}
+});
 
-export function moveBodies(world: World) {
+export const moveBodies = system((world) => {
   const tables = world.query(Position, R(Velocity, Global(Time))).tables();
   for (const [{ xy: position }, { xy: velocity }, { delta }, { count }] of tables) {
     const step = SPEED * delta;
     for (let i = 0; i < count * 2; i++) position[i] += velocity[i] * step;
   }
-}
+});

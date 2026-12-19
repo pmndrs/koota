@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { vec3 } from 'math';
 import { random } from 'math/random';
 import { Movement, Transform } from '../motion/traits';
@@ -8,7 +8,7 @@ import { Time } from '../time/traits';
 import { enemyActions } from './actions';
 import { Avoidance, EnemySpawner, IsEnemy, Targeting } from './traits';
 
-export function spawnEnemies(world: World) {
+export const spawnEnemies = system((world) => {
   const spawner = world.get(EnemySpawner)!;
   if (world.query(IsEnemy).length >= spawner.max) return;
   spawner.accumulatedTime += world.get(Time)!.delta;
@@ -20,9 +20,9 @@ export function spawnEnemies(world: World) {
     });
   }
   world.set(EnemySpawner, spawner);
-}
+});
 
-export function followTargets(world: World) {
+export const followTargets = system((world) => {
   const direction = vec3.create();
   const position = vec3.create();
   const velocity = vec3.create();
@@ -36,9 +36,9 @@ export function followTargets(world: World) {
     vec3.scaleAndAdd(velocity, velocity, direction, movement.thrust);
     movement.velocity.write(velocity);
   });
-}
+});
 
-export function avoidNeighbors(world: World) {
+export const avoidNeighbors = system((world) => {
   const index = world.get(SpatialIndex)!;
   const towardNeighbors = vec3.create();
   const position = vec3.create();
@@ -60,4 +60,4 @@ export function avoidNeighbors(world: World) {
     vec3.scaleAndAdd(velocity, velocity, towardNeighbors, -2);
     movement.velocity.write(velocity);
   });
-}
+});

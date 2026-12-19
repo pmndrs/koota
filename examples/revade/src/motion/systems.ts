@@ -1,9 +1,9 @@
-import type { World } from 'koota';
+import { system } from 'koota';
 import { EulerOrder, quat } from 'math';
 import { Time } from '../time/traits';
 import { AutoRotate, Movement, Transform } from './traits';
 
-export function updateMovement(world: World) {
+export const updateMovement = system((world) => {
   const { delta } = world.get(Time)!;
 
   world.query(Transform, Movement).each(({ position }, movement) => {
@@ -44,9 +44,9 @@ export function updateMovement(world: World) {
     position.$1 += vy * delta;
     position.$2 += vz * delta;
   });
-}
+});
 
-export function updateAutoRotate(world: World) {
+export const updateAutoRotate = system((world) => {
   const { delta } = world.get(Time)!;
   const rotation = quat.create();
 
@@ -54,4 +54,4 @@ export function updateAutoRotate(world: World) {
     spin.angle += delta * spin.speed;
     transform.quaternion.write(quat.fromEuler(rotation, [spin.angle, spin.angle, 0, EulerOrder.XYZ]));
   });
-}
+});

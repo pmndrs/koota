@@ -1,4 +1,4 @@
-import { R, Self, type World } from 'koota';
+import { R, Self, system } from 'koota';
 import { vec3 } from 'math';
 import { Pointer } from '../input/traits';
 import { NeighborOf } from '../neighbors/traits';
@@ -6,7 +6,7 @@ import { Time } from '../time/traits';
 import { flockSettings } from './config';
 import { Acceleration, FlockBounds, Position, Velocity } from './traits';
 
-export function applyCohesion(world: World) {
+export const applyCohesion = system((world) => {
   const center = vec3.create();
   const scratch = vec3.create();
   const positions = world.query(R(Position));
@@ -23,9 +23,9 @@ export function applyCohesion(world: World) {
       acceleration.read(scratch);
       acceleration.write(vec3.scaleAndAdd(scratch, scratch, center, flockSettings.cohesion));
     });
-}
+});
 
-export function applySeparation(world: World) {
+export const applySeparation = system((world) => {
   const offset = vec3.create();
   const own = vec3.create();
   const scratch = vec3.create();
@@ -50,9 +50,9 @@ export function applySeparation(world: World) {
         }
       }
     });
-}
+});
 
-export function applyAlignment(world: World) {
+export const applyAlignment = system((world) => {
   const mean = vec3.create();
   const scratch = vec3.create();
   const velocities = world.query(R(Velocity));
@@ -69,17 +69,17 @@ export function applyAlignment(world: World) {
       acceleration.read(scratch);
       acceleration.write(vec3.scaleAndAdd(scratch, scratch, mean, flockSettings.alignment));
     });
-}
+});
 
-export function followAirCurrents(world: World) {
+export const followAirCurrents = system((world) => {
   const time = world.get(Time)!.current / 1000;
   world.query(Acceleration, R(Position)).each(({ value: acceleration }, { value: position }) => {
     acceleration.$0 += 2.5 * Math.cos(position.$1 / 30 + time * 0.2);
     acceleration.$1 += 2.5 * Math.sin(position.$0 / 30 - time * 0.2);
   });
-}
+});
 
-export function avoidEdges(world: World) {
+export const avoidEdges = system((world) => {
   const { radius } = world.get(FlockBounds)!;
   const { edgeStrength } = flockSettings;
   world
@@ -128,9 +128,9 @@ export function avoidEdges(world: World) {
       acceleration.$1 += ty * strength;
       acceleration.$2 += tz * strength;
     });
-}
+});
 
-export function avoidPointer(world: World) {
+export const avoidPointer = system((world) => {
   const pointer = world.get(Pointer);
   if (!pointer) return;
   const { x, y, radius } = pointer;
@@ -157,9 +157,9 @@ export function avoidPointer(world: World) {
       acceleration.$0 += strength * (length ? dx / length : 1);
       acceleration.$1 += strength * (length ? dy / length : 0);
     });
-}
+});
 
-export function moveBoids(world: World) {
+export const moveBoids = system((world) => {
   const { delta } = world.get(Time)!;
   const { minSpeed, maxSpeed, maxAcceleration } = flockSettings;
 
@@ -196,4 +196,4 @@ export function moveBoids(world: World) {
     position.$1 += vy * delta;
     position.$2 += vz * delta;
   });
-}
+});
