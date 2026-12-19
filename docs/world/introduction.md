@@ -133,7 +133,9 @@ world.query(ChildOf(parent)).length // 1
 
 ## Systems
 
-A system is a function of the world, such as one step of a frame. `system` wraps one and returns a function you call the same way. Extra arguments and the return value pass through.
+Systems are optional. A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+
+You can use a plain function or wrap it with `system()` to give it its own query views. The wrapper passes through extra arguments and the return value.
 
 ```js
 import { system } from 'koota'
@@ -147,7 +149,7 @@ const updateMovement = system((world, speed) => {
 updateMovement(world, 2)
 ```
 
-Your app decides when to call each system and in what order. While a system runs, queries on its world return views specific to that system. Koota can compile a separate walk for each system even when two systems use different callbacks on the same query.
+Your app decides when to call each system and in what order. When two wrapped systems use different callbacks on the same query, Koota can compile a separate loop for each one.
 
 Selections and sorted views keep the original view's owner. A view created outside a system stays shared when used inside one. Calling another system temporarily switches to its views. On return or error, the outer system gets its own views back.
 

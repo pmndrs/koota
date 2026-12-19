@@ -35,7 +35,7 @@ player.has(IsPlayer)
 pet.targetFor(ChildOf) // player
 world.query(ChildOf(player)) // Every child of player
 
-// A system is a function of the world. system() gives its queries walks of their own
+// This movement system updates positions using velocity and elapsed time
 // each passes one record per data trait in query order
 // R marks the terms the walk only reads, which leaves Position as the one it writes
 export const updateMovement = system((world) => {
@@ -79,8 +79,9 @@ actions(world).spawnPlayer()
 
 **Systems**
 
-- Create a system once at module level with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Never create one per frame or in a loop, since each keeps compiled walks.
-- A plain `function update(world: World)` still works. The app schedules calls. Systems get their own views of a query and share its membership and tracking history. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
+- Systems are optional. A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
+- Use a plain function or wrap it once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
+- Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
 
 **Reading and writing**
 
@@ -127,7 +128,7 @@ actions(world).spawnPlayer()
 The project's own conventions come first. Without any, use these.
 
 - **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`).
-- **Systems.** A system takes the world and does one job. Wrap it in `system`. Run systems from a frame loop or an event handler.
+- **Systems.** Give each system one job, such as updating positions. Run it from a frame loop or an event handler.
 - **Actions and systems.** An action is a command on the world, either a mutation or a structural change, and can be called from anywhere. "When X happens, do Y" is a system.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.
 - **Traits over classes.** Put data in traits and behavior in systems and actions. Keep a class only where another library needs one.

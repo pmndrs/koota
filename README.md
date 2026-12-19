@@ -1252,7 +1252,9 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 
 ### Systems
 
-A system is a function of the world, such as one step of a frame. Wrap it in `system` and Koota gives each of its queries a walk of its own.
+Systems are optional. A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+
+Your app decides when systems run and in what order. You can use a plain function or wrap it once with `system()` to give it [its own query views](docs/world/introduction.md#systems).
 
 ```js
 import { system } from 'koota'
@@ -1267,9 +1269,6 @@ const updateMovement = system((world) => {
 // Call it like the function it wraps. Extra arguments and the return value pass through
 updateMovement(world)
 ```
-
-> 👉 **What a system changes**<br>
-> Create each system once. Your app decides when it runs. Koota gives each system [its own query views](docs/world/introduction.md#systems), so systems that use different callbacks on the same query can each have a specialized loop. Query membership and tracking history stay shared.
 
 ### Query tips for the curious
 
