@@ -3,7 +3,7 @@ import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype, EMPTY_ROW_PAGE } from './space';
-import type { Archetype, ArchetypeGraph, ArchetypeSpace } from './types';
+import type { Archetype, ArchetypeGraph, ArchetypeSpace, SpawnList } from './types';
 
 /**
  * A graph for a world in the space given. The world has leased entity pages up to the limit, and
@@ -26,6 +26,8 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     leaving: undefined,
     leavingId: -1,
     retired: [],
+    spawnLists: new Array<SpawnList | undefined>(256).fill(undefined),
+    lastSpawnList: undefined,
     created: [],
     reviewNodes: 64,
     onReview: undefined,
@@ -44,6 +46,7 @@ export /* @inline */ function isArchetypeQuiet(archetype: Archetype): boolean {
 /** Exported so the inline check above can expand in other modules. */
 export function findArchetypeQuiet(archetype: Archetype): boolean {
   archetype.quietAt = listeners.revision;
+  archetype.readerSlots = undefined;
   const instances = archetype.instances;
   let quiet = true;
   for (let i = 0; i < instances.length && quiet; i++) quiet = isTraitQuiet(instances[i]);
@@ -66,16 +69,39 @@ function hasNoListeners(instance: TraitInstance) {
   );
 }
 
-/** A tracking query can gain a subscriber after the archetype was last checked. */
-export function hasOnlyTrackingReaders(instances: TraitInstance[]): boolean {
+/**
+ * A query can track several columns of one table. Keep its slot once for the whole table.
+ * Slots let a dropped query be collected even if this table is never visited again.
+ */
+function collectReaders(archetype: Archetype): number[] | null {
+  const instances = archetype.instances;
+  const slots: number[] = [];
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
     if (instance.quiet) continue;
     const queries = instance.trackingQueries;
-    if (queries.length === 0 || !hasNoListeners(instance)) return false;
-    for (let j = 0; j < queries.length; j++) if (queries[j].watched) return false;
+    if (queries.length === 0 || !hasNoListeners(instance)) return null;
+    // A query met under an earlier trait is found by looking, since a table has few readers.
+    const earlier = slots.length;
+    for (let j = 0; j < queries.length; j++) {
+      const query = queries[j];
+      let k = 0;
+      while (k < earlier && instances[slots[k]].trackingQueries[slots[k + 1]] !== query) k += 2;
+      if (k === earlier) slots.push(i, j);
+    }
   }
-  return true;
+  return slots;
+}
+
+/** Check after isArchetypeQuiet. A reader can gain a subscriber without changing slots. */
+export function trackingReaderSlots(archetype: Archetype): number[] | null {
+  if (archetype.readerSlots === undefined) archetype.readerSlots = collectReaders(archetype);
+  const slots = archetype.readerSlots;
+  if (slots === null) return null;
+  for (let i = 0; i < slots.length; i += 2) {
+    if (archetype.instances[slots[i]].trackingQueries[slots[i + 1]].watched) return null;
+  }
+  return slots;
 }
 
 /** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */

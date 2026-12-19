@@ -17,6 +17,7 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
     instances,
     quiet: false,
     quietAt: -1,
+    readerSlots: undefined,
     columns: createColumnSet(instances),
     entities: [],
     capacity: 0,

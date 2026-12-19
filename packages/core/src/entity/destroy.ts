@@ -1,5 +1,6 @@
-import { hasOnlyTrackingReaders, isArchetypeQuiet } from '../archetype/graph';
+import { isArchetypeQuiet, trackingReaderSlots } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
 import { removeDyingIdentifier } from '../identifier/ownership';
@@ -84,7 +85,7 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   const slot = offset << 2;
   const instances = archetype.instances;
   if (!holdsQuietMembership(ctx, pageId, slot)) return false;
-  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(ctx, entity, instances)) return false;
+  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   dropQuietMembership(ctx, eid, pageId, slot);
   releaseRow(ctx.archetypes, eid);
@@ -93,18 +94,12 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
 }
 
 /** Unwatched readers can still hold the entity in their exposed batches. */
-function releaseTrackedRow(ctx: WorldContext, entity: Entity, instances: TraitInstance[]): boolean {
-  if (!hasOnlyTrackingReaders(instances)) return false;
-  // Forget the exposed result once even when several traits name the same query.
-  const seen = ++ctx.moveId;
-  for (let i = 0; i < instances.length; i++) {
-    const queries = instances[i].trackingQueries;
-    for (let j = 0; j < queries.length; j++) {
-      const query = queries[j];
-      if (query.seenAt === seen) continue;
-      query.seenAt = seen;
-      evictEntityFromQuery(query, entity);
-    }
+function releaseTrackedRow(archetype: Archetype, entity: Entity): boolean {
+  const slots = trackingReaderSlots(archetype);
+  if (slots === null) return false;
+  for (let i = 0; i < slots.length; i += 2) {
+    const queries = archetype.instances[slots[i]].trackingQueries;
+    evictEntityFromQuery(queries[slots[i + 1]], entity);
   }
   return true;
 }

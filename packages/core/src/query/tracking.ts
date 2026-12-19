@@ -37,8 +37,8 @@ import type { EventType, OrGroup, QueryInstance, QueryParameter, TrackingReader 
  * reader what they held before it existed.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
- * runs, the entities it would report now, so they hear of a change when it happens. A query
- * nobody listens to keeps nothing, and an event costs it only the stamp.
+ * runs, the entities it would report now, so they hear of a change when it happens. A reader
+ * of several additions also remembers a bounded list of ids to check on its next run.
  */
 
 /**
@@ -155,7 +155,13 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
       if (first === null) first = type === 'add' ? stamps.added : stamps.changed;
       else {
         if (type !== 'add') return;
-        const additional = (reader.additional ??= { stamps: [], rows: new Uint32Array(0) });
+        const additional = (reader.additional ??= {
+          stamps: [],
+          rows: new Uint32Array(0),
+          touched: [],
+          count: 0,
+          cap: -1,
+        });
         additional.stamps.push(stamps.added);
       }
     }
@@ -327,13 +333,63 @@ function scanStamps(
       }
     }
   }
-  if (additional === null) return;
+  if (additional !== null) addMarkedRows(table!.entities, additional.rows, firstWord, lastWord, into);
+}
+
+/**
+ * A multi-trait Added reader hears when any term changes. Check just those ids against
+ * their current rows and stamps. Marking the rows handles duplicate ids and preserves order.
+ */
+function scanTouched(
+  ctx: WorldContext,
+  reader: TrackingReader,
+  first: Float64Array[],
+  candidates: QueryInstance,
+  into: SparseSet
+) {
+  const { seen, born } = reader;
+  const { rows, leavingId } = ctx.archetypes;
+  const table = candidates.nodes![0];
+  const extra = reader.additional!;
+  if (extra.rows.length * 32 < table.entities.length)
+    extra.rows = new Uint32Array((table.capacity + 31) >>> 5);
+  const { rows: marks, touched, stamps, count } = extra;
+  let firstWord = marks.length;
+  let lastWord = -1;
+  for (let i = 0; i < count; i++) {
+    const eid = touched[i];
+    const p = eid >>> 10;
+    const slot = eid & 1023;
+    const page = first[p];
+    if (page === undefined) continue;
+    const since = seen[p]?.[slot] || born;
+    if (page[slot] <= since) continue;
+    const rowPage = rows[p];
+    if (rowPage[slot << 1] !== table.id || eid === leavingId || !remainingAdded(stamps, eid, since))
+      continue;
+    const row = rowPage[(slot << 1) + 1];
+    const word = row >>> 5;
+    marks[word] |= 1 << (row & 31);
+    if (word < firstWord) firstWord = word;
+    if (word > lastWord) lastWord = word;
+  }
+  addMarkedRows(table.entities, marks, firstWord, lastWord, into);
+}
+
+function addMarkedRows(
+  entities: Entity[],
+  marks: Uint32Array,
+  firstWord: number,
+  lastWord: number,
+  into: SparseSet
+) {
   for (let word = firstWord; word <= lastWord; word++) {
-    let bits = additional.rows[word];
-    additional.rows[word] = 0;
+    let bits = marks[word];
+    if (bits === 0) continue;
+    marks[word] = 0;
     while (bits !== 0) {
       const row = (word << 5) + 31 - Math.clz32(bits & -bits);
-      into.add(table!.entities[row]);
+      into.add(entities[row]);
       bits &= bits - 1;
     }
   }
@@ -368,7 +424,10 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       for (let n = 0; n < nodes.length; n++) limit += nodes[n].entities.length;
       limit = (limit >> 6) + 1;
     }
-    if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
+    const extra = reader.additional;
+    if (limit !== 0 && extra !== null && extra.count <= extra.cap) {
+      scanTouched(ctx, reader, first!, candidates, into);
+    } else if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
       scanStamps(ctx, reader, first!, candidates, into);
     } else if (nodes !== null && dense) {
       for (let n = 0; n < nodes.length; n++) {
@@ -378,6 +437,12 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     } else {
       const { dense, length } = readQueryEntities(candidates);
       testCandidates(ctx, query, dense, length, into);
+    }
+    if (extra !== null) {
+      // Collect up to about one id per 16 candidates. A negative cap forces a full
+      // check after an ineligible run and on the first read.
+      extra.count = 0;
+      extra.cap = limit === 0 ? -1 : Math.min(1024, limit << 2);
     }
   }
   const now = ctx.reads;
@@ -416,8 +481,17 @@ export function refreshTrackingQuery(
   entity: Entity,
   tracked: boolean
 ) {
-  const first = query.reader!.first;
-  if (first !== null) touchStampBlock(first, getEntityId(entity), ctx.reads);
+  const { first, additional } = query.reader!;
+  const eid = getEntityId(entity);
+  if (additional !== null) {
+    // One extra entry signals overflow. A reader that is never consumed stays bounded.
+    const count = additional.count;
+    if (count <= additional.cap) {
+      additional.touched[count] = eid;
+      additional.count = count + 1;
+    }
+  }
+  if (first !== null) touchStampBlock(first, eid, ctx.reads);
   if (!query.watched) return;
   if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
   else recheckQuery(query, entity, tracked);

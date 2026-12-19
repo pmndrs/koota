@@ -3,6 +3,7 @@ import { markRow, unmarkRow } from '../archetype/marks';
 import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { listeners } from '../hook/hook';
 import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
 import type { EventType } from '../query/types';
@@ -132,20 +133,34 @@ export function getMembershipLoudness(ctx: WorldContext): number {
 
 /** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
 export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    if (page === EMPTY_MASK_PAGE) continue;
-    let bits = page[slot];
-    const traits = ctx.traitsByBit[g];
-    while (bits !== 0) {
-      const low = bits & -bits;
-      bits &= ~low;
-      const instance = traits[31 - Math.clz32(low)];
-      if (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return false;
-    }
+  if (ctx.removalMasksAt !== listeners.revision) collectRemovalMasks(ctx);
+  const masks = ctx.removalMasks;
+  for (let i = 0; i < masks.length; i += 2) {
+    if ((ctx.entityMasks[masks[i]][pageId][slot] & masks[i + 1]) !== 0) return false;
   }
   return true;
+}
+
+/** Only sparse memberships set these bits. Include table traits in case their storage changes. */
+function collectRemovalMasks(ctx: WorldContext) {
+  const masks = ctx.removalMasks;
+  let count = 0;
+  for (let g = 0; g < ctx.traitsByBit.length; g++) {
+    const traits = ctx.traitsByBit[g];
+    if (!traits) continue;
+    let mask = 0;
+    for (let i = 0; i < traits.length; i++) {
+      const instance = traits[i];
+      if (instance && (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)))
+        mask |= instance.bitflag;
+    }
+    if (mask) {
+      masks[count++] = g;
+      masks[count++] = mask;
+    }
+  }
+  while (masks.length > count) masks.pop();
+  ctx.removalMasksAt = listeners.revision;
 }
 
 /**

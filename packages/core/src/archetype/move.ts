@@ -3,11 +3,8 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
-import {
-  reconcileMove,
-  reconcileTrackingQueries,
-  reconcileTraitQueries,
-} from '../query/reconciliation';
+import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
+import { refreshTrackingQuery } from '../query/tracking';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -17,23 +14,24 @@ import {
   holdEntityMembership,
   holdTraitMembership,
   holdsTrait,
+  stampEvent,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
-  hasOnlyTrackingReaders,
   isArchetypeQuiet,
   isTraitQuiet,
   jumpArchetype,
   stepArchetype,
+  trackingReaderSlots,
 } from './graph';
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
-import type { Archetype, ArchetypeGraph } from './types';
+import type { Archetype, ArchetypeGraph, SpawnList } from './types';
 
 /** A move in one direction lists nothing for the other. */
 export const NONE: never[] = [];
@@ -394,6 +392,56 @@ export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
   holdTraitAdded(batch, instance, undefined);
 }
 
+/** A list holds these traits when it names the same ones in the same order. */
+function matchesSpawnList(list: SpawnList, traits: ConfigurableTrait[]): boolean {
+  const known = list.traits;
+  if (known.length !== traits.length) return false;
+  for (let i = 0; i < known.length; i++) if (known[i] !== traits[i]) return false;
+  return true;
+}
+
+/**
+ * The archetype a list of bare traits led to on an earlier spawn, or undefined. The list the
+ * last spawn matched is tried first, since spawns of one kind tend to come in runs. Any other
+ * list is found by a hash of its trait ids.
+ */
+function findSpawnArchetype(
+  graph: ArchetypeGraph,
+  traits: ConfigurableTrait[]
+): Archetype | undefined {
+  const last = graph.lastSpawnList;
+  if (last !== undefined && matchesSpawnList(last, traits)) return last.archetype;
+  let hash = traits.length;
+  for (let i = 0; i < traits.length; i++) {
+    const config = traits[i];
+    if (typeof config !== 'function') return undefined;
+    hash = (Math.imul(hash, 31) + (config as Trait).id) | 0;
+  }
+  const lists = graph.spawnLists;
+  const list = lists[hash & (lists.length - 1)];
+  if (list === undefined || !matchesSpawnList(list, traits)) return undefined;
+  graph.lastSpawnList = list;
+  return list.archetype;
+}
+
+/** Keeps a list the walk below has just checked, in place of the list its slot held. */
+function rememberSpawnList(graph: ArchetypeGraph, traits: ConfigurableTrait[], archetype: Archetype) {
+  let hash = traits.length;
+  for (let i = 0; i < traits.length; i++) hash = (Math.imul(hash, 31) + (traits[i] as Trait).id) | 0;
+  const lists = graph.spawnLists;
+  const slot = hash & (lists.length - 1);
+  let list = lists[slot];
+  if (list === undefined) {
+    list = lists[slot] = { traits: traits.slice() as Trait[], archetype };
+  } else {
+    const known = list.traits;
+    for (let i = 0; i < traits.length; i++) known[i] = traits[i] as Trait;
+    while (known.length > traits.length) known.pop();
+    list.archetype = archetype;
+  }
+  graph.lastSpawnList = list;
+}
+
 /** Known traits with constant defaults can be placed together without staging records. */
 export function placeWithTraits(
   ctx: WorldContext,
@@ -401,23 +449,27 @@ export function placeWithTraits(
   traits: ConfigurableTrait[]
 ): boolean {
   const graph = ctx.archetypes;
-  let archetype = graph.root;
   let firstSparse = traits.length;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    if (typeof config !== 'function') return false;
-    const trait = config as Trait;
-    const context = trait[$internal];
-    if (context.kind !== 'trait' || !context.direct) return false;
-    const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) return false;
-    if (!instance.splits) {
-      if (i < firstSparse) firstSparse = i;
-      continue;
+  let archetype = findSpawnArchetype(graph, traits);
+  if (archetype === undefined) {
+    archetype = graph.root;
+    for (let i = 0; i < traits.length; i++) {
+      const config = traits[i];
+      if (typeof config !== 'function') return false;
+      const trait = config as Trait;
+      const context = trait[$internal];
+      if (context.kind !== 'trait' || !context.direct) return false;
+      const instance = getTraitInstance(ctx.traitInstances, trait);
+      if (instance === undefined) return false;
+      if (!instance.splits) {
+        if (i < firstSparse) firstSparse = i;
+        continue;
+      }
+      // A trait named twice is rare and goes the long way, where the first config wins.
+      if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
+      archetype = stepArchetype(graph, archetype, instance);
     }
-    // A trait named twice is rare and goes the long way, where the first config wins.
-    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
-    archetype = stepArchetype(graph, archetype, instance);
+    if (firstSparse === traits.length) rememberSpawnList(graph, traits, archetype);
   }
 
   const eid = getEntityId(entity);
@@ -426,13 +478,10 @@ export function placeWithTraits(
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
   if (heard || !isArchetypeQuiet(archetype)) {
-    if (
-      firstSparse === traits.length &&
-      !ctx.notQueries.length &&
-      hasOnlyTrackingReaders(instances)
-    ) {
-      stampPlacedTraits(ctx, entity, instances);
-    } else holdPlacedTraits(ctx, traits);
+    const slots =
+      firstSparse === traits.length && !ctx.notQueries.length ? trackingReaderSlots(archetype) : null;
+    if (slots !== null) stampPlacedTraits(ctx, entity, instances, slots);
+    else holdPlacedTraits(ctx, traits);
   }
   return true;
 }
@@ -445,10 +494,21 @@ function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: En
 }
 
 /** The completed row holds each trait once. Unwatched readers only need the addition stamps. */
-function stampPlacedTraits(ctx: WorldContext, entity: Entity, instances: TraitInstance[]) {
+function stampPlacedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  slots: number[]
+) {
+  const eid = getEntityId(entity);
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
-    if (instance.trackingQueries.length) reconcileTrackingQueries(ctx, entity, instance, 'add');
+    if (instance.trackingQueries.length && instance.stamps !== null)
+      stampEvent(ctx, instance.stamps, eid, 'add');
+  }
+  for (let i = 0; i < slots.length; i += 2) {
+    const queries = instances[slots[i]].trackingQueries;
+    refreshTrackingQuery(ctx, queries[slots[i + 1]], entity, true);
   }
 }
 

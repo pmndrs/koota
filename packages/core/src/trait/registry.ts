@@ -86,6 +86,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   setTraitInstance(ctx.traitInstances, trait, data);
   (ctx.traitsByBit[generationId] ??= [])[slot % 31] = data;
   ctx.traits.add(trait);
+  ctx.removalMasksAt = -1;
 
   traitCtx.onRegister?.(ctx, data);
 

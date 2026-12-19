@@ -106,6 +106,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     pageLimit: 0,
     traitInstances: [],
     traitsByBit: [],
+    removalMasks: [],
+    removalMasksAt: -1,
     observedRemovals: [],
     traits: new Set<Trait>(),
     relations: [],
@@ -552,6 +554,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     } else releaseIsolatedStores(ctx);
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
+    ctx.removalMasks.length = 0;
+    ctx.removalMasksAt = -1;
     ctx.observedRemovals = [];
 
     // A destroyed isolated world discards its allocator, so no page will be leased again.
@@ -589,6 +593,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
+      graph.spawnLists.fill(undefined);
+      graph.lastSpawnList = undefined;
       graph.leaving = undefined;
       graph.leavingId = -1;
       const batch = ctx.writeBatch;
