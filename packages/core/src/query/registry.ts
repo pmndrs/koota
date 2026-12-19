@@ -12,6 +12,7 @@ import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import { watchWrites } from '../trait/membership';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -29,7 +30,12 @@ import {
 } from './reconciliation';
 import { findQuerySource, readQueryEntities, stampMembership } from './sources';
 import { compileQueryTerms } from './terms';
-import { consumeTrackingBatch, createTrackingReader, matchesTrackingQuery } from './tracking';
+import {
+  consumeTrackingBatch,
+  createTrackingReader,
+  endStamps,
+  matchesTrackingQuery,
+} from './tracking';
 import type {
   InlineQueryNode,
   Query,
@@ -236,11 +242,12 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
             'Koota: 32 Where queries read the same trait, and every write to it checks each one. A predicate written inline registers a new query on every call. Define the predicate once and reuse it.'
           );
         }
-        // Walks start to report their writes to the trait.
-        ctx.trackingRevision++;
+        watchWrites(ctx, instance);
         (query.cleanup ??= []).push(() => {
           queries.splice(queries.indexOf(query), 1);
-          if (queries.length === 0) instance.valueQueries = null;
+          if (queries.length !== 0) return;
+          instance.valueQueries = null;
+          syncTraitQuiet(instance);
         });
       }
     }
@@ -475,15 +482,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
-    // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
-    // with the next reader.
-    if (
-      instance.trackingQueries.length === 0 &&
-      instance.valueQueries === null &&
-      instance.stamps !== null
-    ) {
-      instance.stamps = null;
-    }
+    endStamps(instance);
     syncTraitQuiet(instance);
   }
   const filters = query.filters?.pairs ?? [];

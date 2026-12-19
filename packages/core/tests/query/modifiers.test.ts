@@ -7,6 +7,7 @@ import {
   Or,
   relation,
   trait,
+  Where,
   type QueryView,
 } from '../../src';
 import { members } from '../utils/members';
@@ -383,6 +384,67 @@ describe('Query modifiers', () => {
     before.destroy();
     after.destroy();
   });
+
+  it('offers existing entities once to a Changed reader that follows an Added one', () => {
+    const world = createWorld();
+    const Added = createAdded();
+    const Changed = createChanged();
+    const player = world.spawn(Position);
+    expect(members(world.query(Added(Position)))).toEqual([player]);
+    player.set(Position, { x: 1 });
+
+    expect(members(world.query(Changed(Position)))).toEqual([player]);
+    expect(world.query(Changed(Position))).toHaveLength(0);
+
+    player.set(Position, { x: 2 });
+    expect(members(world.query(Changed(Position)))).toEqual([player]);
+    expect(world.query(Added(Position))).toHaveLength(0);
+    world.destroy();
+  });
+
+  it.each([createAdded, createChanged])(
+    'offers entities that gained the trait while only a value filter read it (%o)',
+    (createModifier) => {
+      const world = createWorld();
+      expect(world.query(Where(Position, (position) => position.x > 5))).toHaveLength(0);
+      const player = world.spawn(Position);
+
+      expect(members(world.query(createModifier()(Position)))).toEqual([player]);
+      world.destroy();
+    }
+  );
+
+  it.each(['Changed', 'Where'] as const)(
+    'keeps reporting writes to a %s query after other readers of the trait leave',
+    (kind) => {
+      const world = createWorld();
+      const Changed = createChanged();
+      const Other = createChanged();
+      const Follows = relation();
+      const leader = world.spawn();
+      const player = world.spawn(Position, Follows(leader));
+      const far = Where(Position, (position) => position.x > 5);
+      const read = () =>
+        kind === 'Changed' ? members(world.query(Changed(Position))) : members(world.query(far));
+      read();
+      const stop = world.onChange(Position, () => {});
+      expect(members(world.query(Other(Position), Follows(leader)))).toEqual([player]);
+
+      stop();
+      leader.destroy();
+      expect(read()).toEqual([]);
+
+      player.set(Position, { x: 10 });
+      expect(read()).toEqual([player]);
+      player.set(Position, { x: 0 }, false);
+      read();
+      world.query(Position).each((position) => {
+        position.x = 20;
+      });
+      expect(read()).toEqual([player]);
+      world.destroy();
+    }
+  );
 
   it('requires every Changed trait to be added or written', () => {
     const entity = world.spawn(Foo, Bar);

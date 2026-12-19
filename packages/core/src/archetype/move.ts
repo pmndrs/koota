@@ -14,7 +14,7 @@ import {
   holdEntityMembership,
   holdTraitMembership,
   holdsTrait,
-  stampEvent,
+  stampTrait,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
@@ -502,9 +502,7 @@ function stampPlacedTraits(
 ) {
   const eid = getEntityId(entity);
   for (let i = 0; i < instances.length; i++) {
-    const instance = instances[i];
-    if (instance.trackingQueries.length && instance.stamps !== null)
-      stampEvent(ctx, instance.stamps, eid, 'add');
+    stampTrait(ctx, instances[i], eid, 'add');
   }
   for (let i = 0; i < slots.length; i += 2) {
     const queries = instances[slots[i]].trackingQueries;

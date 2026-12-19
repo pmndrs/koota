@@ -28,7 +28,14 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import { holdsTrait, setStamp, touchStampBlock, writeStamp } from './membership';
+import {
+  holdsTrait,
+  setStamp,
+  stampTrait,
+  touchStampBlock,
+  watchWrites,
+  writeStamp,
+} from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type { RelationFilterHooks, Stamps, Trait, TraitHookInput, TraitInstance } from './types';
@@ -93,7 +100,7 @@ export function notifyWalkChanges(
   const now = ctx.reads;
   let trait: Trait | undefined;
   let data: TraitInstance | undefined;
-  let stamps: Float64Array[] | null = null;
+  let stamps: Stamps | null = null;
   let hears = false;
   let watchers = false;
   let anyWatchers = false;
@@ -106,7 +113,7 @@ export function notifyWalkChanges(
       if (data !== undefined) {
         watchers = data.changeWatchers.length !== 0 || data.valueQueries !== null;
         hears = hasSubscribers(data.changeHook) || watchers;
-        stamps = data.stamps !== null && !hears ? data.stamps.changed : null;
+        stamps = hears ? null : data.changedStamps;
       } else {
         watchers = false;
         hears = false;
@@ -127,7 +134,7 @@ export function notifyWalkChanges(
       }
     } else if (holdsTrait(ctx, eid, data)) {
       data.version++;
-      if (data.stamps !== null) writeStamp(data.stamps.changed, eid, now);
+      stampTrait(ctx, data, eid, 'change');
       if (hears) {
         if (watchers) anyWatchers = true;
         // The writes somebody hears of move to the front of the two lists.
@@ -189,7 +196,7 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.stamps !== null || hasSubscribers(data.changeHook)) {
+  if (data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
@@ -206,8 +213,7 @@ export function notifyChangeSubscribers(
   data: TraitInstance,
   target?: Entity
 ) {
-  const stamps = data.stamps;
-  if (stamps !== null) stampChange(stamps, entity, ctx.reads);
+  if (data.changedStamps !== null) stampChange(data.changedStamps, entity, ctx.reads);
   if (target === undefined && !hearsWrites(data)) return;
   beginDefer(ctx);
   try {
@@ -226,7 +232,7 @@ export function notifyChangeSubscribers(
 
 /** A call of its own, so a trait nobody tracks carries no stamp code where it is written. */
 function stampChange(stamps: Stamps, entity: Entity, now: number) {
-  writeStamp(stamps.changed, getEntityId(entity), now);
+  writeStamp(stamps, getEntityId(entity), now);
 }
 
 export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trait, target: Entity) {
@@ -299,9 +305,8 @@ function subscribeTrait(
   if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
-  if (event === 'changeHook') ctx.trackingRevision++;
   // Leaving a machine notifies through its marker, so an observed state needs it to exist.
-  else if (event === 'removeHook' && trait[$internal].kind === 'machine') {
+  if (event === 'removeHook' && trait[$internal].kind === 'machine') {
     ensureTraitInstance(ctx, trait[$internal].machine!.trait);
   }
   return subscribeHook(ctx, callback, (listener) => {
@@ -311,7 +316,7 @@ function subscribeTrait(
         ? subscribeAll(instance[event], resolved)
         : subscribeEntity(instance[event], ctx.entityIndex, entity, resolved);
     instance.quiet = false;
-    if (event === 'changeHook') instance.watched = true;
+    if (event === 'changeHook') watchWrites(ctx, instance);
     if (event === 'changeHook' || !isRelationPair(input) || !input.targetQuery) {
       return () => {
         unsubscribe();

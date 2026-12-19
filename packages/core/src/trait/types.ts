@@ -284,14 +284,16 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    * is a row that would have moved.
    */
   movedAt: number;
-  /** The stamps of a trait some tracking query names, or null while none does. */
-  stamps: Stamps | null;
+  /** When each holder last gained the trait. Kept while an Added query reads it. */
+  addedStamps: Stamps | null;
+  /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */
+  changedStamps: Stamps | null;
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
   /** Whether the trait has no subscriber, listed query, anchor relation, or tracking query. */
   quiet: boolean;
-  /** Whether a write must notify change subscribers or update tracking stamps. */
+  /** Whether a write has a reader: a Changed query, a value filter or a change subscriber. */
   watched: boolean;
   /** Whether a view sorts by the trait, so a destroyed holder has to advance its version. */
   sorted: boolean;
@@ -431,10 +433,7 @@ export type SubscribeTrait<P extends unknown[] = []> = {
 export type TraitInstanceArray = (TraitInstance | undefined)[];
 
 /**
- * For each entity, by entity page, the world's read count when it last gained a trait or a pair
- * and when that was last gained or written. Zero means never.
+ * For each entity, by entity page, the world's read count at its last event of one kind. Zero means
+ * never.
  */
-export type Stamps = {
-  added: Float64Array[];
-  changed: Float64Array[];
-};
+export type Stamps = Float64Array[];
