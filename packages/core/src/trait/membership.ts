@@ -242,15 +242,11 @@ export /* @inline @pure */ function hasTraitMembership(
 }
 
 /**
- * Stamps are the record change detection reads. For each entity they hold the world's read count
- * when the entity last gained something and when that was last gained or written. A trait keeps
- * stamps while a tracking query names it, and so does each pair such a query tracks. Nothing is
- * recorded for a trait nobody tracks.
+ * Stamps are the record change detection reads. An Added query reads when an entity last gained a
+ * trait or pair, and a Changed query reads when it last gained or wrote it. A trait keeps a table
+ * for each of the two only while a tracking query reads it. Each tracked pair keeps the one table
+ * its query reads. Nothing is recorded that nobody reads.
  */
-
-export function createStamps(changes = true): Stamps {
-  return { added: [], changed: changes ? [] : null };
-}
 
 /**
  * Writes one stamp. After its 1024 stamps a page holds the newest stamp of each block of
@@ -289,35 +285,36 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
   return page === undefined ? 0 : page[eid & 1023];
 }
 
-/** Records one event for an entity. A gain also counts as a write and a loss leaves no stamp. */
-export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type: EventType) {
+/** Records an event in the tables the trait keeps. A gain also counts as a write, a loss as neither. */
+export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: number, type: EventType) {
   if (type === 'remove') return;
-  const now = ctx.reads;
-  if (type === 'add') writeStamp(stamps.added, eid, now);
-  if (stamps.changed !== null) writeStamp(stamps.changed, eid, now);
+  const { addedStamps, changedStamps } = instance;
+  if (type === 'add' && addedStamps !== null) writeStamp(addedStamps, eid, ctx.reads);
+  if (changedStamps !== null) writeStamp(changedStamps, eid, ctx.reads);
 }
 
 /**
- * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
- * having gained it now, which is what a new reader is offered. The stamps end when the last
- * tracking query on the trait goes away.
+ * Starts the table a new tracking query reads, unless another query already reads it. Entities that
+ * hold the trait count as having gained it now, which is what a new reader is offered.
  */
-export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance, changes = true) {
-  if (changes) instance.watched = true;
-  if (instance.stamps !== null) {
-    // A new reader sees existing holders once. Their additions already record that baseline.
-    const stamps = instance.stamps;
-    if (changes && stamps.changed === null) stamps.changed = stamps.added.map((page) => page.slice());
-    return;
-  }
-  const stamps = (instance.stamps = createStamps(changes));
-  const now = ctx.reads;
+export function startStamps(ctx: WorldContext, instance: TraitInstance, type: 'add' | 'change') {
+  const key = type === 'add' ? 'addedStamps' : 'changedStamps';
+  if (instance[key] !== null) return;
+  const stamps: Stamps = (instance[key] = []);
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
-    if (holdsTrait(ctx, eid, instance)) {
-      writeStamp(stamps.added, eid, now);
-      if (stamps.changed !== null) writeStamp(stamps.changed, eid, now);
-    }
+    if (holdsTrait(ctx, eid, instance)) writeStamp(stamps, eid, ctx.reads);
   }
+  if (type === 'change') watchWrites(ctx, instance);
+}
+
+/**
+ * Has writes to the trait reported from here on. A walk that found nothing watched looks again when
+ * the tracking revision moves. The last reader to leave ends it through syncTraitQuiet.
+ */
+export function watchWrites(ctx: WorldContext, instance: TraitInstance) {
+  if (instance.watched) return;
+  instance.watched = true;
+  ctx.trackingRevision++;
 }

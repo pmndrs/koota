@@ -107,7 +107,10 @@ export function trackingReaderSlots(archetype: Archetype): number[] | null {
 /** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
 export function syncTraitQuiet(instance: TraitInstance) {
   instance.quiet = instance.trackingQueries.length === 0 && hasNoListeners(instance);
-  instance.watched = instance.stamps?.changed != null || instance.changeHook.count !== 0;
+  instance.watched =
+    instance.changedStamps !== null ||
+    instance.valueQueries !== null ||
+    instance.changeHook.count !== 0;
 }
 
 /**

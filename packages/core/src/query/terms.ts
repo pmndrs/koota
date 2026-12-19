@@ -12,7 +12,6 @@ import type { WorldContext } from '../world/types';
 import { matchesMaskWord, readHeld } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
-import { ensureTraitStamps } from '../trait/membership';
 import { isModifier, resolveTargetQuery } from './query';
 import type {
   Modifier,
@@ -113,13 +112,10 @@ function addTrackingModifier(
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
       group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
-      ensureTraitStamps(ctx, instance, trackingType === 'change');
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;
       group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
-
-      if (trackingType === 'change') ctx.trackingRevision++;
     }
   }
 
@@ -167,8 +163,6 @@ function ensureQueryFilters(query: QueryInstance) {
 function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
   const [trait, predicate] = modifier.inputs;
   const instance = ensureTraitInstance(ctx, trait);
-  // A stamped trait reports its writes, which is how a write reaches the query.
-  ensureTraitStamps(ctx, instance);
   const read = bindValueReader(ctx, instance);
   return { instance, test: (eid) => predicate(read(eid)) };
 }

@@ -4,12 +4,10 @@ import { compileRowLookup } from '../archetype/row-pages';
 import { endDefer } from '../command/buffer';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
 import { readTable } from '../query/tables';
-import { hasChangedQuery } from '../query/tracking';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import { $pages, createPage } from '../storage/stores';
@@ -527,7 +525,7 @@ function readGlobal(
   const { get, cursor, type } = instance.trait[$internal];
   if (type === 'tag' || cursor !== undefined) return 1;
   const value = (buffers.globals[slot] = get(ctx, eid, instance.store));
-  if (once || !isObserved(instance)) return 1;
+  if (once || !instance.watched) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;
 }
@@ -887,14 +885,8 @@ function trackTraits(instances: TraitInstance[], tracked: boolean[]) {
   let anyTracked = false;
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
-    tracked[i] = isObserved(instance);
+    tracked[i] = instance.watched;
     if (tracked[i]) anyTracked = true;
   }
   return anyTracked;
-}
-
-function isObserved(instance: TraitInstance): boolean {
-  return (
-    instance.valueQueries !== null || hasSubscribers(instance.changeHook) || hasChangedQuery(instance)
-  );
 }

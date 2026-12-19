@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
-import { holdsTrait, stampEvent, writeStamp } from '../trait/membership';
+import { holdsTrait, stampTrait, writeStamp } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
@@ -482,9 +482,7 @@ function reconcileMachineQueries(
     if (instance === undefined) continue;
     // The state entered is gained, and so is the machine with its first state. What is left
     // takes no stamp.
-    if (instance.stamps !== null && i !== 0 && after !== undefined) {
-      stampEvent(ctx, instance.stamps, getEntityId(entity), 'add');
-    }
+    if (i !== 0 && after !== undefined) stampTrait(ctx, instance, getEntityId(entity), 'add');
     if (changed && instance.anchorRelations.length !== 0) anchored = true;
   }
   // A query that reads two of the three is matched once. A write to the state the entity keeps
@@ -809,7 +807,7 @@ export function reconcileTrackingQueries(
   instance: TraitInstance,
   eventType: EventType
 ) {
-  if (instance.stamps !== null) stampEvent(ctx, instance.stamps, getEntityId(entity), eventType);
+  stampTrait(ctx, instance, getEntityId(entity), eventType);
   const trackingQueries = instance.trackingQueries;
   for (let i = 0; i < trackingQueries.length; i++) {
     refreshTrackingQuery(ctx, trackingQueries[i], entity, true);
@@ -964,7 +962,7 @@ export function reconcileIdentifierAssignment(
     if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
     // Membership already recorded a first assignment for Changed queries. A replacement is a write.
     data.version++;
-    if (data.stamps?.changed) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+    stampTrait(ctx, data, getEntityId(entity), 'change');
     const watchers = data.changeWatchers;
     for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity, true);
   }
@@ -1032,7 +1030,9 @@ export function bindTargetFilter(
         else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
         else removeEntityFromQuery(query, source);
       } else {
-        if (tracked) stampEvent(ctx, pair.stamps!, getEntityId(source), eventType);
+        if (tracked && eventType === 'add') {
+          writeStamp(pair.stamps!, getEntityId(source), ctx.reads);
+        }
         refreshTrackingQuery(ctx, query, source, tracked);
       }
     }
