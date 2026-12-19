@@ -29,7 +29,7 @@ function align(columns: Column[], count: number, stars?: Column[], previousGas =
     moved.delete(key);
     return source;
   });
-  // The gas layer only shrinks. Reuse vacated rows for the last wisps of
+  // Reuse vacated rows for the last wisps of
   // the parent cloud while the young stars inside it become visible.
   if (stars && moved.size) {
     const clusters = stars.find((c) => c.column === 'key');
@@ -114,7 +114,7 @@ export function createPlayback() {
   let full = new Float32Array(0);
 
   function receive(frame: Snapshot) {
-    if (elapsed < 0) flow.set(frame.flow);
+    if (elapsed < 0 || frame.gasEdited) flow.set(frame.flow);
     targetFlow.set(frame.flow);
     if (full.length < frame.gas) full = new Float32Array(frame.gas).fill(1);
     const fade: Upload = {
@@ -141,7 +141,13 @@ export function createPlayback() {
       track.target.set(values);
     }
     align(layers.stars, frame.stars);
-    const clouds = align(layers.gas, frame.gas, layers.stars, previousGas);
+    // Removed particles vanish immediately. Only natural losses leave fading clouds.
+    const clouds = align(
+      layers.gas,
+      frame.gas,
+      frame.gasEdited ? undefined : layers.stars,
+      previousGas
+    );
     previousGas = frame.gas;
     align(layers.darkMatter, frame.darkMatter);
     // The solver can run a full step ahead and starts the next step only once the clock catches

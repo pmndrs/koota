@@ -49,17 +49,14 @@ export function attachCameraControls(canvas: HTMLCanvasElement, send: SendInput)
     },
     { passive: false }
   );
-  // Captured before the speed slider sees them, so the up and down arrows always zoom
+  // Leave arrow keys to a focused slider or the scrolling stats.
   const arrows: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (!(event.key in arrows)) return;
-      event.preventDefault();
-      setZoomDirection(arrows[event.key]);
-    },
-    true
-  );
+  window.addEventListener('keydown', (event) => {
+    if (!(event.key in arrows)) return;
+    if (event.target instanceof Element && event.target.closest('[role="tabpanel"]')) return;
+    event.preventDefault();
+    setZoomDirection(arrows[event.key]);
+  });
   window.addEventListener('keyup', (event) => {
     if (arrows[event.key] === zooming) setZoomDirection(0);
   });

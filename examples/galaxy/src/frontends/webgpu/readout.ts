@@ -53,10 +53,12 @@ function scaleBar(kpcPerPixel: number, zoom: number) {
   return { width, label: formatDistance(width * kpcPerPixel), zoom };
 }
 
-export function formatReadout(world: World, height: number) {
+export function formatReadout(world: World, height: number, edit = 0) {
   const { orbit, fov, zoomLevel } = world.get(OrbitCamera)!;
   const data = world.get(Measurements)!;
   const { gasMass, stellarMass, darkMatterMass } = data;
+  const gas = mass(gasMass);
+  const darkMatter = mass(darkMatterMass);
   const total = gasMass + stellarMass;
   const gasFraction = total ? percentage(gasMass / total) : '-';
   const { elapsed } = world.get(Time)!;
@@ -70,9 +72,9 @@ export function formatReadout(world: World, height: number) {
     `stars           ${mass(stellarMass)}`,
     `stellar R½      ${stellarMass ? formatDistance(data.halfMassRadius) : '-'}`,
     `rotation        ${data.rotation ? percentage(data.rotation) + ' of circular' : '-'}`,
-    `gas             ${mass(gasMass)} (${gasFraction})`,
+    `gas             ${gas} (${gasFraction})`,
     `metallicity     ${gasMass ? formatValue(data.metallicity / SOLAR_METALLICITY) + ' Z☉' : '-'}`,
-    `dark matter     ${mass(darkMatterMass)}`,
+    `dark matter     ${darkMatter}`,
     `forming stars   ${rate(data.formationRate)}`,
     '',
     'PARTICLES',
@@ -93,6 +95,12 @@ export function formatReadout(world: World, height: number) {
   });
   return {
     text: lines.join('\n'),
+    edit,
+    gasCount: data.gasCount,
+    darkMatterCount: data.darkMatterCount,
+    starCount: data.starCount,
+    gasMass: gas,
+    darkMatterMass: darkMatter,
     scale: scaleBar((2 * orbit[0] * Math.tan(fov / 2)) / height, zoomLevel),
   };
 }

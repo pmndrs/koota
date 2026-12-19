@@ -61,5 +61,7 @@ export function placeLuminous(world: World) {
 export function placeDarkMatter(world: World) {
   world.query(Sprite, R(Position), DarkMatter).each((sprite, { x, y, z }) => {
     vec3.set(sprite.position, x, y, z);
+    sprite.size = 0.2;
+    vec3.set(sprite.light, 0.3 * 0.08, 0.35 * 0.08, 0.65 * 0.08);
   });
 }

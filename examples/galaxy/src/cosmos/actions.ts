@@ -1,4 +1,4 @@
-import { createActions, Index, Not, Or, R, type World } from 'koota';
+import { createActions, Index, Not, R, type TraitRecord, type World } from 'koota';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { NEIGHBORS } from '../gas/kernel';
 import { Gas } from '../gas/traits';
@@ -7,13 +7,17 @@ import {
   DARK_MATTER_COUNT,
   GAS_COUNT,
   HALO_MASS,
+  MAX_DARK_MATTER_COUNT,
+  MAX_GAS_COUNT,
   SPIN,
   VIRIAL_RADIUS,
   VIRIAL_SPEED,
 } from '../halo/config';
 import { densityAt, radialDispersion2, sampleRadius, sampleSpeed } from '../halo/hernquist';
 import { DarkMatter } from '../halo/traits';
-import { Clock } from '../time/traits';
+import { Star } from '../stars/traits';
+import { TICK } from '../time/steps';
+import { Clock, Time } from '../time/traits';
 import { ADIABATIC_INDEX } from '../units';
 
 function randomDirection(length: number) {
@@ -26,9 +30,8 @@ function randomDirection(length: number) {
 /** Dark matter in balance, with speeds drawn from the halo's distribution function. */
 function seedHalo(world: World) {
   const halo = world.query(DarkMatter, Position, Velocity, Mass, Not(Clock));
-  const share = (HALO_MASS * (1 - BARYON_FRACTION)) / halo.length;
   halo.each((position, velocity, mass) => {
-    mass.value = share;
+    mass.value = (HALO_MASS * (1 - BARYON_FRACTION)) / DARK_MATTER_COUNT;
     const r = sampleRadius();
     const p = randomDirection(r);
     position.x = p.x;
@@ -50,7 +53,7 @@ function seedHalo(world: World) {
 function seedGas(world: World) {
   const particles = world.query(Gas, Position, Velocity, Mass, Index, Not(Clock));
   const total = particles.length;
-  const each = (HALO_MASS * BARYON_FRACTION) / total;
+  const each = (HALO_MASS * BARYON_FRACTION) / GAS_COUNT;
   const positions: { x: number; y: number; z: number; r: number; axis: number }[] = [];
   for (let i = 0; i < total; i++) {
     const r = sampleRadius();
@@ -79,6 +82,7 @@ function seedGas(world: World) {
     velocity.z = (-speed * x) / axis;
     // The gas density is the baryon share of the halo's, which sets the first smoothing length
     const density = BARYON_FRACTION * densityAt(r);
+    gas.density = density;
     gas.energy = radialDispersion2(r) / (ADIABATIC_INDEX - 1);
     gas.smoothing = Math.cbrt((3 * NEIGHBORS * each) / (4 * Math.PI * density));
   });
@@ -110,18 +114,93 @@ function center(world: World, kind: typeof DarkMatter | typeof Gas) {
   });
 }
 
-export const cosmosActions = createActions((world) => ({
-  /** Fills the world with a halo of dark matter and the hot gas held in it, both at rest. */
-  initialize: () => {
-    for (let i = 0; i < DARK_MATTER_COUNT; i++) world.spawn(DarkMatter);
-    for (let i = 0; i < GAS_COUNT; i++) world.spawn(Gas);
-    // Only new particles lack a clock. Fill their initial conditions before they start stepping.
-    const particles = world.query(Or(DarkMatter, Gas), Not(Clock));
+type Particle = {
+  position: TraitRecord<typeof Position>;
+  velocity: TraitRecord<typeof Velocity>;
+  mass: TraitRecord<typeof Mass>;
+  gas?: TraitRecord<typeof Gas>;
+};
+
+export type ParticleCounts = { gas?: number; darkMatter?: number };
+
+export const cosmosActions = createActions((world) => {
+  // Keep the removed samples so reversing a drag restores the clouds and their composition.
+  const clouds: Particle[] = [];
+  const halo: Particle[] = [];
+
+  function resize(kind: typeof Gas | typeof DarkMatter, count: number, reserve: Particle[]) {
+    const bodies = world.query(kind, Position, Velocity, Mass, Clock, Acceleration);
+    if (count < bodies.length) {
+      // Gas is seeded in order of distance from the spin axis. Sample across the whole disk.
+      const candidates = bodies.toArray();
+      const { now } = world.get(Time)!;
+      while (candidates.length > count) {
+        const pick = Math.floor(Math.random() * candidates.length);
+        const body = candidates[pick];
+        candidates[pick] = candidates[candidates.length - 1];
+        candidates.pop();
+
+        const velocity = body.get(Velocity)!;
+        const gas = body.get(Gas);
+        const { start, end } = body.get(Clock)!;
+        // The first kick left velocity and heat at midstep. Resume from the current tick.
+        if (end > start) {
+          const dt = (now - (start + end) / 2) * TICK;
+          const acceleration = body.get(Acceleration)!;
+          velocity.x += acceleration.x * dt;
+          velocity.y += acceleration.y * dt;
+          velocity.z += acceleration.z * dt;
+          if (gas) gas.energy = Math.max(0, gas.energy + gas.energyRate * dt);
+        }
+        reserve.push({ position: body.get(Position)!, velocity, mass: body.get(Mass)!, gas });
+        body.destroy();
+      }
+      return;
+    }
+
+    while (bodies.length < count && reserve.length) {
+      const { position, velocity, mass, gas } = reserve.pop()!;
+      world.spawn(
+        gas ? Gas(gas) : DarkMatter,
+        Position(position),
+        Velocity(velocity),
+        Mass(mass),
+        Acceleration,
+        Clock
+      );
+    }
+    // Only the new samples lack clocks. Leave the rest of the galaxy in place.
+    const extra = count - bodies.length;
+    if (!extra) return;
+    for (let i = 0; i < extra; i++) world.spawn(kind);
+    const particles = world.query(kind, Not(Clock));
     particles.add(Position, Velocity, Mass);
-    seedHalo(world);
-    seedGas(world);
+    if (kind === Gas) seedGas(world);
+    else seedHalo(world);
     particles.add(Acceleration, Clock);
-    center(world, DarkMatter);
-    center(world, Gas);
-  },
-}));
+  }
+
+  return {
+    /** Change only the requested population. Gas may still turn into stars between edits. */
+    setParticleCounts: ({ gas, darkMatter }: ParticleCounts) => {
+      for (const count of [gas, darkMatter]) {
+        if (count !== undefined && (!Number.isInteger(count) || count < 0))
+          throw new RangeError('Particle counts must be nonnegative integers');
+      }
+      if (gas !== undefined) {
+        const room = Math.max(0, MAX_GAS_COUNT - world.query(Star).length);
+        resize(Gas, Math.min(gas, room), clouds);
+      }
+      if (darkMatter !== undefined)
+        resize(DarkMatter, Math.min(darkMatter, MAX_DARK_MATTER_COUNT), halo);
+    },
+
+    /** Fills the world with a halo of dark matter and the hot gas held in it, both at rest. */
+    initialize() {
+      resize(DarkMatter, DARK_MATTER_COUNT, halo);
+      resize(Gas, GAS_COUNT, clouds);
+      center(world, DarkMatter);
+      center(world, Gas);
+    },
+  };
+});

@@ -1,3 +1,4 @@
+import type { ParticleCounts } from '../../cosmos/actions';
 import { timeActions } from '../../time/actions';
 import { Pace } from '../../time/traits';
 import { createWorld } from '../../world';
@@ -18,6 +19,7 @@ type Input =
   | { type: 'zoom'; amount: number }
   | { type: 'zoomDirection'; direction: number }
   | { type: 'speed'; speed: number }
+  | { type: 'particles'; counts: ParticleCounts; edit: number }
   | { type: 'darkMatter' };
 
 export type SendInput = (input: Input) => void;
@@ -36,6 +38,11 @@ export async function startView(
     type: 'module',
   });
   let hidden = false;
+  let counts: ParticleCounts | undefined;
+  // The single transfer buffer allows one request in flight while newer edits accumulate.
+  let requestedEdit = 0;
+  let sentEdit = 0;
+  let appliedEdit = 0;
   let data: Float32Array<ArrayBuffer> | undefined = new Float32Array(0);
   let lastReadout: Readout | undefined;
   let height = canvas.height;
@@ -48,8 +55,11 @@ export async function startView(
       data,
       speed: world.get(Pace)!.speed,
       visible: renderer.layers.darkMatter.visible,
+      counts,
     };
     simulation.postMessage(request, [data.buffer]);
+    sentEdit = requestedEdit;
+    counts = undefined;
     data = undefined;
   }
 
@@ -57,6 +67,7 @@ export async function startView(
     if (reply.frame) present(world, reply.frame);
     world.set(Pace, { rate: reply.rate });
     data = reply.data;
+    appliedEdit = sentEdit;
     // When physics is behind, return the buffer as soon as the upload finishes.
     if (reply.behind) requestSnapshot();
     changed = true;
@@ -69,8 +80,12 @@ export async function startView(
       for (const system of schedule) system(world, now);
       requestSnapshot();
       if (changed || distance !== orbit[0]) {
-        const next = formatReadout(world, height);
-        if (next.text !== lastReadout?.text || next.scale.label !== lastReadout.scale.label) {
+        const next = formatReadout(world, height, appliedEdit);
+        if (
+          next.text !== lastReadout?.text ||
+          next.scale.label !== lastReadout.scale.label ||
+          next.edit !== lastReadout.edit
+        ) {
           report(next);
           lastReadout = next;
         }
@@ -118,6 +133,10 @@ export async function startView(
         break;
       case 'speed':
         timeActions(world).setSpeed(input.speed);
+        break;
+      case 'particles':
+        counts = { ...counts, ...input.counts };
+        requestedEdit = input.edit;
         break;
       case 'darkMatter':
         spriteActions(world).toggleDarkMatter();

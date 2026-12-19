@@ -1,4 +1,4 @@
-import { DARK_MATTER_COUNT, GAS_COUNT } from '../../halo/config';
+import { MAX_DARK_MATTER_COUNT, MAX_GAS_COUNT } from '../../halo/config';
 import { diskCode } from './accretion-disk';
 import type { Camera } from './camera';
 import { createDustTextures } from './dust';
@@ -1019,9 +1019,9 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     };
   }
 
-  // Each initial gas particle can become one star cluster
-  const stars = createColumns(GAS_COUNT, 'stars');
-  const nebulae = { ...stars, light: createColumn(GAS_COUNT, 3) };
+  // Gas and the stars it can become share a particle budget.
+  const stars = createColumns(MAX_GAS_COUNT, 'stars');
+  const nebulae = { ...stars, light: createColumn(MAX_GAS_COUNT, 3) };
 
   const spriteModule = device.createShaderModule({
     code: spriteCode + lensCode + diskCode + inflowCode,
@@ -1156,7 +1156,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     mipmapFilter: 'linear',
   });
   const dustTextures = createDustTextures(device);
-  const gasColumns = createColumns(GAS_COUNT, 'gas');
+  const gasColumns = createColumns(MAX_GAS_COUNT, 'gas');
   const interior = createInterior(device, frameCode, {
     frame: frameBuffer,
     gas: gasColumns,
@@ -1170,7 +1170,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
     gas: gasColumns,
     stars,
     nebulae,
-    capacity: GAS_COUNT,
+    capacity: MAX_GAS_COUNT,
   });
   const clouds = [
     { binding: 1, resource: dustTextures.clouds },
@@ -1269,7 +1269,7 @@ export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas
       );
     },
     layers: {
-      darkMatter: createLayer(createColumns(DARK_MATTER_COUNT, 'darkMatter'), 'square', 1.5),
+      darkMatter: createLayer(createColumns(MAX_DARK_MATTER_COUNT, 'darkMatter'), 'square', 1.5),
       // Three samples across even a distant cloud keep it visible as it moves between texels.
       gas: createLayer(gasColumns, 'glow', 6),
       nebulae: createLayer(nebulae, 'glow', 1, 3, NEBULA_DIAMETER),

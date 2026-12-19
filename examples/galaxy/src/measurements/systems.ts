@@ -11,9 +11,9 @@ import { Measurements } from './traits';
  * Measures the galaxy about its black hole, which sinks to the bottom of the potential. The sums
  * walk every body and the galaxy changes slowly, so they are taken twice per megayear.
  */
-export function measureGalaxy(world: World) {
+export function measureGalaxy(world: World, force = false) {
   const { elapsed } = world.get(Time)!;
-  if (elapsed < world.get(Measurements)!.due) return;
+  if (!force && elapsed < world.get(Measurements)!.due) return;
   const hole = world.queryFirst(BlackHole, Position);
   const center = hole?.get(Position) ?? { x: 0, y: 0, z: 0 };
   const bulk = hole?.get(Velocity) ?? { x: 0, y: 0, z: 0 };

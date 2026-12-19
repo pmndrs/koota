@@ -6,6 +6,10 @@ import { G, KM_PER_S } from '../units';
 export const DARK_MATTER_COUNT = 40_000;
 export const GAS_COUNT = 40_000;
 
+// Gas and the stars it forms share a budget. Each population can start at twice its default.
+export const MAX_GAS_COUNT = 2 * GAS_COUNT;
+export const MAX_DARK_MATTER_COUNT = 2 * DARK_MATTER_COUNT;
+
 // A halo the mass of the Milky Way's, in solar masses. Its mean density is 200 times the critical
 // density of the universe
 export const HALO_MASS = 1e12;

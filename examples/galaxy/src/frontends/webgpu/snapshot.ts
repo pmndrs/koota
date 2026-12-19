@@ -70,7 +70,8 @@ export function snapshot(
   world: World,
   visible: boolean,
   data: Float32Array<ArrayBuffer>,
-  flow?: Float32Array<ArrayBuffer>
+  flow?: Float32Array<ArrayBuffer>,
+  gasEdited = false
 ) {
   placeLuminous(world);
   if (visible) placeDarkMatter(world);
@@ -164,6 +165,7 @@ export function snapshot(
 
   return {
     uploads,
+    gasEdited,
     flow: gasFlow(world, flow),
     ahead: Math.max(0, -world.get(Pace)!.owed),
     gas: gas.length,

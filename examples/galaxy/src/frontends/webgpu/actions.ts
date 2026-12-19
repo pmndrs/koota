@@ -1,34 +1,26 @@
-import { createActions, getEntityId, Self } from 'koota';
-import { vec3 } from 'math/view';
+import { createActions, getEntityId, Not, Self, type World } from 'koota';
 import { Position } from '../../bodies/traits';
 import { Gas } from '../../gas/traits';
-import { DarkMatter } from '../../halo/traits';
 import { Star } from '../../stars/traits';
 import { OrbitCamera, Sprite, WebGPURenderer } from './traits';
 
+/** New samples need stable keys before the next snapshot, even when time is paused. */
+export function attachSprites(world: World) {
+  const added = world.query(Position, Not(Sprite));
+  if (!added.length) return;
+  added.select(Self).each((entity) => {
+    entity.add(Sprite({ key: getEntityId(entity) }));
+  });
+}
+
 export const spriteActions = createActions((world) => ({
-  /**
-   * Gives every body a sprite. No body is spawned once the cosmos is made, so once is enough. An
-   * entity's id is under 2^24, which a single precision float holds exactly.
-   */
   attach: () => {
     // Star is added before the batch sheds Gas. Keep its last kernel even between snapshots.
     world.onAdd(Star, (entity) => {
       const gas = entity.get(Gas);
       if (gas && entity.has(Sprite)) entity.set(Sprite, { birthRadius: gas.smoothing });
     });
-    world.query(Position).add(Sprite);
-    world
-      .query(Position, Sprite)
-      .select(Sprite, Self)
-      .each((sprite, entity) => {
-        if (sprite.key === -1) sprite.key = getEntityId(entity);
-      });
-    // Dark matter gives no light of its own, so it is shown the same faint blue throughout
-    world.query(Sprite, DarkMatter).each((sprite) => {
-      vec3.set(sprite.light, 0.3 * 0.08, 0.35 * 0.08, 0.65 * 0.08);
-      sprite.size = 0.2;
-    });
+    attachSprites(world);
   },
 
   toggleDarkMatter: () => {

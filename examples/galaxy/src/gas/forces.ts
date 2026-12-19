@@ -59,6 +59,13 @@ function estimateDensity(gasTree: Search, particles: Particles, i: number) {
     }
     const held = neighborsWithin(gasTree.found, h);
     if (Math.abs(held - NEIGHBORS) < 1) break;
+    // In a sparse population even the whole cloud may not fill one kernel.
+    if (
+      gasTree.pointCount < NEIGHBORS &&
+      held < NEIGHBORS &&
+      gasTree.found.count === gasTree.pointCount
+    )
+      break;
     h *= Math.min(1.25, Math.max(0.8, Math.cbrt(NEIGHBORS / held)));
   }
   if (h > reach) findNear(gasTree, x, y, z, h);

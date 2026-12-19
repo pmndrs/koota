@@ -19,7 +19,7 @@ import { bodyActions } from '../src/bodies/actions';
 import { Acceleration, Mass, Position, Velocity } from '../src/bodies/traits';
 import { equationOfState } from '../src/cooling/rates';
 import { coolGas } from '../src/cooling/systems';
-import { spriteActions } from '../src/frontends/webgpu/actions';
+import { attachSprites, spriteActions } from '../src/frontends/webgpu/actions';
 import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
 import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
@@ -923,6 +923,93 @@ await test('the halo and gas start with their share of the mass and a sprite per
       assert.equal(sprite.key, getEntityId(entity));
     });
   }
+});
+
+await test('resizing the halo and gas keeps individual masses and existing stars intact', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const { setParticleCounts } = cosmosActions(world);
+  setParticleCounts({ gas: 100, darkMatter: 80 });
+  const forming = world.queryFirst(Gas)!;
+  const birthMass = forming.get(Mass)!.value;
+  forming.add(Star({ birthMass }));
+  forming.remove(Gas);
+  const hole = world.spawn(BlackHole, Mass({ value: 1e6 }));
+
+  setParticleCounts({ darkMatter: 160 });
+  assert.equal(world.query(Gas).length, 99);
+  assert.equal(world.query(DarkMatter).length, 160);
+  setParticleCounts({ gas: 50 });
+  assert.equal(world.query(Gas).length, 50);
+  assert.equal(world.query(DarkMatter).length, 160);
+  setParticleCounts({ gas: 140, darkMatter: 0 });
+  assert.equal(world.query(DarkMatter).length, 0);
+  assert.equal(world.query(Gas).length, 140);
+  world.query(Gas, R(Mass)).each((_gas, mass) => {
+    assert.equal(mass.value, (HALO_MASS * BARYON_FRACTION) / GAS_COUNT);
+  });
+  assert.equal(forming.get(Mass)!.value, birthMass);
+  assert.equal(hole.get(Mass)!.value, 1e6);
+});
+
+await test('a paused view drops and restores particles without waiting for a step or fade', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const { setParticleCounts } = cosmosActions(world);
+  const playback = createPlayback();
+  const data = new Float32Array(512);
+  const cloud = world.spawn(
+    Gas({ metals: 0.01, smoothing: 1, density: 1e7 }),
+    Mass({ value: 4e6 }),
+    Position,
+    Velocity,
+    Acceleration,
+    Clock
+  );
+  spriteActions(world).attach();
+  function show(gas: number, darkMatter: number) {
+    setParticleCounts({ gas, darkMatter });
+    attachSprites(world);
+    measureGalaxy(world, true);
+    const frame = snapshot(world, true, data, undefined, true);
+    assert.equal(frame.measurements.gasCount, gas);
+    assert.equal(frame.measurements.darkMatterCount, darkMatter);
+    assert.equal(playback.receive(frame), gas);
+    const visible = { gas: 0, darkMatter: 0, stars: 0 };
+    playback.advance(1, 0, ({ layer, column, values }) => {
+      if (column === 'key') visible[layer] = values.length;
+    });
+    assert.deepEqual(visible, { gas, darkMatter, stars: 0 });
+    assert.equal(frame.time.elapsed, 0);
+  }
+  show(1, 10);
+  show(0, 0);
+  assert.equal(cloud.isAlive(), false);
+  show(1, 20);
+  assert.equal(world.queryFirst(Gas)!.get(Gas)!.metals, 0.01);
+  assert.equal(world.get(Measurements)!.gasMass, 4e6);
+  show(20, 5);
+  runSchedule(world);
+  runSchedule(world);
+  assert.ok(world.get(Time)!.elapsed > 0);
+  world.query(R(Position, Velocity)).each((p, v) => {
+    assert.ok(Number.isFinite(p.x + p.y + p.z + v.x + v.y + v.z));
+  });
+});
+
+await test('a lone gas particle keeps a finite visible size after the others leave', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  world.spawn(BlackHole);
+  const { setParticleCounts } = cosmosActions(world);
+  setParticleCounts({ gas: 100 });
+  runSchedule(world);
+  setParticleCounts({ gas: 1 });
+  const cloud = world.queryFirst(Gas)!;
+  const radius = cloud.get(Gas)!.smoothing;
+  for (let i = 0; i < 5; i++) runSchedule(world);
+  assert.equal(cloud.get(Gas)!.smoothing, radius);
+  assert.ok(cloud.get(Gas)!.density > 0);
 });
 
 await test('a frame keeps its sprite data and sends each flash once', (t) => {
