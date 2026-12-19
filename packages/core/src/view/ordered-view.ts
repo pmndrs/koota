@@ -242,6 +242,10 @@ class SortedSource extends OrderedSource {
     this.sorter = sorter;
     this.traits = traits.slice();
     this.instances = this.traits.map((trait) => ensureTraitInstance(base.ctx, trait));
+    // A comparator can depend on a tag outside the view. Keep its individual version current.
+    for (const instance of this.instances) {
+      base.ctx.bulkTags[instance.generationId] &= ~instance.bitflag;
+    }
     this.revisions = this.traits.map(() => -1);
   }
 

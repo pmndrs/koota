@@ -174,6 +174,8 @@ export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: numb
     let bits = page[slot];
     if (bits === 0) continue;
     page[slot] = 0;
+    // Removing the row already invalidates queries that could have matched these tags.
+    bits &= ~ctx.bulkTags[g];
     const traits = ctx.traitsByBit[g];
     while (bits !== 0) {
       const low = bits & -bits;

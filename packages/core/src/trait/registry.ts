@@ -85,6 +85,15 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
   setTraitInstance(ctx.traitInstances, trait, data);
   (ctx.traitsByBit[generationId] ??= [])[slot % 31] = data;
+  // A pinned tag has no record to release and no storage review that counts removals.
+  if (
+    table === undefined &&
+    traitCtx.kind === 'trait' &&
+    traitCtx.type === 'tag' &&
+    traitCtx.pinned &&
+    traitCtx.machine === undefined
+  )
+    ctx.bulkTags[generationId] = (ctx.bulkTags[generationId] ?? 0) | data.bitflag;
   ctx.traits.add(trait);
   ctx.removalMasksAt = -1;
 

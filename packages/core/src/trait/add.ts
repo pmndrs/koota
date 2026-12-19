@@ -18,7 +18,6 @@ import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
-import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { addIdentifierPair } from '../identifier/ownership';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
@@ -324,6 +323,7 @@ function placeGained(
  * traits did, whatever else the program has run and whichever storage the trait was in before.
  */
 export function attachEntityTrait(
+  ctx: WorldContext,
   entity: Entity,
   trait: Trait,
   value: unknown,
@@ -331,12 +331,6 @@ export function attachEntityTrait(
 ) {
   const eid = getEntityId(entity);
   const pageIndex = eid >>> 10;
-  const ctx = sharedPageOwners[pageIndex];
-  if (ctx === null) return;
-  if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyAttachTrait, entity, config, undefined);
-    return;
-  }
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance !== undefined && !ctx.unsettled && instance.quiet) {
     const page = instance.masks[pageIndex];
@@ -358,7 +352,7 @@ export function attachEntityTrait(
       }
     }
   }
-  runCommand(ctx, applyAttachTrait, entity, config, undefined);
+  runRootCommand(ctx, applyAttachTrait, entity, config, undefined);
 }
 
 /**
@@ -366,7 +360,7 @@ export function attachEntityTrait(
  * and after promotion. Table work stays out of line so it does not consume settleWorld's inlining
  * budget ahead of sparse adds.
  */
-function applyAttachTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+export function applyAttachTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   const bare = typeof config === 'function';
   const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);
