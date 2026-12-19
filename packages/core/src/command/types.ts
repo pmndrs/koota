@@ -3,7 +3,14 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 /** Applies one structural change to one entity. */
-export type Command = (ctx: WorldContext, entity: Entity, a: any, b: any) => void;
+export type Command = {
+  (ctx: WorldContext, entity: Entity, a: any, b: any): void;
+  /**
+   * Apply consecutive entries in order, validating each target as it is reached.
+   * Stop before any entry that can call user code or throw. Return its offset or the wave end.
+   */
+  consume?: (ctx: WorldContext, head: number, end: number) => number;
+};
 
 /**
  * Work that needs the world at rest, with no scope open and every command applied. It returns

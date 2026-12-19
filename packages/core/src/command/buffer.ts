@@ -53,6 +53,26 @@ export function failDefer(ctx: WorldContext, error: unknown): never {
   throw error;
 }
 
+/**
+ * For commands whose only input is a target, pass each result to the next matching command.
+ * Returning undefined leaves the current target untouched for normal dispatch.
+ */
+export /* @inline */ function consumeTargets<T>(
+  ctx: WorldContext,
+  head: number,
+  end: number,
+  consume: (ctx: WorldContext, entity: Entity, previous: T | undefined) => T | undefined
+) {
+  const commands = ctx.commands;
+  const apply = commands[head];
+  let previous: T | undefined;
+  for (; head < end && commands[head] === apply; head += 4) {
+    previous = consume(ctx, commands[head + 1] as Entity, previous);
+    if (previous === undefined) break;
+  }
+  return head;
+}
+
 /** Logs a command for one entity. One that names no entity takes the world entity. */
 export function deferCommand(
   ctx: WorldContext,
@@ -126,12 +146,20 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           );
         }
         const end = ctx.commandCount;
-        for (; head < end; head += 4) {
-          const entity = commands[head + 1] as Entity;
+        while (head < end) {
+          const apply = commands[head] as Command;
+          if (apply.consume !== undefined && head + 4 < end && commands[head + 4] === apply) {
+            head = apply.consume(ctx, head, end);
+            // A different command can start its own group. A declined target goes through below.
+            if (head === end || commands[head] !== apply) continue;
+          }
+          const at = head;
+          head += 4;
+          const entity = commands[at + 1] as Entity;
           // A spawn targets its own reservation. Later commands see the live handle or a stale id.
           if (!isEntityAllocated(ctx.entityIndex, entity)) continue;
           try {
-            (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
+            apply(ctx, entity, commands[at + 2], commands[at + 3]);
           } catch (error) {
             failure ??= { error };
           }

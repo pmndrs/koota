@@ -55,6 +55,35 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
   return true;
 }
 
+/** World-wide observers must see every removal in order. */
+export /* @inline */ function canReleaseRows(ctx: WorldContext) {
+  return (
+    ctx.entityDestroySubscriptions.size === 0 &&
+    ctx.notQueries.length === 0 &&
+    ctx.entitySubscribedInstances.size === 0
+  );
+}
+
+/** Targets and observed or special sparse traits need individual removal. */
+export /* @inline */ function canReleaseEntity(
+  ctx: WorldContext,
+  page: number,
+  offset: number,
+  checkSparse: boolean
+) {
+  return (
+    !ctx.targetFlags[page]?.[offset] &&
+    ctx.targetQueries[page]?.[offset] === undefined &&
+    (!checkSparse || holdsQuietMembership(ctx, page, offset << 2))
+  );
+}
+
+/** Versions signal a change since the last read. One increment covers a group with no reads. */
+export /* @inline */ function invalidateTraits(archetype: Archetype) {
+  const instances = archetype.instances;
+  for (let i = 0; i < instances.length; i++) instances[i].version++;
+}
+
 /**
  * Release rows from first to the end of each table when there are no hooks, query events or
  * dependents to process. Check every source table before releasing the first row.
@@ -64,36 +93,21 @@ export function destroyArchetypeEntities(
   archetypes: Archetype[],
   first = 0
 ): boolean {
-  if (
-    ctx.entityDestroySubscriptions.size !== 0 ||
-    ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0
-  ) {
-    return false;
-  }
-  const { targetFlags, targetQueries } = ctx;
-  // A world where no entity was ever a target and nothing loud is kept by entity id has no
-  // entity to ask.
-  const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
+  if (!canReleaseRows(ctx)) return false;
   const loud = joinRemovalWords(ctx, 1) !== 0;
+  const inspect = loud || ctx.targetFlags.length !== 0 || ctx.targetQueries.length !== 0;
   const kept = ctx.removalWords.length !== 0;
   for (let n = 0; n < archetypes.length; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
     if (entities.length <= first) continue;
     if (!isArchetypeQuiet(archetype)) return false;
-    if (!targeted && !loud) continue;
+    if (!inspect) continue;
     for (let i = first; i < entities.length; i++) {
       const eid = getEntityId(entities[i]);
       const pageId = eid >>> 10;
       const offset = eid & 1023;
-      if (
-        targetFlags[pageId]?.[offset] ||
-        targetQueries[pageId]?.[offset] !== undefined ||
-        (loud && !holdsQuietMembership(ctx, pageId, offset << 2))
-      ) {
-        return false;
-      }
+      if (!canReleaseEntity(ctx, pageId, offset, loud)) return false;
     }
   }
   const graph = ctx.archetypes;
@@ -102,8 +116,7 @@ export function destroyArchetypeEntities(
     const archetype = archetypes[n];
     const entities = archetype.entities;
     if (entities.length <= first) continue;
-    const instances = archetype.instances;
-    for (let i = 0; i < instances.length; i++) instances[i].version++;
+    invalidateTraits(archetype);
     for (let i = first; i < entities.length; i++) {
       const entity = entities[i];
       if (kept) {

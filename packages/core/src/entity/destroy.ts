@@ -2,7 +2,7 @@ import { isArchetypeQuiet, trackingReaderSlots } from '../archetype/graph';
 import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { runCommand } from '../command/buffer';
+import { consumeTargets, runCommand } from '../command/buffer';
 import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeMachineTrait } from '../machine/transitions';
@@ -18,12 +18,12 @@ import {
   clearDyingTraitMembership,
   dropDeclinedMembership,
   dropQuietMembership,
-  holdsQuietMembership,
   joinRemovalWords,
 } from '../trait/membership';
 import { emitTraitRemoval } from '../trait/remove';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { canReleaseEntity, canReleaseRows, invalidateTraits } from './destroy-batch';
 import {
   releaseReservation,
   assertAllocatedOrWorldDestroyed,
@@ -57,41 +57,38 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
   runCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
 }
 
-/** The destroy as a command. Most entities leave by the short path and the rest by the cascade. */
+/** An immediate command or one that could not continue a quiet run. */
 export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
-  if (!destroyQuietEntity(ctx, entity)) destroyCascade(ctx, entity);
+  if (!canReleaseRows(ctx) || !releaseEntity(ctx, entity, undefined)) destroyCascade(ctx, entity);
 }
 
+/** The world checks hold until a hook or cascade can change who listens. */
+applyDestroyEntity.consume = function (ctx: WorldContext, head: number, end: number) {
+  return canReleaseRows(ctx) ? consumeTargets(ctx, head, end, releaseEntity) : head;
+};
+
 /**
- * Plain traits with no observers to notify can release their row and id directly. An unwatched
- * tracking query also needs to forget the entity if it is in the last batch. Check all sparse
- * memberships before evicting anything so the cascade can still run on an intact entity.
+ * A row swap can move the next entity. Resolve its location in turn and check every membership
+ * before evicting a tracking result, so a cascade still finds the entity intact.
  */
-function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
+function releaseEntity(
+  ctx: WorldContext,
+  entity: Entity,
+  previous: Archetype | undefined
+): Archetype | undefined {
+  if (!isEntityAlive(ctx.entityIndex, entity)) return;
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const offset = eid & 1023;
-  const flags = ctx.targetFlags[pageId];
-  if (
-    (flags !== undefined && flags[offset] !== 0) ||
-    ctx.entityDestroySubscriptions.size !== 0 ||
-    ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0 ||
-    ctx.targetQueries[pageId]?.[offset] !== undefined ||
-    !isEntityAlive(ctx.entityIndex, entity)
-  ) {
-    return false;
-  }
+  if (!canReleaseEntity(ctx, pageId, offset, true)) return;
   const archetype = getArchetype(ctx.archetypes, entity);
-  const slot = offset << 2;
-  const instances = archetype.instances;
-  if (!holdsQuietMembership(ctx, pageId, slot)) return false;
-  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
-  dropQuietMembership(ctx, eid, pageId, slot);
+  const quiet = archetype === previous ? archetype.quiet : isArchetypeQuiet(archetype);
+  if (!quiet && !releaseTrackedRow(archetype, entity)) return;
+  if (archetype !== previous) invalidateTraits(archetype);
+  dropQuietMembership(ctx, eid, pageId, offset << 2);
   releaseRow(ctx.archetypes, eid);
   freeEntity(ctx.entityIndex, entity);
-  return true;
+  return archetype;
 }
 
 /** Unwatched readers can still hold the entity in their exposed batches. */

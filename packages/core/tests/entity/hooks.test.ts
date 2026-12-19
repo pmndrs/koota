@@ -141,6 +141,27 @@ describe('entity hooks', () => {
       }
     );
 
+    it('honors a destroy listener added by an earlier deferred removal', () => {
+      const Marker = trait();
+      const first = world.spawn(Position);
+      const marker = world.spawn(Marker);
+      const next = world.spawn(Position);
+      const last = world.spawn(Position);
+      const seen: Entity[] = [];
+      world.onRemove(Marker, () => {
+        world.onEntityDestroy((entity) => seen.push(entity));
+      });
+
+      world.defer(() => {
+        first.destroy();
+        marker.destroy();
+        next.destroy();
+        last.destroy();
+      });
+
+      expect(seen).toEqual([next, last]);
+    });
+
     it('should fire once per entity when a subscriber destroys a queued entity', () => {
       const ChildOf = relation({ autoDestroy: 'orphan' });
 
