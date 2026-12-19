@@ -1270,7 +1270,7 @@ const updateMovement = system((world) => {
 updateMovement(world)
 ```
 
-Systems are optional. You can also use plain functions.
+You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
 ### Query tips for the curious
 

@@ -82,7 +82,7 @@ actions(world).spawnPlayer()
 - A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
 - Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
 - Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
-- Systems are optional. You can also use plain functions.
+- You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
 **Reading and writing**
 

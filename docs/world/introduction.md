@@ -158,7 +158,7 @@ Systems still share query membership and tracking history. If two systems need t
 > [!NOTE]
 > Create each system once at module scope. The world keeps its query views until reset or destruction. In an async system, the scope ends at the first `await`.
 
-Systems are optional. You can also use plain functions.
+You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
 ## Reset and destroy
 
