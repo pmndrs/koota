@@ -2,6 +2,7 @@ import { createArchetypeGraph } from '../archetype/graph';
 import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
+import { clearSpawnLists } from '../archetype/spawn-list';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
@@ -592,8 +593,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
-      graph.spawnLists.fill(undefined);
-      graph.lastSpawnList = undefined;
+      clearSpawnLists(graph);
       graph.leaving = undefined;
       graph.leavingId = -1;
       const batch = ctx.writeBatch;
