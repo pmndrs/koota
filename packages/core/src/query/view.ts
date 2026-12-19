@@ -11,7 +11,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { ensureViewBinding } from '../view/binding';
+import { bindQueryView, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -128,14 +128,9 @@ class View implements QueryView<any> {
     removeTraitsFromView(this, traits);
   }
 
-  /**
-   * Views are cached per binding on the query, so selecting every frame allocates nothing. A
-   * selection of a system's view belongs to the same system.
-   */
+  /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    const binding = ensureViewBinding(this.ctx, this.query, params, this.binding.owner);
-    if (binding === this.binding) return this as unknown as QueryView<U>;
-    return ensureLiveView(this.ctx, this.query, binding) as unknown as QueryView<U>;
+    return ensureLiveView(this.ctx, this.query, selectViewBinding(this, params));
   }
 }
 
@@ -298,30 +293,13 @@ class RowView extends View {
 }
 
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
-function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
-  let view = binding.view as View | null;
-  if (view === null) {
-    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
-    binding.view = view;
-  }
-  return view;
-}
-
-/** A parameter list keeps its identity between runs. Each system gets its own view of it. */
-export function bindQueryView(
+function ensureLiveView<T extends QueryParameter[]>(
   ctx: WorldContext,
   query: QueryInstance,
-  params: QueryParameter[]
-): QueryView<any> {
-  const owner = ctx.system;
-  const bindings = query.viewBindings;
-  for (let i = 0; i < bindings.length; i++) {
-    const binding = bindings[i];
-    if (binding.owner === owner && binding.params === params && binding.view !== null) {
-      return binding.view as View;
-    }
-  }
-  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params, owner));
+  binding: ViewBinding
+): QueryView<T> {
+  binding.view ??= query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
+  return binding.view as unknown as QueryView<T>;
 }
 
 function runQueryInstance<T extends QueryParameter[]>(
@@ -330,7 +308,7 @@ function runQueryInstance<T extends QueryParameter[]>(
   params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
-  return bindQueryView(ctx, query, params) as QueryView<T>;
+  return ensureLiveView(ctx, query, bindQueryView(ctx, query, params));
 }
 
 function runQueryFirst(query: QueryInstance): Entity | undefined {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createAdded,
+  createQuery,
   createWorld,
   Global,
   Index,
@@ -10,6 +11,7 @@ import {
   trait,
   type World,
 } from '../../src';
+import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -21,6 +23,7 @@ describe('System', () => {
 
   beforeEach(() => {
     world = createWorld();
+    return () => world.destroy();
   });
 
   it('runs with the world and its arguments and returns the result', () => {
@@ -112,6 +115,29 @@ describe('System', () => {
     expect(velocity.x).toBe(3);
     expect(select(world).get(other).x).toBe(9);
     expect(velocity.x).toBe(3);
+  });
+
+  it('keeps selections with the system that made the view', () => {
+    const moving = createQuery(Position, Velocity);
+    const read = system((world) => world.query(moving));
+    const view = read(world);
+    const shared = world.query(moving);
+    const select = system((world) => {
+      expect(world.query(Position, Velocity)).not.toBe(view);
+      return view.select(Position);
+    });
+
+    expect(select(world)).toBe(read(world).select(Position));
+    expect(select(world)).not.toBe(shared.select(Position));
+  });
+
+  it.skipIf(!hasNativeGc())('releases an unused system while its world is alive', async () => {
+    const released = await waitForFinalization((registry) => {
+      const read = system((world) => world.query(Position));
+      read(world);
+      registry.register(read, 'system');
+    });
+    expect(released).toBe(true);
   });
 
   it('restores the enclosing view after a nested system returns or throws', () => {

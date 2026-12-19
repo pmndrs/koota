@@ -9,6 +9,8 @@ export type {
 } from './machine/types';
 export { createActions } from './actions';
 export type { Actions, ActionsInitializer, ActionRecord } from './actions';
+export { system } from './system/system';
+export type { System } from './system/types';
 export type { Entity, EntityMethods, Register } from './entity/types';
 export { getEntityId, unpackEntity } from './entity/handle';
 export {
@@ -81,8 +83,6 @@ export { getStore } from './trait/registry';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
-export { system } from './system/system';
-export type { System } from './system/types';
 export { required } from './storage/schema';
 export { setColumnStagger } from './storage/stores';
 export {

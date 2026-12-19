@@ -21,6 +21,7 @@ import type {
 import type { QueryLayoutCache, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { CursorSet, Store } from '../storage/types';
+import type { SystemScope } from '../system/types';
 import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
@@ -182,6 +183,8 @@ export type ViewBinding = {
   built: number;
   ctx: WorldContext | null;
   scope: ViewScope | null;
+  /** Selections inherit the system that first requested the view. */
+  system: SystemScope | null;
   /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
   walkBuffers: IterationBuffers[];
   walkDepth: number;
@@ -211,8 +214,6 @@ export type ViewBinding = {
   chained: boolean;
   /** The scope's row filter, which its walk of rows is compiled with. */
   filter: MarkTest | null;
-  /** The system the binding belongs to. Only queries made while that system runs find it. */
-  owner: object | null;
 };
 
 /** What a supplier's live view tells a walk of its sequence. */

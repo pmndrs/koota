@@ -1,18 +1,13 @@
 import { $internal } from '../internal';
-import type { World } from '../world/types';
-import type { System } from './types';
+import type { System, SystemScope } from './types';
 
-/**
- * Creates a system from a function of the world. While it runs, each query it makes resolves to a
- * view that belongs to the system alone, so its walks share their compiled code with no other
- * caller. A system called inside another keeps views of its own.
- */
-export function system<A extends unknown[], R>(run: (world: World, ...args: A) => R): System<A, R> {
-  return function scoped(world: World, ...args: A): R {
+/** Gives queries on this world their own views for the synchronous part of each call. */
+export function system<A extends unknown[], R>(run: System<A, R>): System<A, R> {
+  const scope = {} as SystemScope;
+  return (world, ...args) => {
     const ctx = world[$internal];
     const outer = ctx.system;
-    // The function is its own scope in every world. The views are kept by the world's queries.
-    ctx.system = scoped;
+    ctx.system = scope;
     try {
       return run(world, ...args);
     } finally {
