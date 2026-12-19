@@ -1,6 +1,5 @@
 import { growPageTable } from '../entity/page-table';
 import { listeners } from '../hook/hook';
-import type { QueryInstance } from '../query/types';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype, EMPTY_ROW_PAGE } from './space';
@@ -77,17 +76,18 @@ function hasNoListeners(instance: TraitInstance) {
 function collectReaders(archetype: Archetype): number[] | null {
   const instances = archetype.instances;
   const slots: number[] = [];
-  const seen = new Set<QueryInstance>();
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
     if (instance.quiet) continue;
     const queries = instance.trackingQueries;
     if (queries.length === 0 || !hasNoListeners(instance)) return null;
+    // A query met under an earlier trait is found by looking, since a table has few readers.
+    const earlier = slots.length;
     for (let j = 0; j < queries.length; j++) {
       const query = queries[j];
-      if (seen.has(query)) continue;
-      seen.add(query);
-      slots.push(i, j);
+      let k = 0;
+      while (k < earlier && instances[slots[k]].trackingQueries[slots[k + 1]] !== query) k += 2;
+      if (k === earlier) slots.push(i, j);
     }
   }
   return slots;

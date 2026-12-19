@@ -96,13 +96,13 @@ export type ArchetypeSpace = {
   tables: Map<number, TraitTable>;
 };
 
-/** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
 /**
  * A list of table traits with constant defaults, in the order a spawn gave them, and the
  * archetype of an entity that holds exactly those.
  */
 export type SpawnList = { traits: Trait[]; archetype: Archetype };
 
+/** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
 export type ArchetypeGraph = {
   space: ArchetypeSpace;
   /** The space's archetypes by id and its rows, held here so a read skips the space. */

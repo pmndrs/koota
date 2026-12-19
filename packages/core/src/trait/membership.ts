@@ -144,7 +144,7 @@ export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: nu
 /** Only sparse memberships set these bits. Include table traits in case their storage changes. */
 function collectRemovalMasks(ctx: WorldContext) {
   const masks = ctx.removalMasks;
-  masks.length = 0;
+  let count = 0;
   for (let g = 0; g < ctx.traitsByBit.length; g++) {
     const traits = ctx.traitsByBit[g];
     if (!traits) continue;
@@ -154,8 +154,12 @@ function collectRemovalMasks(ctx: WorldContext) {
       if (instance && (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)))
         mask |= instance.bitflag;
     }
-    if (mask) masks.push(g, mask);
+    if (mask) {
+      masks[count++] = g;
+      masks[count++] = mask;
+    }
   }
+  while (masks.length > count) masks.pop();
   ctx.removalMasksAt = listeners.revision;
 }
 
