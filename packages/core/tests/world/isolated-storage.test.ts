@@ -189,7 +189,8 @@ describe('Storage in isolated worlds', () => {
       if (observe) world.onRemove(Flag, () => {});
       for (let i = 0; i < 64; i++) world.spawn(Body, Flag);
       const bodies = world.query(Body);
-      for (let i = 0; i < 3; i++) {
+      // A removal from every body at once counts a quarter of them.
+      for (let i = 0; i < 8; i++) {
         bodies.remove(Flag);
         bodies.add(Flag);
       }

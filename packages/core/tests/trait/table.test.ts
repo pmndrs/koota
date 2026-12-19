@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWorld, getStore, Not, Self, trait, type Entity, type World } from '../../src';
+import { createWorld, getStore, Not, Self, system, trait, type Entity, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -160,6 +160,65 @@ describe('trait storage', () => {
     } finally {
       other.destroy();
     }
+  });
+
+  it('keeps a trait in tables when setup removes it from every entity at once', () => {
+    const Body = trait();
+    const Flag = trait();
+    for (let i = 0; i < 2000; i++) world.spawn(Body, Flag);
+    const bodies = world.query(Body);
+    for (let i = 0; i < 2; i++) {
+      bodies.remove(Flag);
+      bodies.add(Flag);
+    }
+
+    // A trait kept in tables splits the entities that hold it from those that do not.
+    world.spawn(Body);
+    expect(bodies.tables()).toHaveLength(2);
+  });
+
+  it('moves a trait that many entities lose in every round of systems', () => {
+    const Body = trait();
+    const Stunned = trait();
+    const bodies = world.query(Body);
+    for (let i = 0; i < 512; i++) world.spawn(Body);
+    const stun = system((given: World, round: number) => {
+      let index = 0;
+      given.query(Body, Self).each((entity) => {
+        if (index++ % 5 === round % 5) entity.add(Stunned);
+      });
+    });
+    const recover = system((given: World) => {
+      given.query(Stunned, Self).each((entity) => entity.remove(Stunned));
+    });
+
+    for (let round = 0; round < 20; round++) {
+      stun(world, round);
+      expect(world.query(Stunned)).toHaveLength(round % 5 < 2 ? 103 : 102);
+      recover(world);
+    }
+
+    stun(world, 0);
+    expect(bodies.tables()).toHaveLength(1);
+    expect(world.query(Stunned)).toHaveLength(103);
+  });
+
+  it('keeps a trait in tables when few entities lose it over many rounds of systems', () => {
+    const Body = trait();
+    const Stunned = trait();
+    const bodies = world.query(Body);
+    for (let i = 0; i < 512; i++) world.spawn(Body);
+    const target = world.spawn(Body);
+    const stun = system(() => target.add(Stunned));
+    const recover = system(() => target.remove(Stunned));
+
+    for (let round = 0; round < 3000; round++) {
+      stun(world);
+      recover(world);
+    }
+
+    stun(world);
+    expect(bodies.tables()).toHaveLength(2);
   });
 
   it('auto-promotes combinatorial unqueried tags that fragment a shared data core', () => {

@@ -265,9 +265,14 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   /**
    * How often a living entity has lost the trait while it was stored in tables, and the count at
    * which its storage is next reviewed. A steady trait is never removed, so it is never reviewed.
+   * The count halves as rounds of the app's schedule pass, from the window of 64 rounds it was
+   * last brought up to date in. A command that removes from many entities notes the count it
+   * started from.
    */
   removes: number;
   reviewAt: number;
+  removesWindow: number;
+  removesMark: number;
   /** When each holder last gained the trait. Kept while an Added query reads it. */
   addedStamps: Stamps | null;
   /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */

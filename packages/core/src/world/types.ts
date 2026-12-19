@@ -65,6 +65,12 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** The innermost system running on this world. */
   system: SystemScope | null;
+  /**
+   * How many rounds of the app's schedule have ended, and the systems that changed rows in the
+   * open one. A round ends when one of them changes rows again.
+   */
+  round: number;
+  roundSystems: Set<SystemScope>;
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */

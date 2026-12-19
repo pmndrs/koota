@@ -62,6 +62,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     version: 0,
     removes: 0,
     reviewAt: 64,
+    removesWindow: ctx.round >> 6,
+    removesMark: 0,
     addedStamps: null,
     changedStamps: null,
     generationId,

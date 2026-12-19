@@ -1811,6 +1811,8 @@ Koota can move a trait to sparse storage when entities gain and lose it often, o
 
 **Each world chooses storage independently.** Only removals and table fragmentation can trigger a move to sparse storage. A trait that moves stays sparse until a query asks for it with `tables()` or the world resets. Walks, counts, listeners and activity in other worlds cannot change when it moves. `Trait.storage` shows the declared storage, or `'table'` when none is declared.
 
+**A trait in doubt stays in tables.** Removals are weighed against how many entities the trait splits. One call that removes it from a whole query counts for a quarter of them. In a world that runs [systems](#systems), old removals count for less as the systems keep running, so a trait moves for removals that keep coming. Declare a trait sparse when you know it comes and goes.
+
 ##### Specifying storage
 
 `setStorage` prevents automatic moves. It throws if a world has already used the trait or if the trait is a machine state (always sparse).
