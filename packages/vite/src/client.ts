@@ -17,10 +17,11 @@ type ModuleState = {
   cleanup: (() => void)[];
 };
 
-function same(a: unknown, b: unknown): boolean {
+function same(a: unknown, b: unknown, kind: string): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a === 'function' && typeof b === 'function') {
-    // Factories can be written inline. Two different Koota definitions never stand for one another.
+    // A trait field factory can capture a new default even when its source is unchanged.
+    if (kind === 'trait') return false;
     return !($internal in a) && !($internal in b) && a.toString() === b.toString();
   }
   if (
@@ -34,7 +35,7 @@ function same(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.hasOwn(b, key) && same(Reflect.get(a, key), Reflect.get(b, key)))
+    keys.every((key) => Object.hasOwn(b, key) && same(Reflect.get(a, key), Reflect.get(b, key), kind))
   );
 }
 
@@ -97,6 +98,8 @@ function create(binding: Binding, factory: Factory) {
       })
     : factory(...args);
   if (kind === 'createQuery') return { ...value };
+  // Even a pinned trait can get new columns when its schema changes.
+  if (kind === 'trait') value[$internal].schemaId = value.id;
   if (storage !== undefined) value.setStorage(storage);
   return value;
 }
@@ -163,7 +166,7 @@ export function begin(
       } else if (kind === 'createQuery') {
         const query = factory(...args);
         queries.set(old.value, query);
-      } else if (!same(old.args, args)) {
+      } else if (!same(old.args, args, kind)) {
         if (kind !== 'trait') throw new Error(`${label} changed. Keeping the previous definition.`);
         migrations.push(() => prepareMigration(old.value, args[0], label));
         updates.push(() => {

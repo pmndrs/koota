@@ -12,7 +12,6 @@ import { holdsTrait } from '@koota/core/src/trait/membership';
 import { ensureSharedStore } from '@koota/core/src/trait/shared-records';
 import { signalStorage, trait, type WritableContext } from '@koota/core/src/trait/trait';
 import type { Trait } from '@koota/core/src/trait/types';
-import { createLookup } from '@koota/core/src/view/lookup';
 
 function compatible(a: unknown, b: unknown): boolean {
   if (a instanceof NumericField || b instanceof NumericField) {
@@ -101,6 +100,7 @@ export function prepareMigration(current: Trait, input: TraitSchema, label: stri
     const { createStore, add, set, get, getInto, remove, cursor, rowAccessors, direct, required } =
       fresh;
     Object.assign(context, {
+      schemaId: fresh.id,
       createStore,
       add,
       set,
@@ -136,12 +136,6 @@ export function prepareMigration(current: Trait, input: TraitSchema, label: stri
         if (node.instances.includes(instance)) node.columns = createColumnSet(node.instances);
       }
       retireQueryLookups(ctx);
-      // A pinned trait's lookup omits the storage move check.
-      for (const query of ctx.queriesHashMap.values()) {
-        for (const { view, instances } of query.viewBindings) {
-          if (view && instances.includes(instance)) view.get = createLookup(view);
-        }
-      }
     }
   };
 }

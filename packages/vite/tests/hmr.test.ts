@@ -203,6 +203,35 @@ describe('module updates', () => {
 });
 
 describe('field migration', () => {
+  it.each(['table', 'sparse'])(
+    'keeps cached %s lookups on the right row when tuples change',
+    (storage) => {
+      const module = moduleScope();
+      const world = createWorld();
+      function load(schema: object) {
+        const update = module.load();
+        const Position = update.wrap('Position', 'trait', trait, undefined, storage)(schema);
+        update.commit();
+        return Position;
+      }
+      const Position = load({ x: 0 });
+      const first = world.spawn(Position);
+      const second = world.spawn(Position);
+      const view = world.query(Position);
+      const { get } = view;
+      load({ x: 0, xy: f32([0, 0]) });
+      second.set(Position, { xy: [2, 3] });
+      expect(view.get(second).xy.read()).toEqual([2, 3]);
+      get(second).xy.$0 = 7;
+      expect(first.get(Position).xy).toEqual([0, 0]);
+      expect(second.get(Position).xy).toEqual([7, 3]);
+      load({ x: 0 });
+      get(second).x = 9;
+      expect(second.get(Position)).toEqual({ x: 9 });
+      world.destroy();
+    }
+  );
+
   for (const storage of ['table', 'sparse'] as const)
     it(`preserves live ${storage} records, queries and membership across worlds`, () => {
       const module = moduleScope();
@@ -250,22 +279,30 @@ describe('field migration', () => {
       }
     });
 
-  it('uses a new factory on spawn without replacing existing objects', () => {
+  it('uses new factory closures on spawn without replacing existing objects', () => {
     const module = moduleScope();
     const world = createWorld();
     function load(color: string) {
       const update = module.load();
       const Material = update.wrap('Material', 'trait', trait)(() => ({ color }));
+      const Style = update.wrap('Style', 'trait', trait)({ fill: () => ({ color }) });
       update.commit();
-      return Material;
+      return { Material, Style };
     }
-    const Material = load('red');
-    const first = world.spawn(Material);
+    const { Material, Style } = load('red');
+    const first = world.spawn(Material, Style);
     const original = first.get(Material);
-    expect(load('blue')).toBe(Material);
+    const fill = first.get(Style).fill;
+    const next = load('blue');
+    expect(next.Material).toBe(Material);
+    expect(next.Style).toBe(Style);
     expect(first.get(Material)).toBe(original);
+    expect(first.get(Style).fill).toBe(fill);
     expect(original).toEqual({ color: 'red' });
-    expect(world.spawn(Material).get(Material)).toEqual({ color: 'blue' });
+    expect(fill).toEqual({ color: 'red' });
+    const second = world.spawn(Material, Style);
+    expect(second.get(Material)).toEqual({ color: 'blue' });
+    expect(second.get(Style).fill).toEqual({ color: 'blue' });
     world.destroy();
   });
 

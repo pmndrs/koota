@@ -117,6 +117,8 @@ export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 
 export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> & {
   readonly id: number;
+  /** For a replaceable schema, the definition whose accessors are currently in use. */
+  readonly schemaId?: number;
   readonly sharedMask: SharedMaskSlot;
   /**
    * For a trait stored by entity id, the one store every world that shares entity ids uses.
