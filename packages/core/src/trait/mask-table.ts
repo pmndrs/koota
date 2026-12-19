@@ -8,8 +8,12 @@ import type { Trait } from './types';
 /**
  * The layout of ctx.entityMasks. Four words per entity. The first holds the traits stored by
  * entity id that the entity holds, since a table trait is recorded by the entity's row. The
- * other three are spare, kept so a slot is found by a shift. Entity slots are shift-indexed as (eid & 1023) << 2. A word covers 31 traits, one
- * mask generation.
+ * other three are spare, kept so a slot is found by a shift. Entity slots are shift-indexed as
+ * (eid & 1023) << 2. A word covers 31 traits, one mask generation.
+ *
+ * A bit is an address. Whoever registers a trait first decides it, and that can be a reader, so
+ * nothing an app can observe follows the order of bits. Work it can observe goes through traits
+ * in the order they were defined, as the traits of an archetype and the relations of a world are.
  *
  * Worlds with entity methods share one table per generation and one slot per trait. A page of
  * ids has one owner, so an entity method can read the trait's bit directly. Isolated worlds

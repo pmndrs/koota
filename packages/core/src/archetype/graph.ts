@@ -225,6 +225,7 @@ function registerArchetype(
   words: number[],
   instances: TraitInstance[]
 ): Archetype {
+  instances.sort((a, b) => a.trait.id - b.trait.id);
   const to = createArchetype(claimArchetypeId(graph.space), words, instances);
   addMarkColumns(graph, to);
   graph.byId[to.id] = to;

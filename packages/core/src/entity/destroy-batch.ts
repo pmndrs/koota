@@ -57,12 +57,14 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
 
 /**
  * Release rows from first to the end of each table when there are no hooks, query events or
- * dependents to process. Check every source table before releasing the first row.
+ * dependents to process. Free handles in the same order as individual destroys. A partial
+ * destroy starts at the last row and a full destroy starts at the first.
  */
 export function destroyArchetypeEntities(
   ctx: WorldContext,
   archetypes: Archetype[],
-  first = 0
+  first = 0,
+  lastFirst = false
 ): boolean {
   if (
     ctx.entityDestroySubscriptions.size !== 0 ||
@@ -104,8 +106,9 @@ export function destroyArchetypeEntities(
     if (entities.length <= first) continue;
     const instances = archetype.instances;
     for (let i = 0; i < instances.length; i++) instances[i].version++;
-    for (let i = first; i < entities.length; i++) {
-      const entity = entities[i];
+    const last = entities.length - 1;
+    for (let i = first; i <= last; i++) {
+      const entity = entities[lastFirst ? first + last - i : i];
       if (kept) {
         const eid = getEntityId(entity);
         dropQuietMembership(ctx, eid, eid >>> 10, (eid & 1023) << 2);

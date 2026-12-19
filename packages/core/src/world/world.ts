@@ -125,6 +125,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyId: 0,
     moveFlips: [],
     dyingHeld: [],
+    dyingTraits: [],
     subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],

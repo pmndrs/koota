@@ -77,6 +77,8 @@ export type WorldContext = {
   moveFlips: number[];
   /** What the entity being destroyed held when its destroy began, by mask generation. */
   dyingHeld: number[];
+  /** The traits of that entity in the order of definition. Entries past its own are left over. */
+  dyingTraits: TraitInstance[];
   /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
   subscribedQueryCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside a batch. */

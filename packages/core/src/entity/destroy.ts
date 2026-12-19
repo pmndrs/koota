@@ -19,6 +19,7 @@ import {
   dropDeclinedMembership,
   dropQuietMembership,
   holdsQuietMembership,
+  holdsTrait,
   joinRemovalWords,
 } from '../trait/membership';
 import { emitTraitRemoval } from '../trait/remove';
@@ -152,21 +153,26 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       for (let g = 0; g < entityMasks.length; g++) {
         ctx.dyingHeld[g] = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
       }
-      if (joinRemovalWords(ctx, 3) !== 0) emitEntityRemovals(ctx, entity);
+      const count = listDyingTraits(ctx, archetype, pageId, slot);
+      const dying = ctx.dyingTraits;
+      if (joinRemovalWords(ctx, 3) !== 0) {
+        for (let i = 0; i < count; i++) {
+          const instance = dying[i];
+          // A machine also tells the subscribers of its states.
+          if (instance.removeHook.count !== 0 || instance.trait[$internal].kind === 'machine') {
+            emitTraitRemoval(ctx, entity, instance);
+          }
+        }
+      }
       // The write and reconcile phases. A relation, an identifier and a machine release their own
       // state first. All are stored by entity id. The removal of one can take another with it
-      // before its turn, so the word is read again after each.
-      for (let g = 0; g < entityMasks.length; g++) {
-        const page = entityMasks[g][pageId];
-        const traitsByBit = ctx.traitsByBit[g];
-        let rest = page[slot];
-        while (rest !== 0) {
-          const low = rest & -rest;
-          const instance = traitsByBit[31 - Math.clz32(low)];
-          if (instance.trait[$internal].kind !== 'trait') {
+      // before its turn, so each is looked up again.
+      if (count !== archetype.instances.length) {
+        for (let i = 0; i < count; i++) {
+          const instance = dying[i];
+          if (instance.trait[$internal].kind !== 'trait' && holdsTrait(ctx, eid, instance)) {
             removeSpecialDyingTrait(ctx, entity, instance);
           }
-          rest = page[slot] & ~(low | (low - 1));
         }
       }
       // The archetype stops listing the entity, and each plain trait then leaves and its queries
@@ -174,19 +180,14 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       // around it.
       holdDyingRow(ctx.archetypes, entity);
       leaving = entity;
-      for (let g = 0; g < entityMasks.length; g++) {
-        const traitsByBit = ctx.traitsByBit[g];
-        let rest = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
-        while (rest !== 0) {
-          const low = rest & -rest;
-          rest &= ~low;
-          const instance = traitsByBit[31 - Math.clz32(low)];
-          // A removal that declined keeps its bit. It is cleared with the rest below.
-          const context = instance.trait[$internal];
-          if (context.kind !== 'trait') continue;
-          if (context.remove !== noop) context.remove(eid, instance.store);
-          finishDyingTraitRemoval(ctx, entity, instance);
-        }
+      for (let i = 0; i < count; i++) {
+        const instance = dying[i];
+        const context = instance.trait[$internal];
+        // A removal that declined keeps its bit. It is cleared with the rest below.
+        if (context.kind !== 'trait') continue;
+        if (!instance.splits && !holdsTrait(ctx, eid, instance)) continue;
+        if (context.remove !== noop) context.remove(eid, instance.store);
+        finishDyingTraitRemoval(ctx, entity, instance);
       }
       releaseRow(ctx.archetypes, eid);
       freeEntity(ctx.entityIndex, entity);
@@ -218,6 +219,33 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       entityQueue.length = 0;
     }
   }
+}
+
+/**
+ * Lists what a dying entity holds in ctx.dyingTraits and returns how many there are. The cascade,
+ * the remove hooks and the query exits follow the list, so it is in the order the traits were
+ * defined. An archetype keeps its traits that way, and each trait kept by entity id is put in its
+ * place among them.
+ */
+function listDyingTraits(
+  ctx: WorldContext,
+  archetype: Archetype,
+  pageId: number,
+  slot: number
+): number {
+  const dying = ctx.dyingTraits;
+  const instances = archetype.instances;
+  let count = instances.length;
+  for (let i = 0; i < count; i++) dying[i] = instances[i];
+  for (let g = 0; g < ctx.entityMasks.length; g++) {
+    for (let word = ctx.entityMasks[g][pageId][slot]; word !== 0; word &= word - 1) {
+      const instance = ctx.traitsByBit[g][31 - Math.clz32(word & -word)];
+      let at = count++;
+      for (; at > 0 && dying[at - 1].trait.id > instance.trait.id; at--) dying[at] = dying[at - 1];
+      dying[at] = instance;
+    }
+  }
+  return count;
 }
 
 /**
@@ -255,22 +283,6 @@ function releaseDyingEntity(ctx: WorldContext, entity: Entity) {
 
 function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
   for (const sub of ctx.entityDestroySubscriptions) sub(entity);
-}
-
-/**
- * The notify phase of destroy. Every trait the entity holds tells its remove subscribers while
- * the entity still holds everything. Only a trait that has a remove subscriber is looked at.
- * Hooks run under the defer scope, so what the entity holds stands still through it.
- */
-function emitEntityRemovals(ctx: WorldContext, entity: Entity) {
-  const words = ctx.removalWords;
-  const held = ctx.dyingHeld;
-  for (let i = 0; i < words.length; i += 4) {
-    const traitsByBit = ctx.traitsByBit[words[i]];
-    for (let word = held[words[i]] & words[i + 3]; word !== 0; word &= word - 1) {
-      emitTraitRemoval(ctx, entity, traitsByBit[31 - Math.clz32(word & -word)]);
-    }
-  }
 }
 
 /** A machine, an identifier and a relation each remove their own trait from a dying entity. */

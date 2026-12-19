@@ -116,7 +116,12 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 }
 
 function registerRelation(ctx: WorldContext, instance: TraitInstance) {
-  ctx.relations.push(instance.trait[$internal].relation!);
+  const relations = ctx.relations;
+  const relation = instance.trait[$internal].relation!;
+  // Cascades visit relations in list order. An early query must not choose who dies first.
+  let at = relations.length;
+  while (at > 0 && relations[at - 1][$internal].trait.id > instance.trait.id) at--;
+  relations.splice(at, 0, relation);
 }
 
 export const relation = createRelation;
