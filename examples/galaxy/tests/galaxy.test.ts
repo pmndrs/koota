@@ -22,6 +22,7 @@ import { coolGas } from '../src/cooling/systems';
 import { attachSprites, spriteActions } from '../src/frontends/webgpu/actions';
 import { drawBlackHoles } from '../src/frontends/webgpu/black-holes';
 import { createCamera, updateCamera } from '../src/frontends/webgpu/camera';
+import { haloBlend } from '../src/frontends/webgpu/dark-matter';
 import { FLOW_LENGTH, FLOW_SIZE } from '../src/frontends/webgpu/gas-flow';
 import { createPlayback } from '../src/frontends/webgpu/playback';
 import { nuclearDetail, nuclearSamples, type Renderer } from '../src/frontends/webgpu/renderer';
@@ -68,6 +69,10 @@ import { Workers } from '../src/workers/traits';
 
 // A body partway through a step that began at tick zero and ends at the given tick
 const stepTo = (end: number) => [Clock({ end }), Rung(Math.log2(end))] as const;
+
+await test('dark matter blends from particles to density as the visible span doubles', () => {
+  assert.deepEqual([24, 48, 96, 192, 384, 768].map(haloBlend), [0, 0, 1 / 3, 2 / 3, 1, 1]);
+});
 
 await test('the approach passes nearby stars and keeps magnifying the distant field', () => {
   const camera = createCamera();
@@ -1033,6 +1038,31 @@ await test('a frame keeps its sprite data and sends each flash once', (t) => {
   const next = snapshot(world, true, sent.data);
   assert.equal(next.darkMatter, 1);
   assert.equal(next.bursts.length, 0);
+});
+
+await test('the halo map receives the mass at each displayed dark matter position', (t) => {
+  const world = createWorld();
+  t.after(() => world.destroy());
+  const first = world.spawn(DarkMatter, Position({ x: 1 }), Mass({ value: 23 }));
+  const second = world.spawn(DarkMatter, Position({ x: 2 }), Mass({ value: 41 }), Velocity);
+  spriteActions(world).attach();
+  const data = new Float32Array(10);
+  function halo() {
+    const { uploads, darkMatter } = snapshot(world, true, data);
+    const positions = uploads.find((c) => c.column === 'position')!.values;
+    const masses = uploads.find((c) => c.column === 'state')!.values;
+    return Array.from({ length: darkMatter }, (_, i) => [positions[3 * i], masses[i]]).sort(
+      (a, b) => a[0] - b[0]
+    );
+  }
+  assert.deepEqual(halo(), [
+    [1, 23],
+    [2, 41],
+  ]);
+  first.destroy();
+  second.set(Mass, { value: 57 });
+  assert.deepEqual(halo(), [[2, 57]]);
+  assert.equal(snapshot(world, false, data).uploads.length, 0);
 });
 
 await test('the camera target follows the galaxy through jumps of the black hole particle', (t) => {

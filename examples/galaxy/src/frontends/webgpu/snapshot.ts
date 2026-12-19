@@ -85,12 +85,7 @@ export function snapshot(
     fields: (keyof ReadonlyColumns<typeof Sprite>)[]
   ) {
     const columns = fields.map((field) => {
-      const width =
-        field === 'state'
-          ? 4
-          : field === 'position' || field === 'light' || field === 'drift'
-            ? 3
-            : 1;
+      const width = field === 'state' ? 4 : field === 'position' || field === 'drift' ? 3 : 1;
       const values = data.subarray(cursor, cursor + length * width);
       cursor += length * width;
       if (length) uploads.push({ layer, column: field, width, values });
@@ -147,9 +142,21 @@ export function snapshot(
   const nucleus = data.subarray(start, cursor);
 
   const darkMatter = world.query(Sprite, DarkMatter).select(R(Sprite));
-  if (visible) {
-    const copyHalo = collect('darkMatter', darkMatter.length, ['key', 'position', 'light', 'size']);
-    for (const [sprite, { count }, offset] of darkMatter.tables()) copyHalo(sprite, count, offset);
+  if (visible && darkMatter.length) {
+    const copyHalo = collect('darkMatter', darkMatter.length, ['key', 'position']);
+    const masses = data.subarray(cursor, cursor + darkMatter.length);
+    for (const [sprite, { id, count }, offset] of darkMatter.tables()) {
+      copyHalo(sprite, count, offset);
+      starts[id] = offset;
+    }
+    masses.fill(0);
+    for (const [mass, { id, count }] of world
+      .query(Sprite, DarkMatter, Mass)
+      .select(R(Mass))
+      .tables()) {
+      masses.set(mass.value.subarray(0, count), starts[id]);
+    }
+    uploads.push({ layer: 'darkMatter', column: 'state', width: 1, values: masses });
   }
 
   const holes = world

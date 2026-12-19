@@ -62,8 +62,8 @@ self.onmessage = ({ data: request }: MessageEvent<FrameRequest>) => {
     measureGalaxy(world, true);
   }
   if (counts || stepped || visible !== darkMatter || !data.length) {
-    // Gas needs 12 floats, a star with an orbit needs 16 and dark matter needs 8.
-    const capacity = 16 * MAX_GAS_COUNT + 8 * MAX_DARK_MATTER_COUNT;
+    // Gas needs 12 floats, a star with an orbit needs 16 and dark matter needs 5.
+    const capacity = 16 * MAX_GAS_COUNT + 5 * MAX_DARK_MATTER_COUNT;
     if (!data.length) reply.data = new Float32Array(capacity + FLOW_LENGTH);
     reply.frame = snapshot(
       world,

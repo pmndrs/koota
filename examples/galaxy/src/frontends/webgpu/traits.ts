@@ -35,11 +35,10 @@ export const Flash = trait({
  *
  * Gas and stars are lit on the GPU. Gas is sent as it is: its size is the width of its kernel and
  * its state is its mass density, internal energy per unit mass, metal mass fraction and mass. A
- * star is lit from its age. Only dark matter is given its light here.
+ * star is lit from its age. Dark matter uses its position and mass.
  */
 export const Sprite = trait({
   position: f32([0, 0, 0]),
-  light: f32([0, 0, 0]),
   size: f32(0),
   key: f32(-1),
   // Stellar age in Myr and the radius of the parent gas kernel in kpc.
