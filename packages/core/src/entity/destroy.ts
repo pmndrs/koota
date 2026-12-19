@@ -1,5 +1,5 @@
 import { isArchetypeQuiet, trackingReaderSlots } from '../archetype/graph';
-import { getArchetype, holdDyingRow, releaseRow } from '../archetype/rows';
+import { getArchetype, holdDyingRow, releaseDyingRow, releaseRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
@@ -18,6 +18,7 @@ import {
   clearDyingTraitMembership,
   dropDeclinedMembership,
   dropQuietMembership,
+  getRemovalWords,
   holdsQuietMembership,
   joinRemovalWords,
 } from '../trait/membership';
@@ -85,11 +86,13 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   const archetype = getArchetype(ctx.archetypes, entity);
   const slot = offset << 2;
   const instances = archetype.instances;
-  if (!holdsQuietMembership(ctx, pageId, slot)) return false;
+  // A world that keeps nothing by entity id has no words and nothing to ask or drop.
+  const kept = getRemovalWords(ctx).length !== 0;
+  if (kept && !holdsQuietMembership(ctx, pageId, slot)) return false;
   if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
-  dropQuietMembership(ctx, eid, pageId, slot);
-  releaseRow(ctx.archetypes, eid);
+  if (kept) dropQuietMembership(ctx, eid, pageId, slot);
+  releaseRow(ctx.archetypes, archetype, eid);
   freeEntity(ctx.entityIndex, entity);
   return true;
 }
@@ -188,7 +191,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
           finishDyingTraitRemoval(ctx, entity, instance);
         }
       }
-      releaseRow(ctx.archetypes, eid);
+      releaseDyingRow(ctx.archetypes, entity);
       freeEntity(ctx.entityIndex, entity);
 
       if (ctx.notQueries.length !== 0) exitTraitlessQueries(ctx, entity);
@@ -228,7 +231,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
 function releaseDyingEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const words = getArchetype(ctx.archetypes, entity).words;
-  releaseRow(ctx.archetypes, eid);
+  releaseDyingRow(ctx.archetypes, entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
   const entityMasks = ctx.entityMasks;
