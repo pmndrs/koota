@@ -140,13 +140,13 @@ export class ListView extends EntityView {
   select(...params: QueryParameter[]): ListView;
   select(...params: QueryParameter[]): ListView {
     const { ctx, source } = this;
-    const { scope } = this.binding;
+    const { scope, owner } = this.binding;
     for (const view of source.views) {
       if (matchesViewBinding(ctx, scope, params, view.binding)) return view;
     }
     // A selection shares the sequence. Only the relation owner can edit it.
     const View = source instanceof SortedSource ? SortedView : ListView;
-    const view = new View(ctx, source, ensureViewBinding(ctx, scope, params));
+    const view = new View(ctx, source, ensureViewBinding(ctx, scope, params, owner));
     source.views.push(view);
     return view;
   }

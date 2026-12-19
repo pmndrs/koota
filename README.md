@@ -1269,7 +1269,7 @@ updateMovement(world)
 ```
 
 > 👉 **What a system changes**<br>
-> A system reads and writes the world like any function. What differs is that [its walks are its own](docs/world/introduction.md#systems). Functions that walk one query with different callbacks share a compiled walk and slow each other down several times over. A system's walks are compiled for it alone.
+> Create each system once. Your app decides when it runs. Koota gives each system [its own query views](docs/world/introduction.md#systems), so systems that use different callbacks on the same query can each have a specialized loop. Query membership and tracking history stay shared.
 
 ### Query tips for the curious
 

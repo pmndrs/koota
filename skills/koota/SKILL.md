@@ -80,7 +80,7 @@ actions(world).spawnPlayer()
 **Systems**
 
 - Create a system once at module level with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Never create one per frame or in a loop, since each keeps compiled walks.
-- A plain `function update(world: World)` still works. Functions that walk the same query with different callbacks share one walk and slow each other down, which `system` avoids.
+- A plain `function update(world: World)` still works. The app schedules calls. Systems get their own views of a query and share its membership and tracking history. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
 
 **Reading and writing**
 

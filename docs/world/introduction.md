@@ -147,14 +147,14 @@ const updateMovement = system((world, speed) => {
 updateMovement(world, 2)
 ```
 
-A system reads and writes the world like any function. While it runs, the queries it makes are its own.
+Your app decides when to call each system and in what order. While a system runs, queries on its world return views specific to that system. Koota can compile a separate walk for each system even when two systems use different callbacks on the same query.
 
-Koota compiles a walk for each query. Functions that walk one query with different callbacks share that walk and slow each other down several times over. A system gets a walk of its own for each query it makes, so one never slows another.
+Selections and sorted views keep the original view's owner. A view created outside a system stays shared when used inside one. Calling another system temporarily switches to its views. On return or error, the outer system gets its own views back.
 
-A system called inside another keeps walks of its own. A query view made outside a system and walked inside one stays shared.
+Systems still share query membership and tracking history. If two systems need to consume the same additions or changes independently, give each its own `createAdded()` or `createChanged()` reader.
 
 > [!NOTE]
-> A system is made once, at module level. Each one keeps compiled walks, so do not create systems in a loop or per frame. An `async` system is its own only until its first `await`.
+> Create each system once at module scope. The world keeps its query views until reset or destruction. In an async system, the scope ends at the first `await`.
 
 ## Reset and destroy
 

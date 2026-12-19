@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Global, Index, Read, Self, system, trait, type World } from '../../src';
+import {
+  createAdded,
+  createWorld,
+  Global,
+  Index,
+  Read,
+  Self,
+  system,
+  trait,
+  type World,
+} from '../../src';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -86,27 +96,58 @@ describe('System', () => {
     expect(entity.get(Position)).toEqual({ x: 1, y: 0 });
   });
 
-  it('nests systems and still runs after one throws', () => {
-    world.spawn(Position);
-    let fail = true;
-    const inner = system((world: World) => {
-      world.query(Position).each((position) => {
-        position.y += 1;
-      });
-      if (fail) throw new Error('inner failed');
+  it('looks up a selected trait on a sorted system view', () => {
+    const entity = world.spawn(Position, Velocity({ x: 3 }));
+    const other = world.spawn(Position, Velocity({ x: 9 }));
+    const byX = (position: { x: number }) => position.x;
+    const select = (world: World) =>
+      world.query(Position, Velocity).sortBy(Position, byX).select(Velocity);
+    const first = system(select);
+    const second = system(select);
+
+    const view = first(world);
+    const velocity = view.get(entity);
+    expect(first(world)).toBe(view);
+    expect(second(world).get(other).x).toBe(9);
+    expect(velocity.x).toBe(3);
+    expect(select(world).get(other).x).toBe(9);
+    expect(velocity.x).toBe(3);
+  });
+
+  it('restores the enclosing view after a nested system returns or throws', () => {
+    const shared = world.query(Position);
+    const inner = system((world) => world.query(Position));
+    const fail = system(() => {
+      throw new Error('inner failed');
     });
-    const outer = system((world: World) => {
-      world.query(Position).each((position) => {
-        position.x += 1;
-      });
-      inner(world);
+    const outer = system((world) => {
+      const view = world.query(Position);
+      expect(inner(world)).not.toBe(view);
+      expect(world.query(Position)).toBe(view);
+      expect(() => fail(world)).toThrow('inner failed');
+      expect(world.query(Position)).toBe(view);
+      return view;
     });
 
-    expect(() => outer(world)).toThrow('inner failed');
-    fail = false;
-    outer(world);
+    const view = outer(world);
+    expect(view).not.toBe(shared);
+    expect(outer(world)).toBe(view);
+    expect(world.query(Position)).toBe(shared);
+    expect(() => fail(world)).toThrow('inner failed');
+    expect(world.query(Position)).toBe(shared);
+  });
 
-    expect(world.queryFirst(Position)!.get(Position)).toEqual({ x: 2, y: 2 });
+  it('shares the history of a tracking query across systems', () => {
+    const Added = createAdded();
+    const read = (world: World) => world.query(Added(Position)).toArray();
+    const first = system(read);
+    const second = system(read);
+
+    expect(first(world)).toEqual([]);
+    const entity = world.spawn(Position);
+    expect(first(world)).toEqual([entity]);
+    expect(second(world)).toEqual([]);
+    expect(read(world)).toEqual([]);
   });
 
   it('runs in every world and after a reset', () => {
