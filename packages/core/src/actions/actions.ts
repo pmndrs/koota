@@ -1,6 +1,6 @@
-import { $internal } from './internal';
-import type { DefinitionMeta } from './meta';
-import type { World } from './world/types';
+import { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
+import type { World } from '../world/types';
 
 let actionsId = 0;
 

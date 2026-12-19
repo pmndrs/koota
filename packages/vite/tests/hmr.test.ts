@@ -221,6 +221,134 @@ describe('module updates', () => {
     world.destroy();
   });
 
+  it('moves a listener in another module only after the query edit succeeds', () => {
+    const module = moduleScope();
+    const listeners = moduleScope();
+    const world = createWorld();
+    const A = trait();
+    const B = trait();
+    const entered: number[] = [];
+    function load(term: typeof A, x: number | string) {
+      const update = module.load();
+      const key = update.wrap('key', 'createQuery', createQuery)(term);
+      update.wrap('Point', 'trait', trait)({ x });
+      update.commit();
+      return key;
+    }
+    const key = load(A, 0);
+    const events = listeners.load();
+    events.listen(world, 'onEnter')(key, (e: number) => entered.push(e));
+    events.commit();
+    expect(() => load(B, 'invalid')).toThrow('incompatible field');
+    const first = world.spawn(A);
+    world.spawn(B);
+    expect(load(B, 0)).toBe(key);
+    world.spawn(A);
+    const second = world.spawn(B);
+    world.reset();
+    load(A, 0);
+    world.spawn(A);
+    listeners.prune();
+    world.spawn(A);
+    expect(entered).toEqual([first, second]);
+    expect(world.query(key).length).toBe(2);
+    world.destroy();
+  });
+
+  it('does not run added startup work against an existing world', () => {
+    const module = moduleScope();
+    const initial = module.load();
+    const world = initial.wrap('world', 'createWorld', createWorld)();
+    const Player = trait();
+    initial.once('player', () => world.spawn(Player));
+    initial.commit();
+    const edit = module.load();
+    expect(() => edit.once('extra', () => world.spawn(Player))).toThrow('startup');
+    expect(world.query(Player).length).toBe(1);
+    world.destroy();
+  });
+
+  it('keeps state traits available when adding a machine in a rejected edit', () => {
+    const module = moduleScope();
+    function load(addMachine: boolean, x: number | string, speed = 1) {
+      const edit = module.load();
+      const Idle = edit.wrap('Idle', 'trait', trait)();
+      const Moving = edit.wrap('Moving', 'trait', trait)({ speed });
+      const mode =
+        addMachine &&
+        edit.wrap(
+          'Mode',
+          'machine',
+          machine
+        )({
+          states: { Idle, Moving },
+          initial: Idle,
+        });
+      edit.wrap('Position', 'trait', trait)({ x });
+      edit.commit();
+      return { mode, Idle };
+    }
+    const { Idle } = load(false, 0);
+    expect(() => load(true, 'invalid')).toThrow('incompatible field');
+    expect(() => load(true, 0, 2)).toThrow('editing their schemas');
+    const { mode } = load(true, 0);
+    const world = createWorld();
+    expect(mode.current(world.spawn(mode))).toBe(Idle);
+    world.destroy();
+  });
+
+  it('rejects edits that would initialize commands against old data definitions', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const A = trait();
+    const B = trait();
+    world.spawn(A);
+    function load(term: typeof A, x: number, speed: number) {
+      const edit = module.load();
+      const key = edit.wrap('key', 'createQuery', createQuery)(term);
+      const Point = edit.wrap('Point', 'trait', trait)({ x });
+      const actions = edit.wrap(
+        'actions',
+        'createActions',
+        createActions
+      )((world: World) => {
+        const view = world.query(key);
+        const point = record(Point);
+        return { read: () => [view.length, point.x, speed] };
+      });
+      edit.commit();
+      return { key, Point, actions };
+    }
+    const { actions, key, Point } = load(A, 1, 1);
+    const { read } = actions(world);
+    expect(() => load(B, 1, 2)).toThrow('previous schema or query');
+    expect(() => load(A, 2, 2)).toThrow('previous schema or query');
+    expect(world.query(key).length).toBe(1);
+    expect(record(Point)).toEqual({ x: 1 });
+    expect(read()).toEqual([1, 1, 1]);
+    load(A, 1, 3);
+    expect(read()).toEqual([1, 1, 3]);
+    world.destroy();
+  });
+
+  it('refreshes a relation factory when the values it captures change', () => {
+    const module = moduleScope();
+    function load(speed: number) {
+      const edit = module.load();
+      const Follows = edit.wrap('Follows', 'relation', relation)({ store: () => ({ speed }) });
+      edit.commit();
+      return Follows;
+    }
+    const world = createWorld();
+    const Follows = load(1);
+    const pair = Follows(world.spawn());
+    const first = world.spawn(pair);
+    expect(load(2)).toBe(Follows);
+    expect(first.get(pair)).toEqual({ speed: 1 });
+    expect(world.spawn(pair).get(pair)).toEqual({ speed: 2 });
+    world.destroy();
+  });
+
   it('drops only module subscriptions on replacement and prune', () => {
     const module = moduleScope();
     const world = createWorld();
@@ -246,7 +374,7 @@ describe('module updates', () => {
 });
 
 describe('field migration', () => {
-  it.each(['table', 'sparse'])(
+  it.each(['table', 'sparse'] as const)(
     'keeps cached %s lookups on the right row when tuples change',
     (storage) => {
       const module = moduleScope();

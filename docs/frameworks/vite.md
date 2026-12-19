@@ -60,10 +60,14 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 | `createWorld`                                  | The same world keeps its live entities.                                                                                                                                                               |
 | `trait`                                        | The trait keeps its identity and compatible fields retain their data.                                                                                                                                 |
 | `relation`, `ordered`, `identifier`, `machine` | Unchanged definitions keep their identities, links, indexes and state.                                                                                                                                |
-| `createQuery`                                  | The next `world.query(key)` uses the new terms. Request a fresh view after changing terms.                                                                                                            |
+| `createQuery`                                  | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.                                                                |
 | `createAdded`, `createChanged`                 | Each reader keeps its history.                                                                                                                                                                        |
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
+
+Koota prepares the replacements for one module together. If a check or initializer fails, the previous definitions and listeners stay active. Correct the edit and save again to continue. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
+
+Keep action initializers free of side effects. They can run during an edit that later fails. Put mutations in the commands they return. If you change a trait schema or query terms in the same module as an active action initializer, Koota rejects the edit to avoid capturing the previous definition. Keep these declarations in separate modules and read the current query inside the command.
 
 ## Inspecting a declaration
 
@@ -89,16 +93,16 @@ export const Position = trait({ x: 5, y: 10 })
 
 Existing records keep their `x` and gain `y: 10`. Newly spawned records default to `{ x: 5, y: 10 }`. The update preserves query membership and does not emit add or remove events. It supports both table and sparse storage. Read table columns again after an edit.
 
-For a factory trait such as `trait(() => new Mesh())`, the edited factory runs on future additions. Each existing entity keeps its original object.
+For a factory trait such as `trait(() => new Mesh())`, the edited factory runs on future additions. Each existing entity keeps its original object. A relation's `store` factory works the same way for new pairs.
 
 Fields match by name. Removing a field discards its data. Renaming a field removes the old field and initializes a new one. Changing a field's type, tuple length or typed array, adding a required field without a default, switching storage or changing a tag into a record requires a fresh start.
 
-If a definition changes incompatibly, Koota reports the declaration and module in the browser console and keeps the previous definition. This also applies to renaming a declaration or changing the configuration of a relation, identifier, machine or world. Correct the edit and save again to continue, or reload manually to start with the new definitions.
+Koota reports incompatible edits in the browser console. Reload manually to use an incompatible schema, remove or rename a declaration, or change the configuration of a relation, identifier, machine or world.
 
 ## Setup and cleanup
 
-Keep startup code in a separate entry point when possible. In a module that declares a world, direct top-level `world.spawn`, `world.add`, `world.set` and `world.upsert` calls run once. Give spawned entities a name if you reorder them. Unnamed calls are matched by their order for each method.
+Keep startup code in a separate entry point when possible. In a module that declares a world, direct top-level `world.spawn`, `world.add`, `world.set` and `world.upsert` calls run once. Give spawned entities a name if you reorder them. Unnamed calls are matched by their order for each method. Adding or removing startup calls requires a fresh world. Edits to their arguments take effect on the next page load.
 
-The plugin replaces direct top-level Koota subscriptions such as `world.onAdd(Position, callback)` when the module updates and unsubscribes when Vite drops the module. Use a locally declared world or a named `world` import. Keep subscriptions inside functions, components and action initializers under your own cleanup.
+The plugin replaces direct top-level Koota subscriptions such as `world.onAdd(Position, callback)` when the module updates and unsubscribes when Vite drops the module. Declare the world locally or import a named `world` directly from the module that declares it with `createWorld()`. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.

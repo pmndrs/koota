@@ -8,6 +8,9 @@
     "url": "https://github.com/pmndrs/koota"
   },
   "type": "module",
+  "imports": {
+    "#koota-vite-client": "./dist/vite-client.js"
+  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -31,10 +34,6 @@
     "./vite": {
       "types": "./src/vite.ts",
       "import": "./src/vite.ts"
-    },
-    "./vite/client": {
-      "types": "./src/vite-client.ts",
-      "import": "./src/vite-client.ts"
     }
   },
   "files": [
@@ -95,16 +94,6 @@
         "require": {
           "types": "./dist/vite.d.cts",
           "default": "./dist/vite.cjs"
-        }
-      },
-      "./vite/client": {
-        "import": {
-          "types": "./dist/vite-client.d.ts",
-          "default": "./dist/vite-client.js"
-        },
-        "require": {
-          "types": "./dist/vite-client.d.cts",
-          "default": "./dist/vite-client.cjs"
         }
       }
     }

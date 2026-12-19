@@ -1,5 +1,5 @@
 import type { ArchetypeGraph } from '../archetype/types';
-import type { ActionInstance } from '../actions';
+import type { ActionInstance } from '../actions/actions';
 import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';

@@ -22,11 +22,17 @@ export default defineConfig((options) => ({
   // is used in non-conformant environments.
   // See https://262.ecma-international.org/5.1/#sec-C for more details.
   banner: () => ({ js: '"use strict";' }),
-  // Keep all of core in one chunk. An entry that held core code of its own would make the chunk
+  // Leave private replacement modules with the Vite client.
+  // Keep the runtime in one chunk. An entry that held core code of its own would make the chunk
   // export the constants that code reads, and an exported binding is never constant folded.
   outputOptions: {
     codeSplitting: {
-      groups: [{ name: 'core', test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<!\.d)\.ts$/ }],
+      groups: [
+        {
+          name: 'core',
+          test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<![\\/]replace)(?<!\.d)\.ts$/,
+        },
+      ],
     },
   },
   dts: { entry },

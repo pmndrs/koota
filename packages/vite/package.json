@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "imports": {
+    "#koota-vite-client": "./src/client.ts"
+  },
   "main": "./src/index.ts",
   "scripts": {
     "test": "vitest run",

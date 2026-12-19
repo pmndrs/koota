@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
-import type { ESTree, Plugin } from 'vite';
+import { parseSync, type ESTree, type Plugin } from 'vite';
 
 /** Keep Koota declarations alive across client updates in the Vite development server. */
 export function koota(): Plugin {
@@ -18,10 +20,14 @@ export function koota(): Plugin {
     applyToEnvironment(environment) {
       return environment.config.consumer === 'client' && environment.config.server.hmr !== false;
     },
+    resolveId(id) {
+      if (id === 'virtual:koota-vite-client')
+        return createRequire(import.meta.url).resolve('#koota-vite-client');
+    },
     watchChange(id, { event }) {
       if (event === 'delete') activeModules.delete(id);
     },
-    transform(code, id, options) {
+    async transform(code, id, options) {
       const file = id.split('?')[0];
       if (options?.ssr || file.includes('/node_modules/') || !/\.[cm]?[jt]sx?$/.test(file)) return;
       // An edit can remove the last subscription from a module.
@@ -30,7 +36,25 @@ export function koota(): Plugin {
       // TypeScript and framework transforms may have moved the call before this plugin runs.
       let map: TraceMap | undefined;
       let locate: ReturnType<typeof getLocator> | undefined;
-      const result = transformModule(code, this.parse(code), active, (offset) => {
+      const program = this.parse(code);
+      const worlds = new Set<string>();
+      if (code.includes('.on')) {
+        for (const node of program.body) {
+          if (node.type !== 'ImportDeclaration') continue;
+          for (const spec of node.specifiers) {
+            if (
+              spec.type !== 'ImportSpecifier' ||
+              spec.imported.type !== 'Identifier' ||
+              spec.imported.name !== 'world'
+            )
+              continue;
+            const source = await this.resolve(node.source.value, id);
+            if (source && !source.external && (await exportsWorld(source.id)))
+              worlds.add(spec.local.name);
+          }
+        }
+      }
+      const result = transformModule(code, program, active, worlds, (offset) => {
         map ??= new TraceMap({ ...this.getCombinedSourcemap(), version: 3 }, file);
         locate ??= getLocator(code, { offsetLine: 1 });
         const { line, column } = locate(offset)!;
@@ -49,15 +73,62 @@ function property(node: ESTree.Expression) {
     return node.property.name;
 }
 
+function factories(program: ESTree.Program) {
+  const bindings = new Map<string, string>();
+  const namespaces = new Set<string>();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration') continue;
+    const source = node.source.value;
+    if (source !== 'koota' && source !== 'koota/isolated') continue;
+    for (const spec of node.specifiers) {
+      const local = spec.local.name;
+      if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(local);
+      if (spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier')
+        bindings.set(local, spec.imported.name);
+    }
+  }
+
+  return (callee: ESTree.CallExpression['callee']) => {
+    return callee.type === 'Identifier'
+      ? bindings.get(callee.name)
+      : callee.type === 'MemberExpression' &&
+          callee.object.type === 'Identifier' &&
+          namespaces.has(callee.object.name)
+        ? property(callee)
+        : undefined;
+  };
+}
+
+/** A named world import alone says nothing about who owns its subscriptions. */
+async function exportsWorld(id: string) {
+  if (id.includes('/node_modules/') || !/\.[cm]?[jt]sx?$/.test(id)) return false;
+  const source = await readFile(id, 'utf8').catch(() => '');
+  if (!source.includes('koota')) return false;
+  const { program } = parseSync(id, source);
+  const factory = factories(program);
+  return program.body.some((node) => {
+    const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node;
+    return (
+      declaration?.type === 'VariableDeclaration' &&
+      declaration.declarations.some(
+        ({ id, init }) =>
+          id.type === 'Identifier' &&
+          id.name === 'world' &&
+          init?.type === 'CallExpression' &&
+          factory(init.callee) === 'createWorld'
+      )
+    );
+  });
+}
+
 function transformModule(
   code: string,
   program: ESTree.Program,
   active: boolean,
+  worlds: Set<string>,
   sourceAt: (offset: number) => DefinitionMeta['source']
 ) {
-  const bindings = new Map<string, string>();
-  const namespaces = new Set<string>();
-  const worlds = new Set<string>();
+  const factory = factories(program);
   const managed = new Set<string>();
   const exported: string[] = [];
   const output = new MagicString(code);
@@ -66,24 +137,6 @@ function transformModule(
   let boundary = true;
   let listeners = 0;
   const setupCounts = new Map<string, number>();
-
-  for (const node of program.body) {
-    if (node.type !== 'ImportDeclaration') continue;
-    const source = node.source.value;
-    for (const spec of node.specifiers) {
-      const local = spec.local.name;
-      if (
-        spec.type === 'ImportSpecifier' &&
-        spec.imported.type === 'Identifier' &&
-        spec.imported.name === 'world'
-      )
-        worlds.add(local);
-      if (source !== 'koota' && source !== 'koota/isolated') continue;
-      if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(local);
-      if (spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier')
-        bindings.set(local, spec.imported.name);
-    }
-  }
 
   function wrap(name: string, expression: ESTree.Expression) {
     if (expression.type !== 'CallExpression') return;
@@ -100,14 +153,7 @@ function transformModule(
       call = call.callee.object;
     }
     const callee = call.callee;
-    const kind =
-      callee.type === 'Identifier'
-        ? bindings.get(callee.name)
-        : callee.type === 'MemberExpression' &&
-            callee.object.type === 'Identifier' &&
-            namespaces.has(callee.object.name)
-          ? property(callee)
-          : undefined;
+    const kind = factory(callee);
     if (
       !kind ||
       ![
@@ -210,7 +256,7 @@ function transformModule(
   }
   if (!active && !managed.size && !listeners) return;
   output.prepend(
-    `import { begin as ${scope}Begin } from "koota/vite/client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
+    `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
   );
   output.append(`\n${scope}.commit();\n`);
   // Leave mixed exports and existing boundaries to Vite and framework plugins.

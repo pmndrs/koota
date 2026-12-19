@@ -14,7 +14,7 @@ describe('Vite transforms', () => {
     plugins: [koota()],
   };
   const declaration = `
-    import {system as scope} from 'koota/isolated'
+    import {system as scope} from 'koota'
     export default scope((world, dt: number) => world.id + dt)
   `;
   beforeAll(() => {
@@ -25,6 +25,8 @@ describe('Vite transforms', () => {
       'dir'
     );
     writeFileSync(join(root, 'system.ts'), declaration);
+    writeFileSync(join(root, 'scene.ts'), 'export const world = { onChange(fn) {} }');
+    writeFileSync(join(root, 'events.ts'), "import {world} from './scene'; world.onChange(() => {})");
     writeFileSync(join(root, 'mixed.ts'), declaration + '\nexport const limit = 5');
     writeFileSync(
       join(root, 'plain.ts'),
@@ -46,6 +48,7 @@ describe('Vite transforms', () => {
       expect(mixed).toContain('.wrap("default", "system"');
       expect(mixed).not.toContain('import.meta.hot.accept()');
       expect(await transform('/plain.ts')).not.toContain('__koota');
+      expect(await transform('/events.ts')).not.toContain('__koota');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
     } finally {
@@ -73,14 +76,17 @@ describe('Vite transforms', () => {
         write: false,
         minify: false,
         lib: { entry: join(root, 'system.ts'), formats: ['es'] },
-        rolldownOptions: { external: ['koota/isolated'] },
       },
     });
     for (const bundle of [result].flat()) {
       if ('output' in bundle) {
-        const code = bundle.output[0].code;
-        expect(code).toContain('koota/isolated');
-        expect(code).not.toContain('koota/vite/client');
+        for (const chunk of bundle.output) {
+          if (chunk.type !== 'chunk') continue;
+          expect(chunk.code).not.toContain('koota-vite-client');
+          expect(chunk.moduleIds).not.toContainEqual(
+            expect.stringMatching(/\/(client|replace)\.ts$/)
+          );
+        }
       }
     }
   });

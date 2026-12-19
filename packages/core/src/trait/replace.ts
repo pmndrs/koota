@@ -1,17 +1,54 @@
-import { sharedSpace } from '@koota/core/src/archetype/space';
-import type { ArchetypeSpace } from '@koota/core/src/archetype/types';
-import { getEntityId } from '@koota/core/src/entity/handle';
-import { $internal } from '@koota/core/src/internal';
-import { retireQueryLookups } from '@koota/core/src/query/archetypes';
-import { grantTableAccess } from '@koota/core/src/storage/entity-access';
-import { fieldDefault, NumericField } from '@koota/core/src/storage/numeric';
-import { isRequired } from '@koota/core/src/storage/schema';
-import { allocateColumns, createColumnSet, createTableStore } from '@koota/core/src/storage/table';
-import type { Store, TraitSchema } from '@koota/core/src/storage/types';
-import { holdsTrait } from '@koota/core/src/trait/membership';
-import { ensureSharedStore } from '@koota/core/src/trait/shared-records';
-import { signalStorage, trait, type WritableContext } from '@koota/core/src/trait/trait';
-import type { Trait } from '@koota/core/src/trait/types';
+import { sharedSpace } from '../archetype/space';
+import type { ArchetypeSpace } from '../archetype/types';
+import { getEntityId } from '../entity/handle';
+import {
+  $held,
+  $internal,
+  $movedRead,
+  $movedSparse,
+  $movedWrite,
+  $read,
+  $sparse,
+  $write,
+} from '../internal';
+import { retireQueryLookups } from '../query/archetypes';
+import { grantTableAccess } from '../storage/entity-access';
+import { fieldDefault, NumericField } from '../storage/numeric';
+import { isRequired } from '../storage/schema';
+import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
+import type { EntityAccess, Store, TraitSchema, TraitStorage } from '../storage/types';
+import { holdsTrait } from './membership';
+import { ensureSharedStore } from './shared-records';
+import { signalStorage, trait, type WritableContext } from './trait';
+import type { Trait } from './types';
+
+export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
+  if (typeof input === 'function' && !isRequired(input)) {
+    let initialize = input;
+    const value = trait(() => initialize());
+    if (storage !== undefined) value.setStorage(storage);
+    return {
+      value,
+      prepare(next: TraitSchema, label: string) {
+        if (typeof next !== 'function' || isRequired(next))
+          throw new TypeError(`${label} needs a factory.`);
+        return () => {
+          initialize = next;
+        };
+      },
+    };
+  }
+
+  const value = trait(input ?? {});
+  if (storage !== undefined) value.setStorage(storage);
+  (value[$internal] as WritableContext).schemaId = value.id;
+  return {
+    value,
+    prepare(next: TraitSchema, label: string) {
+      return prepareTraitReplacement(value, next, label);
+    },
+  };
+}
 
 function compatible(a: unknown, b: unknown): boolean {
   if (a instanceof NumericField || b instanceof NumericField) {
@@ -33,7 +70,11 @@ function compatible(a: unknown, b: unknown): boolean {
     );
   }
   if (typeof left === 'function' || typeof right === 'function')
-    return String(left) === String(right);
+    return (
+      typeof left === 'function' &&
+      typeof right === 'function' &&
+      isRequired(left) === isRequired(right)
+    );
   return typeof left === typeof right && (left === null) === (right === null);
 }
 
@@ -41,16 +82,18 @@ function compatible(a: unknown, b: unknown): boolean {
  * Stage replacement columns before touching the live definition. Keep the trait, rows and
  * membership bits so subscriptions and tracking readers see no artificial exits or entries.
  */
-export function prepareMigration(current: Trait, input: TraitSchema, label: string) {
+function prepareTraitReplacement(current: Trait, input: TraitSchema, label: string) {
   const context = current[$internal] as WritableContext;
   const next = trait(input);
-  const fresh = next[$internal];
+  const fresh = next[$internal] as WritableContext;
   const reject = (reason: string): never => {
     throw new Error(`${label}: ${reason}. Keeping the previous schema.`);
   };
   if (context.kind !== 'trait' || context.type !== 'soa' || fresh.type !== 'soa')
     reject('only plain field records can be migrated');
   const schema = current.schema;
+  if (!Object.isExtensible(schema) || Object.isFrozen(current))
+    reject('the live trait or schema is frozen');
   const fields = next.schema as Record<string, unknown>;
   for (const [key, value] of Object.entries(fields)) {
     if (Object.hasOwn(schema, key)) {
@@ -73,7 +116,21 @@ export function prepareMigration(current: Trait, input: TraitSchema, label: stri
   for (const space of spaces) {
     if (space.tables.has(current.id))
       tables.set(space, createTableStore(next, space.byId.length) as Store);
-    if (context.storage === 'sparse') sparse.set(space, fresh.createStore());
+    if (space === sharedSpace && tables.has(space)) {
+      grantTableAccess(
+        next,
+        space.rows,
+        tables.get(space),
+        space.tables.get(current.id)!.inArchetype
+      );
+    }
+    if (context.storage === 'sparse') {
+      if (space === sharedSpace) fresh.sharedMask = context.sharedMask;
+      sparse.set(
+        space,
+        space === sharedSpace ? (ensureSharedStore(next) as Store) : fresh.createStore()
+      );
+    }
   }
   for (const ctx of worlds) {
     const instance = ctx.traitInstances[current.id]!;
@@ -112,19 +169,22 @@ export function prepareMigration(current: Trait, input: TraitSchema, label: stri
       direct,
       required,
       createRecord: undefined,
-      sharedStore: undefined,
+      sharedStore: fresh.sharedStore,
     });
-    for (const [space, store] of tables) {
-      const table = space.tables.get(current.id)!;
-      table.store = store;
-      if (space === sharedSpace) grantTableAccess(current, space.rows, store, table.inArchetype);
-    }
-    if (sparse.has(sharedSpace) && worlds.some((ctx) => ctx.archetypes.space === sharedSpace)) {
-      // Shared readers bind each field's array of pages when the store is created.
-      const shared = ensureSharedStore(current) as Record<string, unknown[]>;
-      for (const [key, pages] of Object.entries(sparse.get(sharedSpace)!))
-        Object.assign(shared[key], pages);
-      sparse.set(sharedSpace, shared as Store);
+    for (const [space, store] of tables) space.tables.get(current.id)!.store = store;
+    // The compiled accessors close over the staged columns and the live world's masks.
+    const access = current as EntityAccess;
+    const staged = next as EntityAccess;
+    if (tables.has(sharedSpace) || sparse.has(sharedSpace)) {
+      access[$read] = staged[$read];
+      access[$write] = staged[$write];
+      access[$held] = staged[$held];
+      access[$sparse] = staged[$sparse];
+      if (staged[$movedSparse]) {
+        access[$movedRead] = staged[$movedRead];
+        access[$movedWrite] = staged[$movedWrite];
+        access[$movedSparse] = true;
+      }
     }
     signalStorage(current);
     for (const ctx of worlds) {
