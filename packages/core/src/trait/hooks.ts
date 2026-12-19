@@ -127,7 +127,7 @@ export function notifyWalkChanges(
       }
     } else if (holdsTrait(ctx, eid, data)) {
       data.version++;
-      if (data.stamps !== null) writeStamp(data.stamps.changed, eid, now);
+      if (data.stamps?.changed) writeStamp(data.stamps.changed, eid, now);
       if (hears) {
         if (watchers) anyWatchers = true;
         // The writes somebody hears of move to the front of the two lists.
@@ -189,7 +189,7 @@ export /* @inline */ function notifyTraitChanged(
   data: TraitInstance
 ) {
   data.version++;
-  if (data.stamps !== null || hasSubscribers(data.changeHook)) {
+  if (data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }
@@ -226,7 +226,7 @@ export function notifyChangeSubscribers(
 
 /** A call of its own, so a trait nobody tracks carries no stamp code where it is written. */
 function stampChange(stamps: Stamps, entity: Entity, now: number) {
-  writeStamp(stamps.changed, getEntityId(entity), now);
+  if (stamps.changed !== null) writeStamp(stamps.changed, getEntityId(entity), now);
 }
 
 export function notifyPairChanged(ctx: WorldContext, entity: Entity, trait: Trait, target: Entity) {
