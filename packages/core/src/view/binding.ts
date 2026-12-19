@@ -6,14 +6,16 @@ import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from 
 import type { QueryParameter, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import type { SystemScope } from '../system/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import type { EntityView } from './entity-view';
 import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
-const entityBinding: ViewBinding = {
+export const entityBinding: ViewBinding = {
   walkBuffers: [],
   walkDepth: 0,
   params: [],
@@ -33,6 +35,7 @@ const entityBinding: ViewBinding = {
   untracked: -1,
   chained: false,
   filter: null,
+  system: null,
 };
 
 /**
@@ -71,11 +74,33 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.iterators = null;
 }
 
-/** A scope caches a binding for each distinct projection. A list binds without one. */
-export function ensureViewBinding(
+/** Repeated queries reuse the same parameter list. Check its identity before comparing projections. */
+export function bindQueryView(
+  ctx: WorldContext,
+  scope: ViewScope,
+  params: QueryParameter[]
+): ViewBinding {
+  const system = ctx.system;
+  const cache = scope.viewBindings;
+  for (let i = 0; i < cache.length; i++) {
+    const binding = cache[i];
+    if (binding.system === system && binding.params === params) return binding;
+  }
+  return ensureViewBinding(ctx, scope, params, system);
+}
+
+/** A selection inherits its source's scope, even when another system makes the selection. */
+export function selectViewBinding(view: EntityView, params: QueryParameter[]): ViewBinding {
+  const { scope, system } = view.binding;
+  return ensureViewBinding(view.ctx, scope, params, system);
+}
+
+/** A query caches one binding per system and projection. An ordered relation owns its list. */
+function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
-  params: QueryParameter[]
+  params: QueryParameter[],
+  system: SystemScope | null
 ): ViewBinding {
   if (
     scope === null &&
@@ -90,7 +115,9 @@ export function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (matchesViewBinding(ctx, scope, params, binding)) return binding;
+      if (binding.system === system && matchesViewBinding(ctx, scope, params, binding)) {
+        return binding;
+      }
     }
   }
   const binding: ViewBinding = {
@@ -113,6 +140,7 @@ export function ensureViewBinding(
     untracked: -1,
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
+    system,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);

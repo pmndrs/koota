@@ -9,6 +9,8 @@ export type {
 } from './machine/types';
 export { createActions } from './actions';
 export type { Actions, ActionsInitializer, ActionRecord } from './actions';
+export { system } from './system/system';
+export type { System } from './system/types';
 export type { Entity, EntityMethods, Register } from './entity/types';
 export { getEntityId, unpackEntity } from './entity/handle';
 export {

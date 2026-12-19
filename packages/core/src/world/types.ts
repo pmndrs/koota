@@ -21,6 +21,7 @@ import type {
   Table,
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { SystemScope } from '../system/types';
 import type {
   ConfigurableTrait,
   ExtractSchema,
@@ -63,6 +64,8 @@ export type WorldContext = {
   walkBuffers: IterationBuffers[];
   walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
+  /** The innermost system running on this world. */
+  system: SystemScope | null;
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */

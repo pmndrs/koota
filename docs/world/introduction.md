@@ -131,6 +131,35 @@ const parent = world.defer(() => {
 world.query(ChildOf(parent)).length // 1
 ```
 
+## Systems
+
+A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+
+Wrap a function with `system()` to give it its own query views. The wrapper passes through extra arguments and the return value.
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world, speed) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta * speed
+  })
+})
+
+updateMovement(world, 2)
+```
+
+Your app decides when to call each system and in what order. When two wrapped systems use different callbacks on the same query, Koota can compile a separate loop for each one.
+
+Selections and sorted views keep the original view's owner. A view created outside a system stays shared when used inside one. Calling another system temporarily switches to its views. On return or error, the outer system gets its own views back.
+
+Systems still share query membership and tracking history. If two systems need to consume the same additions or changes independently, give each its own `createAdded()` or `createChanged()` reader.
+
+> [!NOTE]
+> Create each system once at module scope. The world keeps its query views until reset or destruction. In an async system, the scope ends at the first `await`.
+
+You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
+
 ## Reset and destroy
 
 ```js

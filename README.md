@@ -1250,6 +1250,28 @@ Use what `get` returns right away. It stays on its entity until the next `get` o
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
 
+### Systems
+
+A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+
+Your app decides when systems run and in what order. Wrap a function once with `system()` to give it [its own query views](docs/world/introduction.md#systems).
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta
+    position.y += velocity.y * time.delta
+  })
+})
+
+// Call it like the function it wraps. Extra arguments and the return value pass through
+updateMovement(world)
+```
+
+You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.
