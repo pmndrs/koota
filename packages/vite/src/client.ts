@@ -1,6 +1,7 @@
 import type { ActionRecord, ActionsInitializer, DefinitionMeta, Query, World } from '@koota/core';
 import { $internal } from '@koota/core/src/internal';
 import { isRequired } from '@koota/core/src/storage/schema';
+import type { WorldContext } from '@koota/core/src/world/types';
 import { prepareMigration } from './schema';
 
 type Factory = (...args: any[]) => any;
@@ -10,6 +11,7 @@ type Binding = {
   args: any[];
   storage?: string;
   value: any;
+  prepareActions?: (initialize: ActionsInitializer<ActionRecord>, updates: (() => void)[]) => void;
 };
 
 type ModuleState = {
@@ -39,42 +41,47 @@ function same(a: unknown, b: unknown, kind: string): boolean {
   );
 }
 
-/** The actions factory still owns the world cache. Refresh a world's closures on first use. */
-function actions(binding: Binding, world: World) {
-  let initialize: ActionsInitializer<ActionRecord> = binding.args[0];
-  let current = initialize(world);
-  const methods = new Map<string, Factory>();
-  function read() {
-    if (initialize !== binding.args[0]) {
-      const next = binding.args[0];
-      current = next(world);
-      initialize = next;
-    }
-    return current;
-  }
+/** The world owns the commands. An edit replaces their implementations together. */
+function createHotActions(binding: Binding, factory: Factory) {
+  const worlds = new Set<WeakRef<WorldContext>>();
+  const instances = new WeakMap<ActionRecord, { world: World; replace(next: ActionRecord): void }>();
 
-  const facade: ActionRecord = new Proxy(
-    {},
-    {
-      ownKeys: () => Reflect.ownKeys(read()),
-      has: (_, key) => key in read(),
-      getOwnPropertyDescriptor(_, key) {
-        if (Object.hasOwn(read(), key)) return { enumerable: true, configurable: true };
-      },
-      get(_, key) {
-        const record = read();
-        if (typeof key !== 'string' || !Object.hasOwn(record, key)) return Reflect.get(record, key);
-        if (!methods.has(key)) {
-          methods.set(key, function (this: unknown, ...args) {
-            const instance = read();
-            return Reflect.apply(instance[key], this === facade ? instance : this, args);
-          });
-        }
-        return methods.get(key);
-      },
+  binding.prepareActions = (initialize, updates) => {
+    for (const ref of worlds) {
+      // Reset and destroy both clear the world's action cache.
+      const commands = ref.deref()?.actionInstances[binding.value.id];
+      const instance = commands && instances.get(commands);
+      if (!instance) {
+        worlds.delete(ref);
+        continue;
+      }
+      const next = initialize(instance.world);
+      updates.push(() => instance.replace(next));
     }
-  );
-  return facade;
+  };
+
+  return factory((world: World) => {
+    const commands: ActionRecord = {};
+    let current: ActionRecord;
+    function replace(next: ActionRecord) {
+      current = next;
+      for (const name of Object.keys(commands)) {
+        if (!Object.hasOwn(next, name)) delete commands[name];
+      }
+      for (const name of Object.keys(next)) {
+        if (Object.hasOwn(commands, name)) continue;
+        commands[name] = function (this: unknown, ...args) {
+          return Reflect.apply(current[name], this === commands ? current : this, args);
+        };
+      }
+    }
+    const initialize = binding.args[0];
+    replace(initialize(world));
+    const ctx = world[$internal];
+    worlds.add((ctx.ref ??= new WeakRef(ctx)));
+    instances.set(commands, { world, replace });
+    return commands;
+  });
 }
 
 function isFactoryTrait(kind: string, args: unknown[]) {
@@ -90,7 +97,7 @@ function create(binding: Binding, factory: Factory) {
       return run(...params);
     });
   }
-  if (kind === 'createActions') return factory((world: World) => actions(binding, world));
+  if (kind === 'createActions') return createHotActions(binding, factory);
   const value = isFactoryTrait(kind, args)
     ? factory(() => {
         const init = binding.args[0];
@@ -117,7 +124,7 @@ export function begin(
   const migrations: (() => () => void)[] = [];
   const updates: (() => void)[] = [];
   const queries = new Map<Query, Query>();
-  const subscriptions: (() => void)[] = [];
+  const setup: (() => void)[] = [];
 
   function dispose() {
     for (const stop of state.cleanup.splice(0)) stop();
@@ -160,6 +167,8 @@ export function begin(
         (isFactoryTrait(kind, old.args) && isFactoryTrait(kind, args))
       ) {
         if (typeof args[0] !== 'function') throw new TypeError(`${label} needs a function.`);
+        const prepare = old.prepareActions;
+        if (prepare) setup.push(() => prepare(args[0], updates));
         updates.push(() => {
           old.args = args;
         });
@@ -202,7 +211,7 @@ export function begin(
           stop?.();
           stop = undefined;
         }
-        if (previous) subscriptions.push(start);
+        if (previous) setup.push(start);
         else start();
         state.cleanup.push(cancel);
         return cancel;
@@ -218,10 +227,10 @@ export function begin(
           }
         }
       }
-      // Subscriptions can register a trait in a new world. Include it in the migration.
+      // Subscriptions and action initializers can register traits. Migrate those worlds too.
       let apply: (() => void)[];
       try {
-        for (const start of subscriptions) start();
+        for (const start of setup) start();
         apply = migrations.map((prepare) => prepare());
       } catch (error) {
         dispose();

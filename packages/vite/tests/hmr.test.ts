@@ -107,14 +107,57 @@ describe('module updates', () => {
     const updated = load(3);
     expect(updated.move).toBe(move);
     expect(updated.commands).toBe(commands);
+    expect(commands(b)).toBe(other);
+    expect(Object.keys(other)).toEqual(['jump', 'fly']);
+    expect(other.fly()).toBe(3);
     expect(commands(a).jump).toBe(jump);
     expect(move(a, 2)).toBe(a.id + 6);
     expect(jump()).toBe(a.id + 3);
     expect(other.jump()).toBe(b.id + 3);
-    expect(Object.keys(other)).toContain('fly');
-    expect(other.fly()).toBe(3);
+    load(1);
+    expect('fly' in other).toBe(false);
+    expect(jump()).toBe(a.id + 1);
     a.destroy();
     b.destroy();
+  });
+
+  it('refreshes only active worlds and keeps every command if an initializer fails', () => {
+    const module = moduleScope();
+    const a = createWorld();
+    const b = createWorld();
+    const initialized: World[] = [];
+    function load(speed: number, fail?: World) {
+      const update = module.load();
+      const commands = update.wrap(
+        'commands',
+        'createActions',
+        createActions
+      )((world: World) => {
+        initialized.push(world);
+        if (world === fail) throw new Error('incomplete edit');
+        return { speed: () => speed };
+      });
+      update.commit();
+      return commands;
+    }
+    const commands = load(1);
+    expect(initialized).toEqual([]);
+    const first = commands(a);
+    const second = commands(b);
+    expect(() => load(2, b)).toThrow('incomplete edit');
+    expect(first.speed()).toBe(1);
+    expect(second.speed()).toBe(1);
+    a.reset();
+    b.destroy();
+    initialized.length = 0;
+    load(3);
+    expect(initialized).toEqual([]);
+    const fresh = commands(a);
+    expect(fresh.speed()).toBe(3);
+    load(4);
+    expect(initialized).toEqual([a, a]);
+    expect(fresh.speed()).toBe(4);
+    a.destroy();
   });
 
   it('retains independent declarations, machine state, ordered relations and identifiers', () => {
