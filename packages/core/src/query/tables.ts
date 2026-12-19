@@ -7,7 +7,6 @@ import { requestTable } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
-import { reviewWalks } from './archetypes';
 import { ensureSelectionLayout } from './layout';
 import type {
   ColumnGlobals,
@@ -28,7 +27,6 @@ import type {
  */
 export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
   const { ctx } = query;
-  if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
   const graph = ctx.archetypes;
   if (graph.leaving !== undefined) guardDyingRow(query, graph);
@@ -91,9 +89,9 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
     }
     layout = ensureSelectionLayout(query, binding);
     if (isPartial(query, layout, columns)) {
-      // The request follows the blocking scope, even if it belongs to another world.
+      // The request is honored once the world is at rest.
       throw new Error(
-        "Koota: tables() has to bring a trait back to the tables, and rows cannot move during a walk, a hook or another world's defer scope. Call tables() on this query first, or declare the storage of its traits 'table'."
+        "Koota: tables() has to bring a trait back to the tables, and rows cannot move during a walk or a hook. Call tables() on this query first, or declare the storage of its traits 'table'."
       );
     }
   }
@@ -107,14 +105,12 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
   });
 }
 
-/** The request belongs to the query and expires with it, even when another world holds rows. */
+/** The request belongs to the query and expires with it. A world that holds rows honors it at rest. */
 function restoreTables(query: QueryInstance) {
   const { ctx, traitInstances } = query;
   for (const instance of traitInstances) {
-    if (instance.splits) continue;
-    const blocked = requestTable(ctx, instance);
-    if (blocked === undefined) continue;
-    runAtRest(blocked, () => {
+    if (instance.splits || !requestTable(ctx, instance)) continue;
+    runAtRest(ctx, () => {
       if (ctx.queriesHashMap.get(query.hash) === query) restoreTables(query);
     });
     return;

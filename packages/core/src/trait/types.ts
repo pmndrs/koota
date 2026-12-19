@@ -25,6 +25,7 @@ import type {
   ReadonlySchemaCursor,
   RequiredField,
   RowAccessors,
+  TableAccessors,
   Schema,
   SchemaCursor,
   Store,
@@ -129,26 +130,12 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly storage: TraitStorage;
   /** The storage is declared, which is final. Any other is chosen by the trait domain. */
   readonly pinned: boolean;
+  /** The accessors compiled for each storage, made when first needed and shared by every world. */
+  readonly compiled: { table: TableAccessors | undefined; sparse: TraitAccessors<S> | undefined };
   /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
   readonly storageKey: object;
-  /**
-   * How often the trait has changed storage. Each time out of the tables and back raises what
-   * its next moves have to show.
-   */
-  readonly moves: number;
-  /**
-   * What worlds that have since been reset or destroyed learned about the trait: what storing it
-   * by entity id saved and cost them in nanoseconds, and how often it was removed.
-   */
-  readonly saved: number;
-  readonly cost: number;
-  readonly removes: number;
-  /** One automatic storage review per trait, shared by its worlds. */
+  /** The automatic storage review of the trait, made once. */
   readonly review: ((ctx: WorldContext) => void) | undefined;
-  /**
-   * The worlds that share this movable storage. An isolated context has one owner.
-   */
-  readonly worlds: WeakRef<WorldContext>[];
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
   /** A plain trait with constant defaults can initialize a row without running user code. */
@@ -178,7 +165,10 @@ export type Trait<TSchema extends Schema = any> = {
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /** Storage in worlds with entity methods. Use world.getStorage(trait) for an isolated world. */
+  /**
+   * The storage declared with setStorage, or 'table' when none is. Each world chooses where it
+   * stores a trait that declares none.
+   */
   readonly storage: TraitStorage;
   /**
    * Sets where the trait's records live and returns the trait. In a table a record sits in the
@@ -278,11 +268,6 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    */
   removes: number;
   reviewAt: number;
-  /**
-   * The membership count when the trait left the tables. Every change of who holds it since then
-   * is a row that would have moved.
-   */
-  movedAt: number;
   /** When each holder last gained the trait. Kept while an Added query reads it. */
   addedStamps: Stamps | null;
   /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */

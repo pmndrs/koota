@@ -383,9 +383,10 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
   const slot = (eid << 22) >>> 20;
   const mask = page[slot];
   const bit = instance.bitflag;
-  if ((mask & bit) === 0) return;
-  if (!ctx.unsettled && instance.quiet) {
-    const remove = trait[$internal].remove;
+  // The entity's world may keep in tables a trait another world stores by entity id.
+  if ((mask & bit) === 0 && !instance.splits) return;
+  if (!ctx.unsettled && instance.quiet && !instance.splits) {
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
     page[slot] = mask & ~bit;
     instance.membership++;

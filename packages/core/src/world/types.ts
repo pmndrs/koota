@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { weighRowWalks } from '../query/archetypes';
+import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
@@ -127,8 +127,6 @@ export type WorldContext = {
    */
   atChange: RestWork[];
   changeMark: number;
-  /** A weak reference to this context, made once, for the lists that must not keep the world. */
-  ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */
@@ -150,8 +148,8 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
-  /** What the world's queries have to say about where a trait is stored. */
-  weighRowWalks: typeof weighRowWalks;
+  /** Whether a query of the world that took whole tables names a trait. */
+  holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
@@ -218,8 +216,6 @@ export type World = {
   destroy(entity: Entity): void;
   destroy(): void;
   reset(): void;
-  /** Where this world stores the trait, or where it would start if first used now. */
-  getStorage(trait: Trait): Trait['storage'];
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
    * Spawns, adds, removals, destroys and machine transitions apply in call order when the

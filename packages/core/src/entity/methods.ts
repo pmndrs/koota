@@ -157,16 +157,18 @@ export function installEntityMethods() {
       if (typeof trait !== 'function') return hasPair(this, trait);
       const page = (this << 8) >>> 18;
       // A table trait holds its archetype list on $held and has no $movedSparse. Born-sparse
-      // traits have $held === undefined and promoted traits carry $movedSparse, so V8 constant-
-      // folds all three cases without a mutable length load. The flag is false once a promoted
-      // trait is back in the tables.
+      // traits have $held === undefined and a trait some world stores by entity id carries
+      // $movedSparse, so V8 constant-folds all three cases without a mutable length load.
       const held = (trait as EntityAccess)[$held];
       if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
         return held[sharedRows[page][(this << 22) >>> 21]] === true;
       }
       // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
-      return !!(mask.table[page][(this << 22) >>> 20] & mask.bit);
+      const byEntity = (mask.table[page][(this << 22) >>> 20] & mask.bit) !== 0;
+      // An entity can hold the trait in its row only while some world keeps the trait in tables.
+      if (byEntity || held === undefined || mask.tables === 0) return byEntity;
+      return held[sharedRows[page][(this << 22) >>> 21]] === true;
     },
 
     destroy(this: Entity) {
@@ -181,11 +183,14 @@ export function installEntityMethods() {
 
     get(this: Entity, trait: Trait | RelationPair, out?: Record<string, unknown>) {
       // A trait's record is read by entity id alone, from storage every world with entity
-      // methods shares. Two-branch dispatch avoids a Phi node so V8 constant-folds both M1 and M2.
+      // methods shares. A trait some world stores by entity id is read there first. Its reader
+      // tests the entity's mask and misses when the entity's world keeps the trait in tables.
+      // Two-branch dispatch avoids a Phi node so V8 constant-folds both M1 and M2.
       if (!assertsEnabled) {
         const moved = (trait as EntityAccess)[$movedRead];
-        if (moved !== undefined && (trait as EntityAccess)[$movedSparse] === true) {
-          return moved(getEntityId(this), out);
+        if (moved !== undefined) {
+          const record = moved(getEntityId(this), out);
+          if (record !== undefined) return record;
         }
         const read = (trait as EntityAccess)[$read];
         if (read !== undefined) return read(getEntityId(this), out);
@@ -207,13 +212,12 @@ export function installEntityMethods() {
           if (data === undefined) return;
           const next =
             typeof value === 'function'
-              ? resolveSharedSetValue(trait as EntityAccess, eid, value)
+              ? resolveSharedSetValue(trait as EntityAccess, eid, data.splits, value)
               : value;
-          // Promotion preserves the first writer and may happen inside the callback.
+          // A move preserves the first writer and may happen inside the callback.
           const moved = (trait as EntityAccess)[$movedWrite];
-          if (moved !== undefined && (trait as EntityAccess)[$movedSparse] === true) {
-            moved(eid, next);
-          } else write(eid, next);
+          if (moved !== undefined && !data.splits) moved(eid, next);
+          else write(eid, next);
           data.version++;
           if (triggerChanged !== false && data.watched) {
             notifyChangeSubscribers(ctx!, this, data, undefined);

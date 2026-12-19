@@ -6,7 +6,7 @@ import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
-import { applyStorage, isMovable, type WritableContext } from './trait';
+import { isMovable, type WritableContext } from './trait';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
 /** Insert into the ordered prefix of a table or a world's reusable trait list. */
@@ -23,23 +23,13 @@ export function insertTrait(
   instances[at] = instance;
 }
 
-/** An isolated world starts with fresh evidence, even after a reset or a move in another space. */
-function isolatedContext(trait: Trait) {
-  const context: WritableContext = {
-    ...trait[$internal],
-    sharedStore: undefined,
-    worlds: [],
-    moves: 0,
-    saved: 0,
-    cost: 0,
-    removes: 0,
-    review: undefined,
-  };
-  if (context.storage !== 'table') {
-    applyStorage(trait, context, 'table');
-    context.storageKey = {};
-  }
-  return context;
+/**
+ * A world chooses the storage of each trait left to the trait domain, so it keeps its own choice,
+ * accessors and evidence for the trait. The trait starts in tables with no evidence, also after
+ * a reset.
+ */
+function worldContext(trait: Trait): WritableContext {
+  return { ...trait[$internal], review: undefined };
 }
 
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
@@ -49,8 +39,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   let slot: number;
   let generationId: number;
   const shared = ctx.archetypes.space === sharedSpace;
-  const traitCtx = !shared && isMovable(definition) ? isolatedContext(trait) : definition;
-  if (isMovable(traitCtx)) traitCtx.worlds.push((ctx.ref ??= new WeakRef(ctx)));
+  const traitCtx = isMovable(definition) ? worldContext(trait) : definition;
   if (shared) {
     slot = claimMaskSlot(traitCtx.sharedMask);
     // Each world walks only the shared tables its own traits use.
@@ -73,7 +62,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     version: 0,
     removes: 0,
     reviewAt: 64,
-    movedAt: 0,
     addedStamps: null,
     changedStamps: null,
     generationId,
@@ -120,6 +108,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     identifier: undefined,
   };
 
+  if (shared && data.splits) traitCtx.sharedMask.tables++;
   setTraitInstance(ctx.traitInstances, trait, data);
   (ctx.traitsByBit[generationId] ??= [])[slot % 31] = data;
   ctx.traits.add(trait);
@@ -149,19 +138,12 @@ export /* @pure */ function getStore<C extends Trait = Trait>(
 ): ExtractStore<C> {
   const ctx =
     'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
-  if (getStorage(ctx, trait) === 'table') {
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  // A trait the world has not used yet is where its definition says.
+  if ((instance?.context ?? trait[$internal]).storage === 'table') {
     throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
   }
-  const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  return instance.store as ExtractStore<C>;
-}
-
-// Inspecting storage must not register a trait or decide its placement.
-export function getStorage(ctx: WorldContext, trait: Trait) {
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance) return instance.context.storage;
-  const definition = trait[$internal];
-  return ctx.archetypes.space !== sharedSpace && isMovable(definition) ? 'table' : definition.storage;
+  return instance!.store as ExtractStore<C>;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {
@@ -205,20 +187,7 @@ export /* @inline @pure */ function hasTraitInstance(
   return traitId < traitData.length && traitData[traitId] !== undefined;
 }
 
-/**
- * Drops the world's trait instances and takes the world off each trait's list of worlds.
- */
+/** Drops the world's trait instances. */
 export function clearTraitInstances(ctx: WorldContext): void {
-  for (const trait of ctx.traits) {
-    const traitCtx = getTraitInstance(ctx.traitInstances, trait)!.context;
-    if (!isMovable(traitCtx)) continue;
-    const worlds = traitCtx.worlds;
-    const at = worlds.indexOf(ctx.ref!);
-    if (at !== -1) {
-      const last = worlds.length - 1;
-      if (at !== last) worlds[at] = worlds[last];
-      worlds.pop();
-    }
-  }
   ctx.traitInstances.length = 0;
 }

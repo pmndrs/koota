@@ -16,11 +16,11 @@ import type { EntityAccess, Schema } from './types';
 /**
  * Access to a trait's record by entity id alone, for the worlds that share entity ids. Every
  * registered trait receives the same four properties in the same order (Map M1) so entity
- * methods see one hidden class and V8 keeps constant-field tracking on every slot. When a table
- * trait later promotes to sparse storage, its sparse slots are added on separate moved symbols
- * (Map M2) instead of overwriting the M1 slots, preserving constant-field tracking on all
- * unpromoted traits while letting promoted traits inline directly without indirection. A trait
- * that returns to the tables turns its moved flag false, and its M1 slots serve again.
+ * methods see one hidden class and V8 keeps constant-field tracking on every slot. Each world
+ * chooses where it stores a trait, so the first world to store a table trait by entity id adds
+ * the trait's sparse slots on separate moved symbols (Map M2). No slot is written again. A
+ * trait with moved slots is read where its entity holds it: by entity id when the entity's mask
+ * has the trait's bit, and from the tables otherwise.
  */
 
 export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unknown, held: boolean[]) {
@@ -70,29 +70,18 @@ export function grantEntityAccess(
 }
 
 /**
- * Says whether a trait that once left the tables is away from them now. Its first reader, writer
- * and list of archetypes were never replaced and find its rows again when it is back, and its
- * moved reader and writer go on finding the one store it keeps by entity id. So only the moved
- * flag is ever written, and the trait keeps its hidden class and V8 goes on folding the readers
- * and writers of every trait. A flag written a second time is read on each call from then on,
- * for the traits that have one.
+ * Resolves a callback passed to set by reading the current record from shared access. The
+ * caller says whether the entity's world keeps the trait in tables.
  */
-export function moveEntityAccess(trait: Trait, away: boolean) {
-  const access = trait as EntityAccess;
-  if (access[$movedSparse] === !away) access[$movedSparse] = away;
-}
-
-/** Resolves a callback passed to set by reading the current record from shared access. */
 export function resolveSharedSetValue(
   trait: EntityAccess,
   eid: number,
+  inTables: boolean,
   callback: (previous: unknown) => unknown
 ): unknown {
   const moved = trait[$movedRead];
   return callback(
-    moved !== undefined && trait[$movedSparse] === true
-      ? moved(eid, undefined)
-      : trait[$read]!(eid, undefined)
+    moved !== undefined && !inTables ? moved(eid, undefined) : trait[$read]!(eid, undefined)
   );
 }
 

@@ -1,5 +1,5 @@
 import { createArchetypeGraph } from '../archetype/graph';
-import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
+import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { clearSpawnLists } from '../archetype/spawn-list';
@@ -31,7 +31,7 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
-import { weighRowWalks } from '../query/archetypes';
+import { holdsInTables } from '../query/archetypes';
 import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
@@ -56,7 +56,7 @@ import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
 import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
-import { clearTraitInstances, getStorage } from '../trait/registry';
+import { clearTraitInstances } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import type { World, WorldContext } from './types';
@@ -147,7 +147,6 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     atRest: [],
     atChange: [],
     changeMark: 0,
-    ref: null,
     destroyQueue: [],
     targetFlags: [],
     destroying: undefined,
@@ -162,7 +161,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
-    weighRowWalks,
+    holdsInTables,
     relocateQueries,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
@@ -317,7 +316,9 @@ const worldMethods: ThisType<World> = {
               return held[sharedRows[page][(target << 22) >>> 21]] === true;
             }
             const mask = (trait as Trait)[$internal].sharedMask;
-            return !!(mask.table[page][(target << 22) >>> 20] & mask.bit);
+            const byEntity = (mask.table[page][(target << 22) >>> 20] & mask.bit) !== 0;
+            if (byEntity || held === undefined || mask.tables === 0) return byEntity;
+            return held[sharedRows[page][(target << 22) >>> 21]] === true;
           }
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
@@ -363,8 +364,9 @@ const worldMethods: ThisType<World> = {
       if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
       const eid = getEntityId(first);
       const moved = (second as EntityAccess)[$movedRead];
-      if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
-        return moved(eid, out);
+      if (moved !== undefined) {
+        const record = moved(eid, out);
+        if (record !== undefined) return record;
       }
       const read = (second as EntityAccess)[$read];
       if (read !== undefined) return read(eid, out);
@@ -385,12 +387,11 @@ const worldMethods: ThisType<World> = {
       if (write !== undefined) {
         const next =
           typeof value === 'function'
-            ? resolveSharedSetValue(second as EntityAccess, eid, value)
+            ? resolveSharedSetValue(second as EntityAccess, eid, data.splits, value)
             : value;
         const moved = (second as EntityAccess)[$movedWrite];
-        if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
-          moved(eid, next);
-        } else write(eid, next);
+        if (moved !== undefined && !data.splits) moved(eid, next);
+        else write(eid, next);
         data.version++;
         if (flagChanged !== false && data.watched) {
           notifyChangeSubscribers(ctx, first, data, undefined);
@@ -439,10 +440,6 @@ const worldMethods: ThisType<World> = {
   query,
 
   queryFirst,
-
-  getStorage(trait: Trait) {
-    return getStorage(this[$internal], trait);
-  },
 
   onEnter(
     args: Query<QueryParameter[]> | QueryParameter[],
@@ -532,7 +529,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.reservedKeys = [];
     ctx.reservedKeyCount = 0;
     ctx.pendingScopes = [];
-    keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
       const worldEntity = ctx.worldEntity!;
@@ -559,7 +555,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       releaseSharedRecords(ctx.traits, ctx.traitInstances, ctx.entityIndex.ownedPages);
       releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
-      releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
+      releaseMaskSlots(ctx.traits, ctx.traitInstances, IsExcluded[$internal].sharedMask.users === 1);
       // Reset leases its pages again and grows the new tables to match.
       if (recreate) ctx.pageLimit = 0;
     } else releaseIsolatedStores(ctx);

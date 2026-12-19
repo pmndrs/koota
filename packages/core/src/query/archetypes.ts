@@ -1,14 +1,5 @@
-import { findWithoutArchetype } from '../archetype/graph';
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
-import { runAtChange } from '../command/buffer';
-import { $internal } from '../internal';
-import {
-  isMovableTag,
-  requestStorageAtChange,
-  reviewStorage,
-  reviewTagSplits,
-} from '../trait/promotion';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
@@ -88,15 +79,6 @@ export function retireQueryLookups(ctx: WorldContext) {
   }
 }
 
-/** Whether every entity of the query holds the trait, so a walk may be handed its value. */
-function requiresTrait(query: QueryInstance, instance: TraitInstance): boolean {
-  const masks = query.masks;
-  for (let i = 0; i < masks.length; i += 4) {
-    if (masks[i] === instance.generationId) return (masks[i + 1] & instance.bitflag) !== 0;
-  }
-  return false;
-}
-
 /** How many rows the archetypes have between them. */
 export function countArchetypeRows(nodes: Archetype[]): number {
   let rows = 0;
@@ -127,121 +109,12 @@ export function stampArchetypes(nodes: Archetype[]): number {
 }
 
 /**
- * Has the trait domain review storage on what a query's walks have shown, each time their count
- * doubles.
- *
- * A trait that left the tables is weighed again when a query that names it is walked. The review
- * that moved it could only count the walks made until then, so a query first walked afterwards
- * was never in the sum.
- *
- * The tags that split a frequently walked query into many sparsely populated archetypes are
- * reviewed too, even when they are never removed.
+ * Whether a query that took whole tables names the trait. Such a query needs every trait it
+ * names in the tables for as long as it lives, even a filter such as Not(Tag).
  */
-export function reviewWalks(ctx: WorldContext, query: QueryInstance) {
-  query.reviewWalks *= 2;
-  const named = query.traitInstances;
-  for (let i = 0; i < named.length; i++) {
-    if (!named[i].splits) requestStorageAtChange(ctx, named[i]);
-  }
-  if (query.nodes === null || query.nodes.length < 16) return;
-  runAtChange(ctx, () => {
-    // A move finds the query's archetypes again, so they are read after each one.
-    let nodes = query.nodes;
-    if (nodes === null || nodes.length < 16) return;
-    const tags: TraitInstance[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (node.entities.length === 0) continue;
-      const instances = node.instances;
-      for (let j = 0; j < instances.length; j++) {
-        const instance = instances[j];
-        if (isMovableTag(instance) && !tags.includes(instance)) tags.push(instance);
-      }
-    }
-    for (let i = 0; i < tags.length; i++) {
-      // A world in the middle of a walk cannot move its rows, so the review is run again.
-      if (reviewStorage(tags[i]) === true) return true;
-      nodes = query.nodes;
-      if (nodes === null || nodes.length < 16) return;
-    }
-    return reviewTagSplits(nodes);
-  });
-}
-
-/**
- * What the queries of a world have to say about where a trait is stored.
- *
- * A query whose tables were handed out needs every trait it names in the tables, for as long
- * as it lives.
- *
- * The walks of rows are weighed in nanoseconds as measured, as what storing the trait by entity
- * id saves them and what it costs them. A walk that names the trait scans its two-level mark
- * bitmap and pays 0.5 per matched row to read a data record by entity id or 0.1 to test a mark
- * bit. A walk that does not name it stops visiting each archetype that merges into its
- * counterpart without the trait, saving 6 ns per merge, and as much again for each archetype a
- * tag is known to split, when that count is given.
- */
-export function weighRowWalks(ctx: WorldContext, instance: TraitInstance, split: number) {
-  const { generationId, bitflag, edge, splits } = instance;
-  const isTag = instance.trait[$internal].type === 'tag';
-  const graph = ctx.archetypes;
-  // A trait already stored by entity id is weighed from its marks, which count its holders in
-  // each archetype. It has them once a walk of rows tests it.
-  const slot = splits || instance.marks === null ? -1 : instance.marks.slot;
-  let saved = 0;
-  let cost = 0;
-  let named = instance.queries.length !== 0;
-  let walked = false;
-  let needsTable = false;
+export function holdsInTables(ctx: WorldContext, instance: TraitInstance): boolean {
   for (const query of ctx.queriesHashMap.values()) {
-    const names = query.traitInstances.includes(instance);
-    if (names) {
-      named = true;
-      // Even a filter such as Not(Tag) must stay in tables for its query to match whole ones.
-      if (query.usesTables) needsTable = true;
-    }
-    const nodes = query.nodes;
-    if (query.walks === 0 || nodes === null) continue;
-    if (names) {
-      walked = true;
-      const required = requiresTrait(query, instance);
-      let matched = 0;
-      let scanned = 0;
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
-        const len = node.entities.length;
-        if (len === 0) continue;
-        scanned += len;
-        if (!splits) {
-          matched += required && slot !== -1 ? node.markCounts[slot] : len;
-          continue;
-        }
-        matched += len;
-        if (required) {
-          const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
-          if (without !== undefined) scanned += without.entities.length;
-        }
-      }
-      // Two-level markHeads skip 1024 empty rows per bit, capping scanned words for rare traits.
-      const markWords = Math.min(scanned / 32, scanned / 1024 + matched);
-      const perMatch = !isTag && required ? 0.5 : 0.1;
-      cost += query.walks * (20 + markWords + perMatch * matched);
-    } else {
-      let merged = split;
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
-        if (!splits) {
-          // An archetype only some of whose entities hold the trait is two in tables.
-          const held = slot === -1 ? 0 : node.markCounts[slot];
-          if (held !== 0 && held !== node.entities.length) merged++;
-          continue;
-        }
-        if (node.entities.length === 0 || (node.words[generationId] & bitflag) === 0) continue;
-        const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
-        if (without !== undefined && without.entities.length !== 0) merged++;
-      }
-      saved += query.walks * 6 * merged;
-    }
+    if (query.usesTables && query.traitInstances.includes(instance)) return true;
   }
-  return { saved, cost, named, walked, needsTable };
+  return false;
 }

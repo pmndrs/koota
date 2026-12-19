@@ -12,6 +12,7 @@ import {
   type ConfigurableTrait,
   type Entity,
   type Trait,
+  type World,
 } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
@@ -189,39 +190,31 @@ describe('Query tables', () => {
       active.each(() => {});
     }
 
-    expect(Active.storage).toBe('table');
     expect(rows()).toBe(64);
   });
 
-  it.each(['reset', 'destroy'] as const)(
-    'allows promotion after the last world that took tables calls %s',
-    (operation) => {
-      const Point = trait({ x: 0 });
-      const Hidden = trait();
-      const Fixed = trait().setStorage('table');
-      const other = createWorld();
+  it('keeps a trait in tables only in the world whose query took them, until it resets', () => {
+    const Point = trait({ x: 0 });
+    const Hidden = trait();
+    const other = createWorld();
+    // A trait kept in tables splits the points that hold it from those that do not.
+    const pointTables = (world: World) => {
+      toggle(world.spawn(Point), Hidden);
+      world.spawn(Point, Hidden);
+      return world.query(Point).tables().length;
+    };
+    try {
       world.defer(() => {
         world.query(Point, Hidden).tables();
       });
-      const visible = other.query(Point, Fixed, Not(Hidden)).select(Point);
-      other.defer(() => {
-        visible.tables();
-      });
+      expect([pointTables(world), pointTables(other)]).toEqual([2, 1]);
 
       world.reset();
-      const point = world.spawn(Point);
-      toggle(point, Hidden, Fixed);
-      expect(Hidden.storage).toBe('table');
-      other.spawn(Point, Fixed);
-      other.defer(() => expect(visible.tables()[0][1].count).toBe(1));
-
-      other[operation]();
-      toggle(point, Hidden, Fixed);
-      expect(Hidden.storage).toBe('sparse');
-      expect(Fixed.storage).toBe('table');
-      if (operation === 'reset') other.destroy();
+      expect(pointTables(world)).toBe(1);
+    } finally {
+      other.destroy();
     }
-  );
+  });
 
   it('brings a trait back to tables when they are first taken, after changes queued in the scope', () => {
     const Heat = trait({ value: 0 });
@@ -230,14 +223,14 @@ describe('Query tables', () => {
     const other = world.spawn(Scale);
     toggle(point, Heat);
     point.add(Heat);
-    expect(Heat.storage).toBe('sparse');
+    // Heat is stored by entity id, so it does not split the two entities.
+    expect(world.query(Scale).tables()).toHaveLength(1);
 
     const query = world.query(Heat, Scale);
     world.defer(() => {
       other.add(Heat({ value: 9 }));
       point.set(Heat, { value: 2 });
       const [heat] = query.select(Heat).tables()[0];
-      expect(Heat.storage).toBe('table');
       heat.value[0]++;
       const [scale, input] = query.select(Scale, Read(Heat)).tables()[0];
       scale.factor[0] *= input.value[0];
@@ -255,46 +248,14 @@ describe('Query tables', () => {
     const point = world.spawn(Point);
     toggle(point, Heat);
     point.add(Heat({ value: 2 }));
-    expect(Heat.storage).toBe('sparse');
 
     const hot = world.query(Heat);
     const points = world.query(Point);
     points.each(() => expect(() => hot.tables()).toThrow('rows cannot move'));
 
     // The query asked, so the trait returned once the walk ended.
-    expect(Heat.storage).toBe('table');
     points.each(() => expect(hot.tables()[0][0].value[0]).toBe(2));
   });
-
-  it.each(['live', 'reset'])(
-    'honors a blocked table request only while its query lives (%s)',
-    (state) => {
-      const Point = trait({ x: 0 });
-      const Selected = trait();
-      const point = world.spawn(Point);
-      toggle(point, Selected);
-      point.add(Selected);
-      const selected = world.query(Point, Selected);
-      // Even a heavily walked filter needs a live query to force a move without a row change.
-      for (let i = 0; i < 2048; i++) selected.each((p) => p.x++);
-      const other = createWorld();
-      try {
-        other.spawn(Point, Selected);
-        other.query(Point).each(() => {
-          expect(() => selected.tables()).toThrow('rows cannot move');
-          expect(Selected.storage).toBe('sparse');
-          if (state === 'reset') world.reset();
-        });
-        if (state === 'reset') expect(Selected.storage).toBe('sparse');
-        else {
-          expect(Selected.storage).toBe('table');
-          expect(selected.toArray()).toEqual([point]);
-        }
-      } finally {
-        other.destroy();
-      }
-    }
-  );
 
   it('keeps restored columns valid across subsequent reads', () => {
     const Point = trait({ x: 0 });
@@ -328,11 +289,12 @@ describe('Query tables', () => {
         point.remove(Hidden, Heat);
       }
     }
-    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
     points.forEach((point, i) => {
       point.add(Heat({ value: i }));
       if (i % 2 === 1) point.add(Hidden);
     });
+    // Hidden is stored by entity id, so it does not split the points.
+    expect(world.query(Point).tables()).toHaveLength(1);
 
     const visible: Entity[] = [];
     world.defer(() => {
@@ -346,7 +308,7 @@ describe('Query tables', () => {
       }
     });
 
-    expect([Hidden.storage, Heat.storage]).toEqual(['table', 'table']);
+    expect(world.query(Point).tables()).toHaveLength(2);
     expect(members(visible)).toEqual(members(points.filter((_, i) => i % 2 === 0)));
     expect(points[3].get(Heat)).toEqual({ value: 3 });
     expect(points[3].has(Hidden)).toBe(true);
@@ -354,7 +316,8 @@ describe('Query tables', () => {
     // The walk held them in tables only while its query lived.
     world.reset();
     toggle(world.spawn(Point), Heat, Hidden);
-    expect([Hidden.storage, Heat.storage]).toEqual(['sparse', 'sparse']);
+    world.spawn(Point, Heat, Hidden);
+    expect(world.query(Point).tables()).toHaveLength(1);
   });
 
   it.skipIf(!hasNativeGc())(
@@ -376,7 +339,6 @@ describe('Query tables', () => {
               point.add(Active);
             }
           }
-          expect(Active.storage).toBe('sparse');
         })
       ).resolves.toBe(true);
 
@@ -401,10 +363,13 @@ describe('Query tables', () => {
       /required traits/
     );
 
+    // A request that fails leaves a trait stored by entity id where it is.
     toggle(world.spawn(), Point);
-    expect(Point.storage).toBe('sparse');
+    world.spawn(Other);
+    world.spawn(Other, Point);
+    expect(world.query(Other).tables()).toHaveLength(1);
     expect(() => world.defer(() => world.query(Point, Active).tables())).toThrow(/whole tables/);
-    expect(Point.storage).toBe('sparse');
+    expect(world.query(Other).tables()).toHaveLength(1);
   });
 
   it('keeps Read columns and records read-only in table tuples', () => {

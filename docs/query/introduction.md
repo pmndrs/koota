@@ -139,9 +139,9 @@ The query must match whole tables and require every selected column. Table tags 
 
 `tables()` [keeps](../trait/introduction.md#specifying-storage) the query's row traits, including filters, in tables until the world resets or is destroyed, and brings back any that Koota had made sparse. The call throws if you set one of them to sparse.
 
-Bringing a trait back moves rows in every world sharing its storage. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists. To avoid a move in a loop, call `tables()` on the query before taking any columns you need to keep, or set the trait's storage to `'table'`. The call also throws for a table that holds an entity being destroyed, as in an `onExit` callback for that entity.
+Bringing a trait back moves rows in the query's world. If a walk or hook blocks the move, the call throws. Koota retries when it ends if the query still exists. To avoid a move in a loop, call `tables()` on the query before taking any columns you need to keep, or set the trait's storage to `'table'`. The call also throws for a table that holds an entity being destroyed, as in an `onExit` callback for that entity.
 
-In [isolated worlds](../entity/introduction.md#isolated-worlds) this request is part of what decides row order, unlike a walk. Code that must leave the simulation's order alone, such as a renderer, should read with `each`, or call `tables()` only on traits the simulation already requests or declares.
+This request is part of what decides row order, unlike a walk. Code that must leave the simulation's order alone, such as a renderer, should read with `each`, or call `tables()` only on traits the simulation already requests or declares.
 
 Use `each` for sparse traits and filters, `Where`, tracking queries or sorted results.
 

@@ -3,7 +3,7 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { growPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { WorldContext } from '../world/types';
-import type { Trait } from './types';
+import type { Trait, TraitInstanceArray } from './types';
 
 /**
  * The layout of ctx.entityMasks. Four words per entity. The first holds the traits stored by
@@ -33,10 +33,14 @@ export const sharedMaskTables: Uint32Array[][] = [];
  */
 export const sharedEmptyMaskTable: Uint32Array[] = [];
 
-/** Held by the trait definition. Only worlds with entity methods count as users. */
+/**
+ * Held by the trait definition. Only worlds with entity methods count as users. An entity method
+ * looks for the trait in an entity's row only while some user keeps the trait in tables.
+ */
 export type SharedMaskSlot = {
   slot: number;
   users: number;
+  tables: number;
   table: Uint32Array[];
   bit: number;
 };
@@ -54,9 +58,14 @@ export function claimMaskSlot(mask: SharedMaskSlot): number {
   return mask.slot;
 }
 
-export function releaseMaskSlots(traits: Set<Trait>, lastWorld: boolean) {
+export function releaseMaskSlots(
+  traits: Set<Trait>,
+  instances: TraitInstanceArray,
+  lastWorld: boolean
+) {
   for (const trait of traits) {
     const mask = trait[$internal].sharedMask;
+    if (instances[trait.id]!.splits) mask.tables--;
     if (--mask.users !== 0) continue;
     if (!lastWorld) freeSlots.push(mask.slot);
     mask.slot = -1;

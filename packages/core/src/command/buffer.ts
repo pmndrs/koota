@@ -196,7 +196,8 @@ function reviewBetweenCommands(ctx: WorldContext) {
 function runGraphReview(ctx: WorldContext) {
   const review = ctx.pendingGraphReview!;
   ctx.pendingGraphReview = undefined;
-  // Another world still holds rows. An unrelated read must not finish the move.
+  // A world that still holds rows waits for its next change. An unrelated read must not finish
+  // the move.
   if (review(ctx) === true) runAtChange(ctx, review);
 }
 

@@ -28,7 +28,6 @@ import {
   trackingReaderSlots,
 } from './graph';
 import { markRow, unmarkRow } from './marks';
-import { sharedSpace } from './space';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
@@ -129,14 +128,13 @@ export function moveArchetypeEntities(
       }
       instance.version++;
     }
-    // A shared world weighs the cost of one batch. An isolated world counts the same removals
-    // as a listener sees, in the order each trait crosses its threshold within the batch.
-    const removals = graph.space === sharedSpace ? 1 : count;
+    // A batch counts the same removals as a listener sees, in the order each trait crosses its
+    // threshold within the batch.
     let reviews: TraitInstance[] | undefined;
     for (let i = 0; i < removed.length; i++) {
       const instance = removed[i];
       if (!instance.splits || instance.inArchetype[from.id] !== true) continue;
-      instance.removes += removals;
+      instance.removes += count;
       if (instance.removes >= instance.reviewAt) (reviews ??= []).push(instance);
       dropTableMembership(instance);
     }

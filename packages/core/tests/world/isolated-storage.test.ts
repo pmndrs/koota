@@ -24,7 +24,8 @@ describe('Storage in isolated worlds', () => {
           world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
         }
       });
-      expect(flags.some((flag) => world.getStorage(flag) === 'sparse')).toBe(true);
+      // Flags left the tables, so far fewer than the 64 combinations remain.
+      expect(world.query(Body).tables().length).toBeLessThan(16);
       const order: number[] = [];
       bodies.each((body) => order.push(body.x));
       const first = world.queryFirst(Body, flags[1]);
@@ -85,11 +86,13 @@ describe('Storage in isolated worlds', () => {
 
   it('keeps a data trait dense in one world while a second world moves it during a walk', () => {
     const Heat = trait({ value: 0 });
+    const Body = trait();
     const dense = createWorld();
     const busy = createWorld();
-    const hot = dense.spawn(Heat({ value: 10 }));
-    const warm = busy.spawn(Heat({ value: 3 }));
-    const toggled = busy.spawn();
+    const hot = dense.spawn(Body, Heat({ value: 10 }));
+    dense.spawn(Body);
+    const warm = busy.spawn(Body, Heat({ value: 3 }));
+    const toggled = busy.spawn(Body);
     const temperatures = busy.query(Heat);
     const read = temperatures.get;
     const low = busy.query(Where(Heat, (h) => h.value < 5));
@@ -102,8 +105,9 @@ describe('Storage in isolated worlds', () => {
         busy.add(toggled, Heat);
         busy.remove(toggled, Heat);
       }
-      expect(busy.getStorage(Heat)).toBe('sparse');
-      expect(dense.getStorage(Heat)).toBe('table');
+      // A trait kept in tables splits the bodies that hold it from those that do not.
+      expect(busy.query(Body).tables()).toHaveLength(1);
+      expect(dense.query(Body).tables()).toHaveLength(2);
       heat.value += read(warm).value;
     });
 
@@ -117,10 +121,11 @@ describe('Storage in isolated worlds', () => {
     expect(busy.get(toggled, Heat)).toEqual({ value: 3 });
     expect(dense.query(Heat).tables()[0][0].value[0]).toBe(13);
 
+    // A reset world starts with the trait in tables again.
     busy.reset();
-    expect(busy.getStorage(Heat)).toBe('table');
-    expect(busy.query(Heat).tables()).toHaveLength(0);
-    expect(createWorld().getStorage(Heat)).toBe('table');
+    busy.spawn(Body, Heat);
+    busy.spawn(Body);
+    expect(busy.query(Body).tables()).toHaveLength(2);
   });
 
   it('keeps sparse walks in row order when extra reads warm up the query across pages', () => {
@@ -148,9 +153,6 @@ describe('Storage in isolated worlds', () => {
     const Flag = trait();
     const Mark = trait();
     const world = createWorld();
-    expect(world.getStorage(Body)).toBe('table');
-    // Inspecting a trait leaves the application free to declare its storage.
-    Body.setStorage('table');
     const held = world.spawn(Body, Flag, Mark);
     const other = world.spawn(Body);
     const flagged = world.query(Body, Flag);
@@ -161,17 +163,19 @@ describe('Storage in isolated worlds', () => {
       world.remove(other, Flag, Mark);
     }
 
-    // The request keeps Flag in tables. Nothing asked for Mark, so it moved.
-    expect(world.getStorage(Flag)).toBe('table');
-    expect(world.getStorage(Mark)).toBe('sparse');
+    // The request keeps Flag in tables. Nothing asked for Mark, so it moved and no longer
+    // splits the flagged bodies.
+    world.spawn(Body, Flag);
+    const bodies = world.query(Body);
+    expect(bodies.tables()).toHaveLength(2);
     expect(flagged.tables()).toHaveLength(1);
     // A busy reader is no request.
     for (let i = 0; i < 2048; i++) marked.each(() => {});
     world.spawn(Body);
-    expect(world.getStorage(Mark)).toBe('sparse');
+    expect(bodies.tables()).toHaveLength(2);
     // The first request brings the trait back.
     const [[body, table]] = marked.tables();
-    expect(world.getStorage(Mark)).toBe('table');
+    expect(bodies.tables()).toHaveLength(3);
     expect(table.count).toBe(1);
     expect(table.entities[0]).toBe(held);
     expect(body.x[0]).toBe(0);
@@ -189,11 +193,13 @@ describe('Storage in isolated worlds', () => {
         bodies.remove(Flag);
         bodies.add(Flag);
       }
-      return { storage: world.getStorage(Flag), order: bodies.toArray() };
+      // A flag stored by entity id does not split the bodies.
+      world.spawn(Body);
+      return { tables: bodies.tables().length, order: bodies.toArray() };
     }
 
     const baseline = run(false);
-    expect(baseline.storage).toBe('sparse');
+    expect(baseline.tables).toBe(1);
     expect(run(true)).toEqual(baseline);
   });
 

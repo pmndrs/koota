@@ -30,7 +30,7 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { countArchetypes, reviewWalks } from './archetypes';
+import { countArchetypes } from './archetypes';
 import {
   addTraitsToView,
   destroySomeViewEntities,
@@ -214,9 +214,6 @@ class RowView extends View {
   }
 
   [Symbol.iterator](): IterableIterator<Entity> {
-    if (++this.query.walks === this.query.reviewWalks) {
-      reviewWalks(this.ctx, this.query);
-    }
     return this.sequence()[Symbol.iterator]();
   }
 
@@ -230,9 +227,6 @@ class RowView extends View {
   }
 
   forEach(callback: (entity: Entity, index: number) => void) {
-    if (++this.query.walks === this.query.reviewWalks) {
-      reviewWalks(this.ctx, this.query);
-    }
     // Deferred structural edits keep both the rows and their marks stable for this walk.
     const { ctx, query } = this;
     const nodes = query.nodes!;
@@ -265,7 +259,6 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
-    if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;

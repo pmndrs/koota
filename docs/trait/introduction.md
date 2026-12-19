@@ -239,13 +239,11 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota can move a trait to sparse storage when entities gain and lose it often, or when combinations of tags split entities into many small tables. Creating a query or reading its count leaves Koota free to move its tags.
+Koota can move a trait to sparse storage when entities gain and lose it often, or when combinations of tags split entities into many small tables. A query leaves Koota free to move its traits unless it calls `tables()`.
 
 **Automatic moves happen only as part of a spawn, add, removal or destroy that moves a row.** Koota can reorganize tables between deferred commands once the walk and its hooks have finished. A move preserves every value and membership and fires no hooks.
 
-**Worlds with entity methods** share the storage shown by `Trait.storage`. If walking a sparse trait costs more than the move saves, Koota can move it back. Each round trip requires stronger evidence. If another world is walking rows or inside `world.defer`, automatic moves wait for another row change.
-
-**Isolated worlds** choose storage independently. Only removals and table fragmentation can trigger a move to sparse storage. A trait that moves stays sparse until a query asks for it with `tables()` or the world resets. Walks, counts, listeners and activity in other worlds cannot change when it moves. Use `world.getStorage(Trait)` to inspect the current choice without registering the trait.
+**Each world chooses storage independently.** Only removals and table fragmentation can trigger a move to sparse storage. A trait that moves stays sparse until a query asks for it with `tables()` or the world resets. Walks, counts, listeners and activity in other worlds cannot change when it moves. `Trait.storage` shows the declared storage, or `'table'` when none is declared.
 
 ### Specifying storage
 
@@ -263,9 +261,9 @@ IsHovered.storage // 'sparse'
 
 `tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
 
-`tables()` explicitly requests table storage. A query's first call can move rows, invalidating columns from earlier calls on other queries. Koota keeps the required traits in tables for the life of the query. If a walk, hook or another world's `defer` scope blocks the move, the call throws. Koota retries when the blocking scope ends if the query still exists.
+`tables()` explicitly requests table storage. A query's first call can move rows, invalidating columns from earlier calls on other queries. Koota keeps the required traits in tables for the life of the query. If a walk or hook blocks the move, the call throws. Koota retries when it ends if the query still exists.
 
-In an isolated world the request is part of what decides row order, unlike a walk. Code that must leave the simulation's order alone, such as a renderer, should read with `each()`, or call `tables()` only on traits the simulation already requests or declares.
+The request is part of what decides row order, unlike a walk. Code that must leave the simulation's order alone, such as a renderer, should read with `each()`, or call `tables()` only on traits the simulation already requests or declares.
 
 ## Trait record
 

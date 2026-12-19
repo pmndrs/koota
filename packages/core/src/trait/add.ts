@@ -339,14 +339,15 @@ export function attachEntityTrait(
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance !== undefined && !ctx.unsettled && instance.quiet) {
+  // The entity's world may keep in tables a trait another world stores by entity id.
+  if (instance !== undefined && !instance.splits && !ctx.unsettled && instance.quiet) {
     const page = instance.masks[pageIndex];
     if (page !== EMPTY_MASK_PAGE) {
       const slot = (eid << 22) >>> 20;
       const mask = page[slot];
       const bit = instance.bitflag;
       if ((mask & bit) !== 0) return;
-      const traitCtx = trait[$internal];
+      const traitCtx = instance.context;
       if (traitCtx.direct && value === undefined) {
         const add = traitCtx.add;
         if (add !== noop) add(ctx, eid, instance.store, value);
