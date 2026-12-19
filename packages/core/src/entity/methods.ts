@@ -1,6 +1,5 @@
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled, warningsEnabled } from '../build-flags';
-import { deferCommand } from '../command/buffer';
 import type { Subscriber } from '../hook/types';
 import { isIdentifier } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
@@ -22,13 +21,7 @@ import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
-import {
-  addManyTraits,
-  addOneTrait,
-  applyAttachTrait,
-  attachEntityTrait,
-  upsertTrait,
-} from '../trait/add';
+import { addManyTraits, addOneTrait, attachEntityTrait, upsertTrait } from '../trait/add';
 import { getTraitTargets, hasEntityRelationPair } from '../trait/has';
 import {
   notifyChangeSubscribers,
@@ -106,7 +99,7 @@ export function installEntityMethods() {
 
   const methods = {
     add(this: Entity, ...traits: ConfigurableTrait[]) {
-      // A deferred sparse add only needs the world and the original argument.
+      // One sparse trait calls attachEntityTrait directly so callers only inline the sparse path.
       if (traits.length === 1) {
         const config = traits[0];
         if (!assertsEnabled) {
@@ -121,11 +114,12 @@ export function installEntityMethods() {
             ((trait as EntityAccess)[$movedSparse] === true ||
               (trait as EntityAccess)[$sparse] !== undefined)
           ) {
-            const value = bare ? undefined : (config as [Trait, unknown])[1];
-            const ctx = sharedPageOwners[getEntityId(this) >>> 10];
-            if (ctx === null) return;
-            if (ctx.deferDepth !== 0) deferCommand(ctx, applyAttachTrait, this, config, undefined);
-            else attachEntityTrait(ctx, this, trait, value, config);
+            attachEntityTrait(
+              this,
+              trait,
+              bare ? undefined : (config as [Trait, unknown])[1],
+              config
+            );
             return;
           }
         }

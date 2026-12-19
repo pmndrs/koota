@@ -293,6 +293,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   quiet: boolean;
   /** Whether a write must notify change subscribers or update tracking stamps. */
   watched: boolean;
+  /** Whether a view sorts by the trait, so a destroyed holder has to advance its version. */
+  sorted: boolean;
   /**
    * Whether the trait is stored in tables, where holding it decides an entity's archetype. This
    * is where code that has a world asks. It follows the definition's storage, which is what code

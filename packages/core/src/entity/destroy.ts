@@ -19,6 +19,7 @@ import {
   dropDeclinedMembership,
   dropQuietMembership,
   holdsQuietMembership,
+  joinRemovalWords,
 } from '../trait/membership';
 import { emitTraitRemoval } from '../trait/remove';
 import type { TraitInstance } from '../trait/types';
@@ -151,7 +152,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       for (let g = 0; g < entityMasks.length; g++) {
         ctx.dyingHeld[g] = entityMasks[g][pageId][slot] | (g < words.length ? words[g] : 0);
       }
-      if (ctx.observedRemovals.length !== 0) emitEntityRemovals(ctx, entity);
+      if (joinRemovalWords(ctx, 3) !== 0) emitEntityRemovals(ctx, entity);
       // The write and reconcile phases. A relation, an identifier and a machine release their own
       // state first. All are stored by entity id. The removal of one can take another with it
       // before its turn, so the word is read again after each.
@@ -258,15 +259,15 @@ function emitEntityDestroy(ctx: WorldContext, entity: Entity) {
 
 /**
  * The notify phase of destroy. Every trait the entity holds tells its remove subscribers while
- * the entity still holds everything. Only a trait that has had a remove subscriber is looked at.
+ * the entity still holds everything. Only a trait that has a remove subscriber is looked at.
  * Hooks run under the defer scope, so what the entity holds stands still through it.
  */
 function emitEntityRemovals(ctx: WorldContext, entity: Entity) {
-  const observed = ctx.observedRemovals;
+  const words = ctx.removalWords;
   const held = ctx.dyingHeld;
-  for (let g = 0; g < observed.length; g++) {
-    const traitsByBit = ctx.traitsByBit[g];
-    for (let word = held[g] & observed[g]; word !== 0; word &= word - 1) {
+  for (let i = 0; i < words.length; i += 4) {
+    const traitsByBit = ctx.traitsByBit[words[i]];
+    for (let word = held[words[i]] & words[i + 3]; word !== 0; word &= word - 1) {
       emitTraitRemoval(ctx, entity, traitsByBit[31 - Math.clz32(word & -word)]);
     }
   }

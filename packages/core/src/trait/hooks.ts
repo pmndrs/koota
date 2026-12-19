@@ -300,16 +300,9 @@ function subscribeTrait(
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
   if (event === 'changeHook') ctx.trackingRevision++;
-  else if (event === 'removeHook') {
-    // A removal only looks for subscribers among the traits marked here. Leaving a machine
-    // notifies through its marker, so observing a state marks the marker.
-    const observed = ctx.observedRemovals;
-    const target =
-      trait[$internal].kind === 'machine'
-        ? ensureTraitInstance(ctx, trait[$internal].machine!.trait)
-        : instance;
-    while (observed.length <= target.generationId) observed.push(0);
-    observed[target.generationId] |= target.bitflag;
+  // Leaving a machine notifies through its marker, so an observed state needs it to exist.
+  else if (event === 'removeHook' && trait[$internal].kind === 'machine') {
+    ensureTraitInstance(ctx, trait[$internal].machine!.trait);
   }
   return subscribeHook(ctx, callback, (listener) => {
     const resolved = resolveHookCallback(ctx, input, listener);

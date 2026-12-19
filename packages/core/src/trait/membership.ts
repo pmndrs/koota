@@ -10,6 +10,7 @@ import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { getTraitInstance } from './registry';
+import { isMovable } from './trait';
 import type { Stamps, Trait, TraitInstance } from './types';
 
 /**
@@ -116,71 +117,98 @@ export function dropDeclinedMembership(ctx: WorldContext, generation: number, bi
 }
 
 /**
- * What a world keeps by entity id, as a quiet destroy of many entities sees it. 0 when no trait is
- * kept that way, 1 when each one is a plain trait nobody listens to and 2 when some trait is not,
- * so that each entity has to be asked what it holds.
+ * What the loss of each trait owes beyond the write, as four words for each mask generation that
+ * owes anything. The first is the generation. The second has the traits kept by entity id that
+ * take the full destroy, since they release state of their own or someone is told of them. The
+ * third has the traits kept by entity id that a quiet destroy finishes one by one: a value to
+ * release, a storage review that counts the loss or a view sorted by the trait. The fourth has the
+ * traits with remove subscribers, wherever they are stored. A trait kept by entity id that is in
+ * none of them owes nothing, so its bit is cleared with the rest of its word. A world that keeps
+ * nothing by entity id and has no remove subscriber has no words. Whoever starts to listen advances
+ * listeners.revision, and the words are worked out again when next read.
  */
-export function getMembershipLoudness(ctx: WorldContext): number {
-  let loudness = 0;
-  for (const trait of ctx.traits) {
-    const instance = ctx.traitInstances[trait.id]!;
-    if (instance.splits) continue;
-    if (trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return 2;
-    loudness = 1;
+/* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
+  return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
+}
+
+function collectRemovalWords(ctx: WorldContext): number[] {
+  const words = ctx.removalWords;
+  let count = 0;
+  for (let g = 0; g < ctx.traitsByBit.length; g++) {
+    const traits = ctx.traitsByBit[g];
+    if (traits === undefined) continue;
+    let kept = false;
+    let loud = 0;
+    let finished = 0;
+    let observed = 0;
+    for (let i = 0; i < traits.length; i++) {
+      const instance = traits[i];
+      if (instance === undefined) continue;
+      const context = instance.trait[$internal];
+      if (!instance.splits) {
+        kept = true;
+        if (context.kind !== 'trait' || !isTraitQuiet(instance)) loud |= instance.bitflag;
+        if (context.remove !== noop || isMovable(context) || instance.sorted) {
+          finished |= instance.bitflag;
+        }
+      }
+      if (hasRemoveSubscribers(ctx, instance)) observed |= instance.bitflag;
+    }
+    if (!kept && observed === 0) continue;
+    words[count++] = g;
+    words[count++] = loud;
+    words[count++] = finished;
+    words[count++] = observed;
   }
-  return loudness;
+  while (words.length > count) words.pop();
+  ctx.removalWordsAt = listeners.revision;
+  return words;
+}
+
+/** Leaving a machine notifies through its marker, whichever state is observed. */
+function hasRemoveSubscribers(ctx: WorldContext, instance: TraitInstance): boolean {
+  if (instance.removeHook.count !== 0) return true;
+  const { machine } = instance.trait[$internal];
+  if (machine === undefined || machine.trait !== instance.trait) return false;
+  return machine.members.some((state) => {
+    const member = getTraitInstance(ctx.traitInstances, state);
+    return member !== undefined && member.removeHook.count !== 0;
+  });
+}
+
+/** Every bit set in one of the words, by its position. It is zero when no trait owes that work. */
+export function joinRemovalWords(ctx: WorldContext, position: 1 | 2 | 3): number {
+  const words = getRemovalWords(ctx);
+  let joined = 0;
+  for (let i = position; i < words.length; i += 4) joined |= words[i];
+  return joined;
 }
 
 /** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
 export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
-  if (ctx.removalMasksAt !== listeners.revision) collectRemovalMasks(ctx);
-  const masks = ctx.removalMasks;
-  for (let i = 0; i < masks.length; i += 2) {
-    if ((ctx.entityMasks[masks[i]][pageId][slot] & masks[i + 1]) !== 0) return false;
+  const words = getRemovalWords(ctx);
+  for (let i = 0; i < words.length; i += 4) {
+    const loud = words[i + 1];
+    if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) return false;
   }
   return true;
 }
 
-/** Only sparse memberships set these bits. Include table traits in case their storage changes. */
-function collectRemovalMasks(ctx: WorldContext) {
-  const masks = ctx.removalMasks;
-  let count = 0;
-  for (let g = 0; g < ctx.traitsByBit.length; g++) {
-    const traits = ctx.traitsByBit[g];
-    if (!traits) continue;
-    let mask = 0;
-    for (let i = 0; i < traits.length; i++) {
-      const instance = traits[i];
-      if (instance && (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)))
-        mask |= instance.bitflag;
-    }
-    if (mask) {
-      masks[count++] = g;
-      masks[count++] = mask;
-    }
-  }
-  while (masks.length > count) masks.pop();
-  ctx.removalMasksAt = listeners.revision;
-}
-
 /**
  * Lets go of the traits a quietly destroyed entity holds by entity id: the record of holding
- * them and any value they keep. The row that goes with the entity takes its marks.
+ * them and any value they keep. The row that goes with the entity takes its marks and tells the
+ * queries that could have matched it. The caller has just read the words, so they are current.
  */
 export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: number, slot: number) {
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    let bits = page[slot];
-    if (bits === 0) continue;
+  const words = ctx.removalWords;
+  for (let i = 0; i < words.length; i += 4) {
+    const page = ctx.entityMasks[words[i]][pageId];
+    const held = page[slot];
+    if (held === 0) continue;
     page[slot] = 0;
-    // Removing the row already invalidates queries that could have matched these tags.
-    bits &= ~ctx.bulkTags[g];
-    const traits = ctx.traitsByBit[g];
-    while (bits !== 0) {
-      const low = bits & -bits;
-      bits &= ~low;
-      const instance = traits[31 - Math.clz32(low)];
+    const traits = ctx.traitsByBit[words[i]];
+    for (let bits = held & words[i + 2]; bits !== 0; bits &= bits - 1) {
+      const instance = traits[31 - Math.clz32(bits & -bits)];
       instance.membership++;
       instance.version++;
       const remove = instance.trait[$internal].remove;
