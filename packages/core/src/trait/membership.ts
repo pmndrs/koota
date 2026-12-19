@@ -218,8 +218,8 @@ export /* @inline @pure */ function hasTraitMembership(
  * recorded for a trait nobody tracks.
  */
 
-export function createStamps(): Stamps {
-  return { added: [], changed: [] };
+export function createStamps(changes = true): Stamps {
+  return { added: [], changed: changes ? [] : null };
 }
 
 /**
@@ -264,7 +264,7 @@ export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type:
   if (type === 'remove') return;
   const now = ctx.reads;
   if (type === 'add') writeStamp(stamps.added, eid, now);
-  writeStamp(stamps.changed, eid, now);
+  if (stamps.changed !== null) writeStamp(stamps.changed, eid, now);
 }
 
 /**
@@ -272,17 +272,22 @@ export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type:
  * having gained it now, which is what a new reader is offered. The stamps end when the last
  * tracking query on the trait goes away.
  */
-export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
-  if (instance.stamps !== null) return;
-  const stamps = (instance.stamps = createStamps());
-  instance.watched = true;
+export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance, changes = true) {
+  if (changes) instance.watched = true;
+  if (instance.stamps !== null) {
+    // A new reader sees existing holders once. Their additions already record that baseline.
+    const stamps = instance.stamps;
+    if (changes && stamps.changed === null) stamps.changed = stamps.added.map((page) => page.slice());
+    return;
+  }
+  const stamps = (instance.stamps = createStamps(changes));
   const now = ctx.reads;
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
     if (holdsTrait(ctx, eid, instance)) {
       writeStamp(stamps.added, eid, now);
-      writeStamp(stamps.changed, eid, now);
+      if (stamps.changed !== null) writeStamp(stamps.changed, eid, now);
     }
   }
 }

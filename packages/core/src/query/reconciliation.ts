@@ -964,7 +964,7 @@ export function reconcileIdentifierAssignment(
     if (data.trackingQueries.length !== 0) refreshTrackingQueries(ctx, entity, data);
     // Membership already recorded a first assignment for Changed queries. A replacement is a write.
     data.version++;
-    if (data.stamps !== null) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
+    if (data.stamps?.changed) writeStamp(data.stamps.changed, getEntityId(entity), ctx.reads);
     const watchers = data.changeWatchers;
     for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity, true);
   }
