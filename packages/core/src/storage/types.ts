@@ -392,8 +392,6 @@ export type ColumnSet = {
   strides: number[];
   /** For each trait of the archetype, where its columns start in the list. */
   starts: number[];
-  /** Column kinds and strides, shared by the generated row helpers. */
-  layout: string;
   /** Copies one row to a row of another archetype. Compiled for the layout. */
   copy: (
     columns: Column[][],
@@ -407,7 +405,7 @@ export type ColumnSet = {
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];
-  /** Writes only schema defaults for a new row when no trait values were given on spawn. */
+  /** Writes the constant defaults of the traits that have them to a new row. */
   fillDefaults: ((row: number) => void) | undefined;
 };
 

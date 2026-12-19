@@ -96,11 +96,21 @@ export type ArchetypeSpace = {
   tables: Map<number, TraitTable>;
 };
 
-/**
- * A list of table traits with constant defaults, in the order a spawn gave them, and the
- * archetype of an entity that holds exactly those.
- */
-export type SpawnList = { traits: Trait[]; archetype: Archetype };
+/** Distinct plain traits in the order a spawn named them, and where an entity with them is placed. */
+export type SpawnList = {
+  traits: Trait[];
+  /** The world's instance of each trait. */
+  instances: TraitInstance[];
+  /**
+   * Whether every trait is a table trait with constant defaults. A spawn that gives no values is
+   * then done once its row is filled.
+   */
+  direct: boolean;
+  /** Whether the spawn that matched last has values to store beyond its constant defaults. */
+  valued: boolean;
+  /** The archetype that holds the table traits of the list. */
+  archetype: Archetype;
+};
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
 export type ArchetypeGraph = {
@@ -129,12 +139,11 @@ export type ArchetypeGraph = {
    */
   retired: number[];
   /**
-   * The lists of bare traits that spawns have resolved, each with the archetype it leads to. A
-   * list sits in the slot a hash of its trait ids picks, and a later list replaces it there.
-   * The length is a power of two.
+   * The lists of traits that spawns have resolved. A list sits in the slot a hash of its trait ids
+   * picks, and a later list replaces it there. The length is a power of two.
    */
   spawnLists: (SpawnList | undefined)[];
-  /** The list in spawnLists that the last spawn of bare traits matched. */
+  /** The list in spawnLists that the last spawn of plain traits matched. */
   lastSpawnList: SpawnList | undefined;
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];

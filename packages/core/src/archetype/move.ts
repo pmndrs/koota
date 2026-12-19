@@ -18,7 +18,7 @@ import {
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance, TraitTuple } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
   isArchetypeQuiet,
@@ -31,6 +31,7 @@ import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
+import { lookUpSpawnList, matchesSpawnList } from './spawn-list';
 import type { Archetype, ArchetypeGraph, SpawnList } from './types';
 
 /** A move in one direction lists nothing for the other. */
@@ -392,105 +393,107 @@ export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
   holdTraitAdded(batch, instance, undefined);
 }
 
-/** A list holds these traits when it names the same ones in the same order. */
-function matchesSpawnList(list: SpawnList, traits: ConfigurableTrait[]): boolean {
-  const known = list.traits;
-  if (known.length !== traits.length) return false;
-  for (let i = 0; i < known.length; i++) if (known[i] !== traits[i]) return false;
-  return true;
-}
-
-/**
- * The archetype a list of bare traits led to on an earlier spawn, or undefined. The list the
- * last spawn matched is tried first, since spawns of one kind tend to come in runs. Any other
- * list is found by a hash of its trait ids.
- */
-function findSpawnArchetype(
-  graph: ArchetypeGraph,
-  traits: ConfigurableTrait[]
-): Archetype | undefined {
-  const last = graph.lastSpawnList;
-  if (last !== undefined && matchesSpawnList(last, traits)) return last.archetype;
-  let hash = traits.length;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    if (typeof config !== 'function') return undefined;
-    hash = (Math.imul(hash, 31) + (config as Trait).id) | 0;
-  }
-  const lists = graph.spawnLists;
-  const list = lists[hash & (lists.length - 1)];
-  if (list === undefined || !matchesSpawnList(list, traits)) return undefined;
-  graph.lastSpawnList = list;
-  return list.archetype;
-}
-
-/** Keeps a list the walk below has just checked, in place of the list its slot held. */
-function rememberSpawnList(graph: ArchetypeGraph, traits: ConfigurableTrait[], archetype: Archetype) {
-  let hash = traits.length;
-  for (let i = 0; i < traits.length; i++) hash = (Math.imul(hash, 31) + (traits[i] as Trait).id) | 0;
-  const lists = graph.spawnLists;
-  const slot = hash & (lists.length - 1);
-  let list = lists[slot];
-  if (list === undefined) {
-    list = lists[slot] = { traits: traits.slice() as Trait[], archetype };
-  } else {
-    const known = list.traits;
-    for (let i = 0; i < traits.length; i++) known[i] = traits[i] as Trait;
-    while (known.length > traits.length) known.pop();
-    list.archetype = archetype;
-  }
-  graph.lastSpawnList = list;
-}
-
-/** Known traits with constant defaults can be placed together without staging records. */
+/** Places an entity with a list of plain traits, or declines a spawn that names anything else. */
 export function placeWithTraits(
   ctx: WorldContext,
   entity: Entity,
-  traits: ConfigurableTrait[]
+  configs: ConfigurableTrait[]
 ): boolean {
-  const graph = ctx.archetypes;
-  let firstSparse = traits.length;
-  let archetype = findSpawnArchetype(graph, traits);
-  if (archetype === undefined) {
-    archetype = graph.root;
-    for (let i = 0; i < traits.length; i++) {
-      const config = traits[i];
-      if (typeof config !== 'function') return false;
-      const trait = config as Trait;
-      const context = trait[$internal];
-      if (context.kind !== 'trait' || !context.direct) return false;
-      const instance = getTraitInstance(ctx.traitInstances, trait);
-      if (instance === undefined) return false;
-      if (!instance.splits) {
-        if (i < firstSparse) firstSparse = i;
-        continue;
-      }
-      // A trait named twice is rare and goes the long way, where the first config wins.
-      if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
-      archetype = stepArchetype(graph, archetype, instance);
-    }
-    if (firstSparse === traits.length) rememberSpawnList(graph, traits, archetype);
-  }
-
+  let list = ctx.archetypes.lastSpawnList;
+  if (!matchesSpawnList(list, configs)) list = lookUpSpawnList(ctx, configs);
+  if (list === undefined) return false;
   const eid = getEntityId(entity);
-  placeDefaultRow(graph, archetype, entity, eid);
-  const instances = archetype.instances;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
-  const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
-  if (heard || !isArchetypeQuiet(archetype)) {
-    const slots =
-      firstSparse === traits.length && !ctx.notQueries.length ? trackingReaderSlots(archetype) : null;
-    if (slots !== null) stampPlacedTraits(ctx, entity, instances, slots);
-    else holdPlacedTraits(ctx, traits);
-  }
+  const valued = list.valued;
+  if (valued) readSpawnValues(ctx, eid, list, configs);
+  const { archetype, instances } = list;
+  const row = placeDefaultRow(ctx.archetypes, archetype, entity, eid);
+  if (valued) writeSpawnValues(list, row, configs);
+  const tabled = archetype.instances;
+  for (let i = 0; i < tabled.length; i++) tabled[i].version++;
+  const heard = tabled.length !== instances.length && holdSparseTraits(eid, instances);
+  if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, entity, list);
   return true;
 }
 
-function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: Entity, eid: number) {
+/** Leaves the traits for the spawn to publish, or stamps them when only unwatched readers care. */
+function holdPlacedTraits(ctx: WorldContext, entity: Entity, { instances, archetype }: SpawnList) {
+  const tabled = archetype.instances;
+  const slots =
+    tabled.length !== instances.length || ctx.notQueries.length
+      ? null
+      : trackingReaderSlots(archetype);
+  if (slots !== null) stampPlacedTraits(ctx, entity, tabled, slots);
+  else for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
+}
+
+/**
+ * Reads every value before the entity has a row, since reading one can run user code or throw. A
+ * sparse trait stores its value at once, under an id nothing can reach yet. The record of a table
+ * trait takes the place of its config, in the list that belongs to this spawn.
+ */
+function readSpawnValues(ctx: WorldContext, eid: number, list: SpawnList, configs: unknown[]) {
+  const instances = list.instances;
+  let i = 0;
+  try {
+    for (; i < instances.length; i++) {
+      const config = configs[i];
+      const bare = typeof config === 'function';
+      const value = bare ? undefined : (config as TraitTuple)[1];
+      const instance = instances[i];
+      const context = instance.trait[$internal];
+      if (!instance.splits) context.add(ctx, eid, instance.store, value);
+      else if (!bare || !context.direct) configs[i] = context.rowAccessors!.init(value);
+    }
+  } catch (error) {
+    discardSparseValues(eid, instances, i);
+    throw error;
+  }
+}
+
+/** Lets go of the sparse values stored before a later one threw. */
+function discardSparseValues(eid: number, instances: TraitInstance[], count: number) {
+  for (let i = 0; i < count; i++) {
+    const instance = instances[i];
+    if (!instance.splits) instance.trait[$internal].remove(eid, instance.store);
+  }
+}
+
+/** Writes the records over the row. A bare trait with constant defaults is already filled in. */
+function writeSpawnValues(list: SpawnList, row: number, records: unknown[]) {
+  const { traits, instances, archetype } = list;
+  for (let i = 0; i < instances.length; i++) {
+    const record = records[i];
+    const instance = instances[i];
+    const context = instance.trait[$internal];
+    if (!instance.splits || (context.direct && record === traits[i])) continue;
+    context.rowAccessors!.write?.(instance.store, archetype.id, row, record);
+  }
+}
+
+/** Records the sparse traits once the row exists and reports whether any have listeners. */
+function holdSparseTraits(eid: number, instances: TraitInstance[]): boolean {
+  let heard = false;
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (instance.splits) continue;
+    holdEntityMembership(eid, instance);
+    if (!isTraitQuiet(instance)) heard = true;
+  }
+  return heard;
+}
+
+/** Places a row and fills in the constant defaults of its traits. */
+/* @inline */ function placeDefaultRow(
+  graph: ArchetypeGraph,
+  archetype: Archetype,
+  entity: Entity,
+  eid: number
+) {
   const row = placeRow(graph, archetype, entity, eid);
   if (archetype.columns.columns.length !== 0) {
     ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
   }
+  return row;
 }
 
 /** The completed row holds each trait once. Unwatched readers only need the addition stamps. */
@@ -508,29 +511,6 @@ function stampPlacedTraits(
     const queries = instances[slots[i]].trackingQueries;
     refreshTrackingQuery(ctx, queries[slots[i + 1]], entity, true);
   }
-}
-
-function holdPlacedTraits(ctx: WorldContext, traits: ConfigurableTrait[]) {
-  for (let i = 0; i < traits.length; i++) {
-    if (traits.indexOf(traits[i]) !== i) continue;
-    holdPlacedTrait(ctx, getTraitInstance(ctx.traitInstances, traits[i] as Trait)!);
-  }
-}
-
-/** Place the sparse traits after the row exists and report whether any have listeners. */
-function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait[], first: number) {
-  let heard = false;
-  for (let i = first; i < traits.length; i++) {
-    const trait = traits[i] as Trait;
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    if (instance.splits) continue;
-    // Named twice, the first config has stored its value and the entity holds the trait.
-    if (holdsTrait(ctx, eid, instance)) continue;
-    trait[$internal].add(ctx, eid, instance.store, undefined);
-    holdEntityMembership(eid, instance);
-    if (!isTraitQuiet(instance)) heard = true;
-  }
-  return heard;
 }
 
 /** Whether every trait of a move is stored in tables, so the archetype answers for all of them. */

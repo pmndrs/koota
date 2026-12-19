@@ -59,13 +59,23 @@ const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
   starts: [],
-  layout: '',
   copy: noop,
   swap: noop,
   clears: [],
   clearStores: [],
   fillDefaults: undefined,
 };
+
+/** How many elements a field takes in its column, which is more than one only for a tuple. */
+function getFieldStride(field: unknown): number {
+  const value = fieldDefault(field);
+  return Array.isArray(value) ? value.length : 1;
+}
+
+/** The part a field has in the key of a compiled layout: the kind of its array and its stride. */
+function describeField(field: unknown, stride: number): string {
+  return (field instanceof NumericField ? field.array.name : '') + stride + ',';
+}
 
 /** The columns of the traits given, in one list a row can be moved through. */
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
@@ -87,11 +97,9 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
       const schema = member.schema as Record<string, unknown>;
       for (const key in store) {
         columns.push(store[key]);
-        const field = schema[key];
-        const value = fieldDefault(field);
-        const stride = Array.isArray(value) ? value.length : 1;
+        const stride = getFieldStride(schema[key]);
         strides.push(stride);
-        layout += (field instanceof NumericField ? field.array.name : '') + stride + ',';
+        layout += describeField(schema[key], stride);
       }
     }
     const clear = member.trait[$internal].rowAccessors!.clear;
@@ -105,7 +113,6 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     columns,
     strides,
     starts,
-    layout,
     copy: ensureRowCopier(strides, layout),
     swap: ensureRowSwapper(strides, layout),
     clears,
@@ -114,7 +121,7 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
   };
 }
 
-/** Compiled once per table for spawns with only constant defaults. */
+/** Compiled once per table to fill a row with the constant defaults of its traits. */
 export /* @inline */ function ensureRowFillDefaults(
   set: ColumnSet,
   traits: TraitInstance[],
@@ -157,7 +164,7 @@ function ensureFillDefaultFactory(strides: number[], key: string) {
   return factory;
 }
 
-/** Binds the default-only fill for a direct archetype when spawn gives no overrides. */
+/** Binds the fill for an archetype. A trait without constant defaults is written by its spawn. */
 export function compileRowFillDefaults(
   set: ColumnSet,
   traits: TraitInstance[],
@@ -165,16 +172,22 @@ export function compileRowFillDefaults(
 ): (row: number) => void {
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
+  const strides: number[] = [];
+  let layout = '';
   for (const member of traits) {
+    if (!member.trait[$internal].direct) continue;
     const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     for (const key in store) {
       columns.push(store[key][archetype]);
       const value = fieldDefault(schema[key]);
-      defaults.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
+      const stride = getFieldStride(schema[key]);
+      defaults.push(Array.isArray(value) && stride === 1 ? value[0] : value);
+      strides.push(stride);
+      layout += describeField(schema[key], stride);
     }
   }
-  return (set.fillDefaults = ensureFillDefaultFactory(set.strides, set.layout)(columns, defaults));
+  return (set.fillDefaults = ensureFillDefaultFactory(strides, layout)(columns, defaults));
 }
 
 /** One copier and swapper per column layout. */

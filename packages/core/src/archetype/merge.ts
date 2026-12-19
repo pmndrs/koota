@@ -3,6 +3,7 @@ import { dropColumns } from '../storage/table';
 import type { TraitInstance } from '../trait/types';
 import { stepArchetype } from './graph';
 import { moveRow } from './rows';
+import { clearSpawnLists } from './spawn-list';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /**
@@ -56,9 +57,7 @@ export function leaveTables(
     graph.nodes.splice(graph.nodes.indexOf(emptied[i]), 1);
   }
   for (let i = 0; i < graph.nodes.length; i++) graph.nodes[i].edges[edge] = undefined;
-  // A list that named the trait led to an archetype that is gone.
-  graph.spawnLists.fill(undefined);
-  graph.lastSpawnList = undefined;
+  clearSpawnLists(graph);
   graph.revision++;
   return emptied;
 }
@@ -93,5 +92,6 @@ export function enterTables(
     }
     if (to !== undefined) to.version += from.version + 2;
   }
+  clearSpawnLists(graph);
   graph.revision++;
 }

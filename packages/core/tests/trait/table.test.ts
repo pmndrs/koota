@@ -139,6 +139,7 @@ describe('trait storage', () => {
     entities.forEach((entity, i) => {
       if (i % 2 === 0) entity.add(Heat({ value: i }), Flicker({ value: i }));
     });
+    const warm = world.spawn(Position, Heat({ value: 1 }));
 
     // Heat stops changing and is read every frame. Flicker goes on changing while it is read.
     const heated = world.query(Position, Heat);
@@ -161,7 +162,9 @@ describe('trait storage', () => {
     world.spawn(Position);
 
     expect([Heat.storage, Flicker.storage]).toEqual(['table', 'sparse']);
-    expect(members(heated)).toEqual(members(entities.filter((_, i) => i % 2 === 0)));
+    const hot = world.spawn(Position, Heat({ value: 2 }));
+    expect([warm.get(Heat), hot.get(Heat)]).toEqual([{ value: 1 }, { value: 2 }]);
+    expect(members(heated)).toEqual(members([...entities.filter((_, i) => i % 2 === 0), warm, hot]));
     expect(entities[4].get(Heat)).toEqual({ value: 4 });
     expect(entities[4].get(Position)).toEqual({ x: 4 });
   });
