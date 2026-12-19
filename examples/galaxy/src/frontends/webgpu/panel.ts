@@ -81,7 +81,7 @@ export function mountPanel(send: SendInput) {
       tabs[next].focus();
     });
   });
-  select(0);
+  select(1);
 
   const compact = window.matchMedia('(max-width: 600px), (max-height: 540px)');
   function expand(show: boolean) {
