@@ -1,6 +1,8 @@
 import { discardReservedSpawns } from '../entity/destroy';
 import { isEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
+import { applyAttachTrait } from '../trait/add';
+import type { ConfigurableTrait } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { takeSettledCallback } from './settled';
 import type { Command, RestWork } from './types';
@@ -131,7 +133,11 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           // A spawn targets its own reservation. Later commands see the live handle or a stale id.
           if (!isEntityAllocated(ctx.entityIndex, entity)) continue;
           try {
-            (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
+            const apply = commands[head] as Command;
+            // Keep single-trait additions inlineable even when a wave mixes command kinds.
+            if (apply === applyAttachTrait)
+              applyAttachTrait(ctx, entity, commands[head + 2] as ConfigurableTrait);
+            else apply(ctx, entity, commands[head + 2], commands[head + 3]);
           } catch (error) {
             failure ??= { error };
           }
