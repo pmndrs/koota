@@ -7,6 +7,12 @@ import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
 
+declare global {
+  interface WindowEventMap {
+    'koota:beforeReload': CustomEvent<{ url: string; reason: string }>;
+  }
+}
+
 /** Keep Koota declarations alive across client updates in the Vite development server. */
 export function koota(): Plugin {
   const activeModules = new Set<string>();
@@ -20,6 +26,12 @@ export function koota(): Plugin {
     },
     applyToEnvironment(environment) {
       return environment.config.consumer === 'client' && environment.config.server.hmr !== false;
+    },
+    configureServer(server) {
+      // Only the client that found an incompatible edit needs a fresh world.
+      server.environments.client.hot.on('koota:reload', (_, client) => {
+        client.send({ type: 'full-reload', path: '*' });
+      });
     },
     resolveId(id) {
       if (id === 'virtual:koota-vite-client')

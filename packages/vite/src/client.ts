@@ -50,15 +50,14 @@ function same(a: unknown, b: unknown): boolean {
   );
 }
 
-// A parent Fast Refresh boundary could accept an invalidated module and keep the old world alive.
-function restart(error: unknown) {
-  if (!(error instanceof IncompatibleEdit) || typeof window === 'undefined') throw error;
-  console.warn('[koota] Restarting with a fresh world.', error.message);
-  window.location.reload();
-}
+type HotContext = {
+  data: { koota?: unknown };
+  prune(fn: () => void): void;
+  send?(event: string): void;
+};
 
 /** Vite gives successive evaluations of one module the same data object. */
-export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): void }, url: string) {
+export function begin(hot: HotContext, url: string) {
   const previous = hot.data.koota as ModuleState | undefined;
   const state: ModuleState = { bindings: new Map(), cleanup: [] };
   const claimed = new Set<Trait>();
@@ -69,6 +68,18 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
   const queries = new Map<ReturnType<typeof replaceableQuery>, Query>();
   const subscriptions: (() => void)[] = [];
   let incompatible: IncompatibleEdit | undefined;
+
+  // The host can take over before Vite starts its normal full reload lifecycle.
+  function restart(error: unknown) {
+    if (!(error instanceof IncompatibleEdit) || !hot.send) throw error;
+    const request = new CustomEvent('koota:beforeReload', {
+      cancelable: true,
+      detail: { url, reason: error.message },
+    });
+    if (!window.dispatchEvent(request)) return;
+    console.warn('[koota] Restarting with a fresh world.', error.message);
+    hot.send('koota:reload');
+  }
 
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;

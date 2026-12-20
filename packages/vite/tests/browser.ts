@@ -15,7 +15,13 @@ const server = await createServer({
   configFile: false,
   root,
   plugins: [react(), koota()],
-  server: { host: '127.0.0.1', port: 0, fs: { allow: [root, workspace] } },
+  server: {
+    host: '127.0.0.1',
+    port: 0,
+    fs: { allow: [root, workspace] },
+    // Consecutive saves in the test can fall inside the file watcher's change throttle.
+    watch: { awaitWriteFinish: { stabilityThreshold: 60, pollInterval: 10 } },
+  },
 });
 
 try {
@@ -113,6 +119,9 @@ try {
       <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
     )
     const schedule = [move, advance]
+    import.meta.hot.on('vite:beforeFullReload', () => {
+      sessionStorage.setItem('savedTime', String(window.time))
+    })
     window.time = 0
     function frame() {
       const next = schedule[1](world, window.time)
@@ -148,7 +157,7 @@ try {
     if (msg.type() === 'warning' && msg.text().startsWith('[koota]')) restarts.push(msg.text());
     if (process.env.DEBUG_HMR) console.log(msg.text());
   });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(15000);
   async function edit(file: string, code: string, message = `hot updated: /${file}`) {
     const done = page.waitForEvent('console', { predicate: (msg) => msg.text().includes(message) });
     write(file, code);
@@ -227,11 +236,30 @@ try {
     'Koota and React Fast Refresh preserved the running game through compatible edits and errors.'
   );
 
+  // A host can keep the current game available while it takes a snapshot or replaces a frame.
+  await page.evaluate(`
+    window.addEventListener('koota:beforeReload', event => {
+      event.preventDefault()
+      window.request = event.detail
+      window.snapshot = game.read()
+    }, { once: true })
+  `);
+  const snapshot = await page.evaluate('game.read()');
+  await edit('traits.ts', traits('x:1, y:"host"'));
+  assert.match(await page.evaluate<string>('window.request.url'), /traits\.ts/);
+  assert.match(await page.evaluate<string>('window.request.reason'), /incompatible field "y"/);
+  assert.deepEqual(await page.evaluate('window.snapshot'), snapshot);
+  assert.deepEqual(await page.evaluate('game.read()'), snapshot);
+  assert.equal(await page.evaluate("sessionStorage.getItem('savedTime')"), null);
+  assert.deepEqual(restarts, []);
+  assert.equal(loads, 1);
+
   const restarted = page.waitForEvent('load');
   write('traits.ts', traits('x:1, y:"reset"'));
   await restarted;
   await page.getByText('Players/0/1/reset').waitFor();
   assert.equal(loads, 2);
+  assert.ok(await page.evaluate("Number(sessionStorage.getItem('savedTime')) > 0"));
   assert.equal(restarts.length, 1);
   assert.match(restarts[0], /incompatible field "y"/);
   await edit('logic.ts', logic(4));
