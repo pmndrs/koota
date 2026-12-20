@@ -149,14 +149,14 @@ export function removeFromRelationSources(
  * Take a dying entity out of the reverse index, which lives on its targets. Its own target list
  * is cleared once the removal has been reported.
  */
-export function detachRelationTargets(instance: TraitInstance, entity: Entity): void {
-  const eid = getEntityId(entity);
-  const entry = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-  if (entry === undefined) return;
-  if (typeof entry === 'number') {
-    removeFromRelationSources(instance, entity, entry as Entity, 0);
+export function detachRelationTargets(
+  instance: TraitInstance,
+  entity: Entity,
+  targets: Entity | readonly Entity[]
+): void {
+  if (typeof targets === 'number') {
+    removeFromRelationSources(instance, entity, targets, 0);
   } else {
-    const targets = entry as Entity[];
     for (let i = 0; i < targets.length; i++) {
       removeFromRelationSources(instance, entity, targets[i], i);
     }
@@ -219,13 +219,14 @@ export /* @inline */ function getRelationTargets(
 
 /**
  * The targets an entity holds, as the relation stores them. A dying entity keeps them until its
- * pairs have been reported. An exclusive relation stores one target, which gets a list of its own.
+ * pairs have been reported. An exclusive relation stores a single handle.
  */
-export function getStoredRelationTargets(instance: TraitInstance, entity: Entity): readonly Entity[] {
+export function getStoredRelationTargets(
+  instance: TraitInstance,
+  entity: Entity
+): Entity | readonly Entity[] {
   const eid = getEntityId(entity);
-  const entry = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-  if (entry === undefined) return EMPTY_ENTITY_ARRAY;
-  return typeof entry === 'number' ? [entry as Entity] : (entry as Entity[]);
+  return instance.relationTargets?.[eid >>> 10]?.[eid & 1023] ?? EMPTY_ENTITY_ARRAY;
 }
 
 export /* @inline */ function getFirstRelationTarget(

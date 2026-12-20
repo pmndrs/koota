@@ -51,15 +51,13 @@ function applyDestroySome(ctx: WorldContext, _world: Entity, view: EntityView, c
     applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
     return;
   }
-  const table: Archetype[] = [];
   for (let i = nodes.length - 1; i >= 0 && count > 0; i--) {
     const node = nodes[i];
     const rows = node.entities.length;
     if (rows === 0) continue;
     const first = Math.max(0, rows - count);
     count -= rows - first;
-    table[0] = node;
-    if (destroyArchetypeEntities(ctx, table, first, true)) continue;
+    if (destroyArchetypeEntities(ctx, nodes, i, first)) continue;
     // Removing the last row first avoids filling gaps with rows that are about to go.
     applyToMatches(ctx, node.entities.slice(first).reverse(), applyDestroyEntity, undefined);
   }

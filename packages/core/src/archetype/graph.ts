@@ -1,3 +1,4 @@
+import { insertTrait } from '../trait/registry';
 import { growPageTable } from '../entity/page-table';
 import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
@@ -156,9 +157,11 @@ export function linkArchetypes(
   let to = graph.byKey.get(key);
   if (to === undefined) {
     const held = from.instances;
-    const instances = held.includes(instance)
-      ? held.filter((other) => other !== instance)
-      : [...held, instance];
+    const instances: TraitInstance[] = [];
+    for (let i = 0; i < held.length; i++) {
+      if (held[i] !== instance) instances.push(held[i]);
+    }
+    if (instances.length === held.length) insertTrait(instances, instance);
     to = registerArchetype(graph, key, words, instances);
   }
   to.edges[edge] = from;
@@ -212,7 +215,7 @@ export function jumpArchetype(
     }
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
-      if (instance.splits && !held.includes(instance)) instances.push(instance);
+      if (instance.splits && !held.includes(instance)) insertTrait(instances, instance);
     }
     to = registerArchetype(graph, key, words, instances);
   }
@@ -225,7 +228,6 @@ function registerArchetype(
   words: number[],
   instances: TraitInstance[]
 ): Archetype {
-  instances.sort((a, b) => a.trait.id - b.trait.id);
   const to = createArchetype(claimArchetypeId(graph.space), words, instances);
   addMarkColumns(graph, to);
   graph.byId[to.id] = to;

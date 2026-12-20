@@ -207,7 +207,7 @@ export function runHeldUpdates(
 }
 
 /** Run what the notify phase holds between two marks. An entry is a hook or a call. */
-function runHeldHooks(
+export function runHeldHooks(
   ctx: WorldContext,
   entity: Entity,
   hooks: unknown[],

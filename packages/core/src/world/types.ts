@@ -54,7 +54,8 @@ export type WorldContext = {
   removalWords: number[];
   removalWordsAt: number;
   traits: Set<Trait>;
-  relations: Relation<Trait>[];
+  /** Registered relations in definition order. */
+  relations: TraitInstance[];
   queriesHashMap: Map<string, QueryInstance>;
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
@@ -79,6 +80,10 @@ export type WorldContext = {
   dyingHeld: number[];
   /** The traits of that entity in the order of definition. Entries past its own are left over. */
   dyingTraits: TraitInstance[];
+  /** Machines, relations and identifiers finish their writes before any query exits. */
+  dyingNeedsBatch: boolean;
+  /** At least one relation on the dying entity cascades to its targets. */
+  dyingOwnsTargets: boolean;
   /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
   subscribedQueryCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside a batch. */

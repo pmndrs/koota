@@ -126,6 +126,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     moveFlips: [],
     dyingHeld: [],
     dyingTraits: [],
+    dyingNeedsBatch: false,
+    dyingOwnsTargets: false,
     subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],
@@ -576,6 +578,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx);
+    ctx.dyingTraits.length = 0;
+    ctx.dyingHeld.length = 0;
     if (recreate) {
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(

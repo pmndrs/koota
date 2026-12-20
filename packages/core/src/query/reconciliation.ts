@@ -44,7 +44,7 @@ function reconcileUnlisted(
   words?: number[]
 ) {
   if (ctx.destroying === entity) {
-    releaseDyingMatch(ctx, query, entity, false);
+    releaseDyingMatch(ctx, query, entity);
     return;
   }
   if (words === undefined) words = getMatchWords(ctx.archetypes, eid);
@@ -52,21 +52,9 @@ function reconcileUnlisted(
   if (diff !== 0) notifyTransition(query, entity, diff > 0);
 }
 
-/**
- * A dying entity only leaves, and it leaves each query it was in when its destroy began once.
- * While it still holds its row it leaves a query when a trait it loses ends the match. Once it
- * is leaving it is in no query, and each is told at the first of its traits to go.
- */
-function releaseDyingMatch(ctx: WorldContext, query: QueryInstance, entity: Entity, gone: boolean) {
+/** The first trait a query reads reports the exit against the intact membership snapshot. */
+function releaseDyingMatch(ctx: WorldContext, query: QueryInstance, entity: Entity) {
   if (query.exitedAt === ctx.destroyId) return;
-  if (
-    matchesArchetype(query.masks, ctx.dyingHeld) &&
-    !gone &&
-    entity !== ctx.archetypes.leaving &&
-    matchesQuery(ctx, query, entity)
-  ) {
-    return;
-  }
   query.exitedAt = ctx.destroyId;
   if (matchesArchetype(query.masks, ctx.dyingHeld)) notifyTransition(query, entity, false);
 }
@@ -431,14 +419,13 @@ export function reconcileMachine(
   entity: Entity,
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
-  marker: TraitInstance | undefined,
-  dying: boolean
+  marker: TraitInstance | undefined
 ) {
   // Self-entry can replace the state value while preserving its trait.
   if (before === after && before?.trackingQueries.length === 0 && before.valueQueries === null)
     return;
   if (before !== after && !isQueried(before) && !isQueried(after) && !isQueried(marker)) return;
-  batchQueryUpdates(ctx, entity, reconcileMachineQueries, before, after, marker, dying, false);
+  batchQueryUpdates(ctx, entity, reconcileMachineQueries, before, after, marker, false);
 }
 
 /**
@@ -453,7 +440,7 @@ export function reconcileBatchedMachine(
   marker: TraitInstance | undefined
 ) {
   if (!isQueried(before) && !isQueried(after) && !isQueried(marker)) return;
-  reconcileMachineQueries(ctx, entity, before, after, marker, false, true);
+  reconcileMachineQueries(ctx, entity, before, after, marker, true);
 }
 
 /** Some query reads the trait, so a change of it has membership to reconcile. */
@@ -472,7 +459,6 @@ function reconcileMachineQueries(
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
   marker: TraitInstance | undefined,
-  dying: boolean,
   heard: boolean
 ) {
   const changed = before !== after;
@@ -510,8 +496,7 @@ function reconcileMachineQueries(
           }
         }
         reconcileUnlisted(ctx, query, entity, flips, 0, 0);
-      } else if (dying) removeEntityFromQuery(query, entity);
-      else reconcileStaticQuery(ctx, entity, query);
+      } else reconcileStaticQuery(ctx, entity, query);
     }
   }
   seen = ++ctx.moveId;
@@ -530,7 +515,7 @@ function reconcileMachineQueries(
     for (let i = 0; i < 3; i++) {
       const instance = i === 0 ? before : i === 1 ? after : marker;
       if (instance !== undefined && instance.anchorRelations.length !== 0)
-        reconcileAnchoredQueries(ctx, entity, instance, dying, 0);
+        reconcileAnchoredQueries(ctx, entity, instance, false, 0);
     }
 }
 
@@ -539,9 +524,8 @@ export function exitTraitlessQueries(ctx: WorldContext, entity: Entity) {
   const queries = ctx.notQueries;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
-    if (!query.listed) releaseDyingMatch(ctx, query, entity, true);
-    else if (!query.isTracking) removeEntityFromQuery(query, entity);
-    else if (query.filters?.keepStaticMatches) refreshTrackingQuery(ctx, query, entity, true);
+    if (!query.listed) releaseDyingMatch(ctx, query, entity);
+    else if (!query.isTracking || query.watched) removeEntityFromQuery(query, entity);
   }
 }
 
@@ -682,7 +666,7 @@ export function reconcileDyingTraitQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  targets: readonly Entity[] | undefined
+  targets: Entity | readonly Entity[] | undefined
 ) {
   // An anchored query of a target the entity holds need not read this trait, so the world's
   // count decides here. Each anchored relation can reach several queries through its targets.
@@ -700,14 +684,16 @@ function exitDyingQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  targets: readonly Entity[] | undefined
+  targets: Entity | readonly Entity[] | undefined
 ) {
   exitStaticQueries(ctx, entity, instance.queries);
   if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, true, 0);
   if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
   if (targets !== undefined && instance.relationQueries.length !== 0) {
-    for (const t of targets) reconcileRelationQueries(ctx, instance, entity, t, 'remove', true);
+    if (typeof targets === 'number')
+      reconcileRelationQueries(ctx, instance, entity, targets, 'remove', true);
+    else for (const t of targets) reconcileRelationQueries(ctx, instance, entity, t, 'remove', true);
   }
 }
 
@@ -725,7 +711,7 @@ function exitTrackingQueries(entity: Entity, instance: TraitInstance) {
 function exitStaticQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
-    if (!query.listed) releaseDyingMatch(ctx, query, entity, false);
+    if (!query.listed) releaseDyingMatch(ctx, query, entity);
     else if (!query.isTracking) removeEntityFromQuery(query, entity);
   }
 }

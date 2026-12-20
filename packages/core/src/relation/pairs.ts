@@ -30,7 +30,6 @@ import {
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { queueOwnedTargets } from './cascade';
 import type { RelationView } from './ordered';
 import {
   assertPairRecordParams,
@@ -195,6 +194,7 @@ export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
   if (!hasSubscribers(hook)) return;
   // Subscribers run inside a defer scope, so the stored list holds still through the walk.
   const targets = getStoredRelationTargets(instance, entity);
+  if (typeof targets === 'number') return emitSubscribers(hook, entity, targets);
   for (let i = 0; i < targets.length; i++) {
     emitSubscribers(hook, entity, targets[i]);
   }
@@ -295,12 +295,11 @@ function removeScopedRelationPair(
 
 export function cleanupRelationTarget(
   ctx: WorldContext,
-  relation: Relation<Trait>,
+  instance: TraitInstance,
   entity: Entity,
   target: Entity
 ): void {
-  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  if (!instance) return;
+  const relation = instance.trait[$internal].relation!;
   emit(instance.removeHook, entity, target);
   if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
     releaseConflictingRootKeys(ctx, relation, entity);
@@ -664,18 +663,18 @@ function removeTargetAt(
 export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const relationCtx = instance.trait[$internal].relation![$internal];
   const targets = getStoredRelationTargets(instance, entity);
-  detachRelationTargets(instance, entity);
+  detachRelationTargets(instance, entity, targets);
   const ordered = instance.orderedTraits;
   if (ordered) {
-    for (let i = 0; i < targets.length; i++) {
-      syncOrderedViews(ctx, ordered, entity, targets[i], false, undefined);
-    }
+    if (typeof targets === 'number')
+      syncOrderedViews(ctx, ordered, entity, targets, false, ctx.writeBatch);
+    else
+      for (let i = 0; i < targets.length; i++) {
+        syncOrderedViews(ctx, ordered, entity, targets[i], false, ctx.writeBatch);
+      }
   }
-  // Other removals follow, so the entity stops holding the relation as it loses its targets. A
-  // query that looks in between finds the two agree.
   clearDyingTraitMembership(ctx, entity, instance);
   reconcileDyingTraitQueries(ctx, entity, instance, targets);
-  if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
   const eid = getEntityId(entity);
   const exclusive = relationCtx.exclusive;
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);

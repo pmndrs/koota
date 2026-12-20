@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import { $internal, $stable, isStable } from '../internal';
 import type { RelationSchema } from '../storage/types';
+import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -116,12 +117,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 }
 
 function registerRelation(ctx: WorldContext, instance: TraitInstance) {
-  const relations = ctx.relations;
-  const relation = instance.trait[$internal].relation!;
-  // Cascades visit relations in list order. An early query must not choose who dies first.
-  let at = relations.length;
-  while (at > 0 && relations[at - 1][$internal].trait.id > instance.trait.id) at--;
-  relations.splice(at, 0, relation);
+  insertTrait(ctx.relations, instance);
 }
 
 export const relation = createRelation;
