@@ -4,7 +4,7 @@ import { createWorld } from '../../world';
 import { mountControls } from '../controls';
 import { attachPointer } from '../pointer';
 import { createScene } from './scene';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 import { ThreeScene } from './traits';
 
 const world = createWorld();
@@ -19,7 +19,7 @@ mountControls(world, app);
 fpsActions(world).mount(app);
 
 function frame(now: number) {
-  for (const system of schedule) system(world, now);
+  renderFrame(world, now);
   requestAnimationFrame(frame);
 }
 

@@ -52,32 +52,56 @@ The root component provides the world, then composes renderers with two componen
 
 ## Frame loop and time
 
-Systems run in order from one `requestAnimationFrame` callback. Time is a world trait that the first system updates.
+The component owns the frame loop. Add `Time` to the world during setup. The simulation schedule updates it first, then the frontend syncs the view. With Koota's Vite plugin, edits to either schedule take effect on the next frame.
 
 ```ts
+// core/systems.ts
+import { system, trait } from 'koota'
+
 export const Time = trait({ last: 0, delta: 0 })
 
-export function updateTime(world: World) {
-  const now = performance.now()
+export const updateTime = system((world, now: number) => {
   const time = world.get(Time)!
   // Seconds, capped so a background tab does not produce one huge step
   const delta = Math.min((now - time.last) / 1000, 0.1)
   world.set(Time, { last: now, delta })
-}
+})
+```
+
+```ts
+// core/schedule.ts
+import { system } from 'koota'
+import { updateMovement, updateTime } from './systems'
+
+export const runSchedule = system((world, now: number) => {
+  updateTime(world, now)
+  updateMovement(world)
+})
+```
+
+```ts
+// schedule.ts
+import { system } from 'koota'
+import { runSchedule } from './core/schedule'
+import { syncToDOM } from './systems'
+
+export const renderFrame = system((world, now: number) => {
+  runSchedule(world, now)
+  syncToDOM(world)
+})
 ```
 
 ```svelte
 <!-- Frameloop.svelte -->
 <script lang="ts">
   import { useWorld } from 'koota/svelte'
+  import { renderFrame } from './schedule'
 
   const world = useWorld()
 
   $effect(() => {
-    let frame = requestAnimationFrame(function loop() {
-      updateTime(world)
-      updateMovement(world)
-      syncToDOM(world)
+    let frame = requestAnimationFrame(function loop(now) {
+      renderFrame(world, now)
       frame = requestAnimationFrame(loop)
     })
 
@@ -150,12 +174,12 @@ export const Ref = trait(required<HTMLDivElement>())
 ```
 
 ```ts
-export function syncToDOM(world: World) {
+export const syncToDOM = system((world) => {
   // Ref is only read as well, the write goes to the element it holds
   world.query(R(Position, Ref)).each((position, ref) => {
     ref.style.transform = `translate(${position.x}px, ${position.y}px)`
   })
-}
+})
 ```
 
 Svelte decides when an element is attached. Systems never add or remove `Ref`.
@@ -169,22 +193,22 @@ export const Position = trait({ x: 0, y: 0, z: 0 })
 export const Rotation = trait({ x: 0, y: 0, z: 0 })
 export const Ref = trait(required<THREE.Object3D>())
 
-export function syncToThree(world: World) {
+export const syncToThree = system((world) => {
   world.query(R(Position, Rotation, Ref)).each((position, rotation, ref) => {
     ref.position.set(position.x, position.y, position.z)
     ref.rotation.set(rotation.x, rotation.y, rotation.z)
   })
-}
+})
 ```
 
 When another library moves the object itself, such as controls or physics, skip the transform traits and have systems work on the `Ref` directly.
 
 ```ts
-export function updateMovement(world: World) {
+export const updateMovement = system((world) => {
   world.query(R(Ref, Velocity)).each((ref, velocity) => {
     ref.position.x += velocity.x
   })
-}
+})
 ```
 
 Either way the object is only reached through `Ref`. Do not store Three's own vectors in a separate trait.

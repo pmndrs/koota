@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { system } from 'koota';
 import {
   applyFriction,
   collideWithWalls,
@@ -12,7 +12,7 @@ import {
 import { updateScaleSpring } from './springs/systems';
 import { updateTime } from './time/systems';
 
-export const schedule = [
+const steps = [
   updateTime,
   updateDragging,
   applyFriction,
@@ -26,6 +26,6 @@ export const schedule = [
 ];
 
 // Takes the current time in milliseconds from any clock that only moves forward.
-export function runSchedule(world: World, now: number) {
-  for (const system of schedule) system(world, now);
-}
+export const runSchedule = system((world, now: number) => {
+  for (const step of steps) step(world, now);
+});

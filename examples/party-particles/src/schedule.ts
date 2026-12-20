@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { system } from 'koota';
 import {
   applyFlutter,
   applyGravity,
@@ -10,7 +10,7 @@ import {
 } from './particles/systems';
 import { updateTime } from './time/systems';
 
-export const schedule = [
+const steps = [
   updateTime,
   applyGravity,
   applyFlutter,
@@ -22,6 +22,6 @@ export const schedule = [
 ];
 
 // Takes the current time in milliseconds from any clock that only moves forward.
-export function runSchedule(world: World, now: number) {
-  for (const system of schedule) system(world, now);
-}
+export const runSchedule = system((world, now: number) => {
+  for (const step of steps) step(world, now);
+});

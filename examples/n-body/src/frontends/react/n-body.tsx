@@ -6,7 +6,7 @@ import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
 import { attachPointer } from '../pointer';
 import { getMaxPixelRatio } from '../viewport';
 import { meshActions } from '../three/actions';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 
 function onWindowResize(notify: () => void) {
   window.addEventListener('resize', notify);
@@ -64,10 +64,7 @@ function Bodies() {
   const world = useWorld();
   const { setMesh } = useActions(meshActions);
 
-  useFrame(() => {
-    const now = performance.now();
-    for (const system of schedule) system(world, now);
-  });
+  useFrame(() => renderFrame(world, performance.now()));
 
   return (
     <instancedMesh ref={setMesh} args={[undefined, undefined, BODY_COUNT + 500]}>

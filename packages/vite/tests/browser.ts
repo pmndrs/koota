@@ -66,6 +66,15 @@ try {
       }
     })
   `;
+  const schedule = (steps: string) => `
+    import {system} from 'koota'
+    import {advance} from './logic'
+    const steps = [${steps}]
+    export const runSchedule = system((world, time: number) => {
+      for (const step of steps) time = step(world, time)
+      return time
+    })
+  `;
   const setup = (x: number) => `
     import {createWorld} from 'koota'
     import {Position} from './traits'
@@ -101,6 +110,7 @@ try {
   write('hud.tsx', hud('Score'));
   write('traits.ts', traits('x:0'));
   write('logic.ts', logic(1));
+  write('schedule.ts', schedule('advance'));
   write('world.ts', setup(10));
   write('events.ts', events(1));
   const workerLogic = (speed: number, x = '0') => `
@@ -143,13 +153,13 @@ try {
     import { createRoot } from 'react-dom/client'
     import { WorldProvider } from 'koota/react'
     import { Hud } from './hud'
-    import { advance, move, commands, selected } from './logic'
+    import { move, commands, selected } from './logic'
+    import { runSchedule } from './schedule'
     import { world, player } from './world'
     import './events'
     createRoot(document.getElementById('root')).render(
       <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
     )
-    const schedule = [move, advance]
     window.startWorker = () => {
       window.workerState = {}
       const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
@@ -160,7 +170,7 @@ try {
     })
     window.time = 0
     function frame() {
-      const next = schedule[1](world, window.time)
+      const next = runSchedule(world, window.time)
       window.step = next - window.time
       window.time = next
       requestAnimationFrame(frame)
@@ -172,7 +182,7 @@ try {
     window.game = {
       meta: Position.meta,
       names: [Position, Added, move, commands, world].map(value => value.meta.name),
-      tick: () => schedule[0](world,1), read: () => player.get(Position),
+      tick: () => move(world, 1), read: () => player.get(Position),
       selected: () => world.query(selected).length,
       countBodies, readY: () => readY(player),
       spawn: () => spawn().get(Position).x, count: () => world.entities.length,
@@ -218,6 +228,10 @@ try {
   assert.equal(await page.evaluate('game.tick()'), 1);
   write('logic.ts', logic(2));
   await page.waitForFunction('window.step === 2 && game.tick() === 2');
+  await edit('schedule.ts', schedule('advance, advance'));
+  await page.waitForFunction('window.step === 4');
+  await edit('schedule.ts', schedule('advance'));
+  await page.waitForFunction('window.step === 2');
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('game.countBodies()'), 2);
   assert.equal(await page.evaluate('game.selected()'), 2);

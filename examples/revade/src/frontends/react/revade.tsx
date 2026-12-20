@@ -14,7 +14,7 @@ import { IsPlayer } from '../../player/traits';
 import { updateTime } from '../../time/systems';
 import { ExplosionParticles } from './explosion-particles';
 import { attachKeyboard } from './keyboard';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 import { SceneObject } from './traits';
 
 export function Revade() {
@@ -52,8 +52,7 @@ function Frameloop() {
   }, [world]);
   useFrame(() => {
     if (document.hidden) return;
-    const now = performance.now();
-    for (const system of schedule) system(world, now);
+    renderFrame(world, performance.now());
   }, -1);
   return null;
 }

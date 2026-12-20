@@ -36,22 +36,33 @@ export const move = system((world, dt: number) => {
 ```
 
 ```ts
+// schedule.ts
+import { system } from 'koota'
+import { move } from './systems'
+
+export const runSchedule = system((world, dt: number) => {
+  move(world, dt)
+})
+```
+
+```ts
 // main.ts
 import { createWorld } from 'koota'
-import { move } from './systems'
+import { runSchedule } from './schedule'
 import { Position } from './traits'
 
 const world = createWorld()
 const player = world.spawn(Position)
-const schedule = [move]
 
 setInterval(() => {
-  for (const step of schedule) step(world, 0.1)
+  runSchedule(world, 0.1)
   console.log(player.get(Position))
 }, 100)
 ```
 
-Change `10` to `20` and save. On the next tick the same player moves twice as fast from its current position. The schedule holds the same function. Koota leaves the loop, the order of systems and any changes to that order to your app.
+Change `10` to `20` and save. On the next tick the same player moves twice as fast from its current position.
+
+You can also edit the order of work in `schedule.ts`. Export the system that runs the steps and keep any step arrays private. A frontend can compose its own `renderFrame` system by calling `runSchedule` before drawing. The app keeps its loop and picks up edits to either schedule on the next frame.
 
 ## What survives an edit
 

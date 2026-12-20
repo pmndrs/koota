@@ -1272,11 +1272,27 @@ const updateMovement = system((world) => {
 updateMovement(world)
 ```
 
+A schedule can be a system too. Keep the steps private to `schedule.ts` and export the system that runs them.
+
+```ts
+// schedule.ts
+import { system } from 'koota'
+import { updateMovement, updateTime } from './systems'
+
+const steps = [updateTime, updateMovement]
+
+export const runSchedule = system((world, now: number) => {
+  for (const step of steps) step(world, now)
+})
+```
+
+The app owns the clock. A headless loop can call `runSchedule(world, now)` directly. A frontend can call it from a `renderFrame` system before syncing the view. With [Vite HMR](#hot-updates-with-vite), add, remove or reorder steps and the next call uses the new schedule.
+
 You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
 ### Hot updates with Vite
 
-Use [Koota's Vite plugin](docs/frameworks/vite.md) to edit a running system without losing the world. Your schedule can keep calling the same function. The next call runs the edited code.
+Use [Koota's Vite plugin](docs/frameworks/vite.md) to edit systems, schedules, actions and traits while the game runs.
 
 ```js
 // vite.config.js
@@ -1286,7 +1302,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [koota()] })
 ```
 
-With React, use `plugins: [react(), koota()]`. Keep systems, actions and traits separate from the schedule and world initialization. Compatible edits keep the game running. Editing the module that creates the world or removing a live action command requires a restart. Vite reloads the affected page by default. In a worker, the owner handles the restart. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
+With React, use `plugins: [react(), koota()]`. Keep world initialization in its own module. Editing that module or removing a live action command requires a restart. Vite reloads the affected page by default. In a worker, the owner handles the restart. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
 
 In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
