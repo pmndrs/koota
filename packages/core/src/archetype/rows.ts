@@ -218,16 +218,23 @@ export function holdDyingRow(graph: ArchetypeGraph, entity: Entity, archetype: A
   graph.revision++;
 }
 
-/** A destroyed entity gives up its row and is no longer the one that is leaving. */
-export function releaseRow(graph: ArchetypeGraph, eid: number) {
-  if (graph.leavingId !== -1) {
-    graph.leaving = undefined;
-    graph.leavingId = -1;
-  }
+/**
+ * The dying entity gives up the row it kept and is no longer the one that is leaving. A hook that
+ * throws after that brings it here again, without a row.
+ */
+export function releaseDyingRow(graph: ArchetypeGraph, entity: Entity) {
+  graph.leaving = undefined;
+  graph.leavingId = -1;
+  const eid = getEntityId(entity);
+  const id = readArchetypeId(graph.rows, eid);
+  if (id !== 0) releaseRow(graph, graph.byId[id], eid);
+}
+
+/** A destroyed entity gives up its row in the archetype given, which is the one it is in. */
+export function releaseRow(graph: ArchetypeGraph, archetype: Archetype, eid: number) {
   const rows = graph.rows[eid >>> 10];
   const slot = (eid & 1023) << 1;
-  if (rows[slot] === 0) return;
-  removeRow(graph, graph.byId[rows[slot]], rows[slot + 1]);
+  removeRow(graph, archetype, rows[slot + 1]);
   rows[slot] = 0;
   rows[slot + 1] = 0;
   graph.revision++;

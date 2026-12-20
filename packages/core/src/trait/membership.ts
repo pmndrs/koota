@@ -113,7 +113,7 @@ export function clearDyingTraitMembership(
  * nothing by entity id and has no remove subscriber has no words. Whoever starts to listen advances
  * listeners.revision, and the words are worked out again when next read.
  */
-/* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
+export /* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
   return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
 }
 
