@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import MagicString from 'magic-string';
 import * as ts from 'typescript/ast';
-import { API, SymbolFlags, type Project } from 'typescript/sync';
+import { API, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
 
 /** Use the application's own Koota symbols. Spelling alone cannot distinguish a Map from an entity. */
 function kootaSymbols({ program, checker }: Project) {
@@ -25,8 +25,7 @@ function kootaSymbols({ program, checker }: Project) {
       }
       const methods = checker.getDeclaredTypeOfSymbol(lookup('EntityMethods'));
       return {
-        methods: new Set(checker.getPropertiesOfType(methods).map((s) => s.id)),
-        entity: lookup('Entity').id,
+        methods: new Map(checker.getPropertiesOfType(methods).map((s) => [s.name, s.id])),
         world: checker.getDeclaredTypeOfSymbol(lookup('World')).id,
         machine: lookup('Machine').id,
       };
@@ -70,7 +69,8 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       if (
         (ts.isVariableDeclaration(parent) ||
           ts.isParameterDeclaration(parent) ||
-          ts.isImportSpecifier(parent) ||
+          ((ts.isImportSpecifier(parent) || ts.isImportClause(parent)) &&
+            !ts.isTypeOnlyImportDeclaration(parent)) ||
           ts.isBindingElement(parent)) &&
         parent.name === node
       )
@@ -79,6 +79,12 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     if (ts.isPropertyAccessExpression(node)) accesses.push(node);
     if (ts.isElementAccessExpression(node)) indirect.push(node.expression);
     if (ts.isObjectBindingPattern(node)) indirect.push(node);
+    if (
+      ts.isBinaryExpression(node) &&
+      ts.isEqualsToken(node.operatorToken) &&
+      ts.isObjectLiteralExpression(node.left)
+    )
+      indirect.push(node.right);
     node.forEachChild(visit);
   }
   visit(file);
@@ -91,10 +97,27 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     return prefix + name;
   }
 
+  // Mapped types and unions can give the same method a new symbol.
+  function entityMethod(member: Symbol, node: ts.Node) {
+    const id = koota.methods.get(member.name);
+    if (id === undefined) return false;
+    if (id === member.id) return true;
+    if (!(member.flags & SymbolFlags.Transient)) return false;
+    const roots = checker.getRootSymbols(member);
+    if (!roots.some((root) => root.id === id)) return false;
+    if (!roots.every((root) => root.id === id)) {
+      fail(node, 'Narrow the receiver to an Entity before calling an entity method.');
+    }
+    return true;
+  }
+
   const types = checker.getTypeAtLocation([...locals, ...indirect]);
   for (const [i, node] of indirect.entries()) {
-    const symbol = types[locals.length + i].getNonNullableType().getAliasSymbol();
-    if (symbol?.id === koota.entity || symbol?.id === koota.machine)
+    const type = types[locals.length + i].getNonNullableType();
+    if (
+      type.getAliasSymbol()?.id === koota.machine ||
+      checker.getPropertiesOfType(type).some((member) => entityMethod(member, node))
+    )
       fail(node, 'Use a direct method call instead of indexing or destructuring.');
   }
   if (!accesses.length) return;
@@ -115,7 +138,66 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         node,
         'Entity calls need one World in scope. Pass the world into this function or call the world method directly.'
       );
-    return candidates[0].text;
+    const world = candidates[0];
+    let declaration = world.parent;
+    while (ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
+    if (ts.isVariableDeclaration(declaration) || ts.isParameterDeclaration(declaration)) {
+      if (
+        declaration.end > node.getStart(file) ||
+        (ts.isVariableDeclaration(declaration) &&
+          (!(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) || !declaration.initializer))
+      ) {
+        fail(node, 'Initialize the World before this call using const, or pass it as a parameter.');
+      }
+    }
+    return world.text;
+  }
+
+  const guarded = new Set<ts.Node>();
+  function writeOptionalCall(
+    access: ts.PropertyAccessExpression,
+    call: ts.CallExpression,
+    callee: string
+  ) {
+    const target = access.expression;
+    // The visitor sees the outermost call first. Stop the guard at the next
+    // converted receiver so each link short-circuits its own arguments.
+    guarded.add(access);
+    let end: ts.Node = call;
+    while (
+      ts.isOptionalChain(end.parent) &&
+      end.parent.expression === end &&
+      !guarded.has(end.parent)
+    ) {
+      end = end.parent;
+    }
+
+    // Keep delete on the property reference. Deleting the conditional would do nothing.
+    const deletion = ts.isDeleteExpression(end.parent) ? end.parent : undefined;
+    if (deletion) output.remove(deletion.getStart(file), target.getStart(file));
+
+    // A leading parenthesis could continue the previous statement in a statement list.
+    const statement = ts.findAncestor(call, ts.isExpressionStatement);
+    if (
+      statement?.pos === (deletion ?? target).pos &&
+      (ts.isSourceFile(statement.parent) ||
+        ts.isBlock(statement.parent) ||
+        ts.isCaseOrDefaultClause(statement.parent) ||
+        ts.isModuleBlock(statement.parent))
+    ) {
+      output.prependLeft(target.getStart(file), ';');
+    }
+
+    // The receiver is consumed before any argument can reuse the temporary.
+    const temp = prefix + 'Entity';
+    const branch = deletion ? 'true : delete ' : 'void 0 : ';
+    output.appendLeft(target.getStart(file), `((${temp} = `);
+    output.overwrite(
+      target.end,
+      call.arguments.pos,
+      `) == null ? ${branch}${callee}(${temp}${call.arguments.length ? ', ' : ''}`
+    );
+    output.appendLeft(end.end, ')');
   }
 
   // Keep the original receiver expression intact so nested calls and side effects run once.
@@ -128,25 +210,40 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       call.expression === access &&
       ((access.name.text === 'enter' && call.arguments.length === 2) ||
         (access.name.text === 'current' && call.arguments.length === 1)) &&
-      checker.getTypeAtLocation(access.expression).getAliasSymbol()?.id === koota.machine
+      checker.getTypeAtLocation(access.expression).getNonNullableType().getAliasSymbol()?.id ===
+        koota.machine
     ) {
       output.appendLeft(call.arguments.pos, owner(call) + ', ');
     }
-    if (!member || !koota.methods.has(member.id)) continue;
-    if (!ts.isCallExpression(call) || call.expression !== access || ts.isOptionalChain(call))
+    if (!member) {
+      if (
+        ts.isCallExpression(call) &&
+        call.expression === access &&
+        koota.methods.has(access.name.text)
+      )
+        fail(access, 'Type the receiver so the compiler can identify entity methods.');
+      continue;
+    }
+    if (!entityMethod(member, access)) continue;
+    if (!ts.isCallExpression(call) || call.expression !== access)
       fail(access, 'Use a direct entity method call or the explicit world method.');
     const target = access.expression;
     const name = member.name;
-    if (name === 'id' || name === 'generation') {
-      const read = name === 'id' ? 'getEntityId' : 'unpackEntity';
-      output.appendLeft(target.getStart(file), helper(read) + '(');
-      output.overwrite(target.end, call.end, name === 'id' ? ')' : ').generation');
+    const callee =
+      name === 'id'
+        ? helper('getEntityId')
+        : name === 'generation'
+          ? helper('unpackEntity')
+          : owner(call) + '.' + (name === 'isAlive' ? 'has' : name);
+    if (name === 'generation') output.appendLeft(call.end, '.generation');
+    if (ts.isOptionalChain(call)) {
+      writeOptionalCall(access, call, callee);
     } else {
-      const method = name === 'isAlive' ? 'has' : name;
-      output.appendLeft(target.getStart(file), owner(call) + '.' + method + '(');
+      output.appendLeft(target.getStart(file), callee + '(');
       output.overwrite(target.end, call.arguments.pos, call.arguments.length ? ', ' : '');
     }
   }
+  if (guarded.size) output.prepend('let ' + prefix + 'Entity;\n');
   for (const name of helpers) {
     output.prepend(`import { ${name} as ${prefix}${name} } from 'koota';\n`);
   }

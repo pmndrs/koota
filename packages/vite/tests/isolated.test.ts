@@ -71,8 +71,9 @@ it('runs the same simulation with private ids in a compiled app and shared ids b
       let changes = 0
       entity.onChange(Position, () => { changes++ })
       entity.set(Position, { x: value })
+      function isRunning(mode?: typeof Mode) { return mode?.current(entity) === Running }
       Mode.enter(entity, Running)
-      const running = Mode.current(entity) === Running
+      const running = isRunning(Mode) && !isRunning()
       const names = new Map([[entity, 'player']])
       const ids = [entity]
       let i = 0
@@ -114,19 +115,127 @@ it.each([
   await expect(run(source, true)).rejects.toThrow(/one World in scope/);
 });
 
-it.each(['entity?.destroy()', 'entity["destroy"]()', 'const { destroy } = entity'])(
-  'rejects indirect calls in isolated builds (%s)',
-  async (expression) => {
-    await expect(
-      run(
-        `
+it('recognizes mapped entity methods and leaves unrelated mapped methods alone', async () => {
+  const { result } = await run(
+    `
+    import { createWorld, trait, type Entity } from 'koota'
+    const world = createWorld()
+    const Position = trait({ x: 7 })
+    const entity = world.spawn(Position)
+    function read(e: Readonly<Entity>) { return e.get(Position)?.x }
+    function alive(e: Pick<Entity, 'isAlive'>) { return e.isAlive() }
+    const other: Readonly<{ get(): number }> = { get: () => 42 }
+    function narrow(e: Entity | { isAlive(): boolean }) {
+      return typeof e === 'number' ? e.isAlive() : e.isAlive()
+    }
+    console.log(JSON.stringify([read(entity), alive(entity), other.get(), narrow(entity), narrow({isAlive: () => false})]))
+  `,
+    true
+  );
+  expect(result).toEqual([7, true, 42, true, false]);
+});
+
+it('short-circuits optional chains and evaluates each receiver and argument once', async () => {
+  const source = `
+    import { createWorld, relation, trait, type Entity } from 'koota'
+    const world = createWorld()
+    const Position = trait({ x: 7 })
+    const Parent = relation()
+    const parent = world.spawn(Position)
+    const child = world.spawn(Position, Parent(parent))
+    let reads = 0, writes = 0
+    const next = (e?: Entity) => { reads++; return e }
+    function play(e?: Entity) {
+      const x = next(e)?.targetFor(Parent)?.get(Position)!.x
+      const id = e?.targetFor(Parent)?.id()
+      const generation = e?.generation()
+      next(e)?.set(Position, { x: ++writes })
+      return [x, id === parent.id(), generation === child.generation(), reads, writes]
+    }
+    console.log(JSON.stringify([play(), play(child), play(parent), parent.get(Position)!.x]))
+  `;
+  for (const isolated of [true, false]) {
+    const { result } = await run(source, isolated);
+    expect(result).toEqual([
+      [null, false, false, 2, 0],
+      [7, true, true, 4, 1],
+      [null, false, true, 6, 2],
+      2,
+    ]);
+  }
+});
+
+it('preserves unbraced control flow and deletion of an optional record property', async () => {
+  const { result } = await run(
+    `
+    import { createWorld, trait, type Entity } from 'koota'
+    const world = createWorld()
+    const Data = trait(() => ({ name: 'player' } as { name?: string }))
+    const entity = world.spawn(Data)
+    function edit(e: Entity | undefined, remove: boolean) {
+      if (remove) e?.destroy()
+      else delete e?.get(Data)?.name
+    }
+    edit(entity, false)
+    console.log(JSON.stringify([entity.isAlive(), entity.get(Data)?.name]))
+  `,
+    true
+  );
+  expect(result).toEqual([true, null]);
+});
+
+it.each([
+  ['an untyped', 'any', /Type the receiver/],
+  ['a mixed', 'Entity | { isAlive(): boolean }', /Narrow the receiver/],
+])('rejects %s receiver before it can call a method on a bare id', async (_, type, error) => {
+  await expect(
+    run(
+      `
+    import { createWorld, type Entity } from 'koota'
+    const world = createWorld()
+    function alive(e: ${type}) { return e.isAlive() }
+    alive(world.spawn())
+  `,
+      true
+    )
+  ).rejects.toThrow(error);
+});
+
+it.each([
+  'entity.destroy(); const world = game.world',
+  'const world: World = (entity.destroy(), game.world)',
+  'let world = game.world; entity.destroy()',
+  'function run(e: Entity, ok = e.isAlive(), world = game.world) {}',
+])('requires an initialized world binding (%s)', async (statement) => {
+  await expect(
+    run(
+      `
+    import { createWorld, type Entity, type World } from 'koota'
+    function start() { const w = createWorld(); return { world: w, entity: w.spawn() } }
+    const game = start()
+    const entity = game.entity
+    ${statement}
+  `,
+      true
+    )
+  ).rejects.toThrow(/Initialize the World/);
+});
+
+it.each([
+  'entity["destroy"]()',
+  'const { destroy } = entity',
+  'const { get } = entity as Readonly<typeof entity>',
+  'let get: unknown; ({ get } = entity)',
+])('rejects indirect calls in isolated builds (%s)', async (expression) => {
+  await expect(
+    run(
+      `
     import {createWorld} from 'koota'
     const world = createWorld()
     const entity = world.spawn()
     ${expression}
   `,
-        true
-      )
-    ).rejects.toThrow(/Use a direct/);
-  }
-);
+      true
+    )
+  ).rejects.toThrow(/Use a direct/);
+});

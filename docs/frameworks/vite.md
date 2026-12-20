@@ -246,8 +246,12 @@ player.set(Health, { value: 90 }) // Compiles to world.set(player, Health, { val
 
 In development and production, the client uses `createWorld` from `koota/isolated` and leaves `Number.prototype` alone. Without the compiler, the same source uses shared worlds. Never mix the two modes in a running app.
 
-The entity must belong to the one `World` in scope. The compiler checks which bindings are visible. Only your app knows which world owns a numeric id. Use explicit world methods when handling entities from several worlds. The compiler rejects calls that need a world when it finds none or several.
+Keep each entity with the world that spawned it. Never pass an entity from one world into another. Isolated worlds can assign the same id to different entities, so only the app can guarantee ownership.
 
-Use direct, typed calls in the app. Guard optional entities before calling a method. Code outside the Vite root, dependencies and values typed as `any` can bypass compilation. Use explicit world methods there. Server rendering runs without this transform. If Vite bundles a worker separately for production, add the plugin to `worker.plugins` too.
+For calls that need a world, keep exactly one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. In React, use `const world = useWorld()`. Use explicit world methods if the compiler cannot identify one world.
+
+Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
+
+Use explicit world methods in dependencies and code outside the Vite root. Server rendering runs without this transform. If Vite bundles a worker separately for production, add the plugin to `worker.plugins` too.
 
 You can combine `isolated` with `optimize`. Scalar reads from the current row can still use its cursor. For repeated lookups of other entities, a read-only query view can be faster than `world.get`. Use it when you know the entity belongs to the view and can consume the cursor before the next lookup.
