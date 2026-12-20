@@ -213,7 +213,7 @@ Two more cases need no world in your source.
 
 - A callback that Koota calls with the world, such as the one passed to `createActions` or `system`, can leave the parameter out.
 - A local function receives the world of its callers when every use of it in the file is a direct call.
-- An exported function receives it too when every use of it in the project is a direct call from a place that has a world at hand. That is one in scope, a Koota callback or a component.
+- An exported function receives it too when every use of it in the project is a direct call from a place that has a world at hand. That is one in scope, a Koota callback or a component. Test files, named `.test.` or `.spec.` or kept in `__tests__`, do not count.
 
 ```ts
 export const heal = system((world) => {
