@@ -357,6 +357,30 @@ it.each([
   await expect(run(source)).rejects.toThrow(/one World in scope/);
 });
 
+it('names the worlds it cannot choose between', async () => {
+  await expect(
+    run(`
+      import { createWorld, system, trait } from 'koota'
+      const Health = trait()
+      const world = createWorld()
+      export const cull = system((w) => w.query(Health).forEach((entity) => entity.destroy()))
+    `)
+  ).rejects.toThrow(/found world and w\./);
+});
+
+it('compiles a function declared before the world it uses', async () => {
+  const { result } = await run(`
+    import { createWorld, trait, type Entity } from 'koota'
+    const Health = trait({ hp: 3 })
+    function hit(entity: Entity) { entity.set(Health, { hp: entity.get(Health)!.hp - 1 }) }
+    const world = createWorld()
+    const player = world.spawn(Health)
+    hit(player)
+    console.log(JSON.stringify([player.get(Health)!.hp, Object.hasOwn(Number.prototype, 'get')]))
+  `);
+  expect(result).toEqual([2, false]);
+});
+
 it('recognizes mapped entity methods and leaves unrelated mapped methods alone', async () => {
   const { result } = await run(
     `

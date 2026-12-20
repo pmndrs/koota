@@ -66,10 +66,12 @@ describe('Vite transforms', () => {
     writeFileSync(
       join(root, 'game.ts'),
       `
-      import {createWorld} from 'koota'
+'use client'
+      import {createWorld, type Entity} from 'koota'
       const world = createWorld()
-      const player = world.spawn()
-      player.destroy()
+      const player: Entity | undefined = world.spawn()
+      player.id()
+      player?.destroy()
     `
     );
     const server = await createServer({
@@ -79,9 +81,12 @@ describe('Vite transforms', () => {
     try {
       const result = await server.transformRequest('/game.ts');
       expect(result!.code).not.toContain('koota-vite-client');
-      expect(result!.code).toContain('world.destroy(player)');
+      expect(result!.code).toMatch(/world\.destroy\(__kootaEntity\)/);
+      // Helper lines go below a directive so it stays first in the file.
+      expect(result!.code).toMatch(/^\s*['"]use client['"]/);
+      expect(result!.code).toMatch(/import \{ getEntityId as __kootagetEntityId \}/);
       const ssr = await server.environments.ssr.transformRequest('/game.ts');
-      expect(ssr!.code).toContain('player.destroy()');
+      expect(ssr!.code).toContain('player?.destroy()');
       expect(ssr!.code).not.toContain('koota:isolated');
     } finally {
       await server.close();
