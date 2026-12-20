@@ -80,6 +80,8 @@ export type WorldContext = {
   dyingHeld: number[];
   /** The traits of that entity in the order of definition. Entries past its own are left over. */
   dyingTraits: TraitInstance[];
+  /** Length of the ordered prefix in dyingTraits, or zero when the table alone suffices. */
+  dyingCount: number;
   /** Machines, relations and identifiers finish their writes before any query exits. */
   dyingNeedsBatch: boolean;
   /** At least one relation on the dying entity cascades to its targets. */

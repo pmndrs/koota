@@ -186,39 +186,59 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
 }
 
 /**
- * Snapshot membership for query exits. A table already lists its traits in definition order.
- * Only when the first sparse bit is found do we need a private copy to insert into.
+ * The membership snapshot for query exits also identifies the ordered list and its flags.
+ * Consecutive entities with the same traits can share all three, but each gets its own exits.
  */
 function listDyingTraits(ctx: WorldContext, archetype: Archetype, eid: number): number {
-  const table = archetype.instances;
   const words = archetype.words;
   const page = eid >>> 10;
   const slot = (eid & 1023) << 2;
-  const dying = ctx.dyingTraits;
-  let count = table.length;
-  let needsBatch = false;
-  let ownsTargets = false;
+  const held = ctx.dyingHeld;
   ctx.destroyId++;
+  let reuse = ctx.dyingCount !== 0;
+  let sparse = 0;
   for (let g = 0; g < ctx.entityMasks.length; g++) {
-    let bits = ctx.entityMasks[g][page][slot];
-    ctx.dyingHeld[g] = bits | (g < words.length ? words[g] : 0);
-    if (bits === 0) continue;
-    if (count === table.length) {
-      for (let i = 0; i < count; i++) dying[i] = table[i];
+    const bits = ctx.entityMasks[g][page][slot];
+    const word = bits | (g < words.length ? words[g] : 0);
+    sparse |= bits;
+    if (held[g] !== word) {
+      held[g] = word;
+      reuse = false;
     }
+  }
+  if (reuse) return ctx.dyingCount;
+  ctx.dyingNeedsBatch = false;
+  ctx.dyingOwnsTargets = false;
+  ctx.dyingCount = sparse === 0 ? 0 : orderDyingTraits(ctx, archetype);
+  return ctx.dyingCount || archetype.instances.length;
+}
+
+/** Merge the sparse traits in the snapshot with the table's ordered traits. */
+function orderDyingTraits(ctx: WorldContext, archetype: Archetype): number {
+  const table = archetype.instances;
+  const words = archetype.words;
+  const dying = ctx.dyingTraits;
+  let count = 0;
+  let column = 0;
+  for (let g = 0; g < ctx.dyingHeld.length; g++) {
+    let bits = ctx.dyingHeld[g] & ~(g < words.length ? words[g] : 0);
+    if (bits === 0) continue;
     const traits = ctx.traitsByBit[g];
     for (; bits !== 0; bits &= bits - 1) {
       const instance = traits[31 - Math.clz32(bits & -bits)];
       const context = instance.trait[$internal];
       if (context.kind !== 'trait') {
-        needsBatch = true;
-        if (context.relation?.[$internal].autoDestroy === 'target') ownsTargets = true;
+        ctx.dyingNeedsBatch = true;
+        if (context.relation?.[$internal].autoDestroy === 'target') ctx.dyingOwnsTargets = true;
+      }
+      // Copy only the table traits that precede this one. Sparse bits can arrive out of order.
+      while (column < table.length && table[column].trait.id < instance.trait.id) {
+        dying[count++] = table[column++];
       }
       insertTrait(dying, instance, count++);
     }
   }
-  ctx.dyingNeedsBatch = needsBatch;
-  ctx.dyingOwnsTargets = ownsTargets;
+  while (column < table.length) dying[count++] = table[column++];
   return count;
 }
 

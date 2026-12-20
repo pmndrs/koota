@@ -17,7 +17,7 @@ describe.each([
   ['an isolated world', createIsolatedWorld],
 ])('Destroy order in %s', (_, create) => {
   it('runs remove and exit hooks in the order traits were defined, whoever used them first', () => {
-    const A = trait();
+    const A = trait().setStorage('sparse');
     const B = trait({ value: 0 });
     const C = trait().setStorage('sparse');
     const D = trait();
@@ -30,12 +30,15 @@ describe.each([
         world.onExit([member], () => events.push(`exit ${name}`));
       }
       world.destroy(world.spawn(D, C, B, A));
+      world.destroy(world.spawn(A, B, C, D));
+      world.destroy(world.spawn(D, C, B));
       world.destroy();
       return events;
     }
 
-    const events = ['remove A', 'remove B', 'remove C', 'remove D'];
-    events.push('exit A', 'exit B', 'exit C', 'exit D');
+    const all = ['remove A', 'remove B', 'remove C', 'remove D'];
+    all.push('exit A', 'exit B', 'exit C', 'exit D');
+    const events = [...all, ...all, 'remove B', 'remove C', 'remove D', 'exit B', 'exit C', 'exit D'];
     expect(run(false)).toEqual(events);
     expect(run(true)).toEqual(events);
   });
