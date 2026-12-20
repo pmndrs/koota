@@ -140,20 +140,39 @@ describe('saved worlds', () => {
     expect(world.get(entity, Cells)!.at(2)).toBeUndefined();
   });
 
-  it('gives back the same object of a shared trait, on the entities that held it', () => {
+  it('leaves a trait it was told to exclude on the entities still alive', () => {
     const Mounted = trait(() => ({ element: 'div' }));
     const world = createIsolatedWorld();
-    const view = { element: 'canvas' };
-    const entity = world.spawn(Position({ x: 1 }), Mounted(view));
-    const saved = saveWorld(world, { shared: [Mounted] });
+    const entity = world.spawn(Position({ x: 1 }));
+    const saved = saveWorld(world, { exclude: [Mounted] });
 
+    const view = { element: 'canvas' };
+    world.add(entity, Mounted(view));
     world.set(entity, Position, { x: 9 });
-    world.remove(entity, Mounted);
     const later = world.spawn(Position, Mounted);
     loadWorld(world, saved);
 
     expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
     expect(world.get(entity, Mounted)).toBe(view);
     expect(world.has(later)).toBe(false);
+    expect(world.query(Mounted).toArray()).toEqual([entity]);
+  });
+
+  it('saves only the traits it was told to include', () => {
+    const Mounted = trait(() => ({ element: 'div' }));
+    const world = createIsolatedWorld();
+    const view = { element: 'canvas' };
+    const entity = world.spawn(Position({ x: 1 }), Sleeping, Mounted(view));
+    const saved = saveWorld(world, { include: [Position, Sleeping] });
+
+    world.set(entity, Position, { x: 9 });
+    world.remove(entity, Sleeping);
+    world.get(entity, Mounted)!.element = 'svg';
+    loadWorld(world, saved);
+
+    expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
+    expect(world.has(entity, Sleeping)).toBe(true);
+    expect(world.get(entity, Mounted)).toBe(view);
+    expect(view.element).toBe('svg');
   });
 });

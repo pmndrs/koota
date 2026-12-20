@@ -9,6 +9,7 @@ import type { Entity } from '../entity/types';
 import { getIdentifierOwners } from '../identifier/ownership';
 import type { IdentifierKey } from '../identifier/types';
 import { $internal } from '../internal';
+import { IsExcluded } from '../query/terms';
 import { isOrderedTrait } from '../relation/ordered';
 import { $relation } from '../relation/relation';
 import type { Relation } from '../relation/types';
@@ -55,13 +56,11 @@ function isPlain(trait: Trait): boolean {
 }
 
 /**
- * Whether a save copies the objects in a trait's records, so that the saved world and the live
- * one share nothing. A read gives a new record with new tuples, so a record of fields that are
- * numbers, strings, booleans and tuples of those is a copy already. A shared trait holds what
- * lives outside the world, which both keep as it is.
+ * Whether a trait's records hold objects of the app, which a save copies so that the saved world
+ * and the live one share nothing. A read gives a new record with new tuples, so a record of fields
+ * that are numbers, strings, booleans and tuples of those is a copy already.
  */
-function copiesObjects(trait: Trait, shared: Set<Trait>): boolean {
-  if (shared.has(trait)) return false;
+function holdsObjects(trait: Trait): boolean {
   const schema = trait.schema as unknown;
   if (typeof schema === 'function') return true;
   for (const field of Object.values(schema as Record<string, unknown>)) {
@@ -70,9 +69,29 @@ function copiesObjects(trait: Trait, shared: Set<Trait>): boolean {
   return false;
 }
 
+/** The traits a list of the app names. A relation stands for the trait that backs it. */
+function listTraits(list: (Trait | Relation<Trait>)[] | undefined): Set<Trait> | null {
+  if (list === undefined) return null;
+  const traits = new Set<Trait>();
+  for (const entry of list) traits.add($relation in entry ? entry[$internal].trait : entry);
+  return traits;
+}
+
+/**
+ * Whether a save leaves a trait out. A list names a machine for its states too. What the world
+ * itself adds to entities is always saved.
+ */
+function isLeftOut(trait: Trait, { exclude, include }: Pick<SavedWorld, 'exclude' | 'include'>) {
+  const list = exclude ?? include;
+  if (list === null || trait === IsExcluded) return false;
+  const machine = trait[$internal].machine?.trait;
+  const listed = list.has(trait) || (machine !== undefined && list.has(machine));
+  return listed === (exclude !== null);
+}
+
 /** Reads the records of a trait by entity for a save. */
-function copyRecords(world: World, trait: Trait, entities: Entity[], shared: Set<Trait>) {
-  const copies = copiesObjects(trait, shared);
+function copyRecords(world: World, trait: Trait, entities: Entity[]) {
+  const copies = holdsObjects(trait);
   return entities.map((entity) => {
     const value = world.get(entity, trait);
     return copies ? copyValue(value) : value;
@@ -85,13 +104,13 @@ function copyRecords(world: World, trait: Trait, entities: Entity[], shared: Set
  * where a tuple takes as many places as it has elements. Only a field made by a function holds
  * objects.
  */
-function copyColumns(world: World, node: Archetype, place: number, shared: Set<Trait>): SavedColumns {
+function copyColumns(world: World, node: Archetype, place: number): SavedColumns {
   const instance = node.instances[place];
   const trait = instance.trait;
   if (!keepsRecords(trait)) return null;
-  if (!isPlain(trait)) return copyRecords(world, trait, node.entities, shared);
+  if (!isPlain(trait)) return copyRecords(world, trait, node.entities);
   const count = node.entities.length;
-  const copies = copiesObjects(trait, shared);
+  const copies = holdsObjects(trait);
   const store = instance.store as Column[] | Record<string, Column[]>;
   if (Array.isArray(store)) {
     const records = count === 0 ? [] : (store[node.id] as unknown[]).slice(0, count);
@@ -189,16 +208,16 @@ function assertAtRest(ctx: WorldContext, operation: string) {
 }
 
 /**
- * Saves what a world holds, to be loaded in the same process. Every trait is saved, whatever part
- * of the app it belongs to. The objects in a record are copied, apart from those of the traits
- * given as shared, which hold what lives outside the world and stay the same objects.
+ * Saves what a world holds, to be loaded in the same process. The app can name the traits to
+ * leave out, or the only ones to save. A trait left out is not the save's to restore: a load
+ * leaves it on every entity that is alive before and after.
  */
 export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const ctx = world[$internal];
   assertAtRest(ctx, 'be saved');
-  const shared = new Set<Trait>();
-  for (const definition of options?.shared ?? []) {
-    shared.add($relation in definition ? definition[$internal].trait : definition);
+  const lists = { exclude: listTraits(options?.exclude), include: listTraits(options?.include) };
+  if (lists.exclude !== null && lists.include !== null) {
+    throw new Error('Koota: [SAVE_LISTS] A save takes a list to exclude or one to include.');
   }
 
   const traits: SavedTrait[] = [];
@@ -206,6 +225,12 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const sparseInstances: TraitInstance[] = [];
   for (const trait of ctx.traits) {
     const instance = ctx.traitInstances[trait.id]!;
+    if (isLeftOut(trait, lists)) {
+      if (isPlain(trait)) continue;
+      throw new Error(
+        `Koota: [SAVE_LEFT_OUT] Only a plain trait can be left out of a save. Trait ${trait.meta?.name ?? trait.id}.`
+      );
+    }
     if (!instance.splits) sparseInstances.push(instance);
     places.set(instance, traits.length);
     traits.push({
@@ -223,9 +248,11 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   for (const node of ctx.archetypes.nodes) {
     const entities = node.entities.slice();
     const table: SavedTable = { traits: [], entities, values: [] };
+    // Two tables that differ by a trait left out are saved one after the other as the same table.
     for (let i = 0; i < node.instances.length; i++) {
+      if (!places.has(node.instances[i])) continue;
       table.traits.push(placeOf(node.instances[i]));
-      table.values.push(copyColumns(world, node, i, shared));
+      table.values.push(copyColumns(world, node, i));
     }
     tables.push(table);
   }
@@ -238,9 +265,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
     sparse.push({
       trait: placeOf(instance),
       entities,
-      values: keepsRecords(instance.trait)
-        ? copyRecords(world, instance.trait, entities, shared)
-        : null,
+      values: keepsRecords(instance.trait) ? copyRecords(world, instance.trait, entities) : null,
     });
   }
 
@@ -251,7 +276,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
     if (sources.length === 0) continue;
     const targets = sources.map((entity) => world.targetsFor(entity, relation));
     const stored = instance.trait[$internal].type !== 'tag';
-    const copies = copiesObjects(instance.trait, shared);
+    const copies = holdsObjects(instance.trait);
     const buckets: Entity[][] = [];
     for (const bucket of instance.relationSourcesByTarget ?? []) {
       if (bucket !== undefined && bucket.length !== 0) buckets.push([bucket.target!, ...bucket]);
@@ -310,7 +335,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
 
   return {
     traits,
-    shared,
+    ...lists,
     handles: index.dense.slice(),
     alive: index.aliveCount,
     pages: index.ownedPages.slice(),
@@ -330,9 +355,9 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
     round: ctx.round,
     systemRounds: ctx.systemRounds.slice(),
     reviewNodes: ctx.archetypes.reviewNodes,
-    waiting: listWaitingReviews(ctx).map((instance) =>
-      instance === undefined ? -1 : placeOf(instance)
-    ),
+    waiting: listWaitingReviews(ctx)
+      .filter((instance) => instance === undefined || places.has(instance))
+      .map((instance) => (instance === undefined ? -1 : placeOf(instance))),
   };
 }
 
@@ -345,7 +370,26 @@ export function loadWorld(world: World, saved: SavedWorld) {
   const ctx = world[$internal];
   assertAtRest(ctx, 'load');
   const traits = saved.traits.map(({ trait }) => trait);
-  const copies = traits.map((trait) => copiesObjects(trait, saved.shared));
+  const copies = traits.map(holdsObjects);
+
+  // A trait the save left out stays on every entity that is alive on both sides of the load, with
+  // the storage the world had chosen for it. The world entity is the world's on both.
+  const leftOut: TraitInstance[] = [];
+  const staying: { trait: Trait; entity: Entity; value: unknown }[] = [];
+  const survives = new Set(saved.handles.slice(0, saved.alive));
+  for (const trait of ctx.traits) {
+    if (!isLeftOut(trait, saved) || !isPlain(trait)) continue;
+    const instance = ctx.traitInstances[trait.id]!;
+    leftOut.push(instance);
+    const live = ctx.entityIndex;
+    for (let i = 0; i < live.aliveCount; i++) {
+      const entity = live.dense[i];
+      if (!holdsTrait(ctx, getEntityId(entity), instance)) continue;
+      const after = entity === ctx.worldEntity ? saved.worldEntity : entity;
+      if (survives.has(after))
+        staying.push({ trait, entity: after, value: world.get(entity, trait) });
+    }
+  }
 
   const held = holdListeners(ctx);
   // The records of the world's own traits that hold objects, which a load fills where they are.
@@ -471,6 +515,18 @@ export function loadWorld(world: World, saved: SavedWorld) {
       if (more !== undefined) for (const config of more) configs.push(config);
       if (configs.length !== 0) completeLoadedEntity(ctx, entity, configs, node);
     }
+  }
+
+  // What was left out is added again as the app adds it, while nobody listens.
+  for (const { trait, context, removes, reviewAt, removesWindow } of leftOut) {
+    const instance = ensureTraitInstance(ctx, trait);
+    restoreStorage(ctx, instance, context.storage);
+    instance.removes = removes;
+    instance.reviewAt = reviewAt;
+    instance.removesWindow = removesWindow;
+  }
+  for (const { trait, entity, value } of staying) {
+    world.add(entity, (keepsRecords(trait) ? [trait, value] : trait) as ConfigurableTrait);
   }
 
   // The sources of each target follow history, so they are written as they were.

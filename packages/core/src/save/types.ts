@@ -4,13 +4,13 @@ import type { Relation } from '../relation/types';
 import type { Column } from '../storage/types';
 import type { Trait } from '../trait/types';
 
-/** What the app tells a save about its traits. */
+/**
+ * Which traits a save holds. By default it holds every trait. The app names the traits to leave
+ * out, or the only ones to save, but not both. A machine is named for its states as well.
+ */
 export type SaveOptions = {
-  /**
-   * The traits whose records hold what lives outside the world, such as an object of a renderer.
-   * A save keeps the same objects and a load gives them back, where it copies any other.
-   */
-  shared?: (Trait | Relation<Trait>)[];
+  exclude?: (Trait | Relation<Trait>)[];
+  include?: (Trait | Relation<Trait>)[];
 };
 
 /** What a save keeps of one trait of the world. */
@@ -96,8 +96,9 @@ export type SavedTracking = {
  */
 export type SavedWorld = {
   traits: SavedTrait[];
-  /** The traits whose objects the save shares with the world. */
-  shared: Set<Trait>;
+  /** The list the save was taken with, which says what a load leaves on the world. */
+  exclude: Set<Trait> | null;
+  include: Set<Trait> | null;
   /** Every handle of the index: the live entities, then the next handle of each freed id. */
   handles: Entity[];
   alive: number;
