@@ -42,36 +42,20 @@ export const $query = Symbol.for('queryRef');
 const MODIFIER_FACTOR = 100000;
 const RELATION_FACTOR = 10000000;
 const RELATION_OFFSET = 5000000;
-// Offset for target-query relation pairs so they don't collide with concrete target encodings.
-const RELATION_QUERY_OFFSET = 9000000;
 
 // Reuse the numeric buffer to avoid allocating one per call.
 const sortBuf = new Float64Array(1024);
 
-// Maps a sub-query hash string to a stable numeric id for encoding in the Float64Array.
-let nextQueryId = 1;
-const queryHashToId = new Map<string, number>();
-
-function ensureQueryHashId(hash: string): number {
-  let id = queryHashToId.get(hash);
-  if (id === undefined) {
-    id = nextQueryId++;
-    queryHashToId.set(hash, id);
-  }
-  return id;
-}
-
 /**
  * Key for a pair inside a modifier, the same key a pair parameter gets. Pair parameters compute
- * theirs in place, since a call there slows every relation query lookup.
+ * theirs in place, since a call there slows every relation query lookup. A pair with a target
+ * query is keyed by the hash of that query, so the key says what the pair is and nothing of when
+ * it was first seen.
  */
-function hashModifierPair(pair: RelationPair, cursor: number): number {
+function hashModifierPair(pair: RelationPair, cursor: number): number | string {
   const relationId = (pair.relation as Relation<Trait>)[$internal].trait.id;
 
-  if (pair.targetQuery) {
-    const subHash = hashTargetTerms(pair.targetQuery, cursor);
-    return relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
-  }
+  if (pair.targetQuery) return `${relationId}(${hashTargetTerms(pair.targetQuery, cursor)})`;
 
   const target = pair.target;
   const targetId = typeof target === 'number' ? target : -1;
@@ -132,11 +116,11 @@ export const createQueryHash = (
       const relationId = (param.relation as Relation<Trait>)[$internal].trait.id;
 
       if (param.targetQuery) {
-        // Hash inline filters after the entries already written by this query.
-        // The recursive call only reads the filter array.
+        // Hash inline filters after the entries already written by this query. The recursive
+        // call only reads the filter array. The ordered key records the position as well.
         const subHash = hashTargetTerms(param.targetQuery, cursor);
-        sortBuf[cursor++] =
-          relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
+        const position = ordered ? cursor - base : '';
+        (modifierKeys ??= []).push(`${position}q${relationId}(${subHash})`);
         continue;
       }
 
