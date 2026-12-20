@@ -18,7 +18,7 @@ type Factory = (...args: any[]) => any;
 type Commit = () => void;
 type Binding = {
   kind: string;
-  factory: Factory | undefined;
+  factory: Factory;
   args: any[];
   storage?: TraitStorage;
   value: any;
@@ -132,19 +132,14 @@ export function begin(hot: HotContext, url: string) {
   ) {
     return (...args: any[]) => {
       const old = previous?.bindings.get(name);
-      const source = kind === 'setup' ? undefined : factory;
       const label = `${name} in ${url.split('?')[0]}`;
       if (!old) {
-        if (previous && (kind === 'setup' || kind === 'createWorld')) {
-          incompatible = new IncompatibleEdit(`${label} adds startup work.`);
-          return;
-        }
         const definition = declare(kind, factory, args, storage);
         if (definition instanceof IncompatibleEdit) {
           incompatible = definition;
           return;
         }
-        const binding: Binding = { kind, factory: source, args, storage, ...definition };
+        const binding: Binding = { kind, factory, args, storage, ...definition };
         if (location) {
           const meta: DefinitionMeta = { name, source: location };
           Object.defineProperty(binding.value, 'meta', { value: meta });
@@ -157,7 +152,7 @@ export function begin(hot: HotContext, url: string) {
       }
 
       state.bindings.set(name, old);
-      if (old.kind !== kind || old.factory !== source || old.storage !== storage) {
+      if (old.kind !== kind || old.factory !== factory || old.storage !== storage) {
         incompatible = new IncompatibleEdit(`${label} changed factory or storage.`);
         return old.value;
       }
@@ -183,8 +178,8 @@ export function begin(hot: HotContext, url: string) {
     query<T>(declare: () => T) {
       return withQueryInputs(queries, declare);
     },
-    once(name: string, setup: Factory) {
-      return wrap(name, 'setup', setup)();
+    restartWorld() {
+      restart(new IncompatibleEdit('World initialization changed.'));
     },
     listen(world: World, method: keyof World & string) {
       if (incompatible) return () => () => {};

@@ -66,14 +66,19 @@ try {
       }
     })
   `;
-  const setup = (weight: number) => `
+  const setup = (x: number) => `
     import {createWorld} from 'koota'
     import {Position} from './traits'
+    window.starts = (window.starts ?? 0) + 1
     export const world = createWorld()
-    const weight = ${weight}
     world.spawn()
-    export const player = world.spawn(Position({x:10}))
-    world.onAdd(Position, () => { window.added += weight })
+    export const player = world.spawn(Position({x:${x}}))
+  `;
+  const events = (weight: number) => `
+    import {world as simulation} from './world'
+    import {Position} from './traits'
+    simulation.onAdd(Position, () => { window.added += ${weight} })
+    simulation.onEntitySpawn(() => window.spawned++)
   `;
   const hud = (label: string) => `
     import {useState} from 'react'
@@ -96,20 +101,30 @@ try {
   write('hud.tsx', hud('Score'));
   write('traits.ts', traits('x:0'));
   write('logic.ts', logic(1));
-  write('world.ts', setup(1));
+  write('world.ts', setup(10));
+  write('events.ts', events(1));
   const workerLogic = (speed: number, x = '0') => `
     import {system, trait} from 'koota'
     export const Position = trait({x:${x}})
     export const step = system(world => world.get(Position).x + ${speed})
   `;
   write('worker-logic.ts', workerLogic(1));
+  const workerWorld = `
+    import {createWorld as createKootaWorld} from 'koota'
+    import {Position} from './worker-logic'
+    export function createWorld() {
+      const world = createKootaWorld()
+      world.add(Position({x:10}))
+      return world
+    }
+  `;
+  write('worker-world.ts', workerWorld);
   write(
     'worker.ts',
     `
-    import {createWorld} from 'koota'
-    import {Position, step} from './worker-logic'
+    import {createWorld} from './worker-world'
+    import {step} from './worker-logic'
     const world = createWorld()
-    world.add(Position({x:10}))
     globalThis.addEventListener('koota:beforeReload', event => {
       event.preventDefault()
       postMessage({ request: event.detail, saved: step(world) })
@@ -118,13 +133,6 @@ try {
     const report = () => postMessage({ value: step(world) })
     import.meta.hot.on('vite:afterUpdate', report)
     report()
-  `
-  );
-  write(
-    'events.ts',
-    `
-    import {world as simulation} from './world'
-    simulation.onEntitySpawn(() => window.spawned++)
   `
   );
   write(
@@ -225,7 +233,8 @@ try {
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('added'), 1);
   const count = await page.evaluate('game.count()');
-  await edit('world.ts', setup(40));
+  await edit('events.ts', events(40));
+  assert.equal(await page.evaluate('window.starts'), 1);
   assert.equal(await page.evaluate('game.count()'), count);
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('added'), 41);
@@ -264,18 +273,32 @@ try {
     'Koota and React Fast Refresh preserved the running game through compatible edits and errors.'
   );
 
+  async function interceptRestart(file: string, code: string) {
+    await page.evaluate(`
+      window.request = undefined
+      window.addEventListener('koota:beforeReload', event => {
+        event.preventDefault()
+        window.request = event.detail
+        window.snapshot = game.read()
+      }, { once: true })
+    `);
+    write(file, code);
+    await page.waitForFunction('window.request');
+    const request = await page.evaluate<{ url: string; reason: string }>('window.request');
+    assert.equal(new URL(request.url).pathname, '/' + file);
+    return request.reason;
+  }
+
+  const removed = await interceptRestart('logic.ts', logic(4).replace('spawn: ()', 'create: ()'));
+  assert.match(removed, /"spawn" was removed or renamed/);
+  assert.equal(await page.evaluate('game.spawn()'), 3);
+  assert.equal(await page.evaluate('game.tick()'), 3);
+  await edit('logic.ts', logic(3, true));
+
   // A host can keep the current game available while it takes a snapshot or replaces a frame.
-  await page.evaluate(`
-    window.addEventListener('koota:beforeReload', event => {
-      event.preventDefault()
-      window.request = event.detail
-      window.snapshot = game.read()
-    }, { once: true })
-  `);
   const snapshot = await page.evaluate('game.read()');
-  await edit('traits.ts', traits('x:1, y:"host"'));
-  assert.match(await page.evaluate<string>('window.request.url'), /traits\.ts/);
-  assert.match(await page.evaluate<string>('window.request.reason'), /incompatible field "y"/);
+  const incompatible = await interceptRestart('traits.ts', traits('x:1, y:"host"'));
+  assert.match(incompatible, /incompatible field "y"/);
   assert.deepEqual(await page.evaluate('window.snapshot'), snapshot);
   assert.deepEqual(await page.evaluate('game.read()'), snapshot);
   assert.equal(await page.evaluate("sessionStorage.getItem('savedTime')"), null);
@@ -290,9 +313,24 @@ try {
   assert.ok(await page.evaluate("Number(sessionStorage.getItem('savedTime')) > 0"));
   assert.equal(restarts.length, 1);
   assert.match(restarts[0], /incompatible field "y"/);
+  assert.match(await interceptRestart('world.ts', setup(20)), /World initialization/);
+  assert.equal(await page.evaluate('window.starts'), 1);
+  assert.equal(await page.evaluate('game.read().x'), 10);
+  assert.equal(loads, 2);
+
+  const initialized = page.waitForEvent('load');
+  write('world.ts', setup(30));
+  await initialized;
+  await page.waitForFunction('window.game?.read().x === 30');
+  assert.equal(await page.evaluate('window.starts'), 1);
+  assert.equal(restarts.length, 2);
+  assert.match(restarts[1], /World initialization/);
+  assert.equal(loads, 3);
+  console.log('Startup edits only ran in a fresh game.');
+
   await edit('logic.ts', logic(4));
   await page.waitForFunction('window.step === 4');
-  assert.equal(loads, 2);
+  assert.equal(loads, 3);
   assert.deepEqual(errors, []);
   console.log('An incompatible edit restarted once and the next hot update worked.');
 
@@ -306,15 +344,16 @@ try {
   assert.match(await page.evaluate<string>('workerState.request.reason'), /incompatible field "x"/);
   assert.equal(await page.evaluate('workerState.saved'), 12);
   assert.equal(await page.evaluate('workerState.reload'), undefined);
-  assert.equal(restarts.length, 1);
+  assert.equal(restarts.length, 2);
 
   // Without a host, Vite notifies the worker and leaves its owner alone.
-  write('worker-logic.ts', workerLogic(4, '"reset"'));
+  write('worker-world.ts', workerWorld.replace('x:10', 'x:20'));
   await page.waitForFunction('workerState.reload');
-  assert.match(restarts[1], /Restart the worker/);
+  assert.match(restarts[2], /Restart the worker/);
+  assert.match(restarts[2], /World initialization/);
   write('worker-logic.ts', workerLogic(5));
   await page.waitForFunction('workerState.value === 15');
-  assert.equal(loads, 2);
+  assert.equal(loads, 3);
   assert.deepEqual(errors, []);
   console.log('A worker kept its world and could hand off a restart without reloading the page.');
 } finally {

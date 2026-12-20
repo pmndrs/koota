@@ -84,7 +84,8 @@ actions(world).spawnPlayer()
 - Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
 - You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 - For Vite 8 hot updates, add `koota()` from `koota/vite`. With React, use `plugins: [react(), koota()]`. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Keep the schedule in a separate module. Existing references pick up new system and action code. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
-- Compatible edits preserve the running world. If an edit requires a restart, Vite reloads the affected page. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
+- Keep world creation and initial state in a dedicated module. Editing that module requires a restart. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
+- By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
 
 **Actions**
 

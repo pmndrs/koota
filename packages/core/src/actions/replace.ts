@@ -15,20 +15,18 @@ function bindCommands(world: World, initial: ActionRecord) {
   let current = initial;
   function replace(record: ActionRecord) {
     const names = Object.keys(record);
-    const removed = Object.keys(commands).filter((name) => !Object.hasOwn(record, name));
+    const removed = Object.keys(commands).find((name) => !Object.hasOwn(record, name));
+    // Callers can keep a destructured command for the lifetime of the world.
+    if (removed !== undefined)
+      throw new IncompatibleEdit(`Action "${removed}" was removed or renamed.`);
     const added = names.filter((name) => !Object.hasOwn(commands, name));
     if (names.some((name) => typeof record[name] !== 'function'))
       throw new TypeError('Koota: Actions must return a record of functions.');
-    if (
-      ((added.length || removed.length) && !Object.isExtensible(commands)) ||
-      removed.some((name) => !Object.getOwnPropertyDescriptor(commands, name)?.configurable)
-    )
+    if (added.length && !Object.isExtensible(commands))
       throw new IncompatibleEdit('Cannot change the keys of a sealed action record.');
 
     const previous = current;
-    const descriptors = removed.map((name) => Object.getOwnPropertyDescriptor(commands, name)!);
     current = record;
-    for (const name of removed) delete commands[name];
     for (const name of added) {
       Object.defineProperty(commands, name, {
         configurable: true,
@@ -42,7 +40,6 @@ function bindCommands(world: World, initial: ActionRecord) {
     return () => {
       current = previous;
       for (const name of added) delete commands[name];
-      removed.forEach((name, i) => Object.defineProperty(commands, name, descriptors[i]));
     };
   }
   replace(initial);

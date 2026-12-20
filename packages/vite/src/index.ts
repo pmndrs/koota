@@ -20,7 +20,7 @@ declare global {
 
 /** Keep Koota declarations alive across client updates in the Vite development server. */
 export function koota(): Plugin {
-  const activeModules = new Set<string>();
+  const activeModules = new Map<string, 'startup' | 'live'>();
   return {
     name: 'koota',
     apply: 'serve',
@@ -44,6 +44,15 @@ export function koota(): Plugin {
     },
     watchChange(id, { event }) {
       if (event === 'delete') activeModules.delete(id);
+    },
+    // A self-accepted module runs before Vite calls its accept handler. Stop startup
+    // edits here so only clients running this module can decide when to restart.
+    hotUpdate({ modules }) {
+      const startup = modules.filter((mod) => mod.id && activeModules.get(mod.id) === 'startup');
+      if (!startup.length) return;
+      for (const mod of startup)
+        this.environment.hot.send({ type: 'custom', event: `koota:world:${mod.id}` });
+      return modules.filter((mod) => !startup.includes(mod));
     },
     async transform(code, id, options) {
       const file = id.split('?')[0];
@@ -72,7 +81,7 @@ export function koota(): Plugin {
           }
         }
       }
-      const result = transformModule(code, program, active, worlds, (offset) => {
+      const result = transformModule(code, program, id, active, worlds, (offset) => {
         map ??= new TraceMap({ ...this.getCombinedSourcemap(), version: 3 }, file);
         locate ??= getLocator(code, { offsetLine: 1 });
         const { line, column } = locate(offset)!;
@@ -80,8 +89,9 @@ export function koota(): Plugin {
         if (original.source === null) return { file, line, column };
         return { file: original.source, line: original.line, column: original.column };
       });
-      if (result) activeModules.add(id);
-      return result;
+      if (!result) return;
+      activeModules.set(id, result.startup ? 'startup' : 'live');
+      return { code: result.code, map: result.map };
     },
   };
 }
@@ -142,6 +152,7 @@ async function exportsWorld(id: string) {
 function transformModule(
   code: string,
   program: ESTree.Program,
+  id: string,
   active: boolean,
   worlds: Set<string>,
   sourceAt: (offset: number) => DefinitionMeta['source']
@@ -155,7 +166,20 @@ function transformModule(
   while (code.includes(scope)) scope += '_';
   let boundary = true;
   let listeners = 0;
-  const setupCounts = new Map<string, number>();
+  let startup = false;
+  if (code.includes('createWorld')) {
+    walk(program as Parameters<typeof walk>[0], {
+      enter(node) {
+        if (
+          node.type === 'CallExpression' &&
+          factory((node as ESTree.CallExpression).callee) === 'createWorld'
+        ) {
+          startup = true;
+          this.skip();
+        }
+      },
+    });
+  }
 
   function wrap(name: string, expression: ESTree.Expression) {
     if (expression.type !== 'CallExpression') return;
@@ -195,7 +219,6 @@ function transformModule(
       output.remove(call.end, expression.end);
     }
     if (kind === 'createQuery') queries.add(name);
-    if (kind === 'createWorld') worlds.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);
     const source = JSON.stringify(sourceAt(callee.start));
@@ -207,7 +230,7 @@ function transformModule(
   }
 
   // Only manage subscriptions made at module scope. A system or component owns its own effects.
-  function effect(expression: ESTree.Expression, name?: string) {
+  function subscription(expression: ESTree.Expression) {
     if (expression.type !== 'CallExpression') return;
     const { callee } = expression;
     if (
@@ -229,17 +252,6 @@ function transformModule(
         `${scope}.listen(${callee.object.name}, "${method}")`
       );
       listeners++;
-    } else if (
-      managed.has(callee.object.name) &&
-      ['spawn', 'add', 'set', 'upsert'].includes(method)
-    ) {
-      const group = `${callee.object.name}.${method}`;
-      const ordinal = setupCounts.get(group) ?? 0;
-      if (!name) setupCounts.set(group, ordinal + 1);
-      const key = name ?? `${group}#${ordinal}`;
-      output.prependLeft(expression.start, `${scope}.once(${JSON.stringify(key)}, () => `);
-      output.appendRight(expression.end, ')');
-      if (name) managed.add(name);
     }
   }
 
@@ -269,12 +281,12 @@ function transformModule(
         }
         if (isExport) exported.push(id.name);
         wrap(id.name, init);
-        effect(init, id.name);
+        subscription(init);
       }
-    } else if (node?.type === 'ExpressionStatement') effect(node.expression);
+    } else if (node?.type === 'ExpressionStatement') subscription(node.expression);
     else if (isExport && node) boundary = false;
   }
-  if (!active && !managed.size && !listeners) return;
+  if (!startup && !active && !managed.size && !listeners) return;
   // Only scope reads of earlier query terms. The declaration can still use top-level await.
   if (queries.size && code.includes('parameters')) {
     walk(program as Parameters<typeof walk>[0], {
@@ -303,12 +315,21 @@ function transformModule(
     `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
   );
   output.append(`\n${scope}.commit();\n`);
-  // Leave mixed exports and existing boundaries to Vite and framework plugins.
-  if (
+  if (startup) {
+    // Keep the startup module cached when an imported definition accepts its own edit.
+    // A dependency update that reaches startup needs a fresh game.
+    const imports = program.body.flatMap((node) =>
+      node.type === 'ImportDeclaration' ? [node.source.value] : []
+    );
+    output.append(`import.meta.hot.accept(${JSON.stringify(imports)}, ${scope}.restartWorld);\n`);
+    output.append(
+      `import.meta.hot.on(${JSON.stringify('koota:world:' + id)}, ${scope}.restartWorld);\n`
+    );
+  } else if (
     boundary &&
     exported.every((name) => managed.has(name)) &&
     !code.includes('import.meta.hot.accept')
   )
     output.append('if (import.meta.hot) import.meta.hot.accept();\n');
-  return { code: output.toString(), map: output.generateMap({ hires: true }) };
+  return { code: output.toString(), map: output.generateMap({ hires: true }), startup };
 }

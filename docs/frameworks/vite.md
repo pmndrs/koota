@@ -12,7 +12,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. If an edit requires a fresh world, Vite reloads the affected page by default. In a worker, the [owner handles the restart](#owning-the-restart). For a syntax error or a thrown action initializer, correct the code and save again.
+**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. Editing the module that creates the world requires a restart. Vite reloads the affected page by default. In a worker, the [owner handles the restart](#owning-the-restart).
 
 ## Edit a running system
 
@@ -57,15 +57,15 @@ Change `10` to `20` and save. On the next tick the same player moves twice as fa
 
 Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and namespace imports work. Give each declaration a name at module scope, such as `export const move = system(...)`. A direct default export works too. Koota matches a declaration by its module and local name.
 
-| Declaration                                    | What happens on save                                                                                                                                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `system`                                       | The existing wrapper calls the new function, including when a schedule cached it.                                                                                                                     |
-| `createActions`                                | On save, the initializer runs again in each world that has used these actions. The same object exposes the updated commands. Destructured commands keep working. Store persistent state in the world. |
-| `createWorld`                                  | The same world keeps its live entities.                                                                                                                                                               |
-| `trait`                                        | The trait keeps its identity and compatible fields retain their data.                                                                                                                                 |
-| `relation`, `ordered`, `identifier`, `machine` | Unchanged definitions keep their identities, links, indexes and state.                                                                                                                                |
-| `createQuery`                                  | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.                                                                |
-| `createAdded`, `createChanged`                 | Each reader keeps its history.                                                                                                                                                                        |
+| Declaration                                    | What happens on save                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `system`                                       | The existing wrapper calls the new function, including when a schedule cached it.                                                          |
+| `createActions`                                | Active worlds pick up new and edited commands. Destructured commands keep working. Removing or renaming a live command requires a restart. |
+| `createWorld`                                  | Editing the module that calls `createWorld()` requests a restart before running setup again.                                               |
+| `trait`                                        | The trait keeps its identity and compatible fields retain their data.                                                                      |
+| `relation`, `ordered`, `identifier`, `machine` | Unchanged definitions keep their identities, links, indexes and state.                                                                     |
+| `createQuery`                                  | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
+| `createAdded`, `createChanged`                 | Each reader keeps its history.                                                                                                             |
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
@@ -90,7 +90,7 @@ export const bodyActions = createActions((world) => {
 
 Editing `traits.ts` preserves the view across compatible schema changes. Editing `bodies` reruns the initializer with the new terms in every active world. A cached `count` command keeps working. If the query is declared in another module, call `world.query(bodies)` inside the command to pick up changes to its terms.
 
-Initializers can run during an edit that later fails. Keep them free of side effects and put mutations in commands. Read snapshots such as `record(Position)` inside the command when you need current defaults. Changing a trait schema or adding a machine in a module with active action initializers requires a fresh world. Keeping definitions separate avoids that restart.
+The initializer runs again in each world that has used these actions. Keep persistent state in traits and mutations in commands. An initializer can run during an edit that later fails. Read snapshots such as `record(Position)` inside the command when you need current defaults. Changing a trait schema or adding a machine in a module with active action initializers requires a fresh world. Keeping definitions separate avoids that restart.
 
 ## Inspecting a declaration
 
@@ -154,8 +154,8 @@ Koota sends no messages to the parent on its own. The event covers only restarts
 
 ## Setup and cleanup
 
-Keep startup code in a separate entry point when possible. In a module that declares a world, direct top-level `world.spawn`, `world.add`, `world.set` and `world.upsert` calls run once. Give spawned entities a name if you reorder them. Unnamed calls are matched by their order for each method. Adding or removing startup calls requires a fresh world. Edits to their arguments take effect on the next page load.
+Keep world creation and initial state together in a dedicated module such as `world.ts`. This applies whether you call Koota's `createWorld()` at module scope or inside a factory. Editing that module requests a restart. Koota never tries to infer which traits or entities the game still needs from the original setup.
 
-The plugin replaces direct top-level Koota subscriptions such as `world.onAdd(Position, callback)` when the module updates and unsubscribes when Vite drops the module. Declare the world locally or import a named `world` directly from the module that declares it with `createWorld()`. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
+To edit subscriptions live, put them in a separate module that imports a named `world` directly from the module that declares it with `createWorld()`. The plugin replaces direct top-level subscriptions such as `world.onAdd(Position, callback)` and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.

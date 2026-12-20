@@ -115,9 +115,14 @@ describe('module updates', () => {
     expect(move(a, 2)).toBe(a.id + 6);
     expect(jump()).toBe(a.id + 3);
     expect(other.jump()).toBe(b.id + 3);
-    load(1);
-    expect('fly' in other).toBe(false);
-    expect(jump()).toBe(a.id + 1);
+    const { fly } = other;
+    expect(() => load(1)).toThrow(IncompatibleEdit);
+    expect(fly()).toBe(3);
+    expect(other.fly).toBe(fly);
+    expect(jump()).toBe(a.id + 3);
+    expect(move(a, 2)).toBe(a.id + 6);
+    load(4);
+    expect(fly()).toBe(4);
     a.destroy();
     b.destroy();
   });
@@ -214,7 +219,7 @@ describe('module updates', () => {
         createActions
       )(() => ({
         read: () => version,
-        ...(version === 1 ? { old: () => 0 } : { extra: () => version * 10 }),
+        ...(version > 1 ? { extra: () => version * 10 } : {}),
       }));
       edit.commit();
       return { source, consumer };
@@ -222,10 +227,10 @@ describe('module updates', () => {
     const { source, consumer } = load(1);
     const { run } = consumer(world);
     const commands = source(world);
-    const { read, old } = commands;
+    const { read } = commands;
     expect(() => load(2, true)).toThrow('incomplete edit');
     expect(commands).not.toHaveProperty('extra');
-    expect(commands.old).toBe(old);
+    expect(commands.read).toBe(read);
     expect(read()).toBe(1);
     expect(run()).toEqual([1, 1]);
     load(2);
@@ -392,20 +397,6 @@ describe('module updates', () => {
     expect(() => load(true)).toThrow(IncompatibleEdit);
     expect(world.traits.has(Idle)).toBe(false);
     expect(count()).toBeUndefined();
-    world.destroy();
-  });
-
-  it('does not run added startup work against an existing world', () => {
-    const module = moduleScope();
-    const initial = module.load();
-    const world = initial.wrap('world', 'createWorld', createWorld)();
-    const Player = trait();
-    initial.once('player', () => world.spawn(Player));
-    initial.commit();
-    const edit = module.load();
-    edit.once('extra', () => world.spawn(Player));
-    expect(() => edit.commit()).toThrow('startup');
-    expect(world.query(Player).length).toBe(1);
     world.destroy();
   });
 
