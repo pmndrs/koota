@@ -1,3 +1,4 @@
+import { compileFunction } from '../compile-function';
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
 import { NumericField } from './numeric';
@@ -47,7 +48,13 @@ function compileSoASet(
 }
 
 function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
-  return new Function('ctx', 'index', 'store', 'value', compileSoASet(schema, locate)) as SetAccessor;
+  return compileFunction(
+    'ctx',
+    'index',
+    'store',
+    'value',
+    compileSoASet(schema, locate)
+  ) as SetAccessor;
 }
 
 /**
@@ -62,7 +69,7 @@ export function createRowSetter(
 ): (index: number, value: unknown) => void {
   const keys = Object.keys(schema);
   const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
-  return new Function(
+  return compileFunction(
     'rows',
     'store',
     `${binds} return function (index, value) { ${compileSoASet(schema, locate, (_, k) => `s${k}`)} };`
@@ -119,7 +126,7 @@ export function createRowWriter(
     };
   }
   if (Object.keys(schema).length === 0) return undefined;
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function (store, p, o, value) { ${compileSoAWrites(schema)} };`
   )(schema);
@@ -140,7 +147,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
   const writes = compileSoAWrites(schema);
 
   // Outlining first writes keeps page allocation out of the generated initializer's inlining budget.
-  return new Function(
+  return compileFunction(
     'schema',
     'createColumn',
     'growColumns',
@@ -178,7 +185,7 @@ export function createRowReader(
   const keys = Object.keys(schema);
   const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
   const col = (_: string, k: number) => `s${k}`;
-  return new Function(
+  return compileFunction(
     'rows',
     'store',
     'miss',
@@ -199,7 +206,7 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   if (keys.length === 0) return () => undefined;
 
   const fields = keys.map((key, k) => `${JSON.stringify(key)}: v${k}`);
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
   )(schema);
@@ -270,7 +277,7 @@ function compileSoAFill(
 }
 
 function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
-  return new Function(
+  return compileFunction(
     'ctx',
     'index',
     'store',
@@ -281,7 +288,7 @@ function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
 
 /** Kept apart from get so snapshot reads stay as small as possible. */
 function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccessor {
-  return new Function(
+  return compileFunction(
     'ctx',
     'index',
     'store',
@@ -308,7 +315,7 @@ function createSoARecordFunction(schema: Schema): () => any {
     return `${key}: [${Array.from({ length: stride }, (_, c) => `${fallback}[${c}]`).join(', ')}]`;
   });
 
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function () { return { ${fields.join(', ')} }; };`
   )(schema);

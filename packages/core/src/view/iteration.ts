@@ -2,6 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowLookup } from '../archetype/row-pages';
 import { endDefer } from '../command/buffer';
+import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -453,7 +454,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     ${finish}
     return changed;`;
 
-  return new Function(
+  return compileFunction(
     'a',
     'traits',
     'instances',
@@ -469,7 +470,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'commitAtomicGlobal',
     '$pages',
     'createPage',
-    `'use strict';
+    `
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   ${rowed ? dense('plain') + dense('write') : ''}

@@ -1,3 +1,4 @@
+import { compileFunction } from '../compile-function';
 import { getEntityId } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
 import type { Archetype, ArchetypeGraph, MarkedRows, MarkReaders, MarkTest, RowMarks } from './types';
@@ -302,7 +303,7 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
       marked.rows(`var entity = entities[row];
             ${tested ? 'if (entity !== leaving) { out[n] = entity; n = (n + 1) | 0; }' : 'out[n] = entity; n = (n + 1) | 0;'}`)
     );
-  return new Function(`'use strict';
+  return compileFunction(`
     return {
       count: function count(ctx, nodes) {
         var total = 0;

@@ -1,6 +1,7 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { compileRowLookup } from '../archetype/row-pages';
+import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
 import { createCursorCompiler } from './cursors';
@@ -154,7 +155,7 @@ function ensureFillDefaultFactory(strides: number[], key: string) {
         );
       }
     }
-    factory = new Function(
+    factory = compileFunction(
       'c',
       'd',
       `// ${key}\n${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
@@ -210,7 +211,7 @@ function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
       );
       return `${pair} ${elements.join(' ')}`;
     });
-    copier = new Function(
+    copier = compileFunction(
       'columns',
       'fa',
       'f',
@@ -236,7 +237,7 @@ function ensureRowSwapper(strides: number[], key: string): ColumnSet['swap'] {
       );
       return `${col} ${elements.join(' ')}`;
     });
-    swapper = new Function(
+    swapper = compileFunction(
       'columns',
       'a',
       'f',
