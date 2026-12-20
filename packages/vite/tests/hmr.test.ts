@@ -18,6 +18,7 @@ import {
 } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { IncompatibleEdit } from '@koota/core/src/replace';
+import type { ViewBinding } from '@koota/core/src/view/types';
 import { describe, it, expect } from 'vitest';
 import { begin } from '../src/client';
 
@@ -72,7 +73,8 @@ describe('declaration metadata', () => {
     update.commit();
     expect(first.meta.name).toBe('first');
     expect(second.meta.name).toBe('second');
-    expect(Object.keys(first)).not.toContain('meta');
+    expect(Object.isFrozen(first)).toBe(true);
+    expect({ ...first }).toEqual(createQuery(Active));
     expect(createQuery(Active).meta).toBeUndefined();
     expect(Active.meta).toBeUndefined();
   });
@@ -126,6 +128,44 @@ describe('module updates', () => {
     expect(fly()).toBe(4);
     a.destroy();
     b.destroy();
+  });
+
+  it('gives edited systems fresh callback sites while keeping their views and sibling walks', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Position = trait({ x: 0 });
+    const entity = world.spawn(Position);
+    function load(speed: number) {
+      const update = module.load();
+      const move = update.wrap(
+        'move',
+        'system',
+        system
+      )(function (this: unknown, world: World) {
+        expect(this).toBeUndefined();
+        return world.query(Position).each((p) => {
+          p.x += speed;
+        });
+      });
+      update.commit();
+      return move;
+    }
+    const sibling = system((world) => world.query(Position).each(() => {}));
+    const move = load(1);
+    const view = move(world);
+    const other = sibling(world);
+    // Only the generated loop can tell us whether callbacks still share a call site.
+    const iterators = (view: unknown) => (view as { binding: ViewBinding }).binding.iterators;
+    const unchanged = iterators(other);
+    for (const speed of [2, 3]) {
+      const previous = iterators(view);
+      expect(load(speed)).toBe(move);
+      expect(move(world)).toBe(view);
+      expect(iterators(view)).not.toBe(previous);
+      expect(iterators(sibling(world))).toBe(unchanged);
+    }
+    expect(entity.get(Position)?.x).toBe(6);
+    world.destroy();
   });
 
   it('refreshes only active worlds and keeps every command if an initializer fails', () => {
@@ -289,10 +329,13 @@ describe('module updates', () => {
       return { Added, Changed, list };
     }
     const first = load(A);
+    const original = { ...first.list };
     expect(world.query(first.list).length).toBe(1);
     expect(world.query(first.Added(A)).length).toBe(1);
     const next = load(B);
     expect(first.list).toBe(next.list);
+    expect({ ...first.list }).toEqual(createQuery(B));
+    expect(original).toEqual(createQuery(A));
     expect(world.query(first.list).length).toBe(0);
     expect(world.query(next.Added(A)).length).toBe(0);
     expect(next.Changed).toBe(first.Changed);

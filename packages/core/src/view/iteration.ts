@@ -67,6 +67,7 @@ function ensureListIterators(binding: ViewBinding): ViewIterators {
  * runs has the table and the row at hand. Any other walk reads them off the entity's row.
  */
 function compileViewIterators(binding: ViewBinding): ViewIterators {
+  binding.system?.walks?.add(binding);
   const { traits, projection, scope, chained } = binding;
   // A tracking batch can keep an entity after it loses a required column.
   const requiredTables =

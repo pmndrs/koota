@@ -1,5 +1,6 @@
-import { $internal, $querySnapshot } from '../internal';
+import { $internal, $querySnapshot, $stable } from '../internal';
 import type { World } from '../world/types';
+import { $query } from './query';
 import type { Query, QuerySubscriber } from './types';
 
 type Follow = (next: Query) => void;
@@ -47,25 +48,45 @@ export function followQuery(
   };
 }
 
+// Share the accessors so every live query has the same shape at world.query call sites.
+const $read = Symbol();
+type LiveQuery = { [$read](): Query };
+const fields = {
+  id: {
+    enumerable: true,
+    get(this: LiveQuery) {
+      return this[$read]().id;
+    },
+  },
+  hash: {
+    enumerable: true,
+    get(this: LiveQuery) {
+      return this[$read]().hash;
+    },
+  },
+  parameters: {
+    enumerable: true,
+    get(this: LiveQuery) {
+      return this[$read]().parameters;
+    },
+  },
+  [$querySnapshot]: {
+    get(this: LiveQuery) {
+      return this[$read]();
+    },
+  },
+};
+
 /** Each declaration follows one immutable interned query at a time. */
 export function replaceableQuery(current: Query) {
   function read(): Query {
     return inputs?.get(binding) ?? current;
   }
-  const value: Query = {
-    ...current,
-    get id() {
-      return read().id;
-    },
-    get hash() {
-      return read().hash;
-    },
-    get parameters() {
-      return read().parameters;
-    },
-  };
+  const value = Object.defineProperties(
+    { [$query]: true, [$stable]: true },
+    { ...fields, [$read]: { value: read } }
+  ) as Query;
   const listeners = new Set<Follow>();
-  Object.defineProperty(value, $querySnapshot, { get: read });
   followers.set(value, listeners);
 
   function replace(next: Query) {
