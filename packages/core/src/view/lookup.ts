@@ -1,5 +1,6 @@
 import { compileRowAt } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
+import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -241,7 +242,7 @@ function ensureLookupFactory(
     single
       ? `return ${values[0]};`
       : `${values.map((value, k) => (kept[k] ? '' : `${out}[${k}] = ${value};`)).join(' ')} return ${out};`;
-  const body = `'use strict';
+  const body = `
   // ${key}
   ${hoist.join('\n  ')}
   ${single ? '' : `var out = ${list(handed)};`}
@@ -266,7 +267,7 @@ function ensureLookupFactory(
     ${counts}
     ${hand('out', handed)}
   };`;
-  factory = new Function(...names, body) as LookupFactory;
+  factory = compileFunction(...names, body) as LookupFactory;
   factories.set(key, factory);
   return factory;
 }

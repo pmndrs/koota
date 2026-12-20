@@ -1,3 +1,4 @@
+import { compileFunction } from '../compile-function';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { validateScopeMove } from '../identifier/scope';
@@ -204,7 +205,7 @@ function canWriteScopedRecord(
 function createScopedFieldWriter(instance: TraitInstance): typeof writeScopedObject {
   const keys = Object.keys(instance.store);
   const writes = keys.map((key, i) => `(store[${JSON.stringify(key)}][p] ??= [])[o] = v${i};`);
-  return new Function(
+  return compileFunction(
     'schema',
     'canWrite',
     'getEntityId',
