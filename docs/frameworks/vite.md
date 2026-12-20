@@ -196,7 +196,18 @@ In development and production, `koota()` redirects client imports of `createWorl
 
 **Keep each entity with the world that spawned it.** The compiler checks scope. Only the app can guarantee ownership. Two worlds can assign the same handle to different entities, so keep maps keyed by entity per world and never pass entities between worlds. This rule applies with or without the compiler.
 
-For calls that need a world, keep exactly one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. In React, use `const world = useWorld()`. Use explicit world methods if the compiler cannot identify one world.
+For calls that need a world, the compiler uses the one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. Use explicit world methods if several worlds are in scope.
+
+Components need no world of their own. When none is in scope, a React component or hook and a Svelte component read the world from context, the way `useTrait` does. Provide it with `WorldProvider` or `provideWorld`.
+
+```tsx
+function HealthBar({ player }: { player: Entity }) {
+  // Compiles to world.get(player, Health) with the world from useWorld()
+  return <progress value={player.get(Health)!.value} max={100} />
+}
+```
+
+The compiler recognizes React components and hooks by name, such as `HealthBar` and `useHealth`, in `.tsx` files and in files that import React. A plain function has no context, so give it a world parameter.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
 
@@ -231,6 +242,6 @@ The plugin compiles the script and markup of a component when TypeScript can rea
 <p>{player.has(Health)}</p>
 ```
 
-The same rules apply as in TypeScript. Keep one `World` in scope of the component, such as an import or `const world = useWorld()`. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` component moves the client to shared worlds with the same warning as a JavaScript module.
+The same rules apply as in TypeScript. With no `World` in scope, the component reads the one from `provideWorld`. A `<script module>` block has no context and needs a world of its own. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` component moves the client to shared worlds with the same warning as a JavaScript module.
 
 Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.

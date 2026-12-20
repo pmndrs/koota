@@ -24,7 +24,13 @@ async function run(source: string | Record<string, string>, plugins: PluginOptio
       join(root, 'node_modules/koota'),
       'dir'
     );
-    for (const name of ['svelte', '@sveltejs/ts-content-mapper', 'typescript']) {
+    for (const name of [
+      'svelte',
+      '@sveltejs/ts-content-mapper',
+      'typescript',
+      'react',
+      'react-dom',
+    ]) {
       mkdirSync(dirname(join(root, 'node_modules', name)), { recursive: true });
       symlinkSync(
         resolve(import.meta.dirname, '../node_modules', name),
@@ -300,6 +306,92 @@ it('compiles entity calls in the script and markup of a Svelte component', async
   expect(fallback.warnings).toEqual([
     expect.stringMatching(/App\.svelte has no types.*content mapper/),
   ]);
+});
+
+it('reads the world from context in components that have none in scope', async () => {
+  const app = {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        strict: true,
+        jsx: 'react-jsx',
+      },
+      contentMappers: [{ package: '@sveltejs/ts-content-mapper' }],
+      include: ['*.ts', '*.tsx', '*.svelte'],
+    }),
+    'traits.ts': "import { trait } from 'koota'; export const Health = trait({ hp: 3 })",
+    'Hp.svelte': `
+      <script lang="ts">
+        import type { Entity } from 'koota'
+        import { Health } from './traits'
+        let { entity }: { entity: Entity } = $props()
+        const start = entity.get(Health)!.hp
+      </script>
+      <b>{start} {entity.has(Health)}</b>
+    `,
+    'Root.svelte': `
+      <script lang="ts">
+        import type { Entity, World } from 'koota'
+        import { provideWorld } from 'koota/svelte'
+        import Hp from './Hp.svelte'
+        let { world, entity }: { world: World; entity: Entity } = $props()
+        provideWorld(world)
+      </script>
+      <Hp {entity} />
+    `,
+    'hp.tsx': `
+      import type { Entity } from 'koota'
+      import { memo } from 'react'
+      import { Health } from './traits'
+      function useHp(entity: Entity) {
+        return entity.get(Health)!.hp
+      }
+      export const Hp = memo(({ entity }: { entity: Entity }) => {
+        const hp = useHp(entity)
+        const alive = () => entity.isAlive()
+        return <b>{hp} {String(alive())}</b>
+      })
+    `,
+    'main.ts': `
+      import { createWorld } from 'koota'
+      import { WorldProvider } from 'koota/react'
+      import { createElement } from 'react'
+      import { renderToString } from 'react-dom/server'
+      import { flushSync, mount } from 'svelte'
+      import { Hp } from './hp'
+      import Root from './Root.svelte'
+      import { Health } from './traits'
+      // Each world gives its first entity the same handle and a different value.
+      const games = [3, 8].map((hp) => {
+        const world = createWorld()
+        return { world, entity: world.spawn(Health({ hp })) }
+      })
+      console.log(JSON.stringify({
+        patched: Object.hasOwn(Number.prototype, 'get'),
+        react: games.map(({ world, entity }) =>
+          renderToString(createElement(WorldProvider, { world }, createElement(Hp, { entity })))
+        ),
+        svelte: games.map((props) => {
+          const target = document.createElement('div')
+          mount(Root, { target, props })
+          flushSync()
+          return target.textContent
+        }),
+      }))
+      // React's server renderer holds a message port open.
+      ;(globalThis as any).process.exit(0)
+    `,
+  };
+  const plain = await run(app, [svelte()]);
+  expect(plain.result).toEqual({
+    patched: true,
+    react: ['<b>3<!-- --> <!-- -->true</b>', '<b>8<!-- --> <!-- -->true</b>'],
+    svelte: ['3 true', '8 true'],
+  });
+  const isolated = await run(app, [svelte(), koota()]);
+  expect(isolated.result).toEqual({ ...plain.result, patched: false });
+  expect(isolated.warnings).toEqual([]);
 });
 
 it('falls back to shared worlds with a warning when the client has JavaScript', async () => {

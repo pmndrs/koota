@@ -1,11 +1,9 @@
 <script lang="ts">
   import { T, useTask } from '@threlte/core';
   import type { Entity } from 'koota';
-  import { useWorld } from 'koota/svelte';
   import { Explosion } from '../../combat/traits';
 
   let { entity }: { entity: Entity } = $props();
-  const world = useWorld();
 
   const directions = $derived.by(() => {
     const count = entity.isAlive() ? (entity.get(Explosion)?.count ?? 0) : 0;

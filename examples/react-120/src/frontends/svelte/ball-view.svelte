@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Entity } from 'koota';
-  import { useActions, useTrait, useWorld } from 'koota/svelte';
+  import { useActions, useTrait } from 'koota/svelte';
   import type { Attachment } from 'svelte/attachments';
   import { ballActions } from '../../balls/actions';
   import { Ball, Position } from '../../balls/traits';
@@ -8,7 +8,6 @@
   import { BallElement } from '../traits';
 
   let { entity }: { entity: Entity } = $props();
-  const world = useWorld();
 
   const { hover } = useActions(ballActions);
   const { grab, move, release } = useActions(inputActions);

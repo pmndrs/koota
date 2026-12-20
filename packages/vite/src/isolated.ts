@@ -99,10 +99,59 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   if (!accesses.length && !indirect.length) return;
   let prefix = '__koota';
   while (file.text.includes(prefix) || source.includes(prefix)) prefix += '_';
-  const helpers = new Set<string>();
-  function helper(name: string) {
-    helpers.add(name);
+  const helpers = new Map<string, string>();
+  function helper(name: string, module = 'koota') {
+    helpers.set(name, module);
     return prefix + name;
+  }
+
+  // A component with no world in scope reads the one its framework provides.
+  // The binding hooks resolve an entity's world the same way.
+  const provided = new Set<ts.Node>();
+  function contextWorld(node: ts.Node) {
+    const name = prefix + 'World';
+    if (map) {
+      // Only the instance script of a Svelte component runs with its context.
+      const script = /<script(?![^>]*\b(?:module|context)\b)[^>]*>/.exec(source);
+      if (
+        !script ||
+        !file.fileName.endsWith('.svelte') ||
+        !ts.findAncestor(node, (n) => ts.isFunctionDeclaration(n) && n.name?.text === '$$render')
+      )
+        return;
+      if (!provided.has(file))
+        output.appendRight(
+          script.index + script[0].length,
+          `\n  import { useWorld as ${name}Hook } from 'koota/svelte';\n  const ${name} = ${name}Hook();`
+        );
+      provided.add(file);
+      return name;
+    }
+    if (!file.fileName.endsWith('.tsx') && !/['"](koota\/)?react['"]/.test(source)) return;
+    // React allows hooks at the top of a component or another hook.
+    const component = ts.findAncestor(node, (n) => {
+      if (!ts.isFunctionDeclaration(n) && !ts.isFunctionExpression(n) && !ts.isArrowFunction(n))
+        return false;
+      let parent = n.parent;
+      while (
+        ts.isCallExpression(parent) &&
+        /^(memo|forwardRef)$/.test(parent.expression.getText(file).split('.').pop()!)
+      )
+        parent = parent.parent;
+      const named =
+        (ts.isArrowFunction(n) ? undefined : n.name) ??
+        (ts.isVariableDeclaration(parent) ? parent.name : undefined);
+      return !!named && /^([A-Z]|use[A-Z0-9])/.test(named.getText(file));
+    }) as ts.FunctionLikeDeclaration | undefined;
+    const body = component?.body;
+    if (!body || !ts.isBlock(body) || node.getStart(file) < body.getStart(file)) return;
+    if (!provided.has(body))
+      output.appendRight(
+        body.getStart(file) + 1,
+        ` const ${name} = ${helper('useWorld', 'koota/react')}();`
+      );
+    provided.add(body);
+    return name;
   }
 
   // Mapped types and unions can give the same method a new symbol.
@@ -158,10 +207,12 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         symbols[i] &&
         checker.resolveName(world.text, SymbolFlags.Value, node, true)?.id === symbols[i].id
     );
+    const context = candidates.length ? undefined : contextWorld(node);
+    if (context) return context;
     if (candidates.length !== 1)
       fail(
         node,
-        `Entity calls need one World in scope${candidates.length ? ', found ' + candidates.map((world) => world.text).join(' and ') : ''}. Pass the world into this function or call the world method directly.`
+        `Entity calls need one World in scope${candidates.length ? ', found ' + candidates.map((world) => world.text).join(' and ') : ''}. Pass the world into this function or call the world method directly. Components and hooks read it from context.`
       );
     const world = candidates[0];
     let declaration = world.parent;
@@ -294,8 +345,8 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   // Imports in a mapped file belong beside an import the author wrote.
   const anchor = map && file.statements.find(ts.isImportDeclaration);
   if (helpers.size && map && !anchor) fail(file, 'Import from koota in a script block.');
-  for (const name of helpers) {
-    const line = `import { ${name} as ${prefix}${name} } from 'koota';\n`;
+  for (const [name, module] of helpers) {
+    const line = `import { ${name} as ${prefix}${name} } from '${module}';\n`;
     if (anchor)
       output.prependLeft(
         anchor.getStart(file) + shift(anchor, anchor.getStart(file), anchor.end),
