@@ -1,6 +1,10 @@
 import type { DefinitionMeta, Query, Trait, TraitStorage, World } from '@koota/core';
 import { $internal } from '@koota/core';
-import { replaceableActions } from '@koota/core/src/actions/replace';
+import {
+  refreshActions,
+  replaceableActions,
+  type ActionChange,
+} from '@koota/core/src/actions/replace';
 import { prepareIdentifier } from '@koota/core/src/identifier/replace';
 import { prepareMachine } from '@koota/core/src/machine/replace';
 import { followQuery, replaceableQuery, withQueryInputs } from '@koota/core/src/query/replace';
@@ -17,7 +21,8 @@ type Binding = {
   args: any[];
   storage?: TraitStorage;
   value: any;
-  prepare?: (input: any, label: string, changingSchema: boolean) => Commit;
+  prepare?: (input: any, label: string) => Commit;
+  stage?: ReturnType<typeof replaceableActions>['stage'];
   query?: ReturnType<typeof replaceableQuery>;
 };
 
@@ -52,10 +57,9 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
   const changingTraits = new Set<Trait>();
   const commits: Commit[] = [];
   const preparations: (() => Commit)[] = [];
-  const initializers: (() => Commit)[] = [];
+  const actions: ActionChange[] = [];
   const queries = new Map<ReturnType<typeof replaceableQuery>, Query>();
   const subscriptions: (() => void)[] = [];
-  const rollback: (() => void)[] = [];
 
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;
@@ -128,14 +132,14 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
       state.bindings.set(name, old);
       if (old.kind !== kind || old.factory !== source || old.storage !== storage)
         throw new Error(`${label} changed factory or storage. Keeping the previous definition.`);
-      const { query, prepare } = old;
+      const { query, prepare, stage } = old;
       if (query) {
         queries.set(query, factory(...args));
       } else if (!same(old.args, args)) {
-        if (!prepare) throw new Error(`${label} changed. Keeping the previous definition.`);
+        if (stage) actions.push((edit) => stage(args[0], label, edit));
+        else if (prepare) preparations.push(() => prepare(args[0], label));
+        else throw new Error(`${label} changed. Keeping the previous definition.`);
         if (kind === 'trait') changingTraits.add(old.value);
-        const queue = kind === 'createActions' ? initializers : preparations;
-        queue.push(() => prepare(args[0], label, changingTraits.size > 0));
         commits.push(() => {
           old.args = args;
         });
@@ -147,6 +151,9 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
 
   return {
     wrap,
+    query<T>(declare: () => T) {
+      return withQueryInputs(queries, declare);
+    },
     once(name: string, setup: Factory) {
       return wrap(name, 'setup', setup)();
     },
@@ -186,23 +193,18 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
             );
         }
       }
+      for (const prepare of preparations) commits.push(prepare());
+      withQueryInputs(queries, () => refreshActions(actions, changingTraits.size > 0));
+      for (const publish of commits) publish();
+
+      // Attaching a listener can permanently register traits. Wait for the new definitions.
+      for (const [query, next] of queries) query.replace(next);
       try {
-        // Subscription setup may register traits. Migrate those worlds too.
         for (const start of subscriptions) start();
-        for (const [query, next] of queries) {
-          const publish = query.prepare(next, rollback);
-          if (publish) commits.push(publish);
-        }
-        withQueryInputs(queries, () => {
-          for (const prepare of initializers) commits.push(prepare());
-        });
-        for (const prepare of preparations) commits.push(prepare());
       } catch (error) {
-        for (const stop of rollback) stop();
         for (const stop of state.cleanup.splice(0)) stop();
         throw error;
       }
-      for (const publish of commits) publish();
       if (previous) for (const stop of previous.cleanup.splice(0)) stop();
       hot.data.koota = state;
     },

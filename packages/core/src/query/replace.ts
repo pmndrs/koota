@@ -2,18 +2,17 @@ import { $internal } from '../internal';
 import type { World } from '../world/types';
 import type { Query, QuerySubscriber } from './types';
 
-type Stop = () => void;
-type Follow = (next: Query, rollback: Stop[]) => Stop | undefined;
+type Follow = (next: Query) => void;
 type QueryInputs = ReadonlyMap<ReturnType<typeof replaceableQuery>, Query>;
 const followers = new WeakMap<Query, Set<Follow>>();
 let inputs: QueryInputs | undefined;
 
-/** Synchronous initializers can bind views to the new terms before the module commits. */
-export function withQueryInputs(queries: QueryInputs, initialize: () => void) {
+/** Query declarations and action initializers read the pending terms during a synchronous edit. */
+export function withQueryInputs<T>(queries: QueryInputs, initialize: () => T): T {
   const outer = inputs;
   inputs = queries;
   try {
-    initialize();
+    return initialize();
   } finally {
     inputs = outer;
   }
@@ -31,18 +30,15 @@ export function followQuery(
   if (!listeners) return stop;
   const ctx = world[$internal];
   const index = ctx.entityIndex;
-  const follow: Follow = (next, rollback) => {
+  const follow: Follow = (next) => {
     // Reset and destroy discard the index and its subscriptions together.
     if (ctx.entityIndex !== index) {
       listeners.delete(follow);
       return;
     }
-    const cancel = world[method](next, listener);
-    rollback.push(cancel);
-    return () => {
-      stop();
-      stop = cancel;
-    };
+    const replacement = world[method](next, listener);
+    stop();
+    stop = replacement;
   };
   listeners.add(follow);
   return () => {
@@ -71,16 +67,12 @@ export function replaceableQuery(current: Query) {
   const listeners = new Set<Follow>();
   followers.set(value, listeners);
 
-  function prepare(next: Query, rollback: Stop[]) {
-    if (next === current) return;
+  function replace(next: Query) {
     // A different projection of the same membership already shares its subscriptions.
-    const moves =
-      next.id === current.id ? [] : Array.from(listeners, (follow) => follow(next, rollback));
-    return () => {
-      current = next;
-      for (const move of moves) move?.();
-    };
+    const moved = next.id !== current.id;
+    current = next;
+    if (moved) for (const follow of listeners) follow(next);
   }
-  const binding = { value, prepare };
+  const binding = { value, replace };
   return binding;
 }

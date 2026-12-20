@@ -3,77 +3,125 @@ import type { World, WorldContext } from '../world/types';
 import { createActions, type ActionRecord, type ActionsInitializer } from './actions';
 
 type Initialize = ActionsInitializer<ActionRecord>;
+type Step = () => void;
+type Edit = { refresh: Step[]; undo: Step[]; changingSchema: boolean };
+type Instance = ReturnType<typeof bindCommands>;
+export type ActionChange = (edit: Edit) => Step;
 
 /** A world owns one ordinary object. Existing functions keep calling through the same binding. */
-function bindCommands(world: World, initialize: Initialize) {
+function bindCommands(world: World, initial: ActionRecord) {
   const commands: ActionRecord = {};
-  let current: ActionRecord;
-  function prepare(next: Initialize) {
-    const record = next(world);
+  let current = initial;
+  function replace(record: ActionRecord) {
     const names = Object.keys(record);
     const removed = Object.keys(commands).filter((name) => !Object.hasOwn(record, name));
     const added = names.filter((name) => !Object.hasOwn(commands, name));
     if (names.some((name) => typeof record[name] !== 'function'))
       throw new TypeError('Koota: Actions must return a record of functions.');
     if (
-      (added.length && !Object.isExtensible(commands)) ||
+      ((added.length || removed.length) && !Object.isExtensible(commands)) ||
       removed.some((name) => !Object.getOwnPropertyDescriptor(commands, name)?.configurable)
     )
       throw new Error('Koota: Cannot change the keys of a sealed action record.');
 
+    const previous = current;
+    const descriptors = removed.map((name) => Object.getOwnPropertyDescriptor(commands, name)!);
+    current = record;
+    for (const name of removed) delete commands[name];
+    for (const name of added) {
+      Object.defineProperty(commands, name, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value(this: unknown, ...args: unknown[]) {
+          return Reflect.apply(current[name], this === commands ? current : this, args);
+        },
+      });
+    }
     return () => {
-      current = record;
-      for (const name of removed) delete commands[name];
-      for (const name of added) {
-        Object.defineProperty(commands, name, {
-          configurable: true,
-          enumerable: true,
-          writable: true,
-          value(this: unknown, ...args: unknown[]) {
-            return Reflect.apply(current[name], this === commands ? current : this, args);
-          },
-        });
-      }
+      current = previous;
+      for (const name of added) delete commands[name];
+      removed.forEach((name, i) => Object.defineProperty(commands, name, descriptors[i]));
     };
   }
-  prepare(initialize)();
-  return { commands, prepare };
+  replace(initial);
+  return { world, commands, replace };
 }
 
-/** Prepare every active instance before publishing any of the new commands. */
+/** Invalidate the whole group first. The normal world cache then resolves dependencies on demand. */
+export function refreshActions(changes: ActionChange[], changingSchema: boolean) {
+  if (!changes.length) return;
+  const edit: Edit = { refresh: [], undo: [], changingSchema };
+  try {
+    const finish = changes.map((stage) => stage(edit));
+    for (const refresh of edit.refresh) refresh();
+    for (const done of finish) done();
+  } catch (error) {
+    for (const undo of edit.undo.reverse()) undo();
+    throw error;
+  }
+}
+
 export function replaceableActions(initialize: Initialize) {
   const worlds = new Set<WeakRef<WorldContext>>();
-  const instances = new WeakMap<ActionRecord, ReturnType<typeof bindCommands>>();
+  const instances = new WeakMap<ActionRecord, Instance>();
+  let pending: { active: Map<World, Instance>; undo: Step[] } | undefined;
+
   const value = createActions((world) => {
-    const instance = bindCommands(world, initialize);
     const ctx = world[$internal];
+    const record = initialize(world);
+    if (pending) {
+      const live = pending.active.get(world);
+      if (live) {
+        pending.undo.push(live.replace(record));
+        return live.commands;
+      }
+      // The first use of a dependency must also be undone if another initializer fails.
+      pending.undo.push(() => {
+        ctx.actionInstances[value.id] = undefined;
+      });
+    }
+    const instance = bindCommands(world, record);
     worlds.add((ctx.ref ??= new WeakRef(ctx)));
     instances.set(instance.commands, instance);
     return instance.commands;
   });
 
-  function prepare(next: Initialize, label: string, changingSchema: boolean) {
+  function stage(next: Initialize, label: string, edit: Edit) {
     if (typeof next !== 'function') throw new TypeError(`${label} needs a function.`);
-    const commits: (() => void)[] = [];
+    const active = new Map<World, Instance>();
     for (const ref of worlds) {
       // Reset and destroy both clear the world's action cache.
-      const commands = ref.deref()?.actionInstances[value.id];
+      const ctx = ref.deref();
+      const commands = ctx?.actionInstances[value.id];
       const instance = commands && instances.get(commands);
-      if (!instance) {
+      if (!ctx || !instance) {
         worlds.delete(ref);
         continue;
       }
-      if (changingSchema) {
+      if (edit.changingSchema) {
         throw new Error(
           `${label} could read the previous schema. Keep traits in a separate module from initialized actions.`
         );
       }
-      commits.push(instance.prepare(next));
+      active.set(instance.world, instance);
+      ctx.actionInstances[value.id] = undefined;
+      edit.undo.push(() => {
+        ctx.actionInstances[value.id] = commands;
+      });
+      edit.refresh.push(() => value(instance.world));
     }
+
+    const previous = initialize;
+    initialize = next;
+    pending = { active, undo: edit.undo };
+    edit.undo.push(() => {
+      initialize = previous;
+      pending = undefined;
+    });
     return () => {
-      initialize = next;
-      for (const commit of commits) commit();
+      pending = undefined;
     };
   }
-  return { value, prepare };
+  return { value, stage };
 }

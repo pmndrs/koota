@@ -1,3 +1,4 @@
+import { clearSpawnLists } from '../archetype/spawn-list';
 import { sharedSpace } from '../archetype/space';
 import type { ArchetypeSpace } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
@@ -195,6 +196,8 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
       for (const node of nodes) {
         if (node.instances.includes(instance)) node.columns = createColumnSet(node.instances);
       }
+      // A new field factory can turn a default-only spawn into one that needs initialization.
+      clearSpawnLists(ctx.archetypes);
       retireQueryLookups(ctx);
     }
   };

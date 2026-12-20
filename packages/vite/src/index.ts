@@ -175,6 +175,11 @@ function transformModule(
       if (kind !== 'trait') return;
       output.remove(call.end, expression.end);
     }
+    // Spread arguments such as ...base.parameters must read this edit's query terms.
+    if (kind === 'createQuery') {
+      output.prependLeft(call.start, `${scope}.query(() => `);
+      output.appendRight(call.end, ')');
+    }
     if (kind === 'createWorld') worlds.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);

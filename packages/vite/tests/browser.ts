@@ -36,6 +36,7 @@ try {
       return ${speed}
     })
     export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
+    export const selected = ecs.createQuery(...bodies.parameters)
     export const commands = ecs.createActions(world => {
       const view = world.query(bodies)
       return {
@@ -68,7 +69,7 @@ try {
     'main.ts',
     `
     import { Position, Added } from './traits'
-    import { move, commands } from './logic'
+    import { move, commands, selected } from './logic'
     import { world, player } from './world'
     import './events'
     const schedule = [move]
@@ -79,6 +80,7 @@ try {
       meta: Position.meta,
       names: [Position, Added, move, commands, world].map(value => value.meta.name),
       tick: () => schedule[0](world,1), read: () => player.get(Position),
+      selected: () => world.query(selected).length,
       countBodies, readY: () => readY(player),
       spawn: () => spawn().get(Position).x, count: () => world.entities.length,
       entries: () => world.query(Added(Position)).length
@@ -121,6 +123,7 @@ try {
   await page.waitForFunction('game.tick() === 2');
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('game.countBodies()'), 2);
+  assert.equal(await page.evaluate('game.selected()'), 2);
   assert.equal(await page.evaluate('game.readY()'), undefined);
   assert.equal(await page.evaluate('added'), 1);
   const before = await page.evaluate('game.read().x');
@@ -152,6 +155,7 @@ try {
   await page.waitForFunction('game.tick() === 3');
   assert.equal(await page.evaluate('game.spawn()'), 3);
   assert.equal(await page.evaluate('game.countBodies()'), 0);
+  assert.equal(await page.evaluate('game.selected()'), 0);
   assert.deepEqual(errors, []);
   assert.equal(loads, 1);
   console.log(

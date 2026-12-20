@@ -160,6 +160,80 @@ describe('module updates', () => {
     a.destroy();
   });
 
+  it('uses the new initializer when another action first needs it during an edit', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(version: number) {
+      const edit = module.load();
+      const source = edit.wrap(
+        'source',
+        'createActions',
+        createActions
+      )(() => ({
+        read: () => version,
+      }));
+      const consumer = edit.wrap(
+        'consumer',
+        'createActions',
+        createActions
+      )((world: World) => {
+        if (version === 1) return { run: () => 0 };
+        const { read } = source(world);
+        return { run: read };
+      });
+      edit.commit();
+      return { source, consumer };
+    }
+    const { source, consumer } = load(1);
+    const { run } = consumer(world);
+    load(2);
+    expect(run()).toBe(2);
+    expect(source(world).read()).toBe(2);
+    world.destroy();
+  });
+
+  it('resolves later declarations and rolls back their command changes together', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(version: number, fail = false) {
+      const edit = module.load();
+      const consumer = edit.wrap(
+        'consumer',
+        'createActions',
+        createActions
+      )((world: World) => {
+        const { read, extra } = source(world);
+        const snapshot = read();
+        if (fail) throw new Error('incomplete edit');
+        return { run: () => [snapshot, version === 1 ? read() : extra()] };
+      });
+      const source = edit.wrap(
+        'source',
+        'createActions',
+        createActions
+      )(() => ({
+        read: () => version,
+        ...(version === 1 ? { old: () => 0 } : { extra: () => version * 10 }),
+      }));
+      edit.commit();
+      return { source, consumer };
+    }
+    const { source, consumer } = load(1);
+    const { run } = consumer(world);
+    const commands = source(world);
+    const { read, old } = commands;
+    expect(() => load(2, true)).toThrow('incomplete edit');
+    expect(commands).not.toHaveProperty('extra');
+    expect(commands.old).toBe(old);
+    expect(read()).toBe(1);
+    expect(run()).toEqual([1, 1]);
+    load(2);
+    expect(source(world)).toBe(commands);
+    expect(read()).toBe(2);
+    expect(run()).toEqual([2, 20]);
+    world.destroy();
+  });
+
   it('retains independent declarations, machine state, ordered relations and identifiers', () => {
     const module = moduleScope();
     function load() {
@@ -240,6 +314,7 @@ describe('module updates', () => {
     events.listen(world, 'onEnter')(key, (e: number) => entered.push(e));
     events.commit();
     expect(() => load(B, 'invalid')).toThrow('incompatible field');
+    expect(world.traits.has(B)).toBe(false);
     const first = world.spawn(A);
     world.spawn(B);
     expect(load(B, 0)).toBe(key);
@@ -252,6 +327,26 @@ describe('module updates', () => {
     world.spawn(A);
     expect(entered).toEqual([first, second]);
     expect(world.query(key).length).toBe(2);
+    world.destroy();
+  });
+
+  it('leaves unused states available when an edit with a new listener fails', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Idle = trait();
+    const registered: unknown[] = [];
+    world.onTraitRegistered((trait) => registered.push(trait));
+    const first = module.load();
+    first.wrap('Position', 'trait', trait)({ x: 0 });
+    first.commit();
+    const edit = module.load();
+    edit.listen(world, 'onAdd')(Idle, () => {});
+    edit.wrap('Position', 'trait', trait)({ x: 'invalid' });
+    expect(() => edit.commit()).toThrow('incompatible field');
+    expect(registered).toEqual([]);
+    expect(world.traits.has(Idle)).toBe(false);
+    const Mode = machine({ states: { Idle }, initial: Idle });
+    expect(Mode.current(world.spawn(Mode))).toBe(Idle);
     world.destroy();
   });
 
@@ -478,6 +573,25 @@ describe('field migration', () => {
         world.destroy();
       }
     });
+
+  it('runs new field factories on previously cached multi-trait spawns', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Active = trait();
+    function load(schema: object) {
+      const edit = module.load();
+      const Position = edit.wrap('Position', 'trait', trait)(schema);
+      edit.commit();
+      return Position;
+    }
+    const Position = load({ x: 0 });
+    const first = world.spawn(Position, Active);
+    load({ x: 0, point: () => ({ y: 7 }) });
+    const next = world.spawn(Position, Active);
+    expect(next.get(Position)).toEqual({ x: 0, point: { y: 7 } });
+    expect(next.get(Position).point).not.toBe(first.get(Position).point);
+    world.destroy();
+  });
 
   it('uses new factory closures on spawn without replacing existing objects', () => {
     const module = moduleScope();
