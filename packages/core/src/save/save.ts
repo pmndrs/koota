@@ -1,8 +1,10 @@
 import { jumpArchetype } from '../archetype/graph';
+import { placeRows } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { writeEntityIndex } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { writeFreePages } from '../entity/page-allocator';
-import { placeLoadedEntity } from '../entity/spawn';
+import { completeLoadedEntity } from '../entity/spawn';
 import type { Entity } from '../entity/types';
 import { $identifier } from '../identifier/identifier';
 import { getIdentifierOwners } from '../identifier/ownership';
@@ -13,6 +15,8 @@ import type { TrackingModifierFactory } from '../query/types';
 import { isOrderedTrait } from '../relation/ordered';
 import { $relation } from '../relation/relation';
 import type { Relation } from '../relation/types';
+import { fieldDefault, NumericField } from '../storage/numeric';
+import type { Column, NumericColumn } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
 import { awaitReview, listWaitingReviews, restoreStorage } from '../trait/promotion';
 import { record } from '../trait/record';
@@ -20,10 +24,12 @@ import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
 import { emptyWorld } from '../world/world';
+import { copyValue } from './copy';
 import { holdListeners, restoreListeners } from './listeners';
 import { loadTracking, saveTracking } from './tracking';
 import type {
   SaveDefinitions,
+  SavedColumns,
   SavedIdentifier,
   SavedOrder,
   SavedRelation,
@@ -89,23 +95,73 @@ function keepsRecords(trait: Trait): boolean {
 }
 
 /**
- * Whether a trait's records hold objects, which a save has to copy so that the saved world and
- * the live one share nothing. A record of numbers, strings and booleans is read as a new object.
+ * Whether a trait is one a table keeps in whole columns: a record or a tag that a holder has for
+ * no other reason than that it was added. A machine and its states, a pair, a key and an ordered
+ * trait each bring more than a record, so an entity is given those one at a time.
+ */
+function isPlain(trait: Trait): boolean {
+  return trait[$internal].kind === 'trait' && !isOrderedTrait(trait);
+}
+
+/**
+ * Whether a trait's records hold objects of the app, which a save has to copy so that the saved
+ * world and the live one share nothing. A read gives a new record with new tuples, so a record of
+ * fields that are numbers, strings, booleans and tuples of those is a copy already.
  */
 function holdsObjects(trait: Trait): boolean {
   const schema = trait.schema as unknown;
   if (typeof schema === 'function') return true;
   for (const field of Object.values(schema as Record<string, unknown>)) {
-    if (typeof field === 'object' || typeof field === 'function') return true;
+    if (typeof field === 'function') return true;
   }
   return false;
 }
 
-/** Reads a record for a save, as a copy where it holds objects. */
-function copyRecord(trait: Trait, value: unknown): unknown {
-  return value !== undefined && value !== null && holdsObjects(trait)
-    ? structuredClone(value)
-    : value;
+/** Reads the records of a trait by entity for a save, as copies where they hold objects. */
+function copyRecords(world: World, trait: Trait, entities: Entity[]): unknown[] {
+  const copies = holdsObjects(trait);
+  return entities.map((entity) => {
+    const value = world.get(entity, trait);
+    return copies ? copyValue(value) : value;
+  });
+}
+
+/**
+ * Reads what a table holds of one of its traits. A plain trait is read a column at a time: its
+ * records in row order where it stores whole records, and otherwise the column of each field as
+ * a list of numbers, strings and booleans, with a tuple taking as many places as it has elements.
+ * Only a field made by a function holds objects, which are copied.
+ */
+function copyColumns(world: World, node: Archetype, place: number): SavedColumns {
+  const instance = node.instances[place];
+  const trait = instance.trait;
+  if (!keepsRecords(trait)) return null;
+  if (!isPlain(trait)) return copyRecords(world, trait, node.entities);
+  const count = node.entities.length;
+  const store = instance.store as Column[] | Record<string, Column[]>;
+  if (Array.isArray(store)) {
+    const records = new Array(count);
+    for (let row = 0; row < count; row++) records[row] = copyValue(store[node.id][row]);
+    return records;
+  }
+  const schema = instance.schema as Record<string, unknown>;
+  const fields: Record<string, unknown[]> = {};
+  let slot = node.columns.starts[place];
+  for (const key in store) {
+    const length = count * node.columns.strides[slot++];
+    const column = store[key][node.id];
+    const field = schema[key];
+    if (length === 0) fields[key] = [];
+    else if (typeof field === 'function') {
+      const copies = (fields[key] = new Array(length));
+      for (let i = 0; i < length; i++) copies[i] = copyValue(column[i]);
+    } else if (field instanceof NumericField) {
+      // A list of numbers is carried by JSON, which a typed array is not.
+      const numbers = (fields[key] = new Array(length));
+      for (let i = 0; i < length; i++) numbers[i] = column[i];
+    } else fields[key] = (column as unknown[]).slice(0, length);
+  }
+  return fields;
 }
 
 /**
@@ -116,9 +172,93 @@ function copyRecord(trait: Trait, value: unknown): unknown {
  */
 function reviveRecord(trait: Trait, value: unknown, held?: unknown): unknown {
   if (value === undefined || value === null || !holdsObjects(trait)) return value;
-  const copy = structuredClone(value);
+  const copy = copyValue(value);
   if (held !== undefined) return fillRecord(held, copy);
   return trait[$internal].required ? copy : fillRecord(record(trait as never), copy);
+}
+
+/**
+ * Writes the saved columns of a plain trait into the rows a table has just taken, starting at the
+ * row given. An object in a field comes back as a record does, by filling what the field makes.
+ */
+function writeColumns(
+  instance: TraitInstance,
+  node: Archetype,
+  first: number,
+  saved: Exclude<SavedColumns, null>,
+  entities: Entity[],
+  worldEntity: Entity,
+  held: unknown
+) {
+  const trait = instance.trait;
+  if (Array.isArray(saved) !== Array.isArray(instance.store)) {
+    return writeRecords(instance, node, first, saved, entities);
+  }
+  if (Array.isArray(saved)) {
+    const column = (instance.store as unknown[][])[node.id];
+    for (let row = 0; row < saved.length; row++) {
+      const mine = entities[row] === worldEntity ? held : undefined;
+      column[first + row] = reviveRecord(trait, saved[row], mine);
+    }
+    return;
+  }
+  const store = instance.store as Record<string, Column[]>;
+  const schema = instance.schema as Record<string, unknown>;
+  const required = trait[$internal].required;
+  for (const key in store) {
+    const shape = fieldDefault(schema[key]);
+    const length = entities.length * (Array.isArray(shape) ? shape.length : 1);
+    if (saved[key]?.length !== length) return writeRecords(instance, node, first, saved, entities);
+  }
+  for (const key in store) {
+    const column = store[key][node.id];
+    const values = saved[key];
+    const field = schema[key];
+    const start = first * (values.length / entities.length);
+    if (field instanceof NumericField) (column as NumericColumn).set(values as number[], start);
+    else if (typeof field !== 'function') {
+      for (let i = 0; i < values.length; i++) column[start + i] = values[i] as number;
+    } else {
+      for (let row = 0; row < values.length; row++) {
+        const value = values[row];
+        const mine =
+          entities[row] === worldEntity ? (held as Record<string, unknown>)?.[key] : undefined;
+        if (value === undefined || value === null) column[start + row] = value as never;
+        else if (mine !== undefined)
+          column[start + row] = fillRecord(mine, copyValue(value)) as never;
+        else if (required) column[start + row] = copyValue(value) as never;
+        else column[start + row] = fillRecord(field(), copyValue(value)) as never;
+      }
+    }
+  }
+}
+
+/**
+ * Writes the saved columns of a plain trait whose definition has changed since the save, a record
+ * at a time as an add does. A field the save lacks takes its default and one the trait lacks is
+ * left out.
+ */
+function writeRecords(
+  instance: TraitInstance,
+  node: Archetype,
+  first: number,
+  saved: Exclude<SavedColumns, null>,
+  entities: Entity[]
+) {
+  const { init, write } = instance.context.rowAccessors!;
+  for (let row = 0; row < entities.length; row++) {
+    let value: unknown;
+    if (Array.isArray(saved)) value = saved[row];
+    else {
+      const fields: Record<string, unknown> = (value = {});
+      for (const key in saved) {
+        const stride = saved[key].length / entities.length;
+        fields[key] =
+          stride === 1 ? saved[key][row] : saved[key].slice(row * stride, (row + 1) * stride);
+      }
+    }
+    write?.(instance.store, node.id, first + row, init(reviveRecord(instance.trait, value)));
+  }
 }
 
 /**
@@ -208,13 +348,9 @@ export function saveWorld(world: World, definitions: SaveDefinitions): SavedWorl
     // A table of a trait nobody named is saved only if it has rows, which then throws.
     if (entities.length === 0 && node.instances.some((instance) => !places.has(instance))) continue;
     const table: SavedTable = { traits: [], entities, values: [] };
-    for (const instance of node.instances) {
-      table.traits.push(placeOf(instance));
-      table.values.push(
-        keepsRecords(instance.trait)
-          ? entities.map((entity) => copyRecord(instance.trait, world.get(entity, instance.trait)))
-          : null
-      );
+    for (let i = 0; i < node.instances.length; i++) {
+      table.traits.push(placeOf(node.instances[i]));
+      table.values.push(copyColumns(world, node, i));
     }
     tables.push(table);
   }
@@ -228,9 +364,7 @@ export function saveWorld(world: World, definitions: SaveDefinitions): SavedWorl
     sparse.push({
       trait: placeOf(instance),
       entities,
-      values: keepsRecords(instance.trait)
-        ? entities.map((entity) => copyRecord(instance.trait, world.get(entity, instance.trait)))
-        : null,
+      values: keepsRecords(instance.trait) ? copyRecords(world, instance.trait, entities) : null,
     });
   }
 
@@ -241,6 +375,7 @@ export function saveWorld(world: World, definitions: SaveDefinitions): SavedWorl
     if (sources.length === 0) continue;
     const targets = sources.map((entity) => world.targetsFor(entity, relation));
     const stored = instance.trait[$internal].type !== 'tag';
+    const copies = holdsObjects(instance.trait);
     const buckets: Entity[][] = [];
     for (const bucket of instance.relationSourcesByTarget ?? []) {
       if (bucket !== undefined && bucket.length !== 0) buckets.push([bucket.target!, ...bucket]);
@@ -251,9 +386,10 @@ export function saveWorld(world: World, definitions: SaveDefinitions): SavedWorl
       targets,
       values: sources.map((entity, i) =>
         stored
-          ? targets[i].map((target) =>
-              copyRecord(instance.trait, world.get(entity, relation(target)))
-            )
+          ? targets[i].map((target) => {
+              const value = world.get(entity, relation(target));
+              return copies ? copyValue(value) : value;
+            })
           : null
       ),
       buckets,
@@ -458,17 +594,45 @@ export function loadWorld(world: World, saved: SavedWorld, definitions: SaveDefi
     )
   );
 
+  // The rows of a table are placed together and the columns of its plain traits written whole.
+  // Whatever else an entity holds is then given to it where it is.
+  const configs: ConfigurableTrait[] = [];
   for (let t = 0; t < saved.tables.length; t++) {
     const table = saved.tables[t];
+    const node = nodes[t];
+    const first = placeRows(graph, node, table.entities);
+    const rest: number[] = [];
+    for (let i = 0; i < table.traits.length; i++) {
+      const trait = traits[table.traits[i]];
+      if (!isPlain(trait)) {
+        rest.push(i);
+        continue;
+      }
+      const instance = instances[table.traits[i]];
+      const values = table.values[i];
+      if (values !== null && table.entities.length !== 0) {
+        writeColumns(
+          instance,
+          node,
+          first,
+          values,
+          table.entities,
+          saved.worldEntity,
+          own.get(trait)
+        );
+      }
+      instance.version++;
+    }
     for (let row = 0; row < table.entities.length; row++) {
       const entity = table.entities[row];
-      const configs: ConfigurableTrait[] = [];
-      for (let i = 0; i < table.traits.length; i++) {
-        configure(traits[table.traits[i]], entity, table.values[i]?.[row], configs);
+      configs.length = 0;
+      for (const i of rest) {
+        const values = table.values[i] as unknown[] | null;
+        configure(traits[table.traits[i]], entity, values?.[row], configs);
       }
       const more = extras.get(entity);
       if (more !== undefined) for (const config of more) configs.push(config);
-      placeLoadedEntity(ctx, entity, configs, nodes[t]);
+      if (configs.length !== 0) completeLoadedEntity(ctx, entity, configs, node);
     }
   }
 

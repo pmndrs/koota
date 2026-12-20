@@ -113,6 +113,41 @@ export function placeRow(
 }
 
 /**
+ * Gives new entities their first rows at the end of an archetype, in order, and returns the first
+ * row they take. Its columns get room for all of them at once. The entities hold no trait yet, so
+ * the rows have no marks.
+ */
+export function placeRows(
+  graph: ArchetypeGraph,
+  archetype: Archetype,
+  entities: readonly Entity[]
+): number {
+  const placed = archetype.entities;
+  const first = placed.length;
+  const count = entities.length;
+  if (count === 0) return first;
+  if (first + count > archetype.capacity) {
+    let capacity = archetype.capacity === 0 ? 4 : archetype.capacity;
+    while (capacity < first + count) capacity *= 2;
+    growArchetype(archetype, capacity);
+  }
+  const pages = graph.rows;
+  const id = archetype.id;
+  for (let i = 0; i < count; i++) {
+    const entity = entities[i];
+    const eid = getEntityId(entity);
+    const rows = pages[eid >>> 10];
+    const slot = (eid & 1023) << 1;
+    rows[slot] = id;
+    rows[slot + 1] = first + i;
+    placed.push(entity);
+  }
+  archetype.version++;
+  graph.revision++;
+  return first;
+}
+
+/**
  * Moves an entity's row to another archetype and returns its new row. Every entity has a row and
  * every archetype has an id, so there is always a row to leave and one to take. The columns both
  * archetypes have are copied across. They are the columns of the archetype given as shared, or

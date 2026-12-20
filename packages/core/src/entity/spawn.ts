@@ -59,12 +59,11 @@ export function spawnWorldEntity(ctx: WorldContext): Entity {
 }
 
 /**
- * Places an entity that a load has written into the index as live, in the table it had and with
- * everything it held. Every loaded entity is live before the first is placed, so a pair can name
- * one placed later. The saved world may never have had the tables a spawn makes on its way, so
- * the entity goes straight to its own.
+ * Gives an entity of a loaded world what it holds beyond the plain records of its table. The load
+ * has written every entity into the index as live and placed its row, so a pair can name any of
+ * them. The entity stays in the table it has, which already counts every table trait given here.
  */
-export function placeLoadedEntity(
+export function completeLoadedEntity(
   ctx: WorldContext,
   entity: Entity,
   traits: ConfigurableTrait[],
@@ -79,8 +78,7 @@ function applyLoaded(
   traits: ConfigurableTrait[],
   table: Archetype
 ) {
-  if (traits.length === 0) placeRow(ctx.archetypes, table, entity, getEntityId(entity));
-  else placeMixedTraits(ctx, entity, traits, table);
+  placeMixedTraits(ctx, entity, traits, table, true);
   const batch = ctx.writeBatch;
   if (ctx.notQueries.length || batch.traitCount || batch.updateCount || batch.hookCount) {
     publishSpawn(ctx, entity);

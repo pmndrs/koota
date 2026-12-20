@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
   createWorld,
+  f32,
+  f64,
   identifier,
   loadWorld,
   relation,
@@ -93,6 +95,24 @@ describe('saved worlds', () => {
     loadWorld(restarted, saved, definitions);
     expect(restarted.query(Added(Position)).toArray()).toEqual([fresh]);
     expect(restarted.query(Added(Position)).toArray()).toEqual([]);
+  });
+
+  it('carries typed fields, tuples and objects of a table through JSON', () => {
+    const Body = trait({ mass: f32(1), velocity: f64([0, 0]), tint: [0, 0, 0], tags: () => [''] });
+    const names = { ...definitions, Body };
+    const world = createIsolatedWorld();
+    const bodies = [1, 2, 3].map((n) =>
+      world.spawn(Body({ mass: n, velocity: [n, -n], tint: [n, n, n], tags: [`body ${n}`] }))
+    );
+    world.destroy(bodies[0]);
+
+    const restarted = createIsolatedWorld();
+    loadWorld(restarted, JSON.parse(JSON.stringify(saveWorld(world, names))), names);
+
+    expect(restarted.query(Body).toArray()).toEqual(world.query(Body).toArray());
+    for (const body of bodies.slice(1)) {
+      expect(restarted.get(body, Body)).toEqual(world.get(body, Body));
+    }
   });
 
   it('loads into a definition that changed, field by field', () => {

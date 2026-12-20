@@ -24,12 +24,18 @@ export type SavedTrait = {
   removesWindow: number;
 };
 
+/**
+ * What a table holds of one trait. A trait of fields is kept as the column of each field in row
+ * order, where a tuple takes as many places as it has elements. Any other trait that keeps
+ * records is kept as its records in row order, and a trait that keeps none as null.
+ */
+export type SavedColumns = unknown[] | { [field: string]: unknown[] } | null;
+
 /** One table: its traits as places in the trait list, its entities in row order and their values. */
 export type SavedTable = {
   traits: number[];
   entities: Entity[];
-  /** The records of each trait by row, or null for a trait that keeps none. */
-  values: (unknown[] | null)[];
+  values: SavedColumns[];
 };
 
 /** A trait kept by entity id: its holders and their records. */

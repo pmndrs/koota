@@ -1,6 +1,6 @@
 import { stepArchetype } from '../archetype/graph';
 import { holdPlacedTrait } from '../archetype/move';
-import { placeRow } from '../archetype/rows';
+import { getRow, placeRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { returnLists } from '../command/batch';
@@ -31,7 +31,8 @@ export function placeMixedTraits(
   ctx: WorldContext,
   entity: Entity,
   configs: ConfigurableTrait[],
-  into?: Archetype
+  into?: Archetype,
+  placed = false
 ) {
   const batch = ctx.writeBatch;
   const instances = batch.lentTraits ?? [];
@@ -47,7 +48,7 @@ export function placeMixedTraits(
     returnLists(batch, instances, values);
     throw error;
   }
-  commitTraits(ctx, entity, archetype, instances, values);
+  commitTraits(ctx, entity, archetype, instances, values, placed);
   returnLists(batch, instances, values);
 }
 
@@ -110,11 +111,13 @@ function commitTraits(
   entity: Entity,
   archetype: Archetype,
   instances: TraitInstance[],
-  values: unknown[]
+  values: unknown[],
+  placed: boolean
 ) {
   const eid = getEntityId(entity);
   const batch = ctx.writeBatch;
-  const row = placeRow(ctx.archetypes, archetype, entity, eid);
+  // A load places the rows of a table together before it gives each entity the rest.
+  const row = placed ? getRow(ctx.archetypes, eid) : placeRow(ctx.archetypes, archetype, entity, eid);
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
     const context = instance.context;
