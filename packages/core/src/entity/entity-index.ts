@@ -6,7 +6,8 @@ import type { Entity, EntityIndex, PageAllocator } from './types';
 export const createEntityIndex = (
   allocator: PageAllocator,
   owner: WorldContext,
-  initPage: EntityIndex['initPage']
+  initPage: EntityIndex['initPage'],
+  onDouble: EntityIndex['onDouble']
 ): EntityIndex => ({
   aliveCount: 0,
   allocatedCount: 0,
@@ -16,6 +17,7 @@ export const createEntityIndex = (
   allocator,
   owner,
   initPage,
+  onDouble,
 });
 
 /** Each fresh id appends one dense slot. Recycling a slot leaves the page offset unchanged. */
@@ -24,6 +26,7 @@ function allocateFreshEntity(index: EntityIndex): Entity {
   const len = dense.length;
   const offset = len & 1023;
   if (offset === 0) leaseNextPage(index);
+  if ((len & (len - 1)) === 0 && len >= 64) index.onDouble(index.owner);
   const ownedPages = index.ownedPages;
   const pageId = ownedPages[ownedPages.length - 1];
   const entityId = (pageId << 10) | offset;

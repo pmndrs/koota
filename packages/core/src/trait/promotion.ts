@@ -249,11 +249,11 @@ function isMovableTag(instance: TraitInstance): boolean {
 }
 
 /**
- * Check for fragmentation as the graph doubles. A single walk can queue enough tag additions
- * to create thousands of tables, so the command log checks between commands.
+ * Check for fragmentation each time the world doubles, in archetypes or in entity ids. A single
+ * walk can queue enough tag additions to create thousands of tables, so the command log checks
+ * between commands.
  */
 export function requestGraphFragmentationReview(ctx: WorldContext) {
-  ctx.archetypes.reviewNodes *= 2;
   ctx.pendingGraphReview = reviewGraphFragmentation;
   ctx.unsettled = true;
 }
@@ -266,9 +266,10 @@ function reviewGraphFragmentation(ctx: WorldContext) {
 }
 
 /**
- * Finds the movable tags that split populated archetypes sharing the same non-tag core into
- * sparsely populated groups (>= 8 archetypes, average < 16 rows per archetype). A tag held by
- * every archetype in a group does not split it and is excluded.
+ * Finds the movable tags that split the world's populated archetypes into small tables. The
+ * archetypes that share a non-tag core form a group, and a tag splits a group when only some of
+ * its archetypes hold the tag. A tag is found when the groups it splits come to at least 8 tables
+ * that average under 16 rows.
  */
 function findCombinatorialTags(nodes: Archetype[]): Set<TraitInstance> {
   const groups = new Map<string, { nodes: Archetype[]; rows: number; largest: Archetype }>();
@@ -293,19 +294,26 @@ function findCombinatorialTags(nodes: Archetype[]): Set<TraitInstance> {
     group.rows += len;
   }
 
-  const tags = new Set<TraitInstance>();
+  // A tag splits a group when only some of its archetypes hold the tag. The tables of every
+  // group a tag splits are weighed together.
+  const split = new Map<TraitInstance, { tables: number; rows: number }>();
   for (const group of groups.values()) {
-    const groupSize = group.nodes.length;
-    if (groupSize < 8) continue;
+    const size = group.nodes.length;
+    if (size === 1) continue;
+    let tables = size;
+    let rows = group.rows;
     let source: Archetype | undefined;
-    if (group.rows >= groupSize * 16) {
-      // During setup one table can still hold most of the entities waiting for tags. If the
-      // other tables are sparse, consider only tags whose move leaves that table untouched.
+    // During setup one table can still hold most of the entities waiting for tags. If the
+    // other tables are sparse, consider only them and the tags whose move leaves that table
+    // untouched.
+    const largest = group.largest.entities.length;
+    if (rows >= size * 16 && rows - largest < (size - 1) * 16) {
       source = group.largest;
-      if (group.rows - source.entities.length >= (groupSize - 1) * 16) continue;
+      tables--;
+      rows -= largest;
     }
     const counts = new Map<TraitInstance, number>();
-    for (let i = 0; i < groupSize; i++) {
+    for (let i = 0; i < size; i++) {
       const instances = group.nodes[i].instances;
       for (let j = 0; j < instances.length; j++) {
         const instance = instances[j];
@@ -314,7 +322,17 @@ function findCombinatorialTags(nodes: Archetype[]): Set<TraitInstance> {
         }
       }
     }
-    for (const [tag, count] of counts) if (count < groupSize) tags.add(tag);
+    for (const [tag, count] of counts) {
+      if (count === size) continue;
+      let weight = split.get(tag);
+      if (weight === undefined) split.set(tag, (weight = { tables: 0, rows: 0 }));
+      weight.tables += tables;
+      weight.rows += rows;
+    }
+  }
+  const tags = new Set<TraitInstance>();
+  for (const [tag, weight] of split) {
+    if (weight.tables >= 8 && weight.rows < weight.tables * 16) tags.add(tag);
   }
   return tags;
 }

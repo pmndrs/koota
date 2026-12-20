@@ -237,6 +237,7 @@ function registerArchetype(
   const created = graph.created;
   for (let i = 0; i < created.length; i++) created[i](to);
   if (graph.nodes.length === graph.reviewNodes && graph.onReview !== undefined) {
+    graph.reviewNodes *= 2;
     graph.onReview();
   }
   return to;

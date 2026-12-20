@@ -171,7 +171,12 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-  ctx.entityIndex = createEntityIndex(allocator, ctx, initEntityPage);
+  ctx.entityIndex = createEntityIndex(
+    allocator,
+    ctx,
+    initEntityPage,
+    requestGraphFragmentationReview
+  );
   ctx.worldEntity = spawnWorldEntity(ctx);
 
   return ctx;
@@ -571,7 +576,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
       ctx,
-      initEntityPage
+      initEntityPage,
+      requestGraphFragmentationReview
     );
 
     for (const query of ctx.queriesHashMap.values()) {

@@ -246,6 +246,25 @@ describe('trait storage', () => {
     expect(moving).toHaveLength(400);
   });
 
+  it('moves the tags that split several kinds of entity into small tables', () => {
+    const Body = trait({ x: 0 });
+    const kinds = Array.from({ length: 12 }, () => trait({ health: 1 }));
+    const flags = [trait(), trait()];
+    for (let i = 0; i < 240; i++) {
+      const combination = Math.floor(i / 12) % 4;
+      world.spawn(
+        Body({ x: i }),
+        kinds[i % 12],
+        ...flags.filter((_, bit) => combination & (1 << bit))
+      );
+    }
+
+    // Each kind has four flag combinations of five entities.
+    expect(world.query(Body).tables()).toHaveLength(12);
+    expect(world.query(Body, flags[0])).toHaveLength(120);
+    expect(world.query(Body, flags[1], kinds[0])).toHaveLength(10);
+  });
+
   it('keeps telling remove subscribers after a trait moves to sparse storage', () => {
     const Position = trait({ x: 0 });
     const tags = Array.from({ length: 40 }, () => trait());
