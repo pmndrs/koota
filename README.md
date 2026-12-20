@@ -1303,7 +1303,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, use `plugins: [react(), koota()]`.
 
-Use TypeScript 7.1.1-rc or later. Plain functions need one initialized world in scope, and React and Svelte components read it from context. The [compiler](docs/frameworks/vite.md#compiling-for-isolated-worlds) turns `player.get(Health)` into `world.get(player, Health)`. A client with JavaScript modules, unmapped components or an entity call the compiler cannot resolve falls back to shared worlds and logs a warning. For HMR alone, use `koota({ isolated: false })`.
+Use TypeScript 7.1.1-rc or later. Plain functions need one initialized world in scope, and React and Svelte components read it from context. The [compiler](docs/frameworks/vite.md#compiling-for-isolated-worlds) turns `player.get(Health)` into `world.get(player, Health)`. A client the plugin cannot compile, for example one with JavaScript modules, unmapped components or an entity call with no world to use, falls back to shared worlds and logs a warning instead of failing the build. For HMR alone, use `koota({ isolated: false })`.
 
 React components in `.tsx` files compile as they are. For Svelte, add `@sveltejs/ts-content-mapper` to the `contentMappers` of your `tsconfig.json` so the plugin can [compile components](docs/frameworks/vite.md#svelte-components) as well.
 
