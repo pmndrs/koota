@@ -5,6 +5,7 @@
     "typeAware": true
   },
   "rules": {
+    "unicorn/no-new-array": "off",
     "no-unused-vars": [
       "warn",
       {
@@ -14,6 +15,7 @@
       }
     ],
     "no-useless-escape": "off",
+    "typescript/no-implied-eval": "off",
     "no-unused-expressions": [
       "warn",
       {

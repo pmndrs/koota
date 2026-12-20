@@ -1,0 +1,46 @@
+import { fpsActions } from '@examples/fps';
+import { boidActions } from '../../boids/actions';
+import { createWorld } from '../../world';
+import { mountControls } from '../controls';
+import { attachPointer } from '../pointer';
+import { createRenderer } from './renderer';
+import { renderFrame } from './schedule';
+import { WebGPURenderer } from './traits';
+
+async function main() {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('WebGPU is unavailable in this browser.');
+  const device = await adapter.requestDevice();
+  const canvas = document.createElement('canvas');
+  const world = createWorld();
+  const renderer = await createRenderer(world, canvas, device);
+  world.add(WebGPURenderer(renderer));
+  boidActions(world).initialize();
+
+  const app = document.getElementById('app')!;
+  app.append(canvas);
+  const detachPointer = attachPointer(world, canvas);
+  mountControls(world, app);
+  fpsActions(world).mount(app);
+
+  function frame(now: number) {
+    renderFrame(world, now);
+    frameId = requestAnimationFrame(frame);
+  }
+
+  let frameId = requestAnimationFrame(frame);
+  await device.lost;
+  cancelAnimationFrame(frameId);
+  detachPointer();
+  world.destroy();
+  throw new Error('The WebGPU device was disconnected. Reload to try again.');
+}
+
+main().catch((error: Error) => {
+  const link = document.createElement('a');
+  link.href = '../';
+  link.textContent = 'Open the Three.js version';
+  const message = document.createElement('p');
+  message.append(error.message, ' ', link);
+  document.getElementById('app')!.replaceChildren(message);
+});

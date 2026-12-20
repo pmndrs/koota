@@ -1,8 +1,28 @@
-import { createWorld, universe, type World } from '@koota/core';
-import { render } from '@testing-library/react';
-import { act, StrictMode, useEffect, useMemo } from 'react';
+// oxlint-disable react/globals -- Test components expose hook values to assertions.
+import { createWorld, machine, relation, trait, type World } from '@koota/core';
+import { render, renderHook } from '@testing-library/react';
+import {
+  Activity,
+  act,
+  StrictMode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useWorld, WorldProvider } from '../src';
+import {
+  useHas,
+  useMachine,
+  useQuery,
+  useTag,
+  useTarget,
+  useTargets,
+  useTrait,
+  useTraitEffect,
+  useWorld,
+  WorldProvider,
+} from '../src';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -15,7 +35,6 @@ let world: World;
 
 describe('World', () => {
   beforeEach(() => {
-    universe.reset();
     world = createWorld();
   });
 
@@ -39,32 +58,71 @@ describe('World', () => {
 
     expect(worldTest).toBe(world);
   });
+});
 
-  it('can lazy init to create a world in useMemo', () => {
-    universe.reset();
+it('owns a world created and destroyed in a layout effect', () => {
+  const Tag = trait();
+  const worlds: World[] = [];
+  let count = 0;
 
-    let worldTest: World = null!;
+  function Owner({ children }: { children: ReactNode }) {
+    const [world, setWorld] = useState<World | null>(null);
+    useLayoutEffect(() => {
+      const world = createWorld();
+      worlds.push(world);
+      // oxlint-disable-next-line react/set-state-in-effect -- The effect publishes the world it owns.
+      setWorld(world);
+      return () => {
+        // Clearing the state keeps children off the destroyed world.
+        setWorld(null);
+        world.destroy();
+      };
+    }, []);
+    return world ? <WorldProvider world={world}>{children}</WorldProvider> : null;
+  }
 
-    function Test() {
-      const lazyWorld = useMemo(() => createWorld({ lazy: true }), []);
-      worldTest = lazyWorld;
+  function Child() {
+    const world = useWorld();
+    count = useQuery(Tag).length;
+    useEffect(() => {
+      const entity = world.spawn(Tag);
+      return () => world.destroy(entity);
+    }, [world]);
+    return null;
+  }
 
-      useEffect(() => {
-        lazyWorld.init();
-        return () => lazyWorld.destroy();
-      }, [lazyWorld]);
+  const tree = (mode: 'visible' | 'hidden') => (
+    <StrictMode>
+      <Activity mode={mode}>
+        <Owner>
+          <Child />
+        </Owner>
+      </Activity>
+    </StrictMode>
+  );
+  const view = render(tree('visible'));
+  expect(count).toBe(1);
+  act(() => view.rerender(tree('hidden')));
+  act(() => view.rerender(tree('visible')));
+  expect(count).toBe(1);
+  view.unmount();
+  // Every world an effect made was destroyed by its cleanup.
+  expect(worlds.every((world) => world.entities.length === 0)).toBe(true);
+});
 
-      return null;
-    }
-
-    render(
-      <StrictMode>
-        <Test />
-      </StrictMode>
-    );
-
-    expect(worldTest).toBeDefined();
-    expect(worldTest!.isInitialized).toBe(true);
-    expect(universe.worlds.length).toBe(1);
-  });
+it('requires a provider before reading explicit or nullish targets', () => {
+  const world = createWorld();
+  const Tag = trait(),
+    Link = relation(),
+    State = machine({ states: { Tag }, initial: Tag });
+  const reads = [
+    () => useTrait(world, Tag),
+    () => useTraitEffect(world, Tag, () => {}),
+    () => useHas(undefined, Tag),
+    () => useTag(world, Tag),
+    () => useTarget(world, Link),
+    () => useTargets(world, Link),
+    () => useMachine(world, State),
+  ];
+  for (const read of reads) expect(() => renderHook(read)).toThrow('within a WorldProvider');
 });

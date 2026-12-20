@@ -1,26 +1,34 @@
 {
-  "name": "@app/balls",
+  "name": "@examples/react-120",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
-    "sim": "tsx src/sim/main.ts",
-    "build": "tsc && vite build",
+    "dev:react": "vite --open",
+    "dev:svelte": "vite --open /svelte/",
+    "headless": "tsx src/headless.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "tsc --noEmit --runExternalCode && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@examples/fps": "workspace:*",
     "koota": "workspace:*",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "svelte": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "^5.2.0",
-    "@vitejs/plugin-react-swc": "^4.3.1",
+    "@vitejs/plugin-react": "catalog:",
+    "@vitejs/plugin-react-swc": "catalog:",
     "vite": "catalog:"
   }
 }

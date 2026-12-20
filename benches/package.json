@@ -4,11 +4,17 @@
   "version": "0.0.1",
   "type": "module",
   "dependencies": {
-    "@pmndrs/labs": "^0.6.0",
+    "@pmndrs/labs": "catalog:",
     "directed": "catalog:",
-    "koota": "workspace:*"
+    "koota": "workspace:*",
+    "math": "catalog:"
   },
   "devDependencies": {
-    "@config/typescript": "workspace:*"
+    "@config/typescript": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   }
 }

@@ -1,100 +1,75 @@
 import {
+  whenSettled,
   $internal,
-  shallowEqual,
+  $relationPair,
+  isOrderedTrait,
   type Entity,
+  type ExtractSchema,
+  type OrderedTrait,
   type RelationPair,
   type Trait,
   type TraitRecord,
   type World,
 } from '@koota/core';
-import { useEffect, useMemo, useReducer, useRef } from 'react';
-import { isWorld } from '../utils/is-world';
-import { useStableTrait } from '../utils/use-stable-pair';
-import { useWorld } from '../world/use-world';
+import { getOrderedSnapshot } from '../utils/ordered-snapshot';
+import { useEntityValue } from '../utils/use-entity-value';
 
-/**
- * Making sure the values are never stale requires syncing at each boundary.
- *
- * - Render: Read the current trait snapshot synchronously.
- * - Effect: Update again after subscribing at effect time. This catches any
- *   changes that happen after render but before effect.
- * - Subscribe: Whenever the trait value changes in the world.
- */
+export function readTrait(world: World, entity: Entity, trait: Trait | RelationPair) {
+  return world.has(entity, trait) ? world.get(entity, trait) : undefined;
+}
+
+export function attachTrait<T extends Trait | RelationPair>(
+  world: World,
+  entity: Entity,
+  trait: T,
+  push: (value: TraitRecord<ExtractSchema<T>> | undefined) => void
+) {
+  const refresh = whenSettled(() => {
+    push(world.has(entity) ? world.get(entity, trait) : undefined);
+  });
+  const onChange = world.onChange(entity, trait, refresh);
+  const onRemove = world.onRemove(entity, trait, refresh);
+  const schema = $relationPair in trait ? undefined : trait[$internal].schemaListeners;
+  schema?.add(refresh);
+  return () => {
+    onChange();
+    onRemove();
+    schema?.delete(refresh);
+  };
+}
+
+function readSnapshot(world: World, entity: Entity, trait: Trait | RelationPair) {
+  return isOrderedTrait(trait)
+    ? getOrderedSnapshot(world.get(entity, trait))
+    : readTrait(world, entity, trait);
+}
+
+function attachSnapshot(
+  world: World,
+  entity: Entity,
+  trait: Trait | RelationPair,
+  push: (value: unknown) => void
+) {
+  if (!isOrderedTrait(trait)) return attachTrait(world, entity, trait, push);
+  let previous = getOrderedSnapshot(world.get(entity, trait));
+  return attachTrait(world, entity, trait, (view) => {
+    const next = getOrderedSnapshot(view);
+    if (next !== previous) {
+      previous = next;
+      push(next);
+    }
+  });
+}
 
 export function useTrait<T extends Trait>(
   target: Entity | World | undefined | null,
   trait: T | RelationPair<T>
-): TraitRecord<T> | undefined {
-  const contextWorld = useWorld();
-  const [, forceUpdate] = useReducer((x: number) => x + 1, 0);
-  const valueRef = useRef<TraitRecord<T> | undefined>(undefined);
-  const memoRef = useRef<ReturnType<typeof createSubscriptions<T>> | undefined>(undefined);
-  const stableTrait = useStableTrait(trait);
-
-  const memo = useMemo(
-    () => (target ? createSubscriptions(target, stableTrait, contextWorld) : undefined),
-    [target, stableTrait, contextWorld]
-  );
-
-  // Reads the trait value synchronously
-  if (memoRef.current !== memo) {
-    memoRef.current = memo;
-    valueRef.current = memo?.entity.has(stableTrait) ? memo.entity.get(stableTrait) : undefined;
-  }
-
-  useEffect(() => {
-    if (!memo) return;
-
-    let initialized = false;
-    const unsub = memo.subscribe((value) => {
-      if (!initialized) {
-        // Skip the initial sync call if the value is the same
-        // reference already read during render.
-        initialized = true;
-        if (shallowEqual(value, valueRef.current)) return;
-      }
-      valueRef.current = value;
-      forceUpdate();
-    });
-
-    return () => unsub();
-  }, [memo]);
-
-  return valueRef.current;
+): (T extends OrderedTrait ? readonly Entity[] : TraitRecord<T>) | undefined;
+export function useTrait(target: Entity | World | undefined | null, trait: Trait | RelationPair) {
+  return useEntityValue(target, trait, readSnapshot, attachSnapshot, getTraitVersion);
 }
 
-function createSubscriptions<T extends Trait>(
-  target: Entity | World,
-  trait: T | RelationPair<T>,
-  contextWorld: World
-) {
-  // Use the context world unless the target is a world itself
-  const world = isWorld(target) ? target : contextWorld;
-  const entity = isWorld(target) ? target[$internal].worldEntity : target;
-
-  return {
-    entity,
-    subscribe: (setValue: (value: TraitRecord<T> | undefined) => void) => {
-      const onChangeUnsub = world.onChange(trait, (e) => {
-        if (e === entity) setValue(e.get(trait));
-      });
-
-      const onAddUnsub = world.onAdd(trait, (e) => {
-        if (e === entity) setValue(e.get(trait));
-      });
-
-      const onRemoveUnsub = world.onRemove(trait, (e) => {
-        if (e === entity) setValue(undefined);
-      });
-
-      // Set initial value
-      setValue(entity.has(trait) ? entity.get(trait) : undefined);
-
-      return () => {
-        onChangeUnsub();
-        onAddUnsub();
-        onRemoveUnsub();
-      };
-    },
-  };
+function getTraitVersion(world: World, _entity: Entity, trait: Trait | RelationPair) {
+  const sourceTrait = $relationPair in trait ? trait.relation[$internal].trait : trait;
+  return world[$internal].traitInstances[sourceTrait.id];
 }

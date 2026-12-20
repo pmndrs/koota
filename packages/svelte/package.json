@@ -1,0 +1,39 @@
+{
+  "name": "@koota/svelte",
+  "version": "0.0.1",
+  "description": "Svelte bindings for Koota",
+  "private": true,
+  "license": "ISC",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "svelte": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest",
+    "lint": "oxlint && svelte-check --fail-on-warnings"
+  },
+  "dependencies": {
+    "@koota/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@config/oxlint": "workspace:*",
+    "@config/typescript": "workspace:*",
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
+    "@testing-library/svelte": "catalog:",
+    "jsdom": "catalog:",
+    "svelte": "catalog:",
+    "svelte-check": "^4.8.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "svelte": "catalog:peers"
+  }
+}

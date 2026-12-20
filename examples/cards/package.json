@@ -3,22 +3,33 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "dev:react": "vite --open",
+    "dev:svelte": "vite --open /svelte/",
+    "headless": "tsx src/headless.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "tsc --noEmit --runExternalCode && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@examples/fps": "workspace:*",
     "koota": "workspace:*",
+    "math": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "svelte": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
+    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "^5.2.0",
+    "@vitejs/plugin-react": "catalog:",
+    "@webgpu/types": "0.1.74",
     "vite": "catalog:"
   }
 }

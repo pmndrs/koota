@@ -1,80 +1,136 @@
-export { createActions } from './actions/create-actions';
-export type { Actions, ActionsInitializer, ActionRecord } from './actions/types';
-export { $internal } from './common';
-export type { Entity } from './entity/types';
-export { unpackEntity } from './entity/utils/pack-entity';
-export { shallowEqual } from './utils/shallow-equal';
-export { createAdded } from './query/modifiers/added';
-export { createChanged } from './query/modifiers/changed';
-export { Not } from './query/modifiers/not';
-export { Or } from './query/modifiers/or';
-export { createRemoved } from './query/modifiers/removed';
-export { $modifier } from './query/modifier';
-export { createQuery, IsExcluded } from './query/query';
+export type { DefinitionMeta } from './meta';
+export { $internal } from './internal';
+export { machine } from './machine/machine';
+export type {
+  Machine,
+  MachineOptions,
+  MachineStates,
+  MachineStateInput,
+  TransitionSubscriber,
+} from './machine/types';
+export { createActions } from './actions/actions';
+export type { Actions, ActionsInitializer, ActionRecord } from './actions/actions';
+export { system } from './system/system';
+export type { System } from './system/types';
+export type { Entity, EntityMethods, Register } from './entity/types';
+export { getEntityId, unpackEntity } from './entity/handle';
+export {
+  createAdded,
+  createChanged,
+  Global,
+  Index,
+  Not,
+  Or,
+  Read,
+  Read as R,
+  Row,
+  Self,
+  Where,
+} from './query/modifiers';
+export { $modifier, $query, createQuery } from './query/query';
+export { IsExcluded } from './query/terms';
+export type {
+  Columns,
+  QueryLayout,
+  ReadonlyColumns,
+  StoresFromParameters,
+  PageStoresFromParameters,
+} from './query/types';
 export type {
   EventType,
-  InstancesFromParameters,
   IsNotModifier,
   Modifier,
   Query,
   QueryModifier,
+  TrackingModifierFactory,
   QueryParameter,
-  QueryResult,
-  QueryResultOptions,
+  QueryView,
+  Table,
   QuerySubscriber,
   QueryUnsubscriber,
   QueryHash,
-  StoresFromParameters,
+  ValuePredicate,
+  GlobalModifier,
+  IndexModifier,
+  ReadModifier,
+  ReadTerm,
+  RowModifier,
+  SelfModifier,
 } from './query/types';
-export { $queryRef } from './query/symbols';
-export { relation } from './relation/relation';
-/** @experimental This API is experimental and may change or be removed in future versions. */
-export { ordered } from './relation/ordered';
-/** @experimental This API is experimental and may change or be removed in future versions. */
-export { OrderedList } from './relation/ordered-list';
-export { $relationPair, $relation } from './relation/symbols';
+export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {
-  /** @experimental This type is experimental and may change or be removed in future versions. */
+  Identifier,
+  IdentifierKey,
+  IdentifierOptions,
+  IdentifierPair,
+} from './identifier/types';
+export { $relation, $relationPair, relation } from './relation/relation';
+export { ordered, isOrderedTrait } from './relation/ordered';
+export type {
+  InstancesFromParameters,
+  EntityComparator,
+  EntityView,
+  OrderedView,
+  MutableOrderedView,
+  SortKeySelector,
+} from './view/types';
+export type {
   OrderedRelation as OrderedTrait,
   RelationInputTarget,
   Relation,
   RelationPair,
   RelationTarget,
 } from './relation/types';
-export { getStore, trait } from './trait/trait';
+export { getStore } from './trait/registry';
+export { record } from './trait/record';
+export { trait } from './trait/trait';
+export { fromStandardSchema } from './storage/from-standard-schema';
+export { required } from './storage/schema';
+export { setColumnStagger } from './storage/stores';
+export {
+  f16,
+  f32,
+  f64,
+  i8,
+  i16,
+  i32,
+  u8,
+  u16,
+  u32,
+  type NumericDescriptor as NumericField,
+} from './storage/numeric';
 export type {
   ConfigurableTrait,
   ExtractIsTag,
   ExtractSchema,
   ExtractStore,
+  Cursor,
   IsTag,
+  ReadonlyCursor,
   SetTraitCallback,
   TagTrait,
   Trait,
+  TraitOut,
+  TraitInit,
   TraitRecord,
   TraitTuple,
   TraitValue,
 } from './trait/types';
-export type { AoSFactory, Norm, Schema, Store, StoreType } from './storage/types';
+export type {
+  AoSFactory,
+  Norm,
+  ReadonlyTupleCursor,
+  RequiredField,
+  Schema,
+  Store,
+  StoreType,
+  TraitStorage,
+  TupleCursor,
+} from './storage/types';
 export type { TraitType } from './trait/types';
-export { universe } from './universe/universe';
-export type { World, WorldOptions } from './world';
-export { createWorld } from './world';
+export type { World } from './world/types';
+export { createWorld } from './world/world';
+export { whenSettled } from './command/settled';
 
-/**
- * Deprecations. To be removed in v0.7.0.
- */
-
-import { createQuery } from './query/query';
-/** @deprecated Use createQuery instead */
-export const cacheQuery = createQuery;
-
-import type { TraitInstance } from './trait/types';
-/** @deprecated Use TraitInstance instead */
-export type TraitData = TraitInstance;
-
-/** @deprecated Will remove this internal type entirely */
-export type { TraitInstance } from './trait/types';
-
-/** @deprecated Will remove this internal type entirely */
-export type { QueryInstance } from './query/types';
+/** @deprecated Use $query instead. */
+export { $query as $queryRef } from './query/query';
