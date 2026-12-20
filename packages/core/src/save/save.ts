@@ -13,10 +13,14 @@ import { IsExcluded } from '../query/terms';
 import { isOrderedTrait } from '../relation/ordered';
 import { $relation } from '../relation/relation';
 import type { Relation } from '../relation/types';
-import { isRequired } from '../storage/schema';
 import type { Column, NumericColumn } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
-import { awaitReview, listWaitingReviews, restoreStorage } from '../trait/promotion';
+import {
+  awaitReview,
+  leaveSavedTables,
+  listWaitingReviews,
+  restoreStorage,
+} from '../trait/promotion';
 import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
@@ -230,10 +234,12 @@ function assertAtRest(ctx: WorldContext, operation: string) {
 }
 
 /**
- * Saves what a world holds, to be loaded in the same process. It always holds who holds what, so
- * every table and row comes back as it was. The app can name the traits whose records to leave
- * out, or the only ones whose records to save. A record left out is not the save's to restore: a
- * load leaves each holder the record it has by then, or an empty one until the app sets it.
+ * Saves what a world holds, to be loaded in the same process. Every table and row comes back as
+ * it was. The app can name the traits to leave out, or the only ones to save. A trait left out is
+ * not the save's to restore, so it cannot shape a table the save holds: the save stores it by
+ * entity id from here on where it shares a table with what is saved, and a load leaves it on the
+ * entities that hold it by then. One that has to stay in the tables comes back on every holder,
+ * with the record the holder has by then or an empty one until the app sets it.
  */
 export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const ctx = world[$internal];
@@ -241,6 +247,14 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const lists = { exclude: listTraits(options?.exclude), include: listTraits(options?.include) };
   if (lists.exclude !== null && lists.include !== null) {
     throw new Error('Koota: [SAVE_LISTS] A save takes a list to exclude or one to include.');
+  }
+
+  for (const node of ctx.archetypes.nodes.slice()) {
+    const instances = node.instances;
+    if (instances.every(({ trait }) => isLeftOut(trait, lists))) continue;
+    for (const instance of instances.slice()) {
+      if (isLeftOut(instance.trait, lists)) leaveSavedTables(ctx, instance);
+    }
   }
 
   const traits: SavedTrait[] = [];
@@ -276,15 +290,13 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const alive = index.dense.slice(0, index.aliveCount);
   const sparse: SavedSparse[] = [];
   for (const instance of sparseInstances) {
+    if (isLeftOut(instance.trait, lists)) continue;
     const entities = alive.filter((entity) => holdsTrait(ctx, getEntityId(entity), instance));
     if (entities.length === 0) continue;
     sparse.push({
       trait: placeOf(instance),
       entities,
-      values:
-        keepsRecords(instance.trait) && !isLeftOut(instance.trait, lists)
-          ? copyRecords(world, instance.trait, entities)
-          : null,
+      values: keepsRecords(instance.trait) ? copyRecords(world, instance.trait, entities) : null,
     });
   }
 
@@ -412,8 +424,6 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
     }
     live.set(trait, holders);
   }
-  // The holders of a trait of whole records that have no record now.
-  const emptied: [entity: Entity, place: number][] = [];
 
   const held = holdListeners(ctx);
   // The records of the world's own traits that hold objects, which a load fills where they are.
@@ -478,19 +488,6 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
     if (pairs !== undefined) {
       const list = pairs.get(entity);
       if (list !== undefined) for (const pair of list) out.push(pair);
-    } else if (skips[place]) {
-      const holders = live.get(trait);
-      if (!keepsRecords(trait)) out.push(trait as ConfigurableTrait);
-      else if (holders?.has(entity)) out.push([trait, holders.get(entity)] as ConfigurableTrait);
-      else if (typeof trait.schema === 'function') {
-        // A whole record cannot be added empty, so a stand-in is added and then taken away.
-        out.push([trait, {}] as ConfigurableTrait);
-        emptied.push([entity, place]);
-      } else {
-        const fields: Record<string, undefined> = {};
-        for (const key in trait.schema) if (isRequired(trait.schema[key])) fields[key] = undefined;
-        out.push([trait, fields] as ConfigurableTrait);
-      }
     } else if (value === undefined || value === null) out.push(trait as ConfigurableTrait);
     else {
       const mine = entity === saved.worldEntity ? own.get(trait) : undefined;
@@ -556,12 +553,9 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
     }
   }
 
-  for (const [entity, place] of emptied) {
-    const instance = instances[place];
-    instance.context.set(ctx, getEntityId(entity), instance.store, undefined);
-  }
-  // What the app added after the save stays where it is alive, while nobody listens. That moves
-  // the entity out of the row it had, as the add did.
+  // A trait the save left out and no table holds stays on the entities that hold it now, while
+  // nobody listens. So does one the app took up after the save, which moves an entity out of the
+  // row it had where the trait is in the tables, as the add did.
   for (const { trait, context, removes, reviewAt, removesWindow } of later) {
     const instance = ensureTraitInstance(ctx, trait);
     restoreStorage(ctx, instance, context.storage);

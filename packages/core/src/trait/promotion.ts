@@ -243,6 +243,16 @@ function moveTrait(
   return false;
 }
 
+/**
+ * Stores a trait by entity id for a save that leaves its records out, so the trait takes no part
+ * in the rows the save holds. A declared storage and a query that takes whole tables keep the
+ * trait in the tables.
+ */
+export function leaveSavedTables(ctx: WorldContext, instance: TraitInstance) {
+  if (!instance.splits || !isMovable(instance.context) || ctx.holdsInTables(ctx, instance)) return;
+  moveTrait(ctx, instance, 'sparse');
+}
+
 /** Gives a trait the storage a saved world had chosen for it, before the world holds any entity. */
 export function restoreStorage(ctx: WorldContext, instance: TraitInstance, to: TraitStorage) {
   if (instance.context.storage !== to) moveTrait(ctx, instance, to);

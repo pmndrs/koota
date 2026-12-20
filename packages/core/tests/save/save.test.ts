@@ -157,34 +157,51 @@ describe('saved worlds', () => {
     expect(world.query(Mounted).toArray()).toEqual([entity]);
   });
 
-  it.each(['table', 'sparse'] as const)(
-    'puts every holder of a %s trait it left out back in its row',
-    (storage) => {
-      const Ref = trait(required<{ element: string }>()).setStorage(storage);
-      const world = createIsolatedWorld();
-      const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
-      const entities = views.map((view, x) => world.spawn(Position({ x }), Ref(view)));
-      const bare = world.spawn(Position);
-      const order = world.query(Position, Ref).toArray();
-      const saved = world.save({ exclude: [Ref] });
+  it('leaves a trait it left out to its holders and restores the rows of the rest', () => {
+    const Ref = trait(required<{ element: string }>());
+    const world = createIsolatedWorld();
+    const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
+    const entities = views.map((_, x) => world.spawn(Position({ x })));
+    const bare = world.spawn(Position);
+    // The views mount out of order, as a frontend mounts them.
+    for (const i of [2, 0, 3, 1]) world.add(entities[i], Ref(views[i]));
+    const saved = world.save({ exclude: [Ref] });
+    const order = world.query(Position).toArray();
 
-      // The sim moves on and destroys an entity while every view stays mounted.
-      world.set(entities[0], Position, { x: 9 });
-      world.destroy(entities[1]);
-      world.destroy(bare);
-      world.load(saved);
+    // The sim moves on and destroys an entity while every other view stays mounted.
+    world.set(entities[0], Position, { x: 9 });
+    world.destroy(entities[1]);
+    world.destroy(bare);
+    world.load(saved);
 
-      // Every holder is back in its row. The one that came back has an empty record until the
-      // app sets it.
-      expect(world.query(Position, Ref).toArray()).toEqual(order);
-      expect(world.get(entities[1], Ref)).toBeUndefined();
-      expect(world.get(entities[1], Position)).toEqual({ x: 1, y: 0 });
-      expect(world.get(entities[0], Ref)).toBe(views[0]);
-      expect(world.get(entities[0], Position)).toEqual({ x: 0, y: 0 });
-      world.upsert(entities[1], Ref, views[1]);
-      expect(world.get(entities[1], Ref)).toBe(views[1]);
-    }
-  );
+    // The rows are the saved ones. The entity that came back has no view until the app adds one.
+    expect(world.query(Position).toArray()).toEqual(order);
+    expect(world.get(entities[0], Position)).toEqual({ x: 0, y: 0 });
+    expect(world.get(entities[0], Ref)).toBe(views[0]);
+    expect(world.has(entities[1], Ref)).toBe(false);
+    world.add(entities[1], Ref(views[1]));
+    expect(world.query(Position).toArray()).toEqual(order);
+    expect(world.query(Position, Ref).length).toBe(4);
+  });
+
+  it('puts every holder of a left out trait declared in the tables back in its row', () => {
+    const Ref = trait(required<{ element: string }>()).setStorage('table');
+    const world = createIsolatedWorld();
+    const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
+    const entities = views.map((view, x) => world.spawn(Position({ x }), Ref(view)));
+    const order = world.query(Position, Ref).toArray();
+    const saved = world.save({ exclude: [Ref] });
+
+    world.destroy(entities[1]);
+    world.load(saved);
+
+    // The holder that came back has an empty record until the app sets it.
+    expect(world.query(Position, Ref).toArray()).toEqual(order);
+    expect(world.get(entities[0], Ref)).toBe(views[0]);
+    expect(world.get(entities[1], Ref)).toBeUndefined();
+    world.upsert(entities[1], Ref, views[1]);
+    expect(world.get(entities[1], Ref)).toBe(views[1]);
+  });
 
   it('saves only the traits it was told to include', () => {
     const Mounted = trait(() => ({ element: 'div' }));
