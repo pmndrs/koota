@@ -108,14 +108,14 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     compiler = undefined;
   };
   const typed = (file: string) => /\.[cm]?tsx?$/.test(file);
-  // JavaScript has no types to compile from, so one such module moves the whole client to shared worlds.
+  // A module without types cannot be compiled, so one of them moves the whole client to shared worlds.
   let shared = false;
   let loaded = false;
   function share(context: Rollup.PluginContext, file: string) {
     shared = true;
     reset();
     context.warn(
-      `[koota] ${file} is not TypeScript, so this client uses shared worlds. Convert it for isolated worlds or use koota({ isolated: false }).`
+      `[koota] ${file} has no types to compile from, so this client uses shared worlds. For isolated worlds, convert it to TypeScript or add its content mapper to tsconfig.json. Use koota({ isolated: false }) to silence this warning.`
     );
     // A page that already created isolated worlds starts over.
     const environment = context.environment;
@@ -125,8 +125,6 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     environment.moduleGraph.invalidateModule(module);
     environment.hot.send({ type: 'full-reload' });
   }
-  const untyped = (file: string) =>
-    `[koota] Isolated compilation cannot type ${file}. Convert it to TypeScript, add its content mapper to tsconfig.json or use koota({ isolated: false }).`;
   // Any module can arrive first. One that TypeScript cannot open leaves the compiler unset.
   async function compilerFor(root: string, file: string) {
     if (compiler) return compiler;
@@ -156,11 +154,10 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           !shared &&
           file?.startsWith(root + '/') &&
           !file.includes('/node_modules/') &&
-          !typed(file)
-        ) {
-          if (!/\.(svelte|vue)$/.test(file)) share(this, file);
-          else if (!(await compilerFor(root, file))?.maps(file)) this.error(untyped(file));
-        }
+          !typed(file) &&
+          (/\.[cm]?jsx?$/.test(file) || !(await compilerFor(root, file))?.maps(file))
+        )
+          share(this, file);
         return entry;
       },
       async load(id) {
@@ -203,7 +200,7 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           const compiler = await compilerFor(root, file);
           if (typed(file) || compiler?.maps(file)) return compiler!.transform(code, file);
           // A component can use entities it never imports from koota.
-          if (/\.(svelte|vue)$/.test(file)) this.error(untyped(file));
+          if (/\.(svelte|vue)$/.test(file)) share(this, file);
         },
       },
     },

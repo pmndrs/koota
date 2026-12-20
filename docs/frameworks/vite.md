@@ -12,7 +12,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules [falls back to shared worlds](#javascript-modules). For HMR alone, use `koota({ isolated: false })`.
+The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules or unmapped components [falls back to shared worlds](#javascript-modules). For HMR alone, use `koota({ isolated: false })`.
 
 ## Hot module replacement (HMR)
 
@@ -231,6 +231,6 @@ The plugin compiles the script and markup of a component when TypeScript can rea
 <p>{player.has(Health)}</p>
 ```
 
-The same rules apply as in TypeScript. Keep one `World` in scope of the component, such as an import or `const world = useWorld()`. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` file fails the build instead of calling entity methods that isolated worlds do not provide.
+The same rules apply as in TypeScript. Keep one `World` in scope of the component, such as an import or `const world = useWorld()`. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` component moves the client to shared worlds with the same warning as a JavaScript module.
 
 Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.

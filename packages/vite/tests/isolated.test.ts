@@ -293,8 +293,13 @@ it('compiles entity calls in the script and markup of a Svelte component', async
   });
   const isolated = await run(app, [svelte(), koota()]);
   expect(isolated.result).toEqual({ ...plain.result, patched: false });
-  // A component TypeScript cannot read would call methods that isolated ids lack.
-  await expect(run(mapped([]), [svelte(), koota()])).rejects.toThrow(/content mapper/);
+  expect(isolated.warnings).toEqual([]);
+  // A component TypeScript cannot read keeps its entity methods in shared worlds.
+  const fallback = await run(mapped([]), [svelte(), koota()]);
+  expect(fallback.result).toEqual(plain.result);
+  expect(fallback.warnings).toEqual([
+    expect.stringMatching(/App\.svelte has no types.*content mapper/),
+  ]);
 });
 
 it('falls back to shared worlds with a warning when the client has JavaScript', async () => {
@@ -311,9 +316,7 @@ it('falls back to shared worlds with a warning when the client has JavaScript', 
   expect(explicit.warnings).toEqual([]);
   const fallback = await run(app);
   expect(fallback.result).toEqual([true, true]);
-  expect(fallback.warnings).toEqual([
-    expect.stringMatching(/main\.js is not TypeScript.*shared worlds/),
-  ]);
+  expect(fallback.warnings).toEqual([expect.stringMatching(/main\.js has no types.*shared worlds/)]);
 
   // The helper never imports koota and loads after TypeScript that already did.
   const mixed = await run({
@@ -333,7 +336,7 @@ it('falls back to shared worlds with a warning when the client has JavaScript', 
       "import type {Entity, Trait} from 'koota'; export function read(entity: Entity, health: Trait): number",
   });
   expect(mixed.result).toEqual([2, true]);
-  expect(mixed.warnings).toEqual([expect.stringMatching(/helper\.js is not TypeScript/)]);
+  expect(mixed.warnings).toEqual([expect.stringMatching(/helper\.js has no types/)]);
 });
 
 it.each([
