@@ -364,9 +364,11 @@ it('flows the world of its callers into a local function', async () => {
   expect((await run(source, [])).result).toEqual([10, 25, true]);
   expect((await run(source)).result).toEqual([10, 25, false]);
   // A function that escapes as a value could be called without a world.
-  await expect(
-    run(source.replace('restore(entity, amount))', 'restore(entity, amount)); [].forEach(restore)'))
-  ).rejects.toThrow(/one World in scope/);
+  const escaped = await run(
+    source.replace('restore(entity, amount))', 'restore(entity, amount)); [].forEach(restore)')
+  );
+  expect(escaped.result).toEqual([10, 25, true]);
+  expect(escaped.warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
 });
 
 it('reads the world from context in components that have none in scope', async () => {
@@ -495,25 +497,27 @@ it('falls back to shared worlds with a warning when the client has JavaScript', 
 it.each([
   [
     'missing',
-    'import type { Entity } from "koota"; export function read(e:Entity){ return e.isAlive() }',
+    'import type { Entity } from "koota"; export function read(e:Entity){ return e.isAlive() }; console.log(1)',
   ],
   [
     'ambiguous',
-    'import {createWorld} from "koota"; const a=createWorld(), b=createWorld(); a.spawn().destroy()',
+    'import {createWorld} from "koota"; const a=createWorld(), b=createWorld(); a.spawn().destroy(); console.log(1)',
   ],
-])('rejects a %s world instead of falling back to shared ids', async (_, source) => {
-  await expect(run(source)).rejects.toThrow(/one World in scope/);
+])('falls back to shared worlds for a %s world', async (_, source) => {
+  const { warnings, result } = await run(source);
+  expect(result).toBe(1);
+  expect(warnings).toEqual([expect.stringMatching(/main\.ts:1 .*one World in scope.*shared worlds/)]);
 });
 
 it('names the worlds it cannot choose between', async () => {
-  await expect(
-    run(`
-      import { createWorld, system, trait } from 'koota'
-      const Health = trait()
-      const world = createWorld()
-      export const cull = system((w) => w.query(Health).forEach((entity) => entity.destroy()))
-    `)
-  ).rejects.toThrow(/found world and w\./);
+  const { warnings } = await run(`
+    import { createWorld, system, trait } from 'koota'
+    const Health = trait()
+    const world = createWorld()
+    export const cull = system((w) => w.query(Health).forEach((entity) => entity.destroy()))
+    console.log(1)
+  `);
+  expect(warnings).toEqual([expect.stringMatching(/found world and w\./)]);
 });
 
 it('compiles a function declared before the world it uses', async () => {
@@ -599,17 +603,15 @@ it('preserves unbraced control flow and deletion of an optional record property'
 it.each([
   ['an untyped', 'any', /Type the receiver/],
   ['a mixed', 'Entity | { isAlive(): boolean }', /Narrow the receiver/],
-])('rejects %s receiver before it can call a method on a bare id', async (_, type, error) => {
-  await expect(
-    run(
-      `
+])('falls back to shared worlds for %s receiver', async (_, type, error) => {
+  const { warnings, result } = await run(`
     import { createWorld, type Entity } from 'koota'
     const world = createWorld()
     function alive(e: ${type}) { return e.isAlive() }
-    alive(world.spawn())
-  `
-    )
-  ).rejects.toThrow(error);
+    console.log(alive(world.spawn()))
+  `);
+  expect(result).toBe(true);
+  expect(warnings).toEqual([expect.stringMatching(error)]);
 });
 
 it.each([
@@ -618,17 +620,15 @@ it.each([
   'let world = game.world; entity.destroy()',
   'function run(e: Entity, ok = e.isAlive(), world = game.world) {}',
 ])('requires an initialized world binding (%s)', async (statement) => {
-  await expect(
-    run(
-      `
+  const { warnings } = await run(`
     import { createWorld, type Entity, type World } from 'koota'
     function start() { const w = createWorld(); return { world: w, entity: w.spawn() } }
     const game = start()
     const entity = game.entity
     ${statement}
-  `
-    )
-  ).rejects.toThrow(/Initialize the World/);
+    console.log(1)
+  `);
+  expect(warnings).toEqual([expect.stringMatching(/Initialize the World/)]);
 });
 
 it.each([
@@ -636,15 +636,13 @@ it.each([
   'const { destroy } = entity',
   'const { get } = entity as Readonly<typeof entity>',
   'let get: unknown; ({ get } = entity)',
-])('rejects indirect calls in isolated builds (%s)', async (expression) => {
-  await expect(
-    run(
-      `
+])('falls back to shared worlds for indirect calls (%s)', async (expression) => {
+  const { warnings } = await run(`
     import {createWorld} from 'koota'
     const world = createWorld()
     const entity = world.spawn()
     ${expression}
-  `
-    )
-  ).rejects.toThrow(/Use a direct/);
+    console.log(1)
+  `);
+  expect(warnings).toEqual([expect.stringMatching(/Use a direct.*shared worlds/)]);
 });

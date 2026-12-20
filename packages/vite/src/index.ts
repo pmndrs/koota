@@ -111,11 +111,11 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
   // A module without types cannot be compiled, so one of them moves the whole client to shared worlds.
   let shared = false;
   let loaded = false;
-  function share(context: Rollup.PluginContext, file: string) {
+  function share(context: Rollup.PluginContext, reason: string) {
     shared = true;
     reset();
     context.warn(
-      `[koota] ${file} has no types to compile from, so this client uses shared worlds. For isolated worlds, convert it to TypeScript or add its content mapper to tsconfig.json. Use koota({ isolated: false }) to silence this warning.`
+      `${reason} This client uses shared worlds instead. Use koota({ isolated: false }) to silence this warning.`
     );
     // A page that already created isolated worlds starts over.
     const environment = context.environment;
@@ -124,6 +124,9 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     if (!module) return;
     environment.moduleGraph.invalidateModule(module);
     environment.hot.send({ type: 'full-reload' });
+  }
+  function untyped(file: string) {
+    return `[koota] ${file} has no types to compile from. Convert it to TypeScript or add its content mapper to tsconfig.json for isolated worlds.`;
   }
   // Any module can arrive first. One that TypeScript cannot open leaves the compiler unset.
   async function compilerFor(root: string, file: string) {
@@ -157,7 +160,7 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           !typed(file) &&
           (/\.[cm]?jsx?$/.test(file) || !(await compilerFor(root, file))?.maps(file))
         )
-          share(this, file);
+          share(this, untyped(file));
         return entry;
       },
       async load(id) {
@@ -196,11 +199,18 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
             (query && !new URLSearchParams(query).has('worker_file'))
           )
             return;
-          if (/\.[cm]?jsx?$/.test(file)) return share(this, file);
+          if (/\.[cm]?jsx?$/.test(file)) return share(this, untyped(file));
           const compiler = await compilerFor(root, file);
-          if (typed(file) || compiler?.maps(file)) return compiler!.transform(code, file);
           // A component can use entities it never imports from koota.
-          if (/\.(svelte|vue)$/.test(file)) share(this, file);
+          if (!typed(file) && !compiler?.maps(file))
+            return /\.(svelte|vue)$/.test(file) ? share(this, untyped(file)) : undefined;
+          try {
+            return compiler!.transform(code, file);
+          } catch (error) {
+            // Valid code always builds. A call with no world to resolve keeps its entity method.
+            if (!(error as { unresolved?: boolean }).unresolved) throw error;
+            share(this, (error as Error).message);
+          }
         },
       },
     },
