@@ -1,4 +1,4 @@
-import { IncompatibleEdit } from '../replace';
+import { IncompatibleEdit, worldRef } from '../replace';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createActions, type ActionRecord, type ActionsInitializer } from './actions';
@@ -80,7 +80,7 @@ export function replaceableActions(initialize: Initialize) {
       });
     }
     const instance = bindCommands(world, record);
-    worlds.add((ctx.ref ??= new WeakRef(ctx)));
+    worlds.add(worldRef(ctx));
     instances.set(instance.commands, instance);
     return instance.commands;
   });

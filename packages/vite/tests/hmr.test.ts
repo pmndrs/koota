@@ -604,6 +604,44 @@ describe('module updates', () => {
 });
 
 describe('field migration', () => {
+  it('keeps storage choices per world and can still move the edited records', () => {
+    const module = moduleScope();
+    function load(fields: object) {
+      const edit = module.load();
+      const Heat = edit.wrap('Heat', 'trait', trait)(fields);
+      edit.commit();
+      return Heat;
+    }
+    const Heat = load({ value: 0 });
+    const Body = trait();
+    const worlds = [createWorld(), createWorld(), createIsolatedWorld()];
+    const bodies = worlds.map((world, i) => {
+      const body = world.spawn(Body, Heat({ value: i + 1 }));
+      const other = world.spawn(Body);
+      if (i > 0) {
+        for (let j = 0; j < 128; j++) {
+          world.add(other, Heat);
+          world.remove(other, Heat);
+        }
+      }
+      // The bodies share a table only where Heat has moved to sparse storage.
+      expect(world.query(Body).tables()).toHaveLength(i === 0 ? 2 : 1);
+      return { body, get: world.query(Heat).get };
+    });
+    load({ value: 0, limit: 10 });
+    for (const [i, world] of worlds.entries()) {
+      const { body, get } = bodies[i];
+      expect(world.query(Body).tables()).toHaveLength(i === 0 ? 2 : 1);
+      expect(world.get(body, Heat)).toEqual({ value: i + 1, limit: 10 });
+      world.set(body, Heat, { limit: 20 });
+      if (i < 2) expect(body.get(Heat).limit).toBe(20);
+      expect(get(body).limit).toBe(20);
+      expect(world.query(Heat).tables()[0][0]).toHaveProperty('limit.0', 20);
+      expect(get(body).value).toBe(i + 1);
+      world.destroy();
+    }
+  });
+
   it.each(['table', 'sparse'] as const)(
     'keeps cached %s lookups on the right row when tuples change',
     (storage) => {

@@ -1,4 +1,4 @@
-import { IncompatibleEdit } from '../replace';
+import { IncompatibleEdit, worldRef } from '../replace';
 import { clearSpawnLists } from '../archetype/spawn-list';
 import { sharedSpace } from '../archetype/space';
 import type { ArchetypeSpace } from '../archetype/types';
@@ -19,9 +19,10 @@ import { fieldDefault, NumericField } from '../storage/numeric';
 import { isRequired } from '../storage/schema';
 import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
 import type { EntityAccess, Store, TraitSchema, TraitStorage } from '../storage/types';
+import type { WorldContext } from '../world/types';
 import { holdsTrait } from './membership';
 import { ensureSharedStore } from './shared-records';
-import { signalStorage, trait, type WritableContext } from './trait';
+import { applyStorage, signalStorage, trait, type WritableContext } from './trait';
 import type { Trait } from './types';
 
 export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
@@ -44,12 +45,14 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
   const value = trait(input ?? {});
   if (storage !== undefined) value.setStorage(storage);
   const context = value[$internal] as WritableContext;
+  const worlds = new Set<WeakRef<WorldContext>>();
+  context.onRegister = (ctx) => worlds.add(worldRef(ctx));
   context.schemaId = value.id;
   context.schemaListeners = new Set();
   return {
     value,
     prepare(next: TraitSchema, label: string) {
-      return prepareTraitReplacement(value, next, label);
+      return prepareTraitReplacement(value, next, label, worlds);
     },
   };
 }
@@ -86,7 +89,12 @@ function compatible(a: unknown, b: unknown): boolean {
  * Stage replacement columns before touching the live definition. Keep the trait, rows and
  * membership bits so subscriptions and tracking readers see no artificial exits or entries.
  */
-function prepareTraitReplacement(current: Trait, input: TraitSchema, label: string) {
+function prepareTraitReplacement(
+  current: Trait,
+  input: TraitSchema,
+  label: string,
+  refs: Set<WeakRef<WorldContext>>
+) {
   const context = current[$internal] as WritableContext;
   const next = trait(input);
   const fresh = next[$internal] as WritableContext;
@@ -104,43 +112,45 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
       if (!compatible(schema[key], value)) reject(`incompatible field "${key}"`);
     } else if (isRequired(value)) reject(`new field "${key}" needs a default`);
   }
-  if (context.storage === 'sparse') next.setStorage('sparse');
-
-  const worlds = context.worlds.flatMap((ref) => {
+  const worlds: WorldContext[] = [];
+  let needsSparse = context.storage === 'sparse';
+  for (const ref of refs) {
     const ctx = ref.deref();
-    if (!ctx) return [];
-    if (ctx.deferDepth || ctx.archetypes.leavingId !== -1)
+    if (!ctx?.traitInstances[current.id]) {
+      refs.delete(ref);
+      continue;
+    }
+    if (ctx.scopeDepth || ctx.deferDepth || ctx.archetypes.leavingId !== -1)
       throw new Error(`${label}: world is busy.`);
-    return [ctx];
-  });
+    needsSparse ||= !ctx.traitInstances[current.id]!.splits;
+    worlds.push(ctx);
+  }
   // A space may retain a table after a move to sparse storage or the last world reset.
   const spaces = new Set(worlds.map((ctx) => ctx.archetypes.space));
   spaces.add(sharedSpace);
   const tables = new Map<ArchetypeSpace, Store>();
-  const sparse = new Map<ArchetypeSpace, Store>();
   for (const space of spaces) {
-    if (space.tables.has(current.id))
-      tables.set(space, createTableStore(next, space.byId.length) as Store);
-    if (space === sharedSpace && tables.has(space)) {
-      grantTableAccess(
-        next,
-        space.rows,
-        tables.get(space),
-        space.tables.get(current.id)!.inArchetype
-      );
-    }
-    if (context.storage === 'sparse') {
-      if (space === sharedSpace) fresh.sharedMask = context.sharedMask;
-      sparse.set(
-        space,
-        space === sharedSpace ? (ensureSharedStore(next) as Store) : fresh.createStore()
-      );
-    }
+    const table = space.tables.get(current.id);
+    if (!table) continue;
+    const store = createTableStore(next, space.byId.length) as Store;
+    tables.set(space, store);
+    if (space === sharedSpace) grantTableAccess(next, space.rows, store, table.inArchetype);
   }
-  for (const ctx of worlds) {
+  // Shared entity handles may need both access paths, even after the last sparse world reset.
+  if (context.sharedStore !== undefined) {
+    fresh.sharedMask = context.sharedMask;
+    ensureSharedStore(next);
+  }
+  const sparse = { ...fresh };
+  if (needsSparse) applyStorage(next, sparse, 'sparse');
+  const migrations = worlds.map((ctx) => {
     const instance = ctx.traitInstances[current.id]!;
     const { space, nodes } = ctx.archetypes;
-    const store = instance.splits ? tables.get(space)! : sparse.get(space)!;
+    const store = instance.splits
+      ? tables.get(space)!
+      : space === sharedSpace
+        ? fresh.sharedStore!
+        : fresh.createStore();
     for (const node of nodes) {
       if (instance.splits) {
         if (!instance.inArchetype[node.id] || !node.capacity) continue;
@@ -149,38 +159,38 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
       for (const [row, entity] of node.entities.entries()) {
         const id = getEntityId(entity);
         if (!instance.splits && !holdsTrait(ctx, id, instance)) continue;
-        const record = context.get(ctx, id, instance.store);
+        const record = instance.context.get(ctx, id, instance.store);
         if (instance.splits) fresh.rowAccessors!.write!(store, node.id, row, record);
-        else fresh.add(ctx, id, store, record);
+        else sparse.add(ctx, id, store, record);
       }
     }
+    return { ctx, instance, store };
+  });
+
+  // Keep each world's storage choice and its evidence for the next review.
+  function install(target: WritableContext) {
+    Object.assign(target, {
+      schemaId: fresh.id,
+      createStore: fresh.createStore,
+      compiled: fresh.compiled,
+      direct: fresh.direct,
+      required: fresh.required,
+      createRecord: undefined,
+      sharedStore: fresh.sharedStore,
+    });
+    applyStorage(current, target, target.storage);
+    signalStorage(target);
   }
 
   return () => {
     for (const key of Object.keys(schema)) delete schema[key];
     Object.assign(schema, fields);
-    const { createStore, add, set, get, getInto, remove, cursor, rowAccessors, direct, required } =
-      fresh;
-    Object.assign(context, {
-      schemaId: fresh.id,
-      createStore,
-      add,
-      set,
-      get,
-      getInto,
-      remove,
-      cursor,
-      rowAccessors,
-      direct,
-      required,
-      createRecord: undefined,
-      sharedStore: fresh.sharedStore,
-    });
+    install(context);
     for (const [space, store] of tables) space.tables.get(current.id)!.store = store;
     // The compiled accessors close over the staged columns and the live world's masks.
     const access = current as EntityAccess;
     const staged = next as EntityAccess;
-    if (tables.has(sharedSpace) || sparse.has(sharedSpace)) {
+    if (tables.has(sharedSpace) || fresh.sharedStore !== undefined) {
       access[$read] = staged[$read];
       access[$write] = staged[$write];
       access[$held] = staged[$held];
@@ -191,13 +201,12 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
         access[$movedSparse] = true;
       }
     }
-    signalStorage(current);
-    for (const ctx of worlds) {
-      const instance = ctx.traitInstances[current.id]!;
-      const { space, nodes } = ctx.archetypes;
-      instance.store = instance.splits ? tables.get(space)! : sparse.get(space)!;
+    for (const { ctx, instance, store } of migrations) {
+      if (instance.context !== context) install(instance.context as WritableContext);
+      instance.set = instance.context.set;
+      instance.store = store;
       instance.version++;
-      for (const node of nodes) {
+      for (const node of ctx.archetypes.nodes) {
         if (node.instances.includes(instance)) node.columns = createColumnSet(node.instances);
       }
       // A new field factory can turn a default-only spawn into one that needs initialization.
