@@ -79,6 +79,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     bitflag: 1 << (slot % 31),
     trait,
     context: traitCtx,
+    set: traitCtx.set,
     // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
     // kinds keep more than records, per world.
     store:

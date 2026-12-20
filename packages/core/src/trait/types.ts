@@ -314,6 +314,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   trait: T;
   /** Accessors and storage decisions belong to the space that owns these rows. */
   context: TraitContext;
+  /** The context's set, kept here so a write finds it in one load from the instance. */
+  set: TraitContext['set'];
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;

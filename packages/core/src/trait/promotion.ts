@@ -176,6 +176,7 @@ function moveTrait(
   // storage it joins.
   const { get, remove } = context;
   applyStorage(trait, context, to);
+  instance.set = context.set;
   const add = context.add;
   const write = context.rowAccessors?.write;
   const graph = ctx.archetypes;

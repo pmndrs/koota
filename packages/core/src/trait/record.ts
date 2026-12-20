@@ -97,7 +97,7 @@ export /* @inline */ function setTraitRecord(
   if (typeof value === 'function') {
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
-  data.context.set(ctx, eid, data.store, value);
+  data.set(ctx, eid, data.store, value);
   data.version++;
   if (triggerChanged !== false && data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
