@@ -255,11 +255,7 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-`tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
-
-A query's first call to `tables()` brings back any trait Koota had made sparse, which can move rows and invalidate columns taken earlier. The traits then stay in tables for the life of the query. If a walk or hook blocks the move, the call throws and Koota retries once it ends.
-
-The call can change row order, unlike a walk. A renderer that must not affect the simulation should read with `each()`, or use `tables()` only on traits the simulation already keeps in tables.
+`tables()` needs table storage. It moves traits that Koota made sparse back to tables when it can, and throws if you set one to sparse.
 
 ## Trait record
 
