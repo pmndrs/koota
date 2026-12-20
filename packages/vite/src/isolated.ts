@@ -35,7 +35,8 @@ function kootaSymbols({ program, checker }: Project) {
 }
 
 export function createCompiler(root: string, entry: string) {
-  const api = new API({ cwd: root });
+  // Content mappers run as external processes. They type component files such as Svelte.
+  const api = new API({ cwd: root, runExternalCode: true });
   try {
     // Let TypeScript follow project references to the config that owns the client.
     const project = api.createSnapshot({ openFiles: [entry] }).getDefaultProjectForFile(entry);
@@ -44,11 +45,14 @@ export function createCompiler(root: string, entry: string) {
     const koota = kootaSymbols(project);
     return {
       close: () => api.close(),
+      has: (id: string) => !!project.program.getSourceFile(id),
+      /** A content mapper gives TypeScript a typed view of this file. */
+      maps: (id: string) => !!project.program.getSourceFile(id)?.contentMapper,
       transform(code: string, id: string) {
         const file = project.program.getSourceFile(id);
         if (!file) throw Error(`[koota] Include ${id} in ${project.configFileName}.`);
-        if (code !== file.text)
-          throw Error(`[koota] Isolated compilation needs original TypeScript in ${id}.`);
+        if (code !== file.originalText)
+          throw Error(`[koota] Isolated compilation needs the original source of ${id}.`);
         return compile(file, project, koota);
       },
     };
@@ -59,7 +63,10 @@ export function createCompiler(root: string, entry: string) {
 }
 
 function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<typeof kootaSymbols>) {
-  const output = new MagicString(file.text);
+  // A mapped file is checked as generated TypeScript and edited in its original source.
+  const map = file.contentMapper ? file.spanMap : undefined;
+  const source = file.originalText;
+  const output = new MagicString(source);
   const locals: ts.Identifier[] = [];
   const accesses: ts.PropertyAccessExpression[] = [];
   const indirect: ts.Node[] = [];
@@ -91,7 +98,7 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   visit(file);
   if (!accesses.length && !indirect.length) return;
   let prefix = '__koota';
-  while (file.text.includes(prefix)) prefix += '_';
+  while (file.text.includes(prefix) || source.includes(prefix)) prefix += '_';
   const helpers = new Set<string>();
   function helper(name: string) {
     helpers.add(name);
@@ -125,8 +132,25 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   const worlds = locals.filter((_, i) => types[i].id === koota.world);
   const symbols = checker.getSymbolAtLocation(worlds);
   function fail(node: ts.Node, reason: string): never {
-    const line = file.text.slice(0, node.getStart(file)).split('\n').length;
+    const start = node.getStart(file);
+    const line = source
+      .slice(0, map ? map.virtualToOriginalPosition(start).position : start)
+      .split('\n').length;
     throw Error(`[koota] ${file.fileName}:${line} ${reason}`);
+  }
+  /** Offset from generated to original text. Only code copied verbatim can be rewritten. */
+  function shift(node: ts.Node, pos: number, end: number) {
+    if (!map) return 0;
+    const mapped = map.virtualToOriginalSpan({ pos, end });
+    if (!ts.SpanMap.isExact(mapped.fidelity))
+      fail(node, 'This call cannot be rewritten here. Use the explicit world method.');
+    return mapped.range.pos - pos;
+  }
+  function suspends(node: ts.Node): boolean {
+    if (ts.isAwaitExpression(node) || ts.isYieldExpression(node)) return true;
+    let found = false;
+    if (!ts.isFunctionLike(node)) node.forEachChild((child) => void (found ||= suspends(child)));
+    return found;
   }
   function owner(node: ts.Node) {
     const candidates = worlds.filter(
@@ -175,7 +199,9 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
 
     // Keep delete on the property reference. Deleting the conditional would do nothing.
     const deletion = ts.isDeleteExpression(end.parent) ? end.parent : undefined;
-    if (deletion) output.remove(deletion.getStart(file), target.getStart(file));
+    const start = target.getStart(file);
+    const d = shift(access, (deletion ?? target).getStart(file), end.end);
+    if (deletion) output.remove(deletion.getStart(file) + d, start + d);
 
     // A leading parenthesis could continue the previous statement in a statement list.
     const statement = ts.findAncestor(call, ts.isExpressionStatement);
@@ -186,19 +212,24 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         ts.isCaseOrDefaultClause(statement.parent) ||
         ts.isModuleBlock(statement.parent))
     ) {
-      output.prependLeft(target.getStart(file), ';');
+      // Markup expressions are statements in the generated code and cannot take a semicolon.
+      output.prependLeft(start + d, map ? '0, ' : ';');
     }
 
     // The receiver is consumed before any argument can reuse the temporary.
+    // A mapped file has no module scope to declare it in, so the receiver
+    // becomes the default of an arrow parameter instead.
+    if (map && suspends(end))
+      fail(access, 'Assign the awaited entity to a const before this optional call.');
     const temp = prefix + 'Entity';
     const branch = deletion ? 'true : delete ' : 'void 0 : ';
-    output.appendLeft(target.getStart(file), `((${temp} = `);
+    output.appendLeft(start + d, `((${temp} = `);
     output.overwrite(
-      target.end,
-      call.arguments.pos,
-      `) == null ? ${branch}${callee}(${temp}${call.arguments.length ? ', ' : ''}`
+      target.end + d,
+      call.arguments.pos + d,
+      `) ${map ? `=> ${temp} ` : ''}== null ? ${branch}${callee}(${temp}${call.arguments.length ? ', ' : ''}`
     );
-    output.appendLeft(end.end, ')');
+    output.appendLeft(end.end + d, map ? ')()' : ')');
   }
 
   // Keep the original receiver expression intact so nested calls and side effects run once.
@@ -214,7 +245,10 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       checker.getTypeAtLocation(access.expression).getNonNullableType().getAliasSymbol()?.id ===
         koota.machine
     ) {
-      output.appendLeft(call.arguments.pos, owner(call) + ', ');
+      output.appendLeft(
+        call.arguments.pos + shift(call, call.getStart(file), call.end),
+        owner(call) + ', '
+      );
     }
     if (!member) {
       if (
@@ -236,17 +270,27 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         : name === 'generation'
           ? helper('unpackEntity')
           : owner(call) + '.' + (name === 'isAlive' ? 'has' : name);
-    if (name === 'generation') output.appendLeft(call.end, '.generation');
+    const d = shift(access, target.getStart(file), call.end);
+    if (name === 'generation') output.appendLeft(call.end + d, '.generation');
     if (ts.isOptionalChain(call)) {
       writeOptionalCall(access, call, callee);
     } else {
-      output.appendLeft(target.getStart(file), callee + '(');
-      output.overwrite(target.end, call.arguments.pos, call.arguments.length ? ', ' : '');
+      output.appendLeft(target.getStart(file) + d, callee + '(');
+      output.overwrite(target.end + d, call.arguments.pos + d, call.arguments.length ? ', ' : '');
     }
   }
-  if (guarded.size) output.prepend('let ' + prefix + 'Entity;\n');
+  if (guarded.size && !map) output.prepend('let ' + prefix + 'Entity;\n');
+  // Imports in a mapped file belong beside an import the author wrote.
+  const anchor = map && file.statements.find(ts.isImportDeclaration);
+  if (helpers.size && map && !anchor) fail(file, 'Import from koota in a script block.');
   for (const name of helpers) {
-    output.prepend(`import { ${name} as ${prefix}${name} } from 'koota';\n`);
+    const line = `import { ${name} as ${prefix}${name} } from 'koota';\n`;
+    if (anchor)
+      output.prependLeft(
+        anchor.getStart(file) + shift(anchor, anchor.getStart(file), anchor.end),
+        line
+      );
+    else output.prepend(line);
   }
   if (output.hasChanged())
     return { code: output.toString(), map: output.generateMap({ hires: true }) };

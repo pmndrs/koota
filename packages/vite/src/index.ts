@@ -107,28 +107,51 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     compiler?.close();
     compiler = undefined;
   };
+  const typed = (file: string) => /\.[cm]?tsx?$/.test(file);
+  const untyped = (file: string) =>
+    `[koota] Isolated compilation cannot type ${file}. Convert it to TypeScript, add its content mapper to tsconfig.json or use koota({ isolated: false }).`;
+  // Any module can arrive first. One that TypeScript cannot open leaves the compiler unset.
+  async function compilerFor(root: string, file: string) {
+    if (compiler) return compiler;
+    const { createCompiler } = await import('./isolated.ts').catch((cause) => {
+      throw new Error(
+        '[koota] Install TypeScript 7.1.1-rc or later for isolated compilation or use koota({ isolated: false }).',
+        { cause }
+      );
+    });
+    try {
+      return (compiler ??= createCompiler(root, file));
+    } catch (error) {
+      if (typed(file)) throw error;
+    }
+  }
   return [
     {
       name: 'koota:isolated',
       enforce: 'pre',
       applyToEnvironment: (environment) => environment.config.consumer === 'client',
-      resolveId(id, importer) {
+      async resolveId(id, importer) {
         if (id !== 'koota' || importer === entry) return;
+        const root = this.environment.config.root;
+        const file = importer?.split('?')[0];
+        // An uncompiled module would call entity methods that isolated ids do not have.
         if (
-          importer?.startsWith(this.environment.config.root + '/') &&
-          !importer.includes('/node_modules/') &&
-          /\.[cm]?jsx?$/.test(importer.split('?')[0])
+          file?.startsWith(root + '/') &&
+          !file.includes('/node_modules/') &&
+          !typed(file) &&
+          !(await compilerFor(root, file))?.maps(file)
         )
-          this.error(
-            `[koota] Isolated compilation requires TypeScript. Convert ${importer} or use koota({ isolated: false }).`
-          );
+          this.error(untyped(file));
         return entry;
       },
       load(id) {
         if (id === entry)
           return "export * from 'koota'; export { createWorld } from 'koota/isolated';";
       },
-      watchChange: reset,
+      watchChange(id, change) {
+        // Edits to files outside the program, such as styles, keep the compiler.
+        if (change.event !== 'update' || id.endsWith('.json') || compiler?.has(id)) reset();
+      },
       closeBundle: reset,
       transform: {
         order: 'pre',
@@ -138,20 +161,13 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           if (
             !file.startsWith(root + '/') ||
             file.includes('/node_modules/') ||
-            (query && !new URLSearchParams(query).has('worker_file')) ||
-            !/\.[cm]?tsx?$/.test(file)
+            (query && !new URLSearchParams(query).has('worker_file'))
           )
             return;
-          if (!compiler) {
-            const { createCompiler } = await import('./isolated.ts').catch((cause) => {
-              throw new Error(
-                '[koota] Install TypeScript 7.1.1-rc or later for isolated compilation or use koota({ isolated: false }).',
-                { cause }
-              );
-            });
-            compiler ??= createCompiler(root, file);
-          }
-          return compiler.transform(code, file);
+          const compiler = await compilerFor(root, file);
+          if (typed(file) || compiler?.maps(file)) return compiler!.transform(code, file);
+          // A component can use entities it never imports from koota.
+          if (/\.(svelte|vue)$/.test(file)) this.error(untyped(file));
         },
       },
     },
