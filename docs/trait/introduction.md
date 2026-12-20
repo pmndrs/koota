@@ -239,11 +239,7 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when entities keep gaining and losing it, or when combinations of tags split entities into many small tables. This happens only as part of a spawn, add, removal or destroy that moves a row. A move keeps every value and fires no hooks.
-
-Each world chooses for itself. Walks, listeners and other worlds have no effect on the choice. A moved trait stays sparse until a query asks for it with `tables()` or the world resets. `Trait.storage` shows only the declared storage, or `'table'` when none is declared.
-
-A trait in doubt stays in tables. Removing it from a whole query counts for a quarter of the entities, and old removals fade as a world's [systems](../world/introduction.md#systems) run. Declare a trait sparse when you know it comes and goes.
+Koota moves a trait to sparse storage when entities keep gaining and losing it, or when combinations of tags split entities into many small tables. Each world chooses for itself, and only as part of a spawn, add, removal or destroy, never because of a walk or a listener. A move keeps every value and fires no hooks, and the trait stays sparse until a query asks for it with `tables()` or the world resets. `Trait.storage` shows only the storage you declared, or `'table'` by default. Declare a trait sparse when you know it comes and goes.
 
 ### Specifying storage
 
