@@ -19,7 +19,6 @@ import { awaitReview, listWaitingReviews, restoreStorage } from '../trait/promot
 import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
-import { emptyWorld } from '../world/world';
 import { copyValue } from './copy';
 import { holdListeners, restoreListeners } from './listeners';
 import { loadTracking, saveTracking } from './tracking';
@@ -364,9 +363,9 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
 /**
  * Loads a saved world in place of what the world holds. The world is emptied as a reset empties
  * it, then every entity is placed again under its own handle, table by table and row by row, so
- * the tables and their rows come back in the order they had.
+ * the tables and their rows come back in the order they had. The world gives what empties it.
  */
-export function loadWorld(world: World, saved: SavedWorld) {
+export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: WorldContext) => void) {
   const ctx = world[$internal];
   assertAtRest(ctx, 'load');
   const traits = saved.traits.map(({ trait }) => trait);

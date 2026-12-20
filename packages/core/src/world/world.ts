@@ -59,6 +59,8 @@ import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } f
 import { clearTraitInstances } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
+import { loadWorld, saveWorld } from '../save/save';
+import type { SavedWorld, SaveOptions } from '../save/types';
 import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
@@ -444,6 +446,16 @@ const worldMethods: ThisType<World> = {
     clearWorld(ctx, true);
   },
 
+  save(options?: SaveOptions): SavedWorld {
+    assertNotDestroyed(this[$internal]);
+    return saveWorld(this, options);
+  },
+
+  load(saved: SavedWorld) {
+    assertNotDestroyed(this[$internal]);
+    loadWorld(this, saved, emptyWorld);
+  },
+
   query,
 
   queryFirst,
@@ -524,7 +536,7 @@ function releaseIsolatedStores(ctx: WorldContext) {
 }
 
 /** Empties a world for a load, which spawns the world entity itself where the saved world held it. */
-export function emptyWorld(ctx: WorldContext) {
+function emptyWorld(ctx: WorldContext) {
   clearWorld(ctx, true, false);
 }
 

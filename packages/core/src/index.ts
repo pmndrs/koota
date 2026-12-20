@@ -131,7 +131,6 @@ export type { TraitType } from './trait/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';
 export { whenSettled } from './command/settled';
-export { loadWorld, saveWorld } from './save/save';
 export type { SaveOptions, SavedWorld } from './save/types';
 
 /** @deprecated Use $query instead. */

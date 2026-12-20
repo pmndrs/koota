@@ -1,3 +1,4 @@
+import type { SavedWorld, SaveOptions } from '../save/types';
 import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions/actions';
 import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
@@ -224,6 +225,16 @@ export type World = {
   destroy(entity: Entity): void;
   destroy(): void;
   reset(): void;
+  /**
+   * Saves what the world holds, to be loaded in the same process. The options name the traits to
+   * leave out, or the only ones to save.
+   */
+  save(options?: SaveOptions): SavedWorld;
+  /**
+   * Loads a save in place of what the world holds. Listeners stay attached and hear nothing of
+   * it. A trait the save left out stays on every entity that is alive before and after.
+   */
+  load(saved: SavedWorld): void;
   /**
    * Runs the function with structural changes deferred, as a walk does, and returns its result.
    * Spawns, adds, removals, destroys and machine transitions apply in call order when the

@@ -5,9 +5,7 @@ import {
   f32,
   f64,
   identifier,
-  loadWorld,
   relation,
-  saveWorld,
   trait,
   whenSettled,
   type Entity,
@@ -31,7 +29,7 @@ describe('saved worlds', () => {
     world.destroy(world.spawn(Position));
 
     const restarted = createIsolatedWorld();
-    loadWorld(restarted, saveWorld(world));
+    restarted.load(world.save());
 
     expect(restarted.entities).toEqual(world.entities);
     expect(restarted.get(parent, Position)).toEqual({ x: 1, y: 2 });
@@ -56,7 +54,7 @@ describe('saved worlds', () => {
     world.onAdd(Position, whenSettled(refresh));
 
     const kept = world.spawn(Position({ x: 1, y: 1 }), Inventory({ items: ['map'] }));
-    const saved = saveWorld(world);
+    const saved = world.save();
 
     world.set(kept, Position, { x: 9, y: 9 });
     world.get(kept, Inventory)!.items.push('lamp');
@@ -64,7 +62,7 @@ describe('saved worlds', () => {
     entered.length = 0;
     refresh.mockClear();
 
-    loadWorld(world, saved);
+    world.load(saved);
 
     expect(world.has(later)).toBe(false);
     expect(world.get(kept, Position)).toEqual({ x: 1, y: 1 });
@@ -77,7 +75,7 @@ describe('saved worlds', () => {
     expect(entered).toEqual([kept]);
     // The save is still good for another load.
     world.get(kept, Inventory)!.items.push('rope');
-    loadWorld(world, saved);
+    world.load(saved);
     expect(world.get(kept, Inventory)).toEqual({ items: ['map'] });
     world.destroy();
   });
@@ -87,10 +85,10 @@ describe('saved worlds', () => {
     const old = world.spawn(Position);
     expect(world.query(Added(Position)).toArray()).toEqual([old]);
     const fresh = world.spawn(Position);
-    const saved = saveWorld(world);
+    const saved = world.save();
 
     const restarted = createIsolatedWorld();
-    loadWorld(restarted, saved);
+    restarted.load(saved);
     expect(restarted.query(Added(Position)).toArray()).toEqual([fresh]);
     expect(restarted.query(Added(Position)).toArray()).toEqual([]);
   });
@@ -103,13 +101,13 @@ describe('saved worlds', () => {
     );
     world.destroy(bodies[0]);
     const before = structuredClone(bodies.slice(1).map((body) => world.get(body, Body)));
-    const saved = saveWorld(world);
+    const saved = world.save();
 
     for (const body of bodies.slice(1)) {
       world.set(body, Body, { mass: 9, velocity: [9, 9], tint: [9, 9, 9] });
       world.get(body, Body)!.tags.push('late');
     }
-    loadWorld(world, saved);
+    world.load(saved);
 
     expect(world.query(Body).toArray()).toEqual([bodies[2], bodies[1]]);
     expect(bodies.slice(1).map((body) => world.get(body, Body))).toEqual(before);
@@ -128,11 +126,11 @@ describe('saved worlds', () => {
     const grid = world.get(Cells)!;
     const entity = world.spawn(Cells);
     world.get(entity, Cells)!.cells.set(1, entity);
-    const saved = saveWorld(world);
+    const saved = world.save();
 
     grid.cells.set(7, entity);
     world.get(entity, Cells)!.cells.set(2, entity);
-    loadWorld(world, saved);
+    world.load(saved);
 
     expect(world.get(Cells)).toBe(grid);
     expect(grid.at(7)).toBeUndefined();
@@ -144,13 +142,13 @@ describe('saved worlds', () => {
     const Mounted = trait(() => ({ element: 'div' }));
     const world = createIsolatedWorld();
     const entity = world.spawn(Position({ x: 1 }));
-    const saved = saveWorld(world, { exclude: [Mounted] });
+    const saved = world.save({ exclude: [Mounted] });
 
     const view = { element: 'canvas' };
     world.add(entity, Mounted(view));
     world.set(entity, Position, { x: 9 });
     const later = world.spawn(Position, Mounted);
-    loadWorld(world, saved);
+    world.load(saved);
 
     expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
     expect(world.get(entity, Mounted)).toBe(view);
@@ -163,12 +161,12 @@ describe('saved worlds', () => {
     const world = createIsolatedWorld();
     const view = { element: 'canvas' };
     const entity = world.spawn(Position({ x: 1 }), Sleeping, Mounted(view));
-    const saved = saveWorld(world, { include: [Position, Sleeping] });
+    const saved = world.save({ include: [Position, Sleeping] });
 
     world.set(entity, Position, { x: 9 });
     world.remove(entity, Sleeping);
     world.get(entity, Mounted)!.element = 'svg';
-    loadWorld(world, saved);
+    world.load(saved);
 
     expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
     expect(world.has(entity, Sleeping)).toBe(true);

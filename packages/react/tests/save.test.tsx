@@ -1,5 +1,5 @@
 // oxlint-disable react/globals -- Test components expose hook values to assertions.
-import { createWorld, type Entity, loadWorld, saveWorld, trait } from '@koota/core';
+import { createWorld, type Entity, trait } from '@koota/core';
 import { render } from '@testing-library/react';
 import { act, StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ describe('a loaded world', () => {
     const Position = trait({ x: 0 });
     const world = createWorld();
     const first = world.spawn(Position({ x: 1 }));
-    const saved = saveWorld(world);
+    const saved = world.save();
     let entities: Entity[] = null!;
     let position: { x: number } | undefined;
 
@@ -42,7 +42,7 @@ describe('a loaded world', () => {
     expect(entities.length).toBe(2);
     expect(position).toEqual({ x: 5 });
 
-    await act(async () => loadWorld(world, saved));
+    await act(async () => world.load(saved));
     expect(entities).toEqual([first]);
     expect(position).toEqual({ x: 1 });
 
