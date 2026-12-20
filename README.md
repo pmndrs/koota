@@ -1312,6 +1312,10 @@ In development, inspect a declaration's [name and source location](docs/framewor
 
 Keep world initialization in its own module. Editing it or removing a live action command requires a restart. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
 
+#### Optimizations
+
+Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, read fields from the current row and optimize running totals.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

@@ -9,13 +9,16 @@
   "main": "./src/index.ts",
   "scripts": {
     "test": "vitest run",
-    "test:browser": "node --import tsx tests/browser.ts"
+    "test:browser": "node --import tsx tests/browser.ts",
+    "test:inlining": "node --import tsx tests/inlining.ts"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@jridgewell/trace-mapping": "0.3.31",
     "@koota/core": "workspace:*",
+    "@types/estree": "1.0.11",
     "@vitejs/plugin-react": "catalog:",
+    "eslint-scope": "9.1.3",
     "estree-walker": "3.0.3",
     "locate-character": "3.0.0",
     "magic-string": "0.30.21",

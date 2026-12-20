@@ -6,6 +6,7 @@ import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
+import { kootaImports } from './imports.ts';
 
 type BeforeReloadEvent = CustomEvent<{ url: string; reason: string }>;
 
@@ -18,19 +19,22 @@ declare global {
   }
 }
 
-/** Keep Koota declarations alive across client updates in the Vite development server. */
-export function koota(): Plugin {
+/** Enable Koota HMR in development and optionally optimize systems in client builds. */
+export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin {
   const activeModules = new Map<string, 'startup' | 'live'>();
   return {
     name: 'koota',
-    apply: 'serve',
+    apply: optimize ? undefined : 'serve',
     enforce: 'post',
     // The injected client and application must share the same ESM core from the first request.
     configEnvironment(name) {
       if (name === 'client') return { optimizeDeps: { exclude: ['koota'] } };
     },
     applyToEnvironment(environment) {
-      return environment.config.consumer === 'client' && environment.config.server.hmr !== false;
+      return (
+        environment.config.consumer === 'client' &&
+        (optimize || environment.config.server.hmr !== false)
+      );
     },
     configureServer(server) {
       // Keep the reload local to the page or worker that requested it.
@@ -57,41 +61,62 @@ export function koota(): Plugin {
     async transform(code, id, options) {
       const file = id.split('?')[0];
       if (options?.ssr || file.includes('/node_modules/') || !/\.[cm]?[jt]sx?$/.test(file)) return;
+      const hmr = this.environment.mode === 'dev' && this.environment.config.server.hmr !== false;
       // An edit can remove the last subscription from a module.
       const active = activeModules.has(id);
-      if (!active && !code.includes('koota') && !code.includes('.on')) return;
-      // TypeScript and framework transforms may have moved the call before this plugin runs.
-      let map: TraceMap | undefined;
-      let locate: ReturnType<typeof getLocator> | undefined;
-      const program = this.parse(code);
-      const worlds = new Set<string>();
-      if (code.includes('.on')) {
-        for (const node of program.body) {
-          if (node.type !== 'ImportDeclaration') continue;
-          for (const spec of node.specifiers) {
-            if (
-              spec.type !== 'ImportSpecifier' ||
-              spec.imported.type !== 'Identifier' ||
-              spec.imported.name !== 'world'
-            )
-              continue;
-            const source = await this.resolve(node.source.value, id);
-            if (source && !source.external && (await exportsWorld(source.id)))
-              worlds.add(spec.local.name);
+      if (!code.includes('koota') && !(hmr && (active || code.includes('.on')))) return;
+
+      const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
+      const imports = kootaImports(program);
+      const output = new MagicString(code);
+      let scope = '__koota';
+      while (code.includes(scope)) scope += '_';
+      if (optimize && imports.hasSystem && code.includes('query')) {
+        const { optimizeSystems } = await import('./optimize.ts');
+        await optimizeSystems(this, id, program, output, scope, imports);
+      }
+      if (hmr) {
+        // TypeScript and framework transforms may have moved the call before this plugin runs.
+        let map: TraceMap | undefined;
+        let locate: ReturnType<typeof getLocator> | undefined;
+        const worlds = new Set<string>();
+        if (code.includes('.on')) {
+          for (const node of program.body) {
+            if (node.type !== 'ImportDeclaration') continue;
+            for (const spec of node.specifiers) {
+              if (
+                spec.type !== 'ImportSpecifier' ||
+                spec.imported.type !== 'Identifier' ||
+                spec.imported.name !== 'world'
+              )
+                continue;
+              const source = await this.resolve(node.source.value, id);
+              if (source && !source.external && (await exportsWorld(source.id)))
+                worlds.add(spec.local.name);
+            }
           }
         }
+        const kind = transformHmr(
+          output,
+          program,
+          imports.name,
+          scope,
+          id,
+          active,
+          worlds,
+          (offset) => {
+            map ??= new TraceMap({ ...this.getCombinedSourcemap(), version: 3 }, file);
+            locate ??= getLocator(code, { offsetLine: 1 });
+            const { line, column } = locate(offset)!;
+            const original = originalPositionFor(map, { line, column });
+            if (original.source === null) return { file, line, column };
+            return { file: original.source, line: original.line, column: original.column };
+          }
+        );
+        if (kind) activeModules.set(id, kind);
       }
-      const result = transformModule(code, program, id, active, worlds, (offset) => {
-        map ??= new TraceMap({ ...this.getCombinedSourcemap(), version: 3 }, file);
-        locate ??= getLocator(code, { offsetLine: 1 });
-        const { line, column } = locate(offset)!;
-        const original = originalPositionFor(map, { line, column });
-        if (original.source === null) return { file, line, column };
-        return { file: original.source, line: original.line, column: original.column };
-      });
-      if (!result) return;
-      activeModules.set(id, result.startup ? 'startup' : 'live');
-      return { code: result.code, map: result.map };
+      if (output.hasChanged())
+        return { code: output.toString(), map: output.generateMap({ hires: true }) };
     },
   };
 }
@@ -101,39 +126,13 @@ function property(node: ESTree.Expression) {
     return node.property.name;
 }
 
-function factories(program: ESTree.Program) {
-  const bindings = new Map<string, string>();
-  const namespaces = new Set<string>();
-  for (const node of program.body) {
-    if (node.type !== 'ImportDeclaration') continue;
-    const source = node.source.value;
-    if (source !== 'koota' && source !== 'koota/isolated') continue;
-    for (const spec of node.specifiers) {
-      const local = spec.local.name;
-      if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(local);
-      if (spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier')
-        bindings.set(local, spec.imported.name);
-    }
-  }
-
-  return (callee: ESTree.CallExpression['callee']) => {
-    return callee.type === 'Identifier'
-      ? bindings.get(callee.name)
-      : callee.type === 'MemberExpression' &&
-          callee.object.type === 'Identifier' &&
-          namespaces.has(callee.object.name)
-        ? property(callee)
-        : undefined;
-  };
-}
-
 /** A named world import alone says nothing about who owns its subscriptions. */
 async function exportsWorld(id: string) {
   if (id.includes('/node_modules/') || !/\.[cm]?[jt]sx?$/.test(id)) return false;
   const source = await readFile(id, 'utf8').catch(() => '');
   if (!source.includes('koota')) return false;
   const { program } = parseSync(id, source);
-  const factory = factories(program);
+  const factory = kootaImports(program).name;
   return program.body.some((node) => {
     const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node;
     return (
@@ -149,21 +148,20 @@ async function exportsWorld(id: string) {
   });
 }
 
-function transformModule(
-  code: string,
+function transformHmr(
+  output: MagicString,
   program: ESTree.Program,
+  factory: ReturnType<typeof kootaImports>['name'],
+  scope: string,
   id: string,
   active: boolean,
   worlds: Set<string>,
   sourceAt: (offset: number) => DefinitionMeta['source']
 ) {
-  const factory = factories(program);
+  const code = output.original;
   const managed = new Set<string>();
   const queries = new Set<string>();
   const exported: string[] = [];
-  const output = new MagicString(code);
-  let scope = '__koota';
-  while (code.includes(scope)) scope += '_';
   let boundary = true;
   let listeners = 0;
   let startup = false;
@@ -339,5 +337,5 @@ function transformModule(
     !code.includes('import.meta.hot.accept')
   )
     output.append('if (import.meta.hot) import.meta.hot.accept();\n');
-  return { code: output.toString(), map: output.generateMap({ hires: true }), startup };
+  return startup ? 'startup' : 'live';
 }

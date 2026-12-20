@@ -91,6 +91,7 @@ actions(world).spawnPlayer()
 - HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
 - Keep world creation and initial state in a dedicated module. Editing that module requires a restart. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
 - By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
+- Use `koota({ optimize: true })` to opt into system optimizations in browser development and production builds. Pass the function directly to a top-level `system()` declaration. The plugin can reuse static queries and callbacks, infer read-only inputs, optimize running totals and use row cursors for scalar reads from `Self`. Callbacks that capture system arguments stay local. Explicit `entity.set()` calls keep their notifications.
 
 **Actions**
 

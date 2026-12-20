@@ -69,6 +69,29 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('optimizes client systems independently of HMR and leaves SSR alone', async () => {
+    writeFileSync(
+      join(root, 'move.ts'),
+      `import { system, trait } from 'koota'
+       const P = trait({ x: 0 })
+       export const move = system(world => world.query(P).each(p => { p.x++ }))`
+    );
+    const server = await createServer({
+      ...config,
+      plugins: [koota({ optimize: true })],
+      server: { middlewareMode: true, hmr: false, ws: false },
+    });
+    try {
+      const client = await server.transformRequest('/move.ts');
+      expect(client!.code).toContain('createQuery');
+      expect(client!.code).not.toContain('koota-vite-client');
+      const ssr = await server.environments.ssr.transformRequest('/move.ts');
+      expect(ssr!.code).not.toContain('createQuery');
+    } finally {
+      await server.close();
+    }
+  });
+
   it('does not include the runtime in a production build', async () => {
     const result = await build({
       ...config,
