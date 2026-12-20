@@ -670,6 +670,15 @@ it('passes the world into exported helpers that every caller can supply', async 
       }
       export const read = (entity: Entity) => entity.get(Health)!.hp
     `,
+    'helpers.test.ts': `
+      import { createWorld, type World } from 'koota'
+      import { damage, read } from './helpers'
+      import { Health } from './traits'
+      let world: World
+      world = createWorld()
+      const mock = [damage, read]
+      damage(world.spawn(Health))()
+    `,
     'bar.tsx': `
       import type { Entity } from 'koota'
       import { read } from './helpers'

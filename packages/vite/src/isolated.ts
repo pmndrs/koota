@@ -54,8 +54,11 @@ export function createCompiler(root: string, entry: string) {
     const koota = kootaSymbols(project);
     const { program, checker } = project;
     const link: Link = { root, files: new Map(), flowed: new Map(), denied: new Map(), calls };
+    // Tests call app code in ways the client never does and are not part of it.
     for (const path of program.getRootFileNames()) {
-      const file = /\/node_modules\/|\.d\.[cm]?ts$/.test(path)
+      const file = /\/node_modules\/|\/__tests__\/|\.d\.[cm]?ts$|\.(test|spec)\.[cm]?[jt]sx?$/.test(
+        path
+      )
         ? undefined
         : program.getSourceFile(path);
       if (file) link.files.set(file.fileName, scan(file));
