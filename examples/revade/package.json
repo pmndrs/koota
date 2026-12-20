@@ -1,39 +1,29 @@
 {
-  "name": "@examples/revade",
+  "name": "@app/revade",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "exports": "./src/index.ts",
   "scripts": {
     "dev": "vite",
-    "dev:react": "vite --open",
-    "dev:svelte": "vite --open /svelte/",
-    "headless": "tsx src/headless.ts",
-    "test": "tsx --test tests/*.test.ts",
-    "build": "tsc --noEmit --runExternalCode && vite build",
+    "build": "tsc && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@examples/fps": "workspace:*",
+    "@react-three/drei": "catalog:",
     "@react-three/fiber": "catalog:",
-    "@threlte/core": "catalog:",
     "koota": "workspace:*",
-    "math": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "svelte": "catalog:",
     "three": "catalog:"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
-    "@sveltejs/ts-content-mapper": "^0.2.0",
-    "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@types/three": "catalog:",
-    "@vitejs/plugin-react": "catalog:",
-    "@vitejs/plugin-react-swc": "catalog:",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vitejs/plugin-react-swc": "^4.3.1",
     "vite": "catalog:"
   }
 }

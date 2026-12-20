@@ -1,9 +1,0 @@
-{
-  "extends": "@config/typescript/react.json",
-  "compilerOptions": {
-    "types": ["node"]
-  },
-  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }],
-  "include": ["src", "tests"],
-  "references": [{ "path": "./tsconfig.node.json" }]
-}

@@ -1,16 +1,15 @@
-// oxlint-disable react/globals -- Test components expose hook values to assertions.
 import {
   createWorld,
-  ordered,
   relation,
   trait,
+  universe,
   type Entity,
   type TraitRecord,
   type World,
 } from '@koota/core';
-import { render, renderHook } from '@testing-library/react';
-import { act, StrictMode, useEffect, useLayoutEffect, useState } from 'react';
-import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
+import { render } from '@testing-library/react';
+import { act, StrictMode, useEffect, useState } from 'react';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { useHas, useTag, useTrait, useTraitEffect, WorldProvider } from '../src';
 
 declare global {
@@ -25,11 +24,8 @@ const Position = trait({ x: 0, y: 0 });
 const IsTagged = trait();
 
 describe('useTrait', () => {
-  function Wrapper({ children }: { children: React.ReactNode }) {
-    return <WorldProvider world={world}>{children}</WorldProvider>;
-  }
-
   beforeEach(() => {
+    universe.reset();
     world = createWorld();
   });
 
@@ -55,35 +51,10 @@ describe('useTrait', () => {
     expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
-      world.set(entity, Position, { x: 1, y: 1 });
+      entity.set(Position, { x: 1, y: 1 });
     });
 
     expect(position).toEqual({ x: 1, y: 1 });
-  });
-
-  it('publishes ordered relation snapshots when membership or order changes', () => {
-    const ChildOf = relation();
-    const Children = ordered(ChildOf);
-    const parent = world.spawn(Children);
-    const a = world.spawn(ChildOf(parent));
-    const b = world.spawn();
-    const children = world.get(parent, Children)!;
-    const { result, rerender } = renderHook(() => useTrait(parent, Children), { wrapper: Wrapper });
-    expectTypeOf(result.current).toEqualTypeOf<readonly Entity[] | undefined>();
-    const initial = result.current;
-
-    act(() => world.add(b, ChildOf(parent)));
-    const added = result.current;
-    act(() => {
-      children.moveTo(b, 0);
-    });
-    const moved = result.current;
-    expect(initial).toEqual([a]);
-    expect(added).toEqual([a, b]);
-    expect(moved).toEqual([b, a]);
-    act(() => world.changed(parent, Children));
-    rerender();
-    expect(result.current).toBe(moved);
   });
 
   it('reactively works with an entity at effect time', async () => {
@@ -96,7 +67,6 @@ describe('useTrait', () => {
       // Rerender to ensure the entity is not stale for useTrait
       useEffect(() => {
         entity = world.spawn(Position);
-        // oxlint-disable-next-line react/set-state-in-effect -- The test creates its target after the first render.
         set((v) => v + 1);
       }, []);
 
@@ -117,7 +87,7 @@ describe('useTrait', () => {
     expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
-      world.set(entity!, Position, { x: 1, y: 1 });
+      entity!.set(Position, { x: 1, y: 1 });
     });
 
     expect(position).toEqual({ x: 1, y: 1 });
@@ -237,7 +207,7 @@ describe('useTrait', () => {
         </StrictMode>
       );
 
-      world.set(entity, Position, { x: 1, y: 1 });
+      entity.set(Position, { x: 1, y: 1 });
     });
 
     expect(position).toEqual({ x: 1, y: 1 });
@@ -287,7 +257,7 @@ describe('useTrait', () => {
     // Increment the counter and call entity.changed() to trigger a re-render
     await act(async () => {
       counter?.increment();
-      world.changed(entity, CounterTrait);
+      entity.changed(CounterTrait);
     });
 
     expect(counter?.value).toBe(1);
@@ -315,185 +285,68 @@ describe('useTrait', () => {
     expect(renderCount).toBe(1);
   });
 
-  it('does not re-render on mount for AoS writes in another world', () => {
+  it('does not spuriously re-render on mount for AoS traits', async () => {
     const AoSTrait = trait(() => ({ value: 42 }));
     const entity = world.spawn(AoSTrait);
-    const otherWorld = createWorld();
-    const other = otherWorld.spawn(AoSTrait);
     let renderCount = 0;
 
     function Test() {
       renderCount++;
-      const value = useTrait(entity, AoSTrait);
-      useLayoutEffect(() => otherWorld.set(other, AoSTrait, { value: 10 }), []);
-      return <span>{value?.value}</span>;
+      useTrait(entity, AoSTrait);
+      return null;
     }
-
-    expect(render(<Test />, { wrapper: Wrapper }).container.textContent).toBe('42');
-    expect(renderCount).toBe(1);
-    otherWorld.destroy();
-  });
-
-  it.each([false, true])(
-    'catches an atomic position changed before subscribing with strict mode %s',
-    async (strict) => {
-      const CameraPosition = trait(() => ({ x: 0 }));
-      const entity = world.spawn(CameraPosition);
-      let renders = 0;
-      const tick = () => {
-        world.query(CameraPosition).each((position) => {
-          position.x = 10;
-        });
-      };
-
-      function System() {
-        useLayoutEffect(tick, []);
-        return null;
-      }
-
-      function CameraView() {
-        const position = useTrait(entity, CameraPosition);
-        renders++;
-        return <span>{position?.x}</span>;
-      }
-
-      const scene = (
-        <>
-          <System />
-          <CameraView />
-        </>
-      );
-      const view = render(strict ? <StrictMode>{scene}</StrictMode> : scene, { wrapper: Wrapper });
-
-      expect(world.get(entity, CameraPosition)!.x).toBe(10);
-      expect(view.container.textContent).toBe('10');
-
-      const initialRenders = renders;
-      await act(async () => tick());
-      expect(view.container.textContent).toBe('10');
-      expect(renders).toBe(initialRenders);
-    }
-  );
-
-  it.each(['set', 'silent set', 'add', 'remove'] as const)(
-    'catches %s before the trait subscription attaches',
-    (operation) => {
-      const Atomic = trait(() => ({ x: 0 }));
-      const entity = operation === 'add' ? world.spawn() : world.spawn(Atomic);
-
-      function View() {
-        const value = useTrait(entity, Atomic);
-        useLayoutEffect(() => {
-          switch (operation) {
-            case 'set':
-              world.set(entity, Atomic, { x: 10 });
-              break;
-            case 'silent set':
-              world.set(entity, Atomic, { x: 10 }, false);
-              break;
-            case 'add':
-              world.add(entity, Atomic({ x: 10 }));
-              break;
-            case 'remove':
-              world.remove(entity, Atomic);
-              break;
-          }
-        }, []);
-        return <span>{value?.x ?? 'missing'}</span>;
-      }
-
-      const view = render(<View />, { wrapper: Wrapper });
-      expect(view.container.textContent).toBe(operation === 'remove' ? 'missing' : '10');
-    }
-  );
-
-  it('catches a nested mutation signaled before subscribing', () => {
-    const Atomic = trait(() => ({ position: { x: 0 } }));
-    const entity = world.spawn(Atomic);
-
-    function View() {
-      const value = useTrait(entity, Atomic);
-      useLayoutEffect(() => {
-        world.get(entity, Atomic)!.position.x = 10;
-        world.changed(entity, Atomic);
-      }, []);
-      return <span>{value?.position.x}</span>;
-    }
-
-    expect(render(<View />, { wrapper: Wrapper }).container.textContent).toBe('10');
-  });
-
-  it('catches relation pair writes before subscribing', () => {
-    const ChildOf = relation({ store: { order: 0 } });
-    const parent = world.spawn();
-    const child = world.spawn(ChildOf(parent));
-
-    function View() {
-      const value = useTrait(child, ChildOf(parent));
-      useLayoutEffect(() => world.set(child, ChildOf(parent), { order: 10 }), []);
-      return <span>{value?.order}</span>;
-    }
-
-    expect(render(<View />, { wrapper: Wrapper }).container.textContent).toBe('10');
-  });
-
-  it('catches a world trait replaced by reset before subscribing', () => {
-    const Atomic = trait(() => ({ x: 0 }));
-    world.add(Atomic);
-    let effectValue: number | undefined;
-
-    function View() {
-      const value = useTrait(world, Atomic);
-      useTraitEffect(world, Atomic, (value) => {
-        effectValue = value?.x;
-      });
-      useLayoutEffect(() => {
-        world.reset();
-        world.add(Atomic({ x: 10 }));
-      }, []);
-      return <span>{value?.x}</span>;
-    }
-
-    expect(render(<View />, { wrapper: Wrapper }).container.textContent).toBe('10');
-    expect(effectValue).toBe(10);
-  });
-
-  it('immediately switches targets and ignores updates from the previous entity', async () => {
-    const previous = world.spawn(Position({ x: 1 }));
-    const next = world.spawn(Position({ x: 99 }));
-    const positions: (number | undefined)[] = [];
-
-    function View({ entity }: { entity: Entity }) {
-      const position = useTrait(entity, Position);
-      positions.push(position?.x);
-      useLayoutEffect(() => {
-        if (entity === next) world.set(previous, Position, { x: 2 });
-      }, [entity]);
-      return <span>{position?.x}</span>;
-    }
-
-    const view = render(
-      <StrictMode>
-        <View entity={previous} />
-      </StrictMode>,
-      { wrapper: Wrapper }
-    );
-    expect(view.container.textContent).toBe('1');
-    positions.length = 0;
-
-    view.rerender(
-      <StrictMode>
-        <View entity={next} />
-      </StrictMode>
-    );
-    expect(view.container.textContent).toBe('99');
-    expect(positions.every((x) => x === 99)).toBe(true);
 
     await act(async () => {
-      world.set(next, Position, { x: 100 });
-      world.set(previous, Position, { x: 3 });
+      render(
+        <WorldProvider world={world}>
+          <Test />
+        </WorldProvider>
+      );
     });
-    expect(view.container.textContent).toBe('100');
+
+    expect(renderCount).toBe(1);
+  });
+
+  it('immediately reflects the new entity value when switching entities', async () => {
+    const entityA = world.spawn(Position({ x: 1, y: 1 }));
+    const entityB = world.spawn(Position({ x: 99, y: 99 }));
+
+    let position: TraitRecord<typeof Position> | undefined;
+    const positions: { x: number; y: number }[] = [];
+
+    function Test({ entity }: { entity: Entity }) {
+      position = useTrait(entity, Position);
+      // Track all position values seen during render
+      if (position) positions.push({ x: position.x, y: position.y });
+      return null;
+    }
+
+    const { rerender } = render(
+      <StrictMode>
+        <WorldProvider world={world}>
+          <Test entity={entityA} />
+        </WorldProvider>
+      </StrictMode>
+    );
+
+    expect(position).toEqual({ x: 1, y: 1 });
+    positions.length = 0; // Clear initial renders
+
+    // Switch to entity B
+    await act(async () => {
+      rerender(
+        <StrictMode>
+          <WorldProvider world={world}>
+            <Test entity={entityB} />
+          </WorldProvider>
+        </StrictMode>
+      );
+    });
+
+    // Should immediately have entity B's value, never see entity A's stale value
+    expect(position).toEqual({ x: 99, y: 99 });
+    // Every render after the switch should show entity B's value
+    expect(positions.every((p) => p.x === 99 && p.y === 99)).toBe(true);
   });
 
   it('reactively returns relation pair store data', async () => {
@@ -521,22 +374,22 @@ describe('useTrait', () => {
     expect(parentAData).toBeUndefined();
 
     await act(async () => {
-      world.add(child, ChildOf(parentB, { order: 10 }));
+      child.add(ChildOf(parentB, { order: 10 }));
     });
     expect(parentAData).toBeUndefined();
 
     await act(async () => {
-      world.add(child, ChildOf(parentA, { order: 1 }));
+      child.add(ChildOf(parentA, { order: 1 }));
     });
     expect(parentAData).toEqual({ order: 1 });
 
     await act(async () => {
-      world.set(child, ChildOf(parentA), { order: 2 });
+      child.set(ChildOf(parentA), { order: 2 });
     });
     expect(parentAData).toEqual({ order: 2 });
 
     await act(async () => {
-      world.remove(child, ChildOf(parentA));
+      child.remove(ChildOf(parentA));
     });
     expect(parentAData).toBeUndefined();
   });
@@ -544,6 +397,7 @@ describe('useTrait', () => {
 
 describe('useTag', () => {
   beforeEach(() => {
+    universe.reset();
     world = createWorld();
   });
 
@@ -569,7 +423,7 @@ describe('useTag', () => {
     expect(isTagged).toBe(true);
 
     await act(async () => {
-      world.remove(entity, IsTagged);
+      entity.remove(IsTagged);
     });
 
     expect(isTagged).toBe(false);
@@ -679,6 +533,7 @@ describe('useTag', () => {
 
 describe('useHas', () => {
   beforeEach(() => {
+    universe.reset();
     world = createWorld();
   });
 
@@ -704,7 +559,7 @@ describe('useHas', () => {
     expect(hasPosition).toBe(true);
 
     await act(async () => {
-      world.remove(entity, Position);
+      entity.remove(Position);
     });
 
     expect(hasPosition).toBe(false);
@@ -811,7 +666,7 @@ describe('useHas', () => {
     expect(values.every((v) => v === false)).toBe(true);
   });
 
-  it('supports relation pair and wildcard pair subscriptions', () => {
+  it('supports relation pair and wildcard pair subscriptions', async () => {
     const ChildOf = relation();
     const parentA = world.spawn();
     const parentB = world.spawn();
@@ -826,7 +681,7 @@ describe('useHas', () => {
       return null;
     }
 
-    act(() => {
+    await act(async () => {
       render(
         <StrictMode>
           <WorldProvider world={world}>
@@ -839,26 +694,26 @@ describe('useHas', () => {
     expect(hasParentA).toBe(false);
     expect(hasAnyParent).toBe(false);
 
-    act(() => {
-      world.add(child, ChildOf(parentB));
+    await act(async () => {
+      child.add(ChildOf(parentB));
     });
     expect(hasParentA).toBe(false);
     expect(hasAnyParent).toBe(true);
 
-    act(() => {
-      world.add(child, ChildOf(parentA));
+    await act(async () => {
+      child.add(ChildOf(parentA));
     });
     expect(hasParentA).toBe(true);
     expect(hasAnyParent).toBe(true);
 
-    act(() => {
-      world.remove(child, ChildOf(parentA));
+    await act(async () => {
+      child.remove(ChildOf(parentA));
     });
     expect(hasParentA).toBe(false);
     expect(hasAnyParent).toBe(true);
 
-    act(() => {
-      world.remove(child, ChildOf(parentB));
+    await act(async () => {
+      child.remove(ChildOf(parentB));
     });
     expect(hasParentA).toBe(false);
     expect(hasAnyParent).toBe(false);
@@ -867,6 +722,7 @@ describe('useHas', () => {
 
 describe('useTraitEffect', () => {
   beforeEach(() => {
+    universe.reset();
     world = createWorld();
   });
 
@@ -894,7 +750,7 @@ describe('useTraitEffect', () => {
     expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
-      world.set(entity, Position, { x: 1, y: 1 });
+      entity.set(Position, { x: 1, y: 1 });
     });
 
     expect(position).toEqual({ x: 1, y: 1 });
@@ -924,7 +780,7 @@ describe('useTraitEffect', () => {
     expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
-      world.remove(entity, Position);
+      entity.remove(Position);
     });
 
     expect(position).toBeUndefined();
@@ -988,22 +844,22 @@ describe('useTraitEffect', () => {
     expect(updates.at(-1)).toBeUndefined();
 
     await act(async () => {
-      world.add(child, ChildOf(parentB, { order: 10 }));
+      child.add(ChildOf(parentB, { order: 10 }));
     });
     expect(updates.at(-1)).toBeUndefined();
 
     await act(async () => {
-      world.add(child, ChildOf(parentA, { order: 1 }));
+      child.add(ChildOf(parentA, { order: 1 }));
     });
     expect(updates.at(-1)).toEqual({ order: 1 });
 
     await act(async () => {
-      world.set(child, ChildOf(parentA), { order: 2 });
+      child.set(ChildOf(parentA), { order: 2 });
     });
     expect(updates.at(-1)).toEqual({ order: 2 });
 
     await act(async () => {
-      world.remove(child, ChildOf(parentA));
+      child.remove(ChildOf(parentA));
     });
     expect(updates.at(-1)).toBeUndefined();
   });

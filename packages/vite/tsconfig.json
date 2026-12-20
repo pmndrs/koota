@@ -1,5 +1,0 @@
-{
-  "extends": "@config/typescript/base.json",
-  "compilerOptions": { "composite": false },
-  "include": ["src", "tests"]
-}

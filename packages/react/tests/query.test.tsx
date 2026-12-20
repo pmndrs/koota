@@ -1,15 +1,14 @@
-// oxlint-disable react/globals -- Test components expose hook values to assertions.
 import {
-  createAdded,
   createWorld,
-  identifier,
   type Entity,
+  type QueryResult,
   relation,
   trait,
+  universe,
   type World,
 } from '@koota/core';
 import { render, renderHook } from '@testing-library/react';
-import { act, StrictMode, useLayoutEffect } from 'react';
+import { act, StrictMode } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useQuery, WorldProvider } from '../src';
 
@@ -20,18 +19,18 @@ declare global {
 // Let React know that we'll be testing effectful components
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const Name = identifier();
 let world: World;
 const Position = trait({ x: 0, y: 0 });
 // const Velocity = trait({ x: 0, y: 0 });
 
 describe('useQuery', () => {
   beforeEach(() => {
+    universe.reset();
     world = createWorld();
   });
 
   it('reactively returns entities matching the query', async () => {
-    let entities: Entity[] = null!;
+    let entities: QueryResult<[typeof Position]> = null!;
 
     function Test() {
       entities = useQuery(Position);
@@ -64,73 +63,47 @@ describe('useQuery', () => {
     expect(entities.length).toBe(2);
 
     await act(async () => {
-      world.destroy(entityToDestroy);
+      entityToDestroy.destroy();
     });
 
     expect(entities.length).toBe(1);
   });
 
-  it('follows a named entity through rename and replacement', async () => {
-    const { result, unmount } = renderHook(() => useQuery(Name('player'), Position), {
-      wrapper: ({ children }) => <WorldProvider world={world}>{children}</WorldProvider>,
-    });
-    expect(result.current).toHaveLength(0);
-    let player: Entity;
-    await act(async () => {
-      player = world.spawn(Name('player'), Position);
-    });
-    expect([...result.current]).toEqual([player!]);
-    await act(async () => {
-      world.add(player, Name('hero'));
-    });
-    expect(result.current).toHaveLength(0);
-    await act(async () => {
-      player = world.spawn(Name('player'), Position);
-    });
-    expect([...result.current]).toEqual([player!]);
-    unmount();
-  });
-
-  it('reports the same added entities to both subscribers', () => {
-    const Added = createAdded();
-    const useAddedPositions = () => useQuery(Added(Position));
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <WorldProvider world={world}>{children}</WorldProvider>
-    );
-    const first = renderHook(useAddedPositions, { wrapper });
-    const second = renderHook(useAddedPositions, { wrapper });
-    let entity!: Entity;
-    act(() => {
-      entity = world.spawn(Position);
-    });
-    expect(first.result.current).toEqual([entity]);
-    expect(second.result.current).toEqual([entity]);
-  });
-
-  it('captures entities added before the subscription attaches', () => {
+  it.fails('captures entities added before useEffect runs', async () => {
+    // Spawn an initial entity
     world.spawn(Position);
 
-    function Test() {
-      return <span>{useQuery(Position).length}</span>;
-    }
+    let entities: QueryResult<[typeof Position]> = null!;
 
-    function EntityAdder() {
-      useLayoutEffect(() => {
-        const entity = world.spawn(Position);
-        return () => world.destroy(entity);
-      }, []);
+    function Test() {
+      entities = useQuery(Position);
       return null;
     }
 
-    const view = render(
-      <StrictMode>
-        <WorldProvider world={world}>
-          <Test />
-          <EntityAdder />
-        </WorldProvider>
-      </StrictMode>
-    );
-    expect(view.container.textContent).toBe('2');
+    // Spawn an entity in the ref callback, which is after the
+    // render function but before effects run
+    function EntityAdder() {
+      return (
+        <div
+          ref={() => {
+            world.spawn(Position);
+          }}
+        />
+      );
+    }
+
+    await act(async () => {
+      render(
+        <StrictMode>
+          <WorldProvider world={world}>
+            <Test />
+            <EntityAdder />
+          </WorldProvider>
+        </StrictMode>
+      );
+    });
+
+    expect(entities.length).toBe(2);
   });
 
   it('renders once if entities do not change before effect', async () => {
@@ -177,7 +150,7 @@ describe('useQuery', () => {
         <div
           ref={() => {
             world.spawn(Position);
-            world.destroy(entity);
+            entity.destroy();
           }}
         />
       );
@@ -195,17 +168,8 @@ describe('useQuery', () => {
     expect(renderCount).toBe(2);
   });
 
-  it('stays empty after destruction', () => {
-    world.spawn(Position);
-    const { result } = renderHook(() => useQuery(Position), {
-      wrapper: ({ children }) => <WorldProvider world={world}>{children}</WorldProvider>,
-    });
-    act(() => world.destroy());
-    expect(result.current).toEqual([]);
-  });
-
   it('reactively updates when the world is reset', async () => {
-    let entities: Entity[] = null!;
+    let entities: QueryResult<[typeof Position]> = null!;
 
     function Test() {
       entities = useQuery(Position);
@@ -255,7 +219,7 @@ describe('useQuery', () => {
       { wrapper: Wrapper }
     );
 
-    expect(Array.isArray(result.current)).toBe(true);
+    expect(result.current.updateEach).toBeDefined();
   });
 
   it('should handle relation query when target entity changes', async () => {
@@ -271,7 +235,7 @@ describe('useQuery', () => {
     // One child of parent2
     world.spawn(Tag, ChildOf(parent2));
 
-    let entities: Entity[] = null!;
+    let entities: QueryResult<[typeof Tag, ReturnType<typeof ChildOf>]> = null!;
 
     function Test({ parent }: { parent: Entity }) {
       entities = useQuery(Tag, ChildOf(parent));

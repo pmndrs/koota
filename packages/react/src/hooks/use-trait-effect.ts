@@ -1,14 +1,15 @@
 import {
-  $relationPair,
+  $internal,
   type Entity,
   type RelationPair,
   type Trait,
   type TraitRecord,
   type World,
 } from '@koota/core';
-import { useEffect, useRef } from 'react';
-import { subscribeTarget, useResolvedWorld } from '../utils/use-entity-value';
-import { attachTrait, readTrait } from './use-trait';
+import { useEffect, useMemo, useRef } from 'react';
+import { isWorld } from '../utils/is-world';
+import { useStableTrait } from '../utils/use-stable-pair';
+import { useWorld } from '../world/use-world';
 
 export function useTraitEffect<T extends Trait>(
   target: Entity | World,
@@ -25,36 +26,33 @@ export function useTraitEffect<T extends Trait>(
   trait: T | RelationPair<T>,
   callback: (value: TraitRecord<T> | undefined) => void
 ) {
-  const world = useResolvedWorld(target)!;
+  const contextWorld = useWorld();
+  const world = useMemo(() => (isWorld(target) ? target : contextWorld), [target, contextWorld]);
+  const entity = useMemo(() => (isWorld(target) ? target[$internal].worldEntity : target), [target]);
+  const stableTrait = useStableTrait(trait);
+
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
-  // Pairs are recreated per render, so the effect keys on their relation and target.
-  const pair = trait as RelationPair;
-  const relation = pair[$relationPair] ? pair.relation : trait;
-  const pairTarget = pair[$relationPair] ? pair.target : undefined;
-
   useEffect(() => {
-    const notify = (value: unknown) => callbackRef.current(value as TraitRecord<T> | undefined);
-    let current: Entity | undefined;
-    const update = () => {
-      if (current === undefined) notify(undefined);
-      else if (world.has(current)) notify(readTrait(world, current, trait));
+    const onChangeUnsub = world.onChange(stableTrait, (e) => {
+      if (e === entity) callbackRef.current(e.get(stableTrait));
+    });
+
+    const onAddUnsub = world.onAdd(stableTrait, (e) => {
+      if (e === entity) callbackRef.current(e.get(stableTrait));
+    });
+
+    const onRemoveUnsub = world.onRemove(stableTrait, (e) => {
+      if (e === entity) callbackRef.current(undefined);
+    });
+
+    callbackRef.current(entity.has(stableTrait) ? entity.get(stableTrait) : undefined);
+
+    return () => {
+      onChangeUnsub();
+      onAddUnsub();
+      onRemoveUnsub();
     };
-    const attach = (entity: Entity | undefined) => {
-      current = entity;
-      if (entity !== undefined && world.has(entity)) {
-        return attachTrait(world, entity, trait, notify);
-      }
-    };
-    const stop = subscribeTarget(target, attach, update);
-    try {
-      update();
-    } catch (error) {
-      stop?.();
-      throw error;
-    }
-    return stop;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [world, target, relation, pairTarget, pair.targetQuery]);
+  }, [stableTrait, world, entity]);
 }

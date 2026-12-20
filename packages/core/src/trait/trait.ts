@@ -1,107 +1,79 @@
-import { $internal } from '../internal';
-import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
+import { $internal } from '../common';
+import type { Entity } from '../entity/types';
+import { getEntityId } from '../entity/utils/pack-entity';
+import { setChanged, setPairChanged } from '../query/modifiers/changed';
+import { checkQueryTrackingWithRelations } from '../query/utils/check-query-tracking-with-relations';
+import { checkQueryWithRelations } from '../query/utils/check-query-with-relations';
+import { getOrderedTraitRelation, isOrderedTrait, setupOrderedTraitSync } from '../relation/ordered';
+import { OrderedList } from '../relation/ordered-list';
 import {
-  fromStandardSchema,
-  isStandardJSONSchema,
-  type StandardFields,
-  type StandardJSONSchema,
-} from '../storage/from-standard-schema';
-import { isRequired, resolveSchema } from '../storage/schema';
-import { createStoreFactory } from '../storage/stores';
-import { createTableAccessors } from '../storage/table';
-import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
-import { sharedEmptyMaskTable } from './mask-table';
+  addRelationTarget,
+  getFirstRelationTarget,
+  getRelationData,
+  getRelationTargets,
+  hasRelationPair,
+  hasRelationToTarget,
+  removeAllRelationTargets,
+  removeRelationTarget,
+  setRelationData,
+  setRelationDataAtIndex,
+} from '../relation/relation';
+import type { OrderedRelation, Relation, RelationPair } from '../relation/types';
+import { isRelationPair } from '../relation/utils/is-relation';
+import {
+  createFastSetChangeFunction,
+  createFastSetFunction,
+  createGetFunction,
+  createSetFunction,
+  createStore,
+  getSchemaDefaults,
+  Norm,
+  Schema,
+  StoreType,
+  validateSchema,
+} from '../storage';
+import type { World } from '../world';
+import { incrementWorldBitflag } from '../world/utils/increment-world-bit-flag';
+import { getTraitInstance, hasTraitInstance, setTraitInstance } from './trait-instance';
 import type {
-  RequiresInit,
+  ConfigurableTrait,
+  ExtractStore,
   TagTrait,
   Trait,
-  TraitAccessors,
-  TraitContext,
-  TraitInit,
-  TraitInput,
-  TraitKind,
+  TraitInstance,
+  TraitValue,
 } from './types';
 
+// No reason to create a new object every time a tag trait is created.
 const tagSchema = Object.freeze({});
 let traitId = 0;
 
-type ConvertedTrait<S> =
-  S extends Record<string, never> ? TagTrait : S extends TraitSchema ? Trait<Norm<S>> : never;
-
-function createTrait(schema?: Record<string, never>): TagTrait;
-function createTrait<Input extends object, Output extends object>(
-  schema: StandardJSONSchema<Input, Output>
-): ConvertedTrait<StandardFields<Input, Output>>;
-function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
-function createTrait(schema: TraitSchema | StandardJSONSchema = tagSchema): Trait {
-  if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);
-  // A plain trait starts in the tables unless setStorage declares otherwise.
-  return createTraitDefinition(schema, 'trait', undefined, 'table', false);
-}
-
-export const trait = createTrait;
-
-/**
- * The kind controls membership. The schema's type and the storage choose the accessors unless
- * the caller provides them.
- */
-export function createTraitDefinition<S extends TraitSchema>(
-  schema: S,
-  kind: Exclude<TraitKind, 'machine'>,
-  accessors?: TraitAccessors<S>,
-  storage: TraitStorage = 'sparse',
-  pinned = true
-): Trait<Norm<S>> {
+function createTrait(schema?: undefined | Record<string, never>): TagTrait;
+function createTrait<S extends Schema>(schema: S): Trait<Norm<S>>;
+function createTrait<S extends Schema>(schema: S = tagSchema as S): Trait<Norm<S>> {
   const isAoS = typeof schema === 'function';
   const isTag = !isAoS && Object.keys(schema).length === 0;
-  const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
+  const traitType: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
 
-  schema = resolveSchema(schema, kind === 'relation');
+  validateSchema(schema);
 
   const id = traitId++;
-  const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
-  const sparse = accessors || table ? undefined : createSchemaAccessors(schema, type);
-  const { add, set, get, getInto, remove, cursor } = (accessors ?? table ?? sparse)!;
-  const context: TraitContext<S> = {
-    id,
-    sharedMask: { slot: -1, users: 0, tables: 0, table: sharedEmptyMaskTable, bit: 0 },
-    sharedStore: undefined,
-    createStore: createStoreFactory(schema),
-    add,
-    set,
-    get,
-    getInto,
-    remove,
-    cursor,
-    storage,
-    pinned,
-    compiled: { table, sparse },
-    storageKey: {},
-    review: undefined,
-    rowAccessors: table?.rowAccessors,
-    // Another kind brings accessors of its own, which say nothing of this.
-    direct: accessors === undefined && storesDirectly(schema, type),
-    registered: false,
-    valueModifiers: undefined,
-    globalModifier: undefined,
-    readModifier: undefined,
-    globalReadModifier: undefined,
-    createRecord: undefined,
-    onRegister: undefined,
-    machine: undefined,
-    relation: null,
-    kind,
-    identifier: undefined,
-    type,
-    required: (isRequired(schema) || Object.values(schema).some(isRequired)) as RequiresInit<S>,
-  };
-  const Trait = Object.assign(
-    (params: TraitInit<Norm<S>>): [Trait<Norm<S>>, TraitInit<Norm<S>>] => [Trait, params],
-    { [$internal]: context }
-  ) as unknown as Trait<Norm<S>>;
+  const Trait = Object.assign((params: TraitValue<Norm<S>>) => [Trait, params], {
+    [$internal]: {
+      id: id,
+      set: createSetFunction[traitType](schema),
+      fastSet: createFastSetFunction[traitType](schema),
+      fastSetWithChangeDetection: createFastSetChangeFunction[traitType](schema),
+      get: createGetFunction[traitType](schema),
+      createStore: () => createStore<S>(schema),
+      relation: null,
+      type: traitType,
+    },
+  }) as Trait<Norm<S>>;
 
+  // Add public read-only properties
   Object.defineProperty(Trait, 'id', {
-    value: context.id,
+    value: id,
     writable: false,
     enumerable: true,
     configurable: false,
@@ -114,125 +86,438 @@ export function createTraitDefinition<S extends TraitSchema>(
     configurable: false,
   });
 
-  // Shared getter keeps fast properties and the same hidden class when storage promotes.
-  Object.defineProperty(Trait, 'storage', {
-    get: getTraitStorage,
-    enumerable: true,
-    configurable: false,
-  });
-
-  Object.defineProperty(Trait, 'setStorage', {
-    value: setTraitStorage,
-    writable: false,
-    enumerable: false,
-    configurable: false,
-  });
-
   return Trait;
 }
 
-/** Relations and identifiers use a backing trait for presence, queries and subscriptions. */
-export function resolveTrait(input: TraitInput): Trait {
-  const context = input[$internal];
-  return ('trait' in context ? context.trait : input) as Trait;
+export const trait = createTrait;
+
+export function registerTrait(world: World, trait: Trait) {
+  const ctx = world[$internal];
+  const traitCtx = trait[$internal];
+
+  const data: TraitInstance = {
+    generationId: ctx.entityMasks.length - 1,
+    bitflag: ctx.bitflag,
+    trait,
+    store: traitCtx.createStore(),
+    queries: new Set(),
+    trackingQueries: new Set(),
+    notQueries: new Set(),
+    relationQueries: new Set(),
+    schema: trait.schema,
+    changeSubscriptions: new Set(),
+    addSubscriptions: new Set(),
+    removeSubscriptions: new Set(),
+  };
+
+  // Add trait to the world.
+  setTraitInstance(ctx.traitInstances, trait, data);
+  world.traits.add(trait);
+
+  // Track relations
+  if (traitCtx.relation) ctx.relations.add(traitCtx.relation);
+
+  // This ensures nested trait registrations get different bitflags.
+  incrementWorldBitflag(world);
+
+  // Setup ordered trait sync if this is an ordered trait
+  if (isOrderedTrait(trait)) setupOrderedTraitSync(world, trait);
 }
 
-function requirePair(): never {
-  throw new Error('Koota: [NO_ACCESSORS] Use a pair to write a relation or identifier.');
+function getOrderedTrait(world: World, entity: Entity, trait: OrderedRelation): OrderedList {
+  const relation = getOrderedTraitRelation(trait);
+  return new OrderedList(world, entity, relation, trait);
 }
 
-/** The backing trait represents membership. Data belongs to the pair. */
-export const pairTraitAccessors: TraitAccessors = {
-  add: requirePair,
-  set: requirePair,
-  get: () => undefined,
-  getInto: () => undefined,
-  remove: requirePair,
-  cursor: undefined,
-};
+export function addTrait(world: World, entity: Entity, ...traits: ConfigurableTrait[]) {
+  for (let i = 0; i < traits.length; i++) {
+    const config = traits[i];
 
-export type WritableContext = { -readonly [K in keyof TraitContext]: TraitContext[K] };
+    // Handle relation pairs
+    if (isRelationPair(config)) {
+      addRelationPair(world, entity, config);
+      continue;
+    }
 
-function getTraitStorage(this: Trait): TraitStorage {
-  return this[$internal].storage;
-}
+    // Get trait and params for regular traits
+    let trait: Trait;
+    let params: Record<string, any> | undefined;
 
-/**
- * Whether the trait domain chooses the trait's storage: a plain trait with none declared. A
- * machine stores its states by entity id itself.
- */
-export function isMovable(context: TraitContext): boolean {
-  return context.kind === 'trait' && !context.pinned && context.machine === undefined;
-}
+    if (Array.isArray(config)) {
+      [trait, params] = config as [Trait, Record<string, any>];
+    } else {
+      trait = config as Trait;
+    }
 
-/**
- * The setStorage method of every trait. It declares where the trait's records live and returns
- * the trait, so it can follow the definition. A storage is either declared before any world uses
- * the trait or left to the trait domain, which moves the trait when its worlds are at rest. A
- * declared storage is final.
- */
-function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
-  const context = this[$internal] as WritableContext;
-  // A machine stores its states by entity id itself.
-  if (context.kind !== 'trait' || context.machine !== undefined) {
-    throw new Error(
-      `Koota: [TRAIT_STORAGE] Only a plain trait has a storage to set. Trait ${this.id}.`
-    );
+    // Add the trait to the entity
+    const data = addTraitToEntity(world, entity, trait);
+    if (!data) continue; // Already had the trait
+
+    // Initialize values
+    const traitCtx = trait[$internal];
+
+    const defaults = isOrderedTrait(trait)
+      ? getOrderedTrait(world, entity, trait)
+      : getSchemaDefaults(data.schema, traitCtx.type);
+
+    if (traitCtx.type === 'aos') {
+      setTrait(world, entity, trait, params ?? defaults, false);
+    } else if (defaults) {
+      setTrait(world, entity, trait, { ...defaults, ...params }, false);
+    } else if (params) {
+      setTrait(world, entity, trait, params, false);
+    }
+
+    // Call add subscriptions after values are set
+    for (const sub of data.addSubscriptions) sub(entity);
   }
-  if (context.registered) {
-    throw new Error(
-      `Koota: [TRAIT_STORAGE] Set a trait's storage before a world uses it. Trait ${this.id}.`
-    );
+}
+
+/**
+ * Add a relation pair to an entity.
+ */
+/* @inline */ function addRelationPair(world: World, entity: Entity, pair: RelationPair) {
+  const relation = pair.relation;
+  const target = pair.target;
+
+  // Only specific targets can be added (not wildcard '*')
+  if (typeof target !== 'number') return;
+
+  const params = pair.params;
+  const relationCtx = relation[$internal];
+  const relationTrait = relationCtx.trait;
+
+  // Ignore if entity already relates to this target
+  // For example, adding Likes(alice) when this pair is already on the entity.
+  if (hasRelationToTarget(world, relation, entity, target)) return;
+
+  // For exclusive relations, remove the old target first
+  if (relationCtx.exclusive) {
+    const oldTarget = getFirstRelationTarget(world, relation, entity);
+    if (oldTarget !== undefined && oldTarget !== target) {
+      const instance = getTraitInstance(world[$internal].traitInstances, relationTrait);
+      if (instance) {
+        for (const sub of instance.removeSubscriptions) sub(entity, oldTarget);
+      }
+      removeRelationTarget(world, relation, entity, oldTarget);
+    }
   }
-  if (context.storage !== storage) {
-    applyStorage(this, context, storage);
-    signalStorage(context);
+
+  let instance = addTraitToEntity(world, entity, relationTrait);
+
+  const targetIndex = addRelationTarget(world, relation, entity, target);
+  if (targetIndex === -1) return; // No-op
+
+  const schema =
+    instance?.schema ?? getTraitInstance(world[$internal].traitInstances, relationTrait)!.schema;
+  const defaults = getSchemaDefaults(schema, relationTrait[$internal].type);
+
+  if (defaults) {
+    setRelationDataAtIndex(world, entity, relation, targetIndex, { ...defaults, ...params });
+  } else if (params) {
+    setRelationDataAtIndex(world, entity, relation, targetIndex, params);
   }
-  context.pinned = true;
-  return this;
+
+  // Fire add subscription for this pair
+  instance = instance ?? getTraitInstance(world[$internal].traitInstances, relationTrait)!;
+  for (const sub of instance.addSubscriptions) sub(entity, target);
+}
+
+export function removeTrait(world: World, entity: Entity, ...traits: (Trait | RelationPair)[]) {
+  for (let i = 0; i < traits.length; i++) {
+    const trait = traits[i];
+
+    if (isRelationPair(trait)) {
+      removeRelationPair(world, entity, trait);
+      continue;
+    }
+
+    if (!hasTrait(world, entity, trait)) continue;
+
+    const traitCtx = trait[$internal];
+
+    if (traitCtx.relation) {
+      // Relation trait: emit per-pair removes, then teardown
+      const instance = getTraitInstance(world[$internal].traitInstances, trait);
+      if (instance) {
+        const targets = getRelationTargets(world, traitCtx.relation, entity);
+        for (const t of targets) {
+          for (const sub of instance.removeSubscriptions) sub(entity, t);
+        }
+      }
+      removeAllRelationTargets(world, traitCtx.relation, entity);
+    } else {
+      // Regular trait: emit generic remove
+      const instance = getTraitInstance(world[$internal].traitInstances, trait);
+      if (instance) {
+        for (const sub of instance.removeSubscriptions) sub(entity);
+      }
+    }
+
+    removeTraitFromEntity(world, entity, trait);
+  }
+}
+
+/* @inline */ function removeRelationPair(world: World, entity: Entity, pair: RelationPair) {
+  const relation = pair.relation;
+  const target = pair.target;
+  const relationTrait = relation[$internal].trait;
+
+  if (!hasTrait(world, entity, relationTrait)) return;
+
+  const instance = getTraitInstance(world[$internal].traitInstances, relationTrait);
+
+  if (target === '*') {
+    if (instance) {
+      const targets = getRelationTargets(world, relation, entity);
+      for (const t of targets) {
+        for (const sub of instance.removeSubscriptions) sub(entity, t);
+      }
+    }
+    removeAllRelationTargets(world, relation, entity);
+    removeTraitFromEntity(world, entity, relationTrait);
+    return;
+  }
+
+  if (typeof target === 'number') {
+    if (instance) {
+      for (const sub of instance.removeSubscriptions) sub(entity, target);
+    }
+
+    const { removedIndex, wasLastTarget } = removeRelationTarget(world, relation, entity, target);
+    if (removedIndex === -1) return;
+
+    if (wasLastTarget) removeTraitFromEntity(world, entity, relationTrait);
+  }
 }
 
 /**
- * Advances when a trait changes its storage. Whatever is compiled or bound against where a trait
- * is stored notes the epoch it was made in and is made again when it is used in a later one.
+ * Remove a relation target and clean up the base trait if it was the last target.
+ * This is used by entity destruction to ensure proper cleanup.
  */
-export let storageEpoch = 0;
+export function cleanupRelationTarget(
+  world: World,
+  relation: Relation<Trait>,
+  entity: Entity,
+  target: Entity
+): void {
+  const relationTrait = relation[$internal].trait;
 
-/**
- * Swaps the accessors of a trait for those of another storage. The accessors of a storage are
- * compiled once for the trait and shared by every world that stores it that way.
- */
-export function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
-  const schema = trait.schema as TraitSchema;
-  const compiled = context.compiled;
-  const table =
-    storage === 'table' ? (compiled.table ??= createTableAccessors(schema, context.type)) : undefined;
-  const { add, set, get, getInto, remove, cursor } =
-    table ?? (compiled.sparse ??= createSchemaAccessors(schema, context.type));
-  Object.assign(context, { add, set, get, getInto, remove, cursor });
-  context.storage = storage;
-  context.rowAccessors = table?.rowAccessors;
+  const instance = getTraitInstance(world[$internal].traitInstances, relationTrait);
+  if (instance) {
+    for (const sub of instance.removeSubscriptions) sub(entity, target);
+  }
+
+  const { removedIndex, wasLastTarget } = removeRelationTarget(world, relation, entity, target);
+  if (removedIndex === -1) return;
+
+  if (wasLastTarget) removeTraitFromEntity(world, entity, relationTrait);
+}
+
+export function hasTrait(world: World, entity: Entity, trait: Trait): boolean {
+  const ctx = world[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (!instance) return false;
+
+  const { generationId, bitflag } = instance;
+  const eid = getEntityId(entity);
+  const mask = ctx.entityMasks[generationId][eid];
+
+  return (mask & bitflag) === bitflag;
+}
+
+export /* @inline @pure */ function getStore<C extends Trait = Trait>(
+  world: World,
+  trait: C
+): ExtractStore<C> {
+  const ctx = world[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, trait)!;
+  return instance.store as ExtractStore<C>;
+}
+
+export function setTrait(
+  world: World,
+  entity: Entity,
+  trait: Trait | RelationPair,
+  value: any,
+  triggerChanged = true
+) {
+  if (isRelationPair(trait)) return setTraitForPair(world, entity, trait, value, triggerChanged);
+  return setTraitForTrait(world, entity, trait, value, triggerChanged);
+}
+
+export function getTrait(world: World, entity: Entity, trait: Trait | RelationPair) {
+  if (isRelationPair(trait)) return getTraitForPair(world, entity, trait);
+  return getTraitForTrait(world, entity, trait);
 }
 
 /**
- * The one signal that a trait has changed storage, sent once its records are where they now
- * live. The epoch says some trait moved, and the trait's new key says which.
+ * Get trait data for a relation pair.
  */
-export function signalStorage(context: WritableContext) {
-  context.storageKey = {};
-  storageEpoch++;
+/* @inline @pure */ function getTraitForPair(world: World, entity: Entity, pair: RelationPair) {
+  const relation = pair.relation as Relation<Trait>;
+  const target = pair.target;
+
+  if (!hasRelationPair(world, entity, pair)) return undefined;
+  if (typeof target !== 'number') return undefined;
+
+  return getRelationData(world, entity, relation, target);
 }
 
 /**
- * Stores a trait by entity id from here on, when it is still free to move: no world uses it yet
- * and setStorage has not been called on it. A machine does this to its states, which come and go
- * on an entity by design.
+ * Get trait data for a regular trait.
  */
-export function storeByEntity(trait: Trait): boolean {
-  const context = trait[$internal] as WritableContext;
-  if (context.storage === 'sparse') return true;
-  if (context.pinned || context.registered) return false;
-  applyStorage(trait, context, 'sparse');
-  signalStorage(context);
-  return true;
+/* @inline @pure */ function getTraitForTrait(world: World, entity: Entity, trait: Trait) {
+  if (!hasTrait(world, entity, trait)) return undefined;
+
+  const traitCtx = trait[$internal];
+  const store = getStore(world, trait);
+  const data = traitCtx.get(getEntityId(entity), store);
+
+  return data;
+}
+
+/**
+ * Set trait data for a relation pair.
+ */
+/* @inline */ function setTraitForPair(
+  world: World,
+  entity: Entity,
+  pair: RelationPair,
+  value: any,
+  triggerChanged: boolean
+) {
+  const relation = pair.relation as Relation<Trait>;
+  const target = pair.target;
+
+  if (typeof target !== 'number') return;
+
+  setRelationData(world, entity, relation, target, value);
+  if (triggerChanged) setPairChanged(world, entity, relation[$internal].trait, target);
+}
+
+/**
+ * Set trait data for a regular trait.
+ */
+/* @inline */ function setTraitForTrait(
+  world: World,
+  entity: Entity,
+  trait: Trait,
+  value: any,
+  triggerChanged: boolean
+) {
+  const ctx = trait[$internal];
+  const store = getStore(world, trait);
+  const index = getEntityId(entity);
+
+  // A short circuit is more performance than an if statement which creates a new code statement.
+  value instanceof Function && (value = value(ctx.get(index, store)));
+
+  ctx.set(index, store, value);
+  triggerChanged && setChanged(world, entity, trait);
+}
+
+/**
+ * Core logic for adding a trait to an entity.
+ */
+/* @inline */ function addTraitToEntity(
+  world: World,
+  entity: Entity,
+  trait: Trait
+): TraitInstance | undefined {
+  // Exit early if the entity already has the trait
+  if (hasTrait(world, entity, trait)) return undefined;
+
+  const ctx = world[$internal];
+
+  // Register the trait if it's not already registered
+  if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(world, trait);
+
+  const instance = getTraitInstance(ctx.traitInstances, trait)!;
+  const { generationId, bitflag, queries, trackingQueries } = instance;
+
+  // Add bitflag to entity bitmask
+  const eid = getEntityId(entity);
+  ctx.entityMasks[generationId][eid] |= bitflag;
+
+  // Set the entity as dirty
+  for (const dirtyMask of ctx.dirtyMasks.values()) {
+    if (!dirtyMask[generationId]) dirtyMask[generationId] = [];
+    dirtyMask[generationId][eid] |= bitflag;
+  }
+
+  // Update non-tracking queries (no event data needed)
+  for (const query of queries) {
+    query.toRemove.remove(entity);
+    // Use checkQueryWithRelations if query has relation filters, otherwise use checkQuery
+    const match =
+      query.relationFilters && query.relationFilters.length > 0
+        ? checkQueryWithRelations(world, query, entity)
+        : query.check(world, entity);
+    if (match) query.add(entity);
+    else query.remove(world, entity);
+  }
+
+  // Update tracking queries (with event data)
+  for (const query of trackingQueries) {
+    query.toRemove.remove(entity);
+    // Use checkQueryTrackingWithRelations if query has relation filters, otherwise use checkQueryTracking
+    const match =
+      query.relationFilters && query.relationFilters.length > 0
+        ? checkQueryTrackingWithRelations(world, query, entity, 'add', generationId, bitflag)
+        : query.checkTracking(world, entity, 'add', generationId, bitflag);
+    if (match) query.add(entity);
+    else query.remove(world, entity);
+  }
+
+  // Add trait to entity internally
+  ctx.entityTraits.get(entity)!.add(trait);
+
+  return instance;
+}
+
+/**
+ * Core logic for removing a trait from an entity.
+ * Does not emit remove subscriptions — callers handle emission.
+ */
+function removeTraitFromEntity(world: World, entity: Entity, trait: Trait): void {
+  if (!hasTrait(world, entity, trait)) return;
+
+  const ctx = world[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, trait)!;
+  const { generationId, bitflag, queries, trackingQueries } = instance;
+
+  // Remove bitflag from entity bitmask
+  const eid = getEntityId(entity);
+  ctx.entityMasks[generationId][eid] &= ~bitflag;
+
+  // Set the entity as dirty
+  for (const dirtyMask of ctx.dirtyMasks.values()) {
+    dirtyMask[generationId][eid] |= bitflag;
+  }
+
+  // Update non-tracking queries
+  for (const query of queries) {
+    // Use checkQueryWithRelations if query has relation filters, otherwise use checkQuery
+    const match =
+      query.relationFilters && query.relationFilters.length > 0
+        ? checkQueryWithRelations(world, query, entity)
+        : query.check(world, entity);
+    if (match) query.add(entity);
+    else query.remove(world, entity);
+  }
+
+  // Update tracking queries (with event data)
+  for (const query of trackingQueries) {
+    // Use checkQueryTrackingWithRelations if query has relation filters, otherwise use checkQueryTracking
+    const match =
+      query.relationFilters && query.relationFilters.length > 0
+        ? checkQueryTrackingWithRelations(world, query, entity, 'remove', generationId, bitflag)
+        : query.checkTracking(world, entity, 'remove', generationId, bitflag);
+    if (match) query.add(entity);
+    else query.remove(world, entity);
+  }
+
+  // Remove trait from entity internally
+  ctx.entityTraits.get(entity)!.delete(trait);
 }
