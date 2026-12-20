@@ -9,7 +9,7 @@ import pigUrl from '../../../assets/pig.glb?url';
 import { BoxColliderDebug } from './collider-debug';
 import { BoxCollider, Velocity } from '../../physics/traits';
 import { Position } from '../../transform';
-import { captureRef } from './capture-ref';
+import { captureRef } from '../capture-ref';
 import { IsWalking } from '../../characters/traits';
 import { Pig } from '../../pigs/traits';
 

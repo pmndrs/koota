@@ -6,7 +6,7 @@ import { RepeatWrapping } from 'three';
 import grassImg from '../../../assets/grass.jpg';
 import { itemActions } from '../../items/actions';
 import { Position } from '../../transform';
-import { captureRef } from './capture-ref';
+import { captureRef } from '../capture-ref';
 import { Ground } from '../../terrain/traits';
 
 export function GroundRenderer() {

@@ -12,7 +12,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules or unmapped components [falls back to shared worlds](#javascript-modules). For HMR alone, use `koota({ isolated: false })`. Query and callback [optimizations](#optimizing-systems) are opt-in in either mode.
+The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules or unmapped components [falls back to shared worlds](#javascript-modules). For HMR alone, use `koota({ isolated: false })`.
 
 ## Hot module replacement (HMR)
 
@@ -179,60 +179,6 @@ The plugin replaces these subscriptions on save and unsubscribes when Vite drops
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.
 
-## Optimizing systems
-
-Opt in with `koota({ optimize: true })` to optimize systems in browser development and production builds. The production output uses Koota's regular APIs. It contains no HMR client or development metadata.
-
-```ts
-import { system, trait } from 'koota'
-
-const Position = trait({ x: 0 })
-const Velocity = trait({ x: 1 })
-
-export const move = system((world) => {
-  world.query(Position, Velocity).each((position, velocity) => {
-    position.x += velocity.x
-  })
-})
-```
-
-The plugin can turn that system into the equivalent of the following code.
-
-```js
-const moving = createQuery(Position, R(Velocity))
-const advance = (position, velocity) => {
-  position.x += velocity.x
-}
-
-export const move = system((world) => {
-  world.query(moving).each(advance)
-})
-```
-
-The key is shared, and every call still queries the world passed to the system. A callback that reads a system argument like `dt` stays inside the system. A key can be lifted even when its callback stays local.
-
-The plugin looks inside functions passed directly to top-level `system()` declarations. It recognizes earlier `const` definitions in the same file and direct named imports from relative files that declare their own traits and import only Koota at runtime. It can reuse static terms in `query`, `queryFirst` and `select`. Dynamic relation targets, tracking readers and user predicates keep their original evaluation.
-
-In this example the callback only reads `velocity.x`, so the plugin can infer `R(Velocity)`. The walk can skip change detection for that input. A cursor passed to a helper, assigned to an alias or written through stays writable. Inference is limited to standalone walks on a direct query. If sparse storage could change the order, the callback must use only its row parameters and capture nothing.
-
-When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples, dynamic indices and reads from other entities keep their original behavior.
-
-A standalone `forEach` can use `each` with read-only cursors, `Self` and an optional `Index` when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time.
-
-For running totals, the plugin can move a number into a field that the engine can store unboxed. Each system call gets its own total, even across nested calls and worlds.
-
-```ts
-export const weigh = system((world) => {
-  let total = 0
-  world.query(Mass).each((mass) => {
-    total += mass.value
-  })
-  return total
-})
-```
-
-Use a separate `let` declaration initialized with a number at the top level of the system body. The plugin recognizes `+=`, `-=`, `*=`, `/=`, `++` and `--` inside synchronous `each` and `forEach` callbacks. Reassignment elsewhere or capture by another function leaves the variable alone.
-
 ## Compiling for isolated worlds
 
 Keep importing from `koota` and include your client source in one TypeScript project. The plugin follows project references such as a root `tsconfig.json` pointing to `tsconfig.app.json`.
@@ -288,5 +234,3 @@ The plugin compiles the script and markup of a component when TypeScript can rea
 The same rules apply as in TypeScript. Keep one `World` in scope of the component, such as an import or `const world = useWorld()`. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` component moves the client to shared worlds with the same warning as a JavaScript module.
 
 Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.
-
-You can combine `isolated` with `optimize`. Scalar reads from the current row can still use its cursor. For repeated lookups of other entities, a read-only query view can be faster than `world.get`. Use it when you know the entity belongs to the view and can consume the cursor before the next lookup.

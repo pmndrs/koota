@@ -121,10 +121,9 @@ it('keeps two games independent with and without the compiler', async () => {
   expect(plain.result.games).toEqual(
     [4, 14].map((x) => [x, 'player', 1, true, true, true, 2, true, false])
   );
-  for (const { plugins, isolated, optimize } of [
-    { plugins: koota(), isolated: true, optimize: false },
-    { plugins: koota({ optimize: true }), isolated: true, optimize: true },
-    { plugins: koota({ isolated: false, optimize: true }), isolated: false, optimize: true },
+  for (const { plugins, isolated } of [
+    { plugins: koota(), isolated: true },
+    { plugins: koota({ isolated: false }), isolated: false },
   ]) {
     const { result, code } = await run(source, plugins);
     expect(result.games).toEqual(plain.result.games);
@@ -132,10 +131,6 @@ it('keeps two games independent with and without the compiler', async () => {
     expect(code.includes('installEntityMethods')).toBe(!isolated);
     // Exercise a collision without requiring shared worlds to allocate distinct handles.
     if (isolated) expect(result.sameId).toBe(true);
-    if (optimize) {
-      expect(code).toMatch(/p\.x \+= p\.x/);
-      expect(code).toMatch(/\.each\(__koota_*\d+\)/);
-    }
   }
 });
 

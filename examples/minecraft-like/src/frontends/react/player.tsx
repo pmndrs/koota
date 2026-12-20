@@ -12,7 +12,7 @@ import { HeldBy, Item, ToolSwing } from '../../items/traits';
 import { BoxColliderDebug } from './collider-debug';
 import { BoxCollider, Velocity } from '../../physics/traits';
 import { Position } from '../../transform';
-import { captureRef } from './capture-ref';
+import { captureRef } from '../capture-ref';
 import { IsRiding, IsWalking } from '../../characters/traits';
 import { Player } from '../../player/traits';
 

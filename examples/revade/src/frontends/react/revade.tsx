@@ -13,9 +13,9 @@ import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
 import { updateTime } from '../../time/systems';
 import { ExplosionParticles } from './explosion-particles';
-import { attachKeyboard } from './keyboard';
-import { renderFrame } from './schedule';
-import { SceneObject } from './traits';
+import { attachKeyboard } from '../keyboard';
+import { renderFrame } from '../schedule';
+import { SceneObject } from '../traits';
 
 export function Revade() {
   const fps = useActions(fpsActions);
