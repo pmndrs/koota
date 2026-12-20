@@ -1,22 +1,21 @@
 import type { Entity } from '../entity/types';
-import type { Identifier } from '../identifier/types';
-import type { TrackingModifierFactory } from '../query/types';
+import type { QueryParameter } from '../query/types';
 import type { Relation } from '../relation/types';
+import type { Column } from '../storage/types';
 import type { Trait } from '../trait/types';
 
-/**
- * The definitions a saved world is made of, each under the name the save knows it by. A name is
- * the app's to choose and outlives the process, so a definition can move or be renamed in code
- * and still find its data.
- */
-export type SaveDefinitions = Record<
-  string,
-  Trait | Relation<Trait> | Identifier | TrackingModifierFactory<'added' | 'changed'>
->;
+/** What the app tells a save about its traits. */
+export type SaveOptions = {
+  /**
+   * The traits whose records hold what lives outside the world, such as an object of a renderer.
+   * A save keeps the same objects and a load gives them back, where it copies any other.
+   */
+  shared?: (Trait | Relation<Trait>)[];
+};
 
 /** What a save keeps of one trait of the world. */
 export type SavedTrait = {
-  name: string;
+  trait: Trait;
   /** The storage the world had chosen for it and what its next choice reads. */
   storage: 'table' | 'sparse';
   removes: number;
@@ -29,7 +28,7 @@ export type SavedTrait = {
  * order, where a tuple takes as many places as it has elements. Any other trait that keeps
  * records is kept as its records in row order, and a trait that keeps none as null.
  */
-export type SavedColumns = unknown[] | { [field: string]: unknown[] } | null;
+export type SavedColumns = unknown[] | { [field: string]: Column } | null;
 
 /** One table: its traits as places in the trait list, its entities in row order and their values. */
 export type SavedTable = {
@@ -74,20 +73,14 @@ export type SavedOrder = {
 /** A table of stamps by entity page, with null for a page nothing was recorded in. */
 export type SavedPages = (number[] | null)[];
 
-/** A query term by the names of its definitions. */
-export type SavedTerm =
-  | { t: string }
-  | { r: string; to: Entity | '*' }
-  | { k: string; key: string | number }
-  | { m: string; of: SavedTerm[] };
-
 /** What the world's tracking queries have yet to report. */
 export type SavedTracking = {
   /** The world's read count, which every stamp is a value of. */
   reads: number;
   stamps: { trait: number; added: SavedPages | null; changed: SavedPages | null }[];
   readers: {
-    terms: SavedTerm[];
+    /** The terms of the reader's query, which finds the same query again. */
+    parameters: QueryParameter[];
     born: number;
     last: number;
     seen: SavedPages;
@@ -98,14 +91,13 @@ export type SavedTracking = {
 };
 
 /**
- * Everything a world holds, as plain data. Apart from the records of the app's own traits it is
- * numbers, strings, arrays and plain objects, so JSON and structured clone both carry it. It
- * names definitions and keeps entity handles as they were, so it loads into another process that
- * has the same definitions under the same names.
+ * Everything a world holds, kept in memory. It names traits by themselves and keeps entity
+ * handles as they were, so it loads into the world it was saved from or another of the process.
  */
 export type SavedWorld = {
-  version: 1;
   traits: SavedTrait[];
+  /** The traits whose objects the save shares with the world. */
+  shared: Set<Trait>;
   /** Every handle of the index: the live entities, then the next handle of each freed id. */
   handles: Entity[];
   alive: number;

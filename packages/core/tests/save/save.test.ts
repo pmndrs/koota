@@ -22,18 +22,16 @@ describe('saved worlds', () => {
   const Owes = relation({ store: { amount: 0 } });
   const Name = identifier();
   const Added = createAdded();
-  const definitions = { Position, Sleeping, Inventory, ChildOf, Owes, Name, Added };
 
-  it('loads into a new world of the same definitions, as another process does', () => {
+  it('loads into a new world', () => {
     const world = createIsolatedWorld();
     const parent = world.spawn(Position({ x: 1, y: 2 }), Name('parent'));
     const child = world.spawn(Position, Sleeping, ChildOf(parent), Owes(parent, { amount: 5 }));
     world.add(child, Inventory({ items: ['key'] }));
     world.destroy(world.spawn(Position));
 
-    const text = JSON.stringify(saveWorld(world, definitions));
     const restarted = createIsolatedWorld();
-    loadWorld(restarted, JSON.parse(text), definitions);
+    loadWorld(restarted, saveWorld(world));
 
     expect(restarted.entities).toEqual(world.entities);
     expect(restarted.get(parent, Position)).toEqual({ x: 1, y: 2 });
@@ -58,7 +56,7 @@ describe('saved worlds', () => {
     world.onAdd(Position, whenSettled(refresh));
 
     const kept = world.spawn(Position({ x: 1, y: 1 }), Inventory({ items: ['map'] }));
-    const saved = saveWorld(world, definitions);
+    const saved = saveWorld(world);
 
     world.set(kept, Position, { x: 9, y: 9 });
     world.get(kept, Inventory)!.items.push('lamp');
@@ -66,7 +64,7 @@ describe('saved worlds', () => {
     entered.length = 0;
     refresh.mockClear();
 
-    loadWorld(world, saved, definitions);
+    loadWorld(world, saved);
 
     expect(world.has(later)).toBe(false);
     expect(world.get(kept, Position)).toEqual({ x: 1, y: 1 });
@@ -79,7 +77,7 @@ describe('saved worlds', () => {
     expect(entered).toEqual([kept]);
     // The save is still good for another load.
     world.get(kept, Inventory)!.items.push('rope');
-    loadWorld(world, saved, definitions);
+    loadWorld(world, saved);
     expect(world.get(kept, Inventory)).toEqual({ items: ['map'] });
     world.destroy();
   });
@@ -89,50 +87,35 @@ describe('saved worlds', () => {
     const old = world.spawn(Position);
     expect(world.query(Added(Position)).toArray()).toEqual([old]);
     const fresh = world.spawn(Position);
-    const saved = saveWorld(world, definitions);
+    const saved = saveWorld(world);
 
     const restarted = createIsolatedWorld();
-    loadWorld(restarted, saved, definitions);
+    loadWorld(restarted, saved);
     expect(restarted.query(Added(Position)).toArray()).toEqual([fresh]);
     expect(restarted.query(Added(Position)).toArray()).toEqual([]);
   });
 
-  it('carries typed fields, tuples and objects of a table through JSON', () => {
+  it('keeps typed fields, tuples and objects of a table apart from the live world', () => {
     const Body = trait({ mass: f32(1), velocity: f64([0, 0]), tint: [0, 0, 0], tags: () => [''] });
-    const names = { ...definitions, Body };
     const world = createIsolatedWorld();
     const bodies = [1, 2, 3].map((n) =>
       world.spawn(Body({ mass: n, velocity: [n, -n], tint: [n, n, n], tags: [`body ${n}`] }))
     );
     world.destroy(bodies[0]);
+    const before = structuredClone(bodies.slice(1).map((body) => world.get(body, Body)));
+    const saved = saveWorld(world);
 
-    const restarted = createIsolatedWorld();
-    loadWorld(restarted, JSON.parse(JSON.stringify(saveWorld(world, names))), names);
-
-    expect(restarted.query(Body).toArray()).toEqual(world.query(Body).toArray());
     for (const body of bodies.slice(1)) {
-      expect(restarted.get(body, Body)).toEqual(world.get(body, Body));
+      world.set(body, Body, { mass: 9, velocity: [9, 9], tint: [9, 9, 9] });
+      world.get(body, Body)!.tags.push('late');
     }
+    loadWorld(world, saved);
+
+    expect(world.query(Body).toArray()).toEqual([bodies[2], bodies[1]]);
+    expect(bodies.slice(1).map((body) => world.get(body, Body))).toEqual(before);
   });
 
-  it('loads into a definition that changed, field by field', () => {
-    const world = createIsolatedWorld();
-    const entity = world.spawn(Position({ x: 3, y: 4 }));
-    const saved = saveWorld(world, definitions);
-
-    const Moved = trait({ x: 0, z: 7 });
-    const restarted = createIsolatedWorld();
-    loadWorld(restarted, saved, { ...definitions, Position: Moved });
-    expect(restarted.get(entity, Moved)).toEqual({ x: 3, z: 7 });
-  });
-
-  it('refuses to save an entity that holds a trait without a name', () => {
-    const world = createIsolatedWorld();
-    world.spawn(Position, trait());
-    expect(() => saveWorld(world, definitions)).toThrow(/SAVE_UNNAMED/);
-  });
-
-  it('brings an object of a class back as one and fills the record the world holds', () => {
+  it('keeps an object of a class as one and fills the record the world holds', () => {
     class Grid {
       cells = new Map<number, Entity>();
       at(cell: number) {
@@ -145,28 +128,29 @@ describe('saved worlds', () => {
     const grid = world.get(Cells)!;
     const entity = world.spawn(Cells);
     world.get(entity, Cells)!.cells.set(1, entity);
-    const saved = saveWorld(world, { Cells });
+    const saved = saveWorld(world);
 
     grid.cells.set(7, entity);
-    loadWorld(world, saved, { Cells });
+    world.get(entity, Cells)!.cells.set(2, entity);
+    loadWorld(world, saved);
 
     expect(world.get(Cells)).toBe(grid);
     expect(grid.at(7)).toBeUndefined();
     expect(world.get(entity, Cells)!.at(1)).toBe(entity);
+    expect(world.get(entity, Cells)!.at(2)).toBeUndefined();
   });
 
-  it('leaves a trait stored by entity that no definition names on the entities still alive', () => {
-    const Mounted = trait(() => ({ element: 'div' })).setStorage('sparse');
+  it('gives back the same object of a shared trait, on the entities that held it', () => {
+    const Mounted = trait(() => ({ element: 'div' }));
     const world = createIsolatedWorld();
-    const entity = world.spawn(Position({ x: 1 }));
-    const saved = saveWorld(world, { Position });
-
     const view = { element: 'canvas' };
-    world.add(entity, Mounted(view));
+    const entity = world.spawn(Position({ x: 1 }), Mounted(view));
+    const saved = saveWorld(world, { shared: [Mounted] });
+
     world.set(entity, Position, { x: 9 });
+    world.remove(entity, Mounted);
     const later = world.spawn(Position, Mounted);
-    expect(saveWorld(world, { Position }).sparse).toEqual([]);
-    loadWorld(world, saved, { Position });
+    loadWorld(world, saved);
 
     expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
     expect(world.get(entity, Mounted)).toBe(view);

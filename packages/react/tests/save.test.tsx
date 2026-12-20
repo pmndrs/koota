@@ -16,7 +16,7 @@ describe('a loaded world', () => {
     const Position = trait({ x: 0 });
     const world = createWorld();
     const first = world.spawn(Position({ x: 1 }));
-    const saved = saveWorld(world, { Position });
+    const saved = saveWorld(world);
     let entities: Entity[] = null!;
     let position: { x: number } | undefined;
 
@@ -42,7 +42,7 @@ describe('a loaded world', () => {
     expect(entities.length).toBe(2);
     expect(position).toEqual({ x: 5 });
 
-    await act(async () => loadWorld(world, saved, { Position }));
+    await act(async () => loadWorld(world, saved));
     expect(entities).toEqual([first]);
     expect(position).toEqual({ x: 1 });
 

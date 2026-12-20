@@ -132,7 +132,7 @@ export type { World } from './world/types';
 export { createWorld } from './world/world';
 export { whenSettled } from './command/settled';
 export { loadWorld, saveWorld } from './save/save';
-export type { SaveDefinitions, SavedWorld } from './save/types';
+export type { SaveOptions, SavedWorld } from './save/types';
 
 /** @deprecated Use $query instead. */
 export { $query as $queryRef } from './query/query';

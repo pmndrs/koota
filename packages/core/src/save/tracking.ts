@@ -1,23 +1,7 @@
-import { $identifier, isIdentifierPair } from '../identifier/identifier';
-import type { Identifier } from '../identifier/types';
-import { $internal } from '../internal';
-import { Not, Or } from '../query/modifiers';
-import { isModifier } from '../query/query';
 import { ensureInlineQuery } from '../query/registry';
-import type { QueryParameter } from '../query/types';
-import { $relation, isRelationPair } from '../relation/relation';
-import type { Relation } from '../relation/types';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { SavedPages, SavedTerm, SavedTracking } from './types';
-
-/** What a load needs to find definitions by name and a save to name them. */
-export type TrackingNames = {
-  /** A trait's saved name. */
-  names: Map<Trait, string>;
-  /** A tracking modifier's saved name by the type its modifiers carry. */
-  trackers: Map<string, string>;
-};
+import type { SavedPages, SavedTracking } from './types';
 
 function savePages(pages: Float64Array[]): SavedPages {
   const saved: SavedPages = [];
@@ -36,64 +20,11 @@ function loadPages(saved: SavedPages, into: Float64Array[]) {
 }
 
 /**
- * A query term by the names of its definitions, or null for a term a save cannot name, such as
- * a value test, whose predicate is a function.
- */
-function describeTerm(term: unknown, { names, trackers }: TrackingNames): SavedTerm | null {
-  if (isModifier(term)) {
-    const kind = term.type === 'not' || term.type === 'or' ? term.type : trackers.get(term.type);
-    if (kind === undefined) return null;
-    const inputs = [...term.traits, ...(term.pairs ?? []), ...(term.modifiers ?? [])];
-    const of: SavedTerm[] = [];
-    for (const input of inputs) {
-      const described = describeTerm(input, { names, trackers });
-      if (described === null) return null;
-      of.push(described);
-    }
-    return { m: kind, of };
-  }
-  if (isRelationPair(term)) {
-    const name = names.get(term.relation[$internal].trait);
-    if (name === undefined || term.target === undefined) return null;
-    return { r: name, to: term.target };
-  }
-  if (isIdentifierPair(term)) {
-    const name = names.get(term.identifier[$internal].trait);
-    return name === undefined ? null : { k: name, key: term.target };
-  }
-  if (typeof term !== 'function') return null;
-  const trait =
-    $relation in term || $identifier in term
-      ? (term as unknown as Relation<Trait> | Identifier)[$internal].trait
-      : (term as Trait);
-  const name = names.get(trait);
-  return name === undefined ? null : { t: name };
-}
-
-function buildTerm(
-  term: SavedTerm,
-  traits: Map<string, Trait>,
-  trackers: Map<string, (...inputs: any[]) => QueryParameter>
-): QueryParameter {
-  if ('t' in term) return traits.get(term.t)!;
-  if ('r' in term) return traits.get(term.r)![$internal].relation!(term.to as never);
-  if ('k' in term) return traits.get(term.k)![$internal].identifier!(term.key);
-  const inputs = term.of.map((input) => buildTerm(input, traits, trackers));
-  if (term.m === 'not') return Not(...(inputs as never[]));
-  if (term.m === 'or') return Or(...(inputs as never[]));
-  return trackers.get(term.m)!(...inputs);
-}
-
-/**
  * Saves what the world's tracking queries have yet to report. A tracking read is a write to the
  * world: it moves the count the next read starts from. So a reader is part of what a world holds,
- * kept under the names of the terms of its query.
+ * kept with the terms of its query.
  */
-export function saveTracking(
-  ctx: WorldContext,
-  places: Map<TraitInstance, number>,
-  naming: TrackingNames
-): SavedTracking {
+export function saveTracking(ctx: WorldContext, places: Map<TraitInstance, number>): SavedTracking {
   const stamps: SavedTracking['stamps'] = [];
   for (const [instance, place] of places) {
     const { addedStamps, changedStamps } = instance;
@@ -108,17 +39,8 @@ export function saveTracking(
   for (const query of ctx.queriesHashMap.values()) {
     const reader = query.reader;
     if (reader === null) continue;
-    const terms: SavedTerm[] = [];
-    for (const parameter of query.parameters) {
-      // A term that only selects what a walk is handed is no part of what the query matches.
-      if (isModifier(parameter) && /^(self|index|row)$/.test(parameter.type)) continue;
-      const term = describeTerm(parameter, naming);
-      if (term === null) break;
-      terms.push(term);
-    }
-    if (terms.length === 0) continue;
     readers.push({
-      terms,
+      parameters: query.parameters,
       born: reader.born,
       last: reader.last,
       seen: savePages(reader.seen),
@@ -143,18 +65,9 @@ export function saveTracking(
  * readers read. The queries exist from the load on, so what happens before the app next asks
  * for one is recorded for it.
  */
-export function loadTracking(
-  ctx: WorldContext,
-  saved: SavedTracking,
-  instances: TraitInstance[],
-  traits: Map<string, Trait>,
-  trackers: Map<string, (...inputs: any[]) => QueryParameter>
-) {
-  for (const { terms, born, last, seen, pairs, touched } of saved.readers) {
-    const query = ensureInlineQuery(
-      ctx,
-      terms.map((term) => buildTerm(term, traits, trackers))
-    );
+export function loadTracking(ctx: WorldContext, saved: SavedTracking, instances: TraitInstance[]) {
+  for (const { parameters, born, last, seen, pairs, touched } of saved.readers) {
+    const query = ensureInlineQuery(ctx, parameters);
     const reader = query.reader!;
     reader.born = born;
     reader.last = last;
