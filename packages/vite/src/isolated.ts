@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import MagicString from 'magic-string';
 import * as ts from 'typescript/ast';
 import { API, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
@@ -10,7 +9,8 @@ function kootaSymbols({ program, checker }: Project) {
     if (!file) continue;
     for (const node of file.statements) {
       if (
-        !ts.isImportDeclaration(node) ||
+        !(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ||
+        !node.moduleSpecifier ||
         !ts.isStringLiteral(node.moduleSpecifier) ||
         node.moduleSpecifier.text !== 'koota'
       )
@@ -34,18 +34,19 @@ function kootaSymbols({ program, checker }: Project) {
   throw Error('[koota] No typed Koota imports found in this project.');
 }
 
-export function createCompiler(root: string) {
+export function createCompiler(root: string, entry: string) {
   const api = new API({ cwd: root });
   try {
-    const config = join(root, 'tsconfig.json');
-    const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config);
-    if (!project) throw Error(`[koota] Isolated compilation requires ${config}.`);
+    // Let TypeScript follow project references to the config that owns the client.
+    const project = api.createSnapshot({ openFiles: [entry] }).getDefaultProjectForFile(entry);
+    if (!project?.configFileName)
+      throw Error(`[koota] Include ${entry} in a tsconfig.json or use koota({ isolated: false }).`);
     const koota = kootaSymbols(project);
     return {
       close: () => api.close(),
       transform(code: string, id: string) {
         const file = project.program.getSourceFile(id);
-        if (!file) throw Error(`[koota] Include ${id} in ${config}.`);
+        if (!file) throw Error(`[koota] Include ${id} in ${project.configFileName}.`);
         if (code !== file.text)
           throw Error(`[koota] Isolated compilation needs original TypeScript in ${id}.`);
         return compile(file, project, koota);

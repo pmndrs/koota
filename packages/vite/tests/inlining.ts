@@ -55,7 +55,7 @@ async function check(reduce: boolean) {
       root,
       configFile: false,
       logLevel: 'error',
-      plugins: [koota({ optimize })],
+      plugins: [koota({ optimize, isolated: false })],
       resolve: { alias: { koota: resolve(import.meta.dirname, '../../core/src/index.ts') } },
       build: {
         minify: false,

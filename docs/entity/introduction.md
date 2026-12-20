@@ -4,7 +4,7 @@ description: Entity API
 nav: 2
 ---
 
-An entity is a thing in your world. It holds no data of its own. It is a number that traits are attached to, and its methods read and write those traits in the world it was spawned in.
+An entity is a numeric handle for a thing in your world. Its methods read and write traits in the world that spawned it. Always use it with that world, since another world can use the same number for a different entity.
 
 ```js
 const entity = world.spawn(Position)
@@ -143,7 +143,9 @@ world.onChange(entity, Position, (entity) => {})
 
 ## Isolated worlds
 
-Entity methods are installed on `Number.prototype` when the first world is created, and worlds share one table that maps each entity to its world. When your code cannot touch globals, such as a library running inside someone else's app, create your worlds from `koota/isolated` instead.
+Koota works without a compiler. Its shared runtime installs entity methods on `Number.prototype` and uses a table to find each entity's world. The [Vite plugin](../frameworks/vite.md#compiling-for-isolated-worlds) compiles the same calls for isolated worlds by default. Keep importing from `koota` when using the plugin.
+
+For isolation without a compiler, import `createWorld` from `koota/isolated` and use explicit world methods. Libraries can support both modes by accepting the caller's world and using its methods.
 
 ```js
 import { trait } from 'koota'
@@ -166,4 +168,4 @@ entity.get(Position)
 > - Each isolated world numbers its entities from zero, so an entity only means something to the world that spawned it.
 > - An isolated world keeps the same row order whatever else reads it, unless a reader calls `tables()`.
 > - Importing `koota/isolated` removes the methods from the `Entity` type across the whole program. Everything else is imported from `koota` as usual, and the React and Svelte bindings work unchanged.
-> - Create all of your worlds from `koota/isolated` or none of them. An entity method called on an entity of an isolated world is not caught, and reaches whichever ordinary world holds that id.
+> - Use one mode throughout the app. Mixing shared and isolated worlds can send an entity call to the wrong world.

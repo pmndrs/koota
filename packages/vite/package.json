@@ -9,7 +9,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "test": "vitest run",
-    "test:browser": "node --import tsx tests/browser.ts",
+    "test:browser": "node --import tsx tests/browser.ts && node --import tsx tests/browser.ts --shared",
     "test:inlining": "node --import tsx tests/inlining.ts"
   },
   "devDependencies": {

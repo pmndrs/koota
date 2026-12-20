@@ -8,14 +8,14 @@ import { createServer, normalizePath } from 'vite';
 import { koota } from '../src/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-vite-')));
-const isolated = process.argv.includes('--isolated');
+const isolated = !process.argv.includes('--shared');
 const workspace = resolve(import.meta.dirname, '../../..');
 const write = (file: string, code: string) => writeFileSync(join(root, file), code);
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL ?? 'chrome' });
 const server = await createServer({
   configFile: false,
   root,
-  plugins: [react(), koota({ optimize: true, isolated })],
+  plugins: [react(), isolated ? koota() : koota({ isolated: false, optimize: true })],
   server: {
     host: '127.0.0.1',
     port: 0,

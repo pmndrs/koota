@@ -22,14 +22,12 @@ declare global {
 type Options = {
   /** Optimize static queries and callbacks inside systems. */
   optimize?: boolean;
-  /** Compile typed entity calls for isolated client worlds. Requires TypeScript 7.1.1-rc or later. */
+  /** Compile typed entity calls for isolated client worlds by default. Set false for shared worlds. */
   isolated?: boolean;
 };
 
-/** Enable Koota HMR in development and optionally compile client code. */
-export function koota(options?: Options & { isolated?: false }): Plugin;
-export function koota(options: Options): Plugin | Plugin[];
-export function koota({ optimize = false, isolated = false }: Options = {}): Plugin | Plugin[] {
+/** Compile isolated client worlds and enable hot updates in development. */
+export function koota({ optimize = false, isolated = true }: Options = {}): Plugin[] {
   const activeModules = new Map<string, 'startup' | 'live'>();
   const plugin: Plugin = {
     name: 'koota',
@@ -128,7 +126,7 @@ export function koota({ optimize = false, isolated = false }: Options = {}): Plu
         return { code: output.toString(), map: output.generateMap({ hires: true }) };
     },
   };
-  if (!isolated) return plugin;
+  if (!isolated) return [plugin];
   // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
   const entry = '\0koota:isolated';
   let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
@@ -142,7 +140,16 @@ export function koota({ optimize = false, isolated = false }: Options = {}): Plu
       enforce: 'pre',
       applyToEnvironment: (environment) => environment.config.consumer === 'client',
       resolveId(id, importer) {
-        if (id === 'koota' && importer !== entry) return entry;
+        if (id !== 'koota' || importer === entry) return;
+        if (
+          importer?.startsWith(this.environment.config.root + '/') &&
+          !importer.includes('/node_modules/') &&
+          /\.[cm]?jsx?$/.test(importer.split('?')[0])
+        )
+          this.error(
+            `[koota] Isolated compilation requires TypeScript. Convert ${importer} or use koota({ isolated: false }).`
+          );
+        return entry;
       },
       load(id) {
         if (id === entry)
@@ -159,16 +166,18 @@ export function koota({ optimize = false, isolated = false }: Options = {}): Plu
             !file.startsWith(root + '/') ||
             file.includes('/node_modules/') ||
             (query && !new URLSearchParams(query).has('worker_file')) ||
-            !/\.[cm]?[jt]sx?$/.test(file)
+            !/\.[cm]?tsx?$/.test(file)
           )
             return;
-          if (!/\.[cm]?tsx?$/.test(file)) {
-            if (/from\s*['"]koota['"]/.test(code))
-              this.error('Isolated compilation requires TypeScript source.');
-            return;
+          if (!compiler) {
+            const { createCompiler } = await import('./isolated.ts').catch((cause) => {
+              throw new Error(
+                '[koota] Install TypeScript 7.1.1-rc or later for isolated compilation or use koota({ isolated: false }).',
+                { cause }
+              );
+            });
+            compiler ??= createCompiler(root, file);
           }
-          const { createCompiler } = await import('./isolated.ts');
-          compiler ??= createCompiler(root);
           return compiler.transform(code, file);
         },
       },

@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to [compile entity calls for isolated client worlds](#compiling-for-isolated-worlds) and enable hot module replacement (HMR) in development.
 
 ```ts
 // vite.config.ts
@@ -11,6 +11,8 @@ export default defineConfig({ plugins: [koota()] })
 ```
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
+
+The compiler requires TypeScript 7.1.1-rc or later. For JavaScript or HMR alone, use `koota({ isolated: false })`. Query and callback [optimizations](#optimizing-systems) are opt-in in either mode.
 
 ## Hot module replacement (HMR)
 
@@ -233,7 +235,7 @@ Use a separate `let` declaration initialized with a number at the top level of t
 
 ## Compiling for isolated worlds
 
-The experimental `koota({ isolated: true })` option keeps entity methods in your TypeScript source while each [isolated world](../../README.md#isolated-worlds) owns its ids. Install TypeScript 7.1.1-rc or later and include your client source in the Vite root's `tsconfig.json`. Keep importing from `koota`.
+Keep importing from `koota` and include your client source in one TypeScript project. The plugin follows project references such as a root `tsconfig.json` pointing to `tsconfig.app.json`.
 
 ```ts
 import { createWorld, trait } from 'koota'
@@ -244,14 +246,16 @@ const player = world.spawn(Health)
 player.set(Health, { value: 90 }) // Compiles to world.set(player, Health, { value: 90 })
 ```
 
-In development and production, the client uses `createWorld` from `koota/isolated` and leaves `Number.prototype` alone. Without the compiler, the same source uses shared worlds. Never mix the two modes in a running app.
+In development and production, `koota()` redirects client imports of `createWorld` to `koota/isolated` and leaves `Number.prototype` alone. Without the plugin, the same source uses shared worlds. With `isolated: false`, the plugin keeps that runtime and skips entity compilation for the entire client.
 
-Keep each entity with the world that spawned it. Never pass an entity from one world into another. Isolated worlds can assign the same id to different entities, so only the app can guarantee ownership.
+**Keep each entity with the world that spawned it.** The compiler checks scope. Only the app can guarantee ownership. Two worlds can assign the same handle to different entities, so keep maps keyed by entity per world and never pass entities between worlds. This rule applies with or without the compiler.
 
 For calls that need a world, keep exactly one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. In React, use `const world = useWorld()`. Use explicit world methods if the compiler cannot identify one world.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
 
-Use explicit world methods in dependencies and code outside the Vite root. Server rendering runs without this transform. If Vite bundles a worker separately for production, add the plugin to `worker.plugins` too.
+The plugin compiles TypeScript files under the Vite root. In dependencies, framework templates and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+
+Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.
 
 You can combine `isolated` with `optimize`. Scalar reads from the current row can still use its cursor. For repeated lookups of other entities, a read-only query view can be faster than `world.get`. Use it when you know the entity belongs to the view and can consume the cursor before the next lookup.

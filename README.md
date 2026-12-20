@@ -14,8 +14,7 @@ The official AI agent skill can be installed from this repo. [Read more about sk
 npx skills add pmndrs/koota
 ```
 
-> 👉 **Don't like globals?**<br>
-> Koota adds entity methods to `Number.prototype` and keeps a shared table of worlds so those methods can find them. If that does not suit your project, use [isolated worlds](#isolated-worlds).
+> Koota works without a compiler. By default, the runtime installs entity methods on `Number.prototype`. The [Vite plugin](#vite-plugin) compiles the same calls for [isolated worlds](#isolated-worlds) without modifying globals.
 
 ### First, define traits
 
@@ -37,7 +36,7 @@ const IsActive = trait()
 
 ### Spawn entities
 
-Entities are spawned in a world. By adding traits to an entity they gain content.
+An entity belongs to the world that spawned it. Give it data by adding traits. Keep entity references and any maps keyed by entity local to that world, since different worlds can use the same number.
 
 ```js
 import { createWorld } from 'koota'
@@ -1292,7 +1291,7 @@ You can query and update the world without a system. With `system()`, Koota can 
 
 ### Vite plugin
 
-Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to enable hot module replacement (HMR).
+Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to compile entity calls for isolated client worlds and enable hot module replacement (HMR) in development.
 
 ```js
 // vite.config.js
@@ -1303,6 +1302,8 @@ export default defineConfig({ plugins: [koota()] })
 ```
 
 With React, use `plugins: [react(), koota()]`.
+
+Use TypeScript 7.1.1-rc or later and keep one initialized world in scope. The [compiler](docs/frameworks/vite.md#compiling-for-isolated-worlds) turns `player.get(Health)` into `world.get(player, Health)`. For JavaScript or HMR alone, use `koota({ isolated: false })`.
 
 In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
@@ -1315,8 +1316,6 @@ Keep world initialization in its own module. Editing it or removing a live actio
 #### Optimizations
 
 Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, read fields from the current row and optimize running totals.
-
-With [experimental isolated compilation](docs/frameworks/vite.md#compiling-for-isolated-worlds), `koota({ isolated: true })` compiles typed calls like `entity?.get(Position)` without installing methods on `Number.prototype`. Keep one initialized world in scope. Never pass entities between worlds, since their ids can overlap.
 
 ### Query tips for the curious
 
@@ -1382,7 +1381,7 @@ These are more like notes for docs. Take a look around, ask questions. Eventuall
 
 ### World
 
-This is where all data is stored. We have methods on entities but this is a bit of a trick, entities don't actually store any data and instead it is operating on the connected world. Each world has its own set of entities that do not overlap with another. Typically you only need one world.
+A world stores the data for its entities. Entity methods operate on that world. Most apps need only one world.
 
 Worlds can have traits, which is our version of a singleton. Use these for global resources like a clock. Each world gets its own entity used for world traits. This entity is not queryable but will show up in the list of active entities making the only way to retrieve a world trait with its API.
 
@@ -1499,7 +1498,7 @@ Destroying a world is final, and calling it again does nothing. A destroyed worl
 
 ### Entity
 
-An entity is a number encoded with a generation and ID. Every entity is unique even if they have the same ID since they will have different generations. This makes automatic-recycling possible without reference errors. Because of this, the number of an entity won't give you its ID but will have to instead be decoded with `entity.id()`.
+An entity is a number that packs an ID and a generation. The generation changes when the world recycles an ID. Use `entity.id()` to read the ID. **An entity is only meaningful in the world that spawned it.** Never pass it to another world or compare handles across worlds.
 
 ```js
 // Add a trait to the entity
@@ -1587,7 +1586,9 @@ world.onChange(entity, Position, (entity) => {})
 
 #### Isolated worlds
 
-Entity methods are installed on `Number.prototype` when the first world is created, and worlds share one table that maps each entity to its world. That table holds a world until `world.destroy()` is called. When your code cannot touch globals, such as a library running inside someone else's app, or when a world should be garbage collected by dropping it, create your worlds from `koota/isolated` instead.
+Without a compiler, `createWorld` from `koota` installs entity methods on `Number.prototype` and uses a shared table to find each entity's world. Call `world.destroy()` to release the world's entry. The [Vite plugin](#vite-plugin) gives each world its own ID space while keeping the same source API.
+
+For isolation without a compiler, import `createWorld` from `koota/isolated` and use world methods. Libraries can work with either mode by accepting a world and calling its methods directly.
 
 ```js
 import { trait } from 'koota'
@@ -1608,7 +1609,7 @@ entity.get(Position)
 - Each isolated world numbers its entities from zero, so an entity only means something to the world that spawned it.
 - An isolated world keeps the same row order whatever else reads it, unless a reader calls `tables()`.
 - Importing `koota/isolated` removes the methods from the `Entity` type across the whole program. Everything else is imported from `koota` as usual, and the React and Svelte bindings work unchanged.
-- Create all of your worlds from `koota/isolated` or none of them. An entity method called on an entity of an isolated world is not caught, and reaches whichever world from `createWorld` holds that id.
+- Use one mode throughout the app. Mixing shared and isolated worlds can send an entity call to the wrong world.
 
 ### Assertions
 

@@ -9,12 +9,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { koota } from '../src/index';
 
-async function run(source: string, isolated: boolean) {
+async function run(source: string | Record<string, string>, plugins = koota()) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-isolated-')));
   try {
     mkdirSync(join(root, 'node_modules'));
@@ -23,26 +23,33 @@ async function run(source: string, isolated: boolean) {
       join(root, 'node_modules/koota'),
       'dir'
     );
-    writeFileSync(
-      join(root, 'tsconfig.json'),
-      JSON.stringify({
-        compilerOptions: {
-          target: 'esnext',
-          module: 'esnext',
-          moduleResolution: 'bundler',
-          strict: true,
-        },
-      })
-    );
-    writeFileSync(join(root, 'main.ts'), source);
+    const files = typeof source === 'string' ? { 'main.ts': source } : source;
+    const entry = 'main.ts' in files ? 'main.ts' : 'main.js';
+    if (entry === 'main.ts' && !('tsconfig.json' in files))
+      writeFileSync(
+        join(root, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            target: 'esnext',
+            module: 'esnext',
+            moduleResolution: 'bundler',
+            strict: true,
+          },
+        })
+      );
+    for (const [name, contents] of Object.entries(files)) {
+      const file = join(root, name);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, contents);
+    }
     await build({
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [koota({ isolated, optimize: true })],
+      plugins,
       build: {
         minify: false,
-        lib: { entry: join(root, 'main.ts'), formats: ['es'], fileName: () => 'main.mjs' },
+        lib: { entry: join(root, entry), formats: ['es'], fileName: () => 'main.mjs' },
       },
     });
     const file = join(root, 'dist/main.mjs');
@@ -56,7 +63,7 @@ async function run(source: string, isolated: boolean) {
   }
 }
 
-it('runs the same simulation with private ids in a compiled app and shared ids by default', async () => {
+it('keeps two games independent with and without the compiler', async () => {
   const source = `
     import { createWorld, trait, machine, Self, system } from 'koota'
     const Position = trait({x: 0})
@@ -87,19 +94,148 @@ it('runs the same simulation with private ids in a compiled app and shared ids b
       }}
     }
     const a = play(2), b = play(7)
-    console.log(JSON.stringify([a.entity === b.entity, Object.hasOwn(Number.prototype, 'get'), a.read(), b.read()]))
+    console.log(JSON.stringify({
+      patched: Object.hasOwn(Number.prototype, 'get'),
+      sameId: a.entity === b.entity,
+      games: [a.read(), b.read()]
+    }))
   `;
-  for (const isolated of [true, false]) {
-    const { result, code } = await run(source, isolated);
-    expect(result).toEqual([
-      isolated,
-      !isolated,
-      ...[4, 14].map((x) => [x, 'player', 1, true, true, true, 2, true, false]),
-    ]);
+  const plain = await run(source, []);
+  expect(plain.result.patched).toBe(true);
+  expect(plain.result.games).toEqual(
+    [4, 14].map((x) => [x, 'player', 1, true, true, true, 2, true, false])
+  );
+  for (const { plugins, isolated, optimize } of [
+    { plugins: koota(), isolated: true, optimize: false },
+    { plugins: koota({ optimize: true }), isolated: true, optimize: true },
+    { plugins: koota({ isolated: false, optimize: true }), isolated: false, optimize: true },
+  ]) {
+    const { result, code } = await run(source, plugins);
+    expect(result.games).toEqual(plain.result.games);
+    expect(result.patched).toBe(!isolated);
     expect(code.includes('installEntityMethods')).toBe(!isolated);
-    expect(code).toMatch(/p\.x \+= p\.x/);
-    expect(code).toMatch(/\.each\(__koota_*\d+\)/);
+    // Exercise a collision without requiring shared worlds to allocate distinct handles.
+    if (isolated) expect(result.sameId).toBe(true);
+    if (optimize) {
+      expect(code).toMatch(/p\.x \+= p\.x/);
+      expect(code).toMatch(/\.each\(__koota_*\d+\)/);
+    }
   }
+});
+
+it('preserves deferred changes, relation targets, subscriptions and cleanup across worlds', async () => {
+  const source = `
+    import { createWorld, trait, relation, createActions } from 'koota'
+    const Parent = relation()
+    const Score = trait({ points: 0 }).setStorage('sparse')
+    const round = createActions(world => ({
+      play(points: number) {
+        const parent = world.spawn()
+        const child = world.defer(() => {
+          const e = world.spawn(Parent(parent))
+          e.upsert(Score, { points })
+          return e
+        })
+        const events: string[] = []
+        child.onRemove(Score, () => events.push('remove'))
+        child.onAdd(Score, () => events.push('add'))
+        child.onChange(Score, () => events.push('change'))
+        child.set(Score, prev => ({ points: prev.points + 1 }))
+        const out = { points: 0 }
+        child.get(Score, out)
+        child.remove(Score)
+        child.add(Score(out))
+        child.changed(Score)
+        const related = child.targetFor(Parent) === parent && child.targetsFor(Parent)[0] === parent
+        return () => {
+          const result = [related, child.has(Score), child.get(Score)?.points, events.slice()]
+          world.reset()
+          return [...result, child.isAlive(), world.query(Score).length]
+        }
+      }
+    }))
+    const first = round(createWorld()).play(3)
+    const second = round(createWorld()).play(8)
+    console.log(JSON.stringify([first(), second()]))
+  `;
+  const plain = await run(source, []);
+  expect(plain.result).toEqual(
+    [4, 9].map((points) => [
+      true,
+      true,
+      points,
+      ['change', 'remove', 'add', 'change', 'change'],
+      false,
+      0,
+    ])
+  );
+  expect((await run(source)).result).toEqual(plain.result);
+});
+
+it('finds the client project and Koota types through a re-export', async () => {
+  const { result } = await run({
+    'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+    'tsconfig.app.json': JSON.stringify({
+      compilerOptions: { module: 'esnext', moduleResolution: 'bundler', strict: true },
+      include: ['*.ts'],
+    }),
+    'game.ts': "export {createWorld} from 'koota'",
+    'main.ts': `
+      import {createWorld} from './game'
+      const w = createWorld()
+      const e = w.spawn()
+      console.log(JSON.stringify([e.isAlive(), Object.hasOwn(Number.prototype, 'get')]))
+    `,
+  });
+  expect(result).toEqual([true, false]);
+});
+
+it('keeps world methods portable across a package boundary', async () => {
+  const app = {
+    'node_modules/game-tools/package.json': JSON.stringify({
+      name: 'game-tools',
+      type: 'module',
+      main: 'index.js',
+    }),
+    'node_modules/game-tools/index.js': `
+      export {createWorld} from 'koota'
+      export function heal(world, e, Health) {
+        world.set(e, Health, { hp: world.get(e, Health).hp + 1 })
+      }
+    `,
+    'node_modules/game-tools/index.d.ts': `
+      import type {World, Entity, Trait} from 'koota'
+      export {createWorld} from 'koota'
+      export function heal(world: World, entity: Entity, health: Trait): void
+    `,
+    'main.ts': `
+      import {trait} from 'koota'
+      import {createWorld, heal} from 'game-tools'
+      const Health = trait({hp: 1})
+      const world = createWorld()
+      const player = world.spawn(Health)
+      heal(world, player, Health)
+      console.log(JSON.stringify([player.get(Health)!.hp, Object.hasOwn(Number.prototype, 'get')]))
+    `,
+  };
+  expect((await run(app, [])).result).toEqual([2, true]);
+  expect((await run(app)).result).toEqual([2, false]);
+});
+
+it('keeps JavaScript usable without a TypeScript project in shared mode', async () => {
+  const app = {
+    'main.js': `
+    import {createWorld} from 'koota'
+    const world = createWorld()
+    console.log(JSON.stringify(world.spawn().isAlive()))
+  `,
+  };
+  expect((await run(app, [])).result).toBe(true);
+  expect((await run(app, koota({ isolated: false }))).result).toBe(true);
+  await expect(run(app)).rejects.toThrow(/isolated: false/);
+  await expect(
+    run({ 'main.js': "const { createWorld } = await import('koota'); createWorld()" })
+  ).rejects.toThrow(/isolated: false/);
 });
 
 it.each([
@@ -112,7 +248,7 @@ it.each([
     'import {createWorld} from "koota"; const a=createWorld(), b=createWorld(); a.spawn().destroy()',
   ],
 ])('rejects a %s world instead of falling back to shared ids', async (_, source) => {
-  await expect(run(source, true)).rejects.toThrow(/one World in scope/);
+  await expect(run(source)).rejects.toThrow(/one World in scope/);
 });
 
 it('recognizes mapped entity methods and leaves unrelated mapped methods alone', async () => {
@@ -129,8 +265,7 @@ it('recognizes mapped entity methods and leaves unrelated mapped methods alone',
       return typeof e === 'number' ? e.isAlive() : e.isAlive()
     }
     console.log(JSON.stringify([read(entity), alive(entity), other.get(), narrow(entity), narrow({isAlive: () => false})]))
-  `,
-    true
+  `
   );
   expect(result).toEqual([7, true, 42, true, false]);
 });
@@ -154,8 +289,8 @@ it('short-circuits optional chains and evaluates each receiver and argument once
     }
     console.log(JSON.stringify([play(), play(child), play(parent), parent.get(Position)!.x]))
   `;
-  for (const isolated of [true, false]) {
-    const { result } = await run(source, isolated);
+  for (const plugins of [[], koota()]) {
+    const { result } = await run(source, plugins);
     expect(result).toEqual([
       [null, false, false, 2, 0],
       [7, true, true, 4, 1],
@@ -178,8 +313,7 @@ it('preserves unbraced control flow and deletion of an optional record property'
     }
     edit(entity, false)
     console.log(JSON.stringify([entity.isAlive(), entity.get(Data)?.name]))
-  `,
-    true
+  `
   );
   expect(result).toEqual([true, null]);
 });
@@ -195,8 +329,7 @@ it.each([
     const world = createWorld()
     function alive(e: ${type}) { return e.isAlive() }
     alive(world.spawn())
-  `,
-      true
+  `
     )
   ).rejects.toThrow(error);
 });
@@ -215,8 +348,7 @@ it.each([
     const game = start()
     const entity = game.entity
     ${statement}
-  `,
-      true
+  `
     )
   ).rejects.toThrow(/Initialize the World/);
 });
@@ -234,8 +366,7 @@ it.each([
     const world = createWorld()
     const entity = world.spawn()
     ${expression}
-  `,
-      true
+  `
     )
   ).rejects.toThrow(/Use a direct/);
 });

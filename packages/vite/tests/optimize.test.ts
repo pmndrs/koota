@@ -15,7 +15,8 @@ async function compile(source: string, traits?: string, optimize = true) {
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [koota({ optimize })],
+      // This fixture supplies a shared world from outside the bundle.
+      plugins: [koota({ optimize, isolated: false })],
       build: {
         write: false,
         minify: false,
