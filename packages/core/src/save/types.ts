@@ -5,8 +5,9 @@ import type { Column } from '../storage/types';
 import type { Trait } from '../trait/types';
 
 /**
- * Which traits a save holds. By default it holds every trait. The app names the traits to leave
- * out, or the only ones to save, but not both. A machine is named for its states as well.
+ * Whose records a save holds. By default it holds every record. The app names the traits whose
+ * records to leave out, or the only ones whose records to save, but not both. A save holds who
+ * holds what either way.
  */
 export type SaveOptions = {
   exclude?: (Trait | Relation<Trait>)[];

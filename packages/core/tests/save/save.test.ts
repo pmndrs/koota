@@ -6,6 +6,7 @@ import {
   f64,
   identifier,
   relation,
+  required,
   trait,
   whenSettled,
   type Entity,
@@ -155,6 +156,37 @@ describe('saved worlds', () => {
     expect(world.has(later)).toBe(false);
     expect(world.query(Mounted).toArray()).toEqual([entity]);
   });
+
+  it.each(['table', 'sparse'] as const)(
+    'puts rows back as they were around records it left out of a %s',
+    (storage) => {
+      const Ref = trait(required<{ element: string }>()).setStorage(storage);
+      const world = createIsolatedWorld();
+      const canvas = { element: 'canvas' };
+      const entities = [
+        world.spawn(Position({ x: 0 }), Ref(canvas)),
+        world.spawn(Position({ x: 1 })),
+        world.spawn(Position({ x: 2 }), Ref({ element: 'div' })),
+        world.spawn(Position({ x: 3 }), Ref({ element: 'span' })),
+      ];
+      const order = world.query(Position).toArray();
+      const saved = world.save({ exclude: [Ref] });
+
+      // The frontend unmounts one view and the sim destroys an entity that had one.
+      world.remove(entities[3], Ref);
+      world.destroy(entities[2]);
+      world.load(saved);
+
+      expect(world.query(Position).toArray()).toEqual(order);
+      expect(world.query(Ref).toArray()).toEqual([entities[0], entities[2], entities[3]]);
+      expect(world.get(entities[0], Ref)).toBe(canvas);
+      // An entity that has no record by the load holds an empty one until the app sets it.
+      expect(world.get(entities[2], Ref)).toBeUndefined();
+      expect(world.get(entities[3], Ref)).toBeUndefined();
+      world.set(entities[2], Ref, canvas);
+      expect(world.get(entities[2], Ref)).toBe(canvas);
+    }
+  );
 
   it('saves only the traits it was told to include', () => {
     const Mounted = trait(() => ({ element: 'div' }));
