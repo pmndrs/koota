@@ -1,8 +1,8 @@
 import { R, system } from 'koota';
 import { clamp } from 'math';
-import { cardSize } from '../../cards/size';
-import { Position, Rotation, Scale } from '../../cards/traits';
-import { Viewport } from '../../input/traits';
+import { cardSize } from '../cards/size';
+import { Position, Rotation, Scale } from '../cards/traits';
+import { Viewport } from '../input/traits';
 import { CardElement } from './traits';
 
 export const syncToDOM = system((world) => {

@@ -1,9 +1,9 @@
 import type { Entity } from 'koota';
 import { useTrait, useWorld } from 'koota/react';
 import { useCallback } from 'react';
-import { cardSize } from '../../../cards/size';
+import { cardSize } from '../../cards/size';
 import { SpellRenderer, SpellSurface } from '../traits';
-import type { spellAppearance } from './appearance';
+import type { spellAppearance } from '../spell-art/appearance';
 
 function rgb(hex: string) {
   const value = Number.parseInt(hex.slice(1), 16);

@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
   import { attachPointer } from '../pointer';
-  import { renderFrame } from '../react/schedule';
+  import { renderFrame } from './schedule';
   import { meshActions } from '../three/actions';
 
   const frustumSize = 7000;
@@ -14,7 +14,6 @@
 
   onMount(() => attachPointer(world, canvas, frustumSize));
 
-  // Threlte draws the scene after its tasks.
   useTask(() => renderFrame(world, performance.now()));
 </script>
 

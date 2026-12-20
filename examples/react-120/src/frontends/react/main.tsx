@@ -5,7 +5,7 @@ import { ballActions } from '../../balls/actions';
 import { Bounds } from '../../balls/traits';
 import { createWorld } from '../../world';
 import { Balls } from './balls';
-import './styles.css';
+import '../styles.css';
 
 const world = createWorld();
 

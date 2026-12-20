@@ -1,13 +1,13 @@
 import type { World } from 'koota';
-import { cameraActions } from '../../camera/actions';
-import { inputActions } from '../../input/actions';
-import { pigActions } from '../../pigs/actions';
-import { ridingActions } from '../../riding/actions';
-import { terrainActions } from '../../terrain/actions';
-import { itemActions } from '../../items/actions';
-import { Player } from '../../player/traits';
-import { hotbar } from '../../items/hotbar';
-import { Position } from '../../transform';
+import { cameraActions } from '../camera/actions';
+import { inputActions } from '../input/actions';
+import { pigActions } from '../pigs/actions';
+import { ridingActions } from '../riding/actions';
+import { terrainActions } from '../terrain/actions';
+import { itemActions } from '../items/actions';
+import { Player } from '../player/traits';
+import { hotbar } from '../items/hotbar';
+import { Position } from '../transform';
 
 export function attachKeyboard(world: World) {
   const keys = new Set<string>();

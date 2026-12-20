@@ -3,8 +3,8 @@
   import type { Entity } from 'koota';
   import { useTrait } from 'koota/svelte';
   import { BoxCollider } from '../../physics/traits';
-  import { captureRef } from '../react/capture-ref';
-  import { ColliderDebugRef } from '../react/traits';
+  import { captureRef } from '../capture-ref';
+  import { ColliderDebugRef } from '../traits';
 
   let { entity }: { entity: Entity } = $props();
 

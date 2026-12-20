@@ -1,13 +1,12 @@
 import { drawFps, updateFps } from '@examples/fps';
 import { system } from 'koota';
 import { runSchedule } from '../../schedule';
-import { drawSpellArt } from './spell-art/systems';
-import { syncToDOM } from './systems';
+import { syncInstances } from '../three/systems';
 
+// Threlte draws the scene after its tasks.
 export const renderFrame = system((world, now: number) => {
   runSchedule(world, now);
-  syncToDOM(world);
-  drawSpellArt(world);
+  syncInstances(world);
   updateFps(world);
   drawFps(world);
 });

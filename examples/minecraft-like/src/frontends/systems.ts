@@ -1,7 +1,7 @@
 import { R, system } from 'koota';
-import { Block } from '../../blocks/traits';
-import { Reveal } from '../../terrain/traits';
-import { Position, Rotation, Scale } from '../../transform';
+import { Block } from '../blocks/traits';
+import { Reveal } from '../terrain/traits';
+import { Position, Rotation, Scale } from '../transform';
 import { BlockInstances, ColliderDebugRef, Ref } from './traits';
 
 // Copy simulation transforms into mounted objects before rendering.

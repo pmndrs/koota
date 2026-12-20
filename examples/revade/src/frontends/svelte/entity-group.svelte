@@ -4,7 +4,7 @@
   import type { Snippet } from 'svelte';
   import type { Group } from 'three';
   import { Transform } from '../../motion/traits';
-  import { SceneObject } from '../react/traits';
+  import { SceneObject } from '../traits';
 
   let { entity, children }: { entity: Entity; children: Snippet } = $props();
 

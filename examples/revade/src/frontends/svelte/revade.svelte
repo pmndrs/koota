@@ -9,8 +9,8 @@
   import { Transform } from '../../motion/traits';
   import { IsPlayer } from '../../player/traits';
   import { updateTime } from '../../time/systems';
-  import { attachKeyboard } from '../react/keyboard';
-  import { renderFrame } from '../react/schedule';
+  import { attachKeyboard } from '../keyboard';
+  import { renderFrame } from '../schedule';
   import Enemy from './enemy.svelte';
   import EntityGroup from './entity-group.svelte';
   import ExplosionParticles from './explosion-particles.svelte';

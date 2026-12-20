@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { Ball, Bounds, Position } from '../../balls/traits';
   import { inputActions } from '../../input/actions';
-  import { renderFrame } from '../react/schedule';
+  import { renderFrame } from '../schedule';
   import BallView from './ball-view.svelte';
 
   const world = useWorld();

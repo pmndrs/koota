@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { ballActions } from '../../balls/actions';
 import { Ball, Bounds, Position } from '../../balls/traits';
 import { inputActions } from '../../input/actions';
-import { renderFrame } from './schedule';
-import { BallElement } from './traits';
+import { renderFrame } from '../schedule';
+import { BallElement } from '../traits';
 
 export function Balls() {
   const world = useWorld();

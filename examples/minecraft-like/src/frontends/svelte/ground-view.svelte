@@ -6,7 +6,7 @@
   import { RepeatWrapping } from 'three';
   import grassImg from '../../../assets/grass.jpg';
   import { itemActions } from '../../items/actions';
-  import { captureRef } from '../react/capture-ref';
+  import { captureRef } from '../capture-ref';
 
   let { entity }: { entity: Entity } = $props();
 

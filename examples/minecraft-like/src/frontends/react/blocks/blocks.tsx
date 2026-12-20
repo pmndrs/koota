@@ -6,9 +6,9 @@ import { MathUtils } from 'three';
 import { itemActions } from '../../../items/actions';
 import { Mining } from '../../../items/traits';
 import { Player } from '../../../player/traits';
-import { BlockInstances } from '../traits';
-import { BlockBatch } from './batch';
-import { getBlockMaterial } from './materials';
+import { BlockInstances } from '../../traits';
+import { BlockBatch } from '../../blocks/batch';
+import { getBlockMaterial } from '../../blocks/materials';
 import { useBlockTextures } from './use-block-textures';
 
 type BlockEvent<T> = ThreeEvent<T> & { block?: Entity };

@@ -3,7 +3,7 @@
   import { onDestroy } from 'svelte';
   import { handActions } from '../../hands/actions';
   import { createWorld } from '../../world';
-  import { initializeSpellRenderer } from '../react/spell-art/renderer';
+  import { initializeSpellRenderer } from '../spell-art/renderer';
   import Cards from './cards.svelte';
 
   const world = provideWorld(createWorld());

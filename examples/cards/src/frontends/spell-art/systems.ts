@@ -1,7 +1,7 @@
 import { R, system } from 'koota';
-import { Rotation } from '../../../cards/traits';
-import { ReducedMotion } from '../../../input/traits';
-import { Time } from '../../../time/traits';
+import { Rotation } from '../../cards/traits';
+import { ReducedMotion } from '../../input/traits';
+import { Time } from '../../time/traits';
 import { SpellRenderer, SpellSurface } from '../traits';
 
 export const drawSpellArt = system((world) => {

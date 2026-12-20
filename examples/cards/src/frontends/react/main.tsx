@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { handActions } from '../../hands/actions';
 import { createWorld } from '../../world';
 import { Cards } from './cards';
-import { initializeSpellRenderer } from './spell-art/renderer';
-import './styles.css';
+import { initializeSpellRenderer } from '../spell-art/renderer';
+import '../styles.css';
 
 const world = createWorld();
 

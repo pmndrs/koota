@@ -8,7 +8,7 @@
   import pigUrl from '../../../assets/pig.glb?url';
   import { IsWalking } from '../../characters/traits';
   import { BoxCollider, Velocity } from '../../physics/traits';
-  import { captureRef } from '../react/capture-ref';
+  import { captureRef } from '../capture-ref';
   import ColliderDebug from './collider-debug.svelte';
 
   let { entity }: { entity: Entity } = $props();

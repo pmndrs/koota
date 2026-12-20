@@ -1,6 +1,6 @@
 import type { World } from 'koota';
-import { inputActions } from '../../input/actions';
-import { runSchedule } from '../../schedule';
+import { inputActions } from '../input/actions';
+import { runSchedule } from '../schedule';
 
 export function attachKeyboard(world: World, target: Window) {
   const keys = new Set<string>();

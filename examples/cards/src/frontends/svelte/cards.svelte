@@ -6,8 +6,8 @@
   import { innerHeight, innerWidth } from 'svelte/reactivity/window';
   import { Hand, OrderedCards } from '../../hands/traits';
   import { ReducedMotion, Viewport } from '../../input/traits';
-  import { attachHandInput } from '../react/hand-input';
-  import { renderFrame } from '../react/schedule';
+  import { attachHandInput } from '../hand-input';
+  import { renderFrame } from '../schedule';
   import CardView from './card-view.svelte';
 
   const world = useWorld();

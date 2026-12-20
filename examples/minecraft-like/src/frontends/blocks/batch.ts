@@ -11,14 +11,14 @@ import {
   type Raycaster,
   Vector3,
 } from 'three';
-import { BoxCollider } from '../../../physics/traits';
-import { Reveal } from '../../../terrain/traits';
-import { Position } from '../../../transform';
+import { BoxCollider } from '../../physics/traits';
+import { Reveal } from '../../terrain/traits';
+import { Position } from '../../transform';
 
-import type { BlockGrid } from '../../../blocks/grid';
-import { BLOCK_KINDS, type BlockKindName, isSolidBlock } from '../../../blocks/kinds';
+import type { BlockGrid } from '../../blocks/grid';
+import { BLOCK_KINDS, type BlockKindName, isSolidBlock } from '../../blocks/kinds';
 import { type BlockTextures, getBlockMaterial } from './materials';
-import { Block, BlockDamage, BlockKind, Blocks } from '../../../blocks/traits';
+import { Block, BlockDamage, BlockKind, Blocks } from '../../blocks/traits';
 
 export type BlockIntersection = Intersection & { block: Entity };
 

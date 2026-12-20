@@ -10,7 +10,7 @@
   import { IsRiding, IsWalking } from '../../characters/traits';
   import { HeldBy, Item, ToolSwing } from '../../items/traits';
   import { BoxCollider, Velocity } from '../../physics/traits';
-  import { captureRef } from '../react/capture-ref';
+  import { captureRef } from '../capture-ref';
   import ColliderDebug from './collider-debug.svelte';
   import ItemView from './item-view.svelte';
 

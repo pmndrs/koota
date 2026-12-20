@@ -1,5 +1,5 @@
 import { R, system } from 'koota';
-import { Transform } from '../../motion/traits';
+import { Transform } from '../motion/traits';
 import { SceneObject } from './traits';
 
 export const syncThreeTransforms = system((world) => {

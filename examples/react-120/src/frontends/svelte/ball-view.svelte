@@ -5,7 +5,7 @@
   import { ballActions } from '../../balls/actions';
   import { Ball, Position } from '../../balls/traits';
   import { inputActions } from '../../input/actions';
-  import { BallElement } from '../react/traits';
+  import { BallElement } from '../traits';
 
   let { entity }: { entity: Entity } = $props();
 

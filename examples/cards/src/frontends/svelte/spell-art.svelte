@@ -3,8 +3,8 @@
   import { useTrait, useWorld } from 'koota/svelte';
   import type { Attachment } from 'svelte/attachments';
   import { cardSize } from '../../cards/size';
-  import type { spellAppearance } from '../react/spell-art/appearance';
-  import { SpellRenderer, SpellSurface } from '../react/traits';
+  import type { spellAppearance } from '../spell-art/appearance';
+  import { SpellRenderer, SpellSurface } from '../traits';
 
   let {
     entity,

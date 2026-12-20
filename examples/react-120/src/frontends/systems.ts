@@ -1,6 +1,6 @@
 import { R, system } from 'koota';
-import { Ball, Position } from '../../balls/traits';
-import { Scale } from '../../springs/traits';
+import { Ball, Position } from '../balls/traits';
+import { Scale } from '../springs/traits';
 import { BallElement } from './traits';
 
 export const syncBallTransform = system((world) => {

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { sceneActions } from '../../scene/actions';
 import { createWorld } from '../../world';
 import { Game } from './game';
-import './styles.css';
+import '../styles.css';
 
 const world = createWorld({ populate: false });
 

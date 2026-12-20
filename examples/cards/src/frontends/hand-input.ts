@@ -1,5 +1,5 @@
 import type { Entity, World } from 'koota';
-import { dragActions } from '../../input/actions';
+import { dragActions } from '../input/actions';
 import { CardElement } from './traits';
 
 export function attachHandInput(world: World, table: HTMLElement) {
@@ -54,7 +54,7 @@ export function attachHandInput(world: World, table: HTMLElement) {
       origin: { x: event.clientX, y: event.clientY },
       center: { x: face.left + face.width / 2, y: face.top + face.height / 2 },
     };
-    // The table keeps capture while React moves a card to its new place in the hand.
+    // The table keeps capture while the view moves a card to its new place in the hand.
     table.setPointerCapture(event.pointerId);
     if (event.pointerType !== 'touch') lift();
   }

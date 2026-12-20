@@ -5,8 +5,8 @@
   import { cardSize } from '../../cards/size';
   import { Card } from '../../cards/traits';
   import { Dragging } from '../../input/traits';
-  import { spellAppearance } from '../react/spell-art/appearance';
-  import { CardElement } from '../react/traits';
+  import { spellAppearance } from '../spell-art/appearance';
+  import { CardElement } from '../traits';
   import SpellArt from './spell-art.svelte';
 
   let { entity }: { entity: Entity } = $props();

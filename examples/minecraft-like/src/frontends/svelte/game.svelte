@@ -11,9 +11,9 @@
   import { Player } from '../../player/traits';
   import { Ground } from '../../terrain/traits';
   import { Position, Rotation } from '../../transform';
-  import { captureRef } from '../react/capture-ref';
-  import { attachKeyboard, attachPointer, attachWheel } from '../react/input';
-  import { renderFrame } from '../react/schedule';
+  import { captureRef } from '../capture-ref';
+  import { attachKeyboard, attachPointer, attachWheel } from '../input';
+  import { renderFrame } from '../schedule';
   import Blocks from './blocks.svelte';
   import FirstPersonView from './first-person-view.svelte';
   import GroundView from './ground-view.svelte';

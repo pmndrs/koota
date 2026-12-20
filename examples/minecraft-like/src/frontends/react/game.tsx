@@ -13,11 +13,11 @@ import { Position } from '../../transform';
 import { BlockRenderer } from './blocks/blocks';
 import { CameraRenderer } from './camera';
 import { GroundRenderer } from './ground';
-import { attachKeyboard, attachPointer, attachWheel } from './input';
+import { attachKeyboard, attachPointer, attachWheel } from '../input';
 import { FirstPersonView } from './items';
 import { PigRenderer } from './pigs';
 import { PlayerRenderer } from './player';
-import { renderFrame } from './schedule';
+import { renderFrame } from '../schedule';
 
 export function Game() {
   const fps = useActions(fpsActions);
