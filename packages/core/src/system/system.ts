@@ -1,5 +1,4 @@
 import { $internal } from '../internal';
-import type { WorldContext } from '../world/types';
 import type { System, SystemScope } from './types';
 
 /**
@@ -9,7 +8,8 @@ import type { System, SystemScope } from './types';
  * system that changed rows in it changes rows again. A system that only reads never ends one.
  */
 export function system<A extends unknown[], R>(run: System<A, R>): System<A, R> {
-  const scope = {} as SystemScope;
+  const id = systemCount++;
+  const scope = { id } as SystemScope;
   return (world, ...args) => {
     const ctx = world[$internal];
     const outer = ctx.system;
@@ -19,17 +19,19 @@ export function system<A extends unknown[], R>(run: System<A, R>): System<A, R> 
       return run(world, ...args);
     } finally {
       ctx.system = outer;
-      if (outer === null && ctx.archetypes.revision !== revision) endRound(ctx, scope);
+      if (outer === null && ctx.archetypes.revision !== revision) {
+        // The world keeps the round each system last changed rows in, by the system's id.
+        const rounds = ctx.systemRounds;
+        if (id >= rounds.length) growRounds(rounds, id);
+        if (rounds[id] === ctx.round) ctx.round++;
+        rounds[id] = ctx.round;
+      }
     }
   };
 }
 
-/** Notes a system that changed rows, and ends the round when it had already done so in it. */
-function endRound(ctx: WorldContext, scope: SystemScope) {
-  const systems = ctx.roundSystems;
-  const size = systems.size;
-  if (systems.add(scope).size !== size) return;
-  systems.clear();
-  systems.add(scope);
-  ctx.round++;
+let systemCount = 0;
+
+function growRounds(rounds: number[], id: number) {
+  for (let i = rounds.length; i <= id; i++) rounds[i] = -1;
 }

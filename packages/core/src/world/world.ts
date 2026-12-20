@@ -119,7 +119,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     actionInstances: [],
     system: null,
     round: 0,
-    roundSystems: new Set(),
+    systemRounds: [],
     notQueries: [],
     unlistedQueries: [],
     tableHandles: [],
@@ -593,7 +593,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.dyingCount = 0;
     ctx.dyingHeld.length = 0;
     ctx.round = 0;
-    ctx.roundSystems.clear();
+    ctx.systemRounds = [];
     if (recreate) {
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(

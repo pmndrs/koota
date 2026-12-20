@@ -66,11 +66,11 @@ export type WorldContext = {
   /** The innermost system running on this world. */
   system: SystemScope | null;
   /**
-   * How many rounds of the app's schedule have ended, and the systems that changed rows in the
-   * open one. A round ends when one of them changes rows again.
+   * How many rounds of the app's schedule have ended, and the round each system last changed rows
+   * in, by the system's id. A round ends when a system that changed rows in it does so again.
    */
   round: number;
-  roundSystems: Set<SystemScope>;
+  systemRounds: number[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */
