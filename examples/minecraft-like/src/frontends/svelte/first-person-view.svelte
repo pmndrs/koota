@@ -5,11 +5,12 @@
 <script lang="ts">
   import { T } from '@threlte/core';
   import { HUD } from '@threlte/extras';
-  import { useQueryFirst } from 'koota/svelte';
+  import { useQueryFirst, useWorld } from 'koota/svelte';
   import { Camera, Follows, IsFirstPerson } from '../../camera/traits';
   import { Player } from '../../player/traits';
   import HeldItem from './held-item.svelte';
 
+  const world = useWorld();
   const camera = useQueryFirst(Camera, IsFirstPerson, Follows('*'));
   const player = $derived(camera.current?.targetFor(Follows));
 </script>

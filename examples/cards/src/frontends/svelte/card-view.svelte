@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Entity } from 'koota';
-  import { useHas, useTrait } from 'koota/svelte';
+  import { useHas, useTrait, useWorld } from 'koota/svelte';
   import type { Attachment } from 'svelte/attachments';
   import { cardSize } from '../../cards/size';
   import { Card } from '../../cards/traits';
@@ -10,6 +10,7 @@
   import SpellArt from './spell-art.svelte';
 
   let { entity }: { entity: Entity } = $props();
+  const world = useWorld();
 
   const card = useTrait(() => entity, Card);
   const isDragging = useHas(() => entity, Dragging);

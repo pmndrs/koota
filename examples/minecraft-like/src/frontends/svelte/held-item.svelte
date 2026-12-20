@@ -1,13 +1,14 @@
 <script lang="ts">
   import { T, useTask } from '@threlte/core';
   import type { Entity } from 'koota';
-  import { useQueryFirst } from 'koota/svelte';
+  import { useQueryFirst, useWorld } from 'koota/svelte';
   import { type Group, MathUtils, Quaternion, Vector3 } from 'three';
   import { HeldBy, Item, ToolSwing } from '../../items/traits';
   import { IsGrounded, Velocity } from '../../physics/traits';
   import ItemView from './item-view.svelte';
 
   let { entity }: { entity: Entity } = $props();
+  const world = useWorld();
 
   const heldItem = useQueryFirst(() => [Item, HeldBy(entity)]);
   let bob = $state.raw<Group>();

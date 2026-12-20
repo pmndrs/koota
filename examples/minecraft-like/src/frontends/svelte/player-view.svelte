@@ -110,7 +110,7 @@
 </script>
 
 {#if model && firstPersonCamera.current === undefined}
-  <T.Group oncreate={captureRef(entity)}>
+  <T.Group oncreate={captureRef(world, entity)}>
     <T is={model} position={modelOffset} />
     {#if rightArmJoint && heldItem.current !== undefined}
       <T.Group attach={rightArmJoint}>
