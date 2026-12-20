@@ -60,6 +60,7 @@ export function Cards() {
 }
 
 function CardView({ entity }: { entity: Entity }) {
+  const world = useWorld();
   const card = useTrait(entity, Card);
   const isDragging = useHas(entity, Dragging);
   const attachElement = useCallback(
@@ -70,7 +71,7 @@ function CardView({ entity }: { entity: Entity }) {
         if (entity.isAlive()) entity.remove(CardElement);
       };
     },
-    [entity]
+    [world, entity]
   );
 
   if (!card) return null;

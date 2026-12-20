@@ -39,6 +39,7 @@ export function Balls() {
 }
 
 function BallView({ entity }: { entity: Entity }) {
+  const world = useWorld();
   const { hover } = useActions(ballActions);
   const { grab, move, release } = useActions(inputActions);
   const ball = useTrait(entity, Ball);
@@ -52,7 +53,7 @@ function BallView({ entity }: { entity: Entity }) {
         if (entity.isAlive()) entity.remove(BallElement);
       };
     },
-    [entity]
+    [world, entity]
   );
   if (!ball) return null;
   const { radius, color } = ball;

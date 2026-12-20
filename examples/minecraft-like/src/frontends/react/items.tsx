@@ -1,7 +1,7 @@
 import { Hud, PerspectiveCamera, useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import type { Entity } from 'koota';
-import { useQueryFirst, useTrait } from 'koota/react';
+import { useQueryFirst, useTrait, useWorld } from 'koota/react';
 import { useMemo, useRef } from 'react';
 import { type Group, MathUtils, Mesh, Quaternion, Vector3 } from 'three';
 import hammerUrl from '../../../assets/hammer.glb?url';
@@ -70,10 +70,11 @@ function ThirdPersonItem({ kind }: { kind: ItemKind }) {
 // Renders the held item the way Minecraft does: in a second pass on top of the world with its
 // own fixed 70° camera, so it never clips into blocks and keeps the same size at any world FOV.
 export function FirstPersonView() {
+  const world = useWorld();
   const camera = useQueryFirst(Camera, IsFirstPerson, Follows('*'));
   const player = camera?.targetFor(Follows);
 
-  if (!player?.has(Player)) return null;
+  if (player === undefined || !world.has(player, Player)) return null;
 
   return (
     <Hud>
@@ -96,6 +97,7 @@ const q1 = new Quaternion();
 const q2 = new Quaternion();
 
 function HeldItem({ entity }: { entity: Entity }) {
+  const world = useWorld();
   const bob = useRef<Group>(null);
   const arm = useRef<Group>(null);
   // Minecraft's `walkDist` and `bob`, tracked per second instead of per tick.
@@ -108,9 +110,9 @@ function HeldItem({ entity }: { entity: Entity }) {
     if (!bob.current || !arm.current) return;
 
     // View bobbing follows the player's stride.
-    const velocity = entity.get(Velocity);
+    const velocity = world.get(entity, Velocity);
     const speed = velocity ? Math.hypot(velocity.x, velocity.z) : 0;
-    const targetAmount = entity.has(IsGrounded) ? Math.min(speed / TICKS_PER_SECOND, 0.1) : 0;
+    const targetAmount = world.has(entity, IsGrounded) ? Math.min(speed / TICKS_PER_SECOND, 0.1) : 0;
     walk.current.amount += (targetAmount - walk.current.amount) * (1 - Math.exp(-delta * 10));
     walk.current.distance += speed * delta * 0.6;
 
@@ -131,7 +133,7 @@ function HeldItem({ entity }: { entity: Entity }) {
     equip.current = Math.min(1, equip.current + delta * 0.4 * TICKS_PER_SECOND);
 
     // Attack swing, straight from Minecraft's ItemInHandRenderer.
-    const swing = entity.get(ToolSwing);
+    const swing = world.get(entity, ToolSwing);
     const progress = swing ? Math.min(swing.elapsed / swing.duration, 1) : 0;
     const sqrtProgress = Math.sqrt(progress);
     const f = Math.sin(progress * progress * Math.PI);
