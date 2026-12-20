@@ -38,7 +38,9 @@ function kootaSymbols({ program, checker }: Project) {
       };
     }
   }
-  throw Error('[koota] No typed Koota imports found in this project.');
+  throw Object.assign(Error('[koota] No typed Koota imports found in this project.'), {
+    absent: true,
+  });
 }
 
 export function createCompiler(root: string, entry: string) {
@@ -242,6 +244,8 @@ function compile(
   // as a leading parameter. The nearest such function around the call receives it.
   // An exported one counts the calls in every file of the project.
   const flowed = new Map<ts.Node, string | undefined>();
+  /** Why a function or class that could take the world does not. */
+  let refusal: Error | undefined;
   function flowWorld(node: ts.Node, exported: boolean): string | undefined {
     for (
       let fn = ts.findAncestor(node, ts.isFunctionLike);
@@ -297,7 +301,10 @@ function compile(
       )
         continue;
       // A caller that has no world at hand settles it for the whole project.
-      if (exported && link.denied.has(symbol.id)) throw link.denied.get(symbol.id);
+      if (exported && link.denied.has(symbol.id)) {
+        refusal = link.denied.get(symbol.id);
+        continue;
+      }
       if (exported) link.flowed.set(symbol.id, file.fileName + '#' + binding.text);
       const name = prefix + 'World';
       flowed.set(fn, name);
@@ -347,11 +354,43 @@ function compile(
         const target =
           symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
         if (target?.id !== id || inert(use)) continue;
-        if (!invocation(use) || !other.file.fileName.startsWith(link.root + '/')) return;
+        // JavaScript in the project is never compiled, so it cannot pass a world.
+        if (
+          !invocation(use) ||
+          !other.file.fileName.startsWith(link.root + '/') ||
+          /\.[cm]?jsx?$/.test(other.file.fileName)
+        )
+          return;
         count++;
       }
     }
     return count;
+  }
+
+  // A method that reads the world from its instance cannot be passed around unbound.
+  const methods = new Map<ts.Node, boolean>();
+  function attached(method: ts.MethodDeclaration) {
+    if (methods.has(method)) return methods.get(method)!;
+    const symbol = checker.getSymbolAtLocation(method.name);
+    const name = ts.isIdentifier(method.name) ? method.name.text : undefined;
+    const sound =
+      !!symbol &&
+      !!name &&
+      [scanned, ...link.files.values()].every((other) => {
+        const uses = other.identifiers.get(name) ?? [];
+        return checker.getSymbolAtLocation(uses).every((used, i) => {
+          const access = uses[i].parent;
+          return (
+            used?.id !== symbol.id ||
+            uses[i] === method.name ||
+            (ts.isPropertyAccessExpression(access) &&
+              ts.isCallExpression(access.parent) &&
+              access.parent.expression === access)
+          );
+        });
+      });
+    methods.set(method, sound);
+    return sound;
   }
 
   // A class takes the world of whoever constructs it and keeps it on the instance.
@@ -376,6 +415,7 @@ function compile(
       (ts.isPropertyDeclaration(member) && !deferred)
     )
       return;
+    if (ts.isMethodDeclaration(member) && !attached(member)) return;
     if (classes.has(owning)) return classes.get(owning);
     classes.set(owning, undefined);
     const modifiers = ts.getCombinedModifierFlags(owning);
@@ -411,7 +451,10 @@ function compile(
       })
     )
       return;
-    if (link.denied.has(symbol.id)) throw link.denied.get(symbol.id);
+    if (link.denied.has(symbol.id)) {
+      refusal = link.denied.get(symbol.id);
+      return;
+    }
     if (exported) link.flowed.set(symbol.id, file.fileName + '#' + owning.name.text);
     const name = prefix + 'World';
     classes.set(owning, 'this.' + name);
@@ -541,6 +584,7 @@ function compile(
   }
   function owner(node: ts.Node, deep = true) {
     const { worlds, symbols } = bindings();
+    refusal = undefined;
     const candidates = worlds.filter(
       (world, i) =>
         symbols[i] &&
@@ -551,9 +595,10 @@ function compile(
       : (callbackWorld(node) ??
         (deep ? classWorld(node) : undefined) ??
         (deep ? flowWorld(node, false) : undefined) ??
-        contextWorld(node) ??
-        (deep ? flowWorld(node, true) : undefined));
+        (deep ? flowWorld(node, true) : undefined) ??
+        contextWorld(node));
     if (context) return context;
+    if (!candidates.length && refusal) throw refusal;
     if (candidates.length !== 1)
       fail(
         node,
