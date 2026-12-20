@@ -8,7 +8,8 @@ import { Mining } from '../../../items/traits';
 import { Player } from '../../../player/traits';
 import { BlockInstances } from '../traits';
 import { BlockBatch } from './batch';
-import { getBlockMaterial, useBlockTextures } from './materials';
+import { getBlockMaterial } from './materials';
+import { useBlockTextures } from './use-block-textures';
 
 type BlockEvent<T> = ThreeEvent<T> & { block?: Entity };
 

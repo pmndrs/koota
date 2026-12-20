@@ -1,4 +1,3 @@
-import { useTexture } from '@react-three/drei';
 import {
   CanvasTexture,
   DoubleSide,
@@ -19,7 +18,7 @@ import dirtImg from '../../../../assets/dirt.jpg';
 import grassImg from '../../../../assets/grass.jpg';
 import type { BlockKindName } from '../../../blocks/kinds';
 
-const TEXTURE_URLS = {
+export const TEXTURE_URLS = {
   grassTop: grassImg,
   dirt: dirtImg,
   stone: stoneImg,
@@ -71,9 +70,7 @@ function createGrassSide(grassTop: Texture, dirt: Texture) {
   return pixelate(new CanvasTexture(canvas));
 }
 
-export function useBlockTextures(): BlockTextures {
-  const loaded = useTexture(TEXTURE_URLS);
-
+export function createBlockTextures(loaded: Record<TextureName, Texture>): BlockTextures {
   let textures = textureSets.get(loaded.grassTop);
   if (!textures) {
     const copies = Object.fromEntries(
