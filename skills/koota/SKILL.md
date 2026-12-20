@@ -83,7 +83,7 @@ actions(world).spawnPlayer()
 - Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
 - Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
 - You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
-- For Vite 8 hot updates, add `koota()` from `koota/vite` to the Vite plugins. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Keep the schedule in a separate module. Existing references pick up new system and action code. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production. See `docs/frameworks/vite.md` for compatible schema edits and subscription cleanup.
+- For Vite 8 hot updates, add `koota()` from `koota/vite`. With React, use `plugins: [react(), koota()]`. Compatible edits preserve the running world. Edits that require a fresh world reload the page automatically. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Keep the schedule in a separate module. Existing references pick up new system and action code. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production. See `docs/frameworks/vite.md` for compatible schema edits and subscription cleanup.
 
 **Actions**
 

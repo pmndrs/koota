@@ -119,6 +119,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly id: number;
   /** For a replaceable schema, the definition whose accessors are currently in use. */
   readonly schemaId?: number;
+  /** Snapshot subscribers can read a migrated record without a gameplay change event. */
+  readonly schemaListeners?: Set<() => void>;
   readonly sharedMask: SharedMaskSlot;
   /**
    * For a trait stored by entity id, the one store every world that shares entity ids uses.

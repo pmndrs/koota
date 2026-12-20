@@ -8,6 +8,7 @@ import {
 import { prepareIdentifier } from '@koota/core/src/identifier/replace';
 import { prepareMachine } from '@koota/core/src/machine/replace';
 import { followQuery, replaceableQuery, withQueryInputs } from '@koota/core/src/query/replace';
+import { IncompatibleEdit } from '@koota/core/src/replace';
 import { replaceableRelation } from '@koota/core/src/relation/replace';
 import { replaceableSystem } from '@koota/core/src/system/replace';
 import { replaceableTrait } from '@koota/core/src/trait/replace';
@@ -49,6 +50,13 @@ function same(a: unknown, b: unknown): boolean {
   );
 }
 
+// A parent Fast Refresh boundary could accept an invalidated module and keep the old world alive.
+function restart(error: unknown) {
+  if (!(error instanceof IncompatibleEdit) || typeof window === 'undefined') throw error;
+  console.warn('[koota] Restarting with a fresh world.', error.message);
+  window.location.reload();
+}
+
 /** Vite gives successive evaluations of one module the same data object. */
 export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): void }, url: string) {
   const previous = hot.data.koota as ModuleState | undefined;
@@ -60,6 +68,7 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
   const actions: ActionChange[] = [];
   const queries = new Map<ReturnType<typeof replaceableQuery>, Query>();
   const subscriptions: (() => void)[] = [];
+  let incompatible: IncompatibleEdit | undefined;
 
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;
@@ -83,6 +92,7 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
       case 'machine':
         if (previous) {
           const pending = prepareMachine(args[0], claimed);
+          if (pending instanceof IncompatibleEdit) return pending;
           preparations.push(() => pending.prepare(changingTraits));
           return { value: pending.value };
         }
@@ -107,17 +117,18 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
     return (...args: any[]) => {
       const old = previous?.bindings.get(name);
       const source = kind === 'setup' ? undefined : factory;
-      const label = `[koota] ${name} in ${url}`;
+      const label = `${name} in ${url.split('?')[0]}`;
       if (!old) {
-        if (previous && (kind === 'setup' || kind === 'createWorld'))
-          throw new Error(`${label} adds startup work. Reload to initialize a new world.`);
-        const binding: Binding = {
-          kind,
-          factory: source,
-          args,
-          storage,
-          ...declare(kind, factory, args, storage),
-        };
+        if (previous && (kind === 'setup' || kind === 'createWorld')) {
+          incompatible = new IncompatibleEdit(`${label} adds startup work.`);
+          return;
+        }
+        const definition = declare(kind, factory, args, storage);
+        if (definition instanceof IncompatibleEdit) {
+          incompatible = definition;
+          return;
+        }
+        const binding: Binding = { kind, factory: source, args, storage, ...definition };
         if (location) {
           const meta: DefinitionMeta = { name, source: location };
           Object.defineProperty(binding.value, 'meta', { value: meta });
@@ -130,15 +141,17 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
       }
 
       state.bindings.set(name, old);
-      if (old.kind !== kind || old.factory !== source || old.storage !== storage)
-        throw new Error(`${label} changed factory or storage. Keeping the previous definition.`);
+      if (old.kind !== kind || old.factory !== source || old.storage !== storage) {
+        incompatible = new IncompatibleEdit(`${label} changed factory or storage.`);
+        return old.value;
+      }
       const { query, prepare, stage } = old;
       if (query) {
         queries.set(query, factory(...args));
       } else if (!same(old.args, args)) {
         if (stage) actions.push((edit) => stage(args[0], label, edit));
         else if (prepare) preparations.push(() => prepare(args[0], label));
-        else throw new Error(`${label} changed. Keeping the previous definition.`);
+        else incompatible = new IncompatibleEdit(`${label} changed configuration.`);
         if (kind === 'trait') changingTraits.add(old.value);
         commits.push(() => {
           old.args = args;
@@ -157,11 +170,14 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
     once(name: string, setup: Factory) {
       return wrap(name, 'setup', setup)();
     },
-    listen(world: World, method: keyof World) {
+    listen(world: World, method: keyof World & string) {
+      if (incompatible) return () => () => {};
       const subscribe = world[method] as Factory;
       if (!world[$internal]) return subscribe.bind(world);
       return (...args: any[]) => {
         const callback = args.pop();
+        if (typeof callback !== 'function' || args.some((arg) => arg == null))
+          throw new TypeError(`[koota] Invalid ${method} subscription in ${url}.`);
         let stop: (() => void) | undefined;
         let cancelled = false;
         function start() {
@@ -185,16 +201,21 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
       };
     },
     commit() {
+      if (incompatible) return restart(incompatible);
       if (previous) {
         for (const name of previous.bindings.keys()) {
           if (!state.bindings.has(name))
-            throw new Error(
-              `[koota] ${name} was removed or renamed in ${url}. Keeping the previous definition.`
-            );
+            return restart(new IncompatibleEdit(`${name} was removed or renamed in ${url}.`));
         }
       }
-      for (const prepare of preparations) commits.push(prepare());
-      withQueryInputs(queries, () => refreshActions(actions, changingTraits.size > 0));
+      try {
+        for (const prepare of preparations) commits.push(prepare());
+        withQueryInputs(queries, () =>
+          refreshActions(actions, changingTraits.size > 0 || claimed.size > 0)
+        );
+      } catch (error) {
+        return restart(error);
+      }
       for (const publish of commits) publish();
 
       // Attaching a listener can permanently register traits. Wait for the new definitions.
@@ -207,6 +228,10 @@ export function begin(hot: { data: { koota?: unknown }; prune(fn: () => void): v
       }
       if (previous) for (const stop of previous.cleanup.splice(0)) stop();
       hot.data.koota = state;
+      for (const trait of changingTraits) {
+        const listeners = trait[$internal].schemaListeners;
+        if (listeners) for (const refresh of listeners) refresh();
+      }
     },
   };
 }

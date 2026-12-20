@@ -16,6 +16,7 @@ import {
   type World,
 } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
+import { IncompatibleEdit } from '@koota/core/src/replace';
 import { describe, it, expect } from 'vitest';
 import { begin } from '../src/client';
 
@@ -350,6 +351,50 @@ describe('module updates', () => {
     world.destroy();
   });
 
+  it('keeps records and systems intact when a subscription is incomplete', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(valid: boolean) {
+      const edit = module.load();
+      const Player = edit.wrap('Player', 'trait', trait)(valid ? { x: 0, score: 0 } : { x: 0 });
+      const step = edit.wrap('step', 'system', system)(() => (valid ? 1 : 2));
+      edit.listen(world, 'onAdd')(valid ? Player : undefined, () => {});
+      edit.commit();
+      return { Player, step };
+    }
+    const { Player, step } = load(true);
+    const player = world.spawn(Player({ score: 42 }));
+    expect(() => load(false)).toThrow(TypeError);
+    expect(step(world)).toBe(1);
+    expect(player.get(Player).score).toBe(42);
+    world.destroy();
+  });
+
+  it('requests a fresh world before active actions can register a new machine state', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Idle = trait();
+    function load(addMachine: boolean) {
+      const edit = module.load();
+      if (addMachine) edit.wrap('Mode', 'machine', machine)({ states: { Idle }, initial: Idle });
+      const commands = edit.wrap(
+        'commands',
+        'createActions',
+        createActions
+      )((world: World) => {
+        const idle = addMachine ? world.query(Idle) : undefined;
+        return { count: () => idle?.length };
+      });
+      edit.commit();
+      return commands;
+    }
+    const { count } = load(false)(world);
+    expect(() => load(true)).toThrow(IncompatibleEdit);
+    expect(world.traits.has(Idle)).toBe(false);
+    expect(count()).toBeUndefined();
+    world.destroy();
+  });
+
   it('does not run added startup work against an existing world', () => {
     const module = moduleScope();
     const initial = module.load();
@@ -358,7 +403,8 @@ describe('module updates', () => {
     initial.once('player', () => world.spawn(Player));
     initial.commit();
     const edit = module.load();
-    expect(() => edit.once('extra', () => world.spawn(Player))).toThrow('startup');
+    edit.once('extra', () => world.spawn(Player));
+    expect(() => edit.commit()).toThrow('startup');
     expect(world.query(Player).length).toBe(1);
     world.destroy();
   });

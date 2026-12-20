@@ -1,3 +1,4 @@
+import { IncompatibleEdit } from '../replace';
 import { clearSpawnLists } from '../archetype/spawn-list';
 import { sharedSpace } from '../archetype/space';
 import type { ArchetypeSpace } from '../archetype/types';
@@ -32,7 +33,7 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
       value,
       prepare(next: TraitSchema, label: string) {
         if (typeof next !== 'function' || isRequired(next))
-          throw new TypeError(`${label} needs a factory.`);
+          throw new IncompatibleEdit(`${label} changed from a factory.`);
         return () => {
           initialize = next;
         };
@@ -42,7 +43,9 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
 
   const value = trait(input ?? {});
   if (storage !== undefined) value.setStorage(storage);
-  (value[$internal] as WritableContext).schemaId = value.id;
+  const context = value[$internal] as WritableContext;
+  context.schemaId = value.id;
+  context.schemaListeners = new Set();
   return {
     value,
     prepare(next: TraitSchema, label: string) {
@@ -88,7 +91,7 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
   const next = trait(input);
   const fresh = next[$internal] as WritableContext;
   const reject = (reason: string): never => {
-    throw new Error(`${label}: ${reason}. Keeping the previous schema.`);
+    throw new IncompatibleEdit(`${label}: ${reason}.`);
   };
   if (context.kind !== 'trait' || context.type !== 'soa' || fresh.type !== 'soa')
     reject('only plain field records can be migrated');
@@ -106,7 +109,8 @@ function prepareTraitReplacement(current: Trait, input: TraitSchema, label: stri
   const worlds = context.worlds.flatMap((ref) => {
     const ctx = ref.deref();
     if (!ctx) return [];
-    if (ctx.deferDepth || ctx.archetypes.leavingId !== -1) reject('world is busy');
+    if (ctx.deferDepth || ctx.archetypes.leavingId !== -1)
+      throw new Error(`${label}: world is busy.`);
     return [ctx];
   });
   // A space may retain a table after a move to sparse storage or the last world reset.

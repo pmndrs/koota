@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
+import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
@@ -130,6 +131,7 @@ function transformModule(
 ) {
   const factory = factories(program);
   const managed = new Set<string>();
+  const queries = new Set<string>();
   const exported: string[] = [];
   const output = new MagicString(code);
   let scope = '__koota';
@@ -175,11 +177,7 @@ function transformModule(
       if (kind !== 'trait') return;
       output.remove(call.end, expression.end);
     }
-    // Spread arguments such as ...base.parameters must read this edit's query terms.
-    if (kind === 'createQuery') {
-      output.prependLeft(call.start, `${scope}.query(() => `);
-      output.appendRight(call.end, ')');
-    }
+    if (kind === 'createQuery') queries.add(name);
     if (kind === 'createWorld') worlds.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);
@@ -260,6 +258,30 @@ function transformModule(
     else if (isExport && node) boundary = false;
   }
   if (!active && !managed.size && !listeners) return;
+  // Only scope reads of earlier query terms. The declaration can still use top-level await.
+  if (queries.size && code.includes('parameters')) {
+    walk(program as Parameters<typeof walk>[0], {
+      enter(node) {
+        if (
+          node.type === 'FunctionDeclaration' ||
+          node.type === 'FunctionExpression' ||
+          node.type === 'ArrowFunctionExpression'
+        )
+          return this.skip();
+        if (node.type !== 'MemberExpression') return;
+        const member = node as ESTree.MemberExpression;
+        if (
+          property(member) !== 'parameters' ||
+          member.object.type !== 'Identifier' ||
+          !queries.has(member.object.name)
+        )
+          return;
+        const { start, end } = member;
+        output.prependLeft(start, `${scope}.query(() => `);
+        output.appendRight(end, ')');
+      },
+    });
+  }
   output.prepend(
     `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
   );

@@ -1286,7 +1286,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [koota()] })
 ```
 
-Declare systems with `system()` at module scope and keep the schedule in its own file. The plugin also updates actions and carries live records across compatible trait edits. In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
+With React, use `plugins: [react(), koota()]`. Keep the schedule separate from your systems. Compatible system, action and trait edits keep the game running. If an edit needs a fresh world, the plugin explains why in the console and reloads the page automatically.
+
+In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
 ### Query tips for the curious
 

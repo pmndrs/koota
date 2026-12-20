@@ -587,6 +587,12 @@ importers:
       '@koota/core':
         specifier: workspace:*
         version: link:../core
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.3.1(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
+      estree-walker:
+        specifier: 3.0.3
+        version: 3.0.3
       locate-character:
         specifier: 3.0.0
         version: 3.0.0
@@ -596,6 +602,12 @@ importers:
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 'catalog:'
         version: 7.1.1-rc

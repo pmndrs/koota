@@ -10,6 +10,10 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [koota()] })
 ```
 
+With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
+
+**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. If an edit requires a fresh world, Koota logs the reason and reloads the page automatically. This restarts the app's schedule and frontend together and discards the current session. For a syntax error or a thrown action initializer, correct the code and save again.
+
 ## Edit a running system
 
 ```ts
@@ -65,7 +69,7 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
-Koota prepares the replacements for one module together. If a check or initializer fails, the previous definitions and listeners stay active. Correct the edit and save again to continue. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
+Koota prepares replacements for one module together. If an action initializer throws, its previous commands stay active. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
 
 ## Organizing actions
 
@@ -86,7 +90,7 @@ export const bodyActions = createActions((world) => {
 
 Editing `traits.ts` preserves the view across compatible schema changes. Editing `bodies` reruns the initializer with the new terms in every active world. A cached `count` command keeps working. If the query is declared in another module, call `world.query(bodies)` inside the command to pick up changes to its terms.
 
-Initializers can run during an edit that later fails. Keep them free of side effects and put mutations in commands. Read snapshots such as `record(Position)` inside the command when you need current defaults. Koota rejects a schema change in the same module as an active initializer because it could read the old schema.
+Initializers can run during an edit that later fails. Keep them free of side effects and put mutations in commands. Read snapshots such as `record(Position)` inside the command when you need current defaults. Changing a trait schema or adding a machine in a module with active action initializers requires a fresh world. Keeping definitions separate avoids that restart.
 
 ## Inspecting a declaration
 
@@ -116,7 +120,7 @@ For a factory trait such as `trait(() => new Mesh())`, the edited factory runs o
 
 Fields match by name. Removing a field discards its data. Renaming a field removes the old field and initializes a new one. Changing a field's type, tuple length or typed array, adding a required field without a default, switching storage or changing a tag into a record requires a fresh start.
 
-Koota reports incompatible edits in the browser console. Reload manually to use an incompatible schema, remove or rename a declaration, or change the configuration of a relation, identifier, machine or world.
+React’s `useTrait` reads the migrated record even if the game is paused. Removing or renaming a declaration or changing the configuration of a relation, identifier, machine or world also triggers a restart.
 
 ## Setup and cleanup
 

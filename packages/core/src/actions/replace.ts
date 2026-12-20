@@ -1,10 +1,11 @@
+import { IncompatibleEdit } from '../replace';
 import { $internal } from '../internal';
 import type { World, WorldContext } from '../world/types';
 import { createActions, type ActionRecord, type ActionsInitializer } from './actions';
 
 type Initialize = ActionsInitializer<ActionRecord>;
 type Step = () => void;
-type Edit = { refresh: Step[]; undo: Step[]; changingSchema: boolean };
+type Edit = { refresh: Step[]; undo: Step[]; changingDefinitions: boolean };
 type Instance = ReturnType<typeof bindCommands>;
 export type ActionChange = (edit: Edit) => Step;
 
@@ -22,7 +23,7 @@ function bindCommands(world: World, initial: ActionRecord) {
       ((added.length || removed.length) && !Object.isExtensible(commands)) ||
       removed.some((name) => !Object.getOwnPropertyDescriptor(commands, name)?.configurable)
     )
-      throw new Error('Koota: Cannot change the keys of a sealed action record.');
+      throw new IncompatibleEdit('Cannot change the keys of a sealed action record.');
 
     const previous = current;
     const descriptors = removed.map((name) => Object.getOwnPropertyDescriptor(commands, name)!);
@@ -49,9 +50,9 @@ function bindCommands(world: World, initial: ActionRecord) {
 }
 
 /** Invalidate the whole group first. The normal world cache then resolves dependencies on demand. */
-export function refreshActions(changes: ActionChange[], changingSchema: boolean) {
+export function refreshActions(changes: ActionChange[], changingDefinitions: boolean) {
   if (!changes.length) return;
-  const edit: Edit = { refresh: [], undo: [], changingSchema };
+  const edit: Edit = { refresh: [], undo: [], changingDefinitions };
   try {
     const finish = changes.map((stage) => stage(edit));
     for (const refresh of edit.refresh) refresh();
@@ -99,9 +100,9 @@ export function replaceableActions(initialize: Initialize) {
         worlds.delete(ref);
         continue;
       }
-      if (edit.changingSchema) {
-        throw new Error(
-          `${label} could read the previous schema. Keep traits in a separate module from initialized actions.`
+      if (edit.changingDefinitions) {
+        throw new IncompatibleEdit(
+          `${label} could read the previous schema or register a state before its machine.`
         );
       }
       active.set(instance.world, instance);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import react from '@vitejs/plugin-react';
 import { chromium } from 'playwright-core';
 import { createServer, normalizePath } from 'vite';
 import { koota } from '../src/index.ts';
@@ -13,14 +14,24 @@ const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL ?? '
 const server = await createServer({
   configFile: false,
   root,
-  plugins: [koota()],
+  plugins: [react(), koota()],
   server: { host: '127.0.0.1', port: 0, fs: { allow: [root, workspace] } },
 });
 
 try {
   mkdirSync(join(root, 'node_modules'));
   symlinkSync(join(workspace, 'packages/publish'), join(root, 'node_modules/koota'), 'dir');
-  write('index.html', '<script type="module" src="/main.ts"></script>');
+  for (const name of ['react', 'react-dom']) {
+    symlinkSync(
+      join(workspace, 'packages/vite/node_modules', name),
+      join(root, 'node_modules', name),
+      'dir'
+    );
+  }
+  write(
+    'index.html',
+    '<link rel="icon" href="data:,"><div id="root"></div><script type="module" src="/main.tsx"></script>'
+  );
   const traits = (fields: string) => `
     import {trait as define, createAdded} from 'koota'
     type Point = { x: number }
@@ -36,7 +47,10 @@ try {
       return ${speed}
     })
     export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
-    export const selected = ecs.createQuery(...bodies.parameters)
+    const terms = bodies.parameters
+    export const selected = ecs.createQuery(...terms)
+    const asyncQuery = ecs.createQuery(await Promise.resolve(Position))
+    export const advance = ecs.system((world, time) => time + ${speed})
     export const commands = ecs.createActions(world => {
       const view = world.query(bodies)
       return {
@@ -55,6 +69,25 @@ try {
     export const player = world.spawn(Position({x:10}))
     world.onAdd(Position, () => { window.added += weight })
   `;
+  const hud = (label: string) => `
+    import {useState} from 'react'
+    import {system} from 'koota'
+    import {useActions, useQuery, useTrait} from 'koota/react'
+    import {commands} from './logic'
+    import {Position} from './traits'
+    import {world, player} from './world'
+    const label = system(() => '${label}')
+    export function Hud() {
+      const [clicks, setClicks] = useState(0)
+      const {spawn} = useActions(commands)
+      const players = useQuery(Position)
+      const point = useTrait(player, Position)
+      return <button onClick={() => { setClicks(n => n + 1); spawn() }}>
+        {[label(world), clicks, players.length, point?.y ?? '-'].join('/')}
+      </button>
+    }
+  `;
+  write('hud.tsx', hud('Score'));
   write('traits.ts', traits('x:0'));
   write('logic.ts', logic(1));
   write('world.ts', setup(1));
@@ -66,13 +99,28 @@ try {
   `
   );
   write(
-    'main.ts',
+    'main.tsx',
     `
     import { Position, Added } from './traits'
-    import { move, commands, selected } from './logic'
+    import { StrictMode } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { WorldProvider } from 'koota/react'
+    import { Hud } from './hud'
+    import { advance, move, commands, selected } from './logic'
     import { world, player } from './world'
     import './events'
-    const schedule = [move]
+    createRoot(document.getElementById('root')).render(
+      <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
+    )
+    const schedule = [move, advance]
+    window.time = 0
+    function frame() {
+      const next = schedule[1](world, window.time)
+      window.step = next - window.time
+      window.time = next
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
     const {spawn, countBodies, readY} = commands(world)
     window.added = 0
     window.spawned = 0
@@ -94,8 +142,10 @@ try {
     if (frame === page.mainFrame()) loads++;
   });
   const errors: Error[] = [];
+  const restarts: string[] = [];
   page.on('pageerror', (error) => errors.push(error));
   page.on('console', (msg) => {
+    if (msg.type() === 'warning' && msg.text().startsWith('[koota]')) restarts.push(msg.text());
     if (process.env.DEBUG_HMR) console.log(msg.text());
   });
   page.setDefaultTimeout(6000);
@@ -105,7 +155,9 @@ try {
     await done;
   }
   await page.goto(server.resolvedUrls!.local[0]);
-  await page.waitForFunction('window.game');
+  const button = page.getByRole('button');
+  await page.waitForFunction('window.step === 1');
+  await page.getByText('Score/0/1/-').waitFor();
   assert.deepEqual(await page.evaluate('game.names'), [
     'Position',
     'Added',
@@ -120,7 +172,7 @@ try {
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('game.tick()'), 1);
   write('logic.ts', logic(2));
-  await page.waitForFunction('game.tick() === 2');
+  await page.waitForFunction('window.step === 2 && game.tick() === 2');
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('game.countBodies()'), 2);
   assert.equal(await page.evaluate('game.selected()'), 2);
@@ -131,6 +183,7 @@ try {
   await page.waitForFunction('game.read().y === 7');
   assert.equal(await page.evaluate('game.meta.source.line'), 6);
   assert.equal(await page.evaluate('game.readY()'), 7);
+  await page.getByText('Score/0/2/7').waitFor();
   assert.deepEqual(await page.evaluate('game.read()'), { x: before, y: 7 });
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('added'), 1);
@@ -143,24 +196,49 @@ try {
   await edit('events.ts', 'export {}');
   await page.evaluate('game.spawn()');
   assert.equal(await page.evaluate('spawned'), 2);
-  await edit('traits.ts', traits('x:"oops", y:7'), 'incompatible field');
+  await edit('traits.ts', traits('x:0') + '\nthrow new Error("broken module")', 'broken module');
   assert.equal(await page.evaluate('game.meta.source.line'), 6);
   assert.deepEqual(await page.evaluate('game.read()'), { x: before, y: 7 });
   await edit('traits.ts', traits('x:1, y:7, z:9'));
   assert.equal(await page.evaluate('game.read().z'), 9);
   assert.equal(await page.evaluate('game.meta.source.line'), 4);
-  await edit('logic.ts', logic(8) + '\nthrow new Error("incomplete edit")', 'incomplete edit');
+  await button.click();
+  await page.getByText('Score/1/5/7').waitFor();
+  await edit('hud.tsx', hud('Players'));
+  await page.getByText('Players/1/5/7').waitFor();
+  const elapsed = await page.evaluate<number>('window.time');
+  await edit(
+    'logic.ts',
+    logic(8).replace('const view', 'throw new Error("incomplete edit"); const view'),
+    'incomplete edit'
+  );
   assert.equal(await page.evaluate('game.tick()'), 2);
   write('logic.ts', logic(3, true));
-  await page.waitForFunction('game.tick() === 3');
+  await page.waitForFunction('window.step === 3 && game.tick() === 3');
+  assert.ok((await page.evaluate<number>('window.time')) > elapsed);
+  await page.getByText('Players/1/5/7').waitFor();
   assert.equal(await page.evaluate('game.spawn()'), 3);
   assert.equal(await page.evaluate('game.countBodies()'), 0);
   assert.equal(await page.evaluate('game.selected()'), 0);
   assert.deepEqual(errors, []);
   assert.equal(loads, 1);
+  assert.deepEqual(restarts, []);
   console.log(
-    'Live schedule, actions, traits, tracking, subscriptions and recovery passed without a reload.'
+    'Koota and React Fast Refresh preserved the running game through compatible edits and errors.'
   );
+
+  const restarted = page.waitForEvent('load');
+  write('traits.ts', traits('x:1, y:"reset"'));
+  await restarted;
+  await page.getByText('Players/0/1/reset').waitFor();
+  assert.equal(loads, 2);
+  assert.equal(restarts.length, 1);
+  assert.match(restarts[0], /incompatible field "y"/);
+  await edit('logic.ts', logic(4));
+  await page.waitForFunction('window.step === 4');
+  assert.equal(loads, 2);
+  assert.deepEqual(errors, []);
+  console.log('An incompatible edit restarted once and the next hot update worked.');
 } finally {
   await browser.close();
   await server.close();

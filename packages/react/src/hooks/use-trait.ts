@@ -29,9 +29,12 @@ export function attachTrait<T extends Trait | RelationPair>(
   });
   const onChange = world.onChange(entity, trait, refresh);
   const onRemove = world.onRemove(entity, trait, refresh);
+  const schema = $relationPair in trait ? undefined : trait[$internal].schemaListeners;
+  schema?.add(refresh);
   return () => {
     onChange();
     onRemove();
+    schema?.delete(refresh);
   };
 }
 

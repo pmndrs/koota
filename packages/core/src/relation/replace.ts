@@ -1,3 +1,4 @@
+import { IncompatibleEdit } from '../replace';
 import { isRequired } from '../storage/schema';
 import type { RelationSchema } from '../storage/types';
 import { relation } from './relation';
@@ -21,7 +22,7 @@ export function replaceableRelation(options: Options = {}) {
       other.autoDestroy !== settings.autoDestroy ||
       other.autoRemoveTarget !== settings.autoRemoveTarget
     )
-      throw new Error(`${label} changed. Keeping the previous definition.`);
+      throw new IncompatibleEdit(`${label} changed configuration.`);
     return () => {
       initialize = store;
     };
