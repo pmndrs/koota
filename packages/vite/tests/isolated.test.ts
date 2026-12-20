@@ -12,8 +12,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { build, type PluginOption } from 'vite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { koota } from '../src/index';
+
+// Each test bundles an app several times and runs it in a new process.
+vi.setConfig({ testTimeout: 30_000 });
 
 async function run(source: string | Record<string, string>, plugins: PluginOption = koota()) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-isolated-')));
