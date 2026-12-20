@@ -109,6 +109,8 @@ function inspectRead(node: Node, info: Definition, parents: Parents, snapshot: b
 type Analysis = {
   known: (term: ESTree.Node | Node) => Definition | undefined;
   variables: WeakMap<object, Variable>;
+  world: Variable;
+  projected: WeakSet<object>;
   parents: Parents;
 };
 
@@ -116,7 +118,7 @@ export function projectReads(
   output: MagicString,
   callback: ESTree.ArrowFunctionExpression | ESTree.Function,
   terms: ESTree.Argument[],
-  { known, variables, parents }: Analysis,
+  { known, variables, parents, world, projected }: Analysis,
   { prefix, inputs, closed }: { prefix?: string; inputs?: WeakSet<ESTree.Argument>; closed?: boolean }
 ) {
   if (!callback.body) return false;
@@ -138,7 +140,7 @@ export function projectReads(
 
   const table = [...slots.keys()].some((info) => info.table);
   const owner = entity?.type === 'Identifier' ? variables.get(entity) : undefined;
-  const replacements = new Map<Node, string>();
+  const replacements = new Map<Node, { value: string; receiver: Node }>();
   const used = new Set<Definition>();
   const fn = callback as unknown as Node;
   if (owner && !owner.references.some((ref) => ref.isWrite())) {
@@ -149,19 +151,28 @@ export function projectReads(
         ref.identifier.range![0] < callback.body.start
       )
         continue;
-      const callee = parents.get(ref.identifier);
+      const parent = parents.get(ref.identifier);
+      // A world read must use the same world that produced this row.
+      const explicit = parent?.type === 'CallExpression';
+      const callee = explicit ? parent.callee : parent;
       if (
         callee?.type !== 'MemberExpression' ||
         callee.computed ||
-        callee.object !== ref.identifier ||
         callee.property.type !== 'Identifier' ||
         callee.property.name !== 'get'
       )
         continue;
-      const call = parents.get(callee);
-      if (call?.type !== 'CallExpression' || call.callee !== callee || call.arguments.length !== 1)
-        continue;
-      const info = known(call.arguments[0]);
+      const call = explicit ? parent : parents.get(callee);
+      if (call?.type !== 'CallExpression' || call.callee !== callee) continue;
+      if (explicit) {
+        if (
+          variables.get(callee.object) !== world ||
+          call.arguments[0] !== ref.identifier ||
+          call.arguments.length !== 2
+        )
+          continue;
+      } else if (callee.object !== ref.identifier || call.arguments.length !== 1) continue;
+      const info = known(call.arguments[explicit ? 1 : 0]);
       if (!info) continue;
       const slot = slots.get(info);
       if (!slot) continue;
@@ -179,7 +190,7 @@ export function projectReads(
         cursor = param.name;
       }
       used.add(info);
-      replacements.set(read.node, cursor + read.suffix);
+      replacements.set(read.node, { value: cursor + read.suffix, receiver: callee.object });
     }
   }
 
@@ -196,7 +207,11 @@ export function projectReads(
       entity.start === callback.start ? '(' + params + ')' : params
     );
   }
-  for (const [node, name] of replacements) output.overwrite(node.range![0], node.range![1], name);
+  for (const [node, { value, receiver }] of replacements) {
+    output.overwrite(node.range![0], node.range![1], value);
+    // A projected world.get no longer captures the system's world.
+    projected.add(receiver);
+  }
 
   // Dropping the last watched input can switch a sparse walk to page order.
   // Only allow that for a closed callback that sees nothing beyond this row.

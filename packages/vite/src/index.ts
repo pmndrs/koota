@@ -19,10 +19,19 @@ declare global {
   }
 }
 
-/** Enable Koota HMR in development and optionally optimize systems in client builds. */
-export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin {
+type Options = {
+  /** Optimize static queries and callbacks inside systems. */
+  optimize?: boolean;
+  /** Compile typed entity calls for isolated client worlds. Requires TypeScript 7.1.1-rc or later. */
+  isolated?: boolean;
+};
+
+/** Enable Koota HMR in development and optionally compile client code. */
+export function koota(options?: Options & { isolated?: false }): Plugin;
+export function koota(options: Options): Plugin | Plugin[];
+export function koota({ optimize = false, isolated = false }: Options = {}): Plugin | Plugin[] {
   const activeModules = new Map<string, 'startup' | 'live'>();
-  return {
+  const plugin: Plugin = {
     name: 'koota',
     apply: optimize ? undefined : 'serve',
     enforce: 'post',
@@ -119,6 +128,53 @@ export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin
         return { code: output.toString(), map: output.generateMap({ hires: true }) };
     },
   };
+  if (!isolated) return plugin;
+  // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
+  const entry = '\0koota:isolated';
+  let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
+  const reset = () => {
+    compiler?.close();
+    compiler = undefined;
+  };
+  return [
+    {
+      name: 'koota:isolated',
+      enforce: 'pre',
+      applyToEnvironment: (environment) => environment.config.consumer === 'client',
+      resolveId(id, importer) {
+        if (id === 'koota' && importer !== entry) return entry;
+      },
+      load(id) {
+        if (id === entry)
+          return "export * from 'koota'; export { createWorld } from 'koota/isolated';";
+      },
+      watchChange: reset,
+      closeBundle: reset,
+      transform: {
+        order: 'pre',
+        async handler(code, id) {
+          const root = this.environment.config.root;
+          const [file, query] = id.split('?');
+          if (
+            !file.startsWith(root + '/') ||
+            file.includes('/node_modules/') ||
+            (query && !new URLSearchParams(query).has('worker_file')) ||
+            !/\.[cm]?[jt]sx?$/.test(file)
+          )
+            return;
+          if (!/\.[cm]?tsx?$/.test(file)) {
+            if (/from\s*['"]koota['"]/.test(code))
+              this.error('Isolated compilation requires TypeScript source.');
+            return;
+          }
+          const { createCompiler } = await import('./isolated.ts');
+          compiler ??= createCompiler(root);
+          return compiler.transform(code, file);
+        },
+      },
+    },
+    plugin,
+  ];
 }
 
 function property(node: ESTree.Expression) {

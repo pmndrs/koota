@@ -1316,6 +1316,8 @@ Keep world initialization in its own module. Editing it or removing a live actio
 
 Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, read fields from the current row and optimize running totals.
 
+With [experimental isolated compilation](docs/frameworks/vite.md#compiling-for-isolated-worlds), TypeScript apps can keep writing `entity.get(Position)` without installing methods on `Number.prototype`. Use `koota({ isolated: true })` when each entity belongs to the one world in scope.
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

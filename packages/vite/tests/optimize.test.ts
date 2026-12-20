@@ -139,6 +139,26 @@ it('uses projected scalars and leaves mutable snapshots and shadowed variables a
   world.destroy();
 });
 
+it('projects reads only from the query world and preserves output records', async () => {
+  const { app } = await compile(`
+    import {trait, system, Self} from 'koota'
+    export const P = trait({ x: 2 })
+    export const step = system((world, other, out) => {
+      world.query(P, Self).each((p, e) => {
+        p.x += world.get(e, P).x + other.get(e, P).x
+        p.x += world.get(e, P, out).x
+      })
+    })
+  `);
+  const world = core.createWorld();
+  const entity = world.spawn(app.P);
+  const out = { x: 0 };
+  app.step(world, { get: () => ({ x: 10 }) }, out);
+  expect(out.x).toBe(14);
+  expect(entity.get(app.P)?.x).toBe(28);
+  world.destroy();
+});
+
 it('retains immediate set notifications, including unchanged values and silent writes', async () => {
   const source = `
     import {trait,system} from 'koota'

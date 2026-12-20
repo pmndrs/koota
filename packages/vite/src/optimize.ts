@@ -84,6 +84,8 @@ export async function optimizeSystems(
     const world = variables.get(first);
     if (!world || world.references.some((ref) => ref.isWrite())) return;
     const parents = new WeakMap<Node, Node>();
+    const projected = new WeakSet<object>();
+    const analysis = { known, variables, parents, world, projected };
     const walks = new WeakSet<Node>();
     walk(run.body as unknown as Node, {
       enter(node, parent) {
@@ -199,7 +201,6 @@ export async function optimizeSystems(
       if (!scope) return;
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
       if (method(source.callee) === 'query') {
-        const analysis = { known, variables, parents };
         const standalone = parent?.type === 'ExpressionStatement' && source === callee.object;
         if (operation === 'each')
           projectReads(output, callback, projection(source.arguments), analysis, {
@@ -224,7 +225,7 @@ export async function optimizeSystems(
         scope.through.some(
           (ref) =>
             ref.identifier.name === 'arguments' ||
-            (ref.resolved && ref.resolved.scope.type !== 'module')
+            (ref.resolved && ref.resolved.scope.type !== 'module' && !projected.has(ref.identifier))
         )
       )
         return;

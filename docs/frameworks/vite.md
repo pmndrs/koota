@@ -230,3 +230,24 @@ export const weigh = system((world) => {
 ```
 
 Use a separate `let` declaration initialized with a number at the top level of the system body. The plugin recognizes `+=`, `-=`, `*=`, `/=`, `++` and `--` inside synchronous `each` and `forEach` callbacks. Reassignment elsewhere or capture by another function leaves the variable alone.
+
+## Compiling for isolated worlds
+
+The experimental `koota({ isolated: true })` option keeps entity methods in your TypeScript source while each [isolated world](../../README.md#isolated-worlds) owns its ids. Install TypeScript 7.1.1-rc or later and include your client source in the Vite root's `tsconfig.json`. Keep importing from `koota`.
+
+```ts
+import { createWorld, trait } from 'koota'
+
+const Health = trait({ value: 100 })
+const world = createWorld()
+const player = world.spawn(Health)
+player.set(Health, { value: 90 }) // Compiles to world.set(player, Health, { value: 90 })
+```
+
+In development and production, the client uses `createWorld` from `koota/isolated` and leaves `Number.prototype` alone. Without the compiler, the same source uses shared worlds. Never mix the two modes in a running app.
+
+The entity must belong to the one `World` in scope. The compiler checks which bindings are visible. Only your app knows which world owns a numeric id. Use explicit world methods when handling entities from several worlds. The compiler rejects calls that need a world when it finds none or several.
+
+Use direct, typed calls in the app. Guard optional entities before calling a method. Code outside the Vite root, dependencies and values typed as `any` can bypass compilation. Use explicit world methods there. Server rendering runs without this transform. If Vite bundles a worker separately for production, add the plugin to `worker.plugins` too.
+
+You can combine `isolated` with `optimize`. Scalar reads from the current row can still use its cursor. For repeated lookups of other entities, a read-only query view can be faster than `world.get`. Use it when you know the entity belongs to the view and can consume the cursor before the next lookup.

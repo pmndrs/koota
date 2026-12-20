@@ -3,6 +3,6 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   appType: 'mpa',
-  plugins: [koota()],
+  plugins: [koota({ isolated: true })],
   build: { rolldownOptions: { input: ['index.html', 'webgpu/index.html'] } },
 });
