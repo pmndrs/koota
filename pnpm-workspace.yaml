@@ -13,6 +13,7 @@ catalog:
   '@sveltejs/vite-plugin-svelte': ^7.3.3
   '@testing-library/react': ^16.3.3
   '@testing-library/svelte': ^5.4.2
+  '@threlte/core': ^8.7.0
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@types/three': ^0.187.0
