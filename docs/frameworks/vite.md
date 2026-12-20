@@ -1,4 +1,4 @@
-# Hot updates with Vite
+# Vite plugin
 
 Add `koota()` to your Vite 8 config. It runs in the browser during development. You can use it alongside a framework plugin or on its own.
 
@@ -12,9 +12,11 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. Editing the module that creates the world requires a restart. Vite reloads the affected page by default. In a worker, the [owner handles the restart](#owning-the-restart).
+## Hot module replacement (HMR)
 
-## Edit a running system
+Compatible edits preserve the running world. Incompatible edits request a restart. Vite reloads the affected page by default. In a worker, the [owner handles the restart](#owning-the-restart).
+
+### Edit a running system
 
 ```ts
 // traits.ts
@@ -64,7 +66,7 @@ Change `10` to `20` and save. On the next tick the same player moves twice as fa
 
 You can also edit the order of work in `schedule.ts`. Export the system that runs the steps and keep any step arrays private. A frontend can compose its own `renderFrame` system by calling `runSchedule` before drawing. The app keeps its loop and picks up edits to either schedule on the next frame.
 
-## What survives an edit
+### What survives an edit
 
 Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and namespace imports work. Give each declaration a name at module scope, such as `export const move = system(...)`. A direct default export works too. Koota matches a declaration by its module and local name.
 
@@ -84,7 +86,7 @@ Each call to `Parent(targets)` captures the current terms of `targets`. Declare 
 
 Koota prepares replacements for one module together. If an action initializer throws, its previous commands stay active. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
 
-## Organizing actions
+### Organizing actions
 
 Keep traits in `traits.ts`. In `actions.ts`, an initializer can bind a live query view and reuse it across commands. Declare the query alongside the actions if you want to edit its terms.
 
@@ -105,7 +107,7 @@ Editing `traits.ts` preserves the view across compatible schema changes. Editing
 
 The initializer runs again in each world that has used these actions. Keep persistent state in traits and mutations in commands. An initializer can run during an edit that later fails. Read snapshots such as `record(Position)` inside the command when you need current defaults. Changing a trait schema or adding a machine in a module with active action initializers requires a fresh world. Keeping definitions separate avoids that restart.
 
-## Inspecting a declaration
+### Inspecting a declaration
 
 In development the plugin attaches `meta` to each of the declarations above. Read the local name and the original location of the factory call, even if the file uses TypeScript.
 
@@ -119,7 +121,7 @@ Lines start at 1 and columns start at 0. A direct anonymous default export has t
 
 The `DefinitionMeta` type is available from `koota`. The property is optional and non-enumerable. Production builds and code outside the plugin have no injected metadata.
 
-## Changing a trait
+### Changing a trait
 
 Try adding `y` to the example above.
 
@@ -135,7 +137,7 @@ Fields match by name. Removing a field discards its data. Renaming a field remov
 
 React’s `useTrait` reads the migrated record even if the game is paused. Removing or renaming a declaration or changing the configuration of a relation, identifier, machine or world also triggers a restart.
 
-## Owning the restart
+### Owning the restart
 
 Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
 
@@ -165,7 +167,7 @@ globalThis.addEventListener('koota:beforeReload', (event) => {
 
 Koota sends no messages to the parent on its own. The event covers only restarts requested by Koota.
 
-## Setup and cleanup
+### Setup and cleanup
 
 Keep world creation and initial state together in a dedicated module such as `world.ts`. This applies whether you call Koota's `createWorld()` at module scope or inside a factory. Editing that module requests a restart. Koota never tries to infer which traits or entities the game still needs from the original setup.
 
