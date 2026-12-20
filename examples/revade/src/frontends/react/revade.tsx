@@ -95,7 +95,6 @@ function Explosions() {
 }
 
 function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode }) {
-  const world = useWorld();
   const attach = useCallback(
     (group: Group | null) => {
       if (!group || !entity.isAlive()) return;
@@ -107,7 +106,7 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
         if (entity.isAlive()) entity.remove(SceneObject);
       };
     },
-    [world, entity]
+    [entity]
   );
   return <group ref={attach}>{children}</group>;
 }

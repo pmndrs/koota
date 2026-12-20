@@ -91,15 +91,13 @@ const SHADOW_EXTENT = 72;
 // A directional light needs one shadow pass where a point light needs six, which matters once a
 // world of blocks is casting. It follows the player so the shadow area covers wherever they are.
 function Sun() {
-  const world = useWorld();
   const light = useRef<DirectionalLight>(null);
   const player = useQueryFirst(Player, Position);
 
   useFrame(() => {
     const sun = light.current;
-    if (!sun || player === undefined) return;
-    const center = world.get(player, Position);
-    if (!center) return;
+    const center = player?.get(Position);
+    if (!sun || !center) return;
 
     sun.position.copy(center).add(SUN_OFFSET);
     sun.target.position.copy(center);

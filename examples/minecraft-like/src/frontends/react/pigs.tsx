@@ -73,7 +73,7 @@ function usePigAnimation(
 
   useFrame(() => {
     const walkAction = actions[WALK_CLIP];
-    const velocity = world.get(entity, Velocity);
+    const velocity = entity.get(Velocity);
     if (!walkAction || !velocity) return;
 
     const horizontalSpeed = Math.hypot(velocity.x, velocity.z);

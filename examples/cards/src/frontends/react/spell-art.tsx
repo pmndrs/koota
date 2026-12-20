@@ -17,8 +17,7 @@ export function SpellArt({
   entity: Entity;
   appearance: ReturnType<typeof spellAppearance>;
 }) {
-  const world = useWorld();
-  const renderer = useTrait(world, SpellRenderer);
+  const renderer = useTrait(useWorld(), SpellRenderer);
   const { pattern, base, light } = appearance;
   const attach = useCallback(
     (canvas: HTMLCanvasElement | null) => {
@@ -53,7 +52,7 @@ export function SpellArt({
         canvas.removeAttribute('data-painted');
       };
     },
-    [world, entity, renderer, pattern, base, light]
+    [entity, renderer, pattern, base, light]
   );
 
   return (
