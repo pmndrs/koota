@@ -764,3 +764,103 @@ it('keeps the world of whoever constructs a class on the instance', async () => 
     expect(other.warnings).toEqual([expect.stringMatching(/(views|main)\.ts.*one World in scope/)]);
   }
 });
+
+it('keeps compiled modules in step after a fallback to shared worlds', async () => {
+  const { warnings, result } = await run({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        target: 'esnext',
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        strict: true,
+        jsx: 'react-jsx',
+      },
+    }),
+    'traits.ts': `
+      import { trait } from 'koota'
+      export const Health = trait({ hp: 0 })
+    `,
+    'helpers.tsx': `
+      import type { Entity } from 'koota'
+      import { Health } from './traits'
+      export function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
+      // Named like a hook and called like any other function.
+      export function usePotion(entity: Entity) { entity.set(Health, { hp: entity.get(Health)!.hp + 1 }) }
+      export class Views {
+        last = 0
+        watch(entity: Entity) { this.last = entity.get(Health)!.hp }
+      }
+    `,
+    'legacy.js': `export const label = 'legacy'`,
+    'main.ts': `
+      import { createWorld } from 'koota'
+      import { restore, usePotion, Views } from './helpers'
+      import { label } from './legacy.js'
+      import { Health } from './traits'
+      import 'node:path'
+      function play(hp: number) {
+        const world = createWorld()
+        const player = world.spawn(Health({ hp }))
+        const views = new Views()
+        restore(player)
+        usePotion(player)
+        // A method passed around without its instance cannot read a stored world.
+        world.onChange(Health, views.watch.bind(views))
+        usePotion(player)
+        return [player.get(Health)!.hp, views.last, label]
+      }
+      console.log(JSON.stringify([play(3), play(20)]))
+    `,
+  });
+  expect(result).toEqual([
+    [102, 102, 'legacy'],
+    [102, 102, 'legacy'],
+  ]);
+  expect(warnings).toEqual([expect.stringMatching(/legacy\.js has no types/)]);
+});
+
+it('builds an app whose only Koota imports are in components it cannot read', async () => {
+  const { warnings, result } = await run(
+    {
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { module: 'esnext', moduleResolution: 'bundler', strict: true },
+        include: ['*.ts'],
+      }),
+      'App.svelte': `
+        <script lang="ts">
+          import { createWorld, trait } from 'koota'
+          const Health = trait({ hp: 3 })
+          const player = createWorld().spawn(Health)
+        </script>
+        <p>{player.get(Health)!.hp}</p>
+      `,
+      'main.ts': `
+        import { flushSync, mount } from 'svelte'
+        import App from './App.svelte'
+        const target = document.createElement('div')
+        mount(App, { target })
+        flushSync()
+        console.log(JSON.stringify(target.textContent))
+      `,
+    },
+    [svelte(), koota()]
+  );
+  expect(result).toBe('3');
+  expect(warnings).toEqual([expect.stringMatching(/App\.svelte has no types/)]);
+});
+
+it('leaves external imports to the bundler', async () => {
+  const { result } = await run(
+    `
+      import { createWorld, trait } from 'koota'
+      import { version } from 'react'
+      const Health = trait({ hp: 3 })
+      console.log(JSON.stringify([createWorld().spawn(Health).get(Health)!.hp, typeof version]))
+    `,
+    [
+      koota(),
+      { name: 'external', config: () => ({ build: { rolldownOptions: { external: ['react'] } } }) },
+    ]
+  );
+  expect(result).toEqual([3, 'string']);
+});

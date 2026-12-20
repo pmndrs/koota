@@ -256,7 +256,7 @@ Use direct, typed calls, including `player?.get(Health)`. A missing player skips
 
 Valid code always builds. When the compiler finds an entity call it cannot give a world, the plugin logs a warning with the file, line and reason and uses shared worlds for the whole client, as if you had set `isolated: false`. Fix the call to return to isolated worlds, or set `isolated: false` to choose shared worlds without the warning.
 
-The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. Linked TypeScript source outside the root, such as a workspace package, compiles too when the app's TypeScript project reaches it, with the world passed explicitly or in scope. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
 
 ### JavaScript modules
 

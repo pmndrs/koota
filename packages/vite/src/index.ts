@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
@@ -103,18 +105,25 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
   // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
   const entry = '\0koota:isolated';
   let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
+  // A project with no typed Koota imports has nothing to compile.
+  let absent = false;
   const reset = () => {
     compiler?.close();
     compiler = undefined;
+    absent = false;
   };
   const typed = (file: string) => /\.[cm]?tsx?$/.test(file);
   // A module without types cannot be compiled, so one of them moves the whole client to shared worlds.
   let shared = false;
   let loaded = false;
   let coupling: string | undefined;
+  // Typed modules are still compiled after the move. Their output runs in either
+  // kind of world, and functions that pass the world between files stay in step.
+  const reasons = new Set<string>();
   function share(context: Rollup.PluginContext, reason: string) {
     shared = true;
-    reset();
+    if (reasons.has(reason)) return;
+    reasons.add(reason);
     context.warn(
       `${reason} This client uses shared worlds instead. Use koota({ isolated: false }) to silence this warning.`
     );
@@ -127,12 +136,42 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     environment.moduleGraph.invalidateAll();
     environment.hot.send({ type: 'full-reload' });
   }
+  // Valid code always builds. A call with no world to resolve keeps its entity method.
+  function attempt(
+    context: Rollup.PluginContext,
+    compiler: ReturnType<typeof import('./isolated.ts').createCompiler>,
+    code: string,
+    file: string
+  ) {
+    try {
+      return compiler.transform(code, file);
+    } catch (error) {
+      if (!(error as { unresolved?: boolean }).unresolved) throw error;
+      share(context, (error as Error).message);
+    }
+  }
+  // Koota's own source implements the entity methods and is never compiled.
+  const owners = new Map<string, boolean>();
+  function internal(file: string): boolean {
+    const directory = dirname(file);
+    if (directory === file) return false;
+    if (!owners.has(directory)) {
+      const manifest = join(directory, 'package.json');
+      owners.set(
+        directory,
+        existsSync(manifest)
+          ? /^(koota|@koota\/.*)$/.test(JSON.parse(readFileSync(manifest, 'utf8')).name)
+          : internal(directory)
+      );
+    }
+    return owners.get(directory)!;
+  }
   function untyped(file: string) {
     return `[koota] ${file} has no types to compile from. Convert it to TypeScript or add its content mapper to tsconfig.json for isolated worlds.`;
   }
   // Any module can arrive first. One that TypeScript cannot open leaves the compiler unset.
   async function compilerFor(root: string, file: string) {
-    if (compiler) return compiler;
+    if (compiler || absent) return compiler;
     const { createCompiler } = await import('./isolated.ts').catch((cause) => {
       throw new Error(
         '[koota] Install TypeScript 7.1.1-rc or later for isolated compilation or use koota({ isolated: false }).',
@@ -142,7 +181,8 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
     try {
       return (compiler ??= createCompiler(root, file));
     } catch (error) {
-      if (typed(file)) throw error;
+      absent = !!(error as { absent?: boolean }).absent;
+      if (typed(file) && !absent) throw error;
     }
   }
   return [
@@ -155,14 +195,22 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
         const root = this.environment.config.root;
         const file = importer?.split('?')[0];
         // An uncompiled module would call entity methods that isolated ids do not have.
+        if (!file || file.includes('/node_modules/')) return entry;
         if (
-          !shared &&
-          file?.startsWith(root + '/') &&
-          !file.includes('/node_modules/') &&
+          file.startsWith(root + '/') &&
           !typed(file) &&
           (/\.[cm]?jsx?$/.test(file) || !(await compilerFor(root, file))?.maps(file))
         )
           share(this, untyped(file));
+        // Linked source outside the root compiles when the project reaches it.
+        if (
+          !file.startsWith(root + '/') &&
+          typed(file) &&
+          compiler &&
+          !compiler.has(file) &&
+          !internal(file)
+        )
+          share(this, `[koota] ${file} is outside the TypeScript project of this app.`);
         return entry;
       },
       async load(id) {
@@ -172,7 +220,9 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
         if (this.environment.mode === 'build') {
           const seen = new Set([entry]);
           const visit = async (id: string): Promise<void> => {
-            if (seen.has(id) || id.includes('/node_modules/')) return;
+            // An external import keeps its bare name and has no module to load.
+            if (seen.has(id) || id.includes('/node_modules/') || !/^(\0|\/|[A-Za-z]:)/.test(id))
+              return;
             seen.add(id);
             const info = await this.load({ id, resolveDependencies: true });
             await Promise.all([...info.importedIds, ...info.dynamicallyImportedIds].map(visit));
@@ -195,28 +245,25 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           const root = this.environment.config.root;
           const [file, query] = id.split('?');
           if (
-            shared ||
-            !file.startsWith(root + '/') ||
             file.includes('/node_modules/') ||
             (query && !new URLSearchParams(query).has('worker_file'))
           )
             return;
+          // Linked source outside the root is compiled when the project includes it.
+          if (!file.startsWith(root + '/'))
+            return typed(file) && compiler?.has(file) && !internal(file)
+              ? attempt(this, compiler, code, file)
+              : undefined;
           if (/\.[cm]?jsx?$/.test(file)) return share(this, untyped(file));
-          const compiler = await compilerFor(root, file);
+          const active = await compilerFor(root, file);
           // A component can use entities it never imports from koota.
-          if (!typed(file) && !compiler?.maps(file))
+          if (!active || (!typed(file) && !active.maps(file)))
             return /\.(svelte|vue)$/.test(file) ? share(this, untyped(file)) : undefined;
           // An edit can change which functions take the world from callers in other files.
           const before = coupling;
-          coupling = compiler!.coupling;
+          coupling = active.coupling;
           if (before !== undefined && before !== coupling) restart(this.environment);
-          try {
-            return compiler!.transform(code, file);
-          } catch (error) {
-            // Valid code always builds. A call with no world to resolve keeps its entity method.
-            if (!(error as { unresolved?: boolean }).unresolved) throw error;
-            share(this, (error as Error).message);
-          }
+          return attempt(this, active, code, file);
         },
       },
     },
