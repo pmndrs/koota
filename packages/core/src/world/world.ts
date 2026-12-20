@@ -368,13 +368,12 @@ const worldMethods: ThisType<World> = {
       return getOtherForm(ctx, first, second, out);
     }
     if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
+      const data = ctx.traitInstances[(second as Trait).id];
+      if (data === undefined) return undefined;
       const eid = getEntityId(first);
+      // A trait can move to sparse storage in one world and stay in tables in another.
       const moved = (second as EntityAccess)[$movedRead];
-      if (moved !== undefined) {
-        const record = moved(eid, out);
-        if (record !== undefined) return record;
-      }
+      if (moved !== undefined && !data.splits) return moved(eid, out);
       const read = (second as EntityAccess)[$read];
       if (read !== undefined) return read(eid, out);
     }
