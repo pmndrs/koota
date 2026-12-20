@@ -58,12 +58,13 @@ describe('a loaded world', () => {
     const world = createWorld();
     const entities = [1, 2, 3].map((x) => world.spawn(Position({ x })));
 
-    // React owns the trait. It adds it when the element mounts and removes it when it unmounts.
+    // React owns the trait. It gives the entity its element when that mounts, whether or not a
+    // load left the entity holding an empty one, and removes it when the element unmounts.
     function Item({ entity }: { entity: Entity }) {
       const attach = useCallback(
         (element: HTMLElement | null) => {
           if (!element || !world.has(entity)) return;
-          world.add(entity, View(element));
+          world.upsert(entity, View, element);
           return () => {
             if (world.has(entity)) world.remove(entity, View);
           };

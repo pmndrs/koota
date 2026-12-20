@@ -158,7 +158,7 @@ describe('saved worlds', () => {
   });
 
   it.each(['table', 'sparse'] as const)(
-    'puts the holders of a %s trait it left out back in their rows',
+    'puts every holder of a %s trait it left out back in its row',
     (storage) => {
       const Ref = trait(required<{ element: string }>()).setStorage(storage);
       const world = createIsolatedWorld();
@@ -174,13 +174,14 @@ describe('saved worlds', () => {
       world.destroy(bare);
       world.load(saved);
 
-      // The entity that comes back has no view until the app mounts one.
-      expect(world.query(Position, Ref).toArray()).toEqual(order.filter((e) => e !== entities[1]));
-      expect(world.has(entities[1], Ref)).toBe(false);
+      // Every holder is back in its row. The one that came back has an empty record until the
+      // app sets it.
+      expect(world.query(Position, Ref).toArray()).toEqual(order);
+      expect(world.get(entities[1], Ref)).toBeUndefined();
       expect(world.get(entities[1], Position)).toEqual({ x: 1, y: 0 });
       expect(world.get(entities[0], Ref)).toBe(views[0]);
       expect(world.get(entities[0], Position)).toEqual({ x: 0, y: 0 });
-      world.add(entities[1], Ref(views[1]));
+      world.upsert(entities[1], Ref, views[1]);
       expect(world.get(entities[1], Ref)).toBe(views[1]);
     }
   );
