@@ -287,7 +287,8 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     const line = source
       .slice(0, map ? map.virtualToOriginalPosition(start).position : start)
       .split('\n').length;
-    throw Error(`[koota] ${file.fileName}:${line} ${reason}`);
+    // The plugin answers an unresolved call by moving the client to shared worlds.
+    throw Object.assign(Error(`[koota] ${file.fileName}:${line} ${reason}`), { unresolved: true });
   }
   /** Offset from generated to original text. Only code copied verbatim can be rewritten. */
   function offset(pos: number, end: number) {
