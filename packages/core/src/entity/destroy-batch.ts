@@ -56,12 +56,13 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
 }
 
 /**
- * Release rows from first to the end of each table when there are no hooks, query events or
- * dependents to process. Check every source table before releasing the first row.
+ * Release every table, or the tail of one table, after checking for hooks and dependents.
+ * Match individual destroys by freeing a tail backwards and whole queries forwards.
  */
 export function destroyArchetypeEntities(
   ctx: WorldContext,
   archetypes: Archetype[],
+  table?: number,
   first = 0
 ): boolean {
   if (
@@ -77,7 +78,9 @@ export function destroyArchetypeEntities(
   const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
   const loud = joinRemovalWords(ctx, 1) !== 0;
   const kept = ctx.removalWords.length !== 0;
-  for (let n = 0; n < archetypes.length; n++) {
+  const start = table ?? 0;
+  const end = table === undefined ? archetypes.length : table + 1;
+  for (let n = start; n < end; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
     if (entities.length <= first) continue;
@@ -98,13 +101,15 @@ export function destroyArchetypeEntities(
   }
   const graph = ctx.archetypes;
   const index = ctx.entityIndex;
-  for (let n = 0; n < archetypes.length; n++) {
+  const step = table === undefined ? 1 : -1;
+  for (let n = start; n < end; n++) {
     const archetype = archetypes[n];
     const entities = archetype.entities;
     if (entities.length <= first) continue;
     const instances = archetype.instances;
     for (let i = 0; i < instances.length; i++) instances[i].version++;
-    for (let i = first; i < entities.length; i++) {
+    const stop = table === undefined ? entities.length : first - 1;
+    for (let i = table === undefined ? first : entities.length - 1; i !== stop; i += step) {
       const entity = entities[i];
       if (kept) {
         const eid = getEntityId(entity);

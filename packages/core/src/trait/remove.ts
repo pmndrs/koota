@@ -304,16 +304,18 @@ function releaseNamedTrait(
   releaseSpecialTrait(ctx, entity, instance, batch);
 }
 
-/**
- * The notify phase of one trait leaving an entity that holds it, by remove or by destroy. A
- * relation tells of every pair and an identifier of its key.
- */
-export function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+/** Removing a machine by name also removes its state. Destroy already lists both. */
+function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
+  if (instance.trait[$internal].kind === 'machine') emitMachineRemoval(ctx, entity, instance.trait);
+  else emitHeldRemoval(entity, instance);
+}
+
+/** Notify exactly one held trait, including the key or targets of a pair. */
+export function emitHeldRemoval(entity: Entity, instance: TraitInstance) {
   const kind = instance.trait[$internal].kind;
-  if (kind === 'trait') emit(instance.removeHook, entity);
-  else if (kind === 'machine') emitMachineRemoval(ctx, entity, instance.trait);
-  else if (kind === 'identifier') emitIdentifierRemoval(instance, entity);
-  else emitPairRemovals(instance, entity);
+  if (kind === 'identifier') emitIdentifierRemoval(instance, entity);
+  else if (kind === 'relation') emitPairRemovals(instance, entity);
+  else emit(instance.removeHook, entity);
 }
 
 /**
@@ -328,7 +330,7 @@ function releaseSpecialTrait(
 ) {
   const trait = instance.trait;
   const traitCtx = trait[$internal];
-  if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait, false, batch);
+  if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait, batch);
   else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, batch);
   else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!, batch);
 }

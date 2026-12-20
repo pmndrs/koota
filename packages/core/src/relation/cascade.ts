@@ -1,9 +1,10 @@
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { getTraitInstance } from '../trait/registry';
+import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { cleanupRelationTarget } from './pairs';
+import { getStoredRelationTargets } from './targets';
 
 /**
  * A source dies before its target, so no hook sees a pair that points at a dead entity. Returns
@@ -24,12 +25,12 @@ export function releaseDependents(
     const base = entityQueue.length;
     flags[offset] |= AWAITING_BIT;
     entityQueue.push(entity);
-    for (let r = 0; r < relations.length; r++) {
-      const relationCtx = relations[r][$internal];
-      if (relationCtx.autoDestroy !== 'source') continue;
-      const sources = getTraitInstance(ctx.traitInstances, relationCtx.trait)
-        ?.relationSourcesByTarget?.[entityId];
+    // Push relations backwards so the first one defined is popped first.
+    for (let r = relations.length - 1; r >= 0; r--) {
+      const instance = relations[r];
+      const sources = instance.relationSourcesByTarget?.[entityId];
       if (sources === undefined) continue;
+      if (instance.trait[$internal].relation![$internal].autoDestroy !== 'source') continue;
       // The queue is a stack, so pushing in bucket order destroys the last source first and each
       // one leaves this bucket from its last slot.
       for (let i = 0; i < sources.length; i++) {
@@ -42,15 +43,15 @@ export function releaseDependents(
   // Its cascading sources are gone, or it had none.
   flags[offset] &= ~AWAITING_BIT;
   for (let r = 0; r < relations.length; r++) {
-    const relation = relations[r];
+    const instance = relations[r];
+    const sources = instance.relationSourcesByTarget?.[entityId];
+    if (sources === undefined) continue;
+    const relation = instance.trait[$internal].relation!;
     // A source that dies with its target cleans the pair up in its own destroy.
     if (relation[$internal].autoDestroy === 'source') continue;
-    const sources = getTraitInstance(ctx.traitInstances, relation[$internal].trait)
-      ?.relationSourcesByTarget?.[entityId];
-    if (sources === undefined) continue;
     // Cleanup swap-removes the source from this bucket, so walk it from the end.
     for (let i = sources.length - 1; i >= 0; i--) {
-      cleanupRelationTarget(ctx, relation, sources[i], entity);
+      cleanupRelationTarget(ctx, instance, sources[i], entity);
     }
   }
   return false;
@@ -74,9 +75,23 @@ export function isDyingTarget(ctx: WorldContext, target: Entity): boolean {
   return ctx.destroying === target || isAwaitingDestroy(ctx, target);
 }
 
-/** What an owner targets dies after it. A target that already waits on the stack stays there. */
-export function queueOwnedTargets(ctx: WorldContext, targets: readonly Entity[]) {
-  for (const target of targets) {
-    if (!isAwaitingDestroy(ctx, target)) ctx.destroyQueue.push(target);
+/** Push owned targets before their pairs are cleared. The stack reverses relation and sibling order. */
+export function queueOwnedTargets(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: TraitInstance[],
+  count: number
+) {
+  for (let i = count - 1; i >= 0; i--) {
+    const instance = traits[i];
+    if (instance.trait[$internal].relation?.[$internal].autoDestroy !== 'target') continue;
+    const targets = getStoredRelationTargets(instance, entity);
+    if (typeof targets === 'number') {
+      if (!isAwaitingDestroy(ctx, targets)) ctx.destroyQueue.push(targets);
+    } else {
+      for (let j = 0; j < targets.length; j++) {
+        if (!isAwaitingDestroy(ctx, targets[j])) ctx.destroyQueue.push(targets[j]);
+      }
+    }
   }
 }

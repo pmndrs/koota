@@ -20,7 +20,7 @@ export type Archetype = {
    * is taken.
    */
   edges: (Archetype | undefined)[];
-  /** The table traits its entities hold, as this world's instances. */
+  /** The table traits its entities hold, as this world's instances in the order of definition. */
   instances: TraitInstance[];
   /**
    * Whether none of those traits has a subscriber, a query that is told of changes or a tracker,

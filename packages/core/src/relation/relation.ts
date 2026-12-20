@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import { $internal, $stable, isStable } from '../internal';
 import type { RelationSchema } from '../storage/types';
+import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -116,7 +117,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 }
 
 function registerRelation(ctx: WorldContext, instance: TraitInstance) {
-  ctx.relations.push(instance.trait[$internal].relation!);
+  insertTrait(ctx.relations, instance);
 }
 
 export const relation = createRelation;

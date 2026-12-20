@@ -211,8 +211,7 @@ export function moveRows(
  * A dying entity is in no query from here on, while it keeps its row for now. Its archetype is
  * told, since nothing lists the entity.
  */
-export function holdDyingRow(graph: ArchetypeGraph, entity: Entity) {
-  const archetype = getArchetype(graph, entity);
+export function holdDyingRow(graph: ArchetypeGraph, entity: Entity, archetype: Archetype) {
   graph.leaving = entity;
   graph.leavingId = getEntityId(entity);
   archetype.version++;

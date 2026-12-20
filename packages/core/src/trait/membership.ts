@@ -103,20 +103,6 @@ export function clearDyingTraitMembership(
 }
 
 /**
- * Finishes the membership of traits whose removal declined while their entity was destroyed.
- * The destroy clears their bits itself. They are given as the bits of one mask generation.
- */
-export function dropDeclinedMembership(ctx: WorldContext, generation: number, bits: number) {
-  const traits = ctx.traitsByBit[generation];
-  while (bits !== 0) {
-    const low = bits & -bits;
-    bits &= ~low;
-    const instance = traits[31 - Math.clz32(low)];
-    instance.membership++;
-  }
-}
-
-/**
  * What the loss of each trait owes beyond the write, as four words for each mask generation that
  * owes anything. The first is the generation. The second has the traits kept by entity id that
  * take the full destroy, since they release state of their own or someone is told of them. The
@@ -152,7 +138,7 @@ function collectRemovalWords(ctx: WorldContext): number[] {
           finished |= instance.bitflag;
         }
       }
-      if (hasRemoveSubscribers(ctx, instance)) observed |= instance.bitflag;
+      if (instance.removeHook.count !== 0) observed |= instance.bitflag;
     }
     if (!kept && observed === 0) continue;
     words[count++] = g;
@@ -163,17 +149,6 @@ function collectRemovalWords(ctx: WorldContext): number[] {
   while (words.length > count) words.pop();
   ctx.removalWordsAt = listeners.revision;
   return words;
-}
-
-/** Leaving a machine notifies through its marker, whichever state is observed. */
-function hasRemoveSubscribers(ctx: WorldContext, instance: TraitInstance): boolean {
-  if (instance.removeHook.count !== 0) return true;
-  const { machine } = instance.trait[$internal];
-  if (machine === undefined || machine.trait !== instance.trait) return false;
-  return machine.members.some((state) => {
-    const member = getTraitInstance(ctx.traitInstances, state);
-    return member !== undefined && member.removeHook.count !== 0;
-  });
 }
 
 /** Every bit set in one of the words, by its position. It is zero when no trait owes that work. */

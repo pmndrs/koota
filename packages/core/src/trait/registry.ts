@@ -9,6 +9,20 @@ import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
 import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
 
+/** Insert into the ordered prefix of a table or a world's reusable trait list. */
+export function insertTrait(
+  instances: TraitInstance[],
+  instance: TraitInstance,
+  at = instances.length
+) {
+  const id = instance.trait.id;
+  while (at > 0 && instances[at - 1].trait.id > id) {
+    instances[at] = instances[at - 1];
+    at--;
+  }
+  instances[at] = instance;
+}
+
 export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const traitCtx = trait[$internal];
   traitCtx.registered = true;
