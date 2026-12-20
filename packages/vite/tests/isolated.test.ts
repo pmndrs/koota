@@ -873,3 +873,112 @@ it('leaves external imports to the bundler', async () => {
   );
   expect(result).toEqual([3, 'string']);
 });
+
+it('keeps the signature of a function it does not own every use of', async () => {
+  const tsconfig = JSON.stringify({
+    compilerOptions: {
+      target: 'esnext',
+      module: 'esnext',
+      moduleResolution: 'bundler',
+      strict: true,
+      jsx: 'react-jsx',
+    },
+  });
+  const files = (helpers: string, use: string) => ({
+    'tsconfig.json': tsconfig,
+    'traits.ts': `
+      import { trait } from 'koota'
+      export const Health = trait({ hp: 0 })
+    `,
+    'helpers.ts': `
+      import type { Entity } from 'koota'
+      import { Health } from './traits'
+      ${helpers}
+    `,
+    'main.ts': `
+      import { createWorld } from 'koota'
+      import { Health } from './traits'
+      async function play(hp: number) {
+        const world = createWorld()
+        const player = world.spawn(Health({ hp }))
+        ${use}
+        return player.get(Health)!.hp
+      }
+      console.log(JSON.stringify([await play(3), await play(20)]))
+    `,
+  });
+  const restore = 'function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }';
+  for (const [helpers, use] of [
+    // Returned in an object
+    [
+      `export function tools() { const heal = (entity: Entity) => entity.set(Health, { hp: 100 }); heal; return { heal } }`,
+      `const { tools } = await import('./helpers'); tools().heal(player)`,
+    ],
+    // Listed in an export statement
+    [`${restore}; export { restore }`, `;(await import('./helpers')).restore(player)`],
+    // Reached through a namespace or a dynamic import
+    [
+      `export ${restore}; export const again = (entity: Entity) => restore(entity)`,
+      `const { restore } = await import('./helpers'); restore(player)`,
+    ],
+  ]) {
+    const { result, warnings } = await run(files(helpers, use));
+    expect(result).toEqual([100, 100]);
+    expect(warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
+  }
+});
+
+it('compiles components that return their markup directly and helpers used in one file', async () => {
+  const { warnings, result } = await run({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        target: 'esnext',
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        strict: true,
+        jsx: 'react-jsx',
+      },
+    }),
+    'bar.tsx': `
+      import { trait, type Entity } from 'koota'
+      export const Health = trait({ hp: 0 })
+      export const Bar = ({ entity }: { entity: Entity }) => <b>{entity.get(Health)!.hp}</b>
+    `,
+    'main.ts': `
+      import { createElement } from 'react'
+      import { renderToString } from 'react-dom/server'
+      import { createWorld, system, type Entity } from 'koota'
+      import { WorldProvider } from 'koota/react'
+      import { Bar, Health } from './bar'
+      export function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
+      const heal = system((world) => world.query(Health).forEach((entity) => restore(entity)))
+      function play(hp: number) {
+        const world = createWorld()
+        const player = world.spawn(Health({ hp }))
+        const before = renderToString(createElement(WorldProvider, { world }, createElement(Bar, { entity: player })))
+        heal(world)
+        return [before, player.get(Health)!.hp]
+      }
+      console.log(JSON.stringify([play(3), play(20), Object.hasOwn(Number.prototype, 'get')]))
+      ;(globalThis as any).process.exit(0)
+    `,
+  });
+  expect(warnings).toEqual([]);
+  expect(result).toEqual([['<b>3</b>', 100], ['<b>20</b>', 100], false]);
+});
+
+it('falls back to shared worlds when the project cannot be compiled', async () => {
+  const { warnings, result } = await run({
+    'tsconfig.json': JSON.stringify({ include: ['other.ts'] }),
+    'other.ts': 'export {}',
+    'main.ts': `
+      import { createWorld, trait } from 'koota'
+      const Health = trait({ hp: 3 })
+      console.log(JSON.stringify(createWorld().spawn(Health).get(Health)!.hp))
+    `,
+  });
+  expect(result).toBe(3);
+  expect(warnings).toEqual([
+    expect.stringMatching(/main\.ts is not part of a tsconfig.*shared worlds/),
+  ]);
+});

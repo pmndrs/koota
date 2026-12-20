@@ -50,7 +50,7 @@ export function createCompiler(root: string, entry: string) {
     // Let TypeScript follow project references to the config that owns the client.
     const project = api.createSnapshot({ openFiles: [entry] }).getDefaultProjectForFile(entry);
     if (!project?.configFileName)
-      throw Error(`[koota] Include ${entry} in a tsconfig.json or use koota({ isolated: false }).`);
+      throw Error(`[koota] ${entry} is not part of a tsconfig.json project.`);
     const koota = kootaSymbols(project);
     const { program, checker } = project;
     const link: Link = { root, files: new Map(), flowed: new Map(), denied: new Map(), calls };
@@ -205,7 +205,7 @@ function compile(
   koota: ReturnType<typeof kootaSymbols>,
   link: Link
 ) {
-  const { file, identifiers, locals, accesses, indirect } = scanned;
+  const { file, locals, accesses, indirect } = scanned;
   // A mapped file is checked as generated TypeScript and edited in its original source.
   const map = file.contentMapper ? file.spanMap : undefined;
   const source = file.originalText;
@@ -270,9 +270,7 @@ function compile(
         !ts.isIdentifier(binding) ||
         !!(modifiers & ts.ModifierFlags.Export) !== exported ||
         (exported &&
-          (!!(modifiers & ts.ModifierFlags.Default) ||
-            statement.parent !== file ||
-            !link.files.has(file.fileName)))
+          (!!(modifiers & ts.ModifierFlags.Default) || statement.parent !== file || !settled))
       )
         continue;
       if (flowed.has(fn)) {
@@ -280,29 +278,16 @@ function compile(
         continue;
       }
       flowed.set(fn, undefined);
-      const uses = identifiers.get(binding.text)!;
-      const symbol = checker.getSymbolAtLocation(binding);
-      const references = checker
-        .getSymbolAtLocation(uses)
-        .flatMap((used, i) =>
-          used?.id === symbol?.id && uses[i] !== binding && !ts.isFunctionDeclaration(uses[i].parent)
-            ? [uses[i]]
-            : []
-        );
-      // A reference that is not a call could run the function without a world.
+      const found = references(binding, exported);
+      // An export that nothing in the project calls is an entry point for callers unknown.
       // Generated code around a mapped file has no source to rewrite.
       if (
-        !symbol ||
-        (exported && !remote(binding.text, symbol.id)) ||
-        offset(fn.getStart(file), fn.parameters.end + 1) === undefined ||
-        !references.every(
-          (use) =>
-            ts.isCallExpression(use.parent) &&
-            use.parent.expression === use &&
-            offset(use.parent.getStart(file), use.parent.end) !== undefined
-        )
+        !found ||
+        (exported && !found.here.length && !found.far) ||
+        offset(fn.getStart(file), fn.parameters.end + 1) === undefined
       )
         continue;
+      const { symbol } = found;
       // A caller that has no world at hand settles it for the whole project.
       if (exported && link.denied.has(symbol.id)) {
         refusal = link.denied.get(symbol.id);
@@ -319,13 +304,11 @@ function compile(
         (bare ? '(' : '') + name + (fn.parameters.length ? ', ' : '')
       );
       if (bare) output.appendLeft(fn.parameters.end + d, ')');
-      for (const use of references) {
-        const call = use.parent as ts.CallExpression;
+      for (const call of found.here)
         output.prependLeft(
-          call.arguments.pos + shift(call, call.getStart(file), call.end),
-          owner(call) + (call.arguments.length ? ', ' : '')
+          call.arguments!.pos + shift(call, call.getStart(file), call.end),
+          owner(call) + (call.arguments!.length ? ', ' : '')
         );
-      }
       return name;
     }
   }
@@ -342,32 +325,66 @@ function compile(
     );
   }
 
+  // The project pass weighs this file together with the files that use it.
+  const settled =
+    link.files.get(file.fileName) === scanned && file.fileName.startsWith(link.root + '/');
+  const resolve = (symbol: Symbol | undefined) =>
+    symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+
+  /** A name that reaches the declaration by import, by scope or as a property of the same name. */
+  function refers(use: ts.Identifier, direct: Symbol | undefined, id: number) {
+    if (resolve(direct)?.id === id) return true;
+    const parent = use.parent;
+    if (ts.isShorthandPropertyAssignment(parent) || ts.isExportSpecifier(parent))
+      return resolve(checker.resolveName(use.text, SymbolFlags.Value, use, true))?.id === id;
+    if (ts.isBindingElement(parent) && (parent.propertyName ?? parent.name) === use)
+      return checker
+        .getPropertiesOfType(checker.getTypeAtLocation(parent.parent))
+        .some(
+          (member) =>
+            member.name === use.text &&
+            (resolve(member)?.id === id ||
+              checker.getRootSymbols(member).some((root) => root.id === id))
+        );
+    return false;
+  }
+
   /**
-   * Counts the calls from other files. They may only import the function or class
-   * and call or construct it directly from compiled code.
+   * The compiler changes a signature only when it owns every use of the declaration.
+   * Returns the calls in this file and counts those in other files, or nothing when
+   * any use is not a direct call from a file the project pass compiles.
    */
-  function remote(name: string, id: number) {
-    let count = 0;
-    for (const other of link.files.values()) {
-      const uses = other.file === file ? undefined : other.identifiers.get(name);
-      if (!uses) continue;
+  function references(declared: ts.Identifier, everywhere: boolean) {
+    const symbol = checker.getSymbolAtLocation(declared);
+    if (!symbol) return;
+    const here: (ts.CallExpression | ts.NewExpression)[] = [];
+    let far = 0;
+    for (const other of everywhere ? new Set([scanned, ...link.files.values()]) : [scanned]) {
+      const uses = other.identifiers.get(declared.text) ?? [];
       const symbols = checker.getSymbolAtLocation(uses);
       for (const [i, use] of uses.entries()) {
-        const symbol = symbols[i];
-        const target =
-          symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-        if (target?.id !== id || inert(use)) continue;
-        // JavaScript in the project is never compiled, so it cannot pass a world.
         if (
-          !invocation(use) ||
+          use === declared ||
+          !refers(use, symbols[i], symbol.id) ||
+          (ts.isFunctionDeclaration(use.parent) && use.parent.name === use) ||
+          inert(use)
+        )
+          continue;
+        const site = invocation(use);
+        if (!site) return;
+        if (other === scanned) {
+          if (offset(site.getStart(file), site.end) === undefined) return;
+          here.push(site);
+          // JavaScript in the project is never compiled, so it cannot pass a world.
+        } else if (
           !other.file.fileName.startsWith(link.root + '/') ||
           /\.[cm]?jsx?$/.test(other.file.fileName)
         )
           return;
-        count++;
+        else far++;
       }
     }
-    return count;
+    return { symbol, here, far };
   }
 
   // A method that reads the world from its instance cannot be passed around unbound.
@@ -379,13 +396,13 @@ function compile(
     const sound =
       !!symbol &&
       !!name &&
-      [scanned, ...link.files.values()].every((other) => {
+      [...new Set([scanned, ...link.files.values()])].every((other) => {
         const uses = other.identifiers.get(name) ?? [];
         return checker.getSymbolAtLocation(uses).every((used, i) => {
           const access = uses[i].parent;
           return (
-            used?.id !== symbol.id ||
             uses[i] === method.name ||
+            !refers(uses[i], used, symbol.id) ||
             (ts.isPropertyAccessExpression(access) &&
               ts.isCallExpression(access.parent) &&
               access.parent.expression === access)
@@ -424,36 +441,18 @@ function compile(
     const modifiers = ts.getCombinedModifierFlags(owning);
     const exported = !!(modifiers & ts.ModifierFlags.Export);
     const constructors = owning.members.filter(ts.isConstructorDeclaration);
-    const symbol = checker.getSymbolAtLocation(owning.name);
     const d = offset(owning.getStart(file), owning.end);
     if (
-      !symbol ||
       d === undefined ||
       owning.heritageClauses?.some((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword) ||
       constructors.length > 1 ||
-      (exported &&
-        (!!(modifiers & ts.ModifierFlags.Default) ||
-          owning.parent !== file ||
-          !link.files.has(file.fileName)))
+      (exported && (!!(modifiers & ts.ModifierFlags.Default) || owning.parent !== file || !settled))
     )
       return;
-    const uses = identifiers.get(owning.name.text)!;
-    const references = checker
-      .getSymbolAtLocation(uses)
-      .flatMap((used, i) =>
-        used?.id === symbol.id && uses[i] !== owning.name && !inert(uses[i]) ? [uses[i]] : []
-      );
-    const far = exported ? remote(owning.name.text, symbol.id) : 0;
+    const found = references(owning.name, exported);
     // A class that nothing constructs is an entry point for callers unknown.
-    if (
-      far === undefined ||
-      (exported && !far && !references.length) ||
-      !references.every((use) => {
-        const site = invocation(use);
-        return site && offset(site.getStart(file), site.end) !== undefined;
-      })
-    )
-      return;
+    if (!found || (exported && !found.here.length && !found.far)) return;
+    const { symbol } = found;
     if (link.denied.has(symbol.id)) {
       refusal = link.denied.get(symbol.id);
       return;
@@ -470,13 +469,11 @@ function compile(
       output.appendRight(constructor.body.getStart(file) + 1 + d, ` this.${name} = ${name};`);
     } else
       output.appendRight(owning.members.pos + d, ` constructor(${name}) { this.${name} = ${name}; }`);
-    for (const use of references) {
-      const site = invocation(use)!;
+    for (const site of found.here)
       output.prependLeft(
         site.arguments!.pos + shift(site, site.getStart(file), site.end),
         owner(site) + (site.arguments!.length ? ', ' : '')
       );
-    }
     return 'this.' + name;
   }
 
@@ -519,13 +516,16 @@ function compile(
       return !!named && /^([A-Z]|use[A-Z0-9])/.test(named.getText(file));
     }) as ts.FunctionLikeDeclaration | undefined;
     const body = component?.body;
-    if (!body || !ts.isBlock(body) || node.getStart(file) < body.getStart(file)) return;
-    if (!provided.has(body))
-      output.appendRight(
-        body.getStart(file) + 1,
-        ` const ${name} = ${helper('useWorld', 'koota/react')}();`
-      );
+    if (!body || node.getStart(file) < body.getStart(file)) return;
+    const read = ` const ${name} = ${helper('useWorld', 'koota/react')}();`;
+    if (provided.has(body)) return name;
     provided.add(body);
+    if (ts.isBlock(body)) output.appendRight(body.getStart(file) + 1, read);
+    else {
+      // An arrow that returns its expression directly gets a body to read the world in.
+      output.prependLeft(body.getStart(file), `{${read} return `);
+      output.appendRight(body.end, '; }');
+    }
     return name;
   }
 
@@ -564,8 +564,8 @@ function compile(
     const line = source
       .slice(0, map ? map.virtualToOriginalPosition(start).position : start)
       .split('\n').length;
-    // The plugin answers an unresolved call by moving the client to shared worlds.
-    throw Object.assign(Error(`[koota] ${file.fileName}:${line} ${reason}`), { unresolved: true });
+    // The plugin answers by moving the client to shared worlds.
+    throw Error(`[koota] ${file.fileName}:${line} ${reason}`);
   }
   /** Offset from generated to original text. Only code copied verbatim can be rewritten. */
   function offset(pos: number, end: number) {
