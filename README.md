@@ -1292,7 +1292,7 @@ You can query and update the world without a system. With `system()`, Koota can 
 
 ### Vite plugin
 
-Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config.
+Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to enable hot module replacement (HMR).
 
 ```js
 // vite.config.js

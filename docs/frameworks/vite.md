@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config. It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
 
 ```ts
 // vite.config.ts
