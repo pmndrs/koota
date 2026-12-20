@@ -1,4 +1,4 @@
-import { Not, R, system, type Entity, type World } from 'koota';
+import { Not, R, system, type Entity } from 'koota';
 import { spring2 } from 'math/time';
 import { Card, Position, Rotation, Velocity } from '../cards/traits';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
@@ -26,12 +26,12 @@ export const updateHandLayout = system((world) => {
 
   world.query(R(Hand, OrderedCards)).each((hand, cards) => {
     const slots = fanSlots(hand, cards.length, viewport);
-    cards.forEach((card, index) => placeCard(world, card, slots[index], delta, reducedMotion));
+    cards.forEach((card, index) => placeCard(card, slots[index], delta, reducedMotion));
   });
 });
 
-function placeCard(world: World, card: Entity, slot: FanSlot, delta: number, reducedMotion: boolean) {
-  const dragging = world.has(card, Dragging);
+function placeCard(card: Entity, slot: FanSlot, delta: number, reducedMotion: boolean) {
+  const dragging = card.has(Dragging);
   card.set(Rotation, { z: dragging ? 0 : slot.rotation });
   if (dragging) return;
 

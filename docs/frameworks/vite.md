@@ -207,7 +207,25 @@ function HealthBar({ player }: { player: Entity }) {
 }
 ```
 
-The compiler recognizes React components and hooks by name, such as `HealthBar` and `useHealth`, in `.tsx` files and in files that import React. A plain function has no context, so give it a world parameter.
+The compiler recognizes React components and hooks by name, such as `HealthBar` and `useHealth`, in `.tsx` files and in files that import React.
+
+Two more cases need no world in your source.
+
+- A callback that Koota calls with the world, such as the one passed to `createActions` or `system`, can leave the parameter out.
+- A local function receives the world of its callers when every use of it in the file is a direct call.
+
+```ts
+export const heal = system((world) => {
+  world.query(Health).forEach((entity) => restore(entity))
+})
+
+// Compiles to restore(world, entity) and world.set(entity, Health, { value: 100 })
+function restore(entity: Entity) {
+  entity.set(Health, { value: 100 })
+}
+```
+
+An exported function, a function passed around as a value and a class method have callers the compiler cannot see. Give those a world parameter or property and call its methods.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
 

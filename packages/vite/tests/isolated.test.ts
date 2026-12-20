@@ -308,6 +308,64 @@ it('compiles entity calls in the script and markup of a Svelte component', async
   ]);
 });
 
+it('gives a callback the world it is called with when it declares no parameters', async () => {
+  const source = `
+    import { createActions, createWorld, system, trait, type Entity } from 'koota'
+    const Health = trait({ hp: 3 })
+    const combat = createActions(() => ({
+      hit(entity: Entity) {
+        entity.set(Health, { hp: entity.get(Health)!.hp - 1 })
+      },
+    }))
+    function play(hp: number) {
+      const game = createWorld()
+      const player = game.spawn(Health({ hp }))
+      const heal = system(() => player.set(Health, { hp: player.get(Health)!.hp + 10 }))
+      return () => {
+        combat(game).hit(player)
+        heal(game)
+        return player.get(Health)!.hp
+      }
+    }
+    const games = [play(3), play(8)]
+    console.log(JSON.stringify([games.map((turn) => turn()), Object.hasOwn(Number.prototype, 'get')]))
+  `;
+  expect((await run(source, [])).result).toEqual([[12, 17], true]);
+  const { result, code } = await run(source);
+  expect(result).toEqual([[12, 17], false]);
+  expect(code).toMatch(/createActions\(\(__kootaWorld\) =>/);
+});
+
+it('flows the world of its callers into a local function', async () => {
+  const source = `
+    import { createWorld, system, trait, type Entity } from 'koota'
+    const Health = trait({ hp: 3 })
+    const heal = system((world, amount: number) => {
+      world.query(Health).forEach((entity) => restore(entity, amount))
+    })
+    function restore(entity: Entity, amount = 1) {
+      raise(entity, amount)
+      if (entity.get(Health)!.hp < 10) restore(entity)
+    }
+    const raise = (entity: Entity, amount: number) =>
+      entity.set(Health, { hp: entity.get(Health)!.hp + amount })
+    const read = (entity: Entity) => [entity].map(entity => entity.get(Health)!.hp)[0]
+    function play(hp: number) {
+      const world = createWorld()
+      const player = world.spawn(Health({ hp }))
+      heal(world, 5)
+      return read(player)
+    }
+    console.log(JSON.stringify([play(3), play(20), Object.hasOwn(Number.prototype, 'get')]))
+  `;
+  expect((await run(source, [])).result).toEqual([10, 25, true]);
+  expect((await run(source)).result).toEqual([10, 25, false]);
+  // A function that escapes as a value could be called without a world.
+  await expect(
+    run(source.replace('restore(entity, amount))', 'restore(entity, amount)); [].forEach(restore)'))
+  ).rejects.toThrow(/one World in scope/);
+});
+
 it('reads the world from context in components that have none in scope', async () => {
   const app = {
     'tsconfig.json': JSON.stringify({

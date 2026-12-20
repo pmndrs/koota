@@ -1,6 +1,6 @@
 import MagicString from 'magic-string';
 import * as ts from 'typescript/ast';
-import { API, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
+import { API, SignatureKind, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
 
 /** Use the application's own Koota symbols. Spelling alone cannot distinguish a Map from an entity. */
 function kootaSymbols({ program, checker }: Project) {
@@ -71,8 +71,13 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   const accesses: ts.PropertyAccessExpression[] = [];
   const indirect: ts.Node[] = [];
 
+  const identifiers = new Map<string, ts.Identifier[]>();
+
   function visit(node: ts.Node) {
     if (ts.isIdentifier(node)) {
+      const same = identifiers.get(node.text);
+      if (same) same.push(node);
+      else identifiers.set(node.text, [node]);
       const parent = node.parent;
       if (
         (ts.isVariableDeclaration(parent) ||
@@ -103,6 +108,103 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
   function helper(name: string, module = 'koota') {
     helpers.set(name, module);
     return prefix + name;
+  }
+
+  // A callback that is called with the world can leave that parameter out.
+  // The nearest one that declares no parameters receives it here.
+  const received = new Set<ts.Node>();
+  function callbackWorld(node: ts.Node) {
+    for (
+      let fn = ts.findAncestor(node, ts.isFunctionLike);
+      fn;
+      fn = ts.findAncestor(fn.parent, ts.isFunctionLike)
+    ) {
+      if ((!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) || fn.parameters.length) continue;
+      const type = checker.getContextualType(fn);
+      const first =
+        type && checker.getSignaturesOfType(type, SignatureKind.Call)[0]?.getParameters()[0];
+      if (!first || checker.getTypeOfSymbol(first).id !== koota.world) continue;
+      const name = prefix + 'World';
+      if (!received.has(fn))
+        output.appendRight(
+          fn.parameters.pos + shift(fn, fn.getStart(file), fn.parameters.end + 1),
+          name
+        );
+      received.add(fn);
+      return name;
+    }
+  }
+
+  // A local function that is only ever called directly takes the world of its callers
+  // as a leading parameter. The nearest such function around the call receives it.
+  const flowed = new Map<ts.Node, string | undefined>();
+  function flowWorld(node: ts.Node): string | undefined {
+    for (
+      let fn = ts.findAncestor(node, ts.isFunctionLike);
+      fn;
+      fn = ts.findAncestor(fn.parent, ts.isFunctionLike)
+    ) {
+      if (flowed.has(fn)) {
+        if (flowed.get(fn)) return flowed.get(fn);
+        continue;
+      }
+      flowed.set(fn, undefined);
+      const variable = ts.isVariableDeclaration(fn.parent) ? fn.parent : undefined;
+      const statement = variable ? variable.parent.parent : fn;
+      const binding = ts.isFunctionDeclaration(fn)
+        ? fn.name
+        : (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) &&
+            variable?.initializer === fn &&
+            ts.getCombinedNodeFlags(variable) & ts.NodeFlags.Const
+          ? variable.name
+          : undefined;
+      if (
+        !binding ||
+        !ts.isIdentifier(binding) ||
+        ts.getCombinedModifierFlags(statement as ts.Declaration) & ts.ModifierFlags.Export
+      )
+        continue;
+      const uses = identifiers.get(binding.text)!;
+      const symbol = checker.getSymbolAtLocation(binding);
+      const references = checker
+        .getSymbolAtLocation(uses)
+        .flatMap((used, i) =>
+          used?.id === symbol?.id && uses[i] !== binding && !ts.isFunctionDeclaration(uses[i].parent)
+            ? [uses[i]]
+            : []
+        );
+      // A reference that is not a call could run the function without a world.
+      // Generated code around a mapped file has no source to rewrite.
+      if (
+        !symbol ||
+        offset(fn.getStart(file), fn.parameters.end + 1) === undefined ||
+        !references.every(
+          (use) =>
+            ts.isCallExpression(use.parent) &&
+            use.parent.expression === use &&
+            offset(use.parent.getStart(file), use.parent.end) !== undefined
+        )
+      )
+        continue;
+      const name = prefix + 'World';
+      flowed.set(fn, name);
+      const d = shift(fn, fn.getStart(file), fn.parameters.end + 1);
+      // An arrow with one bare parameter needs parentheses to take another.
+      const bare = !file.text.slice(fn.getStart(file), fn.parameters.pos).includes('(');
+      output.prependLeft(
+        fn.parameters.pos + d,
+        (bare ? '(' : '') + name + (fn.parameters.length ? ', ' : '')
+      );
+      if (bare) output.appendLeft(fn.parameters.end + d, ')');
+      for (const use of references) {
+        const call = use.parent as ts.CallExpression;
+        output.prependLeft(
+          call.arguments.pos + shift(call, call.getStart(file), call.end),
+          owner(call) + (call.arguments.length ? ', ' : '')
+        );
+      }
+      return name;
+    }
   }
 
   // A component with no world in scope reads the one its framework provides.
@@ -188,12 +290,16 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     throw Error(`[koota] ${file.fileName}:${line} ${reason}`);
   }
   /** Offset from generated to original text. Only code copied verbatim can be rewritten. */
-  function shift(node: ts.Node, pos: number, end: number) {
+  function offset(pos: number, end: number) {
     if (!map) return 0;
     const mapped = map.virtualToOriginalSpan({ pos, end });
-    if (!ts.SpanMap.isExact(mapped.fidelity))
-      fail(node, 'This call cannot be rewritten here. Use the explicit world method.');
-    return mapped.range.pos - pos;
+    if (ts.SpanMap.isExact(mapped.fidelity)) return mapped.range.pos - pos;
+  }
+  function shift(node: ts.Node, pos: number, end: number) {
+    return (
+      offset(pos, end) ??
+      fail(node, 'This call cannot be rewritten here. Use the explicit world method.')
+    );
   }
   function suspends(node: ts.Node): boolean {
     if (ts.isAwaitExpression(node) || ts.isYieldExpression(node)) return true;
@@ -207,7 +313,9 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         symbols[i] &&
         checker.resolveName(world.text, SymbolFlags.Value, node, true)?.id === symbols[i].id
     );
-    const context = candidates.length ? undefined : contextWorld(node);
+    const context = candidates.length
+      ? undefined
+      : (callbackWorld(node) ?? flowWorld(node) ?? contextWorld(node));
     if (context) return context;
     if (candidates.length !== 1)
       fail(

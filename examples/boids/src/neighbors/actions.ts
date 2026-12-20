@@ -1,10 +1,10 @@
 import { createActions, type Entity } from 'koota';
 import { NeighborOf } from './traits';
 
-export const neighborActions = createActions((world) => ({
+export const neighborActions = createActions(() => ({
   // Reads committed relations, so set each boid's neighbors only once per defer scope.
   set(boid: Entity, neighbors: readonly Entity[]) {
-    const previous = world.targetsFor(boid, NeighborOf);
+    const previous = boid.targetsFor(NeighborOf);
     for (const target of previous) {
       if (!neighbors.includes(target)) boid.remove(NeighborOf(target));
     }
