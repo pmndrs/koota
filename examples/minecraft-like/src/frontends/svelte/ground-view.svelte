@@ -2,14 +2,13 @@
   import { T } from '@threlte/core';
   import { type IntersectionEvent, useTexture } from '@threlte/extras';
   import type { Entity } from 'koota';
-  import { useActions, useWorld } from 'koota/svelte';
+  import { useActions } from 'koota/svelte';
   import { RepeatWrapping } from 'three';
   import grassImg from '../../../assets/grass.jpg';
   import { itemActions } from '../../items/actions';
   import { captureRef } from '../capture-ref';
 
   let { entity }: { entity: Entity } = $props();
-  const world = useWorld();
 
   const { interactWith } = useActions(itemActions);
   const grass = useTexture(grassImg);
@@ -35,7 +34,7 @@
   <T.Mesh
     receiveShadow
     rotation.x={-Math.PI / 2}
-    oncreate={captureRef(world, entity)}
+    oncreate={captureRef(entity)}
     onpointerdown={handlePointerDown}
   >
     <T.PlaneGeometry args={[1000, 1000]} />

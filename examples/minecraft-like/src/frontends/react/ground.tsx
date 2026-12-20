@@ -1,7 +1,7 @@
 import { useTexture } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Entity } from 'koota';
-import { useActions, useQueryFirst, useWorld } from 'koota/react';
+import { useActions, useQueryFirst } from 'koota/react';
 import { RepeatWrapping } from 'three';
 import grassImg from '../../../assets/grass.jpg';
 import { itemActions } from '../../items/actions';
@@ -15,7 +15,6 @@ export function GroundRenderer() {
 }
 
 function GroundView({ entity }: { entity: Entity }) {
-  const world = useWorld();
   const { interactWith } = useActions(itemActions);
   const texture = useTexture(grassImg);
   texture.wrapS = texture.wrapT = RepeatWrapping;
@@ -30,7 +29,7 @@ function GroundView({ entity }: { entity: Entity }) {
   return (
     <mesh
       receiveShadow
-      ref={captureRef(world, entity)}
+      ref={captureRef(entity)}
       rotation-x={-Math.PI / 2}
       onPointerDown={handlePointerDown}
     >
