@@ -14,7 +14,7 @@ import { readArchetypeId } from '../archetype/row-pages';
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnLists, returnTraitList, startList } from '../command/batch';
-import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -38,31 +38,55 @@ import { hasTraitMembership, holdEntityMembership, holdsTrait } from './membersh
 import { getTraitInstance, registerTrait } from './registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 
+/**
+ * Adds one trait to an entity. A quiet trait stored by entity id is written here. The deferred,
+ * table and loud paths are functions of their own, which keeps this one small enough to inline
+ * into its callers.
+ */
 export function addOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   if (assertsEnabled) assertEntityAllocated(ctx, entity);
-  const tuple = Array.isArray(config);
-  const trait = tuple ? config[0] : config;
-  const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
   if (ctx.deferDepth !== 0) {
-    if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
-    deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
+    deferAddOne(ctx, entity, config);
     return;
   }
-  if (plain && !ctx.unsettled && trait[$internal].direct && (!tuple || config[1] === undefined)) {
-    const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (!ctx.unsettled && typeof config === 'function') {
+    const instance = getTraitInstance(ctx.traitInstances, config);
     if (instance !== undefined && isTraitQuiet(instance)) {
-      const eid = getEntityId(entity);
-      if (instance.splits) {
-        if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
-          addTableTrait(ctx, entity, instance, undefined);
+      const context = instance.context;
+      // A machine state stores directly too, and entering it is a transition.
+      if (context.kind === 'trait' && context.direct) {
+        const eid = getEntityId(entity);
+        if (instance.splits) addQuietTableTrait(ctx, entity, eid, instance);
+        else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
+          const add = context.add;
+          if (add !== noop) add(ctx, eid, instance.store, undefined);
+          holdEntityMembership(eid, instance);
         }
-      } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
-        const add = trait[$internal].add;
-        if (add !== noop) add(ctx, eid, instance.store, undefined);
-        holdEntityMembership(eid, instance);
+        return;
       }
-      return;
     }
+  }
+  addOneLoud(ctx, entity, config);
+}
+
+function deferAddOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  const trait = Array.isArray(config) ? config[0] : config;
+  if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
+  const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
+  deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
+}
+
+function addQuietTableTrait(ctx: WorldContext, entity: Entity, eid: number, instance: TraitInstance) {
+  if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) return;
+  addTableTrait(ctx, entity, instance, undefined);
+  if (ctx.unsettled) settleWorld(ctx);
+}
+
+function addOneLoud(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  // A trait called with no value adds like the bare trait.
+  if (Array.isArray(config) && config[1] === undefined && typeof config[0] === 'function') {
+    addOneTrait(ctx, entity, config[0] as ConfigurableTrait);
+    return;
   }
   runRootCommand(ctx, applyAddOne, entity, config, undefined);
 }
@@ -338,14 +362,15 @@ export function attachEntityTrait(
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance !== undefined && !ctx.unsettled && instance.quiet) {
+  // The entity's world may keep in tables a trait another world stores by entity id.
+  if (instance !== undefined && !instance.splits && !ctx.unsettled && instance.quiet) {
     const page = instance.masks[pageIndex];
     if (page !== EMPTY_MASK_PAGE) {
       const slot = (eid << 22) >>> 20;
       const mask = page[slot];
       const bit = instance.bitflag;
       if ((mask & bit) !== 0) return;
-      const traitCtx = trait[$internal];
+      const traitCtx = instance.context;
       if (traitCtx.direct && value === undefined) {
         const add = traitCtx.add;
         if (add !== noop) add(ctx, eid, instance.store, value);
@@ -377,7 +402,7 @@ function applyAttachTrait(ctx: WorldContext, entity: Entity, config: Configurabl
     return;
   }
   if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
-  const traitCtx = trait[$internal];
+  const traitCtx = instance.context;
   if (isTraitQuiet(instance) && traitCtx.direct && value === undefined) {
     if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
     holdEntityMembership(eid, instance);
@@ -438,7 +463,7 @@ export /* @inline */ function upsertTrait(
   if (ctx.deferDepth === 0 && typeof trait === 'function' && hasTraitMembership(ctx, entity, trait)) {
     // Upsert takes no callback, so the value is written as given.
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+    instance.set(ctx, getEntityId(entity), instance.store, value);
     notifyTraitChanged(ctx, entity, instance);
   } else /* @cold */ {
     // Pairs and additions run out of line so the present trait write stays small enough to inline.
@@ -457,7 +482,7 @@ export function applyUpsertTrait(
   if (typeof trait === 'function') {
     const instance = getTraitInstance(ctx.traitInstances, trait);
     if (instance !== undefined && hasTraitMembership(ctx, entity, trait)) {
-      trait[$internal].set(ctx, getEntityId(entity), instance.store, value);
+      instance.set(ctx, getEntityId(entity), instance.store, value);
       notifyTraitChanged(ctx, entity, instance);
     } else {
       applyAddOne(ctx, entity, [trait, value]);

@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { weighRowWalks } from '../query/archetypes';
+import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
@@ -65,6 +65,12 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** The innermost system running on this world. */
   system: SystemScope | null;
+  /**
+   * How many rounds of the app's schedule have ended, and the round each system last changed rows
+   * in, by the system's id. A round ends when a system that changed rows in it does so again.
+   */
+  round: number;
+  systemRounds: number[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */
@@ -115,8 +121,10 @@ export type WorldContext = {
   reservedKeyCount: number;
   /** Parents the commands in the log give their entities, by the id of the scoping relation's trait. */
   pendingScopes: (Map<Entity, Entity> | undefined)[];
-  /** Set when a command or a settled callback is queued, so a scope end reads one field. */
+  /** Set when work is queued, so a scope end reads one field. */
   unsettled: boolean;
+  /** A fragmentation review can move rows between commands, before the whole log settles. */
+  pendingGraphReview: RestWork | undefined;
   /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
   atRest: RestWork[];
   /**
@@ -125,8 +133,6 @@ export type WorldContext = {
    */
   atChange: RestWork[];
   changeMark: number;
-  /** A weak reference to this context, made once, for the lists that must not keep the world. */
-  ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */
@@ -139,7 +145,7 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** How many of the open scopes are world.defer calls, which hold no row themselves. */
+  /** How many open scopes only queue commands and hold no rows themselves. */
   scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
@@ -148,8 +154,8 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
-  /** What the world's queries have to say about where a trait is stored. */
-  weighRowWalks: typeof weighRowWalks;
+  /** Whether a query of the world that took whole tables names a trait. */
+  holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;

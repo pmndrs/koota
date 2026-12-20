@@ -21,15 +21,17 @@ export function leaveTables(
 ) {
   const { generationId, bitflag, edge } = instance;
   const emptied: Archetype[] = [];
-  for (let i = 0; i < graph.nodes.length; i++) {
-    const node = graph.nodes[i];
-    if ((node.words[generationId] & bitflag) !== 0) emptied.push(node);
-  }
-  for (let i = 0; i < emptied.length; i++) {
-    const from = emptied[i];
+  const nodes = graph.nodes;
+  const count = nodes.length;
+  for (let i = 0; i < count; i++) {
+    const from = nodes[i];
+    if ((from.words[generationId] & bitflag) === 0) continue;
+    emptied.push(from);
+    // An empty intermediate table can retire without creating another empty one.
+    const entities = from.entities;
+    if (entities.length === 0) continue;
     // The archetype the rows join has every column the two share.
     const to = stepArchetype(graph, from, instance);
-    const entities = from.entities;
     // The last row leaves first, so no row is moved up to fill a hole.
     for (let row = entities.length - 1; row >= 0; row--) {
       const entity = entities[row];
@@ -54,9 +56,16 @@ export function leaveTables(
     space.byId[id] = undefined;
     graph.retired.push(id);
     graph.byKey.delete(words.join(','));
-    graph.nodes.splice(graph.nodes.indexOf(emptied[i]), 1);
   }
-  for (let i = 0; i < graph.nodes.length; i++) graph.nodes[i].edges[edge] = undefined;
+  // Compact in place, keeping the order of surviving tables and any new destinations.
+  let kept = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (space.byId[node.id] === undefined) continue;
+    node.edges[edge] = undefined;
+    nodes[kept++] = node;
+  }
+  nodes.length = kept;
   clearSpawnLists(graph);
   graph.revision++;
   return emptied;

@@ -60,11 +60,11 @@ export function createTraitDefinition<S extends TraitSchema>(
 
   const id = traitId++;
   const table = storage === 'table' ? createTableAccessors(schema, type) : undefined;
-  const { add, set, get, getInto, remove, cursor } =
-    accessors ?? table ?? createSchemaAccessors(schema, type);
+  const sparse = accessors || table ? undefined : createSchemaAccessors(schema, type);
+  const { add, set, get, getInto, remove, cursor } = (accessors ?? table ?? sparse)!;
   const context: TraitContext<S> = {
     id,
-    sharedMask: { slot: -1, users: 0, table: sharedEmptyMaskTable, bit: 0 },
+    sharedMask: { slot: -1, users: 0, tables: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
     createStore: createStoreFactory(schema),
     add,
@@ -75,13 +75,9 @@ export function createTraitDefinition<S extends TraitSchema>(
     cursor,
     storage,
     pinned,
+    compiled: { table, sparse },
     storageKey: {},
-    moves: 0,
-    saved: 0,
-    cost: 0,
-    removes: 0,
     review: undefined,
-    worlds: [],
     rowAccessors: table?.rowAccessors,
     // Another kind brings accessors of its own, which say nothing of this.
     direct: accessors === undefined && storesDirectly(schema, type),
@@ -190,7 +186,7 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   }
   if (context.storage !== storage) {
     applyStorage(this, context, storage);
-    signalStorage(this);
+    signalStorage(context);
   }
   context.pinned = true;
   return this;
@@ -202,12 +198,17 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
  */
 export let storageEpoch = 0;
 
-/** Swaps the accessors of a trait for those of another storage. */
+/**
+ * Swaps the accessors of a trait for those of another storage. The accessors of a storage are
+ * compiled once for the trait and shared by every world that stores it that way.
+ */
 export function applyStorage(trait: Trait, context: WritableContext, storage: TraitStorage) {
   const schema = trait.schema as TraitSchema;
-  const table = storage === 'table' ? createTableAccessors(schema, context.type) : undefined;
+  const compiled = context.compiled;
+  const table =
+    storage === 'table' ? (compiled.table ??= createTableAccessors(schema, context.type)) : undefined;
   const { add, set, get, getInto, remove, cursor } =
-    table ?? createSchemaAccessors(schema, context.type);
+    table ?? (compiled.sparse ??= createSchemaAccessors(schema, context.type));
   Object.assign(context, { add, set, get, getInto, remove, cursor });
   context.storage = storage;
   context.rowAccessors = table?.rowAccessors;
@@ -217,8 +218,7 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
  * The one signal that a trait has changed storage, sent once its records are where they now
  * live. The epoch says some trait moved, and the trait's new key says which.
  */
-export function signalStorage(trait: Trait) {
-  const context = trait[$internal] as WritableContext;
+export function signalStorage(context: WritableContext) {
   context.storageKey = {};
   storageEpoch++;
 }
@@ -233,6 +233,6 @@ export function storeByEntity(trait: Trait): boolean {
   if (context.storage === 'sparse') return true;
   if (context.pinned || context.registered) return false;
   applyStorage(trait, context, 'sparse');
-  signalStorage(trait);
+  signalStorage(context);
   return true;
 }

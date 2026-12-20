@@ -7,6 +7,7 @@ import { destroyArchetypeEntities } from '../entity/destroy-batch';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import type { RelationPair } from '../relation/types';
 import { addTraitsToArchetypes, applyAddTrait } from '../trait/add';
+import { endBulkRemoval, startBulkRemoval } from '../trait/promotion';
 import { removeTraitsFromArchetypes, applyRemoveTraits } from '../trait/remove';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import type { EntityView } from '../view/entity-view';
@@ -90,8 +91,13 @@ function applyAdd(ctx: WorldContext, _world: Entity, view: EntityView, traits: C
 
 function applyRemove(ctx: WorldContext, _world: Entity, view: EntityView, traits: Removal) {
   const nodes = findWholeArchetypes(view);
-  if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
-  applyToMatches(ctx, view, applyRemoveTraits, traits);
+  startBulkRemoval(ctx, traits);
+  try {
+    if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
+    applyToMatches(ctx, view, applyRemoveTraits, traits);
+  } finally {
+    endBulkRemoval(ctx, traits);
+  }
 }
 
 /**

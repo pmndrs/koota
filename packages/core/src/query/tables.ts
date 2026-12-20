@@ -1,13 +1,12 @@
 import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
+import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
-import { $internal } from '../internal';
 import { holdsTrait } from '../trait/membership';
-import { requestStorage } from '../trait/promotion';
+import { requestTable } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
 import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
-import { reviewWalks } from './archetypes';
 import { ensureSelectionLayout } from './layout';
 import type {
   ColumnGlobals,
@@ -28,7 +27,6 @@ import type {
  */
 export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
   const { ctx } = query;
-  if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
   const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
   const graph = ctx.archetypes;
   if (graph.leaving !== undefined) guardDyingRow(query, graph);
@@ -59,12 +57,10 @@ function guardDyingRow(query: QueryInstance, graph: ArchetypeGraph) {
  * Checks that a selection can be handed out as whole tables and gives its layout the cache that
  * keeps them.
  *
- * Every trait the query names has to be in the tables, and the query keeps them there for as long
- * as it lives. One that the trait domain moved out is brought back first, which moves rows, so it
- * needs a world where no walk or hook holds a row.
+ * The query reserves its row traits in tables for as long as it lives and can restore them when
+ * no rows are held. In an isolated world this request is the only read that shapes storage.
  */
 function createTableCache(query: QueryInstance, binding: ViewBinding): TableCache {
-  const { ctx } = query;
   let layout = binding.layout!;
   if (layout.globals?.writable) {
     throw new Error(
@@ -82,20 +78,20 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
     const named = query.traitInstances;
     // Declared storage and machine states cannot move.
     for (let i = 0; i < named.length; i++) {
-      if (!named[i].splits && !isMovable(named[i].trait[$internal])) {
+      if (!named[i].splits && !isMovable(named[i].context)) {
         throw createPartialTablesError(query);
       }
     }
-    // The query says what it needs before the first trait is reviewed.
-    query.usesTables = true;
-    for (let i = 0; i < named.length; i++) {
-      if (!named[i].splits) requestStorage(ctx, named[i].trait);
+    // Declare the requirement once, even when several calls meet the same open walk.
+    if (!query.usesTables) {
+      query.usesTables = true;
+      restoreTables(query);
     }
     layout = ensureSelectionLayout(query, binding);
     if (isPartial(query, layout, columns)) {
-      // The review runs once the world is at rest, so a later call finds whole tables.
+      // The request is honored once the world is at rest.
       throw new Error(
-        "Koota: tables() has to bring a trait back to the tables, and rows cannot move while a walk or a hook holds them. Call tables() on this query first, or declare the storage of its traits 'table'."
+        "Koota: tables() has to bring a trait back to the tables, and rows cannot move during a walk or a hook. Call tables() on this query first, or declare the storage of its traits 'table'."
       );
     }
   }
@@ -109,6 +105,18 @@ function createTableCache(query: QueryInstance, binding: ViewBinding): TableCach
   });
 }
 
+/** The request belongs to the query and expires with it. A world that holds rows honors it at rest. */
+function restoreTables(query: QueryInstance) {
+  const { ctx, traitInstances } = query;
+  for (const instance of traitInstances) {
+    if (instance.splits || !requestTable(ctx, instance)) continue;
+    runAtRest(ctx, () => {
+      if (ctx.queriesHashMap.get(query.hash) === query) restoreTables(query);
+    });
+    return;
+  }
+}
+
 /**
  * Puts the world values read for this call in every entry. A schema record is one object that
  * updates in place, so only a value stored whole, which can be replaced between calls, is written.
@@ -117,7 +125,7 @@ function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unk
   const terms = globals.terms;
   for (let i = 0; i < terms.length; i++) {
     const { instance, at } = terms[i];
-    if (at < 0 || instance.trait[$internal].cursor !== undefined) continue;
+    if (at < 0 || instance.context.cursor !== undefined) continue;
     for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
   }
 }
@@ -175,7 +183,7 @@ function refreshTables(
 /** Names a trait whose storage was declared sparse, which nothing but its declaration changes. */
 function createPartialTablesError(query: QueryInstance) {
   const sparse = query.traitInstances.find((instance) => {
-    const { kind, machine, storage } = instance.trait[$internal];
+    const { kind, machine, storage } = instance.context;
     return kind === 'trait' && machine === undefined && storage === 'sparse';
   });
   return new Error(
@@ -196,7 +204,7 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
     const { instance, at } = globals.terms[i];
     if (!holdsTrait(ctx, eid, instance)) return;
     if (at < 0) continue;
-    const { cursor, get } = instance.trait[$internal];
+    const { cursor, get } = instance.context;
     if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
     else {
       const copy = (values[i] ??= cursor.createCopy());

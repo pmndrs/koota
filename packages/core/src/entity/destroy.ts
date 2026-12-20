@@ -226,7 +226,7 @@ function orderDyingTraits(ctx: WorldContext, archetype: Archetype): number {
     const traits = ctx.traitsByBit[g];
     for (; bits !== 0; bits &= bits - 1) {
       const instance = traits[31 - Math.clz32(bits & -bits)];
-      const context = instance.trait[$internal];
+      const context = instance.context;
       if (context.kind !== 'trait') {
         ctx.dyingNeedsBatch = true;
         if (context.relation?.[$internal].autoDestroy === 'target') ctx.dyingOwnsTargets = true;
@@ -258,7 +258,7 @@ function releaseDyingEntity(
     // A sparse record still held needs its value released.
     if (instance.splits) instance.version++;
     else if ((instance.masks[page][slot] & instance.bitflag) !== 0) {
-      const remove = instance.trait[$internal].remove;
+      const remove = instance.context.remove;
       if (remove !== noop) remove(eid, instance.store);
       clearDyingTraitMembership(ctx, entity, instance);
     }
@@ -295,7 +295,7 @@ function removeDyingTraits(ctx: WorldContext, entity: Entity, dying: TraitInstan
   const eid = getEntityId(entity);
   for (let i = 0; i < count; i++) {
     const instance = dying[i];
-    const context = instance.trait[$internal];
+    const context = instance.context;
     if (context.kind === 'trait') {
       if (context.remove !== noop) context.remove(eid, instance.store);
       clearDyingTraitMembership(ctx, entity, instance);

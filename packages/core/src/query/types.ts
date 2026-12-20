@@ -96,8 +96,10 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * wrap a loop that makes one in world.defer. The array is reused by the next call.
    * Each tuple holds the selected columns and Read(Global(T)) values, then the table and its
    * offset, the number of rows in the tables before it in this result.
-   * Requires whole tables and keeps the query's row traits in table storage. Declared
-   * sparse traits and optional columns throw. Column writes do not send change events.
+   * Requires whole tables. The first call can restore and reserve table storage for the row
+   * traits, invalidating other columns. If a walk or hook of the world blocks the move, the
+   * call throws and the move is made when the walk or hook ends.
+   * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
   tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
 
@@ -395,12 +397,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * that are all matches, the stamp for marked rows.
    */
   counted: number;
-  /** How many walks of rows the query has served, for the review of a trait's storage. */
-  walks: number;
-  /** The query's tables were handed out, so every trait it names has to stay in the tables. */
+  /** The query requested tables, so every row trait it names must stay in the tables. */
   usesTables: boolean;
-  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
-  reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;
@@ -487,7 +485,7 @@ export type QueryLayout = {
   entities: readonly Entity[];
 };
 
-export type QueryLayoutCache = QueryLayout & { version: number };
+export type QueryLayoutCache = { version: number; pages: QueryLayout | null };
 
 export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, false>;
 

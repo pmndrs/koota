@@ -6,4 +6,4 @@ export type System<A extends unknown[] = [], R = void> = (world: World, ...args:
 declare const $systemScope: unique symbol;
 
 /** A stable identity that cached views can keep without retaining the system's callback. */
-export type SystemScope = { readonly [$systemScope]: true };
+export type SystemScope = { readonly [$systemScope]: true; readonly id: number };

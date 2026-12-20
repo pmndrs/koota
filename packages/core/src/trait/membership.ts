@@ -4,13 +4,11 @@ import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { listeners } from '../hook/hook';
-import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
 import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
 import { createMaskPage, EMPTY_MASK_PAGE } from './mask-table';
 import { getTraitInstance } from './registry';
-import { isMovable } from './trait';
 import type { Stamps, Trait, TraitInstance } from './types';
 
 /**
@@ -107,11 +105,11 @@ export function clearDyingTraitMembership(
  * owes anything. The first is the generation. The second has the traits kept by entity id that
  * take the full destroy, since they release state of their own or someone is told of them. The
  * third has the traits kept by entity id that a quiet destroy finishes one by one: a value to
- * release, a storage review that counts the loss or a view sorted by the trait. The fourth has the
- * traits with remove subscribers, wherever they are stored. A trait kept by entity id that is in
- * none of them owes nothing, so its bit is cleared with the rest of its word. A world that keeps
- * nothing by entity id and has no remove subscriber has no words. Whoever starts to listen advances
- * listeners.revision, and the words are worked out again when next read.
+ * release or a view sorted by the trait. The fourth has the traits with remove subscribers,
+ * wherever they are stored. A trait kept by entity id that is in none of them owes nothing, so its
+ * bit is cleared with the rest of its word. A world that keeps nothing by entity id and has no
+ * remove subscriber has no words. Whoever starts to listen advances listeners.revision, and the
+ * words are worked out again when next read.
  */
 export /* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
   return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
@@ -130,13 +128,11 @@ function collectRemovalWords(ctx: WorldContext): number[] {
     for (let i = 0; i < traits.length; i++) {
       const instance = traits[i];
       if (instance === undefined) continue;
-      const context = instance.trait[$internal];
+      const { context } = instance;
       if (!instance.splits) {
         kept = true;
         if (context.kind !== 'trait' || !isTraitQuiet(instance)) loud |= instance.bitflag;
-        if (context.remove !== noop || isMovable(context) || instance.sorted) {
-          finished |= instance.bitflag;
-        }
+        if (context.remove !== noop || instance.sorted) finished |= instance.bitflag;
       }
       if (instance.removeHook.count !== 0) observed |= instance.bitflag;
     }
@@ -186,7 +182,7 @@ export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: numb
       const instance = traits[31 - Math.clz32(bits & -bits)];
       instance.membership++;
       instance.version++;
-      const remove = instance.trait[$internal].remove;
+      const remove = instance.context.remove;
       if (remove !== noop) remove(eid, instance.store);
     }
   }

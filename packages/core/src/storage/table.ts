@@ -103,7 +103,7 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
         layout += describeField(schema[key], stride);
       }
     }
-    const clear = member.trait[$internal].rowAccessors!.clear;
+    const clear = member.context.rowAccessors!.clear;
     if (clear !== undefined) {
       clears.push(clear);
       clearStores.push(store);
@@ -176,7 +176,7 @@ export function compileRowFillDefaults(
   const strides: number[] = [];
   let layout = '';
   for (const member of traits) {
-    if (!member.trait[$internal].direct) continue;
+    if (!member.context.direct) continue;
     const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     for (const key in store) {

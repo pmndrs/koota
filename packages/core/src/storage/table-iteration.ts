@@ -1,7 +1,6 @@
 import { ENTITY_ID_MASK } from '../entity/handle';
-import { $internal } from '../internal';
 import type { MarkedRows } from '../archetype/types';
-import type { Trait } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { CursorSource, TableCursor } from './types';
 
 /**
@@ -14,9 +13,9 @@ export function compileTableCursor(
   store: string,
   cursor: string,
   record: string,
-  trait: Trait
+  instance: TraitInstance
 ): { column: TableCursor; source: CursorSource | undefined; read: string } {
-  const compiler = trait[$internal].cursor;
+  const compiler = instance.context.cursor;
   if (compiler === undefined) {
     return {
       column: { index, bind: `var records${index} = ${store}[tb${index}];`, probe: `${store}[tp]` },
@@ -25,7 +24,7 @@ export function compileTableCursor(
     };
   }
   const source = compiler.compile(cursor, store, `tb${index}`, `to${index}`);
-  const key = JSON.stringify(Object.keys(trait.schema)[0]);
+  const key = JSON.stringify(Object.keys(instance.schema)[0]);
   return {
     column: { index, bind: source.bind, probe: `${store}[${key}][tp]` },
     source,
