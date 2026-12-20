@@ -7,6 +7,9 @@ export const $internal = Symbol.for('koota.internal');
  */
 export const $stable = Symbol.for('koota.stable');
 
+/** A live query exposes the immutable key for its current terms. */
+export const $querySnapshot = Symbol.for('koota.querySnapshot');
+
 /** Whether a parameter is the same object on every call. A definition is a function and always is. */
 export /* @inline @pure */ function isStable(param: unknown): boolean {
   return typeof param === 'function' || (param as { [$stable]?: boolean } | null)?.[$stable] === true;

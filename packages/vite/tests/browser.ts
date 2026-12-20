@@ -53,6 +53,8 @@ try {
       return ${speed}
     })
     export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
+    export const Follows = ecs.relation()
+    export const followers = ecs.createQuery(Follows(bodies))
     const terms = bodies.parameters
     export const selected = ecs.createQuery(...terms)
     const asyncQuery = ecs.createQuery(await Promise.resolve(Position))
@@ -154,7 +156,7 @@ try {
     import { createRoot } from 'react-dom/client'
     import { WorldProvider } from 'koota/react'
     import { Hud } from './hud'
-    import { move, commands, selected } from './logic'
+    import { move, commands, selected, Follows, bodies, followers } from './logic'
     import { runSchedule } from './schedule'
     import { world, player } from './world'
     import './events'
@@ -191,6 +193,7 @@ try {
     }
     requestAnimationFrame(frame)
     const {spawn, countBodies, readY} = commands(world)
+    world.spawn(Follows(player))
     window.added = 0
     window.spawned = 0
     window.game = {
@@ -198,6 +201,7 @@ try {
       names: [Position, Added, move, commands, world].map(value => value.meta.name),
       tick: () => move(world, 1), read: () => player.get(Position),
       selected: () => world.query(selected).length,
+      followers: () => [world.query(followers).length, world.query(Follows(bodies)).length],
       countBodies, readY: () => readY(player),
       spawn: () => spawn().get(Position).x, count: () => world.entities.length,
       entries: () => world.query(Added(Position)).length
@@ -249,6 +253,7 @@ try {
   assert.equal(await page.evaluate('game.spawn()'), 2);
   assert.equal(await page.evaluate('game.countBodies()'), 2);
   assert.equal(await page.evaluate('game.selected()'), 2);
+  assert.deepEqual(await page.evaluate('game.followers()'), [1, 1]);
   assert.equal(await page.evaluate('game.readY()'), undefined);
   assert.equal(await page.evaluate('added'), 1);
   const before = await page.evaluate('game.read().x');
@@ -283,10 +288,11 @@ try {
   const elapsed = await page.evaluate<number>('window.time');
   await edit(
     'logic.ts',
-    logic(8).replace('const view', 'throw new Error("incomplete edit"); const view'),
+    logic(8, true).replace('const view', 'throw new Error("incomplete edit"); const view'),
     'incomplete edit'
   );
   assert.equal(await page.evaluate('game.tick()'), 2);
+  assert.deepEqual(await page.evaluate('game.followers()'), [1, 1]);
   write('logic.ts', logic(3, true));
   await page.waitForFunction('window.step === 3 && game.tick() === 3');
   assert.ok((await page.evaluate<number>('window.time')) > elapsed);
@@ -294,6 +300,7 @@ try {
   assert.equal(await page.evaluate('game.spawn()'), 3);
   assert.equal(await page.evaluate('game.countBodies()'), 0);
   assert.equal(await page.evaluate('game.selected()'), 0);
+  assert.deepEqual(await page.evaluate('game.followers()'), [0, 0]);
   assert.deepEqual(errors, []);
   assert.equal(loads, 1);
   assert.deepEqual(restarts, []);

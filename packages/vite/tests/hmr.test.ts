@@ -13,6 +13,7 @@ import {
   required,
   system,
   trait,
+  whenSettled,
   type World,
 } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
@@ -301,6 +302,35 @@ describe('module updates', () => {
     world.destroy();
   });
 
+  it('captures the target terms when a relation pair is made', () => {
+    const module = moduleScope();
+    const A = trait();
+    const B = trait();
+    const Parent = relation();
+    function load(term: typeof A) {
+      const edit = module.load();
+      const targets = edit.wrap('targets', 'createQuery', createQuery)(term);
+      edit.commit();
+      return targets;
+    }
+    const targets = load(A);
+    const original = createQuery(Parent(targets));
+    const world = createWorld();
+    const a = world.spawn(Parent(world.spawn(A)));
+    const b = world.spawn(Parent(world.spawn(B)));
+    expect(world.query(Parent(targets)).toArray()).toEqual([a]);
+    load(B);
+    expect(world.query(Parent(targets)).toArray()).toEqual([b]);
+
+    // The original key must still mean A, even in a world that never used it before the edit.
+    const other = createWorld();
+    const child = other.spawn(Parent(other.spawn(A)));
+    expect(other.query(original).toArray()).toEqual([child]);
+    expect(other.query(Parent(targets)).length).toBe(0);
+    world.destroy();
+    other.destroy();
+  });
+
   it('moves a listener in another module only after the query edit succeeds', () => {
     const module = moduleScope();
     const listeners = moduleScope();
@@ -333,6 +363,45 @@ describe('module updates', () => {
     world.spawn(A);
     expect(entered).toEqual([first, second]);
     expect(world.query(key).length).toBe(2);
+    world.destroy();
+  });
+
+  it('keeps settled callbacks shared across subscriptions and edits', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Tag = trait();
+    const sizes: number[] = [];
+    const refresh = whenSettled(() => sizes.push(world.query(Tag).length));
+    for (let i = 0; i < 2; i++) {
+      const update = module.load();
+      update.listen(world, 'onAdd')(Tag, refresh);
+      update.listen(world, 'onEnter')([Tag], refresh);
+      update.commit();
+      world.defer(() => {
+        world.spawn(Tag);
+        world.spawn(Tag);
+      });
+    }
+    expect(sizes).toEqual([2, 4]);
+    world.destroy();
+  });
+
+  it('only activates subscriptions from a completed module evaluation', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    const Hit = trait();
+    const events: number[] = [];
+    function load(n: number) {
+      const update = module.load();
+      update.listen(world, 'onAdd')(Hit, () => events.push(n));
+      if (n === 1) throw new Error('incomplete domain');
+      update.commit();
+    }
+    expect(() => load(1)).toThrow('incomplete domain');
+    world.spawn(Hit);
+    load(2);
+    world.spawn(Hit);
+    expect(events).toEqual([2]);
     world.destroy();
   });
 

@@ -80,6 +80,8 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
+Each call to `Parent(targets)` captures the current terms of `targets`. Declare `createQuery(Parent(targets))` alongside `targets` to update both in one edit. If you import `targets` from another module, call `world.query(Parent(targets))` inside the system to pick up changes on the next tick.
+
 Koota prepares replacements for one module together. If an action initializer throws, its previous commands stay active. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
 
 ## Organizing actions
@@ -167,6 +169,8 @@ Koota sends no messages to the parent on its own. The event covers only restarts
 
 Keep world creation and initial state together in a dedicated module such as `world.ts`. This applies whether you call Koota's `createWorld()` at module scope or inside a factory. Editing that module requests a restart. Koota never tries to infer which traits or entities the game still needs from the original setup.
 
-To edit subscriptions live, put them in a separate module that imports a named `world` directly from the module that declares it with `createWorld()`. The plugin replaces direct top-level subscriptions such as `world.onAdd(Position, callback)` and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
+To edit subscriptions live, put them in a separate module that imports a named `world` directly from the module that declares it with `createWorld()`. Direct top-level subscriptions such as `world.onAdd(Position, callback)` become active when the module finishes evaluating, including on the first import. Import the module before running work it should observe.
+
+The plugin replaces these subscriptions on save and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.

@@ -1,4 +1,4 @@
-import { $internal } from '../internal';
+import { $internal, $querySnapshot } from '../internal';
 import type { World } from '../world/types';
 import type { Query, QuerySubscriber } from './types';
 
@@ -65,6 +65,7 @@ export function replaceableQuery(current: Query) {
     },
   };
   const listeners = new Set<Follow>();
+  Object.defineProperty(value, $querySnapshot, { get: read });
   followers.set(value, listeners);
 
   function replace(next: Query) {

@@ -287,8 +287,9 @@ function transformModule(
     else if (isExport && node) boundary = false;
   }
   if (!startup && !active && !managed.size && !listeners) return;
-  // Only scope reads of earlier query terms. The declaration can still use top-level await.
-  if (queries.size && code.includes('parameters')) {
+  // Read pending terms when composing queries. Keep the scope local to each synchronous read
+  // so a top-level await never exposes uncommitted terms to the running game.
+  if (queries.size) {
     walk(program as Parameters<typeof walk>[0], {
       enter(node) {
         if (
@@ -297,15 +298,22 @@ function transformModule(
           node.type === 'ArrowFunctionExpression'
         )
           return this.skip();
-        if (node.type !== 'MemberExpression') return;
-        const member = node as ESTree.MemberExpression;
-        if (
-          property(member) !== 'parameters' ||
-          member.object.type !== 'Identifier' ||
-          !queries.has(member.object.name)
-        )
-          return;
-        const { start, end } = member;
+        const expression = node as ESTree.Expression;
+        let input;
+        if (expression.type === 'MemberExpression' && property(expression) === 'parameters')
+          input = expression.object;
+        if (expression.type === 'CallExpression' && expression.arguments.length === 1) {
+          const { callee } = expression;
+          if (
+            callee.type === 'Identifier' ||
+            (callee.type === 'MemberExpression' &&
+              !callee.computed &&
+              callee.object.type === 'Identifier')
+          )
+            input = expression.arguments[0];
+        }
+        if (input?.type !== 'Identifier' || !queries.has(input.name)) return;
+        const { start, end } = expression;
         output.prependLeft(start, `${scope}.query(() => `);
         output.appendRight(end, ')');
       },
