@@ -92,7 +92,7 @@ actions(world).spawnPlayer()
 
 **Vite plugin**
 
-- Add `koota()` from `koota/vite` to the Vite 8 config to compile isolated client worlds and enable hot module replacement (HMR) in development. With React, use `plugins: [react(), koota()]`. For JavaScript or HMR alone, use `koota({ isolated: false })`.
+- Add `koota()` from `koota/vite` to the Vite 8 config to compile isolated client worlds and enable hot module replacement (HMR) in development. With React, use `plugins: [react(), koota()]`. A `.js` or `.jsx` module under the Vite root moves the whole client to shared worlds with a warning. For HMR alone, use `koota({ isolated: false })`.
 - Keep importing from `koota`. Use TypeScript 7.1.1-rc or later and include client source in one TypeScript project. For typed calls such as `entity?.get(Position)`, keep one `World` in scope as a parameter, value import or previously initialized `const`. Narrow mixed unions first. Use explicit world methods outside the compiler or when ownership is ambiguous. Never mix shared and isolated worlds.
 - The compiler covers `.ts` and `.tsx` files, including React components. For Svelte components, install `@sveltejs/ts-content-mapper` and add `"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]` to the `tsconfig.json` that includes the `.svelte` files. Without a content mapper, a `.svelte` or `.vue` file fails an isolated build.
 - Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.

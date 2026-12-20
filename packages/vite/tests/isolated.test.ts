@@ -51,12 +51,14 @@ async function run(source: string | Record<string, string>, plugins: PluginOptio
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, contents);
     }
+    const warnings: string[] = [];
     await build({
       root,
       configFile: false,
       logLevel: 'silent',
       plugins: [plugins],
       build: {
+        rolldownOptions: { onwarn: (warning) => void warnings.push(warning.message) },
         minify: false,
         lib: { entry: join(root, entry), formats: ['es'], fileName: () => 'main.mjs' },
       },
@@ -64,6 +66,7 @@ async function run(source: string | Record<string, string>, plugins: PluginOptio
     const file = join(root, 'dist/main.mjs');
     // An earlier shared world in the test runner can mask a missed entity call.
     return {
+      warnings,
       result: JSON.parse(
         execFileSync(process.execPath, ['--import', resolve(import.meta.dirname, 'dom.mjs'), file], {
           encoding: 'utf8',
@@ -294,20 +297,43 @@ it('compiles entity calls in the script and markup of a Svelte component', async
   await expect(run(mapped([]), [svelte(), koota()])).rejects.toThrow(/content mapper/);
 });
 
-it('keeps JavaScript usable without a TypeScript project in shared mode', async () => {
+it('falls back to shared worlds with a warning when the client has JavaScript', async () => {
   const app = {
     'main.js': `
     import {createWorld} from 'koota'
     const world = createWorld()
-    console.log(JSON.stringify(world.spawn().isAlive()))
+    console.log(JSON.stringify([world.spawn().isAlive(), Object.hasOwn(Number.prototype, 'get')]))
   `,
   };
-  expect((await run(app, [])).result).toBe(true);
-  expect((await run(app, koota({ isolated: false }))).result).toBe(true);
-  await expect(run(app)).rejects.toThrow(/isolated: false/);
-  await expect(
-    run({ 'main.js': "const { createWorld } = await import('koota'); createWorld()" })
-  ).rejects.toThrow(/isolated: false/);
+  expect((await run(app, [])).result).toEqual([true, true]);
+  const explicit = await run(app, koota({ isolated: false }));
+  expect(explicit.result).toEqual([true, true]);
+  expect(explicit.warnings).toEqual([]);
+  const fallback = await run(app);
+  expect(fallback.result).toEqual([true, true]);
+  expect(fallback.warnings).toEqual([
+    expect.stringMatching(/main\.js is not TypeScript.*shared worlds/),
+  ]);
+
+  // The helper never imports koota and loads after TypeScript that already did.
+  const mixed = await run({
+    'main.ts': `
+      import {createWorld, trait} from 'koota'
+      import {Health} from './traits'
+      const world = createWorld()
+      const player = world.spawn(Health)
+      player.set(Health, { hp: 2 })
+      const {read} = await import('./deep/read')
+      console.log(JSON.stringify([read(player, Health), Object.hasOwn(Number.prototype, 'get')]))
+    `,
+    'traits.ts': "import {trait} from 'koota'; export const Health = trait({ hp: 1 })",
+    'deep/read.ts': "export {read} from './helper.js'",
+    'deep/helper.js': 'export const read = (entity, Health) => entity.get(Health).hp',
+    'deep/helper.d.ts':
+      "import type {Entity, Trait} from 'koota'; export function read(entity: Entity, health: Trait): number",
+  });
+  expect(mixed.result).toEqual([2, true]);
+  expect(mixed.warnings).toEqual([expect.stringMatching(/helper\.js is not TypeScript/)]);
 });
 
 it.each([

@@ -12,7 +12,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-The compiler requires TypeScript 7.1.1-rc or later. For JavaScript or HMR alone, use `koota({ isolated: false })`.
+The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules [falls back to shared worlds](#javascript-modules). For HMR alone, use `koota({ isolated: false })`.
 
 ## Hot module replacement (HMR)
 
@@ -201,6 +201,10 @@ For calls that need a world, keep exactly one `World` in scope. Pass it as a par
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
 
 The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+
+### JavaScript modules
+
+JavaScript has no types to compile from. When a `.js` or `.jsx` module under the Vite root is part of the client, the plugin logs a warning that names the file and uses shared worlds for the whole client, as if you had set `isolated: false`. Convert the file to TypeScript to keep isolated worlds, or set `isolated: false` to choose shared worlds without the warning. In development, the page reloads once if the module loads after the app has started.
 
 ### Svelte components
 
