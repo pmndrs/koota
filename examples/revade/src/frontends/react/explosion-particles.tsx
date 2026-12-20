@@ -1,13 +1,15 @@
 import { useFrame } from '@react-three/fiber';
 import type { Entity } from 'koota';
+import { useWorld } from 'koota/react';
 import { useRef, useState } from 'react';
 import type { BufferGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import { Explosion } from '../../combat/traits';
 
 export function ExplosionParticles({ entity }: { entity: Entity }) {
+  const world = useWorld();
   const group = useRef<Group>(null);
   const [directions] = useState(() => {
-    const count = entity.isAlive() ? (entity.get(Explosion)?.count ?? 0) : 0;
+    const count = world.has(entity) ? (world.get(entity, Explosion)?.count ?? 0) : 0;
     const start = Math.random() * Math.PI * 2;
     return Array.from({ length: count }, (_, i) => {
       const angle = start + (i / count) * Math.PI * 2;
@@ -15,8 +17,8 @@ export function ExplosionParticles({ entity }: { entity: Entity }) {
     });
   });
   useFrame(() => {
-    if (!group.current || !entity.isAlive()) return;
-    const explosion = entity.get(Explosion);
+    if (!group.current || !world.has(entity)) return;
+    const explosion = world.get(entity, Explosion);
     if (!explosion) return;
     const scale = Math.max(0, 1 - explosion.age / explosion.duration);
     const particles = group.current.children as Mesh<BufferGeometry, MeshBasicMaterial>[];

@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to [compile entity calls for isolated client worlds](#compiling-for-isolated-worlds) and enable hot module replacement (HMR) in development.
 
 ```ts
 // vite.config.ts
@@ -11,6 +11,8 @@ export default defineConfig({ plugins: [koota()] })
 ```
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
+
+The compiler requires TypeScript 7.1.1-rc or later. For JavaScript or HMR alone, use `koota({ isolated: false })`.
 
 ## Hot module replacement (HMR)
 
@@ -176,3 +178,28 @@ To edit subscriptions live, put them in a separate module that imports a named `
 The plugin replaces these subscriptions on save and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.
+
+## Compiling for isolated worlds
+
+Keep importing from `koota` and include your client source in one TypeScript project. The plugin follows project references such as a root `tsconfig.json` pointing to `tsconfig.app.json`.
+
+```ts
+import { createWorld, trait } from 'koota'
+
+const Health = trait({ value: 100 })
+const world = createWorld()
+const player = world.spawn(Health)
+player.set(Health, { value: 90 }) // Compiles to world.set(player, Health, { value: 90 })
+```
+
+In development and production, `koota()` redirects client imports of `createWorld` to `koota/isolated` and leaves `Number.prototype` alone. Without the plugin, the same source uses shared worlds. With `isolated: false`, the plugin keeps that runtime and skips entity compilation for the entire client.
+
+**Keep each entity with the world that spawned it.** The compiler checks scope. Only the app can guarantee ownership. Two worlds can assign the same handle to different entities, so keep maps keyed by entity per world and never pass entities between worlds. This rule applies with or without the compiler.
+
+For calls that need a world, keep exactly one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. In React, use `const world = useWorld()`. Use explicit world methods if the compiler cannot identify one world.
+
+Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
+
+The plugin compiles TypeScript files under the Vite root. In dependencies, framework templates and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+
+Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.

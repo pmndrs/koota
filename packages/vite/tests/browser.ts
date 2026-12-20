@@ -7,14 +7,15 @@ import { chromium } from 'playwright-core';
 import { createServer, normalizePath } from 'vite';
 import { koota } from '../src/index.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'koota-vite-'));
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-vite-')));
+const isolated = !process.argv.includes('--shared');
 const workspace = resolve(import.meta.dirname, '../../..');
 const write = (file: string, code: string) => writeFileSync(join(root, file), code);
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL ?? 'chrome' });
 const server = await createServer({
   configFile: false,
   root,
-  plugins: [react(), koota()],
+  plugins: [react(), koota({ isolated })],
   server: {
     host: '127.0.0.1',
     port: 0,
@@ -25,6 +26,17 @@ const server = await createServer({
 });
 
 try {
+  write(
+    'tsconfig.json',
+    JSON.stringify({
+      compilerOptions: {
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        jsx: 'react-jsx',
+        strict: true,
+      },
+    })
+  );
   mkdirSync(join(root, 'node_modules'));
   symlinkSync(join(workspace, 'packages/publish'), join(root, 'node_modules/koota'), 'dir');
   for (const name of ['react', 'react-dom']) {
@@ -138,12 +150,13 @@ try {
     import {createWorld} from './worker-world'
     import {step} from './worker-logic'
     const world = createWorld()
+    world.spawn().destroy()
     globalThis.addEventListener('koota:beforeReload', event => {
       event.preventDefault()
       postMessage({ request: event.detail, saved: step(world) })
     }, { once: true })
     import.meta.hot.on('vite:beforeFullReload', () => postMessage({ reload: true }))
-    const report = () => postMessage({ value: step(world) })
+    const report = () => postMessage({ value: step(world), methods: Object.hasOwn(Number.prototype, 'get') })
     import.meta.hot.on('vite:afterUpdate', report)
     report()
   `
@@ -230,6 +243,7 @@ try {
   await page.goto(server.resolvedUrls!.local[0]);
   const button = page.getByRole('button');
   await page.waitForFunction('window.step === 1');
+  assert.equal(await page.evaluate("Object.hasOwn(Number.prototype, 'get')"), !isolated);
   await page.getByText('Score/0/1/-').waitFor();
   assert.deepEqual(await page.evaluate('game.names'), [
     'Position',
@@ -418,6 +432,7 @@ try {
 
   await page.evaluate('startWorker()');
   await page.waitForFunction('workerState.value === 11');
+  assert.equal(await page.evaluate('workerState.methods'), !isolated);
   write('worker-logic.ts', workerLogic(2));
   await page.waitForFunction('workerState.value === 12');
   await edit('worker-logic.ts', workerLogic(3, '"host"'));

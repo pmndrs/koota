@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koota } from '../src/index';
 
 describe('Vite transforms', () => {
-  const root = mkdtempSync(join(tmpdir(), 'koota-transform-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-transform-')));
   const config = {
     root,
     configFile: false as const,
@@ -18,6 +18,12 @@ describe('Vite transforms', () => {
     export default scope((world, dt: number) => world.id + dt)
   `;
   beforeAll(() => {
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { module: 'esnext', moduleResolution: 'bundler', strict: true },
+      })
+    );
     mkdirSync(join(root, 'node_modules'));
     symlinkSync(
       resolve(import.meta.dirname, '../../publish'),
@@ -47,8 +53,8 @@ describe('Vite transforms', () => {
       const mixed = await transform('/mixed.ts');
       expect(mixed).toContain('.wrap("default", "system"');
       expect(mixed).not.toContain('import.meta.hot.accept()');
-      expect(await transform('/plain.ts')).not.toContain('__koota');
-      expect(await transform('/events.ts')).not.toContain('__koota');
+      expect(await transform('/plain.ts')).not.toContain('koota-vite-client');
+      expect(await transform('/events.ts')).not.toContain('koota-vite-client');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
     } finally {
@@ -56,14 +62,27 @@ describe('Vite transforms', () => {
     }
   });
 
-  it('respects disabled HMR', async () => {
+  it('keeps isolated compilation on the client when HMR is disabled', async () => {
+    writeFileSync(
+      join(root, 'game.ts'),
+      `
+      import {createWorld} from 'koota'
+      const world = createWorld()
+      const player = world.spawn()
+      player.destroy()
+    `
+    );
     const server = await createServer({
       ...config,
       server: { middlewareMode: true, hmr: false, ws: false },
     });
     try {
-      const result = await server.transformRequest('/system.ts');
-      expect(result!.code).not.toContain('__koota');
+      const result = await server.transformRequest('/game.ts');
+      expect(result!.code).not.toContain('koota-vite-client');
+      expect(result!.code).toContain('world.destroy(player)');
+      const ssr = await server.environments.ssr.transformRequest('/game.ts');
+      expect(ssr!.code).toContain('player.destroy()');
+      expect(ssr!.code).not.toContain('koota:isolated');
     } finally {
       await server.close();
     }

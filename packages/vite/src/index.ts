@@ -18,10 +18,15 @@ declare global {
   }
 }
 
-/** Keep Koota declarations alive across client updates in the Vite development server. */
-export function koota(): Plugin {
+type Options = {
+  /** Compile typed entity calls for isolated client worlds by default. Set false for shared worlds. */
+  isolated?: boolean;
+};
+
+/** Compile isolated client worlds and enable hot updates in development. */
+export function koota({ isolated = true }: Options = {}): Plugin[] {
   const activeModules = new Map<string, 'startup' | 'live'>();
-  return {
+  const plugin: Plugin = {
     name: 'koota',
     apply: 'serve',
     enforce: 'post',
@@ -94,6 +99,64 @@ export function koota(): Plugin {
       return { code: result.code, map: result.map };
     },
   };
+  if (!isolated) return [plugin];
+  // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
+  const entry = '\0koota:isolated';
+  let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
+  const reset = () => {
+    compiler?.close();
+    compiler = undefined;
+  };
+  return [
+    {
+      name: 'koota:isolated',
+      enforce: 'pre',
+      applyToEnvironment: (environment) => environment.config.consumer === 'client',
+      resolveId(id, importer) {
+        if (id !== 'koota' || importer === entry) return;
+        if (
+          importer?.startsWith(this.environment.config.root + '/') &&
+          !importer.includes('/node_modules/') &&
+          /\.[cm]?jsx?$/.test(importer.split('?')[0])
+        )
+          this.error(
+            `[koota] Isolated compilation requires TypeScript. Convert ${importer} or use koota({ isolated: false }).`
+          );
+        return entry;
+      },
+      load(id) {
+        if (id === entry)
+          return "export * from 'koota'; export { createWorld } from 'koota/isolated';";
+      },
+      watchChange: reset,
+      closeBundle: reset,
+      transform: {
+        order: 'pre',
+        async handler(code, id) {
+          const root = this.environment.config.root;
+          const [file, query] = id.split('?');
+          if (
+            !file.startsWith(root + '/') ||
+            file.includes('/node_modules/') ||
+            (query && !new URLSearchParams(query).has('worker_file')) ||
+            !/\.[cm]?tsx?$/.test(file)
+          )
+            return;
+          if (!compiler) {
+            const { createCompiler } = await import('./isolated.ts').catch((cause) => {
+              throw new Error(
+                '[koota] Install TypeScript 7.1.1-rc or later for isolated compilation or use koota({ isolated: false }).',
+                { cause }
+              );
+            });
+            compiler ??= createCompiler(root, file);
+          }
+          return compiler.transform(code, file);
+        },
+      },
+    },
+    plugin,
+  ];
 }
 
 function property(node: ESTree.Expression) {

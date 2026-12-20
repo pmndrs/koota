@@ -54,6 +54,11 @@ actions(world).spawnPlayer()
 
 ## Gotchas
 
+**Entity ownership**
+
+- Keep each entity with the world that spawned it. Handles can overlap across worlds, so scope maps and comparisons to one world. Never pass an entity to another world.
+- Plain Koota runs without a compiler. It installs entity methods on `Number.prototype` and shares an ID allocator. This gives no guarantee of global identity. Libraries should accept a world and use `world.get(entity, Trait)` and other world methods to support both modes.
+
 **Walks**
 
 - The trait cursors passed to `each` are valid only inside the callback. Call `entity.get(Trait)` for a snapshot to keep.
@@ -87,7 +92,9 @@ actions(world).spawnPlayer()
 
 **Vite plugin**
 
-- Add `koota()` from `koota/vite` to the Vite 8 config to enable hot module replacement (HMR). With React, use `plugins: [react(), koota()]`. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
+- Add `koota()` from `koota/vite` to the Vite 8 config to compile isolated client worlds and enable hot module replacement (HMR) in development. With React, use `plugins: [react(), koota()]`. For JavaScript or HMR alone, use `koota({ isolated: false })`.
+- Keep importing from `koota`. Use TypeScript 7.1.1-rc or later and include client source in one TypeScript project. For typed calls such as `entity?.get(Position)`, keep one `World` in scope as a parameter, value import or previously initialized `const`. Narrow mixed unions first. Use explicit world methods outside the compiler or when ownership is ambiguous. Never mix shared and isolated worlds.
+- Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
 - HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
 - Keep world creation and initial state in a dedicated module. Editing that module requires a restart. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
 - By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
