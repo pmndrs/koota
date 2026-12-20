@@ -44,7 +44,11 @@ export type QuerySubscription = { callback: QuerySubscriber | undefined };
 
 export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
   delivery: QuerySubscription | undefined;
-  /** The queries that filter by this one as a target query, in the order of their terms. */
+  /**
+   * What follows from this query's members, told before its own listeners. The queries that filter
+   * by it as a target query come in the order of their terms, and the hooks of a relation filtered
+   * by it in the order of the relations.
+   */
   dependents: { hash: QueryHash; callback: QuerySubscriber }[] | undefined;
 };
 export type QueryUnsubscriber = () => void;

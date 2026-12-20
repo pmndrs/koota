@@ -20,6 +20,7 @@ describe.each([
     const friend = world.spawn();
     const queries: Record<string, QueryParameter[]> = {
       position: [Position],
+      visible: [Visible],
       drawn: [Position, Visible],
       thawed: [Position, Not(Frozen)],
       orphan: [Not(ChildOf('*'))],
@@ -35,6 +36,9 @@ describe.each([
       world.onEnter(query, () => events.push(`enter ${name}`));
       world.onExit(query, () => events.push(`exit ${name}`));
     }
+    world.onAdd(ChildOf(Visible), () => events.push('add child of visible'));
+    world.onAdd(Likes(Visible), () => events.push('add likes visible'));
+    world.onRemove(ChildOf(Visible), () => events.push('remove child of visible'));
     const entity = world.spawn(Position, Visible, ChildOf(parent), Likes(friend));
     world.add(parent, Visible);
     world.add(friend, Visible);
@@ -58,6 +62,15 @@ describe.each([
         }
       })
     ).toEqual(alone);
+  });
+
+  it('runs the hooks of a relation filter in the same order, whoever hooked it first', () => {
+    const beside = run((world) => {
+      world.onRemove(ChildOf(Visible), () => {});
+      world.onAdd(Likes(Visible), () => {});
+      world.onAdd(ChildOf(Visible), () => {});
+    });
+    expect(beside).toEqual(run(() => {}));
   });
 
   it('tells them in the same order beside the queries of a reader', () => {

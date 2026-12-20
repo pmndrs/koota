@@ -124,9 +124,12 @@ function snapshotSubscriptions(subs: QuerySubscriptions): QuerySubscription {
   };
 }
 
-/* A batch waits for all its queries to reconcile. A nested write waits for its turn in the log. */
 function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
-  const subscription = (subs.delivery ??= snapshotSubscriptions(subs));
+  queueDelivery(ctx, (subs.delivery ??= snapshotSubscriptions(subs)), entity);
+}
+
+/* A batch waits for all its queries to reconcile. A nested write waits for its turn in the log. */
+export function queueDelivery(ctx: WorldContext, subscription: QuerySubscription, entity: Entity) {
   if (ctx.queryRoot === undefined) {
     deliverQueryEvent(ctx, subscription, entity);
     return;

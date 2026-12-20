@@ -18,12 +18,12 @@ import {
 import type { Hook, Subscriber } from '../hook/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { subscribeEnter, subscribeExit } from '../query/hooks';
+import { subscribeTargetQuery } from '../query/hooks';
 import { resolveTargetQuery } from '../query/query';
 import { reconcileChange, reconcileChangedTracking } from '../query/reconciliation';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
-import { batchQueryUpdates } from '../query/updates';
+import { batchQueryUpdates, queueDelivery } from '../query/updates';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
@@ -377,16 +377,24 @@ function ensureRelationFilterHooks(
   let hooks = index.get(pair);
   if (hooks !== undefined) return hooks;
 
-  const targetQuery = resolveTargetQuery(pair.targetQuery);
+  const targetQuery = ensureQueryInstance(ctx, resolveTargetQuery(pair.targetQuery));
   const added = createHook();
   const removed = createHook();
-  // The filter reports a target once as it enters and once as it leaves.
-  const notify = (hook: Hook, target: Entity) => {
-    const sources = getRelationSources(ctx, pair.relation as Relation<Trait>, target);
-    for (let i = 0; i < sources.length; i++) emit(hook, sources[i], target);
+  // The filter reports a target once as it enters and once as it leaves. It follows the target
+  // query as the queries that filter by it do, and its place among them is the relation's, so
+  // its hooks run in the same order whoever hooked the filter first.
+  const follow = (hook: Hook, entered: boolean) => {
+    const delivery = {
+      callback(target: Entity) {
+        const sources = getRelationSources(ctx, pair.relation as Relation<Trait>, target);
+        for (let i = 0; i < sources.length; i++) emit(hook, sources[i], target);
+      },
+    };
+    const queue = (target: Entity) => queueDelivery(ctx, delivery, target);
+    return subscribeTargetQuery(targetQuery, String(instance.trait.id), queue, entered);
   };
-  const stopEnter = subscribeEnter(ctx, targetQuery, (target) => notify(added, target));
-  const stopExit = subscribeExit(ctx, targetQuery, (target) => notify(removed, target));
+  const stopEnter = follow(added, true);
+  const stopExit = follow(removed, false);
 
   hooks = {
     added,
