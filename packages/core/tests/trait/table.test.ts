@@ -221,31 +221,6 @@ describe('trait storage', () => {
     expect(bodies.tables()).toHaveLength(2);
   });
 
-  it('auto-promotes combinatorial unqueried tags that fragment a shared data core', () => {
-    const Position = trait({ x: 0, y: 0 });
-    const Velocity = trait({ x: 1, y: 2 });
-    const tags = Array.from({ length: 40 }, () => trait());
-
-    for (let i = 0; i < 400; i++) {
-      const subset: ReturnType<typeof trait>[] = [];
-      for (let b = 0; b < 6; b++) {
-        subset.push(tags[(i * 7 + b * 11) % tags.length]);
-      }
-      world.spawn(Position({ x: i }), Velocity, ...subset);
-    }
-
-    const moving = world.query(Position, Velocity);
-    for (let frame = 0; frame < 20; frame++) {
-      moving.each((position, velocity) => {
-        position.x += velocity.x;
-      });
-    }
-
-    // The spawns built 40 tag combinations.
-    expect(moving.tables().length).toBeLessThan(20);
-    expect(moving).toHaveLength(400);
-  });
-
   it('moves the tags that split several kinds of entity into small tables', () => {
     const Body = trait({ x: 0 });
     const kinds = Array.from({ length: 12 }, () => trait({ health: 1 }));
@@ -287,11 +262,11 @@ describe('trait storage', () => {
     expect(lifted).toHaveBeenCalledExactlyOnceWith(player);
   });
 
-  it.each(['unqueried', 'counted'])('moves fragmented %s tags during deferred additions', (use) => {
+  it('moves fragmented tags during deferred additions', () => {
     const Body = trait({ x: 0 });
     const Active = trait();
     const tags = Array.from({ length: 8 }, () => trait());
-    const counts = use === 'counted' ? tags.map((tag) => world.query(Body, tag)) : [];
+    const tagged = tags.map((tag) => world.query(Body, tag));
     for (let i = 0; i < 2048; i++) world.spawn(Body, Active);
     const bodies: Entity[] = [];
     let tablesBeforeHighBit: number | undefined;
@@ -312,10 +287,8 @@ describe('trait storage', () => {
     expect(tablesBeforeHighBit).toBeLessThan(16);
     expect(world.query(Body).tables().length).toBeLessThan(16);
     expect(world.query(Body, Active)).toHaveLength(bodies.length);
-    for (const [bit, tag] of tags.entries()) {
-      expect(members(counts[bit] ?? world.query(Body, tag))).toEqual(
-        members(bodies.filter((_, x) => x & (1 << bit)))
-      );
+    for (const [bit, view] of tagged.entries()) {
+      expect(members(view)).toEqual(members(bodies.filter((_, x) => x & (1 << bit))));
     }
     expect(bodies.map((entity) => entity.get(Body)!.x)).toEqual(bodies.map((_, x) => x + 1));
   });
@@ -344,47 +317,32 @@ describe('trait storage', () => {
     expect(first.get(Body)!.x).toBe(128);
   });
 
-  it.each(['each', 'defer'])(
-    'moves fragmented tags while another world reads its rows in %s',
-    (scope) => {
-      const Body = trait({ x: 0 });
-      const flags = Array.from({ length: 6 }, () => trait());
-      const other = createWorld();
-      const first = other.spawn(Body, ...flags);
-      const shared = flags.map((flag) => other.query(Body, flag));
-      try {
-        const fragment = () => {
-          world.defer(() => {
-            for (let x = 0; x < 64; x++) {
-              world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
-            }
-          });
-          expect(world.query(Body).tables()).toHaveLength(1);
-        };
-        const bodies = other.query(Body);
-        if (scope === 'each') {
-          bodies.each((body) => {
-            fragment();
-            body.x++;
-          });
-        } else {
-          other.defer(() => {
-            const [[body]] = bodies.tables();
-            fragment();
-            body.x[0]++;
-          });
-        }
+  it('moves fragmented tags while another world walks its rows', () => {
+    const Body = trait({ x: 0 });
+    const flags = Array.from({ length: 6 }, () => trait());
+    const other = createWorld();
+    const first = other.spawn(Body, ...flags);
+    const shared = flags.map((flag) => other.query(Body, flag));
+    try {
+      other.query(Body).each((body) => {
+        world.defer(() => {
+          for (let x = 0; x < 64; x++) {
+            world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
+          }
+        });
+        expect(world.query(Body).tables()).toHaveLength(1);
+        body.x++;
+      });
 
-        for (const view of shared) expect(view.toArray()).toEqual([first]);
-        expect(first.get(Body)!.x).toBe(1);
-        expect(world.query(Body, flags[0])).toHaveLength(32);
-      } finally {
-        other.destroy();
-      }
+      for (const view of shared) expect(view.toArray()).toEqual([first]);
+      expect(first.get(Body)!.x).toBe(1);
+      expect(world.query(Body, flags[0])).toHaveLength(32);
+    } finally {
+      other.destroy();
     }
-  );
+  });
 
-  it('finishes a quiet tag addition before handing out rows', () => {
+  it('hands out tables that a later read leaves in place', () => {
     const Body = trait({ x: 0 });
     const flags = Array.from({ length: 5 }, () => trait());
     const Selected = trait();

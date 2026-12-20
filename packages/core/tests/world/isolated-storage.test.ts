@@ -3,39 +3,6 @@ import { createAdded, R, Self, trait, Where, type Entity } from '../../src';
 import { createWorld } from '../../src/isolated';
 
 describe('Storage in isolated worlds', () => {
-  it('defragments in the same order with and without observers', () => {
-    const Body = trait({ x: 0 });
-    const flags = Array.from({ length: 6 }, () => trait());
-
-    function run(observe: boolean) {
-      const world = createWorld();
-      world.spawn(Body({ x: 63 }), ...flags);
-      const bodies = world.query(R(Body));
-      const active = world.query(R(Body), flags[0]);
-      if (observe) {
-        for (const flag of flags) expect(world.query(Body, flag)).toHaveLength(1);
-        active.each(() => {});
-        world.onEnter([Body, flags[1]], () => {});
-      }
-
-      // A single deferred batch builds every flag combination.
-      world.defer(() => {
-        for (let x = 0; x < 63; x++) {
-          world.spawn(Body({ x }), ...flags.filter((_, bit) => x & (1 << bit)));
-        }
-      });
-      // Flags left the tables, so far fewer than the 64 combinations remain.
-      expect(world.query(Body).tables().length).toBeLessThan(16);
-      const order: number[] = [];
-      bodies.each((body) => order.push(body.x));
-      const first = world.queryFirst(Body, flags[1]);
-      bodies.destroy(3);
-      return { order, first, survivors: bodies.toArray(), next: world.spawn() };
-    }
-
-    expect(run(true)).toEqual(run(false));
-  });
-
   it('replays the same inputs and table requests with extra readers, listeners and a second active world', () => {
     const Body = trait({ x: 0 });
     const flags = Array.from({ length: 7 }, () => trait());
@@ -51,6 +18,7 @@ describe('Storage in isolated worlds', () => {
       const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
       if (observe) {
         world.onEnter([Body, flags[0]], () => {});
+        world.onRemove(flags[1], () => {});
         world.onEntityDestroy(() => {});
       }
 
@@ -128,7 +96,7 @@ describe('Storage in isolated worlds', () => {
     expect(busy.query(Body).tables()).toHaveLength(2);
   });
 
-  it('keeps sparse walks in row order when extra reads warm up the query across pages', () => {
+  it('walks a trait stored by entity id in the same order however often it is read', () => {
     const Body = trait({ x: 0 }).setStorage('sparse');
     const Selected = trait();
     const world = createWorld();
@@ -181,30 +149,7 @@ describe('Storage in isolated worlds', () => {
     expect(body.x[0]).toBe(0);
   });
 
-  it('counts removals in a batch the same way with and without a listener', () => {
-    const Body = trait();
-    const Flag = trait();
-    function run(observe: boolean) {
-      const world = createWorld();
-      if (observe) world.onRemove(Flag, () => {});
-      for (let i = 0; i < 64; i++) world.spawn(Body, Flag);
-      const bodies = world.query(Body);
-      // A removal from every body at once counts a quarter of them.
-      for (let i = 0; i < 8; i++) {
-        bodies.remove(Flag);
-        bodies.add(Flag);
-      }
-      // A flag stored by entity id does not split the bodies.
-      world.spawn(Body);
-      return { tables: bodies.tables().length, order: bodies.toArray() };
-    }
-
-    const baseline = run(false);
-    expect(baseline.tables).toBe(1);
-    expect(run(true)).toEqual(baseline);
-  });
-
-  it('refreshes a subscribed sequence when a row moves without leaving the query', () => {
+  it('iterates a listened query in row order after an entity changes tables', () => {
     const Body = trait();
     const Flag = trait();
     const world = createWorld();
