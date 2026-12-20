@@ -712,3 +712,55 @@ it('passes the world into exported helpers that every caller can supply', async 
   expect(deep.result).toEqual([[7, '<b>7</b>'], [17, '<b>17</b>'], true]);
   expect(deep.warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
 });
+
+it('keeps the world of whoever constructs a class on the instance', async () => {
+  const files = {
+    'traits.ts': `
+      import { trait } from 'koota'
+      export const Health = trait({ hp: 0 })
+    `,
+    'views.ts': `
+      import type { Entity, World } from 'koota'
+      import { Health } from './traits'
+      export class Views {
+        seen = new Map<Entity, number>()
+        constructor(readonly label: string) {}
+        subscribe(world: World) {
+          world.query(Health).forEach(this.add)
+          return world.onChange(Health, this.add)
+        }
+        private add = (entity: Entity) => void this.seen.set(entity, this.read(entity))
+        read(entity: Entity) { return entity.get(Health)!.hp }
+      }
+      class Tally {
+        total(entities: Iterable<Entity>) { let sum = 0; for (const e of entities) sum += e.get(Health)!.hp; return sum }
+      }
+      export function total(world: World) { return new Tally().total(world.query(Health)) }
+    `,
+  };
+  const source = `
+    import { createWorld } from 'koota'
+    import { Health } from './traits'
+    import { total, Views } from './views'
+    function play(hp: number) {
+      const world = createWorld()
+      const player = world.spawn(Health({ hp }))
+      const views = new Views('main')
+      views.subscribe(world)
+      player.set(Health, { hp: hp + 1 })
+      return [views.seen.get(player), views.label, total(world)]
+    }
+    console.log(JSON.stringify([play(3), play(20), Object.hasOwn(Number.prototype, 'get')]))
+  `;
+  const expected = (shared: boolean) => [[4, 'main', 4], [21, 'main', 21], shared];
+  const { warnings, result, code } = await run({ ...files, 'main.ts': source });
+  expect(warnings).toEqual([]);
+  expect(result).toEqual(expected(false));
+  expect(code).toMatch(/new Views\(world, ['"]main['"]\)/);
+  // A subclass or an instance made with no world at hand is out of reach.
+  for (const edit of ['class More extends Views {}', 'export const early = new Views("early")']) {
+    const other = await run({ ...files, 'main.ts': source + '\n' + edit });
+    expect(other.result).toEqual(expected(true));
+    expect(other.warnings).toEqual([expect.stringMatching(/(views|main)\.ts.*one World in scope/)]);
+  }
+});

@@ -235,7 +235,20 @@ export function captureRef(entity: Entity) {
 }
 ```
 
-The compiler passes the world one level only. An exported function whose caller would itself need the world passed in, a function passed around as a value and a class method are out of its reach. Give those a world parameter or property and call its methods to keep isolated worlds.
+A class takes the world of whoever constructs it and keeps it on the instance, so its methods can run from subscriptions and render loops.
+
+```ts
+// new BlockView() compiles to new BlockView(world) with the world each caller has
+export class BlockView {
+  meshes = new Map<Entity, Mesh>()
+  // Compiles to this.world.get(entity, Position)
+  update = (entity: Entity) => this.meshes.get(entity)!.position.copy(entity.get(Position)!)
+}
+```
+
+An instance works with one world, the one at hand where it was constructed. The rule covers instance members of a named class that is not extended and is only ever constructed with `new`.
+
+The compiler passes the world one level only. An exported function or class whose caller would itself need the world passed in, a function passed around as a value, a subclass and a static method are out of its reach. Give those a world parameter or property and call its methods to keep isolated worlds.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler cannot resolve untyped method calls with entity method names, indexed access or destructuring of entity methods.
 

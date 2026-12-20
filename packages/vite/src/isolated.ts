@@ -58,7 +58,7 @@ export function createCompiler(root: string, entry: string) {
         : program.getSourceFile(path);
       if (file) link.files.set(file.fileName, scan(file));
     }
-    /** Direct calls to imported functions that take the world of their callers. */
+    /** Direct calls to imported functions and classes that take the world of their callers. */
     function calls({ locals, identifiers }: Scan) {
       const imports = link.flowed.size
         ? locals.filter((name) => ts.isImportSpecifier(name.parent))
@@ -71,10 +71,8 @@ export function createCompiler(root: string, entry: string) {
         if (!alias || !target || !link.flowed.has(target.id)) return [];
         const uses = identifiers.get(name.text)!;
         return checker.getSymbolAtLocation(uses).flatMap((used, j) => {
-          const call = uses[j].parent;
-          return used?.id === alias.id && ts.isCallExpression(call) && call.expression === uses[j]
-            ? [{ id: target.id, call }]
-            : [];
+          const call = invocation(uses[j]);
+          return used?.id === alias.id && call ? [{ id: target.id, call }] : [];
         });
       });
     }
@@ -147,7 +145,14 @@ interface Link {
   flowed: Map<number, string>;
   /** Functions that cannot, with the reason. */
   denied: Map<number, Error>;
-  calls(scan: Scan): { id: number; call: ts.CallExpression }[];
+  calls(scan: Scan): { id: number; call: ts.CallExpression | ts.NewExpression }[];
+}
+
+/** The call or construction that this name is the target of. */
+function invocation(use: ts.Identifier) {
+  const parent = use.parent;
+  if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === use)
+    return parent.arguments ? parent : undefined;
 }
 
 function scan(file: ts.SourceFile) {
@@ -315,12 +320,24 @@ function compile(
     }
   }
 
+  /** A use that can never run the function or construct the class. */
+  function inert(use: ts.Identifier) {
+    const parent = use.parent;
+    return (
+      (ts.isImportSpecifier(parent) && !parent.propertyName) ||
+      (ts.isTypeReferenceNode(parent) && parent.typeName === use) ||
+      (ts.isBinaryExpression(parent) &&
+        parent.right === use &&
+        parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword)
+    );
+  }
+
   /**
-   * Other files only import the function and call it directly from compiled code.
-   * One that nothing in the project calls is an entry point for callers unknown.
+   * Counts the calls from other files. They may only import the function or class
+   * and call or construct it directly from compiled code.
    */
   function remote(name: string, id: number) {
-    let called = false;
+    let count = 0;
     for (const other of link.files.values()) {
       const uses = other.file === file ? undefined : other.identifiers.get(name);
       if (!uses) continue;
@@ -329,18 +346,92 @@ function compile(
         const symbol = symbols[i];
         const target =
           symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-        if (target?.id !== id || (ts.isImportSpecifier(use.parent) && !use.parent.propertyName))
-          continue;
-        if (
-          !ts.isCallExpression(use.parent) ||
-          use.parent.expression !== use ||
-          !other.file.fileName.startsWith(link.root + '/')
-        )
-          return false;
-        called = true;
+        if (target?.id !== id || inert(use)) continue;
+        if (!invocation(use) || !other.file.fileName.startsWith(link.root + '/')) return;
+        count++;
       }
     }
-    return called;
+    return count;
+  }
+
+  // A class takes the world of whoever constructs it and keeps it on the instance.
+  // Its methods run from subscriptions and render loops that have no world to pass.
+  const classes = new Map<ts.Node, string | undefined>();
+  function classWorld(node: ts.Node): string | undefined {
+    // Only code that runs after construction with the instance as this can read it.
+    let deferred = false;
+    let member = node.parent;
+    for (; member && !ts.isClassElement(member); member = member.parent) {
+      if (ts.isArrowFunction(member)) deferred = true;
+      else if (ts.isFunctionLike(member)) return;
+    }
+    const owning = member?.parent;
+    if (
+      !member ||
+      !owning ||
+      !ts.isClassDeclaration(owning) ||
+      !owning.name ||
+      ts.isClassStaticBlockDeclaration(member) ||
+      ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Static ||
+      (ts.isPropertyDeclaration(member) && !deferred)
+    )
+      return;
+    if (classes.has(owning)) return classes.get(owning);
+    classes.set(owning, undefined);
+    const modifiers = ts.getCombinedModifierFlags(owning);
+    const exported = !!(modifiers & ts.ModifierFlags.Export);
+    const constructors = owning.members.filter(ts.isConstructorDeclaration);
+    const symbol = checker.getSymbolAtLocation(owning.name);
+    const d = offset(owning.getStart(file), owning.end);
+    if (
+      !symbol ||
+      d === undefined ||
+      owning.heritageClauses?.some((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword) ||
+      constructors.length > 1 ||
+      (exported &&
+        (!!(modifiers & ts.ModifierFlags.Default) ||
+          owning.parent !== file ||
+          !link.files.has(file.fileName)))
+    )
+      return;
+    const uses = identifiers.get(owning.name.text)!;
+    const references = checker
+      .getSymbolAtLocation(uses)
+      .flatMap((used, i) =>
+        used?.id === symbol.id && uses[i] !== owning.name && !inert(uses[i]) ? [uses[i]] : []
+      );
+    const far = exported ? remote(owning.name.text, symbol.id) : 0;
+    // A class that nothing constructs is an entry point for callers unknown.
+    if (
+      far === undefined ||
+      (exported && !far && !references.length) ||
+      !references.every((use) => {
+        const site = invocation(use);
+        return site && offset(site.getStart(file), site.end) !== undefined;
+      })
+    )
+      return;
+    if (link.denied.has(symbol.id)) throw link.denied.get(symbol.id);
+    if (exported) link.flowed.set(symbol.id, file.fileName + '#' + owning.name.text);
+    const name = prefix + 'World';
+    classes.set(owning, 'this.' + name);
+    const [constructor] = constructors;
+    if (constructor?.body) {
+      output.prependLeft(
+        constructor.parameters.pos + d,
+        name + (constructor.parameters.length ? ', ' : '')
+      );
+      output.appendRight(constructor.body.getStart(file) + 1 + d, ` this.${name} = ${name};`);
+    } else
+      output.appendRight(owning.members.pos + d, ` constructor(${name}) { this.${name} = ${name}; }`);
+    for (const use of references) {
+      const site = invocation(use)!;
+      output.prependLeft(
+        site.arguments!.pos + shift(site, site.getStart(file), site.end),
+        owner(site) + (site.arguments!.length ? ', ' : '')
+      );
+    }
+    return 'this.' + name;
   }
 
   // A component with no world in scope reads the one its framework provides.
@@ -458,6 +549,7 @@ function compile(
     const context = candidates.length
       ? undefined
       : (callbackWorld(node) ??
+        (deep ? classWorld(node) : undefined) ??
         (deep ? flowWorld(node, false) : undefined) ??
         contextWorld(node) ??
         (deep ? flowWorld(node, true) : undefined));
@@ -591,8 +683,8 @@ function compile(
     // The caller of an exported function supplies its world from the closest source only.
     for (const { call } of link.calls(scanned))
       output.prependLeft(
-        call.arguments.pos + shift(call, call.getStart(file), call.end),
-        owner(call, false) + (call.arguments.length ? ', ' : '')
+        call.arguments!.pos + shift(call, call.getStart(file), call.end),
+        owner(call, false) + (call.arguments!.length ? ', ' : '')
       );
     // Directives such as 'use client' only count at the top of the file.
     let head = 0;
