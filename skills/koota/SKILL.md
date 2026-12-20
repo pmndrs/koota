@@ -85,6 +85,10 @@ actions(world).spawnPlayer()
 - You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 - For Vite 8 hot updates, add `koota()` from `koota/vite` to the Vite plugins. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Keep the schedule in a separate module. Existing references pick up new system and action code. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production. See `docs/frameworks/vite.md` for compatible schema edits and subscription cleanup.
 
+**Actions**
+
+- Keep persistent state in traits. Hot updates rerun the `createActions` initializer, so use its closure only for values you can recreate, like query views and scratch buffers.
+
 **Reading and writing**
 
 - `set` and `changed` throw in development when the entity lacks the trait.

@@ -137,7 +137,9 @@ See the [Svelte API](docs/frameworks/svelte.md) for all bindings.
 
 ### Mutate world with actions
 
-Use actions to safely mutate the world from inside of React or Svelte in either effects or events.
+Use actions to update the world from React or Svelte effects and event handlers.
+
+Keep persistent state in traits. Hot updates rerun the `createActions` initializer, so use its closure only for values you can recreate, like query views and scratch buffers.
 
 <details open>
 <summary>React</summary>
