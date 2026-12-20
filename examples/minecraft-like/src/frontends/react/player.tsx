@@ -22,7 +22,6 @@ export function PlayerRenderer() {
 }
 
 function PlayerView({ entity }: { entity: Entity }) {
-  const world = useWorld();
   const { scene, animations } = useGLTF(minecraftCharacterUrl);
   const model = useMemo(() => clone(scene), [scene]);
 
@@ -53,7 +52,7 @@ function PlayerView({ entity }: { entity: Entity }) {
 
   return (
     <>
-      <group ref={captureRef(world, entity)}>
+      <group ref={captureRef(entity)}>
         <primitive object={model} position={modelOffset} />
         {rightArmJoint &&
           heldItem &&

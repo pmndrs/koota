@@ -92,7 +92,7 @@
 <Blocks />
 
 {#each cameras.current as camera (camera)}
-  <T.PerspectiveCamera makeDefault fov={70} oncreate={captureRef(world, camera)} />
+  <T.PerspectiveCamera makeDefault fov={70} oncreate={captureRef(camera)} />
 {/each}
 
 <FirstPersonView />

@@ -213,6 +213,7 @@ Two more cases need no world in your source.
 
 - A callback that Koota calls with the world, such as the one passed to `createActions` or `system`, can leave the parameter out.
 - A local function receives the world of its callers when every use of it in the file is a direct call.
+- An exported function receives it too when every use of it in the project is a direct call from a place that has a world at hand. That is one in scope, a Koota callback or a component.
 
 ```ts
 export const heal = system((world) => {
@@ -225,7 +226,16 @@ function restore(entity: Entity) {
 }
 ```
 
-An exported function, a function passed around as a value and a class method have callers the compiler cannot see. Give those a world parameter or property and call its methods to keep isolated worlds.
+A helper shared by components needs no world either.
+
+```ts
+// Compiles to captureRef(world, entity) with the world each caller has
+export function captureRef(entity: Entity) {
+  return (object: Object3D) => void entity.set(Ref, object)
+}
+```
+
+The compiler passes the world one level only. An exported function whose caller would itself need the world passed in, a function passed around as a value and a class method are out of its reach. Give those a world parameter or property and call its methods to keep isolated worlds.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler cannot resolve untyped method calls with entity method names, indexed access or destructuring of entity methods.
 

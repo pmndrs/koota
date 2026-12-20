@@ -646,3 +646,69 @@ it.each([
   `);
   expect(warnings).toEqual([expect.stringMatching(/Use a direct.*shared worlds/)]);
 });
+
+it('passes the world into exported helpers that every caller can supply', async () => {
+  const files = {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        target: 'esnext',
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        strict: true,
+        jsx: 'react-jsx',
+      },
+    }),
+    'traits.ts': `
+      import { trait } from 'koota'
+      export const Health = trait({ hp: 0 })
+    `,
+    'helpers.ts': `
+      import type { Entity } from 'koota'
+      import { Health } from './traits'
+      export function damage(entity: Entity, amount = 1) {
+        return () => entity.set(Health, { hp: entity.get(Health)!.hp - amount })
+      }
+      export const read = (entity: Entity) => entity.get(Health)!.hp
+    `,
+    'bar.tsx': `
+      import type { Entity } from 'koota'
+      import { read } from './helpers'
+      export function Bar({ entity }: { entity: Entity }) { return <b>{read(entity)}</b> }
+    `,
+  };
+  const source = `
+    import { createElement } from 'react'
+    import { renderToString } from 'react-dom/server'
+    import { createActions, createWorld } from 'koota'
+    import { WorldProvider } from 'koota/react'
+    import { Bar } from './bar'
+    import { damage, read } from './helpers'
+    import { Health } from './traits'
+    const actions = createActions((world) => ({
+      hurt: () => world.query(Health).forEach((entity) => damage(entity, 2)()),
+    }))
+    function play(hp: number) {
+      const world = createWorld()
+      const player = world.spawn(Health({ hp }))
+      actions(world).hurt()
+      damage(player)()
+      const html = renderToString(createElement(WorldProvider, { world }, createElement(Bar, { entity: player })))
+      return [read(player), html]
+    }
+    console.log(JSON.stringify([play(10), play(20), Object.hasOwn(Number.prototype, 'get')]))
+    ;(globalThis as any).process.exit(0)
+  `;
+  const { warnings, result, code } = await run({ ...files, 'main.ts': source });
+  expect(warnings).toEqual([]);
+  expect(result).toEqual([[7, '<b>7</b>'], [17, '<b>17</b>'], false]);
+  expect(code).toMatch(/function damage\(__kootaWorld, entity/);
+  // A caller that would need the world passed down to it is one level too deep.
+  const deep = await run({
+    ...files,
+    'main.ts':
+      source.replace('return [read(player), html]', 'return [peek(player), html]') +
+      '\nfunction peek(entity: import("koota").Entity) { return read(entity) }',
+  });
+  expect(deep.result).toEqual([[7, '<b>7</b>'], [17, '<b>17</b>'], true]);
+  expect(deep.warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
+});

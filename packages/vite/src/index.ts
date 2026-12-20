@@ -111,18 +111,20 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
   // A module without types cannot be compiled, so one of them moves the whole client to shared worlds.
   let shared = false;
   let loaded = false;
+  let coupling: string | undefined;
   function share(context: Rollup.PluginContext, reason: string) {
     shared = true;
     reset();
     context.warn(
       `${reason} This client uses shared worlds instead. Use koota({ isolated: false }) to silence this warning.`
     );
-    // A page that already created isolated worlds starts over.
-    const environment = context.environment;
-    const module =
-      loaded && environment.mode === 'dev' && environment.moduleGraph.getModuleById(entry);
-    if (!module) return;
-    environment.moduleGraph.invalidateModule(module);
+    if (loaded) restart(context.environment);
+  }
+  // A page that already created isolated worlds starts over. Modules compiled
+  // against an earlier program are compiled again.
+  function restart(environment: Rollup.PluginContext['environment']) {
+    if (environment.mode !== 'dev') return;
+    environment.moduleGraph.invalidateAll();
     environment.hot.send({ type: 'full-reload' });
   }
   function untyped(file: string) {
@@ -204,6 +206,10 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           // A component can use entities it never imports from koota.
           if (!typed(file) && !compiler?.maps(file))
             return /\.(svelte|vue)$/.test(file) ? share(this, untyped(file)) : undefined;
+          // An edit can change which functions take the world from callers in other files.
+          const before = coupling;
+          coupling = compiler!.coupling;
+          if (before !== undefined && before !== coupling) restart(this.environment);
           try {
             return compiler!.transform(code, file);
           } catch (error) {

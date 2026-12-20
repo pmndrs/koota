@@ -1,6 +1,13 @@
 import MagicString from 'magic-string';
 import * as ts from 'typescript/ast';
-import { API, SignatureKind, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
+import {
+  API,
+  SignatureKind,
+  SymbolFlags,
+  type Project,
+  type Symbol,
+  type Type,
+} from 'typescript/sync';
 
 /** Use the application's own Koota symbols. Spelling alone cannot distinguish a Map from an entity. */
 function kootaSymbols({ program, checker }: Project) {
@@ -43,17 +50,86 @@ export function createCompiler(root: string, entry: string) {
     if (!project?.configFileName)
       throw Error(`[koota] Include ${entry} in a tsconfig.json or use koota({ isolated: false }).`);
     const koota = kootaSymbols(project);
+    const { program, checker } = project;
+    const link: Link = { root, files: new Map(), flowed: new Map(), denied: new Map(), calls };
+    for (const path of program.getRootFileNames()) {
+      const file = /\/node_modules\/|\.d\.[cm]?ts$/.test(path)
+        ? undefined
+        : program.getSourceFile(path);
+      if (file) link.files.set(file.fileName, scan(file));
+    }
+    /** Direct calls to imported functions that take the world of their callers. */
+    function calls({ locals, identifiers }: Scan) {
+      const imports = link.flowed.size
+        ? locals.filter((name) => ts.isImportSpecifier(name.parent))
+        : [];
+      const aliases = checker.getSymbolAtLocation(imports);
+      return imports.flatMap((name, i) => {
+        const alias = aliases[i];
+        const target =
+          alias && alias.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(alias) : alias;
+        if (!alias || !target || !link.flowed.has(target.id)) return [];
+        const uses = identifiers.get(name.text)!;
+        return checker.getSymbolAtLocation(uses).flatMap((used, j) => {
+          const call = uses[j].parent;
+          return used?.id === alias.id && ts.isCallExpression(call) && call.expression === uses[j]
+            ? [{ id: target.id, call }]
+            : [];
+        });
+      });
+    }
+    // A function and its callers in other files must agree on who passes the world.
+    // Compile the project as a whole and stop flowing into any function whose own
+    // file or a caller's file cannot be compiled.
+    const results = new Map<string, ReturnType<ReturnType<typeof compile>> | Error>();
+    function attempt<T>(run: () => T) {
+      try {
+        return run();
+      } catch (error) {
+        return error as Error;
+      }
+    }
+    for (let settled = false; !settled;) {
+      settled = true;
+      link.flowed.clear();
+      const local = [...link.files.values()].filter((s) => s.file.fileName.startsWith(root + '/'));
+      const started = local.map((s) => attempt(() => compile(s, project, koota, link)));
+      for (const [i, s] of local.entries()) {
+        const result = started[i] instanceof Error ? started[i] : attempt(started[i]);
+        results.set(s.file.fileName, result);
+        if (!(result instanceof Error)) continue;
+        const coupled = [...link.flowed]
+          .flatMap(([id, key]) => (key.startsWith(s.file.fileName + '#') ? [id] : []))
+          .concat(calls(s).map((use) => use.id));
+        for (const id of coupled) {
+          if (link.denied.has(id)) continue;
+          link.denied.set(id, result);
+          settled = false;
+        }
+      }
+    }
     return {
       close: () => api.close(),
-      has: (id: string) => !!project.program.getSourceFile(id),
+      has: (id: string) => !!program.getSourceFile(id),
       /** A content mapper gives TypeScript a typed view of this file. */
-      maps: (id: string) => !!project.program.getSourceFile(id)?.contentMapper,
+      maps: (id: string) => !!program.getSourceFile(id)?.contentMapper,
+      /** Names the functions that take the world from other files. */
+      coupling: [...link.flowed.values()].sort().join(),
       transform(code: string, id: string) {
-        const file = project.program.getSourceFile(id);
+        const file = program.getSourceFile(id);
         if (!file) throw Error(`[koota] Include ${id} in ${project.configFileName}.`);
         if (code !== file.originalText)
           throw Error(`[koota] Isolated compilation needs the original source of ${id}.`);
-        return compile(file, project, koota);
+        let result = results.get(file.fileName);
+        if (!results.has(file.fileName)) {
+          // A file outside the project's root files was not weighed with its callees.
+          const scanned = scan(file);
+          result = attempt(() => compile(scanned, project, koota, link)());
+          if (result instanceof Error && calls(scanned).length)
+            throw Error(`[koota] Include ${id} in the files of ${project.configFileName}.`);
+        }
+        if (result instanceof Error) throw result;
+        return result;
       },
     };
   } catch (error) {
@@ -62,11 +138,19 @@ export function createCompiler(root: string, entry: string) {
   }
 }
 
-function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<typeof kootaSymbols>) {
-  // A mapped file is checked as generated TypeScript and edited in its original source.
-  const map = file.contentMapper ? file.spanMap : undefined;
-  const source = file.originalText;
-  const output = new MagicString(source);
+type Scan = ReturnType<typeof scan>;
+interface Link {
+  root: string;
+  /** Every source file the project lists. */
+  files: Map<string, Scan>;
+  /** Exported functions that take the world of their callers, by symbol. */
+  flowed: Map<number, string>;
+  /** Functions that cannot, with the reason. */
+  denied: Map<number, Error>;
+  calls(scan: Scan): { id: number; call: ts.CallExpression }[];
+}
+
+function scan(file: ts.SourceFile) {
   const locals: ts.Identifier[] = [];
   const accesses: ts.PropertyAccessExpression[] = [];
   const indirect: ts.Node[] = [];
@@ -101,7 +185,21 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     node.forEachChild(visit);
   }
   visit(file);
-  if (!accesses.length && !indirect.length) return;
+  return { file, identifiers, locals, accesses, indirect };
+}
+
+/** Rewrites the file's own calls. The returned step adds calls into other files. */
+function compile(
+  scanned: Scan,
+  { checker }: Project,
+  koota: ReturnType<typeof kootaSymbols>,
+  link: Link
+) {
+  const { file, identifiers, locals, accesses, indirect } = scanned;
+  // A mapped file is checked as generated TypeScript and edited in its original source.
+  const map = file.contentMapper ? file.spanMap : undefined;
+  const source = file.originalText;
+  const output = new MagicString(source);
   let prefix = '__koota';
   while (file.text.includes(prefix) || source.includes(prefix)) prefix += '_';
   const helpers = new Map<string, string>();
@@ -135,20 +233,16 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     }
   }
 
-  // A local function that is only ever called directly takes the world of its callers
+  // A function that is only ever called directly takes the world of its callers
   // as a leading parameter. The nearest such function around the call receives it.
+  // An exported one counts the calls in every file of the project.
   const flowed = new Map<ts.Node, string | undefined>();
-  function flowWorld(node: ts.Node): string | undefined {
+  function flowWorld(node: ts.Node, exported: boolean): string | undefined {
     for (
       let fn = ts.findAncestor(node, ts.isFunctionLike);
       fn;
       fn = ts.findAncestor(fn.parent, ts.isFunctionLike)
     ) {
-      if (flowed.has(fn)) {
-        if (flowed.get(fn)) return flowed.get(fn);
-        continue;
-      }
-      flowed.set(fn, undefined);
       const variable = ts.isVariableDeclaration(fn.parent) ? fn.parent : undefined;
       const statement = variable ? variable.parent.parent : fn;
       const binding = ts.isFunctionDeclaration(fn)
@@ -158,12 +252,22 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
             ts.getCombinedNodeFlags(variable) & ts.NodeFlags.Const
           ? variable.name
           : undefined;
+      const modifiers = ts.getCombinedModifierFlags(statement as ts.Declaration);
       if (
         !binding ||
         !ts.isIdentifier(binding) ||
-        ts.getCombinedModifierFlags(statement as ts.Declaration) & ts.ModifierFlags.Export
+        !!(modifiers & ts.ModifierFlags.Export) !== exported ||
+        (exported &&
+          (!!(modifiers & ts.ModifierFlags.Default) ||
+            statement.parent !== file ||
+            !link.files.has(file.fileName)))
       )
         continue;
+      if (flowed.has(fn)) {
+        if (flowed.get(fn)) return flowed.get(fn);
+        continue;
+      }
+      flowed.set(fn, undefined);
       const uses = identifiers.get(binding.text)!;
       const symbol = checker.getSymbolAtLocation(binding);
       const references = checker
@@ -177,6 +281,7 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       // Generated code around a mapped file has no source to rewrite.
       if (
         !symbol ||
+        (exported && !remote(binding.text, symbol.id)) ||
         offset(fn.getStart(file), fn.parameters.end + 1) === undefined ||
         !references.every(
           (use) =>
@@ -186,6 +291,9 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         )
       )
         continue;
+      // A caller that has no world at hand settles it for the whole project.
+      if (exported && link.denied.has(symbol.id)) throw link.denied.get(symbol.id);
+      if (exported) link.flowed.set(symbol.id, file.fileName + '#' + binding.text);
       const name = prefix + 'World';
       flowed.set(fn, name);
       const d = shift(fn, fn.getStart(file), fn.parameters.end + 1);
@@ -205,6 +313,34 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       }
       return name;
     }
+  }
+
+  /**
+   * Other files only import the function and call it directly from compiled code.
+   * One that nothing in the project calls is an entry point for callers unknown.
+   */
+  function remote(name: string, id: number) {
+    let called = false;
+    for (const other of link.files.values()) {
+      const uses = other.file === file ? undefined : other.identifiers.get(name);
+      if (!uses) continue;
+      const symbols = checker.getSymbolAtLocation(uses);
+      for (const [i, use] of uses.entries()) {
+        const symbol = symbols[i];
+        const target =
+          symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+        if (target?.id !== id || (ts.isImportSpecifier(use.parent) && !use.parent.propertyName))
+          continue;
+        if (
+          !ts.isCallExpression(use.parent) ||
+          use.parent.expression !== use ||
+          !other.file.fileName.startsWith(link.root + '/')
+        )
+          return false;
+        called = true;
+      }
+    }
+    return called;
   }
 
   // A component with no world in scope reads the one its framework provides.
@@ -270,18 +406,22 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     return true;
   }
 
-  const types = checker.getTypeAtLocation([...locals, ...indirect]);
+  // Only files with entity calls or calls into other files need the types of their bindings.
+  let scope: { types: Type[]; worlds: ts.Identifier[]; symbols: (Symbol | undefined)[] } | undefined;
+  function bindings() {
+    if (scope) return scope;
+    const types = checker.getTypeAtLocation([...locals, ...indirect]);
+    const worlds = locals.filter((_, i) => types[i].id === koota.world);
+    return (scope = { types, worlds, symbols: checker.getSymbolAtLocation(worlds) });
+  }
   for (const [i, node] of indirect.entries()) {
-    const type = types[locals.length + i].getNonNullableType();
+    const type = bindings().types[locals.length + i].getNonNullableType();
     if (
       type.getAliasSymbol()?.id === koota.machine ||
       checker.getPropertiesOfType(type).some((member) => entityMethod(member, node))
     )
       fail(node, 'Use a direct method call instead of indexing or destructuring.');
   }
-  if (!accesses.length) return;
-  const worlds = locals.filter((_, i) => types[i].id === koota.world);
-  const symbols = checker.getSymbolAtLocation(worlds);
   function fail(node: ts.Node, reason: string): never {
     const start = node.getStart(file);
     const line = source
@@ -308,7 +448,8 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     if (!ts.isFunctionLike(node)) node.forEachChild((child) => void (found ||= suspends(child)));
     return found;
   }
-  function owner(node: ts.Node) {
+  function owner(node: ts.Node, deep = true) {
+    const { worlds, symbols } = bindings();
     const candidates = worlds.filter(
       (world, i) =>
         symbols[i] &&
@@ -316,7 +457,10 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     );
     const context = candidates.length
       ? undefined
-      : (callbackWorld(node) ?? flowWorld(node) ?? contextWorld(node));
+      : (callbackWorld(node) ??
+        (deep ? flowWorld(node, false) : undefined) ??
+        contextWorld(node) ??
+        (deep ? flowWorld(node, true) : undefined));
     if (context) return context;
     if (candidates.length !== 1)
       fail(
@@ -443,26 +587,34 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       output.overwrite(target.end + d, call.arguments.pos + d, call.arguments.length ? ', ' : '');
     }
   }
-  // Directives such as 'use client' only count at the top of the file.
-  let head = 0;
-  for (const statement of file.statements) {
-    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
-    head = statement.end;
-  }
-  const prepend = (line: string) => output.prependLeft(head, head ? '\n' + line.trimEnd() : line);
-  if (guarded.size && !map) prepend('let ' + prefix + 'Entity;\n');
-  // Imports in a mapped file belong beside an import the author wrote.
-  const anchor = map && file.statements.find(ts.isImportDeclaration);
-  if (helpers.size && map && !anchor) fail(file, 'Import from koota in a script block.');
-  for (const [name, module] of helpers) {
-    const line = `import { ${name} as ${prefix}${name} } from '${module}';\n`;
-    if (anchor)
+  return () => {
+    // The caller of an exported function supplies its world from the closest source only.
+    for (const { call } of link.calls(scanned))
       output.prependLeft(
-        anchor.getStart(file) + shift(anchor, anchor.getStart(file), anchor.end),
-        line
+        call.arguments.pos + shift(call, call.getStart(file), call.end),
+        owner(call, false) + (call.arguments.length ? ', ' : '')
       );
-    else prepend(line);
-  }
-  if (output.hasChanged())
-    return { code: output.toString(), map: output.generateMap({ hires: true }) };
+    // Directives such as 'use client' only count at the top of the file.
+    let head = 0;
+    for (const statement of file.statements) {
+      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+      head = statement.end;
+    }
+    const prepend = (line: string) => output.prependLeft(head, head ? '\n' + line.trimEnd() : line);
+    if (guarded.size && !map) prepend('let ' + prefix + 'Entity;\n');
+    // Imports in a mapped file belong beside an import the author wrote.
+    const anchor = map && file.statements.find(ts.isImportDeclaration);
+    if (helpers.size && map && !anchor) fail(file, 'Import from koota in a script block.');
+    for (const [name, module] of helpers) {
+      const line = `import { ${name} as ${prefix}${name} } from '${module}';\n`;
+      if (anchor)
+        output.prependLeft(
+          anchor.getStart(file) + shift(anchor, anchor.getStart(file), anchor.end),
+          line
+        );
+      else prepend(line);
+    }
+    if (output.hasChanged())
+      return { code: output.toString(), map: output.generateMap({ hires: true }) };
+  };
 }
