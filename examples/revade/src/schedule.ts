@@ -1,4 +1,4 @@
-import type { World } from 'koota';
+import { system } from 'koota';
 import { updateBullets } from './bullets/systems';
 import {
   destroyDying,
@@ -14,7 +14,7 @@ import { firePlayerGun, steerPlayer } from './player/systems';
 import { updateSpatialIndex } from './spatial/systems';
 import { updateTime } from './time/systems';
 
-export const schedule = [
+const steps = [
   spawnEnemies,
   followTargets,
   avoidNeighbors,
@@ -35,9 +35,9 @@ export const schedule = [
 
 // Takes the current time in milliseconds from any clock that only moves forward and runs every
 // tick that has passed. The first time starts the clock.
-export function runSchedule(world: World, now: number) {
+export const runSchedule = system((world, now: number) => {
   const ticks = updateTime(world, now);
   for (let i = 0; i < ticks; i++) {
-    for (const system of schedule) system(world);
+    for (const step of steps) step(world);
   }
-}
+});

@@ -1,5 +1,11 @@
 import { drawFps, updateFps } from '@examples/fps';
-import { schedule as appSchedule } from '../../schedule';
+import { system } from 'koota';
+import { runSchedule } from '../../schedule';
 import { syncBallTransform } from './systems';
 
-export const schedule = [...appSchedule, syncBallTransform, updateFps, drawFps];
+export const renderFrame = system((world, now: number) => {
+  runSchedule(world, now);
+  syncBallTransform(world);
+  updateFps(world);
+  drawFps(world);
+});

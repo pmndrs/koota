@@ -1,3 +1,4 @@
+export type { DefinitionMeta } from './meta';
 export { $internal } from './internal';
 export { machine } from './machine/machine';
 export type {
@@ -7,8 +8,8 @@ export type {
   MachineStateInput,
   TransitionSubscriber,
 } from './machine/types';
-export { createActions } from './actions';
-export type { Actions, ActionsInitializer, ActionRecord } from './actions';
+export { createActions } from './actions/actions';
+export type { Actions, ActionsInitializer, ActionRecord } from './actions/actions';
 export { system } from './system/system';
 export type { System } from './system/types';
 export type { Entity, EntityMethods, Register } from './entity/types';
@@ -41,6 +42,7 @@ export type {
   Modifier,
   Query,
   QueryModifier,
+  TrackingModifierFactory,
   QueryParameter,
   QueryView,
   Table,

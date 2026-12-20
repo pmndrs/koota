@@ -17,7 +17,7 @@ import { useKeyboard, usePointer, useWheel } from './input';
 import { FirstPersonView } from './items';
 import { PigRenderer } from './pigs';
 import { PlayerRenderer } from './player';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 
 export function Game() {
   const fps = useActions(fpsActions);
@@ -67,10 +67,7 @@ function Frameloop() {
   useKeyboard(world);
   usePointer(world);
   useWheel(world);
-  useFrame(() => {
-    const now = performance.now();
-    for (const system of schedule) system(world, now);
-  }, -2);
+  useFrame(() => renderFrame(world, performance.now()), -2);
   return null;
 }
 

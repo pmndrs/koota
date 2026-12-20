@@ -72,7 +72,8 @@ export function createLookup(view: LookupView): Lookup {
     // An exposed tracking batch can outlive changes to the traits an entity holds.
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
-    key += `${trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
+    // Tuple offsets are compiled into the lookup and can change when a schema is replaced.
+    key += `${context.schemaId ?? trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
     const cursor = context.cursor;
     bound.push(
       stores[i],
@@ -175,12 +176,14 @@ function ensureLookupFactory(
   const rowed = places.includes(-1);
   let tables = rowed;
   let sparse = false;
+  let canMove = false;
   if (rowed) {
     plain.push('rw.table = readTable(ctx, ta); rw.index = row;');
     watched.push('rw.table = readTable(ctx, ta); rw.index = row;');
   }
   for (let t = 0; t < instances.length; t++) {
     const context = instances[t].context;
+    canMove ||= isMovable(context) || context.schemaId !== undefined;
     const table = context.storage === 'table';
     if (table) tables = true;
     else sparse = true;
@@ -256,7 +259,7 @@ function ensureLookupFactory(
   }`
   }
   return function get(entity) {
-    ${instances.some((instance) => isMovable(instance.context)) ? 'if (state.moved) return renew(view, entity);' : ''}
+    ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
     ${tables ? `var w = rows[${sparse ? 'pg' : page}]; ${compileRowAt('w', sparse ? 'off' : offset)}` : ''}

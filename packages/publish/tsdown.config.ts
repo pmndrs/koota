@@ -1,8 +1,16 @@
 import { defineConfig } from 'tsdown';
 import inlineFunctions from 'unplugin-inline-functions/rolldown';
 
+const entry = [
+  'src/index.ts',
+  'src/isolated.ts',
+  'src/react.ts',
+  'src/vite.ts',
+  'src/vite-client.ts',
+];
+
 export default defineConfig((options) => ({
-  entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'],
+  entry,
   tsconfig: '../tsconfig-publish.json',
   format: ['esm', 'cjs'],
   fixedExtension: false,
@@ -14,13 +22,19 @@ export default defineConfig((options) => ({
   // is used in non-conformant environments.
   // See https://262.ecma-international.org/5.1/#sec-C for more details.
   banner: () => ({ js: '"use strict";' }),
-  // Keep all of core in one chunk. An entry that held core code of its own would make the chunk
+  // Leave private replacement modules with the Vite client.
+  // Keep the runtime in one chunk. An entry that held core code of its own would make the chunk
   // export the constants that code reads, and an exported binding is never constant folded.
   outputOptions: {
     codeSplitting: {
-      groups: [{ name: 'core', test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<!\.d)\.ts$/ }],
+      groups: [
+        {
+          name: 'core',
+          test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<![\\/]replace)(?<!\.d)\.ts$/,
+        },
+      ],
     },
   },
-  dts: { entry: ['src/index.ts', 'src/isolated.ts', 'src/react.ts'] },
+  dts: { entry },
   plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
 }));

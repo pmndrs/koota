@@ -4,9 +4,8 @@ import { CharacterController, Input, Locomotion } from '../characters/traits';
 import { BlockInteraction } from '../items/traits';
 import { BoxCollider, Velocity } from '../physics/traits';
 import { Position, Rotation } from '../transform';
+import { PLAYER_COLLIDER_SIZE } from './config';
 import { Player } from './traits';
-
-export const PLAYER_COLLIDER_SIZE = new Vector3(0.6, 2, 0.6);
 
 export const playerActions = createActions((world) => ({
   spawn: ({ position = [0, 0, 0], rotation = [0, 0, 0, 1] } = {}) => {

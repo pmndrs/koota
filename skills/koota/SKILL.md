@@ -1,6 +1,6 @@
 ---
 name: koota
-description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react` or `koota/svelte`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
+description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react`, `koota/svelte` or `koota/vite`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
 ---
 
 # Koota
@@ -83,6 +83,18 @@ actions(world).spawnPlayer()
 - Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
 - Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
 - You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
+- When the app owns the schedule, use `export const runSchedule = system((world, now: number) => { ... })` in `schedule.ts`. Keep any step array private. The headless loop calls `runSchedule` directly. A frontend's `renderFrame` system calls it before syncing the view. Keep the clock and frame loop in the host.
+
+**Vite plugin**
+
+- Add `koota()` from `koota/vite` to the Vite 8 config to enable hot module replacement (HMR). With React, use `plugins: [react(), koota()]`. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
+- HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
+- Keep world creation and initial state in a dedicated module. Editing that module requires a restart. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
+- By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
+
+**Actions**
+
+- Keep persistent state in traits. Hot updates rerun the `createActions` initializer, so use its closure only for values you can recreate, like query views and scratch buffers.
 
 **Reading and writing**
 

@@ -8,6 +8,9 @@
     "url": "https://github.com/pmndrs/koota"
   },
   "type": "module",
+  "imports": {
+    "#koota-vite-client": "./dist/vite-client.js"
+  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -27,6 +30,10 @@
       "types": "./src/svelte.ts",
       "svelte": "./src/svelte.ts",
       "default": "./src/svelte.ts"
+    },
+    "./vite": {
+      "types": "./src/vite.ts",
+      "import": "./src/vite.ts"
     }
   },
   "files": [
@@ -78,6 +85,16 @@
         "types": "./dist/svelte/index.d.ts",
         "svelte": "./dist/svelte/index.js",
         "default": "./dist/svelte/index.js"
+      },
+      "./vite": {
+        "import": {
+          "types": "./dist/vite.d.ts",
+          "default": "./dist/vite.js"
+        },
+        "require": {
+          "types": "./dist/vite.d.cts",
+          "default": "./dist/vite.cjs"
+        }
       }
     }
   },
@@ -91,6 +108,7 @@
     "@koota/core": "workspace:*",
     "@koota/react": "workspace:*",
     "@koota/svelte": "workspace:*",
+    "@koota/vite": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/svelte": "catalog:",
@@ -100,12 +118,14 @@
     "tsdown": "^0.23.10",
     "typescript": "catalog:",
     "unplugin-inline-functions": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
     "@types/react": "catalog:peers",
     "react": "catalog:peers",
-    "svelte": "catalog:peers"
+    "svelte": "catalog:peers",
+    "vite": ">=8.0.0"
   },
   "peerDependenciesMeta": {
     "@types/react": {
@@ -115,6 +135,9 @@
       "optional": true
     },
     "svelte": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   }

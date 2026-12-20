@@ -5,7 +5,7 @@ import { attachPointer } from '../pointer';
 import { viewHeight } from '../viewport';
 import { mountControls } from './controls';
 import { createRenderer } from './renderer';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 import { WebGPURenderer } from './traits';
 
 async function main() {
@@ -26,7 +26,7 @@ async function main() {
   fpsActions(world).mount(app);
 
   function frame(now: number) {
-    for (const system of schedule) system(world, now);
+    renderFrame(world, now);
     frameId = requestAnimationFrame(frame);
   }
 

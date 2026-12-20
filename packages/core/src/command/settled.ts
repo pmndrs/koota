@@ -23,6 +23,11 @@ export function whenSettled(update: () => void): () => void {
   return callback;
 }
 
+/** A settled callback already gets a distinct listener per subscription and shares one delivery. */
+export function independentListener<Args extends unknown[]>(callback: (...args: Args) => void) {
+  return $whenSettled in callback ? callback : (...args: Args) => callback(...args);
+}
+
 /**
  * The listener that stands in for a callback wrapped by whenSettled, or undefined for any other
  * callback. Called inside a defer scope it queues the callback once for the world, however many
