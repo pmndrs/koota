@@ -161,14 +161,18 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
     if (candidates.length !== 1)
       fail(
         node,
-        'Entity calls need one World in scope. Pass the world into this function or call the world method directly.'
+        `Entity calls need one World in scope${candidates.length ? ', found ' + candidates.map((world) => world.text).join(' and ') : ''}. Pass the world into this function or call the world method directly.`
       );
     const world = candidates[0];
     let declaration = world.parent;
     while (ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
     if (ts.isVariableDeclaration(declaration) || ts.isParameterDeclaration(declaration)) {
+      // A function declared before the world still runs after it. Only code
+      // in the same function body as the declaration can run too early.
       if (
-        declaration.end > node.getStart(file) ||
+        (declaration.end > node.getStart(file) &&
+          ts.findAncestor(declaration, ts.isFunctionLike) ===
+            ts.findAncestor(node, ts.isFunctionLike)) ||
         (ts.isVariableDeclaration(declaration) &&
           (!(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) || !declaration.initializer))
       ) {
@@ -279,7 +283,14 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       output.overwrite(target.end + d, call.arguments.pos + d, call.arguments.length ? ', ' : '');
     }
   }
-  if (guarded.size && !map) output.prepend('let ' + prefix + 'Entity;\n');
+  // Directives such as 'use client' only count at the top of the file.
+  let head = 0;
+  for (const statement of file.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+    head = statement.end;
+  }
+  const prepend = (line: string) => output.prependLeft(head, head ? '\n' + line.trimEnd() : line);
+  if (guarded.size && !map) prepend('let ' + prefix + 'Entity;\n');
   // Imports in a mapped file belong beside an import the author wrote.
   const anchor = map && file.statements.find(ts.isImportDeclaration);
   if (helpers.size && map && !anchor) fail(file, 'Import from koota in a script block.');
@@ -290,7 +301,7 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
         anchor.getStart(file) + shift(anchor, anchor.getStart(file), anchor.end),
         line
       );
-    else output.prepend(line);
+    else prepend(line);
   }
   if (output.hasChanged())
     return { code: output.toString(), map: output.generateMap({ hires: true }) };
