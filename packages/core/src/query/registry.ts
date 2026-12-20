@@ -39,6 +39,7 @@ import {
 import type {
   InlineQueryNode,
   Query,
+  QueryHash,
   QueryInstance,
   QueryParameter,
   ResolvedRelationFilter,
@@ -68,10 +69,9 @@ export function registerQuery<T extends QueryParameter[]>(
     isTracking: false,
     filters: null,
     reader: null,
-    notIndex: -1,
     inlineNodes: null,
-    anchored: false,
-    listSlots: [],
+    anchor: undefined,
+    anchorReads: [],
     cleanup: null,
 
     inputs: null,
@@ -107,7 +107,6 @@ export function registerQuery<T extends QueryParameter[]>(
   ctx.queriesHashMap.set(query.hash, query);
   // A query that only tests which traits an entity holds is read from where they are stored.
   if (!query.isTracking && query.filters === null && query.identifierFilters === undefined) {
-    query.listSlots = new Array<number>(query.traitInstances.length).fill(-1);
     query.exposed = query.entities;
     query.listed = false;
     findQuerySource(ctx, query);
@@ -147,8 +146,8 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
       for (let g = 0; g < bitmasks.length; g++) {
         for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
           const watchers = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].changeWatchers;
-          watchers.push(query);
-          cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
+          joinList(watchers, query);
+          cleanup.push(() => leaveList(watchers, query));
         }
       }
     }
@@ -162,15 +161,12 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {
     if (all.indexOf(all[i]) === i) {
-      joinList(all[i].queries, query, i);
+      joinTraitList(all[i].queries, query);
       all[i].quiet = false;
     }
   }
   // Spawn and destroy tell a query that an entity without traits satisfies.
-  if (query.traitless) {
-    query.notIndex = ctx.notQueries.length;
-    ctx.notQueries.push(query);
-  }
+  if (query.traitless) joinList(ctx.notQueries, query);
 }
 
 /**
@@ -182,7 +178,7 @@ function joinKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifie
   const queries = ctx.traitInstances[pair.identifier.id]!.identifier!.queries;
   const list = queries.get(pair.target);
   if (list === undefined) queries.set(pair.target, [query]);
-  else if (!list.includes(query)) list.push(query);
+  else if (!list.includes(query)) joinList(list, query);
 }
 
 function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: IdentifierPair) {
@@ -199,30 +195,29 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   const relationFilters = query.filters?.pairs ?? [];
 
-  query.listSlots = new Array<number>(all.length + relationFilters.length).fill(-1);
   const keyFilters = query.isTracking ? undefined : query.identifierFilters;
   // A required pair with a concrete target bounds a static query to the sources of that target.
-  const anchor =
-    query.isTracking || keyFilters !== undefined
-      ? undefined
-      : relationFilters.find((filter) => filter.term === 1 && typeof filter.target === 'number');
-  const anchorRelation =
-    anchor && getTraitInstance(ctx.traitInstances, anchor.relation[$internal].trait)!;
-  query.anchored = anchorRelation !== undefined;
+  // Of several, the relation defined first is the anchor, whatever order the terms came in.
+  let anchorTrait: Trait | undefined;
+  if (!query.isTracking && keyFilters === undefined) {
+    for (const filter of relationFilters) {
+      const trait = filter.relation[$internal].trait;
+      if (filter.term !== 1 || typeof filter.target !== 'number') continue;
+      if (anchorTrait === undefined || trait.id < anchorTrait.id) anchorTrait = trait;
+    }
+  }
+  const anchorRelation = anchorTrait && getTraitInstance(ctx.traitInstances, anchorTrait)!;
+  query.anchor = anchorRelation;
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
     if (all.indexOf(instance) !== i) continue;
     // The key lists reconcile a static query for every identifier it filters by key.
     if (keyFilters?.some((pair) => pair.identifier.id === instance.trait.id)) continue;
     if (anchorRelation === undefined) {
-      joinList(getQueryList(query, instance), query, i);
+      joinTraitList(getQueryList(query, instance), query);
       instance.quiet = false;
       if (!query.isTracking) instance.keptQueryCount++;
-    } else if (!instance.anchorRelations.includes(anchorRelation)) {
-      instance.anchorRelations.push(anchorRelation);
-      instance.quiet = false;
-      listeners.revision++;
-    }
+    } else readThroughAnchor(query, instance, anchorRelation);
   }
   if (keyFilters !== undefined) for (const pair of keyFilters) joinKeyQueries(ctx, query, pair);
 
@@ -233,7 +228,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
       for (const { instance } of values) {
         const queries = (instance.valueQueries ??= []);
         if (queries.includes(query)) continue;
-        queries.push(query);
+        joinList(queries, query);
         // A predicate written inline is a new query on every call, and none of them is released.
         if (warningsEnabled && queries.length === 32) {
           console.warn(
@@ -268,10 +263,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
 
   // Spawn resets tracking queries and adds entities that satisfy a query without traits.
   // Fresh entities own no keys, so identifier queries reset their trackers on eviction instead.
-  if (query.traitless) {
-    query.notIndex = ctx.notQueries.length;
-    ctx.notQueries.push(query);
-  }
+  if (query.traitless) joinList(ctx.notQueries, query);
 
   // Entities already related to a concrete target are the only candidates such a query can match.
   let targetCandidates: readonly Entity[] | undefined;
@@ -289,11 +281,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     const relationTrait = pair.relation[$internal].trait;
     const relationTraitInstance = getTraitInstance(ctx.traitInstances, relationTrait);
     if (relationTraitInstance && anchorRelation !== undefined) {
-      if (!relationTraitInstance.anchorRelations.includes(anchorRelation)) {
-        relationTraitInstance.anchorRelations.push(anchorRelation);
-        relationTraitInstance.quiet = false;
-        listeners.revision++;
-      }
+      readThroughAnchor(query, relationTraitInstance, anchorRelation);
     } else if (
       relationTraitInstance &&
       getRelationSlot(query, relationTraitInstance) === all.length + k
@@ -303,10 +291,12 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
         relationFilters.some((filter) => filter.relation === pair.relation && filter.term === 1)
       ) {
         const identifiers = (relationTraitInstance.relationQueryIdentifiers ??= []);
-        if (!identifiers.includes(keyFilters[0].identifier))
+        if (!identifiers.includes(keyFilters[0].identifier)) {
           identifiers.push(keyFilters[0].identifier);
+          identifiers.sort((a, b) => a.id - b.id);
+        }
       } else {
-        joinList(relationTraitInstance.relationQueries, query, all.length + k);
+        joinTraitList(relationTraitInstance.relationQueries, query);
       }
     }
 
@@ -315,7 +305,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
       const eid = getEntityId(pair.target);
       const page = (ctx.targetQueries[eid >>> 10] ??= []);
       const targetQueries = (page[eid & 1023] ??= []);
-      if (!targetQueries.includes(query)) targetQueries.push(query);
+      if (!targetQueries.includes(query)) joinList(targetQueries, query);
       // Only a required pair narrows the candidates.
       const sources = getRelationSources(ctx, pair.relation, pair.target);
       if (
@@ -356,6 +346,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
         cleanup.push(
           subscribeTargetQuery(
             targetQuery,
+            query.hash,
             (target) => {
               if (added) matches.add(target);
               else matches.remove(target);
@@ -409,35 +400,52 @@ function getQueryList(query: QueryInstance, instance: TraitInstance): QueryInsta
   return query.isTracking ? instance.trackingQueries : instance.queries;
 }
 
-function joinList(list: QueryInstance[], query: QueryInstance, slot: number) {
-  query.listSlots[slot] = list.length;
-  list.push(query);
+/**
+ * A query's place in a list follows its hash, which is its terms, and never when it joined. The
+ * queries that hear one change are reconciled in list order and tell their listeners in it, so
+ * that order is the same whoever made or listened to a query first.
+ */
+export function joinList<T extends { hash: QueryHash }>(list: T[], query: T) {
+  let index = list.length;
+  for (; index > 0 && list[index - 1].hash > query.hash; index--) list[index] = list[index - 1];
+  list[index] = query;
+}
+
+/** True when the query was in the list. */
+function leaveList(list: QueryInstance[], query: QueryInstance): boolean {
+  const index = list.indexOf(query);
+  if (index !== -1) list.splice(index, 1);
+  return index !== -1;
+}
+
+/**
+ * An anchored query reads a trait and is reached from it through the relation of its anchor. A
+ * trait keeps those relations in the order they were defined.
+ */
+function readThroughAnchor(query: QueryInstance, instance: TraitInstance, relation: TraitInstance) {
+  const reads = query.anchorReads;
+  while (reads.length <= instance.generationId) reads.push(0);
+  reads[instance.generationId] |= instance.bitflag;
+  const relations = instance.anchorRelations;
+  if (relations.includes(relation)) return;
+  relations.push(relation);
+  relations.sort((a, b) => a.trait.id - b.trait.id);
+  instance.quiet = false;
+  listeners.revision++;
+}
+
+/** A list on a trait instance is read by the caches that hold whether anything listens. */
+function joinTraitList(list: QueryInstance[], query: QueryInstance) {
+  joinList(list, query);
   listeners.revision++;
   invalidateQueryTransitions(list);
 }
 
-function leaveList(
-  list: QueryInstance[],
-  query: QueryInstance,
-  slot: number,
-  instance: TraitInstance,
-  relation: boolean
-) {
-  const index = query.listSlots[slot];
-  if (index === -1) return;
-  query.listSlots[slot] = -1;
-  const last = list.pop()!;
-  if (index < list.length) {
-    list[index] = last;
-    last.listSlots[relation ? getRelationSlot(last, instance) : getTraitSlot(last, instance)] = index;
-  }
+function leaveTraitList(list: QueryInstance[], query: QueryInstance): boolean {
+  if (!leaveList(list, query)) return false;
   listeners.revision++;
   invalidateQueryTransitions(list);
-}
-
-/** A trait repeated in a query joins its list once, under the first occurrence. */
-function getTraitSlot(query: QueryInstance, instance: TraitInstance): number {
-  return query.traitInstances.indexOf(instance);
+  return true;
 }
 
 function getRelationSlot(query: QueryInstance, instance: TraitInstance): number {
@@ -478,8 +486,8 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   const all = query.traitInstances;
   for (let i = 0; i < all.length; i++) {
     const instance = all[i];
-    if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
-    leaveList(getQueryList(query, instance), query, i, instance, false);
+    const left = leaveTraitList(getQueryList(query, instance), query);
+    if (left && query.listed && !query.isTracking) instance.keptQueryCount--;
     endStamps(instance);
     syncTraitQuiet(instance);
   }
@@ -487,21 +495,13 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
   for (let k = 0; k < filters.length; k++) {
     const trait = filters[k].relation[$internal].trait;
     const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance) leaveList(instance.relationQueries, query, all.length + k, instance, true);
+    if (instance) leaveTraitList(instance.relationQueries, query);
   }
   if (!query.isTracking && query.identifierFilters !== undefined) {
     for (const pair of query.identifierFilters) leaveKeyQueries(ctx, query, pair);
   }
 
-  if (query.notIndex !== -1) {
-    const notQueries = ctx.notQueries;
-    const last = notQueries.pop()!;
-    if (query.notIndex < notQueries.length) {
-      notQueries[query.notIndex] = last;
-      last.notIndex = query.notIndex;
-    }
-    query.notIndex = -1;
-  }
+  leaveList(ctx.notQueries, query);
 
   for (const pair of filters) {
     if (typeof pair.target !== 'number') continue;
@@ -509,11 +509,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const page = ctx.targetQueries[eid >>> 10];
     const targetQueries = page?.[eid & 1023];
     if (!targetQueries) continue;
-    const index = targetQueries.indexOf(query);
-    if (index === -1) continue;
-    const last = targetQueries.pop()!;
-    if (index < targetQueries.length) targetQueries[index] = last;
-    if (targetQueries.length === 0) page[eid & 1023] = undefined;
+    if (leaveList(targetQueries, query) && targetQueries.length === 0) page[eid & 1023] = undefined;
   }
 
   if (ctx.queriesHashMap.get(query.hash) === query) ctx.queriesHashMap.delete(query.hash);

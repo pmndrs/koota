@@ -104,13 +104,13 @@ export function recheckQuery(query: QueryInstance, entity: Entity, tracked: bool
 export function notifyQuerySubscribers(query: QueryInstance, entity: Entity, added: boolean) {
   const subs = (added ? query.addSubscriptions : query.removeSubscriptions)!;
   const deps = subs.dependents;
-  if (deps?.length === 1 && !subs.size) deps[0](entity);
+  if (deps?.length === 1 && !subs.size) deps[0].callback(entity);
   else if (deps?.length) batchQueryUpdates(query.ctx, entity, propagate, subs);
   else if (subs.size) queueQueryEvent(query.ctx, subs, entity);
 }
 
 function propagate(ctx: WorldContext, entity: Entity, subs: QuerySubscriptions) {
-  for (const dependent of subs.dependents!) dependent(entity);
+  for (const dependent of subs.dependents!) dependent.callback(entity);
   if (subs.size) queueQueryEvent(ctx, subs, entity);
 }
 

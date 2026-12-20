@@ -44,7 +44,8 @@ export type QuerySubscription = { callback: QuerySubscriber | undefined };
 
 export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
   delivery: QuerySubscription | undefined;
-  dependents: QuerySubscriber[] | undefined;
+  /** The queries that filter by this one as a target query, in the order of their terms. */
+  dependents: { hash: QueryHash; callback: QuerySubscriber }[] | undefined;
 };
 export type QueryUnsubscriber = () => void;
 
@@ -294,7 +295,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   identifierFilters: IdentifierPair[] | undefined;
   hash: QueryHash;
   queryId: number;
-  /** Every trait instance the query joins, deduplicated when registering its list slots. */
+  /** Every trait instance the query joins. A trait repeated in its terms is listed each time. */
   traitInstances: TraitInstance[];
   /** Four entries per mask generation the query reads: generation id, required, forbidden and or bits. */
   masks: number[];
@@ -326,17 +327,16 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   } | null;
   /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
   reader: TrackingReader | null;
-  /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
-  notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
   inlineNodes: InlineQueryNode[] | null;
   /**
-   * Requires a pair with a concrete target, so it can only hold sources of that target. It joins
-   * no trait list and is reconciled through the targets of the entity an event concerns.
+   * The relation of a required pair with a concrete target. A query with one can only hold sources
+   * of that target, so it joins no trait list and is reconciled through the targets of the entity
+   * an event concerns.
    */
-  anchored: boolean;
-  /** Position in each trait list the query joined, trait lists first, then one per relation filter. */
-  listSlots: number[];
+  anchor: TraitInstance | undefined;
+  /** The traits such a query reads, as bits by mask generation. It hears a change to no other. */
+  anchorReads: number[];
   cleanup: QueryUnsubscriber[] | null;
   /** Pending changes to relation-filter inputs, ordered from targets to sources. */
   inputs: QueryInputs | null;
