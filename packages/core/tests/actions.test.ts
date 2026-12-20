@@ -14,7 +14,7 @@ describe('Actions', () => {
     const actions = createActions((world) => ({
       spawnPlayer: () => world.spawn(IsPlayer),
       destroyPlayers: () => {
-        for (const e of world.query(IsPlayer)) e.destroy();
+        world.query(IsPlayer).forEach((e) => e.destroy());
       },
     }));
 
@@ -27,11 +27,27 @@ describe('Actions', () => {
 
     // Should be the same function
     expect(spawnPlayer2).toBe(spawnPlayer);
+  });
 
-    // A second set of actions is memoized on its own for the same world.
-    const otherActions = createActions((world) => ({
+  it('should create multiple memoized actions per world', () => {
+    const actions1 = createActions((world) => ({
       spawnPlayer: () => world.spawn(IsPlayer),
+      destroyPlayers: () => {
+        world.query(IsPlayer).forEach((e) => e.destroy());
+      },
     }));
-    expect(otherActions(world).spawnPlayer).not.toBe(spawnPlayer);
+
+    const actions2 = createActions((world) => ({
+      spawnPlayer: () => world.spawn(IsPlayer),
+      destroyPlayers: () => {
+        world.query(IsPlayer).forEach((e) => e.destroy());
+      },
+    }));
+
+    const { spawnPlayer: spawnPlayer1 } = actions1(world);
+    const { spawnPlayer: spawnPlayer2 } = actions2(world);
+
+    // Should be different functions
+    expect(spawnPlayer1).not.toBe(spawnPlayer2);
   });
 });

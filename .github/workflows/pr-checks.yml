@@ -33,8 +33,5 @@ jobs:
       - name: Run tests
         run: pnpm test
 
-      - name: Check Koota and React hot updates in Chrome
-        run: pnpm -F @koota/vite test:browser
-
       - name: Run publish build tests
         run: pnpm test:build

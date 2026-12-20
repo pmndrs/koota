@@ -1,5 +1,0 @@
-{
-  "$schema": "https://json.schemastore.org/tsconfig",
-  "extends": "./publish/tsconfig.json",
-  "include": ["collections/src", "core/src", "publish/src", "react/src"]
-}

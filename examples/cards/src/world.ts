@@ -1,9 +1,4 @@
-import { createWorld as createKootaWorld } from 'koota';
-import { DragSamples, Pointer, Viewport } from './input/traits';
-import { Time } from './time/traits';
+import { createWorld } from 'koota';
+import { Pointer, Time, Viewport } from './traits';
 
-export function createWorld() {
-  const world = createKootaWorld();
-  world.add(Time, Pointer, Viewport, DragSamples);
-  return world;
-}
+export const world = createWorld(Time, Pointer, Viewport);

@@ -3,11 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "license": "ISC",
-  "prettier": "./.config/prettier/base.json",
   "scripts": {
-    "bench": "node scripts/run-bench.mts",
-    "bench:add-trait": "pnpm bench api/query/query.bench.ts --filter \"add trait when 20 queries active\" --blocks 12",
-    "bench:react-1-in-16": "pnpm bench react-hooks.bench.ts --filter \"1 in 16 entities change\" --blocks 12",
+    "bench": "pnpm --filter @koota/benches exec labs",
     "build": "pnpm -F koota build",
     "examples": "tsx ./scripts/examples.ts",
     "release": "pnpm test:build && pnpm -F koota publish",
@@ -15,21 +12,19 @@
     "test:build": "pnpm build && pnpm -F koota generate-tests && pnpm -F koota test run",
     "lint": "oxlint .",
     "format": "prettier --config .config/prettier/base.json --ignore-path .config/prettier/prettierignore --write .",
-    "typecheck": "pnpm -r --filter './packages/*' --filter './benches' --filter '!./packages/publish' exec tsc --noEmit --runExternalCode"
+    "typecheck": "pnpm -r --filter './packages/*' --filter '!./packages/publish' exec tsc --noEmit"
   },
   "devDependencies": {
-    "@clack/prompts": "^1.9.0",
-    "@types/node": "^24.19.5",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "prettier": "3.10.2",
-    "tsx": "4.23.15",
-    "typescript": "catalog:",
-    "zod": "^4.6.7"
+    "@types/node": "^24.13.3",
+    "oxlint": "^1.77.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "prettier": "3.9.4",
+    "tsx": "4.22.4",
+    "typescript": "6.0.3"
   },
   "engines": {
     "node": ">=24.11.0",
     "pnpm": ">=11.0.0"
   },
-  "packageManager": "pnpm@11.21.0"
+  "packageManager": "pnpm@11.9.0"
 }

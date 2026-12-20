@@ -1,749 +1,431 @@
-import { createArchetypeGraph } from '../archetype/graph';
-import { requestGraphFragmentationReview } from '../trait/promotion';
-import { initRowPage } from '../archetype/rows';
-import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
-import { clearSpawnLists } from '../archetype/spawn-list';
-import { assertsEnabled } from '../build-flags';
-import { createWriteBatch } from '../command/batch';
-import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
-import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
-import { canBatchDestroy } from '../entity/destroy-batch';
-import {
-  assertEntityAllocated,
-  createEntityIndex,
-  createEntityNotAliveError,
-  getAliveEntities,
-  isEntityAlive,
-  releaseOwnedPages,
-} from '../entity/entity-index';
-import { getEntityId } from '../entity/handle';
-import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
-import { installEntityMethods } from '../entity/methods';
-import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
-import { spawnEntity, spawnMany, spawnWorldEntity } from '../entity/spawn';
-import type { Entity, PageAllocator } from '../entity/types';
-import type { Subscriber } from '../hook/types';
-import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
-import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
-import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $held, $internal, $movedRead, $movedSparse, $movedWrite, $read, $write } from '../internal';
-import { subscribeTransition } from '../machine/hooks';
-import type { Machine, TransitionSubscriber } from '../machine/types';
-import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
-import { clearQueryResults } from '../query/membership';
-import { holdsInTables } from '../query/archetypes';
-import { relocateQueries } from '../query/sources';
-import { createQueryStore } from '../query/store';
-import { IsExcluded } from '../query/terms';
-import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
-import { dropQueryEvents } from '../query/updates';
-import { query, queryFirst } from '../query/view';
-import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
-import { releaseWorldTargetPages } from '../relation/target-pages';
+import { $internal } from '../common';
+import { createEntity, destroyEntity } from '../entity/entity';
+import type { Entity } from '../entity/types';
+import { createEntityIndex, getAliveEntities, isEntityAlive } from '../entity/utils/entity-index';
+import { IsExcluded, createQuery, createQueryInstance } from '../query/query';
+import { createRelationOnlyQueryResult } from '../query/query-result';
+import type { Query, QueryInstance, QueryParameter, QueryUnsubscriber } from '../query/types';
+import { createQueryHash } from '../query/utils/create-query-hash';
+import { isQuery } from '../query/utils/is-query';
+import { getTrackingCursor, setTrackingMasks } from '../query/utils/tracking-cursor';
+import { getEntitiesWithRelationTo } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
-import { resolveSharedSetValue } from '../storage/entity-access';
-import type { EntityAccess } from '../storage/types';
-import {
-  notifyChangeSubscribers,
-  subscribeAdd,
-  subscribeChange,
-  subscribeRemove,
-  subscribeTraitRegistered,
-} from '../trait/hooks';
-import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
-import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
-import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
-import { releaseSharedRecords } from '../trait/shared-records';
-import { holdsTrait } from '../trait/membership';
-import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } from '../trait/record';
-import { clearTraitInstances } from '../trait/registry';
-import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
-import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
-import type { World, WorldContext } from './types';
+import { isRelation, isRelationPair } from '../relation/utils/is-relation';
+import { addTrait, getTrait, hasTrait, registerTrait, removeTrait, setTrait } from '../trait/trait';
+import { clearTraitInstance, getTraitInstance, hasTraitInstance } from '../trait/trait-instance';
+import type {
+  ConfigurableTrait,
+  ExtractSchema,
+  SetTraitCallback,
+  Trait,
+  TraitRecord,
+  TraitValue,
+} from '../trait/types';
+import { universe } from '../universe/universe';
+import type { World, WorldInternal, WorldOptions } from './types';
+import { allocateWorldId, releaseWorldId } from './utils/world-index';
 
-let nextWorldId = 0;
+export function createWorld(options: WorldOptions): World;
+export function createWorld(...traits: ConfigurableTrait[]): World;
+export function createWorld(
+  optionsOrFirstTrait?: WorldOptions | ConfigurableTrait,
+  ...traits: ConfigurableTrait[]
+): World {
+  const id = allocateWorldId(universe.worldIndex);
+  let isInitialized = false;
+  let lazyTraits: ConfigurableTrait[] | undefined;
+  type HookInput = Trait | Relation<Trait> | RelationPair<Trait>;
+  type HookCallback = (entity: Entity, target?: Entity) => void;
 
-/**
- * Creates a world whose entities carry methods, so entity.get(Position) works without the world
- * at hand. Worlds created here share one id space, which is how a method finds the world that
- * owns its entity. That table holds a world until it is destroyed.
- */
-export function createWorld(): World {
-  installEntityMethods();
-  return createWorldWithAllocator(sharedAllocator);
-}
-
-/**
- * Creates a world that owns its allocator. Nothing outside the world refers to it, so dropping
- * the last reference frees it. Its entities carry no methods and only mean something to this
- * world. A program must not mix these with worlds from createWorld, since an entity method
- * cannot tell the two apart and reaches whichever shared world holds that id.
- */
-export function createIsolatedWorld(): World {
-  return createWorldWithAllocator(createPageAllocator([]));
-}
-
-/** The allocator decides where entity ids come from, shared between worlds or owned by this one. */
-function createWorldWithAllocator(allocator: PageAllocator): World {
-  const ctx = createWorldContext(allocator);
-  const id = nextWorldId++;
-  // Every world has the same properties in the same order, so all worlds share one hidden class.
-  return Object.create(worldMethods, {
-    [$internal]: { value: ctx },
-    id: { value: id, enumerable: true },
-    traits: { value: ctx.traits, enumerable: true },
-    entities: { get: getEntities, enumerable: true },
-  }) as World;
-}
-
-function createWorldContext(allocator: PageAllocator): WorldContext {
-  const ctx = {
-    entityIndex: null! as ReturnType<typeof createEntityIndex>,
-    entityMasks: [],
-    archetypes: createArchetypeGraph(
-      allocator === sharedAllocator ? sharedSpace : createArchetypeSpace(),
-      0
-    ),
-    pageLimit: 0,
-    traitInstances: [],
-    traitsByBit: [],
-    removalWords: [],
-    removalWordsAt: -1,
-    traits: new Set<Trait>(),
-    relations: [],
-    queriesHashMap: new Map(),
-    inlineQueries: { next: null, params: null, query: null, parent: null, key: null },
-    queryInstances: [],
-    walkBuffers: [],
-    walkDepth: 0,
-    actionInstances: [],
-    system: null,
-    round: 0,
-    systemRounds: [],
-    notQueries: [],
-    unlistedQueries: [],
-    tableHandles: [],
-    moveId: 0,
-    destroyId: 0,
-    moveFlips: [],
-    dyingHeld: [],
-    dyingTraits: [],
-    dyingCount: 0,
-    dyingNeedsBatch: false,
-    dyingOwnsTargets: false,
-    subscribedQueryCount: 0,
-    queryRoot: undefined,
-    pendingQueries: [],
-    queryEvents: [],
-    queryEventCount: 0,
-    trackingRevision: 0,
-    reads: 1,
-    targetQueries: [],
-    commands: [],
-    commandCount: 0,
-    reservedKeys: [],
-    reservedKeyCount: 0,
-    pendingScopes: [],
-    unsettled: false,
-    pendingGraphReview: undefined,
-    atRest: [],
-    atChange: [],
-    changeMark: 0,
-    destroyQueue: [],
-    targetFlags: [],
-    destroying: undefined,
-    worldEntity: null,
-    destroyed: false,
-    entitySubscribedInstances: new Set(),
-    deferDepth: 0,
-    scopeDepth: 0,
-    writeBatch: createWriteBatch(),
-    settledCallbacks: undefined,
-    settledQueue: [],
-    settledCount: 0,
-    settledRound: 0,
-    createQueryStore,
-    holdsInTables,
-    relocateQueries,
-    entitySpawnSubscriptions: new Set(),
-    entityDestroySubscriptions: new Set(),
-    traitRegisteredSubscriptions: new Set(),
-  } as WorldContext;
-
-  ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-  ctx.entityIndex = createEntityIndex(
-    allocator,
-    ctx,
-    initEntityPage,
-    requestGraphFragmentationReview
-  );
-  ctx.worldEntity = spawnWorldEntity(ctx);
-
-  return ctx;
-}
-
-function getEntities(this: World): Entity[] {
-  return getAliveEntities(this[$internal].entityIndex);
-}
-
-/** The forms of world.has other than an entity and a trait. */
-function hasOtherForm(
-  ctx: WorldContext,
-  target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-  trait: Trait | RelationPair | Identifier | IdentifierPair | undefined,
-  count: number
-): boolean {
-  if (typeof target !== 'number') return hasWorldTrait(ctx, target);
-  // A lone entity is a liveness check. Assertions count the arguments, so a trait that is
-  // undefined by mistake reaches the trait check and throws.
-  if (trait === undefined && (!assertsEnabled || count === 1)) {
-    return isEntityAlive(ctx.entityIndex, target);
+  function resolveHookTrait(input: HookInput): Trait {
+    if (isRelationPair(input)) return input.relation[$internal].trait;
+    if (isRelation(input)) return input[$internal].trait;
+    return input;
   }
-  return hasTrait(ctx, target, trait!);
-}
 
-/** Membership check for isolated worlds whose row pages are not the shared pages. */
-function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): boolean {
-  const instance = ctx.traitInstances[trait.id];
-  return instance !== undefined && holdsTrait(ctx, getEntityId(entity), instance);
-}
+  function resolveHookCallback(input: HookInput, callback: HookCallback): HookCallback {
+    if (isRelationPair(input)) {
+      const pairTargetQuery = input.targetQuery;
+      if (pairTargetQuery) {
+        const targetQuery = isQuery(pairTargetQuery)
+          ? pairTargetQuery
+          : createQuery(...pairTargetQuery);
 
-function getOtherForm(
-  ctx: WorldContext,
-  first: Entity | Trait,
-  second: Trait | RelationPair | Record<string, unknown> | undefined,
-  out: Record<string, unknown> | undefined
-) {
-  if (typeof first !== 'number') {
-    return getWorldTrait(ctx, first, second as Record<string, unknown> | undefined);
-  }
-  return getRelationPairRecord(ctx, first, second as RelationPair, out);
-}
-
-function getTraitSlow(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait,
-  out: Record<string, unknown> | undefined
-) {
-  return getTraitRecord(ctx, entity, trait, out);
-}
-
-function setOtherForm(
-  ctx: WorldContext,
-  first: Entity | Trait,
-  second: any,
-  value: any,
-  flagChanged: boolean | undefined
-) {
-  if (typeof first !== 'number') return setWorldTrait(ctx, first, second);
-  return setRelationPairRecord(ctx, first, second, value, flagChanged);
-}
-
-function setTraitSlow(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait,
-  value: any,
-  flagChanged: boolean | undefined
-) {
-  setTraitRecord(ctx, entity, trait, value, flagChanged);
-}
-
-/**
- * The methods of every world. They are one set of functions that find the context through the
- * world they are called on, so a call site that serves several worlds still sees one function.
- * A method must be called on its world and does not work once detached from it. Every entity
- * operation takes the entity first. Without one it applies to the world itself.
- */
-const worldMethods: ThisType<World> = {
-  spawn(...spawnTraits: ConfigurableTrait[]): Entity {
-    const ctx = this[$internal];
-    if (spawnTraits.length === 1) return spawnEntity(ctx, spawnTraits[0]);
-    if (spawnTraits.length === 0) return spawnEntity(ctx);
-    return spawnMany(ctx, ...spawnTraits);
-  },
-
-  defer<T>(fn: () => T): T {
-    return runDeferred(this[$internal], fn);
-  },
-
-  // Only the single key form is spliced in. A larger method stops inlining into callers and
-  // the key pair then escapes into a real allocation.
-  lookup(start: IdentifierPair | Entity, second?: IdentifierPair): Entity | undefined {
-    const ctx = this[$internal];
-    if (second === undefined) {
-      return typeof start === 'number' ? undefined : lookupIdentifier(ctx, start);
-    }
-    if (arguments.length === 2) return lookupScopedKey(ctx, start, second);
-    return lookupArgumentsScope(ctx, arguments, arguments.length);
-  },
-
-  lookupAll(start: IdentifierPair | Entity, second?: IdentifierPair): Entity[] {
-    const ctx = this[$internal];
-    if (second === undefined) {
-      return typeof start === 'number' ? [] : lookupAllIdentifiers(ctx, start, undefined);
-    }
-    const last = arguments.length - 1;
-    const scope =
-      last === 1 ? lookupScopeStart(ctx, start) : lookupArgumentsScope(ctx, arguments, last);
-    return scope === undefined
-      ? []
-      : lookupAllIdentifiers(ctx, arguments[last] as IdentifierPair, scope);
-  },
-
-  has: assertsEnabled
-    ? function has(
-        this: World,
-        target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-        trait?: Trait | RelationPair | Identifier | IdentifierPair
-      ): boolean {
-        const ctx = this[$internal];
-        if (typeof target === 'number' && typeof trait === 'function') {
-          assertEntityAllocated(ctx, target);
-          const instance = ctx.traitInstances[(trait as Trait).id];
-          if (instance === undefined) return false;
-          return holdsTrait(ctx, getEntityId(target), instance);
-        }
-        return hasOtherForm(ctx, target, trait, arguments.length);
-      }
-    : function has(
-        this: World,
-        target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-        trait?: Trait | RelationPair | Identifier | IdentifierPair
-      ): boolean {
-        const ctx = this[$internal];
-        // An entity and a trait is the common form, so it is handled here and the rest is kept out
-        // of this function to leave its callers room to inline it.
-        if (typeof target === 'number' && typeof trait === 'function') {
-          if (ctx.archetypes.rows === sharedRows) {
-            const page = (target << 8) >>> 18;
-            const held = (trait as EntityAccess)[$held];
-            if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
-              return held[sharedRows[page][(target << 22) >>> 21]] === true;
-            }
-            const mask = (trait as Trait)[$internal].sharedMask;
-            const byEntity = (mask.table[page][(target << 22) >>> 20] & mask.bit) !== 0;
-            if (byEntity || held === undefined || mask.tables === 0) return byEntity;
-            return held[sharedRows[page][(target << 22) >>> 21]] === true;
+        return (entity: Entity, target?: Entity) => {
+          /**
+           * @todo This should be using the same caching logic as the query system
+           * instead of searching with `includes`.
+           */
+          if (target !== undefined && world.query(targetQuery).includes(target)) {
+            callback(entity, target);
           }
-          return hasIsolatedTrait(ctx, target, trait as Trait);
-        }
-        return hasOtherForm(ctx, target, trait, 1);
-      },
-
-  add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {
-    const ctx = this[$internal];
-    if (typeof first === 'number') {
-      if (traits.length === 1) addOneTrait(ctx, first, traits[0]);
-      else addManyTraits(ctx, first, traits);
-    } else addWorldTrait(ctx, first, traits);
-  },
-
-  upsert(first: Entity | Trait, second: any, value?: any) {
-    const ctx = this[$internal];
-    if (typeof first === 'number') upsertTrait(ctx, first, second, value);
-    else upsertWorldTrait(ctx, first, second);
-  },
-
-  remove(
-    first?: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-    ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
-  ) {
-    const ctx = this[$internal];
-    if (typeof first === 'number') {
-      if (ctx.destroyed) return;
-      if (traits.length === 1) removeOneTrait(ctx, first, traits[0]);
-      else removeManyTraits(ctx, first, traits);
-    } else removeWorldTrait(ctx, first, traits);
-  },
-
-  get(
-    first: Entity | Trait,
-    second?: Trait | RelationPair | Record<string, unknown>,
-    out?: Record<string, unknown>
-  ) {
-    const ctx = this[$internal];
-    if (typeof first !== 'number' || typeof second !== 'function') {
-      return getOtherForm(ctx, first, second, out);
-    }
-    if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      const data = ctx.traitInstances[(second as Trait).id];
-      if (data === undefined) return undefined;
-      const eid = getEntityId(first);
-      // A trait can move to sparse storage in one world and stay in tables in another.
-      const moved = (second as EntityAccess)[$movedRead];
-      if (moved !== undefined && !data.splits) return moved(eid, out);
-      const read = (second as EntityAccess)[$read];
-      if (read !== undefined) return read(eid, out);
-    }
-    return getTraitSlow(ctx, first, second, out);
-  },
-
-  set(first: Entity | Trait, second: any, value?: any, flagChanged?: boolean) {
-    const ctx = this[$internal];
-    if (typeof first !== 'number' || typeof second !== 'function') {
-      return setOtherForm(ctx, first, second, value, flagChanged);
-    }
-    if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      const data = ctx.traitInstances[(second as Trait).id];
-      if (data === undefined) return;
-      const eid = getEntityId(first);
-      const write = (second as EntityAccess)[$write];
-      if (write !== undefined) {
-        const next =
-          typeof value === 'function'
-            ? resolveSharedSetValue(second as EntityAccess, eid, data.splits, value)
-            : value;
-        const moved = (second as EntityAccess)[$movedWrite];
-        if (moved !== undefined && !data.splits) moved(eid, next);
-        else write(eid, next);
-        data.version++;
-        if (flagChanged !== false && data.watched) {
-          notifyChangeSubscribers(ctx, first, data, undefined);
-        }
-        return;
+        };
       }
+
+      const pairTarget = input.target;
+      if (pairTarget === '*') return callback;
+
+      return (entity: Entity, target?: Entity) => {
+        if (target === pairTarget) callback(entity, target);
+      };
     }
-    setTraitSlow(ctx, first, second, value, flagChanged);
-  },
 
-  changed(first: Entity | Trait, trait?: Trait) {
-    const ctx = this[$internal];
-    if (typeof first === 'number') setTraitChanged(ctx, first, trait!);
-    else setWorldTraitChanged(ctx, first);
-  },
-
-  targetFor(entity: Entity, relation: Relation<Trait> | Identifier) {
-    return getTraitTarget(this[$internal], entity, relation);
-  },
-
-  targetsFor(entity: Entity, relation: Relation<Trait> | Identifier) {
-    return getTraitTargets(this[$internal], entity, relation);
-  },
-
-  // The argument count tells the two forms apart, so an undefined entity never destroys the world.
-  destroy(entity?: Entity) {
-    const ctx = this[$internal];
-    if (typeof entity === 'number') {
-      destroyEntity(ctx, entity);
-      return;
-    }
-    if (arguments.length !== 0) throw createEntityNotAliveError(entity!);
-    // Destroying is final. A second call finds nothing left to do.
-    if (ctx.destroyed) return;
-    assertOutsideDefer(ctx, 'world.destroy');
-    clearWorld(ctx, false);
-  },
-
-  reset() {
-    const ctx = this[$internal];
-    assertNotDestroyed(ctx);
-    assertOutsideDefer(ctx, 'world.reset');
-    clearWorld(ctx, true);
-  },
-
-  query,
-
-  queryFirst,
-
-  onEnter(
-    args: Query<QueryParameter[]> | QueryParameter[],
-    callback: (entity: Entity) => void
-  ): QueryUnsubscriber {
-    return subscribeEnter(this[$internal], args, callback);
-  },
-
-  onExit(
-    args: Query<QueryParameter[]> | QueryParameter[],
-    callback: (entity: Entity) => void
-  ): QueryUnsubscriber {
-    return subscribeExit(this[$internal], args, callback);
-  },
-
-  onAdd(first: Entity | TraitHookInput, second: any, callback?: Subscriber<any>): QueryUnsubscriber {
-    return subscribe(this[$internal], subscribeAdd, first, second, callback);
-  },
-
-  onRemove(
-    first: Entity | TraitHookInput,
-    second: any,
-    callback?: Subscriber<any>
-  ): QueryUnsubscriber {
-    return subscribe(this[$internal], subscribeRemove, first, second, callback);
-  },
-
-  onChange(
-    first: Entity | TraitHookInput,
-    second: any,
-    callback?: Subscriber<any>
-  ): QueryUnsubscriber {
-    return subscribe(this[$internal], subscribeChange, first, second, callback);
-  },
-
-  onTransition(first: Entity | Machine, second: any, callback?: TransitionSubscriber) {
-    const ctx = this[$internal];
-    if (typeof first === 'number') return subscribeTransition(ctx, second, callback!, first);
-    return subscribeTransition(ctx, first, second);
-  },
-
-  onEntitySpawn(callback: (entity: Entity) => void): QueryUnsubscriber {
-    return subscribeEntitySpawn(this[$internal], callback);
-  },
-
-  onEntityDestroy(callback: (entity: Entity) => void): QueryUnsubscriber {
-    return subscribeEntityDestroy(this[$internal], callback);
-  },
-
-  onTraitRegistered(callback: (trait: Trait) => void): QueryUnsubscriber {
-    return subscribeTraitRegistered(this[$internal], callback);
-  },
-};
-
-/** A leased page is ready for its first row before the allocator returns any of its ids. */
-function initEntityPage(ctx: WorldContext, page: number) {
-  if (page >= ctx.pageLimit) {
-    ctx.pageLimit = page + 1;
-    growMaskTables(ctx, ctx.pageLimit);
+    return callback;
   }
-  initRowPage(ctx.archetypes, page);
-}
 
-/** An isolated world owns its tables outright. A retained view can still refer to its stores. */
-function releaseIsolatedStores(ctx: WorldContext) {
-  const graph = ctx.archetypes;
-  graph.byId.length = 1;
-  graph.rows.length = 0;
-  graph.space.tables.clear();
-  for (const trait of ctx.traits) {
-    const store = ctx.traitInstances[trait.id]!.store;
-    if (Array.isArray(store)) store.length = 0;
-    else for (const key in store) store[key].length = 0;
-  }
-}
+  const world = {
+    [$internal]: {
+      entityIndex: createEntityIndex(id),
+      entityMasks: [[]],
+      entityTraits: new Map(),
+      bitflag: 1,
+      traitInstances: [],
+      relations: new Set(),
+      queriesHashMap: new Map(),
+      queryInstances: [],
+      actionInstances: [],
+      notQueries: new Set(),
+      dirtyQueries: new Set(),
+      dirtyMasks: new Map(),
+      trackingSnapshots: new Map(),
+      changedMasks: new Map(),
+      worldEntity: null!,
+      trackedTraits: new Set(),
+      resetSubscriptions: new Set(),
+    } as WorldInternal,
 
-/**
- * Destroys every entity, then drops every trait instance, query and hook. Reset then starts over
- * with a new world entity, as a world that was just created.
- */
-function clearWorld(ctx: WorldContext, recreate: boolean) {
-  beginDefer(ctx);
-  try {
-    ctx.pendingGraphReview = undefined;
-    ctx.atRest.length = 0;
-    ctx.atChange.length = 0;
-    ctx.reservedKeys = [];
-    ctx.reservedKeyCount = 0;
-    ctx.pendingScopes = [];
-    if (!canBatchDestroy(ctx)) {
-      let checkSettled = ctx.settledCallbacks !== undefined;
-      const worldEntity = ctx.worldEntity!;
-      for (const entity of getAliveEntities(ctx.entityIndex)) {
-        if (entity === worldEntity) continue;
-        applyDestroyEntity(ctx, entity);
-        if (checkSettled && ctx.settledCount !== 0) {
-          checkSettled = false;
-          if (canBatchDestroy(ctx)) break;
+    traits: new Set<Trait>(),
+
+    init(...initTraits: ConfigurableTrait[]) {
+      const ctx = world[$internal];
+      if (isInitialized) return;
+
+      isInitialized = true;
+      universe.worlds[id] = world;
+
+      // Create uninitialized added masks.
+      const cursor = getTrackingCursor();
+      for (let i = 0; i < cursor; i++) {
+        setTrackingMasks(world, i);
+      }
+
+      // Register system traits.
+      if (!hasTraitInstance(ctx.traitInstances, IsExcluded)) registerTrait(world, IsExcluded);
+
+      // Check for traits passed into lazy init
+      if (lazyTraits) {
+        initTraits = lazyTraits;
+        // clear lazyTraits
+        lazyTraits = undefined;
+      }
+      // Create world entity.
+      ctx.worldEntity = createEntity(world, IsExcluded, ...initTraits);
+    },
+
+    spawn(...spawnTraits: ConfigurableTrait[]): Entity {
+      return createEntity(world, ...spawnTraits);
+    },
+
+    has(target: Entity | Trait): boolean {
+      return typeof target === 'number'
+        ? isEntityAlive(world[$internal].entityIndex, target)
+        : hasTrait(world, world[$internal].worldEntity, target);
+    },
+
+    add(...addTraits: ConfigurableTrait[]) {
+      addTrait(world, world[$internal].worldEntity, ...addTraits);
+    },
+
+    remove(...removeTraits: Trait[]) {
+      removeTrait(world, world[$internal].worldEntity, ...removeTraits);
+    },
+
+    get<T extends Trait>(trait: T): TraitRecord<ExtractSchema<T>> | undefined {
+      return getTrait(world, world[$internal].worldEntity, trait);
+    },
+
+    set<T extends Trait>(trait: T, value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>) {
+      setTrait(world, world[$internal].worldEntity, trait, value, true);
+    },
+
+    destroy() {
+      // Destroy world entity.
+      destroyEntity(world, world[$internal].worldEntity);
+      world[$internal].worldEntity = null!;
+
+      world.reset();
+      isInitialized = false;
+      // Clean up universe side effects.
+      releaseWorldId(universe.worldIndex, id);
+      universe.worlds[id] = null;
+    },
+
+    reset() {
+      lazyTraits = undefined;
+      const ctx = world[$internal];
+
+      // Destroy all entities so any cleanup is done.
+      world.entities.forEach((entity) => {
+        // Some relations may have caused the entity to be destroyed before
+        // we get to them in the loop.
+        if (world.has(entity)) {
+          destroyEntity(world, entity);
+        }
+      });
+
+      ctx.entityIndex = createEntityIndex(id);
+      ctx.entityTraits.clear();
+      ctx.entityMasks = [[]];
+      ctx.bitflag = 1;
+
+      for (const query of ctx.queriesHashMap.values()) {
+        for (let i = 0; i < query.cleanup.length; i++) {
+          query.cleanup[i]();
         }
       }
-      // The world entity goes last, so a hook can read world traits while the rest is destroyed.
-      // The events still waiting are for entities that are gone, and its destroy would deliver them.
-      dropQueryEvents(ctx);
-      applyDestroyEntity(ctx, worldEntity);
-    }
-    ctx.entityIndex.aliveCount = ctx.entityIndex.allocatedCount = 0;
 
-    // Clear shared pages before their ids can be leased by another world.
-    releaseWorldTargetPages(ctx);
-    const shared = ctx.entityIndex.allocator === sharedAllocator;
-    if (shared) {
-      clearMaskPages(ctx.entityMasks, ctx.entityIndex.ownedPages);
-      releaseSharedRecords(ctx.traits, ctx.traitInstances, ctx.entityIndex.ownedPages);
-      releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
-      // Every shared world registers IsExcluded for its world entity.
-      releaseMaskSlots(ctx.traits, ctx.traitInstances, IsExcluded[$internal].sharedMask.users === 1);
-      // Reset leases its pages again and grows the new tables to match.
-      if (recreate) ctx.pageLimit = 0;
-    } else releaseIsolatedStores(ctx);
-    ctx.entityMasks = [];
-    ctx.traitsByBit = [];
-    ctx.removalWords = [];
-    ctx.removalWordsAt = -1;
+      clearTraitInstance(ctx.traitInstances);
+      world.traits.clear();
+      ctx.relations.clear();
 
-    // A destroyed isolated world discards its allocator, so no page will be leased again.
-    if (shared || recreate) releaseOwnedPages(ctx.entityIndex);
-    ctx.entityIndex = createEntityIndex(
-      recreate ? ctx.entityIndex.allocator : closedAllocator,
-      ctx,
-      initEntityPage,
-      requestGraphFragmentationReview
-    );
+      ctx.queriesHashMap.clear();
+      ctx.queryInstances.length = 0;
+      ctx.actionInstances.length = 0;
+      ctx.dirtyQueries.clear();
+      ctx.notQueries.clear();
 
-    for (const query of ctx.queriesHashMap.values()) {
-      dropQuerySubscriptions(query);
-      clearQueryResults(query);
-      query.inlineNodes = null;
-      if (query.cleanup === null) continue;
-      for (let i = 0; i < query.cleanup.length; i++) query.cleanup[i]();
-    }
+      ctx.trackingSnapshots.clear();
+      ctx.dirtyMasks.clear();
+      ctx.changedMasks.clear();
+      ctx.trackedTraits.clear();
 
-    clearTraitInstances(ctx);
-    ctx.dyingTraits.length = 0;
-    ctx.dyingCount = 0;
-    ctx.dyingHeld.length = 0;
-    ctx.round = 0;
-    ctx.systemRounds = [];
-    if (recreate) {
-      // A world with ids of its own starts over with a space of its own.
-      ctx.archetypes = createArchetypeGraph(
-        shared ? sharedSpace : createArchetypeSpace(),
-        ctx.pageLimit
-      );
-      ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-      ctx.writeBatch = createWriteBatch();
-      ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
+      // Create new world entity.
+      ctx.worldEntity = createEntity(world, IsExcluded);
+
+      for (const sub of ctx.resetSubscriptions) {
+        sub(world);
+      }
+    },
+
+    query(...args: any[]) {
+      const ctx = world[$internal];
+
+      // Check if first arg is a QueryRef
+      if (args.length === 1 && isQuery(args[0])) {
+        const queryRef = args[0];
+        // Try array lookup first
+        let query = ctx.queryInstances[queryRef.id];
+        if (query) return query.run(world, queryRef.parameters);
+
+        // Fallback to hash map
+        query = ctx.queriesHashMap.get(queryRef.hash);
+        if (!query) {
+          query = createQueryInstance(world, queryRef.parameters);
+          ctx.queriesHashMap.set(queryRef.hash, query);
+          // Store in array for fast future lookups
+          if (queryRef.id >= ctx.queryInstances.length) {
+            ctx.queryInstances.length = queryRef.id + 1;
+          }
+          ctx.queryInstances[queryRef.id] = query;
+        }
+        return query.run(world, queryRef.parameters);
+      } else {
+        const params = args as QueryParameter[];
+
+        // Fast path: single relation pair with specific target
+        if (params.length === 1 && isRelationPair(params[0])) {
+          const relation = params[0].relation;
+          const target = params[0].target;
+
+          // Only use fast path for specific targets
+          if (!params[0].targetQuery && typeof target === 'number') {
+            const entities = getEntitiesWithRelationTo(
+              world,
+              relation as Relation<Trait>,
+              target as Entity
+            );
+            return createRelationOnlyQueryResult(entities as Entity[]);
+          }
+        }
+
+        const hash = createQueryHash(params);
+        let query = ctx.queriesHashMap.get(hash);
+
+        if (!query) {
+          query = createQueryInstance(world, params);
+          ctx.queriesHashMap.set(hash, query);
+        }
+
+        return query.run(world, params);
+      }
+    },
+
+    queryFirst(...args: [string] | QueryParameter[]) {
+      // @ts-expect-error - Having an issue with the TS overloads.
+      return world.query(...args)[0];
+    },
+
+    onQueryAdd(
+      args: Query<QueryParameter[]> | QueryParameter[],
+      callback: (entity: Entity) => void
+    ): QueryUnsubscriber {
+      const ctx = world[$internal];
+      let query: QueryInstance;
+
+      // Check if args is a QueryRef object
+      if (isQuery(args)) {
+        const queryRef = args;
+        query = ctx.queryInstances[queryRef.id] || ctx.queriesHashMap.get(queryRef.hash)!;
+
+        if (!query) {
+          query = createQueryInstance(world, queryRef.parameters);
+          ctx.queriesHashMap.set(queryRef.hash, query);
+          if (queryRef.id >= ctx.queryInstances.length) {
+            ctx.queryInstances.length = queryRef.id + 1;
+          }
+          ctx.queryInstances[queryRef.id] = query;
+        }
+      } else {
+        const hash = createQueryHash(args as QueryParameter[]);
+        query = ctx.queriesHashMap.get(hash)!;
+
+        if (!query) {
+          query = createQueryInstance(world, args as QueryParameter[]);
+          ctx.queriesHashMap.set(hash, query);
+        }
+      }
+
+      query.addSubscriptions.add(callback);
+
+      return () => query.addSubscriptions.delete(callback);
+    },
+
+    onQueryRemove(
+      args: Query<QueryParameter[]> | QueryParameter[],
+      callback: (entity: Entity) => void
+    ): QueryUnsubscriber {
+      const ctx = world[$internal];
+      let query: QueryInstance;
+
+      // Check if args is a QueryRef object
+      if (isQuery(args)) {
+        const queryRef = args;
+        query = ctx.queryInstances[queryRef.id] || ctx.queriesHashMap.get(queryRef.hash)!;
+
+        if (!query) {
+          query = createQueryInstance(world, queryRef.parameters);
+          ctx.queriesHashMap.set(queryRef.hash, query);
+          if (queryRef.id >= ctx.queryInstances.length) {
+            ctx.queryInstances.length = queryRef.id + 1;
+          }
+          ctx.queryInstances[queryRef.id] = query;
+        }
+      } else {
+        const hash = createQueryHash(args as QueryParameter[]);
+        query = ctx.queriesHashMap.get(hash)!;
+
+        if (!query) {
+          query = createQueryInstance(world, args as QueryParameter[]);
+          ctx.queriesHashMap.set(hash, query);
+        }
+      }
+
+      query.removeSubscriptions.add(callback);
+
+      return () => query.removeSubscriptions.delete(callback);
+    },
+
+    onAdd<T extends Trait>(
+      trait: T | Relation<T> | RelationPair<T>,
+      callback: (entity: Entity, target?: Entity) => void
+    ): QueryUnsubscriber {
+      const ctx = world[$internal];
+      const resolvedTrait = resolveHookTrait(trait);
+      const resolvedCallback = resolveHookCallback(trait, callback);
+
+      let data = getTraitInstance(ctx.traitInstances, resolvedTrait);
+
+      if (!data) {
+        registerTrait(world, resolvedTrait);
+        data = getTraitInstance(ctx.traitInstances, resolvedTrait)!;
+      }
+
+      data.addSubscriptions.add(resolvedCallback);
+
+      return () => data.addSubscriptions.delete(resolvedCallback);
+    },
+
+    onRemove<T extends Trait>(
+      trait: T | Relation<T> | RelationPair<T>,
+      callback: (entity: Entity, target?: Entity) => void
+    ): QueryUnsubscriber {
+      const ctx = world[$internal];
+      const resolvedTrait = resolveHookTrait(trait);
+      const resolvedCallback = resolveHookCallback(trait, callback);
+
+      let data = getTraitInstance(ctx.traitInstances, resolvedTrait);
+
+      if (!data) {
+        registerTrait(world, resolvedTrait);
+        data = getTraitInstance(ctx.traitInstances, resolvedTrait)!;
+      }
+
+      data.removeSubscriptions.add(resolvedCallback);
+
+      return () => data.removeSubscriptions.delete(resolvedCallback);
+    },
+
+    onChange(
+      trait: Trait | Relation<Trait> | RelationPair<Trait>,
+      callback: (entity: Entity, target?: Entity) => void
+    ) {
+      const ctx = world[$internal];
+      const resolvedTrait = resolveHookTrait(trait);
+      const resolvedCallback = resolveHookCallback(trait, callback);
+
+      if (!hasTraitInstance(ctx.traitInstances, resolvedTrait)) registerTrait(world, resolvedTrait);
+
+      const data = getTraitInstance(ctx.traitInstances, resolvedTrait)!;
+      data.changeSubscriptions.add(resolvedCallback);
+
+      ctx.trackedTraits.add(resolvedTrait);
+
+      return () => {
+        data.changeSubscriptions.delete(resolvedCallback);
+        if (data.changeSubscriptions.size === 0) ctx.trackedTraits.delete(resolvedTrait);
+      };
+    },
+  } as World;
+
+  // Read-only properties via getters
+  Object.defineProperty(world, 'id', {
+    get: () => id,
+    enumerable: true,
+  });
+  Object.defineProperty(world, 'isInitialized', {
+    get: () => isInitialized,
+    enumerable: true,
+  });
+  Object.defineProperty(world, 'entities', {
+    get: () => getAliveEntities(world[$internal].entityIndex),
+    enumerable: true,
+  });
+
+  // Handle initialization based on arguments
+  if (
+    optionsOrFirstTrait &&
+    typeof optionsOrFirstTrait === 'object' &&
+    !Array.isArray(optionsOrFirstTrait)
+  ) {
+    const { traits: optionTraits = [], lazy = false } = optionsOrFirstTrait as WorldOptions;
+    if (!lazy) {
+      world.init(...optionTraits);
     } else {
-      // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
-      // allocating a fresh graph only to release it immediately.
-      const graph = ctx.archetypes;
-      graph.root = graph.byId[0];
-      graph.nodes.length = 0;
-      graph.byKey.clear();
-      graph.created.length = 0;
-      graph.marked.length = 0;
-      clearSpawnLists(graph);
-      graph.leaving = undefined;
-      graph.leavingId = -1;
-      const batch = ctx.writeBatch;
-      batch.traits.length = 0;
-      batch.flipped.length = 0;
-      batch.updates.length = 0;
-      batch.hooks.length = 0;
-      batch.lentTraits = undefined;
-      batch.lentValues = undefined;
-      const inline = ctx.inlineQueries;
-      inline.next = null;
-      inline.params = null;
-      inline.query = null;
+      lazyTraits = optionTraits;
     }
-    ctx.traits.clear();
-    ctx.relations.length = 0;
-
-    ctx.queriesHashMap.clear();
-    dropQueryEvents(ctx);
-    ctx.queryInstances.length = 0;
-    ctx.walkBuffers = [];
-    ctx.walkDepth = 0;
-    ctx.actionInstances.length = 0;
-    ctx.notQueries.length = 0;
-    ctx.unlistedQueries.length = 0;
-    ctx.tableHandles.length = 0;
-    ctx.targetQueries.length = 0;
-    ctx.targetFlags.length = 0;
-
-    // Every hook goes with what it was subscribed to, so the world is as a new one.
-    ctx.entitySubscribedInstances.clear();
-    ctx.entitySpawnSubscriptions.clear();
-    ctx.entityDestroySubscriptions.clear();
-    ctx.traitRegisteredSubscriptions.clear();
-
-    // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? spawnWorldEntity(ctx) : null;
-    ctx.destroyed = !recreate;
-  } finally {
-    endDefer(ctx);
+  } else {
+    world.init(...(optionsOrFirstTrait ? [optionsOrFirstTrait, ...traits] : traits));
   }
-}
 
-// The forms without an entity apply to the world entity. They stay out of line so the entity
-// forms above keep their inlining budget. A destroyed world has no world entity, so reads and
-// removals find nothing and writes throw.
-function assertNotDestroyed(ctx: WorldContext) {
-  if (ctx.destroyed) throw new Error('Koota: The world was destroyed.');
-}
-
-function getWorldEntity(ctx: WorldContext): Entity {
-  assertNotDestroyed(ctx);
-  return ctx.worldEntity!;
-}
-
-/**
- * A missing entity lands in the world forms, where its place is taken by a trait. Report it as
- * the dead entity it is instead of applying the call to the world.
- */
-function assertTrait(trait: unknown) {
-  if (trait == null) throw createEntityNotAliveError(trait as unknown as Entity);
-}
-
-/**
- * Adding or removing nothing is allowed. An undefined followed by traits is a missing entity.
- * Returns whether there is work to do.
- */
-function assertTraitOrEmpty(first: unknown, rest: unknown[]): boolean {
-  if (first != null) return true;
-  if (rest.length !== 0) throw createEntityNotAliveError(first as unknown as Entity);
-  return false;
-}
-
-function hasWorldTrait(
-  ctx: WorldContext,
-  trait: Trait | RelationPair | Identifier | IdentifierPair
-): boolean {
-  assertTrait(trait);
-  return ctx.worldEntity !== null && hasTrait(ctx, ctx.worldEntity, trait);
-}
-
-function addWorldTrait(
-  ctx: WorldContext,
-  first: ConfigurableTrait | undefined,
-  traits: ConfigurableTrait[]
-) {
-  if (!assertTraitOrEmpty(first, traits)) return;
-  traits.unshift(first!);
-  addTrait(ctx, getWorldEntity(ctx), traits);
-}
-
-function upsertWorldTrait(ctx: WorldContext, trait: Trait, value: any) {
-  assertTrait(trait);
-  upsertTrait(ctx, getWorldEntity(ctx), trait, value);
-}
-
-function removeWorldTrait(
-  ctx: WorldContext,
-  first: Trait | RelationPair | Identifier | IdentifierPair | undefined,
-  traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
-) {
-  if (!assertTraitOrEmpty(first, traits) || ctx.worldEntity === null) return;
-  traits.unshift(first!);
-  removeTrait(ctx, ctx.worldEntity, traits);
-}
-
-function getWorldTrait(ctx: WorldContext, trait: Trait, out: Record<string, unknown> | undefined) {
-  assertTrait(trait);
-  return ctx.worldEntity === null ? undefined : getTrait(ctx, ctx.worldEntity, trait, out);
-}
-
-function setWorldTraitChanged(ctx: WorldContext, trait: Trait) {
-  assertTrait(trait);
-  if (ctx.worldEntity !== null) setTraitChanged(ctx, ctx.worldEntity, trait);
-}
-
-function setWorldTrait(ctx: WorldContext, trait: Trait, value: any) {
-  assertTrait(trait);
-  setTrait(ctx, getWorldEntity(ctx), trait, value, true);
-}
-
-/** Attaches to a trait hook for every entity, or for one when an entity comes first. */
-function subscribe(
-  ctx: WorldContext,
-  attach: typeof subscribeAdd,
-  first: Entity | TraitHookInput,
-  second: TraitHookInput | Subscriber<any>,
-  callback: Subscriber<any> | undefined
-): QueryUnsubscriber {
-  if (typeof first === 'number') {
-    return attach(ctx, first, second as TraitHookInput, callback!);
-  }
-  assertTrait(first);
-  return attach(ctx, undefined, first, second as Subscriber<any>);
+  return world;
 }

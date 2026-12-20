@@ -1,16 +1,13 @@
 {
   "name": "koota",
-  "version": "0.7.0",
-  "description": "🌎 Performant real-time state management for TypeScript, React and Svelte",
+  "version": "0.6.6",
+  "description": "🌎 Performant real-time state management for TypeScript and React",
   "license": "ISC",
   "repository": {
     "type": "git",
     "url": "https://github.com/pmndrs/koota"
   },
   "type": "module",
-  "imports": {
-    "#koota-vite-client": "./dist/vite-client.js"
-  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -18,126 +15,59 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
-    "./isolated": {
-      "types": "./src/isolated.ts",
-      "import": "./src/isolated.ts"
-    },
     "./react": {
       "types": "./src/react.ts",
       "import": "./src/react.ts"
-    },
-    "./svelte": {
-      "types": "./src/svelte.ts",
-      "svelte": "./src/svelte.ts",
-      "default": "./src/svelte.ts"
-    },
-    "./vite": {
-      "types": "./src/vite.ts",
-      "import": "./src/vite.ts"
     }
   },
   "files": [
     "dist",
-    "isolated",
     "react",
-    "svelte",
-    "docs",
     "README.md",
     "LICENSE"
   ],
-  "sideEffects": false,
   "publishConfig": {
     "main": "./dist/index.cjs",
     "module": "./dist/index.js",
     "types": "./dist/index.d.ts",
     "exports": {
       ".": {
-        "import": {
-          "types": "./dist/index.d.ts",
-          "default": "./dist/index.js"
-        },
-        "require": {
-          "types": "./dist/index.d.cts",
-          "default": "./dist/index.cjs"
-        }
-      },
-      "./isolated": {
-        "import": {
-          "types": "./dist/isolated.d.ts",
-          "default": "./dist/isolated.js"
-        },
-        "require": {
-          "types": "./dist/isolated.d.cts",
-          "default": "./dist/isolated.cjs"
-        }
+        "types": "./dist/index.d.cts",
+        "import": "./dist/index.js",
+        "require": "./dist/index.cjs"
       },
       "./react": {
-        "import": {
-          "types": "./dist/react.d.ts",
-          "default": "./dist/react.js"
-        },
-        "require": {
-          "types": "./dist/react.d.cts",
-          "default": "./dist/react.cjs"
-        }
-      },
-      "./svelte": {
-        "types": "./dist/svelte/index.d.ts",
-        "svelte": "./dist/svelte/index.js",
-        "default": "./dist/svelte/index.js"
-      },
-      "./vite": {
-        "import": {
-          "types": "./dist/vite.d.ts",
-          "default": "./dist/vite.js"
-        },
-        "require": {
-          "types": "./dist/vite.d.cts",
-          "default": "./dist/vite.cjs"
-        }
+        "types": "./dist/react.d.cts",
+        "import": "./dist/react.js",
+        "require": "./dist/react.cjs"
       }
     }
   },
   "scripts": {
-    "build": "tsdown && node --no-warnings scripts/build-svelte.ts && node --no-warnings scripts/copy-readme.ts",
-    "test": "NODE_OPTIONS=--expose-gc vitest --config vitest-config.ts",
+    "build": "tsdown && node --no-warnings scripts/copy-readme.ts",
+    "test": "vitest --environment=jsdom",
     "generate-tests": "node scripts/generate-tests.ts"
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
     "@koota/core": "workspace:*",
     "@koota/react": "workspace:*",
-    "@koota/svelte": "workspace:*",
-    "@koota/vite": "workspace:*",
-    "@sveltejs/vite-plugin-svelte": "catalog:",
-    "@testing-library/react": "catalog:",
-    "@testing-library/svelte": "catalog:",
+    "@testing-library/react": "^16.3.0",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "svelte": "catalog:",
-    "tsdown": "^0.23.10",
-    "typescript": "catalog:",
+    "tsdown": "^0.22.14",
     "unplugin-inline-functions": "catalog:",
-    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@types/react": "catalog:peers",
-    "react": "catalog:peers",
-    "svelte": "catalog:peers",
-    "vite": ">=8.0.0"
+    "@types/react": ">=18.0.0",
+    "react": ">=18.0.0"
   },
   "peerDependenciesMeta": {
     "@types/react": {
       "optional": true
     },
     "react": {
-      "optional": true
-    },
-    "svelte": {
-      "optional": true
-    },
-    "vite": {
       "optional": true
     }
   }

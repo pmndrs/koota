@@ -12,7 +12,7 @@
     "bench": "labs"
   },
   "dependencies": {
-    "@pmndrs/labs": "catalog:"
+    "@pmndrs/labs": "^0.6.0"
   },
   "devDependencies": {
     "@config/oxlint": "workspace:*",
