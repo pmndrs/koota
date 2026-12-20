@@ -66,9 +66,10 @@ try {
       }
     })
   `;
-  const schedule = (steps: string) => `
+  const schedule = (steps: string, imports = '') => `
     import {system} from 'koota'
     import {advance} from './logic'
+    ${imports}
     const steps = [${steps}]
     export const runSchedule = system((world, time: number) => {
       for (const step of steps) time = step(world, time)
@@ -169,10 +170,23 @@ try {
       sessionStorage.setItem('savedTime', String(window.time))
     })
     window.time = 0
+    window.scheduleFrames = []
+    let captureFrame = false
+    import.meta.hot.on('vite:afterUpdate', ({updates}) => {
+      if (updates.some(update => update.path === '/schedule.ts')) captureFrame = true
+    })
     function frame() {
       const next = runSchedule(world, window.time)
       window.step = next - window.time
       window.time = next
+      if (captureFrame) {
+        const others = world.query(Position).toArray().filter(entity => entity !== player)
+        window.scheduleFrames.push({
+          time: next,
+          others: others.map(entity => ({entity, x: entity.get(Position).x}))
+        })
+        captureFrame = false
+      }
       requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)
@@ -347,6 +361,53 @@ try {
   assert.equal(loads, 3);
   assert.deepEqual(errors, []);
   console.log('An incompatible edit restarted once and the next hot update worked.');
+
+  mkdirSync(join(root, 'comets'));
+  write('comets/traits.ts', "import {trait} from 'koota'; export const Comet = trait()");
+  write(
+    'comets/actions.ts',
+    `
+    import {createActions} from 'koota'
+    import {Position} from '../traits'
+    import {Comet} from './traits'
+    export const comets = createActions(world => ({
+      launch: () => world.spawn(Comet, Position)
+    }))
+  `
+  );
+  write(
+    'comets/systems.ts',
+    `
+    import {system} from 'koota'
+    import {Position} from '../traits'
+    import {comets} from './actions'
+    import {Comet} from './traits'
+    export const fly = system((world, time) => {
+      const comet = world.queryFirst(Comet) ?? comets(world).launch()
+      comet.set(Position, {x: time})
+      return time
+    })
+  `
+  );
+  const withComets = "import {fly} from './comets/systems'";
+  await edit('schedule.ts', schedule('advance, fly', withComets));
+  await page.waitForFunction('scheduleFrames.length === 1');
+  await page.getByText('Players/0/2/reset').waitFor();
+  await edit('schedule.ts', schedule('fly, advance', withComets));
+  await page.waitForFunction('scheduleFrames.length === 2');
+  const [afterAdvance, beforeAdvance] =
+    await page.evaluate<{ time: number; others: { entity: number; x: number }[] }[]>(
+      'scheduleFrames'
+    );
+  assert.equal(afterAdvance.others.length, 1);
+  const [comet] = afterAdvance.others;
+  assert.equal(comet.x, afterAdvance.time);
+  assert.deepEqual(beforeAdvance.others, [{ entity: comet.entity, x: beforeAdvance.time - 4 }]);
+  assert.ok(beforeAdvance.time > afterAdvance.time);
+  assert.equal(await page.evaluate('game.read().x'), 30);
+  assert.equal(loads, 3);
+  assert.deepEqual(errors, []);
+  console.log('A new domain spawned once and the first frame used each new system order.');
 
   await page.evaluate('startWorker()');
   await page.waitForFunction('workerState.value === 11');
