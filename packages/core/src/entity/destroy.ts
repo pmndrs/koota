@@ -160,6 +160,9 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       if (ctx.dyingNeedsBatch) {
         if (ctx.dyingOwnsTargets) queueOwnedTargets(ctx, entity, dying, count);
         removeMixedTraits(ctx, entity, dying, count);
+      } else if (ctx.subscribedQueryCount > 1) {
+        // Every exit of the entity is told together, so their callbacks run in order.
+        batchQueryUpdates(ctx, entity, removeDyingTraits, dying, count);
       } else removeDyingTraits(ctx, entity, dying, count);
       releaseDyingRow(ctx.archetypes, entity);
       freeEntity(ctx.entityIndex, entity);

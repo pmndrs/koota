@@ -243,6 +243,30 @@ function moveTrait(
   return false;
 }
 
+/** Gives a trait the storage a saved world had chosen for it, before the world holds any entity. */
+export function restoreStorage(ctx: WorldContext, instance: TraitInstance, to: TraitStorage) {
+  if (instance.context.storage !== to) moveTrait(ctx, instance, to);
+}
+
+/**
+ * The reviews that wait for the app's next change, each as the trait it is for, or undefined for
+ * the review of the tables. A saved world keeps them, since they decide when rows next move.
+ */
+export function listWaitingReviews(ctx: WorldContext): (TraitInstance | undefined)[] {
+  return ctx.atChange.map((work) => {
+    for (const trait of ctx.traits) {
+      const instance = getTraitInstance(ctx.traitInstances, trait)!;
+      if (instance.context.review === work) return instance;
+    }
+    return undefined;
+  });
+}
+
+/** Has a review wait for the app's next change again, as it did in a saved world. */
+export function awaitReview(ctx: WorldContext, instance: TraitInstance | undefined) {
+  runAtChange(ctx, instance === undefined ? reviewGraphFragmentation : automaticReview(instance));
+}
+
 /** Whether a trait is a tag in tables that the trait domain may move. */
 function isMovableTag(instance: TraitInstance): boolean {
   const context = instance.context;

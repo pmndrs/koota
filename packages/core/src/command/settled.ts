@@ -13,6 +13,11 @@ export function needsNotification(listeners: Iterable<object>): boolean {
   return false;
 }
 
+/** Whether a stored listener stands in for a callback wrapped by whenSettled. */
+export function isSettledListener(listener: object): boolean {
+  return settledListeners.has(listener);
+}
+
 /**
  * Wrap a hook callback to read the world once its pending structural changes have applied.
  * Reuse the same wrapper across subscriptions to coalesce their notifications per world.

@@ -33,12 +33,17 @@ function ensureQuerySubscriptions(query: QueryInstance, added: boolean): QuerySu
   // A query without a list starts to work out who enters and leaves it.
   watchQuery(query.ctx, query);
   const subs = (query[key] = Object.assign(new Map<QuerySubscriber, QuerySubscription>(), {
+    query,
     dependents: undefined,
     delivery: undefined,
+    ordered: undefined,
   }));
   if (!(added ? query.removeSubscriptions : query.addSubscriptions)) countSubscribedQuery(query, 1);
   return subs;
 }
+
+/** Counts every callback attached to a query, in any world, so each knows its place. */
+let attached = 0;
 
 /** Attaches a callback to the enter or exit hook of a query instance. */
 export function subscribeQueryInstance(
@@ -49,17 +54,38 @@ export function subscribeQueryInstance(
   const subs = ensureQuerySubscriptions(query, added);
   let subscription = subs.get(callback);
   if (!subscription) {
-    subscription = { callback };
+    subscription = { callback, order: attached++, added };
     subs.set(callback, subscription);
     subs.delivery = subs.size === 1 ? subscription : undefined;
+    subs.ordered = undefined;
   }
   return () => {
     if (subs.get(callback) !== subscription) return;
     subscription.callback = undefined;
     subs.delete(callback);
     subs.delivery = subs.size === 1 ? subs.values().next().value : undefined;
-    releaseSubscriptions(query, added, subs);
+    subs.ordered = undefined;
+    releaseSubscriptions(subs.query, added, subs);
   };
+}
+
+/**
+ * Hands a query the subscriptions another instance of the same query had. A load makes every
+ * query anew, and the callbacks attached before it keep their places and their unsubscribers.
+ */
+export function adoptQuerySubscriptions(
+  query: QueryInstance,
+  added: boolean,
+  subs: QuerySubscriptions
+) {
+  const key = added ? 'addSubscriptions' : 'removeSubscriptions';
+  watchQuery(query.ctx, query);
+  const counted = query.addSubscriptions !== null || query.removeSubscriptions !== null;
+  subs.query = query;
+  subs.dependents = query[key]?.dependents;
+  subs.ordered = undefined;
+  query[key] = subs;
+  if (!counted) countSubscribedQuery(query, 1);
 }
 
 function releaseSubscriptions(query: QueryInstance, added: boolean, subs: QuerySubscriptions) {

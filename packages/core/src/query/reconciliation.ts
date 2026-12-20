@@ -82,7 +82,8 @@ export function reconcileMove(
     let subscribed = 0;
     for (let i = 0; i < added.length; i++) subscribed += added[i].subscribedQueryCount;
     for (let i = 0; i < removed.length; i++) subscribed += removed[i].subscribedQueryCount;
-    if (subscribed !== 0 && hasKeptQueries(added, removed)) {
+    // Several subscribed queries are told together, so their callbacks run in order.
+    if (subscribed > 1 || (subscribed !== 0 && hasKeptQueries(added, removed))) {
       return batchQueryUpdates(ctx, entity, reconcileMove, added, removed);
     }
   }
@@ -735,7 +736,8 @@ export function reconcileTraitQueries(
   if (
     instance.subscribedQueryCount !== 0 &&
     ctx.queryRoot === undefined &&
-    (instance.anchorRelations.length !== 0 ||
+    (instance.subscribedQueryCount > 1 ||
+      instance.anchorRelations.length !== 0 ||
       (instance.queries.length + instance.trackingQueries.length > 1 &&
         instance.keptQueryCount + instance.trackingQueries.length !== 0))
   ) {

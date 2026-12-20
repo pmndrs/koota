@@ -114,28 +114,47 @@ function propagate(ctx: WorldContext, entity: Entity, subs: QuerySubscriptions) 
   if (subs.size) queueQueryEvent(ctx, subs, entity);
 }
 
-/** Share one snapshot across events until the subscriptions change. Removed ones cancel in place. */
-function snapshotSubscriptions(subs: QuerySubscriptions): QuerySubscription {
-  const snapshot = Array.from(subs.values());
-  return {
-    callback(entity) {
-      for (let i = 0; i < snapshot.length; i++) snapshot[i].callback?.(entity);
-    },
-  };
+/** Whether one event of an update is told before another. Exits come first, then callbacks in the order they attached. */
+function comesBefore(a: QuerySubscription, b: QuerySubscription): boolean {
+  return a.added === b.added ? a.order < b.order : b.added;
+}
+
+/** Subscriptions are told in their order. One list serves every event until they change. */
+function orderSubscriptions(subs: QuerySubscriptions): QuerySubscription[] {
+  return Array.from(subs.values()).sort((a, b) => a.order - b.order);
 }
 
 /* A batch waits for all its queries to reconcile. A nested write waits for its turn in the log. */
 function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
-  const subscription = (subs.delivery ??= snapshotSubscriptions(subs));
+  const one = subs.delivery;
+  if (one !== undefined) {
+    if (ctx.queryRoot === undefined) {
+      deliverQueryEvent(ctx, one, entity);
+      return;
+    }
+    const events = ctx.queryEvents;
+    const count = ctx.queryEventCount;
+    events[count] = one;
+    events[count + 1] = entity;
+    ctx.queryEventCount = count + 2;
+    return;
+  }
+  queueOrderedEvents(ctx, (subs.ordered ??= orderSubscriptions(subs)), entity);
+}
+
+/** A query with several subscriptions tells each in its order. */
+function queueOrderedEvents(ctx: WorldContext, subscriptions: QuerySubscription[], entity: Entity) {
   if (ctx.queryRoot === undefined) {
-    deliverQueryEvent(ctx, subscription, entity);
+    for (let i = 0; i < subscriptions.length; i++) deliverQueryEvent(ctx, subscriptions[i], entity);
     return;
   }
   const events = ctx.queryEvents;
-  const count = ctx.queryEventCount;
-  events[count] = subscription;
-  events[count + 1] = entity;
-  ctx.queryEventCount = count + 2;
+  let count = ctx.queryEventCount;
+  for (let i = 0; i < subscriptions.length; i++) {
+    events[count++] = subscriptions[i];
+    events[count++] = entity;
+  }
+  ctx.queryEventCount = count;
 }
 
 function deliverQueryEvent(ctx: WorldContext, subscription: QuerySubscription, entity: Entity) {
@@ -152,9 +171,29 @@ function applyQueryEvent(
   subscription.callback?.(entity);
 }
 
+/**
+ * The events of one update are told in the order of their callbacks, whatever order the queries
+ * were reconciled in. A callback keeps the order its own events came in.
+ */
+function orderQueryEvents(events: unknown[], start: number, end: number) {
+  for (let i = start + 2; i < end; i += 2) {
+    const subscription = events[i] as QuerySubscription;
+    const entity = events[i + 1];
+    let at = i;
+    while (at > start && comesBefore(subscription, events[at - 2] as QuerySubscription)) {
+      events[at] = events[at - 2];
+      events[at + 1] = events[at - 1];
+      at -= 2;
+    }
+    events[at] = subscription;
+    events[at + 1] = entity;
+  }
+}
+
 function publishQueryEvents(ctx: WorldContext, start: number) {
   const events = ctx.queryEvents;
   const end = ctx.queryEventCount;
+  if (end - start > 2) orderQueryEvents(events, start, end);
   let failure: { error: unknown } | undefined;
   for (let i = start; i < end; i += 2) {
     try {

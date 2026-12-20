@@ -50,10 +50,21 @@ export type QueryInputs = {
 };
 
 /** A queued event keeps this record, so unsubscribing cancels the delivery. */
-export type QuerySubscription = { callback: QuerySubscriber | undefined };
+export type QuerySubscription = {
+  callback: QuerySubscriber | undefined;
+  /** Its place among the callbacks told of one update, which is the order they were attached in. */
+  order: number;
+  /** An exit is told before an enter. */
+  added: boolean;
+};
 
 export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
+  /** The instance they are attached to. A load hands them to the instance it makes anew. */
+  query: QueryInstance;
+  /** The one subscription, when there is one. */
   delivery: QuerySubscription | undefined;
+  /** Several subscriptions in the order they are told, made when an event first needs it. */
+  ordered: QuerySubscription[] | undefined;
   dependents: QuerySubscriber[] | undefined;
 };
 export type QueryUnsubscriber = () => void;

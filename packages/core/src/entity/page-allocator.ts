@@ -35,6 +35,57 @@ export function leasePage(allocator: PageAllocator, owner: WorldContext): number
   return pageId;
 }
 
+/** Makes free pages until the allocator has made `count` of them. */
+function makePages(allocator: PageAllocator, count: number) {
+  while (allocator.generations.length < count) {
+    allocator.freePages.push(allocator.generations.length);
+    allocator.generations.push(new Uint8Array(PAGE_SIZE));
+    for (let i = 0; i < PAGE_SIZE; i++) allocator.sparse.push(0x3fffffff);
+  }
+}
+
+/**
+ * Leases one given page for a world that is loaded from a save, which has to hold the ids it held.
+ * A page the allocator never made is made, along with the free pages before it.
+ */
+export function leasePageAt(allocator: PageAllocator, owner: WorldContext, pageId: number) {
+  makePages(allocator, pageId + 1);
+  const free = allocator.freePages.indexOf(pageId);
+  if (free === -1) {
+    throw new Error('Koota: [LOAD_PAGES] Another world holds an entity page of the saved world.');
+  }
+  allocator.freePages.splice(free, 1);
+  allocator.sparse.fill(0x3fffffff, pageId * PAGE_SIZE, (pageId + 1) * PAGE_SIZE);
+  allocator.pageOwners[pageId] = owner;
+}
+
+/**
+ * Puts the free pages back as a save had them, so the pages a world leases next and the handles
+ * it gives out there are the ones it would have had. `pages` is the saved free list, `generations`
+ * the generations of each and `count` how many pages the allocator had made. A page made since
+ * then is free again as a page never made, and those are leased lowest first after the saved ones.
+ */
+export function writeFreePages(
+  allocator: PageAllocator,
+  pages: readonly number[],
+  generations: readonly ArrayLike<number>[],
+  count: number
+) {
+  makePages(allocator, count);
+  const free = allocator.freePages;
+  const saved = new Set(pages);
+  const others = free.filter((page) => !saved.has(page)).sort((a, b) => b - a);
+  for (const page of others) if (page >= count) allocator.generations[page].fill(0);
+  free.length = 0;
+  for (const page of others) free.push(page);
+  for (let i = 0; i < pages.length; i++) {
+    // A saved free page another world holds now is not free to give.
+    if (allocator.pageOwners[pages[i]] != null) continue;
+    allocator.generations[pages[i]].set(generations[i]);
+    free.push(pages[i]);
+  }
+}
+
 /** Advance four byte generations per word. Masking their high bits prevents carries between ids. */
 export function releasePage(allocator: PageAllocator, pageId: number): void {
   const words = new Uint32Array(allocator.generations[pageId].buffer);
