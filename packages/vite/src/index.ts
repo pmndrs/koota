@@ -7,9 +7,14 @@ import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
 
+type BeforeReloadEvent = CustomEvent<{ url: string; reason: string }>;
+
 declare global {
   interface WindowEventMap {
-    'koota:beforeReload': CustomEvent<{ url: string; reason: string }>;
+    'koota:beforeReload': BeforeReloadEvent;
+  }
+  interface WorkerGlobalScopeEventMap {
+    'koota:beforeReload': BeforeReloadEvent;
   }
 }
 
@@ -28,7 +33,7 @@ export function koota(): Plugin {
       return environment.config.consumer === 'client' && environment.config.server.hmr !== false;
     },
     configureServer(server) {
-      // Only the client that found an incompatible edit needs a fresh world.
+      // Keep the reload local to the page or worker that requested it.
       server.environments.client.hot.on('koota:reload', (_, client) => {
         client.send({ type: 'full-reload', path: '*' });
       });

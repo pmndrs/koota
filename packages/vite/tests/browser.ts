@@ -97,6 +97,29 @@ try {
   write('traits.ts', traits('x:0'));
   write('logic.ts', logic(1));
   write('world.ts', setup(1));
+  const workerLogic = (speed: number, x = '0') => `
+    import {system, trait} from 'koota'
+    export const Position = trait({x:${x}})
+    export const step = system(world => world.get(Position).x + ${speed})
+  `;
+  write('worker-logic.ts', workerLogic(1));
+  write(
+    'worker.ts',
+    `
+    import {createWorld} from 'koota'
+    import {Position, step} from './worker-logic'
+    const world = createWorld()
+    world.add(Position({x:10}))
+    globalThis.addEventListener('koota:beforeReload', event => {
+      event.preventDefault()
+      postMessage({ request: event.detail, saved: step(world) })
+    }, { once: true })
+    import.meta.hot.on('vite:beforeFullReload', () => postMessage({ reload: true }))
+    const report = () => postMessage({ value: step(world) })
+    import.meta.hot.on('vite:afterUpdate', report)
+    report()
+  `
+  );
   write(
     'events.ts',
     `
@@ -119,6 +142,11 @@ try {
       <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
     )
     const schedule = [move, advance]
+    window.startWorker = () => {
+      window.workerState = {}
+      const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+      worker.onmessage = ({data}) => Object.assign(window.workerState, data)
+    }
     import.meta.hot.on('vite:beforeFullReload', () => {
       sessionStorage.setItem('savedTime', String(window.time))
     })
@@ -267,6 +295,28 @@ try {
   assert.equal(loads, 2);
   assert.deepEqual(errors, []);
   console.log('An incompatible edit restarted once and the next hot update worked.');
+
+  await page.evaluate('startWorker()');
+  await page.waitForFunction('workerState.value === 11');
+  write('worker-logic.ts', workerLogic(2));
+  await page.waitForFunction('workerState.value === 12');
+  await edit('worker-logic.ts', workerLogic(3, '"host"'));
+  await page.waitForFunction('workerState.request');
+  assert.match(await page.evaluate<string>('workerState.request.url'), /worker-logic\.ts/);
+  assert.match(await page.evaluate<string>('workerState.request.reason'), /incompatible field "x"/);
+  assert.equal(await page.evaluate('workerState.saved'), 12);
+  assert.equal(await page.evaluate('workerState.reload'), undefined);
+  assert.equal(restarts.length, 1);
+
+  // Without a host, Vite notifies the worker and leaves its owner alone.
+  write('worker-logic.ts', workerLogic(4, '"reset"'));
+  await page.waitForFunction('workerState.reload');
+  assert.match(restarts[1], /Restart the worker/);
+  write('worker-logic.ts', workerLogic(5));
+  await page.waitForFunction('workerState.value === 15');
+  assert.equal(loads, 2);
+  assert.deepEqual(errors, []);
+  console.log('A worker kept its world and could hand off a restart without reloading the page.');
 } finally {
   await browser.close();
   await server.close();

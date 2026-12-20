@@ -12,7 +12,7 @@ export default defineConfig({ plugins: [koota()] })
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
 
-**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. If an edit requires a fresh world, Koota requests a full reload from Vite unless the host takes over. This restarts the app's schedule and frontend together and discards the current session. For a syntax error or a thrown action initializer, correct the code and save again.
+**Keep playing whenever the current world can run the new code.** Compatible edits preserve the simulation. If an edit requires a fresh world, Vite reloads the affected page by default. In a worker, the [owner handles the restart](#owning-the-restart). For a syntax error or a thrown action initializer, correct the code and save again.
 
 ## Edit a running system
 
@@ -124,9 +124,9 @@ React’s `useTrait` reads the migrated record even if the game is paused. Remov
 
 ## Owning the restart
 
-By default, Koota asks Vite to reload only the affected page. If your app saves progress on Vite's `vite:beforeFullReload` event, that handler still runs.
+Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
 
-If a host owns the game lifecycle, it can handle `koota:beforeReload` on the game window. The event's `detail` contains the module `url` and the `reason`. For example, a shell that embeds a game in a same-origin iframe can replace just that frame.
+By default, Vite reloads only the affected page and runs any `vite:beforeFullReload` handlers. A shell that embeds a game in a same-origin iframe can replace just that frame.
 
 ```ts
 // In the shell, attach on each frame load.
@@ -138,7 +138,19 @@ frame.addEventListener('load', () => {
 })
 ```
 
-Call `preventDefault()` synchronously to take responsibility for the restart. Koota leaves the previous definitions available while the host saves progress and starts a fresh game. A world reset alone keeps the old module definitions. This event covers only restarts requested by Koota.
+In a module worker, Vite runs the same reload handlers. Koota warns and keeps the previous definitions. To let the owner recreate the worker, forward the request using your app's message protocol.
+
+```ts
+// simulation-worker.ts
+/// <reference types="koota/vite" />
+
+globalThis.addEventListener('koota:beforeReload', (event) => {
+  event.preventDefault()
+  postMessage({ type: 'restart', ...event.detail })
+})
+```
+
+Koota sends no messages to the parent on its own. The event covers only restarts requested by Koota.
 
 ## Setup and cleanup
 

@@ -1286,7 +1286,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [koota()] })
 ```
 
-With React, use `plugins: [react(), koota()]`. Keep the schedule separate from your systems. Compatible system, action and trait edits keep the game running. If an edit needs a fresh world, Vite reloads the page automatically. [The app can take over the restart](docs/frameworks/vite.md#owning-the-restart).
+With React, use `plugins: [react(), koota()]`. Keep the schedule separate from your systems. Compatible system, action and trait edits keep the game running. If an edit needs a fresh world, Vite reloads the affected page. In a worker, Koota warns and leaves the restart to the worker's owner. [Your app can handle restarts in either environment](docs/frameworks/vite.md#owning-the-restart).
 
 In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 

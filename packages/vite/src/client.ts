@@ -76,8 +76,13 @@ export function begin(hot: HotContext, url: string) {
       cancelable: true,
       detail: { url, reason: error.message },
     });
-    if (!window.dispatchEvent(request)) return;
-    console.warn('[koota] Restarting with a fresh world.', error.message);
+    if (!globalThis.dispatchEvent(request)) return;
+    console.warn(
+      typeof document === 'undefined'
+        ? '[koota] Restart the worker to apply this edit.'
+        : '[koota] Restarting with a fresh world.',
+      error.message
+    );
     hot.send('koota:reload');
   }
 
