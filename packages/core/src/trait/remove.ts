@@ -42,6 +42,11 @@ import { dropEntityMembership, holdsTrait, joinRemovalWords } from './membership
 import { getTraitInstance } from './registry';
 import type { Trait, TraitInstance } from './types';
 
+/**
+ * Removes one trait from an entity. A quiet trait stored by entity id is removed here. The
+ * deferred, table and loud paths are functions of their own, which keeps this one small enough to
+ * inline into its callers.
+ */
 export function removeOneTrait(
   ctx: WorldContext,
   entity: Entity,
@@ -49,28 +54,52 @@ export function removeOneTrait(
 ) {
   if (assertsEnabled) assertAllocatedOrWorldDestroyed(ctx, entity);
   if (ctx.deferDepth !== 0) {
-    const plain = typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait';
-    deferCommand(ctx, plain ? applyDetachTrait : applyRemoveOne, entity, trait, undefined);
+    deferRemoveOne(ctx, entity, trait);
     return;
   }
   if (!ctx.unsettled && typeof trait === 'function') {
     const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
     if (instance === undefined) return;
-    if (instance.trait[$internal].kind === 'trait' && isTraitQuiet(instance)) {
+    const context = instance.context;
+    if (context.kind === 'trait' && isTraitQuiet(instance)) {
       const eid = getEntityId(entity);
-      if (instance.splits) {
-        if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) {
-          removeTableTrait(ctx, entity, instance);
-          if (ctx.unsettled) settleWorld(ctx);
-        }
-      } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) {
-        const remove = instance.context.remove;
+      if (instance.splits) removeQuietTableTrait(ctx, entity, eid, instance);
+      else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) {
+        const remove = context.remove;
         if (remove !== noop) remove(eid, instance.store);
         dropEntityMembership(eid, instance);
       }
       return;
     }
   }
+  removeOneLoud(ctx, entity, trait);
+}
+
+function deferRemoveOne(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | RelationPair | Identifier | IdentifierPair
+) {
+  const plain = typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait';
+  deferCommand(ctx, plain ? applyDetachTrait : applyRemoveOne, entity, trait, undefined);
+}
+
+function removeQuietTableTrait(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  instance: TraitInstance
+) {
+  if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) return;
+  removeTableTrait(ctx, entity, instance);
+  if (ctx.unsettled) settleWorld(ctx);
+}
+
+function removeOneLoud(
+  ctx: WorldContext,
+  entity: Entity,
+  trait: Trait | RelationPair | Identifier | IdentifierPair
+) {
   runRootCommand(ctx, applyRemoveOne, entity, trait, undefined);
 }
 

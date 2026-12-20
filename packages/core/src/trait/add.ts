@@ -38,32 +38,55 @@ import { hasTraitMembership, holdEntityMembership, holdsTrait } from './membersh
 import { getTraitInstance, registerTrait } from './registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from './types';
 
+/**
+ * Adds one trait to an entity. A quiet trait stored by entity id is written here. The deferred,
+ * table and loud paths are functions of their own, which keeps this one small enough to inline
+ * into its callers.
+ */
 export function addOneTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   if (assertsEnabled) assertEntityAllocated(ctx, entity);
-  const tuple = Array.isArray(config);
-  const trait = tuple ? config[0] : config;
-  const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
   if (ctx.deferDepth !== 0) {
-    if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
-    deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
+    deferAddOne(ctx, entity, config);
     return;
   }
-  if (plain && !ctx.unsettled && trait[$internal].direct && (!tuple || config[1] === undefined)) {
-    const instance = getTraitInstance(ctx.traitInstances, trait);
+  if (!ctx.unsettled && typeof config === 'function') {
+    const instance = getTraitInstance(ctx.traitInstances, config);
     if (instance !== undefined && isTraitQuiet(instance)) {
-      const eid = getEntityId(entity);
-      if (instance.splits) {
-        if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) {
-          addTableTrait(ctx, entity, instance, undefined);
-          if (ctx.unsettled) settleWorld(ctx);
+      const context = instance.context;
+      // A machine state stores directly too, and entering it is a transition.
+      if (context.kind === 'trait' && context.direct) {
+        const eid = getEntityId(entity);
+        if (instance.splits) addQuietTableTrait(ctx, entity, eid, instance);
+        else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
+          const add = context.add;
+          if (add !== noop) add(ctx, eid, instance.store, undefined);
+          holdEntityMembership(eid, instance);
         }
-      } else if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) === 0) {
-        const add = instance.context.add;
-        if (add !== noop) add(ctx, eid, instance.store, undefined);
-        holdEntityMembership(eid, instance);
+        return;
       }
-      return;
     }
+  }
+  addOneLoud(ctx, entity, config);
+}
+
+function deferAddOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  const trait = Array.isArray(config) ? config[0] : config;
+  if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
+  const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
+  deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
+}
+
+function addQuietTableTrait(ctx: WorldContext, entity: Entity, eid: number, instance: TraitInstance) {
+  if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) return;
+  addTableTrait(ctx, entity, instance, undefined);
+  if (ctx.unsettled) settleWorld(ctx);
+}
+
+function addOneLoud(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+  // A trait called with no value adds like the bare trait.
+  if (Array.isArray(config) && config[1] === undefined && typeof config[0] === 'function') {
+    addOneTrait(ctx, entity, config[0] as ConfigurableTrait);
+    return;
   }
   runRootCommand(ctx, applyAddOne, entity, config, undefined);
 }
