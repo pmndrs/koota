@@ -1305,6 +1305,8 @@ With React, use `plugins: [react(), koota()]`.
 
 Use TypeScript 7.1.1-rc or later and keep one initialized world in scope. The [compiler](docs/frameworks/vite.md#compiling-for-isolated-worlds) turns `player.get(Health)` into `world.get(player, Health)`. For JavaScript or HMR alone, use `koota({ isolated: false })`.
 
+React components in `.tsx` files compile as they are. For Svelte, add `@sveltejs/ts-content-mapper` to the `contentMappers` of your `tsconfig.json` so the plugin can [compile components](docs/frameworks/vite.md#svelte-components) as well.
+
 In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
 
 #### Hot module replacement (HMR)

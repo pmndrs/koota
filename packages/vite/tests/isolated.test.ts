@@ -10,11 +10,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { build } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { build, type PluginOption } from 'vite';
 import { expect, it } from 'vitest';
 import { koota } from '../src/index';
 
-async function run(source: string | Record<string, string>, plugins = koota()) {
+async function run(source: string | Record<string, string>, plugins: PluginOption = koota()) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-isolated-')));
   try {
     mkdirSync(join(root, 'node_modules'));
@@ -23,6 +24,14 @@ async function run(source: string | Record<string, string>, plugins = koota()) {
       join(root, 'node_modules/koota'),
       'dir'
     );
+    for (const name of ['svelte', '@sveltejs/ts-content-mapper', 'typescript']) {
+      mkdirSync(dirname(join(root, 'node_modules', name)), { recursive: true });
+      symlinkSync(
+        resolve(import.meta.dirname, '../node_modules', name),
+        join(root, 'node_modules', name),
+        'dir'
+      );
+    }
     const files = typeof source === 'string' ? { 'main.ts': source } : source;
     const entry = 'main.ts' in files ? 'main.ts' : 'main.js';
     if (entry === 'main.ts' && !('tsconfig.json' in files))
@@ -46,7 +55,7 @@ async function run(source: string | Record<string, string>, plugins = koota()) {
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins,
+      plugins: [plugins],
       build: {
         minify: false,
         lib: { entry: join(root, entry), formats: ['es'], fileName: () => 'main.mjs' },
@@ -55,7 +64,11 @@ async function run(source: string | Record<string, string>, plugins = koota()) {
     const file = join(root, 'dist/main.mjs');
     // An earlier shared world in the test runner can mask a missed entity call.
     return {
-      result: JSON.parse(execFileSync(process.execPath, [file], { encoding: 'utf8' })),
+      result: JSON.parse(
+        execFileSync(process.execPath, ['--import', resolve(import.meta.dirname, 'dom.mjs'), file], {
+          encoding: 'utf8',
+        })
+      ),
       code: readFileSync(file, 'utf8'),
     };
   } finally {
@@ -220,6 +233,70 @@ it('keeps world methods portable across a package boundary', async () => {
   };
   expect((await run(app, [])).result).toEqual([2, true]);
   expect((await run(app)).result).toEqual([2, false]);
+});
+
+it('compiles entity calls in the script and markup of a Svelte component', async () => {
+  const mapped = (contentMappers: object[]) => ({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { module: 'esnext', moduleResolution: 'bundler', strict: true },
+      contentMappers,
+      include: ['*.ts', '*.svelte'],
+    }),
+    'game.ts': `
+      import { createWorld, trait, relation } from 'koota'
+      export const Health = trait({ hp: 3 })
+      export const Parent = relation()
+      export const world = createWorld()
+    `,
+    'App.svelte': `
+      <script lang="ts">
+        import type { Entity } from 'koota'
+        import { Health, Parent, world } from './game'
+        let { player, pet }: { player: Entity; pet?: Entity } = $props()
+        const start = player.get(Health)!.hp
+        function hit() {
+          const hp = player.get(Health)!.hp - 1
+          player.set(Health, { hp })
+          pet?.set(Health, { hp })
+        }
+      </script>
+      <button onclick={hit}>hit</button>
+      <p>{start} {player.has(Health)} {pet?.targetFor(Parent)?.get(Health)?.hp} {pet?.id() === player.id()}</p>
+      {#each world.query(Health) as entity}<i>{entity.get(Health)!.hp}</i>{/each}
+    `,
+    'main.ts': `
+      import { flushSync, mount } from 'svelte'
+      import App from './App.svelte'
+      import { Health, Parent, world } from './game'
+      function play(pet: boolean) {
+        const player = world.spawn(Health)
+        const target = document.createElement('div')
+        mount(App, { target, props: { player, pet: pet ? world.spawn(Health, Parent(player)) : undefined } })
+        flushSync()
+        target.querySelector('button')!.click()
+        const result = [target.textContent, world.query(Health).map((e) => e.get(Health)!.hp)]
+        world.reset()
+        return result
+      }
+      console.log(JSON.stringify({
+        patched: Object.hasOwn(Number.prototype, 'get'),
+        games: [play(false), play(true)],
+      }))
+    `,
+  });
+  const app = mapped([{ package: '@sveltejs/ts-content-mapper' }]);
+  const plain = await run(app, [svelte()]);
+  expect(plain.result).toEqual({
+    patched: true,
+    games: [
+      ['hit 3 true  false 3', [2]],
+      ['hit 3 true 3 false 33', [2, 2]],
+    ],
+  });
+  const isolated = await run(app, [svelte(), koota()]);
+  expect(isolated.result).toEqual({ ...plain.result, patched: false });
+  // A component TypeScript cannot read would call methods that isolated ids lack.
+  await expect(run(mapped([]), [svelte(), koota()])).rejects.toThrow(/content mapper/);
 });
 
 it('keeps JavaScript usable without a TypeScript project in shared mode', async () => {

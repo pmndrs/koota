@@ -254,7 +254,34 @@ For calls that need a world, keep exactly one `World` in scope. Pass it as a par
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler rejects untyped method calls with entity method names, indexed access and destructuring of entity methods.
 
-The plugin compiles TypeScript files under the Vite root. In dependencies, framework templates and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+
+### Svelte components
+
+The plugin compiles the script and markup of a component when TypeScript can read it through a [content mapper](https://github.com/sveltejs/language-tools/tree/master/packages/typescript-content-mapper). For Svelte, install `@sveltejs/ts-content-mapper` and add it to the `tsconfig.json` that includes your components.
+
+```json
+{
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}
+```
+
+```svelte
+<script lang="ts">
+  import type { Entity } from 'koota'
+  import { Health } from './traits'
+  import { world } from './world'
+
+  let { player }: { player: Entity } = $props()
+</script>
+
+<!-- Compiles to world.destroy(player) and world.has(player, Health) -->
+<button onclick={() => player.destroy()}>Remove</button>
+<p>{player.has(Health)}</p>
+```
+
+The same rules apply as in TypeScript. Keep one `World` in scope of the component, such as an import or `const world = useWorld()`. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` file fails the build instead of calling entity methods that isolated worlds do not provide.
 
 Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.
 
