@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from '@react-three/drei';
 import type { Entity } from 'koota';
-import { useQuery } from 'koota/react';
+import { useQuery, useWorld } from 'koota/react';
 import { Position, Rotation } from '../../transform';
 import { captureRef } from '../capture-ref';
 import { Camera } from '../../camera/traits';
@@ -11,5 +11,6 @@ export function CameraRenderer() {
 }
 
 function CameraView({ entity }: { entity: Entity }) {
-  return <PerspectiveCamera ref={captureRef(entity)} makeDefault fov={70} />;
+  const world = useWorld();
+  return <PerspectiveCamera ref={captureRef(world, entity)} makeDefault fov={70} />;
 }
