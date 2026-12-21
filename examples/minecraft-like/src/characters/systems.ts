@@ -1,4 +1,4 @@
-import { Not, R, Self, system } from 'koota';
+import { Global, Not, R, Self, system } from 'koota';
 import { Quaternion, Vector3 } from 'three';
 import { Camera, Follows, IsFirstPerson } from '../camera/traits';
 import { IsGrounded, Velocity } from '../physics/traits';
@@ -17,11 +17,9 @@ const UP = new Vector3(0, 1, 0);
 const targetRotation = new Quaternion();
 
 export const updateCharacterController = system((world) => {
-  const { delta } = world.get(Time)!;
-
   world
-    .query(R(CharacterController, Input), Rotation, Velocity, Self)
-    .each((controller, input, rotation, velocity, entity) => {
+    .query(R(CharacterController, Input, Global(Time)), Rotation, Velocity, Self)
+    .each((controller, input, { delta }, rotation, velocity, entity) => {
       const hasInput = input.x !== 0 || input.y !== 0;
       const targetX = input.x * controller.maxSpeed;
       const targetZ = -input.y * controller.maxSpeed;

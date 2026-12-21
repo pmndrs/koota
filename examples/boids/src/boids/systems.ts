@@ -1,4 +1,4 @@
-import { R, Self, system } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { vec3 } from 'math';
 import { Pointer } from '../input/traits';
 import { NeighborOf } from '../neighbors/traits';
@@ -72,19 +72,20 @@ export const applyAlignment = system((world) => {
 });
 
 export const followAirCurrents = system((world) => {
-  const time = world.get(Time)!.current / 1000;
-  world.query(Acceleration, R(Position)).each(({ value: acceleration }, { value: position }) => {
-    acceleration.$0 += 2.5 * Math.cos(position.$1 / 30 + time * 0.2);
-    acceleration.$1 += 2.5 * Math.sin(position.$0 / 30 - time * 0.2);
-  });
+  world
+    .query(Acceleration, R(Position, Global(Time)))
+    .each(({ value: acceleration }, { value: position }, { current }) => {
+      const time = current / 1000;
+      acceleration.$0 += 2.5 * Math.cos(position.$1 / 30 + time * 0.2);
+      acceleration.$1 += 2.5 * Math.sin(position.$0 / 30 - time * 0.2);
+    });
 });
 
 export const avoidEdges = system((world) => {
-  const { radius } = world.get(FlockBounds)!;
   const { edgeStrength } = flockSettings;
   world
-    .query(Acceleration, R(Position, Velocity))
-    .each(({ value: acceleration }, { value: position }, { value: velocity }) => {
+    .query(Acceleration, R(Position, Velocity, Global(FlockBounds)))
+    .each(({ value: acceleration }, { value: position }, { value: velocity }, { radius }) => {
       const px = position.$0;
       const py = position.$1;
       const pz = position.$2;
@@ -131,18 +132,14 @@ export const avoidEdges = system((world) => {
 });
 
 export const avoidPointer = system((world) => {
-  const pointer = world.get(Pointer);
-  if (!pointer) return;
-  const { x, y, radius } = pointer;
-  const radiusSq = radius * radius;
-
+  // Walks only while the world has a pointer.
   world
-    .query(Acceleration, R(Position, Velocity))
-    .each(({ value: acceleration }, { value: position }, { value: velocity }) => {
+    .query(Acceleration, R(Position, Velocity, Global(Pointer)))
+    .each(({ value: acceleration }, { value: position }, { value: velocity }, { x, y, radius }) => {
       let dx = position.$0 - x;
       let dy = position.$1 - y;
       const distanceSquared = dx * dx + dy * dy;
-      if (distanceSquared >= radiusSq) return;
+      if (distanceSquared >= radius * radius) return;
 
       const vx = velocity.$0;
       const vy = velocity.$1;
@@ -160,40 +157,41 @@ export const avoidPointer = system((world) => {
 });
 
 export const moveBoids = system((world) => {
-  const { delta } = world.get(Time)!;
   const { minSpeed, maxSpeed, maxAcceleration } = flockSettings;
 
-  world.query(Position, Velocity, Acceleration).each((body, motion, push) => {
-    const position = body.value;
-    const velocity = motion.value;
-    const acceleration = push.value;
-    const ax = acceleration.$0;
-    const ay = acceleration.$1;
-    const az = acceleration.$2;
-    const force = Math.hypot(ax, ay, az);
-    const step = force > maxAcceleration ? delta * (maxAcceleration / force) : delta;
+  world
+    .query(Position, Velocity, Acceleration, R(Global(Time)))
+    .each((body, motion, push, { delta }) => {
+      const position = body.value;
+      const velocity = motion.value;
+      const acceleration = push.value;
+      const ax = acceleration.$0;
+      const ay = acceleration.$1;
+      const az = acceleration.$2;
+      const force = Math.hypot(ax, ay, az);
+      const step = force > maxAcceleration ? delta * (maxAcceleration / force) : delta;
 
-    let vx = velocity.$0 + ax * step;
-    let vy = velocity.$1 + ay * step;
-    let vz = velocity.$2 + az * step;
-    acceleration.$0 = 0;
-    acceleration.$1 = 0;
-    acceleration.$2 = 0;
+      let vx = velocity.$0 + ax * step;
+      let vy = velocity.$1 + ay * step;
+      let vz = velocity.$2 + az * step;
+      acceleration.$0 = 0;
+      acceleration.$1 = 0;
+      acceleration.$2 = 0;
 
-    const speed = Math.hypot(vx, vy, vz);
-    if (speed > 0) {
-      const scale = Math.min(maxSpeed, Math.max(minSpeed, speed)) / speed;
-      vx *= scale;
-      vy *= scale;
-      vz *= scale;
-    } else {
-      vx = minSpeed;
-    }
-    velocity.$0 = vx;
-    velocity.$1 = vy;
-    velocity.$2 = vz;
-    position.$0 += vx * delta;
-    position.$1 += vy * delta;
-    position.$2 += vz * delta;
-  });
+      const speed = Math.hypot(vx, vy, vz);
+      if (speed > 0) {
+        const scale = Math.min(maxSpeed, Math.max(minSpeed, speed)) / speed;
+        vx *= scale;
+        vy *= scale;
+        vz *= scale;
+      } else {
+        vx = minSpeed;
+      }
+      velocity.$0 = vx;
+      velocity.$1 = vy;
+      velocity.$2 = vz;
+      position.$0 += vx * delta;
+      position.$1 += vy * delta;
+      position.$2 += vz * delta;
+    });
 });

@@ -1,4 +1,4 @@
-import { R, Self, system } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import { Look } from '../input/traits';
 import { Time } from '../time/traits';
@@ -46,25 +46,26 @@ export const subscribeCameraControllerSwap = system((world) => {
 const euler = new Euler(0, 0, 0, 'YXZ');
 
 export const updateFirstPersonController = system((world) => {
-  const look = world.get(Look)!;
-  if (look.yaw === 0 && look.pitch === 0) return;
+  world
+    .query(Camera, IsFirstPerson, FirstPersonController, R(Global(Look)), Self)
+    .each((controller, look, entity) => {
+      if (look.yaw === 0 && look.pitch === 0) return;
 
-  world.query(Camera, IsFirstPerson, FirstPersonController, Self).each((controller, entity) => {
-    controller.yaw += look.yaw * controller.rotateSpeed;
-    controller.pitch = MathUtils.clamp(
-      controller.pitch + look.pitch * controller.rotateSpeed,
-      -Math.PI / 2 + 0.01,
-      Math.PI / 2 - 0.01
-    );
+      controller.yaw += look.yaw * controller.rotateSpeed;
+      controller.pitch = MathUtils.clamp(
+        controller.pitch + look.pitch * controller.rotateSpeed,
+        -Math.PI / 2 + 0.01,
+        Math.PI / 2 - 0.01
+      );
 
-    const target = entity.targetFor(Follows);
-    const targetRotation = target?.get(Rotation);
+      const target = entity.targetFor(Follows);
+      const targetRotation = target?.get(Rotation);
 
-    if (target && targetRotation) {
-      targetRotation.setFromEuler(euler.set(0, controller.yaw, 0));
-      target.changed(Rotation);
-    }
-  });
+      if (target && targetRotation) {
+        targetRotation.setFromEuler(euler.set(0, controller.yaw, 0));
+        target.changed(Rotation);
+      }
+    });
 });
 
 export const applyFirstPerson = system((world) => {
@@ -82,9 +83,7 @@ const UP = new Vector3(0, 1, 0);
 const matrix = new Matrix4();
 
 export const updateOrbitController = system((world) => {
-  const look = world.get(Look)!;
-
-  world.query(IsThirdPerson, OrbitController).each((controller) => {
+  world.query(IsThirdPerson, OrbitController, R(Global(Look))).each((controller, look) => {
     const { velocity, rotateSpeed, zoomSpeed, damping } = controller;
 
     // Damping-scaled impulses preserve travel while changing coast time.
@@ -97,9 +96,7 @@ export const updateOrbitController = system((world) => {
 });
 
 export const moveOrbit = system((world) => {
-  const { delta } = world.get(Time)!;
-
-  world.query(IsThirdPerson, OrbitController).each((controller) => {
+  world.query(IsThirdPerson, OrbitController, R(Global(Time))).each((controller, { delta }) => {
     const { spherical, velocity, damping, minDistance, maxDistance } = controller;
 
     spherical.theta += velocity.theta * delta;

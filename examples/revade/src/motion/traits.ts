@@ -6,6 +6,7 @@ export const Transform = trait({
   quaternion: quat.create(),
 });
 
+// Thrust, force and damping are tuned as amounts per 60th of a second.
 export const Movement = trait({
   velocity: vec3.create(),
   force: vec3.create(),

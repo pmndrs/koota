@@ -1,4 +1,4 @@
-import { Self, system } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { Vector3 } from 'three';
 import { Camera, Follows } from '../camera/traits';
 import { Input } from '../characters/traits';
@@ -11,9 +11,7 @@ const cameraForward = new Vector3();
 const cameraRight = new Vector3();
 
 export const updatePlayerInput = system((world) => {
-  const { x, y, jump } = world.get(Controls)!;
-
-  world.query(Player, Input, Self).each((input, entity) => {
+  world.query(Player, Input, R(Global(Controls)), Self).each((input, { x, y, jump }, entity) => {
     const cameraRotation = world.queryFirst(Camera, Follows(entity), Rotation)?.get(Rotation);
 
     if (cameraRotation) {

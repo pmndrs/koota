@@ -1,4 +1,4 @@
-import { R, system } from 'koota';
+import { Global, R, system } from 'koota';
 import { DynamicDrawUsage, InstancedBufferAttribute, Matrix4 } from 'three';
 import { Position, Velocity } from '../../boids/traits';
 import { Time } from '../../time/traits';
@@ -34,7 +34,8 @@ export const syncInstances = system((world) => {
 });
 
 export const renderScene = system((world) => {
-  const { renderer, scene, camera, time } = world.get(ThreeScene)!;
-  time.value = world.get(Time)!.current / 1000;
-  renderer.render(scene, camera);
+  world.query(R(Global(ThreeScene, Time))).each(({ renderer, scene, camera, time }, { current }) => {
+    time.value = current / 1000;
+    renderer.render(scene, camera);
+  });
 });

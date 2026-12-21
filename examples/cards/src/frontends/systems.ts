@@ -1,4 +1,4 @@
-import { R, system } from 'koota';
+import { Global, R, system } from 'koota';
 import { clamp } from 'math';
 import { cardSize } from '../cards/size';
 import { Position, Rotation, Scale } from '../cards/traits';
@@ -6,10 +6,9 @@ import { Viewport } from '../input/traits';
 import { CardElement } from './traits';
 
 export const syncToDOM = system((world) => {
-  const { width, height } = world.get(Viewport)!;
   world
-    .query(R(CardElement, Position, Rotation, Scale))
-    .each((element, position, rotation, scale) => {
+    .query(R(CardElement, Position, Rotation, Scale, Global(Viewport)))
+    .each((element, position, rotation, scale, { width, height }) => {
       const px = position.x;
       const py = position.y;
       const sx = scale.x;

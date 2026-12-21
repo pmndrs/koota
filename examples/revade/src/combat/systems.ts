@@ -10,38 +10,43 @@ import { Time } from '../time/traits';
 import { Explosion, IsDying, IsShieldVisible, Shield } from './traits';
 
 export const pushEnemies = system((world) => {
-  const index = world.get(SpatialIndex)!;
   const direction = vec3.create();
   const position = vec3.create();
   const velocity = vec3.create();
-  world.query(IsPlayer, R(Transform, Movement), Self).each((transform, pushing, player) => {
-    transform.position.read(position);
-    pushing.velocity.read(velocity);
-    const nearby = index.getNearbyEntities(...position, 2);
-    let hit = false;
-    for (const enemy of nearby) {
-      if (!enemy.has(IsEnemy)) continue;
-      const other = enemy.get(Transform)!.position;
-      if (vec3.distance(other, position) > 2) continue;
-      hit = true;
-      const movement = enemy.get(Movement);
-      if (!movement) continue;
-      vec3.subtract(direction, other, position);
-      vec3.normalize(direction, direction);
-      vec3.scaleAndAdd(movement.force, movement.force, direction, vec3.length(velocity) * 0.1);
-      enemy.set(Movement, { force: movement.force });
-    }
-    if (hit) player.upsert(Shield, { age: 0 });
-  });
+  world
+    .query(IsPlayer, R(Transform, Movement, Global(SpatialIndex, Time)), Self)
+    .each((transform, pushing, index, { delta }, player) => {
+      transform.position.read(position);
+      pushing.velocity.read(velocity);
+      const nearby = index.getNearbyEntities(...position, 2);
+      let hit = false;
+      for (const enemy of nearby) {
+        if (!enemy.has(IsEnemy)) continue;
+        const other = enemy.get(Transform)!.position;
+        if (vec3.distance(other, position) > 2) continue;
+        hit = true;
+        const movement = enemy.get(Movement);
+        if (!movement) continue;
+        vec3.subtract(direction, other, position);
+        vec3.normalize(direction, direction);
+        vec3.scaleAndAdd(
+          movement.force,
+          movement.force,
+          direction,
+          vec3.length(velocity) * 6 * delta
+        );
+        enemy.set(Movement, { force: movement.force });
+      }
+      if (hit) player.upsert(Shield, { age: 0 });
+    });
 });
 
 export const hitEnemies = system((world) => {
-  const index = world.get(SpatialIndex)!;
   const position = vec3.create();
   world
     .query(Bullet, Transform)
-    .select(R(Transform), Self)
-    .each((transform, bullet) => {
+    .select(R(Transform, Global(SpatialIndex)), Self)
+    .each((transform, index, bullet) => {
       transform.position.read(position);
       const nearby = index.getNearbyEntities(...position, 2);
       const enemy = nearby.find(
