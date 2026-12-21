@@ -189,6 +189,11 @@ try {
     import { world, player } from './world'
     import './events'
     import './arena-host'
+    window.updates = []
+    window.addEventListener('koota:afterUpdate', ({detail}) => {
+      window.updates.push(detail.definitions.map(value => value.meta.name))
+      window.sawMove = detail.definitions.includes(move)
+    })
     createRoot(document.getElementById('root')).render(
       <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
     )
@@ -275,8 +280,17 @@ try {
   assert.equal(await page.evaluate('game.tick()'), 1);
   write('logic.ts', logic(2));
   await page.waitForFunction('window.step === 2 && game.tick() === 2');
+  // The app hears which of the declarations it holds were replaced.
+  await page.waitForFunction('window.updates.length > 0');
+  assert.deepEqual(await page.evaluate('window.updates.splice(0)'), [
+    ['move', 'advance', 'commands'],
+  ]);
+  assert.equal(await page.evaluate('window.sawMove'), true);
   await edit('schedule.ts', schedule('advance, advance'));
   await page.waitForFunction('window.step === 4');
+  await page.waitForFunction('window.updates.length > 0');
+  assert.deepEqual(await page.evaluate('window.updates.splice(0)'), [['runSchedule']]);
+  assert.equal(await page.evaluate('window.sawMove'), false);
   await edit('schedule.ts', schedule('advance'));
   await page.waitForFunction('window.step === 2');
   assert.equal(await page.evaluate('game.spawn()'), 2);
