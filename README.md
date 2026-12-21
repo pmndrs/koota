@@ -1313,7 +1313,7 @@ In development, inspect a declaration's [name and source location](docs/framewor
 
 [Compatible edits](docs/frameworks/vite.md#what-survives-an-edit) to systems, schedules, actions and traits preserve the running world. Incompatible edits request a restart.
 
-Keep world initialization in its own module. Editing it or removing a live action command requires a restart. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
+Create the world in a function. Calling `createWorld()` at module scope requires a restart whenever an edit reaches that module, as does removing a live action command. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
 
 ### Query tips for the curious
 

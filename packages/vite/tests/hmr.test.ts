@@ -19,7 +19,7 @@ import {
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { IncompatibleEdit } from '@koota/core/src/replace';
 import type { ViewBinding } from '@koota/core/src/view/types';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { begin } from '../src/client';
 
 function moduleScope() {
@@ -643,6 +643,23 @@ describe('module updates', () => {
     world.spawn(Hit);
     expect(events).toEqual([0, 1, -1, 0, 2, -1, 0]);
     world.destroy();
+  });
+
+  it('names once the other exports that pass an edit on to importers', () => {
+    const module = moduleScope();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    function load() {
+      const update = module.load();
+      update.wrap('move', 'system', system)(() => {});
+      update.commit(['limit']);
+    }
+    load();
+    expect(warn).not.toHaveBeenCalled();
+    load();
+    load();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('/game.ts also exports limit');
+    warn.mockRestore();
   });
 });
 

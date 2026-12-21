@@ -9,7 +9,12 @@ import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin, type Rollup } from 'vite';
 
-type BeforeReloadEvent = CustomEvent<{ url: string; reason: string }>;
+type BeforeReloadEvent = CustomEvent<{
+  url: string;
+  reason: string;
+  /** The imports of the module at url that an edit reached, as written there. */
+  dependencies?: string[];
+}>;
 
 declare global {
   interface WindowEventMap {
@@ -281,6 +286,15 @@ function property(node: ESTree.Expression) {
     return node.property.name;
 }
 
+/** Code in a function runs when it is called, not when its module is evaluated. */
+function isFunction(node: { type: string }) {
+  return (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression'
+  );
+}
+
 function factories(program: ESTree.Program) {
   const bindings = new Map<string, string>();
   const namespaces = new Set<string>();
@@ -347,9 +361,12 @@ function transformModule(
   let boundary = true;
   let listeners = 0;
   let startup = false;
+  // A function that creates a world is an ordinary function. Only a call at module scope
+  // would set a world up again each time the module is evaluated.
   if (code.includes('createWorld')) {
     walk(program as Parameters<typeof walk>[0], {
       enter(node) {
+        if (isFunction(node)) return this.skip();
         if (
           node.type === 'CallExpression' &&
           factory((node as ESTree.CallExpression).callee) === 'createWorld'
@@ -457,6 +474,7 @@ function transformModule(
       for (const { id, init } of node.declarations) {
         if (id.type !== 'Identifier' || !init) {
           if (isExport) boundary = false;
+          if (isExport && id.type === 'Identifier') exported.push(id.name);
           continue;
         }
         if (isExport) exported.push(id.name);
@@ -464,7 +482,11 @@ function transformModule(
         subscription(init);
       }
     } else if (node?.type === 'ExpressionStatement') subscription(node.expression);
-    else if (isExport && node) boundary = false;
+    else if (isExport && node) {
+      boundary = false;
+      if ((node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') && node.id)
+        exported.push(node.id.name);
+    }
   }
   if (!startup && !active && !managed.size && !listeners) return;
   // Read pending terms when composing queries. Keep the scope local to each synchronous read
@@ -472,12 +494,7 @@ function transformModule(
   if (queries.size) {
     walk(program as Parameters<typeof walk>[0], {
       enter(node) {
-        if (
-          node.type === 'FunctionDeclaration' ||
-          node.type === 'FunctionExpression' ||
-          node.type === 'ArrowFunctionExpression'
-        )
-          return this.skip();
+        if (isFunction(node)) return this.skip();
         const expression = node as ESTree.Expression;
         let input;
         if (expression.type === 'MemberExpression' && property(expression) === 'parameters')
@@ -502,22 +519,26 @@ function transformModule(
   output.prepend(
     `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
   );
-  output.append(`\n${scope}.commit();\n`);
+  const others = exported.filter((name) => !managed.has(name));
+  const accepts = code.includes('import.meta.hot.accept');
+  // Other exports leave the module's edits to its importers. Name them when that happens.
+  const mixed =
+    !startup && !accepts && (others.length > 0 || !boundary) && others.length < exported.length;
+  output.append(`\n${scope}.commit(${mixed ? JSON.stringify(others) : ''});\n`);
   if (startup) {
     // Keep the startup module cached when an imported definition accepts its own edit.
-    // A dependency update that reaches startup needs a fresh game.
-    const imports = program.body.flatMap((node) =>
-      node.type === 'ImportDeclaration' ? [node.source.value] : []
+    // A dependency update that reaches startup needs a fresh game. Vite passes the
+    // modules that changed, in the order of the imports.
+    const imports = JSON.stringify(
+      program.body.flatMap((node) => (node.type === 'ImportDeclaration' ? [node.source.value] : []))
     );
-    output.append(`import.meta.hot.accept(${JSON.stringify(imports)}, ${scope}.restartWorld);\n`);
     output.append(
-      `import.meta.hot.on(${JSON.stringify('koota:world:' + id)}, ${scope}.restartWorld);\n`
+      `import.meta.hot.accept(${imports}, (modules) => ${scope}.restartWorld(${imports}.filter((_, i) => modules[i])));\n`
     );
-  } else if (
-    boundary &&
-    exported.every((name) => managed.has(name)) &&
-    !code.includes('import.meta.hot.accept')
-  )
+    output.append(
+      `import.meta.hot.on(${JSON.stringify('koota:world:' + id)}, () => ${scope}.restartWorld());\n`
+    );
+  } else if (boundary && others.length === 0 && !accepts)
     output.append('if (import.meta.hot) import.meta.hot.accept();\n');
   return { code: output.toString(), map: output.generateMap({ hires: true }), startup };
 }
