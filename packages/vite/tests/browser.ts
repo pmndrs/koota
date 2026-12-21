@@ -81,10 +81,21 @@ try {
   const setup = (x: number) => `
     import {createWorld} from 'koota'
     import {Position} from './traits'
+    import {offset} from './offset'
+    import {origin} from './origin'
     window.starts = (window.starts ?? 0) + 1
     export const world = createWorld()
     world.spawn()
-    export const player = world.spawn(Position({x:${x}}))
+    export const player = world.spawn(Position({x:${x} + offset + origin}))
+  `;
+  const arena = (size: number) => `
+    import {createWorld} from 'koota'
+    import {Position} from './traits'
+    export function createArena() {
+      const world = createWorld()
+      world.spawn(Position({x:${size}}))
+      return world
+    }
   `;
   const events = (weight: number) => `
     import {world as simulation} from './world'
@@ -114,7 +125,24 @@ try {
   write('traits.ts', traits('x:0'));
   write('logic.ts', logic(1));
   write('schedule.ts', schedule('advance'));
+  write('offset.ts', 'export const offset = 0');
+  write('origin.ts', "import {offset} from './offset'; export const origin = offset");
   write('world.ts', setup(10));
+  write('arena.ts', arena(1));
+  write(
+    'arena-host.ts',
+    `
+    import {createArena} from './arena'
+    import {Position} from './traits'
+    window.arenaSize = () => {
+      const world = createArena()
+      const size = world.queryFirst(Position).get(Position).x
+      world.destroy()
+      return size
+    }
+    import.meta.hot.accept()
+  `
+  );
   write('events.ts', events(1));
   const workerLogic = (speed: number, x = '0') => `
     import {system, trait} from 'koota'
@@ -160,6 +188,7 @@ try {
     import { runSchedule } from './schedule'
     import { world, player } from './world'
     import './events'
+    import './arena-host'
     createRoot(document.getElementById('root')).render(
       <StrictMode><WorldProvider world={world}><Hud /></WorldProvider></StrictMode>
     )
@@ -301,6 +330,11 @@ try {
   assert.equal(await page.evaluate('game.countBodies()'), 0);
   assert.equal(await page.evaluate('game.selected()'), 0);
   assert.deepEqual(await page.evaluate('game.followers()'), [0, 0]);
+  // A function that creates a world is replaced like any other and used on its next call.
+  assert.equal(await page.evaluate('arenaSize()'), 1);
+  await edit('arena.ts', arena(2), 'hot updated: /arena-host.ts');
+  assert.equal(await page.evaluate('arenaSize()'), 2);
+  assert.equal(await page.evaluate('window.starts'), 1);
   assert.deepEqual(errors, []);
   assert.equal(loads, 1);
   assert.deepEqual(restarts, []);
@@ -360,6 +394,26 @@ try {
   assert.equal(await page.evaluate('window.starts'), 1);
   assert.equal(restarts.length, 2);
   assert.match(restarts[1], /World initialization/);
+  assert.equal(loads, 3);
+  // One edit can reach the world module through two of its imports.
+  await page.evaluate(`
+    window.requests = []
+    window.collect = event => {
+      event.preventDefault()
+      window.requests.push(event.detail)
+    }
+    window.addEventListener('koota:beforeReload', window.collect)
+  `);
+  await edit('offset.ts', 'export const offset = 5', 'hot updated: /offset.ts via /world.ts');
+  await page.waitForFunction('window.requests.length > 0');
+  const requests =
+    await page.evaluate<{ url: string; reason: string; dependencies: string[] }[]>('window.requests');
+  assert.equal(requests.length, 1);
+  assert.equal(new URL(requests[0].url).pathname, '/world.ts');
+  assert.deepEqual(requests[0].dependencies.toSorted(), ['./offset', './origin']);
+  assert.match(requests[0].reason, /World initialization depends on/);
+  await page.evaluate("window.removeEventListener('koota:beforeReload', window.collect)");
+  assert.equal(await page.evaluate('game.read().x'), 30);
   assert.equal(loads, 3);
   console.log('Startup edits only ran in a fresh game.');
 
@@ -429,10 +483,10 @@ try {
   assert.equal(restarts.length, 2);
 
   // Without a host, Vite notifies the worker and leaves its owner alone.
-  write('worker-world.ts', workerWorld.replace('x:10', 'x:20'));
+  write('worker-logic.ts', workerLogic(4, '"alone"'));
   await page.waitForFunction('workerState.reload');
   assert.match(restarts[2], /Restart the worker/);
-  assert.match(restarts[2], /World initialization/);
+  assert.match(restarts[2], /incompatible field "x"/);
   write('worker-logic.ts', workerLogic(5));
   await page.waitForFunction('workerState.value === 15');
   assert.equal(loads, 3);
