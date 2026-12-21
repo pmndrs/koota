@@ -227,8 +227,8 @@ export type World = {
   reset(): void;
   /**
    * Saves what the world holds, to be loaded in the same process. The options name the traits to
-   * leave out, or the only ones to save. A trait left out is stored by entity id from here on
-   * where it shares a table with what is saved, so the rows a load restores do not depend on it.
+   * leave out, or the only ones to save. Rows come back exactly where a trait left out is stored
+   * by entity id, and follow who holds it where it is in the tables.
    */
   save(options?: SaveOptions): SavedWorld;
   /**

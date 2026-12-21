@@ -157,8 +157,8 @@ describe('saved worlds', () => {
     expect(world.query(Mounted).toArray()).toEqual([entity]);
   });
 
-  it('leaves a trait it left out to its holders and restores the rows of the rest', () => {
-    const Ref = trait(required<{ element: string }>());
+  it('restores every row around a left out trait that is stored by entity id', () => {
+    const Ref = trait(required<{ element: string }>()).setStorage('sparse');
     const world = createIsolatedWorld();
     const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
     const entities = views.map((_, x) => world.spawn(Position({ x })));
@@ -184,8 +184,8 @@ describe('saved worlds', () => {
     expect(world.query(Position, Ref).length).toBe(4);
   });
 
-  it('gives a left out trait declared in the tables to no entity that has lost it', () => {
-    const Ref = trait(required<{ element: string }>()).setStorage('table');
+  it('gives a left out trait in the tables to no entity that has lost it', () => {
+    const Ref = trait(required<{ element: string }>());
     const world = createIsolatedWorld();
     const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
     const entities = views.map((view, x) => world.spawn(Position({ x }), Ref(view)));

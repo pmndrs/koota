@@ -15,12 +15,7 @@ import { $relation } from '../relation/relation';
 import type { Relation } from '../relation/types';
 import type { Column, NumericColumn } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
-import {
-  awaitReview,
-  leaveSavedTables,
-  listWaitingReviews,
-  restoreStorage,
-} from '../trait/promotion';
+import { awaitReview, listWaitingReviews, restoreStorage } from '../trait/promotion';
 import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
@@ -286,12 +281,11 @@ function assertAtRest(ctx: WorldContext, operation: string) {
 }
 
 /**
- * Saves what a world holds, to be loaded in the same process. Every table and row comes back as
- * it was. The app can name the traits to leave out, or the only ones to save. A trait left out is
- * not the save's to restore, so it cannot shape a table the save holds: the save stores it by
- * entity id from here on where it shares a table with what is saved, and a load leaves it on the
- * entities that hold it by then and gives it to no other. One that has to stay in the tables
- * moves the rows of the entities that hold it no more.
+ * Saves what a world holds, to be loaded in the same process. The app can name the traits to
+ * leave out, or the only ones to save. A trait left out is not the save's to restore: a load
+ * leaves it on the entities that hold it by then and gives it to no other. Every table and row
+ * comes back as it was but for the rows of a table that holds such a trait, which follow who
+ * holds it. Stored by entity id, the trait is in no table and every row comes back.
  */
 export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const ctx = world[$internal];
@@ -299,14 +293,6 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const lists = { exclude: listTraits(options?.exclude), include: listTraits(options?.include) };
   if (lists.exclude !== null && lists.include !== null) {
     throw new Error('Koota: [SAVE_LISTS] A save takes a list to exclude or one to include.');
-  }
-
-  for (const node of ctx.archetypes.nodes.slice()) {
-    const instances = node.instances;
-    if (instances.every(({ trait }) => isLeftOut(trait, lists))) continue;
-    for (const instance of instances.slice()) {
-      if (isLeftOut(instance.trait, lists)) leaveSavedTables(ctx, instance);
-    }
   }
 
   const traits: SavedTrait[] = [];
