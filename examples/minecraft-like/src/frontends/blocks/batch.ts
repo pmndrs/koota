@@ -85,17 +85,20 @@ class KindBatch {
 // Mirrors block entities into instanced meshes, and picks blocks by marching the block grid.
 export class BlockBatch {
   readonly group = new Group();
+  private readonly world: World;
   private batches = new Map<BlockKindName, KindBatch>();
   private slots = new Map<Entity, Slot>();
 
-  constructor(textures: BlockTextures) {
+  constructor(world: World, textures: BlockTextures) {
+    this.world = world;
     for (const kind of BLOCK_KINDS) {
       this.batches.set(kind, new KindBatch(kind, getBlockMaterial(kind, textures), this.group));
     }
   }
 
   // Follows the world's blocks until the returned function is called.
-  subscribe(world: World) {
+  subscribe() {
+    const world = this.world;
     const grid = world.get(Blocks)!;
     this.group.raycast = (raycaster, intersects) => this.raycast(grid, raycaster, intersects);
 
@@ -127,7 +130,7 @@ export class BlockBatch {
   private add = (entity: Entity) => {
     if (this.slots.has(entity)) return;
 
-    const kind = entity.get(BlockKind)!.kind;
+    const kind = this.world.get(entity, BlockKind)!.kind;
     const batch = this.batches.get(kind)!;
     if (batch.mesh.count >= batch.capacity) batch.grow();
 
@@ -168,10 +171,10 @@ export class BlockBatch {
 
   updateReveal = (entity: Entity) => {
     const slot = this.slots.get(entity);
-    const rest = entity.get(Position);
+    const rest = this.world.get(entity, Position);
     if (!slot || !rest) return;
 
-    const cue = entity.get(Reveal);
+    const cue = this.world.get(entity, Reveal);
     const t = cue ? Math.min(Math.max((cue.elapsed - cue.delay) / cue.duration, 0), 1) : 1;
     const progress = 1 - (1 - t) ** 3;
     this.setTransform(slot, rest, rest.y - 2 * (1 - progress), progress);
@@ -180,7 +183,7 @@ export class BlockBatch {
   // Lands the block exactly at rest once its cue is over.
   private settle = (entity: Entity) => {
     const slot = this.slots.get(entity);
-    const rest = entity.get(Position);
+    const rest = this.world.get(entity, Position);
     if (!slot || !rest) return;
 
     this.setTransform(slot, rest, rest.y, 1);
@@ -191,7 +194,7 @@ export class BlockBatch {
     if (!slot) return;
 
     // Darkens as the block takes hits.
-    const damage = entity.get(BlockDamage);
+    const damage = this.world.get(entity, BlockDamage);
     const brightness = damage ? 1 - 0.6 * (damage.hits / damage.hitsToBreak) : 1;
     const { mesh } = this.batches.get(slot.kind)!;
     mesh.setColorAt(slot.index, color.setScalar(brightness));
@@ -210,7 +213,7 @@ export class BlockBatch {
   private raycast(grid: BlockGrid, raycaster: Raycaster, intersects: Intersection[]) {
     const { ray, far } = raycaster;
     const hit = grid.raycast(ray.origin, ray.direction, Math.min(far, 64), (entity) =>
-      entity.has(BoxCollider)
+      this.world.has(entity, BoxCollider)
     );
     if (!hit) return;
 

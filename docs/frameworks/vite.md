@@ -209,11 +209,10 @@ function HealthBar({ player }: { player: Entity }) {
 
 The compiler recognizes React components and hooks by name, such as `HealthBar` and `useHealth`, in `.tsx` files and in files that import React.
 
-Two more cases need no world in your source.
+Each file compiles on its own. Two more cases inside a file need no world in your source.
 
 - A callback that Koota calls with the world, such as the one passed to `createActions` or `system`, can leave the parameter out.
-- A local function receives the world of its callers when every use of it in the file is a direct call.
-- An exported function receives it too when every use of it in the project is a direct call from a place that has a world at hand. That is one in scope, a Koota callback or a component. Test files, named `.test.` or `.spec.` or kept in `__tests__`, do not count.
+- A function or class used only inside its file receives the world of its callers there. A function must only ever be called directly, and a class only constructed with `new` and never extended.
 
 ```ts
 export const heal = system((world) => {
@@ -226,37 +225,19 @@ function restore(entity: Entity) {
 }
 ```
 
-A helper shared by components needs no world either.
+Nothing crosses a file boundary. An exported function or class has callers its file cannot see, so it takes the world explicitly.
 
 ```ts
-// Compiles to captureRef(world, entity) with the world each caller has
-export function captureRef(entity: Entity) {
-  return (object: Object3D) => void entity.set(Ref, object)
+export function captureRef(world: World, entity: Entity) {
+  return (object: Object3D) => void world.set(entity, Ref, object)
 }
 ```
-
-A class takes the world of whoever constructs it and keeps it on the instance, so its methods can run from subscriptions and render loops.
-
-```ts
-// new BlockView() compiles to new BlockView(world) with the world each caller has
-export class BlockView {
-  meshes = new Map<Entity, Mesh>()
-  // Compiles to this.world.get(entity, Position)
-  update = (entity: Entity) => this.meshes.get(entity)!.position.copy(entity.get(Position)!)
-}
-```
-
-An instance works with one world, the one at hand where it was constructed. The rule covers instance members of a named class that is not extended and is only ever constructed with `new`.
-
-The compiler passes the world one level only. An exported function or class whose caller would itself need the world passed in, a function passed around as a value, a subclass and a static method are out of its reach. Give those a world parameter or property and call its methods to keep isolated worlds.
 
 Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler cannot resolve untyped method calls with entity method names, indexed access or destructuring of entity methods.
 
 ### Calls the compiler cannot resolve
 
-The plugin never fails a build that shared worlds would have built. When something keeps a module from compiling, the plugin logs a warning with the reason and uses shared worlds for the whole client, as if you had set `isolated: false`. That covers an entity call it cannot give a world, a file outside the TypeScript project, a missing `tsconfig.json` and a TypeScript version older than 7.1.1-rc. Fix the cause to return to isolated worlds, or set `isolated: false` to choose shared worlds without the warning.
-
-The compiler changes the signature of a function or class only when it owns every use of it. A use it does not recognize, such as a function returned in an object, listed in an `export { }` statement or reached through a dynamic import, keeps the signature as written.
+The plugin never fails a build that shared worlds would have built. When something keeps a module from compiling, the plugin logs a warning with the reason and uses shared worlds for the whole client, as if you had set `isolated: false`. That covers an entity call with no world its file can supply, a file outside the TypeScript project, a missing `tsconfig.json` and a TypeScript version older than 7.1.1-rc. The client stays on shared worlds for the rest of the build or dev session. Fix the cause and restart the dev server to return to isolated worlds, or set `isolated: false` to choose shared worlds without the warning.
 
 The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. Linked TypeScript source outside the root, such as a workspace package, compiles too when the app's TypeScript project reaches it, with the world passed explicitly or in scope. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
 

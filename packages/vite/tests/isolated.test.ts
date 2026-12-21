@@ -647,134 +647,94 @@ it.each([
   expect(warnings).toEqual([expect.stringMatching(/Use a direct.*shared worlds/)]);
 });
 
-it('passes the world into exported helpers that every caller can supply', async () => {
-  const files = {
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: {
-        target: 'esnext',
-        module: 'esnext',
-        moduleResolution: 'bundler',
-        strict: true,
-        jsx: 'react-jsx',
-      },
-    }),
-    'traits.ts': `
-      import { trait } from 'koota'
-      export const Health = trait({ hp: 0 })
-    `,
+it('falls back to shared worlds for an exported helper that needs a world', async () => {
+  const files = (helper: string, call: string) => ({
     'helpers.ts': `
-      import type { Entity } from 'koota'
-      import { Health } from './traits'
-      export function damage(entity: Entity, amount = 1) {
-        return () => entity.set(Health, { hp: entity.get(Health)!.hp - amount })
+      import { trait, type Entity${helper.includes('World') ? ', type World' : ''} } from 'koota'
+      export const Health = trait({ hp: 0 })
+      ${helper}
+    `,
+    'main.ts': `
+      import { createWorld } from 'koota'
+      import { Health, restore } from './helpers'
+      function play(hp: number) {
+        const world = createWorld()
+        const player = world.spawn(Health({ hp }))
+        ${call}
+        return player.get(Health)!.hp
       }
-      export const read = (entity: Entity) => entity.get(Health)!.hp
+      console.log(JSON.stringify([play(3), play(20), Object.hasOwn(Number.prototype, 'get')]))
     `,
-    'helpers.test.ts': `
-      import { createWorld, type World } from 'koota'
-      import { damage, read } from './helpers'
-      import { Health } from './traits'
-      let world: World
-      world = createWorld()
-      const mock = [damage, read]
-      damage(world.spawn(Health))()
-    `,
-    'bar.tsx': `
-      import type { Entity } from 'koota'
-      import { read } from './helpers'
-      export function Bar({ entity }: { entity: Entity }) { return <b>{read(entity)}</b> }
-    `,
-  };
-  const source = `
-    import { createElement } from 'react'
-    import { renderToString } from 'react-dom/server'
-    import { createActions, createWorld } from 'koota'
-    import { WorldProvider } from 'koota/react'
-    import { Bar } from './bar'
-    import { damage, read } from './helpers'
-    import { Health } from './traits'
-    const actions = createActions((world) => ({
-      hurt: () => world.query(Health).forEach((entity) => damage(entity, 2)()),
-    }))
-    function play(hp: number) {
-      const world = createWorld()
-      const player = world.spawn(Health({ hp }))
-      actions(world).hurt()
-      damage(player)()
-      const html = renderToString(createElement(WorldProvider, { world }, createElement(Bar, { entity: player })))
-      return [read(player), html]
-    }
-    console.log(JSON.stringify([play(10), play(20), Object.hasOwn(Number.prototype, 'get')]))
-    ;(globalThis as any).process.exit(0)
-  `;
-  const { warnings, result, code } = await run({ ...files, 'main.ts': source });
-  expect(warnings).toEqual([]);
-  expect(result).toEqual([[7, '<b>7</b>'], [17, '<b>17</b>'], false]);
-  expect(code).toMatch(/function damage\(__kootaWorld, entity/);
-  // A caller that would need the world passed down to it is one level too deep.
-  const deep = await run({
-    ...files,
-    'main.ts':
-      source.replace('return [read(player), html]', 'return [peek(player), html]') +
-      '\nfunction peek(entity: import("koota").Entity) { return read(entity) }',
   });
-  expect(deep.result).toEqual([[7, '<b>7</b>'], [17, '<b>17</b>'], true]);
-  expect(deep.warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
+  // Callers in other files are out of sight, so the helper keeps its signature.
+  const implicit = await run(
+    files(
+      'export function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }',
+      'restore(player)'
+    )
+  );
+  expect(implicit.result).toEqual([100, 100, true]);
+  expect(implicit.warnings).toEqual([
+    expect.stringMatching(/helpers\.ts:4 .*one World in scope.*shared worlds/),
+  ]);
+  const explicit = await run(
+    files(
+      'export function restore(world: World, entity: Entity) { entity.set(Health, { hp: 100 }) }',
+      'restore(world, player)'
+    )
+  );
+  expect(explicit.result).toEqual([100, 100, false]);
+  expect(explicit.warnings).toEqual([]);
 });
 
 it('keeps the world of whoever constructs a class on the instance', async () => {
-  const files = {
-    'traits.ts': `
-      import { trait } from 'koota'
-      export const Health = trait({ hp: 0 })
-    `,
-    'views.ts': `
-      import type { Entity, World } from 'koota'
-      import { Health } from './traits'
-      export class Views {
-        seen = new Map<Entity, number>()
-        constructor(readonly label: string) {}
-        subscribe(world: World) {
-          world.query(Health).forEach(this.add)
-          return world.onChange(Health, this.add)
-        }
-        private add = (entity: Entity) => void this.seen.set(entity, this.read(entity))
-        read(entity: Entity) { return entity.get(Health)!.hp }
+  const source = (extra = '', top = '') => `
+    import { createWorld, trait, type Entity, type World } from 'koota'
+    const Health = trait({ hp: 0 })
+    ${top}
+    class Views {
+      seen = new Map<Entity, number>()
+      constructor(readonly label: string) {}
+      subscribe(world: World) {
+        world.query(Health).forEach(this.add)
+        return world.onChange(Health, this.add)
       }
-      class Tally {
-        total(entities: Iterable<Entity>) { let sum = 0; for (const e of entities) sum += e.get(Health)!.hp; return sum }
-      }
-      export function total(world: World) { return new Tally().total(world.query(Health)) }
-    `,
-  };
-  const source = `
-    import { createWorld } from 'koota'
-    import { Health } from './traits'
-    import { total, Views } from './views'
+      private add = (entity: Entity) => void this.seen.set(entity, this.read(entity))
+      read(entity: Entity) { return entity.get(Health)!.hp }
+    }
     function play(hp: number) {
       const world = createWorld()
       const player = world.spawn(Health({ hp }))
       const views = new Views('main')
       views.subscribe(world)
       player.set(Health, { hp: hp + 1 })
-      return [views.seen.get(player), views.label, total(world)]
+      ${extra}
+      return [views.seen.get(player), views.label]
     }
     console.log(JSON.stringify([play(3), play(20), Object.hasOwn(Number.prototype, 'get')]))
   `;
-  const expected = (shared: boolean) => [[4, 'main', 4], [21, 'main', 21], shared];
-  const { warnings, result, code } = await run({ ...files, 'main.ts': source });
+  const expected = (shared: boolean) => [[4, 'main'], [21, 'main'], shared];
+  const { warnings, result, code } = await run(source());
   expect(warnings).toEqual([]);
   expect(result).toEqual(expected(false));
   expect(code).toMatch(/new Views\(world, ['"]main['"]\)/);
-  // A subclass or an instance made with no world at hand is out of reach.
-  for (const edit of ['class More extends Views {}', 'export const early = new Views("early")']) {
-    const other = await run({ ...files, 'main.ts': source + '\n' + edit });
+  // A subclass, a method passed around unbound and code that runs before the
+  // world is stored are out of reach.
+  for (const [extra, top] of [
+    ['class More extends Views {}'],
+    ['const read = views.read; read(player)'],
+    [
+      'all.push(player); new Sum()',
+      'const all: Entity[] = []; class Sum { total = all.map((e) => e.get(Health)!.hp) }',
+    ],
+  ]) {
+    const other = await run(source(extra, top));
     expect(other.result).toEqual(expected(true));
-    expect(other.warnings).toEqual([expect.stringMatching(/(views|main)\.ts.*one World in scope/)]);
+    expect(other.warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
   }
 });
 
-it('keeps compiled modules in step after a fallback to shared worlds', async () => {
+it('runs compiled and uncompiled modules together after a fallback', async () => {
   const { warnings, result } = await run({
     'tsconfig.json': JSON.stringify({
       compilerOptions: {
@@ -785,46 +745,34 @@ it('keeps compiled modules in step after a fallback to shared worlds', async () 
         jsx: 'react-jsx',
       },
     }),
-    'traits.ts': `
-      import { trait } from 'koota'
-      export const Health = trait({ hp: 0 })
-    `,
     'helpers.tsx': `
-      import type { Entity } from 'koota'
-      import { Health } from './traits'
-      export function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
+      import { trait, type Entity, type World } from 'koota'
+      export const Health = trait({ hp: 0 })
+      export function restore(world: World, entity: Entity) { entity.set(Health, { hp: 100 }) }
+      const bump = (entity: Entity) => entity.set(Health, { hp: entity.get(Health)!.hp + 1 })
       // Named like a hook and called like any other function.
-      export function usePotion(entity: Entity) { entity.set(Health, { hp: entity.get(Health)!.hp + 1 }) }
-      export class Views {
-        last = 0
-        watch(entity: Entity) { this.last = entity.get(Health)!.hp }
-      }
+      export function usePotion(world: World, entity: Entity) { bump(entity) }
     `,
-    'legacy.js': `export const label = 'legacy'`,
+    'legacy.js': `
+      import { Health } from './helpers'
+      export const hurt = (entity) => entity.set(Health, { hp: entity.get(Health).hp - 1 })
+    `,
     'main.ts': `
       import { createWorld } from 'koota'
-      import { restore, usePotion, Views } from './helpers'
-      import { label } from './legacy.js'
-      import { Health } from './traits'
-      import 'node:path'
+      import { Health, restore, usePotion } from './helpers'
+      import { hurt } from './legacy.js'
       function play(hp: number) {
         const world = createWorld()
         const player = world.spawn(Health({ hp }))
-        const views = new Views()
-        restore(player)
-        usePotion(player)
-        // A method passed around without its instance cannot read a stored world.
-        world.onChange(Health, views.watch.bind(views))
-        usePotion(player)
-        return [player.get(Health)!.hp, views.last, label]
+        restore(world, player)
+        usePotion(world, player)
+        hurt(player)
+        return player.get(Health)!.hp
       }
       console.log(JSON.stringify([play(3), play(20)]))
     `,
   });
-  expect(result).toEqual([
-    [102, 102, 'legacy'],
-    [102, 102, 'legacy'],
-  ]);
+  expect(result).toEqual([100, 100]);
   expect(warnings).toEqual([expect.stringMatching(/legacy\.js has no types/)]);
 });
 
@@ -875,60 +823,31 @@ it('leaves external imports to the bundler', async () => {
 });
 
 it('keeps the signature of a function it does not own every use of', async () => {
-  const tsconfig = JSON.stringify({
-    compilerOptions: {
-      target: 'esnext',
-      module: 'esnext',
-      moduleResolution: 'bundler',
-      strict: true,
-      jsx: 'react-jsx',
-    },
-  });
-  const files = (helpers: string, use: string) => ({
-    'tsconfig.json': tsconfig,
-    'traits.ts': `
-      import { trait } from 'koota'
-      export const Health = trait({ hp: 0 })
-    `,
-    'helpers.ts': `
-      import type { Entity } from 'koota'
-      import { Health } from './traits'
-      ${helpers}
-    `,
-    'main.ts': `
-      import { createWorld } from 'koota'
-      import { Health } from './traits'
-      async function play(hp: number) {
-        const world = createWorld()
-        const player = world.spawn(Health({ hp }))
-        ${use}
-        return player.get(Health)!.hp
-      }
-      console.log(JSON.stringify([await play(3), await play(20)]))
-    `,
-  });
-  const restore = 'function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }';
-  for (const [helpers, use] of [
-    // Returned in an object
-    [
-      `export function tools() { const heal = (entity: Entity) => entity.set(Health, { hp: 100 }); heal; return { heal } }`,
-      `const { tools } = await import('./helpers'); tools().heal(player)`,
-    ],
-    // Listed in an export statement
-    [`${restore}; export { restore }`, `;(await import('./helpers')).restore(player)`],
-    // Reached through a namespace or a dynamic import
-    [
-      `export ${restore}; export const again = (entity: Entity) => restore(entity)`,
-      `const { restore } = await import('./helpers'); restore(player)`,
-    ],
+  const source = (use: string) => `
+    import { createWorld, trait, type Entity } from 'koota'
+    const Health = trait({ hp: 0 })
+    function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
+    ${use.includes('export') ? use : ''}
+    function play(hp: number) {
+      const world = createWorld()
+      const player = world.spawn(Health({ hp }))
+      ${use.includes('export') ? 'restore(player)' : use}
+      return player.get(Health)!.hp
+    }
+    console.log(JSON.stringify([play(3), play(20)]))
+  `;
+  for (const use of [
+    'const tools = { restore }; tools.restore(player)',
+    ';[player].forEach(restore)',
+    'export { restore }',
   ]) {
-    const { result, warnings } = await run(files(helpers, use));
+    const { result, warnings } = await run(source(use));
     expect(result).toEqual([100, 100]);
     expect(warnings).toEqual([expect.stringMatching(/one World in scope.*shared worlds/)]);
   }
 });
 
-it('compiles components that return their markup directly and helpers used in one file', async () => {
+it('compiles components that return their markup directly', async () => {
   const { warnings, result } = await run({
     'tsconfig.json': JSON.stringify({
       compilerOptions: {
@@ -950,7 +869,7 @@ it('compiles components that return their markup directly and helpers used in on
       import { createWorld, system, type Entity } from 'koota'
       import { WorldProvider } from 'koota/react'
       import { Bar, Health } from './bar'
-      export function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
+      function restore(entity: Entity) { entity.set(Health, { hp: 100 }) }
       const heal = system((world) => world.query(Health).forEach((entity) => restore(entity)))
       function play(hp: number) {
         const world = createWorld()

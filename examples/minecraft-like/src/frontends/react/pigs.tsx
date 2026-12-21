@@ -1,7 +1,7 @@
 import { useAnimations, useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import type { Entity } from 'koota';
-import { useQuery, useTag, useTrait } from 'koota/react';
+import { useQuery, useTag, useTrait, useWorld } from 'koota/react';
 import { useEffect, useMemo } from 'react';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Box3, Mesh, Vector3 } from 'three';
@@ -21,6 +21,7 @@ export function PigRenderer() {
 }
 
 function PigView({ entity }: { entity: Entity }) {
+  const world = useWorld();
   const { scene, animations } = useGLTF(pigUrl);
   const model = useMemo(() => clone(scene), [scene]);
 
@@ -45,7 +46,7 @@ function PigView({ entity }: { entity: Entity }) {
 
   return (
     <>
-      <group ref={captureRef(entity)}>
+      <group ref={captureRef(world, entity)}>
         <primitive object={model} position={modelOffset} />
       </group>
       <BoxColliderDebug entity={entity} />
@@ -58,6 +59,7 @@ function usePigAnimation(
   animations: Parameters<typeof useAnimations>[0],
   model: Parameters<typeof useAnimations>[1]
 ) {
+  const world = useWorld();
   const { actions } = useAnimations(animations, model);
   const isWalking = useTag(entity, IsWalking);
 

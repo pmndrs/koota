@@ -2,7 +2,7 @@
   import { T, useTask } from '@threlte/core';
   import { useGltf, useGltfAnimations, useMeshopt } from '@threlte/extras';
   import type { Entity } from 'koota';
-  import { useTag, useTrait } from 'koota/svelte';
+  import { useTag, useTrait, useWorld } from 'koota/svelte';
   import { Box3, Mesh, Vector3 } from 'three';
   import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
   import pigUrl from '../../../assets/pig.glb?url';
@@ -12,6 +12,7 @@
   import ColliderDebug from './collider-debug.svelte';
 
   let { entity }: { entity: Entity } = $props();
+  const world = useWorld();
 
   const gltf = useGltf(pigUrl, { meshoptDecoder: useMeshopt() });
   const model = $derived.by(() => {
@@ -62,7 +63,7 @@
 </script>
 
 {#if model}
-  <T.Group oncreate={captureRef(entity)}>
+  <T.Group oncreate={captureRef(world, entity)}>
     <T is={model} position={modelOffset} />
   </T.Group>
   <ColliderDebug {entity} />

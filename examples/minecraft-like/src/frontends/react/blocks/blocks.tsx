@@ -16,11 +16,11 @@ type BlockEvent<T> = ThreeEvent<T> & { block?: Entity };
 export function BlockRenderer() {
   const world = useWorld();
   const textures = useBlockTextures();
-  const batch = useMemo(() => new BlockBatch(textures), [textures]);
+  const batch = useMemo(() => new BlockBatch(world, textures), [world, textures]);
   const { interactWith, stopMining } = useActions(itemActions);
 
   useEffect(() => {
-    const unsubscribe = batch.subscribe(world);
+    const unsubscribe = batch.subscribe();
     world.add(BlockInstances(batch));
     return () => {
       world.remove(BlockInstances);
