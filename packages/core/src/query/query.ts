@@ -181,6 +181,10 @@ export const createQueryHash = (
     for (let j = 0; j < param.traitIds.length; j++) {
       sortBuf[cursor++] = param.id * MODIFIER_FACTOR + param.traitIds[j];
     }
+    // A world trait a Not forbids gates the walk and joins no membership either.
+    if (ordered && param.modifiers !== null) {
+      for (const trait of forbiddenWorldTraits(param)) sortBuf[cursor++] = trait.id + 0.3125;
+    }
 
     if (param.pairs !== null) {
       for (const pair of param.pairs) {
@@ -227,11 +231,22 @@ export function isSelectionModifier(param: QueryParameter): param is SelectionMo
   );
 }
 
-/** Global terms take values from the world and say nothing about entities. */
+/** Global terms concern the world and say nothing about entities. */
 export function isWorldTerm(param: QueryParameter): boolean {
+  if (!isModifier(param)) return false;
+  if (param.type === 'global') return true;
+  if (param.traits.length !== 0) return false;
   return (
-    isModifier(param) &&
-    (param.type === 'global' || (param.type === 'read' && param.traits.length === 0))
+    param.type === 'read' ||
+    (param.type === 'not' && param.pairs === null && param.modifiers !== null)
+  );
+}
+
+/** The world traits a Not forbids, which are the traits of the Globals in it. */
+export function forbiddenWorldTraits(not: Modifier): Trait[] {
+  if (not.modifiers === null) return [];
+  return not.modifiers.flatMap((term) =>
+    term.type === 'global' ? (term.inputs as readonly Trait[]) : []
   );
 }
 

@@ -87,6 +87,11 @@ function createModifier<TType extends string>(
         i--;
         continue;
       }
+      if (assertsEnabled && type === 'or' && input.type === 'not' && input.modifiers !== null) {
+        throw new Error(
+          'Koota: [OR_WORLD] Or tests entities and cannot test the world. Pass Not(Global(T)) to the query as its own term.'
+        );
+      }
       (modifiers ??= []).push(input);
     } else if (isRelationPair(input)) {
       if (input.target !== '*') {
@@ -163,7 +168,11 @@ export function createChanged(): TrackingModifierFactory<'changed'> {
 
 const notCache: ModifierCache = new WeakMap();
 
-export const Not = <T extends (TraitInput | RelationPair)[] = TraitInput[]>(
+/**
+ * Excludes entities that hold any of the terms. A Global excludes the world instead, so a walk
+ * visits nothing while the world holds one of its traits.
+ */
+export const Not = <T extends (TraitInput | RelationPair | GlobalModifier)[] = TraitInput[]>(
   ...inputs: T
 ): Modifier<ExtractModifierTraits<T>, 'not'> => {
   return internModifier(notCache, 'not', 1, inputs) as Modifier<ExtractModifierTraits<T>, 'not'>;

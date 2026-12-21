@@ -2,7 +2,13 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
+import {
+  forbiddenWorldTraits,
+  isModifier,
+  isSelectionModifier,
+  resolveTargetQuery,
+  sameParams,
+} from '../query/query';
 import type { QueryParameter, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -170,7 +176,18 @@ export function matchesViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        if (param.modifiers === null) continue;
+        for (const trait of forbiddenWorldTraits(param)) {
+          const instance = getTraitInstance(ctx.traitInstances, trait);
+          if (
+            instance === undefined ||
+            projection[argument++] !== internProjection(instance, 'globalAbsent')
+          )
+            return false;
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         if (projection[argument++] !== param) return false;
         continue;
@@ -232,7 +249,13 @@ function fillViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        for (const trait of forbiddenWorldTraits(param)) {
+          projection.push(internProjection(ensureTraitInstance(ctx, trait), 'globalAbsent'));
+          targets.push(undefined);
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         projection.push(param);
         targets.push(undefined);
@@ -299,6 +322,11 @@ function bindPairProjection(
     !exclusive && pair.targetQuery !== undefined ? findTargetMatches(scope, pair) : undefined;
   binding.projection.push(internProjection(instance, matches === undefined ? 'slot' : 'filter'));
   binding.targets.push(matches);
+}
+
+/** Whether an entry concerns a trait of the world, for its value or for its absence. */
+export function isWorldProjection(part: Trait | Projection): part is TraitProjection {
+  return typeof part !== 'function' && part.type.startsWith('global');
 }
 
 const projections = new WeakMap<

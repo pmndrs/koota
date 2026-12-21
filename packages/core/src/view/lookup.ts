@@ -57,7 +57,7 @@ export function createLookup(view: LookupView): Lookup {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
     } else if (part.type === 'row') places.push(-1);
-    else if ('instance' in part) return unreadable;
+    else if ('instance' in part && part.type !== 'globalAbsent') return unreadable;
   }
   if (places.length === 0) return unreadable;
 

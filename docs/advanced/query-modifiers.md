@@ -134,7 +134,17 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 })
 ```
 
-`Global` takes several traits. The world must hold all of them, and `Global(A, B)` means the same as `Global(A), Global(B)`.
+Wrap it in `Not` to walk only while the world lacks the trait.
+
+```js
+const IsPaused = trait()
+
+world.query(Position, Velocity, Not(Global(IsPaused))).each((position, velocity) => {
+  position.x += velocity.x
+})
+```
+
+`Global` takes several traits. The world must hold all of them, and `Global(A, B)` means the same as `Global(A), Global(B)`. `Not(Global(A, B))` requires that it holds neither.
 
 ### Only the world
 
@@ -165,7 +175,7 @@ world.query(R(Global(Time)), Self).each((time, entity) => {})
 > - Next to other parameters, `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
 > - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
 > - `tables` accepts `R(Global(T))` and throws for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
-> - `Global` is ignored inside `Not`, `Or` and tracking modifiers.
+> - `Global` is ignored inside `Or` and tracking modifiers. `Not(Global(T))` inside `Or` throws in development.
 
 ## Read
 

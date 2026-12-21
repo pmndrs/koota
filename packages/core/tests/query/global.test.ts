@@ -274,4 +274,108 @@ describe('Global', () => {
       expect(seen).toEqual([1, 2]);
     });
   });
+
+  describe('inside Not', () => {
+    const IsPaused = trait();
+
+    function count(query: { each(callback: (...args: any[]) => void): unknown }) {
+      const visit = vi.fn();
+      query.each(visit);
+      return visit.mock.calls.length;
+    }
+
+    it('walks only while the world lacks the trait and leaves the entities alone', () => {
+      const entity = world.spawn(Position, Velocity({ x: 2 }));
+      const step = () =>
+        world.query(Position, Not(Global(IsPaused)), Velocity).each((position, velocity) => {
+          expectTypeOf(velocity).toEqualTypeOf<{ x: number }>();
+          position.x += velocity.x;
+        });
+
+      step();
+      expect(entity.get(Position)!.x).toBe(2);
+
+      world.add(IsPaused);
+      step();
+      expect(entity.get(Position)!.x).toBe(2);
+      expect(world.query(Position, Not(Global(IsPaused)))).toHaveLength(1);
+      // The same entities walk in a query that does not ask.
+      expect(count(world.query(Position, Velocity))).toBe(1);
+
+      world.remove(IsPaused);
+      step();
+      expect(entity.get(Position)!.x).toBe(4);
+    });
+
+    it('gates every kind of walk', () => {
+      const Added = createAdded();
+      const Sparse = trait({ x: 0 }).setStorage('sparse');
+      const whileRunning = Not(Global(IsPaused));
+      const entity = world.spawn(Position, Sparse);
+      world.onChange(Position, () => {});
+      const walks = () => [
+        count(world.query(Position, whileRunning)),
+        count(world.query(createQuery(Position, whileRunning))),
+        count(world.query(Sparse, whileRunning)),
+        count(world.query(Position, whileRunning).sortBy(Position, (position) => position.x)),
+        count(world.query(R(Position, Global(Time)), whileRunning)),
+        world.query(R(Position), whileRunning).tables().length,
+      ];
+
+      expect(walks()).toEqual([1, 1, 1, 1, 1, 1]);
+      world.add(IsPaused);
+      expect(walks()).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(count(world.query(Added(Position), whileRunning))).toBe(0);
+      world.remove(IsPaused);
+      entity.destroy();
+      world.spawn(Position);
+      expect(count(world.query(Added(Position), whileRunning))).toBe(1);
+    });
+
+    it('excludes the world when it holds any of several traits', () => {
+      const IsOver = trait();
+      const running = () => count(world.query(Not(Global(IsPaused, IsOver)), R(Global(Time))));
+
+      expect(running()).toBe(1);
+      world.add(IsOver);
+      expect(running()).toBe(0);
+      world.add(IsPaused);
+      world.remove(IsOver);
+      expect(running()).toBe(0);
+    });
+
+    it('names only the world, so each visits it once', () => {
+      world.spawn(Position);
+      const visit = vi.fn();
+      const step = () => world.query(Not(Global(IsPaused))).each(visit);
+
+      step();
+      expect(visit.mock.calls).toEqual([[]]);
+      expect(world.query(Not(Global(IsPaused)))).toHaveLength(0);
+      world.add(IsPaused);
+      step();
+      expect(visit).toHaveBeenCalledTimes(1);
+    });
+
+    it('mixes with traits of the entity in one Not', () => {
+      const still = world.spawn(Position);
+      world.spawn(Position, Velocity);
+      const query = world.query(Position, Not(Velocity, Global(IsPaused)));
+
+      expect(query.toArray()).toEqual([still]);
+      expect(count(query)).toBe(1);
+      world.add(IsPaused);
+      expect(query.toArray()).toEqual([still]);
+      expect(count(query)).toBe(0);
+    });
+
+    it('hands over no value, so get still finds an entity', () => {
+      const entity = world.spawn(Position({ x: 3 }));
+      expect(world.query(Position, Not(Global(IsPaused))).get(entity).x).toBe(3);
+    });
+
+    it('cannot be an alternative of an Or', () => {
+      expect(() => Or(Position, Not(Global(IsPaused)))).toThrow(/OR_WORLD/);
+    });
+  });
 });
