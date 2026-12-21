@@ -22,6 +22,7 @@ import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
 import { spawnEntity, spawnMany, spawnWorldEntity } from '../entity/spawn';
 import type { Entity, PageAllocator } from '../entity/types';
+import { subscribeSet } from '../hook/hook';
 import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
@@ -170,6 +171,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
     traitRegisteredSubscriptions: new Set(),
+    loadSubscriptions: new Set(),
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
@@ -511,6 +513,11 @@ const worldMethods: ThisType<World> = {
   onTraitRegistered(callback: (trait: Trait) => void): QueryUnsubscriber {
     return subscribeTraitRegistered(this[$internal], callback);
   },
+
+  onLoad(callback: () => void): QueryUnsubscriber {
+    const ctx = this[$internal];
+    return subscribeSet(ctx, ctx.loadSubscriptions, callback);
+  },
 };
 
 /** A leased page is ready for its first row before the allocator returns any of its ids. */
@@ -664,6 +671,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean, populate = true) {
     ctx.entitySpawnSubscriptions.clear();
     ctx.entityDestroySubscriptions.clear();
     ctx.traitRegisteredSubscriptions.clear();
+    ctx.loadSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
     ctx.worldEntity = recreate && populate ? spawnWorldEntity(ctx) : null;

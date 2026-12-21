@@ -204,6 +204,29 @@ describe('saved worlds', () => {
     expect(world.query(Position, Ref).toArray()).toEqual([...kept, entities[1]]);
   });
 
+  it('tells a mirror built from events to build itself again after a load', () => {
+    const world = createIsolatedWorld();
+    const mirror = new Set<Entity>();
+    world.onAdd(Position, (entity) => mirror.add(entity));
+    world.onRemove(Position, (entity) => mirror.delete(entity));
+    const loads = vi.fn(() => {
+      mirror.clear();
+      for (const entity of world.query(Position)) mirror.add(entity);
+    });
+    world.onLoad(loads);
+    const kept = world.spawn(Position);
+    const saved = world.save();
+
+    world.destroy(kept);
+    world.spawn(Position);
+    world.load(saved);
+
+    expect(loads).toHaveBeenCalledTimes(1);
+    expect([...mirror]).toEqual([kept]);
+    world.load(saved);
+    expect(loads).toHaveBeenCalledTimes(2);
+  });
+
   it('saves only the traits it was told to include', () => {
     const Mounted = trait(() => ({ element: 'div' }));
     const world = createIsolatedWorld();

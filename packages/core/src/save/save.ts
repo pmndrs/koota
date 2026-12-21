@@ -434,6 +434,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
  * Loads a saved world in place of what the world holds. The world is emptied as a reset empties
  * it, then every entity is placed again under its own handle, table by table and row by row, so
  * the tables and their rows come back in the order they had. The world gives what empties it.
+ * No listener hears of the change but those of onLoad, which are told once it is done.
  */
 export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: WorldContext) => void) {
   const ctx = world[$internal];
@@ -643,4 +644,5 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   for (const place of saved.waiting) awaitReview(ctx, place === -1 ? undefined : instances[place]);
   loadTracking(ctx, saved.tracking, instances);
   restoreListeners(ctx, held);
+  for (const callback of ctx.loadSubscriptions) callback();
 }

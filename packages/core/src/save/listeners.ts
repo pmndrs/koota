@@ -38,6 +38,7 @@ export type HeldListeners = {
   spawn: ((entity: Entity) => void)[];
   destroy: ((entity: Entity) => void)[];
   registered: ((trait: Trait) => void)[];
+  loaded: (() => void)[];
 };
 
 function hasCallbacks(subs: QuerySubscriptions | null): subs is QuerySubscriptions {
@@ -56,6 +57,7 @@ export function holdListeners(ctx: WorldContext): HeldListeners {
     spawn: [...ctx.entitySpawnSubscriptions],
     destroy: [...ctx.entityDestroySubscriptions],
     registered: [...ctx.traitRegisteredSubscriptions],
+    loaded: [...ctx.loadSubscriptions],
   };
   for (const trait of ctx.traits) {
     const instance = ctx.traitInstances[trait.id]!;
@@ -188,6 +190,7 @@ export function restoreListeners(ctx: WorldContext, held: HeldListeners) {
   for (const callback of held.spawn) ctx.entitySpawnSubscriptions.add(callback);
   for (const callback of held.destroy) ctx.entityDestroySubscriptions.add(callback);
   for (const callback of held.registered) ctx.traitRegisteredSubscriptions.add(callback);
+  for (const callback of held.loaded) ctx.loadSubscriptions.add(callback);
 
   // Inside a scope each wrapped callback is queued once for the world, however many listeners it has.
   if (settled.length !== 0) {
