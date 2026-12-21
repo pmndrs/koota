@@ -206,25 +206,77 @@ function writeColumns(
   }
 }
 
-/**
- * Gives the rows a table has just taken the records of a trait the save left out. An entity that
- * holds the trait now keeps its record. Any other has an empty one until the app sets it: no
- * record where the trait stores whole records, and the defaults of its fields otherwise.
- */
+/** Gives the rows a table has just taken the records their entities hold of a trait left out. */
 function writeLive(
   instance: TraitInstance,
   node: Archetype,
   first: number,
   entities: Entity[],
-  live: Map<Entity, unknown> | undefined
+  live: Map<Entity, unknown>
 ) {
   const { init, write } = instance.context.rowAccessors!;
-  const fills = !Array.isArray(instance.store) && !instance.trait[$internal].required;
   for (let row = 0; row < entities.length; row++) {
-    const mine = live?.has(entities[row]);
-    if (!mine && !fills) continue;
-    write?.(instance.store, node.id, first + row, init(mine ? live!.get(entities[row]) : undefined));
+    write?.(instance.store, node.id, first + row, init(live.get(entities[row])));
   }
+}
+
+/** The saved columns of some rows of a table, in the order given. */
+function pickRows(saved: SavedColumns, rows: number[], count: number): SavedColumns {
+  if (saved === null) return null;
+  if (Array.isArray(saved)) return rows.map((row) => saved[row]);
+  const fields: Record<string, Column> = {};
+  for (const key in saved) {
+    const column = saved[key];
+    const stride = column.length / count;
+    const picked = column.slice(0, rows.length * stride);
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = 0; j < stride; j++) picked[i * stride + j] = column[rows[i] * stride + j];
+    }
+    fields[key] = picked;
+  }
+  return fields;
+}
+
+/**
+ * The tables a load fills. A trait the save left out that is still in the tables stays only on
+ * the entities that hold it now, so the rows of a saved table that held it are shared out by
+ * which of those traits each entity holds, in the order they had.
+ */
+function shareRows(
+  saved: SavedWorld,
+  skips: boolean[],
+  live: Map<Trait, Map<Entity, unknown>>
+): SavedTable[] {
+  const tables: SavedTable[] = [];
+  for (const table of saved.tables) {
+    const open = table.traits.filter((place) => skips[place]);
+    if (open.length === 0) {
+      tables.push(table);
+      continue;
+    }
+    const groups = new Map<string, number[]>([[open.join(), []]]);
+    for (let row = 0; row < table.entities.length; row++) {
+      const key = open
+        .filter((place) => live.get(saved.traits[place].trait)?.has(table.entities[row]))
+        .join();
+      const rows = groups.get(key);
+      if (rows === undefined) groups.set(key, [row]);
+      else rows.push(row);
+    }
+    for (const [key, rows] of groups) {
+      const held = key === '' ? [] : key.split(',').map(Number);
+      const kept: number[] = [];
+      for (let i = 0; i < table.traits.length; i++) {
+        if (!skips[table.traits[i]] || held.includes(table.traits[i])) kept.push(i);
+      }
+      tables.push({
+        traits: kept.map((i) => table.traits[i]),
+        entities: rows.map((row) => table.entities[row]),
+        values: kept.map((i) => pickRows(table.values[i], rows, table.entities.length)),
+      });
+    }
+  }
+  return tables;
 }
 
 function assertAtRest(ctx: WorldContext, operation: string) {
@@ -238,8 +290,8 @@ function assertAtRest(ctx: WorldContext, operation: string) {
  * it was. The app can name the traits to leave out, or the only ones to save. A trait left out is
  * not the save's to restore, so it cannot shape a table the save holds: the save stores it by
  * entity id from here on where it shares a table with what is saved, and a load leaves it on the
- * entities that hold it by then. One that has to stay in the tables comes back on every holder,
- * with the record the holder has by then or an empty one until the app sets it.
+ * entities that hold it by then and gives it to no other. One that has to stay in the tables
+ * moves the rows of the entities that hold it no more.
  */
 export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const ctx = world[$internal];
@@ -506,7 +558,8 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   // A table is made when the saved world made it, whether or not it has rows now.
   const graph = ctx.archetypes;
   graph.reviewNodes = Infinity;
-  const nodes = saved.tables.map((table) =>
+  const tables = shareRows(saved, skips, live);
+  const nodes = tables.map((table) =>
     jumpArchetype(
       graph,
       graph.root,
@@ -518,8 +571,8 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   // The rows of a table are placed together and the columns of its plain traits written whole.
   // Whatever else an entity holds is then given to it where it is.
   const configs: ConfigurableTrait[] = [];
-  for (let t = 0; t < saved.tables.length; t++) {
-    const table = saved.tables[t];
+  for (let t = 0; t < tables.length; t++) {
+    const table = tables[t];
     const node = nodes[t];
     const first = placeRows(graph, node, table.entities);
     const rest: number[] = [];
@@ -533,7 +586,7 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
       const instance = instances[place];
       const values = table.values[i];
       if (skips[place]) {
-        if (keepsRecords(trait)) writeLive(instance, node, first, table.entities, live.get(trait));
+        if (keepsRecords(trait)) writeLive(instance, node, first, table.entities, live.get(trait)!);
       } else if (values !== null && table.entities.length !== 0) {
         const mine = own.get(trait);
         writeColumns(instance, node, first, values, table, copies[place], saved.worldEntity, mine);

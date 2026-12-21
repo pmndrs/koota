@@ -184,23 +184,24 @@ describe('saved worlds', () => {
     expect(world.query(Position, Ref).length).toBe(4);
   });
 
-  it('puts every holder of a left out trait declared in the tables back in its row', () => {
+  it('gives a left out trait declared in the tables to no entity that has lost it', () => {
     const Ref = trait(required<{ element: string }>()).setStorage('table');
     const world = createIsolatedWorld();
     const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
     const entities = views.map((view, x) => world.spawn(Position({ x }), Ref(view)));
-    const order = world.query(Position, Ref).toArray();
     const saved = world.save({ exclude: [Ref] });
 
     world.destroy(entities[1]);
     world.load(saved);
 
-    // The holder that came back has an empty record until the app sets it.
-    expect(world.query(Position, Ref).toArray()).toEqual(order);
-    expect(world.get(entities[0], Ref)).toBe(views[0]);
-    expect(world.get(entities[1], Ref)).toBeUndefined();
-    world.upsert(entities[1], Ref, views[1]);
-    expect(world.get(entities[1], Ref)).toBe(views[1]);
+    // The holders keep their rows and records. The entity that came back holds no view.
+    const kept = [entities[0], entities[2], entities[3]];
+    expect(world.query(Position, Ref).toArray()).toEqual(kept);
+    expect(world.get(entities[2], Ref)).toBe(views[2]);
+    expect(world.has(entities[1], Ref)).toBe(false);
+    expect(world.get(entities[1], Position)).toEqual({ x: 1, y: 0 });
+    world.add(entities[1], Ref(views[1]));
+    expect(world.query(Position, Ref).toArray()).toEqual([...kept, entities[1]]);
   });
 
   it('saves only the traits it was told to include', () => {
