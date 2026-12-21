@@ -1,5 +1,5 @@
 // oxlint-disable react/globals -- Test components expose hook values to assertions.
-import { createWorld, type Entity, required, trait } from '@koota/core';
+import { createWorld, type Entity, external, required, trait } from '@koota/core';
 import { render } from '@testing-library/react';
 import { act, StrictMode, useCallback } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -54,7 +54,7 @@ describe('a loaded world', () => {
 
   it('keeps the views React mounted and mounts one for an entity that comes back', async () => {
     const Position = trait({ x: 0 });
-    const View = trait(required<HTMLElement>());
+    const View = external(trait(required<HTMLElement>()));
     const world = createWorld();
     const entities = [1, 2, 3].map((x) => world.spawn(Position({ x })));
 
@@ -86,7 +86,7 @@ describe('a loaded world', () => {
     );
     const mounted = entities.map((entity) => world.get(entity, View)!);
     expect(mounted.every((element) => container.contains(element))).toBe(true);
-    const saved = world.save({ exclude: [View] });
+    const saved = world.save();
 
     let later!: Entity;
     await act(async () => {

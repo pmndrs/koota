@@ -1,4 +1,4 @@
-import type { SavedWorld, SaveOptions } from '../save/types';
+import type { SavedWorld } from '../save/types';
 import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions/actions';
 import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
@@ -227,14 +227,14 @@ export type World = {
   destroy(): void;
   reset(): void;
   /**
-   * Saves what the world holds, to be loaded in the same process. The options name the traits to
-   * leave out, or the only ones to save. Rows come back exactly where a trait left out is stored
-   * by entity id, and follow who holds it where it is in the tables.
+   * Saves what the world holds, to be loaded in the same process. An external trait is the app's
+   * and no part of the save.
    */
-  save(options?: SaveOptions): SavedWorld;
+  save(): SavedWorld;
   /**
-   * Loads a save in place of what the world holds. Listeners stay attached and hear nothing of
-   * it. A trait the save left out stays on every entity that holds it and is alive after.
+   * Loads a save in place of what the world holds. An external trait stays on every entity that
+   * holds it and is alive after. Rows come back exactly where such a trait is stored by entity
+   * id, and follow who holds it where it is in the tables.
    */
   load(saved: SavedWorld): void;
   /**

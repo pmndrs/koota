@@ -61,7 +61,7 @@ import { clearTraitInstances } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import { loadWorld, saveWorld } from '../save/save';
-import type { SavedWorld, SaveOptions } from '../save/types';
+import type { SavedWorld } from '../save/types';
 import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
@@ -448,9 +448,9 @@ const worldMethods: ThisType<World> = {
     clearWorld(ctx, true);
   },
 
-  save(options?: SaveOptions): SavedWorld {
+  save(): SavedWorld {
     assertNotDestroyed(this[$internal]);
-    return saveWorld(this, options);
+    return saveWorld(this);
   },
 
   load(saved: SavedWorld) {

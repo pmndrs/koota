@@ -83,7 +83,7 @@ export type {
 } from './relation/types';
 export { getStore } from './trait/registry';
 export { record } from './trait/record';
-export { trait } from './trait/trait';
+export { external, trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
 export { setColumnStagger } from './storage/stores';
@@ -131,7 +131,7 @@ export type { TraitType } from './trait/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';
 export { whenSettled } from './command/settled';
-export type { SaveOptions, SavedWorld } from './save/types';
+export type { SavedWorld } from './save/types';
 
 /** @deprecated Use $query instead. */
 export { $query as $queryRef } from './query/query';

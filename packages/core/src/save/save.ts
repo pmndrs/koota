@@ -23,7 +23,6 @@ import { copyValue } from './copy';
 import { holdListeners, restoreListeners } from './listeners';
 import { loadTracking, saveTracking } from './tracking';
 import type {
-  SaveOptions,
   SavedColumns,
   SavedIdentifier,
   SavedOrder,
@@ -68,25 +67,12 @@ function holdsObjects(trait: Trait): boolean {
   return false;
 }
 
-/** The traits a list of the app names. A relation stands for the trait that backs it. */
-function listTraits(list: (Trait | Relation<Trait>)[] | undefined): Set<Trait> | null {
-  if (list === undefined) return null;
-  const traits = new Set<Trait>();
-  for (const entry of list) traits.add($relation in entry ? entry[$internal].trait : entry);
-  return traits;
-}
-
 /**
- * Whether a save leaves the records of a trait out. A list names a machine for its states too.
- * Only a plain trait has records to leave out: a pair, a key and a state are who holds what, and
- * a save always holds that.
+ * Whether a save leaves a trait out: one the app marked as external. Its records are the app's,
+ * so a load leaves the trait on the entities that hold it by then and gives it to no other.
  */
-function isLeftOut(trait: Trait, { exclude, include }: Pick<SavedWorld, 'exclude' | 'include'>) {
-  const list = exclude ?? include;
-  if (list === null || !isPlain(trait) || trait === IsExcluded) return false;
-  const machine = trait[$internal].machine?.trait;
-  const listed = list.has(trait) || (machine !== undefined && list.has(machine));
-  return listed === (exclude !== null);
+function isLeftOut(trait: Trait) {
+  return trait[$internal].external && !isOrderedTrait(trait);
 }
 
 /** Reads the records of a trait by entity for a save. */
@@ -281,20 +267,15 @@ function assertAtRest(ctx: WorldContext, operation: string) {
 }
 
 /**
- * Saves what a world holds, to be loaded in the same process. The app can name the traits to
- * leave out, or the only ones to save. A trait left out is not the save's to restore: a load
- * leaves it on the entities that hold it by then and gives it to no other. Every table and row
- * comes back as it was but for the rows of a table that holds such a trait, which follow who
- * holds it. Stored by entity id, the trait is in no table and every row comes back.
+ * Saves what a world holds, to be loaded in the same process. An external trait is not the
+ * save's to restore: a load leaves it on the entities that hold it by then and gives it to no
+ * other. Every table and row comes back as it was but for the rows of a table that holds such a
+ * trait, which follow who holds it. Stored by entity id, the trait is in no table and every row
+ * comes back.
  */
-export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
+export function saveWorld(world: World): SavedWorld {
   const ctx = world[$internal];
   assertAtRest(ctx, 'be saved');
-  const lists = { exclude: listTraits(options?.exclude), include: listTraits(options?.include) };
-  if (lists.exclude !== null && lists.include !== null) {
-    throw new Error('Koota: [SAVE_LISTS] A save takes a list to exclude or one to include.');
-  }
-
   const traits: SavedTrait[] = [];
   const places = new Map<TraitInstance, number>();
   const sparseInstances: TraitInstance[] = [];
@@ -319,7 +300,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
     const table: SavedTable = { traits: [], entities, values: [] };
     for (let i = 0; i < node.instances.length; i++) {
       table.traits.push(placeOf(node.instances[i]));
-      const skips = isLeftOut(node.instances[i].trait, lists);
+      const skips = isLeftOut(node.instances[i].trait);
       table.values.push(skips ? null : copyColumns(world, node, i));
     }
     tables.push(table);
@@ -328,7 +309,7 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
   const alive = index.dense.slice(0, index.aliveCount);
   const sparse: SavedSparse[] = [];
   for (const instance of sparseInstances) {
-    if (isLeftOut(instance.trait, lists)) continue;
+    if (isLeftOut(instance.trait)) continue;
     const entities = alive.filter((entity) => holdsTrait(ctx, getEntityId(entity), instance));
     if (entities.length === 0) continue;
     sparse.push({
@@ -404,7 +385,6 @@ export function saveWorld(world: World, options?: SaveOptions): SavedWorld {
 
   return {
     traits,
-    ...lists,
     handles: index.dense.slice(),
     alive: index.aliveCount,
     pages: index.ownedPages.slice(),
@@ -445,12 +425,12 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   // The traits the save left out, as the world holds them now, by the entities that are alive
   // on both sides of the load. The world entity is the world's on both. A trait the world took up
   // after the save keeps the storage the world had chosen for it.
-  const skips = traits.map((trait) => isLeftOut(trait, saved));
+  const skips = traits.map(isLeftOut);
   const live = new Map<Trait, Map<Entity, unknown>>();
   const later: TraitInstance[] = [];
   const survives = new Set(saved.handles.slice(0, saved.alive));
   for (const trait of ctx.traits) {
-    if (!isLeftOut(trait, saved)) continue;
+    if (!isLeftOut(trait)) continue;
     const instance = ctx.traitInstances[trait.id]!;
     if (!traits.includes(trait)) later.push(instance);
     const holders = new Map<Entity, unknown>();

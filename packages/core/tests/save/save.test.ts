@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
   createWorld,
+  external,
   f32,
   f64,
   identifier,
@@ -139,11 +140,11 @@ describe('saved worlds', () => {
     expect(world.get(entity, Cells)!.at(2)).toBeUndefined();
   });
 
-  it('leaves a trait it was told to exclude on the entities still alive', () => {
-    const Mounted = trait(() => ({ element: 'div' }));
+  it('leaves an external trait on the entities still alive', () => {
+    const Mounted = external(trait(() => ({ element: 'div' })));
     const world = createIsolatedWorld();
     const entity = world.spawn(Position({ x: 1 }));
-    const saved = world.save({ exclude: [Mounted] });
+    const saved = world.save();
 
     const view = { element: 'canvas' };
     world.add(entity, Mounted(view));
@@ -157,15 +158,15 @@ describe('saved worlds', () => {
     expect(world.query(Mounted).toArray()).toEqual([entity]);
   });
 
-  it('restores every row around a left out trait that is stored by entity id', () => {
-    const Ref = trait(required<{ element: string }>()).setStorage('sparse');
+  it('restores every row around an external trait that is stored by entity id', () => {
+    const Ref = external(trait(required<{ element: string }>())).setStorage('sparse');
     const world = createIsolatedWorld();
     const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
     const entities = views.map((_, x) => world.spawn(Position({ x })));
     const bare = world.spawn(Position);
     // The views mount out of order, as a frontend mounts them.
     for (const i of [2, 0, 3, 1]) world.add(entities[i], Ref(views[i]));
-    const saved = world.save({ exclude: [Ref] });
+    const saved = world.save();
     const order = world.query(Position).toArray();
 
     // The sim moves on and destroys an entity while every other view stays mounted.
@@ -184,12 +185,12 @@ describe('saved worlds', () => {
     expect(world.query(Position, Ref).length).toBe(4);
   });
 
-  it('gives a left out trait in the tables to no entity that has lost it', () => {
-    const Ref = trait(required<{ element: string }>());
+  it('gives an external trait in the tables to no entity that has lost it', () => {
+    const Ref = external(trait(required<{ element: string }>()));
     const world = createIsolatedWorld();
     const views = ['canvas', 'div', 'span', 'img'].map((element) => ({ element }));
     const entities = views.map((view, x) => world.spawn(Position({ x }), Ref(view)));
-    const saved = world.save({ exclude: [Ref] });
+    const saved = world.save();
 
     world.destroy(entities[1]);
     world.load(saved);
@@ -225,23 +226,5 @@ describe('saved worlds', () => {
     expect([...mirror]).toEqual([kept]);
     world.load(saved);
     expect(loads).toHaveBeenCalledTimes(2);
-  });
-
-  it('saves only the traits it was told to include', () => {
-    const Mounted = trait(() => ({ element: 'div' }));
-    const world = createIsolatedWorld();
-    const view = { element: 'canvas' };
-    const entity = world.spawn(Position({ x: 1 }), Sleeping, Mounted(view));
-    const saved = world.save({ include: [Position, Sleeping] });
-
-    world.set(entity, Position, { x: 9 });
-    world.remove(entity, Sleeping);
-    world.get(entity, Mounted)!.element = 'svg';
-    world.load(saved);
-
-    expect(world.get(entity, Position)).toEqual({ x: 1, y: 0 });
-    expect(world.has(entity, Sleeping)).toBe(true);
-    expect(world.get(entity, Mounted)).toBe(view);
-    expect(view.element).toBe('svg');
   });
 });

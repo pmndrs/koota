@@ -133,6 +133,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly required: RequiresInit<S>;
   /** It decides the accessor set together with the type. */
   readonly storage: TraitStorage;
+  /** The app owns the trait's records, so a save holds none of them. */
+  readonly external: boolean;
   /** The storage is declared, which is final. Any other is chosen by the trait domain. */
   readonly pinned: boolean;
   /** The accessors compiled for each storage, made when first needed and shared by every world. */

@@ -74,6 +74,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     remove,
     cursor,
     storage,
+    external: false,
     pinned,
     compiled: { table, sparse },
     storageKey: {},
@@ -190,6 +191,20 @@ function setTraitStorage<T extends Trait>(this: T, storage: TraitStorage): T {
   }
   context.pinned = true;
   return this;
+}
+
+/**
+ * Marks a trait as holding what something outside the world made and keeps, such as an object a
+ * frontend mounts. A save holds nothing of it and a load leaves it on the entities that hold it.
+ * Only a plain trait can be marked. The trait is returned, so the mark can wrap its definition.
+ */
+export function external<T extends Trait>(trait: T): T {
+  const context = trait[$internal] as WritableContext;
+  if (context.kind !== 'trait' || context.machine !== undefined) {
+    throw new Error(`Koota: [TRAIT_EXTERNAL] Only a plain trait can be external. Trait ${trait.id}.`);
+  }
+  context.external = true;
+  return trait;
 }
 
 /**
