@@ -208,9 +208,11 @@ export type WhereModifier = Modifier<[], 'where'> & {
   inputs: readonly [Trait, ValuePredicate];
 };
 
-/** Selects the world's own value of a trait. It joins no membership. */
-export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
-  inputs: readonly [T];
+/** Selects the world's own value of each trait, in order. It joins no membership. */
+export type GlobalModifier<T extends Trait[] = Trait[]> = Modifier<[], 'global'> & {
+  inputs: readonly [...T];
+  /** The Read of this term alone, created on first use. */
+  read: ReadModifier | undefined;
 };
 
 /** Selects where an entity is stored. It joins no membership. */
@@ -413,6 +415,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;
+  /** Every term is a Global. The query matches no entities and each visits the world once. */
+  ofWorld: boolean;
   viewBindings: ViewBinding[];
 };
 
@@ -520,9 +524,9 @@ type StoreArguments<
             ]
         : First extends ReadModifier<infer R extends ReadTerm[]>
           ? StoreArguments<R, Pages, true>
-          : First extends GlobalModifier<infer G>
-            ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [ReadonlyCursor<G>]
+          : First extends GlobalModifier<infer G extends Trait[]>
+            ? [Pages, Read] extends [true, true]
+              ? WorldRecords<G>
               : []
             : First extends Modifier
               ? IsNotModifier<First> extends true
@@ -534,6 +538,14 @@ type StoreArguments<
   : number extends T['length']
     ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
+
+/** The world values tables hands out, one for each trait that is not a tag. */
+type WorldRecords<T extends Trait[]> = T extends [
+  infer First extends Trait,
+  ...infer Rest extends Trait[],
+]
+  ? [...(IsTag<First> extends true ? [] : [ReadonlyCursor<First>]), ...WorldRecords<Rest>]
+  : [];
 
 /** The columns tables hands out for one trait. */
 type StorePage<S> = S extends readonly unknown[]

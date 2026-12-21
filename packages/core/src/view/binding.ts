@@ -176,13 +176,12 @@ export function matchesViewBinding(
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = getTraitInstance(ctx.traitInstances, trait);
           const mode = row ? 'read' : read ? 'globalRead' : 'global';
@@ -240,13 +239,12 @@ function fillViewBinding(
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = ensureTraitInstance(ctx, trait);
           // A read trait is walked with the row but is none of the traits a walk may write. A
