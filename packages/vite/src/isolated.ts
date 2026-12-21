@@ -1,13 +1,6 @@
 import MagicString from 'magic-string';
 import * as ts from 'typescript/ast';
-import {
-  API,
-  SignatureKind,
-  SymbolFlags,
-  type Project,
-  type Symbol,
-  type Type,
-} from 'typescript/sync';
+import { API, SignatureKind, SymbolFlags, type Project, type Symbol } from 'typescript/sync';
 
 /** Use the application's own Koota symbols. Spelling alone cannot distinguish a Map from an entity. */
 function kootaSymbols({ program, checker }: Project) {
@@ -75,12 +68,10 @@ export function createCompiler(root: string, entry: string) {
       if (!file) throw Error(`[koota] ${id} is not part of ${project.configFileName}.`);
       if (code !== file.originalText)
         throw Error(`[koota] Isolated compilation needs the original source of ${id}.`);
-      return compile(scan(file), project, koota);
+      return compile(file, project, koota);
     },
   };
 }
-
-type Scan = ReturnType<typeof scan>;
 
 /** The call or construction that this name is the target of. */
 function invocation(use: ts.Identifier) {
@@ -89,7 +80,11 @@ function invocation(use: ts.Identifier) {
     return parent.arguments ? parent : undefined;
 }
 
-function scan(file: ts.SourceFile) {
+function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<typeof kootaSymbols>) {
+  // A mapped file is checked as generated TypeScript and edited in its original source.
+  const map = file.contentMapper ? file.spanMap : undefined;
+  const source = file.originalText;
+  const output = new MagicString(source);
   const locals: ts.Identifier[] = [];
   const accesses: ts.PropertyAccessExpression[] = [];
   const indirect: ts.Node[] = [];
@@ -124,15 +119,7 @@ function scan(file: ts.SourceFile) {
     node.forEachChild(visit);
   }
   visit(file);
-  return { file, identifiers, locals, accesses, indirect };
-}
-
-function compile(scanned: Scan, { checker }: Project, koota: ReturnType<typeof kootaSymbols>) {
-  const { file, identifiers, locals, accesses, indirect } = scanned;
-  // A mapped file is checked as generated TypeScript and edited in its original source.
-  const map = file.contentMapper ? file.spanMap : undefined;
-  const source = file.originalText;
-  const output = new MagicString(source);
+  if (!accesses.length && !indirect.length) return;
   let prefix = '__koota';
   while (file.text.includes(prefix) || source.includes(prefix)) prefix += '_';
   const helpers = new Map<string, string>();
@@ -218,7 +205,6 @@ function compile(scanned: Scan, { checker }: Project, koota: ReturnType<typeof k
   function inert(use: ts.Identifier) {
     const parent = use.parent;
     return (
-      (ts.isImportSpecifier(parent) && !parent.propertyName) ||
       (ts.isTypeReferenceNode(parent) && parent.typeName === use) ||
       (ts.isBinaryExpression(parent) &&
         parent.right === use &&
@@ -226,32 +212,25 @@ function compile(scanned: Scan, { checker }: Project, koota: ReturnType<typeof k
     );
   }
 
-  const resolve = (symbol: Symbol | undefined) =>
-    symbol && symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-
-  /** A name that reaches the declaration by import, by scope or as a property of the same name. */
+  /** A name that reaches the declaration directly, by scope or as a property of the same name. */
   function refers(use: ts.Identifier, direct: Symbol | undefined, id: number) {
-    if (resolve(direct)?.id === id) return true;
     // A member read through an instance can be a symbol of its own.
-    if (
-      direct &&
-      direct.flags & SymbolFlags.Transient &&
-      checker.getRootSymbols(direct).some((root) => root.id === id)
-    )
-      return true;
+    const same = (symbol: Symbol | undefined) =>
+      !!symbol &&
+      (symbol.id === id ||
+        (!!(symbol.flags & SymbolFlags.Transient) &&
+          checker.getRootSymbols(symbol).some((root) => root.id === id)));
+    if (same(direct)) return true;
     const parent = use.parent;
     if (ts.isShorthandPropertyAssignment(parent) || ts.isExportSpecifier(parent))
-      return resolve(checker.resolveName(use.text, SymbolFlags.Value, use, true))?.id === id;
-    if (ts.isBindingElement(parent) && (parent.propertyName ?? parent.name) === use)
-      return checker
+      return checker.resolveName(use.text, SymbolFlags.Value, use, true)?.id === id;
+    return (
+      ts.isBindingElement(parent) &&
+      (parent.propertyName ?? parent.name) === use &&
+      checker
         .getPropertiesOfType(checker.getTypeAtLocation(parent.parent))
-        .some(
-          (member) =>
-            member.name === use.text &&
-            (resolve(member)?.id === id ||
-              checker.getRootSymbols(member).some((root) => root.id === id))
-        );
-    return false;
+        .some((member) => member.name === use.text && same(member))
+    );
   }
 
   /**
@@ -430,22 +409,18 @@ function compile(scanned: Scan, { checker }: Project, koota: ReturnType<typeof k
     return true;
   }
 
-  // Only files with entity calls or calls into other files need the types of their bindings.
-  let scope: { types: Type[]; worlds: ts.Identifier[]; symbols: (Symbol | undefined)[] } | undefined;
-  function bindings() {
-    if (scope) return scope;
-    const types = checker.getTypeAtLocation([...locals, ...indirect]);
-    const worlds = locals.filter((_, i) => types[i].id === koota.world);
-    return (scope = { types, worlds, symbols: checker.getSymbolAtLocation(worlds) });
-  }
+  const types = checker.getTypeAtLocation([...locals, ...indirect]);
   for (const [i, node] of indirect.entries()) {
-    const type = bindings().types[locals.length + i].getNonNullableType();
+    const type = types[locals.length + i].getNonNullableType();
     if (
       type.getAliasSymbol()?.id === koota.machine ||
       checker.getPropertiesOfType(type).some((member) => entityMethod(member, node))
     )
       fail(node, 'Use a direct method call instead of indexing or destructuring.');
   }
+  if (!accesses.length) return;
+  const worlds = locals.filter((_, i) => types[i].id === koota.world);
+  const symbols = checker.getSymbolAtLocation(worlds);
   function fail(node: ts.Node, reason: string): never {
     const start = node.getStart(file);
     const line = source
@@ -473,7 +448,6 @@ function compile(scanned: Scan, { checker }: Project, koota: ReturnType<typeof k
     return found;
   }
   function owner(node: ts.Node) {
-    const { worlds, symbols } = bindings();
     const candidates = worlds.filter(
       (world, i) =>
         symbols[i] &&
