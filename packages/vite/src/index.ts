@@ -105,18 +105,15 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
   // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
   const entry = '\0koota:isolated';
   let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
-  // The compiler opens the project of the first module under the root that it can.
-  // Its TypeScript process outlives edits. A change marks the program stale and the
+  // The compiler opens the project of the first typed module under the root. Its
+  // TypeScript process outlives edits. A change marks the program stale and the
   // next module to compile takes a new snapshot.
-  let seed: string | undefined;
   let stale = false;
   let unavailable = false;
-  // A project with no typed Koota imports has nothing to compile.
-  let absent = false;
   const reset = () => {
     compiler?.close();
     compiler = undefined;
-    unavailable = stale = absent = false;
+    unavailable = stale = false;
   };
   const typed = (file: string) => /\.[cm]?tsx?$/.test(file);
   // One module that cannot be compiled moves the whole client to shared worlds
@@ -168,33 +165,30 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
   function untyped(file: string) {
     return `[koota] ${file} has no types to compile from. Convert it to TypeScript or add its content mapper to tsconfig.json for isolated worlds.`;
   }
-  // Any module can arrive first, and modules transform in parallel. They wait for one compiler.
+  // Modules transform in parallel. They wait for one compiler.
   let opening: Promise<void> | undefined;
   async function compilerFor(context: Rollup.PluginContext, root: string, file: string) {
     await (opening ??= open(context, root, file).finally(() => (opening = undefined)));
-    // An untyped module that TypeScript cannot open leaves the compiler unset for the next one.
-    if (!compiler && !unavailable && typed(file)) await open(context, root, file);
     return compiler;
   }
   async function open(context: Rollup.PluginContext, root: string, file: string) {
-    if (unavailable || (compiler && !stale) || (!seed && !file.startsWith(root + '/'))) return;
+    if (unavailable || (compiler && !stale)) return;
+    if (!compiler && !(typed(file) && file.startsWith(root + '/'))) return;
     try {
       if (compiler) compiler.refresh();
       else {
         const { createCompiler } = await import('./isolated.ts').catch(() => {
           throw Error('[koota] Compiling isolated worlds needs TypeScript 7.1.1-rc or later.');
         });
-        compiler ??= createCompiler(root, seed ?? file);
-        seed ??= file;
+        compiler = createCompiler(root, file);
       }
       stale = false;
     } catch (error) {
-      if (!compiler && !typed(file)) return;
       reset();
       unavailable = true;
       const { message } = error as Error;
-      absent = !!(error as { absent?: boolean }).absent;
-      if (!absent)
+      // A project with no typed Koota imports has nothing to compile.
+      if (!(error as { absent?: boolean }).absent)
         share(
           context,
           message.startsWith('[koota]')
@@ -223,12 +217,7 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
         // Typed source that imports koota must be compiled. That includes linked
         // source outside the root when the project reaches it.
         if (typed(file) && !internal(file) && !(await compilerFor(this, root, file))?.has(file))
-          share(
-            this,
-            absent
-              ? `[koota] No file listed in tsconfig.json imports koota, so ${file} cannot be compiled.`
-              : `[koota] ${file} is outside the TypeScript project of this app.`
-          );
+          share(this, `[koota] ${file} is not compiled by the TypeScript project of this app.`);
         return entry;
       },
       async load(id) {
@@ -252,16 +241,9 @@ export function koota({ isolated = true }: Options = {}): Plugin[] {
           ? "export * from 'koota';"
           : "export * from 'koota'; export { createWorld } from 'koota/isolated';";
       },
-      watchChange(id, change) {
-        // Edits that cannot change the program, such as styles, keep the compiler.
-        if (
-          change.event !== 'update' ||
-          /\.(json|svelte|vue|[cm]?tsx?)$/.test(id) ||
-          compiler?.has(id)
-        ) {
-          stale = true;
-          unavailable = absent = false;
-        }
+      watchChange() {
+        stale = true;
+        unavailable = false;
       },
       closeBundle: reset,
       transform: {
