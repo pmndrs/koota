@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createAdded,
+  createChanged,
   createQuery,
   createWorld,
   Global,
@@ -381,9 +382,21 @@ describe('Global', () => {
       const entity = world.spawn(Position({ x: 3 }));
       expect(world.query(Position, Not(Global(IsPaused))).get(entity).x).toBe(3);
     });
+  });
 
-    it('cannot be an alternative of an Or', () => {
-      expect(() => Or(Position, Not(Global(IsPaused)))).toThrow(/OR_WORLD/);
-    });
+  it('is refused by modifiers that test entities', () => {
+    const Added = createAdded();
+    const Changed = createChanged();
+
+    // @ts-expect-error An alternative is a trait, a relation or a term that tests entities.
+    expect(() => Or(Position, Global(IsRunning))).toThrow(/WORLD_TERM/);
+    // @ts-expect-error Read hands over a value and is no alternative either.
+    expect(() => Or(Position, R(Global(Time)))).toThrow(/WORLD_TERM/);
+    expect(() => Or(Position, Not(Global(IsRunning)))).toThrow(/WORLD_TERM/);
+    expect(() => Or(Position, Not(Velocity, Global(IsRunning)))).toThrow(/WORLD_TERM/);
+    // @ts-expect-error A tracking modifier takes traits and relations.
+    expect(() => Added(Position, Global(Time))).toThrow(/WORLD_TERM/);
+    // @ts-expect-error A tracking modifier takes traits and relations.
+    expect(() => Changed(Global(Time))).toThrow(/WORLD_TERM/);
   });
 });

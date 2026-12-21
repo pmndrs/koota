@@ -175,7 +175,7 @@ world.query(R(Global(Time)), Self).each((time, entity) => {})
 > - Next to other parameters, `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
 > - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
 > - `tables` accepts `R(Global(T))` and throws for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
-> - `Global` is ignored inside `Or` and tracking modifiers. `Not(Global(T))` inside `Or` throws in development.
+> - `Or`, `Added` and `Changed` test entities, so `Global` and `Not(Global(T))` inside them throw in development. Pass them to the query as their own terms.
 
 ## Read
 

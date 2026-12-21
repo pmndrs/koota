@@ -4,7 +4,7 @@ import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { resolveTrait } from '../trait/trait';
 import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
-import { $modifier, isModifier, isStableParameter, sameParams } from './query';
+import { $modifier, isModifier, isStableParameter, isWorldTerm, sameParams } from './query';
 import type {
   GlobalModifier,
   IndexModifier,
@@ -87,9 +87,14 @@ function createModifier<TType extends string>(
         i--;
         continue;
       }
-      if (assertsEnabled && type === 'or' && input.type === 'not' && input.modifiers !== null) {
+      // Only Not can hold a Global. A Not that holds one tests the world too.
+      if (
+        assertsEnabled &&
+        type !== 'not' &&
+        (isWorldTerm(input) || (input.type === 'not' && input.modifiers !== null))
+      ) {
         throw new Error(
-          'Koota: [OR_WORLD] Or tests entities and cannot test the world. Pass Not(Global(T)) to the query as its own term.'
+          'Koota: [WORLD_TERM] Or, Added and Changed test entities and cannot test the world. Pass Global(T) or Not(Global(T)) to the query as its own term.'
         );
       }
       (modifiers ??= []).push(input);

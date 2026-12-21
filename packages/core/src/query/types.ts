@@ -250,8 +250,11 @@ export type ReadModifier<T extends ReadTerm[] = ReadTerm[]> = Modifier<Trait[], 
 
 export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
 
-/** Parameter types that can be passed to Or modifier */
-export type OrParameter = TraitInput | RelationPair | Modifier;
+/** What can be an alternative of an Or. Terms that only select data or test the world cannot. */
+export type OrParameter =
+  | TraitInput
+  | RelationPair
+  | Modifier<Trait[], 'or' | 'not' | 'where' | `added-${number}` | `changed-${number}`>;
 
 /** Or modifier that can contain both traits and nested modifiers */
 export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
