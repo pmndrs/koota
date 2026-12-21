@@ -97,7 +97,7 @@ actions(world).spawnPlayer()
 - The compiler covers `.ts` and `.tsx` files, including React components. For Svelte components, install `@sveltejs/ts-content-mapper` and add `"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]` to the `tsconfig.json` that includes the `.svelte` files. Without a content mapper, a `.svelte` or `.vue` file moves the whole client to shared worlds with a warning.
 - Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
 - HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
-- Keep world creation and initial state in a dedicated module. Editing that module requires a restart. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
+- Create the world in a function. Calling `createWorld()` at module scope requests a restart whenever an edit reaches that module. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
 - By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
 
 **Actions**

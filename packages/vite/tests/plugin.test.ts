@@ -35,6 +35,19 @@ describe('Vite transforms', () => {
     writeFileSync(join(root, 'events.ts'), "import {world} from './scene'; world.onChange(() => {})");
     writeFileSync(join(root, 'mixed.ts'), declaration + '\nexport const limit = 5');
     writeFileSync(
+      join(root, 'factory.ts'),
+      `
+      import {createWorld} from 'koota'
+      export function createGame() {
+        return createWorld()
+      }
+    `
+    );
+    writeFileSync(
+      join(root, 'setup.ts'),
+      "import {createWorld} from 'koota'; import {limit} from './mixed'; export const world = createWorld(); world.limit = limit"
+    );
+    writeFileSync(
       join(root, 'plain.ts'),
       `
       import {trait} from 'koota'
@@ -53,10 +66,24 @@ describe('Vite transforms', () => {
       const mixed = await transform('/mixed.ts');
       expect(mixed).toContain('.wrap("default", "system"');
       expect(mixed).not.toContain('import.meta.hot.accept()');
+      expect(mixed).toContain('.commit(["limit"])');
       expect(await transform('/plain.ts')).not.toContain('koota-vite-client');
       expect(await transform('/events.ts')).not.toContain('koota-vite-client');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('treats a function that creates a world as an ordinary function', async () => {
+    const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
+    try {
+      const factory = await server.transformRequest('/factory.ts');
+      expect(factory!.code).not.toContain('koota-vite-client');
+      const setup = await server.transformRequest('/setup.ts');
+      expect(setup!.code).toContain('.wrap("world", "createWorld"');
+      expect(setup!.code).toContain('.restartWorld(["koota","./mixed"].filter(');
     } finally {
       await server.close();
     }
