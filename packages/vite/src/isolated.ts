@@ -107,7 +107,12 @@ function compile(file: ts.SourceFile, { checker }: Project, koota: ReturnType<ty
       )
         locals.push(node);
     }
-    if (ts.isPropertyAccessExpression(node)) accesses.push(node);
+    // Only a name an entity or a machine answers to needs its type looked up.
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      (koota.methods.has(node.name.text) || /^(enter|current)$/.test(node.name.text))
+    )
+      accesses.push(node);
     if (ts.isElementAccessExpression(node)) indirect.push(node.expression);
     if (ts.isObjectBindingPattern(node)) indirect.push(node);
     if (
