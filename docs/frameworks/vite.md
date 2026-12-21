@@ -74,13 +74,13 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `system`                                       | The existing wrapper calls the new function, including when a schedule cached it.                                                          |
 | `createActions`                                | Active worlds pick up new and edited commands. Destructured commands keep working. Removing or renaming a live command requires a restart. |
-| `createWorld`                                  | Editing the module that calls `createWorld()` requests a restart before running setup again.                                               |
+| `createWorld`                                  | A function that creates a world is replaced like any other. A module that calls `createWorld()` at module scope requests a restart.        |
 | `trait`                                        | The trait keeps its identity and compatible fields retain their data.                                                                      |
 | `relation`, `ordered`, `identifier`, `machine` | Unchanged definitions keep their identities, links, indexes and state.                                                                     |
 | `createQuery`                                  | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
 | `createAdded`, `createChanged`                 | Each reader keeps its history.                                                                                                             |
 
-Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
+Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. The first time an edit passes through such a module, the console names its other exports. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
 Each call to `Parent(targets)` captures the current terms of `targets`. Declare `createQuery(Parent(targets))` alongside `targets` to update both in one edit. If you import `targets` from another module, call `world.query(Parent(targets))` inside the system to pick up changes on the next tick.
 
@@ -139,7 +139,7 @@ React’s `useTrait` reads the migrated record even if the game is paused. Remov
 
 ### Owning the restart
 
-Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
+Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. When an edit reached a module-scope world through its imports, `dependencies` lists those imports as the module wrote them. One save sends one event. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
 
 By default, Vite reloads only the affected page and runs any `vite:beforeFullReload` handlers. A shell that embeds a game in a same-origin iframe can replace just that frame.
 
@@ -169,7 +169,23 @@ Koota sends no messages to the parent on its own. The event covers only restarts
 
 ### Setup and cleanup
 
-Keep world creation and initial state together in a dedicated module such as `world.ts`. This applies whether you call Koota's `createWorld()` at module scope or inside a factory. Editing that module requests a restart. Koota never tries to infer which traits or entities the game still needs from the original setup.
+Create the world and its initial state in a function, and call it from the host.
+
+```ts
+// world.ts
+import { createWorld as createKootaWorld } from 'koota'
+import { Position } from './traits'
+
+export function createWorld() {
+  const world = createKootaWorld()
+  world.spawn(Position)
+  return world
+}
+```
+
+A function that creates a world is an ordinary function. Editing it or anything it imports follows Vite's usual rules, and the next call uses the new code. The running world keeps the state it was created with. Reload the page to see new initial state.
+
+A module that calls Koota's `createWorld()` at module scope would set its world up again each time it is evaluated, so Koota requests a restart instead. This covers edits to that module and edits that reach it through its imports. Koota never tries to infer which traits or entities the game still needs from the original setup.
 
 To edit subscriptions live, put them in a separate module that imports a named `world` directly from the module that declares it with `createWorld()`. Direct top-level subscriptions such as `world.onAdd(Position, callback)` become active when the module finishes evaluating, including on the first import. Import the module before running work it should observe.
 
