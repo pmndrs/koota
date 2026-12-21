@@ -198,6 +198,10 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       self = true;
       return 'entity';
     }
+    if (part.type === 'globalAbsent') {
+      gates.push(`if (!lacksGlobal(ctx, instances[${j}]))`);
+      return '';
+    }
     if (part.type === 'global' || part.type === 'globalRead') {
       const { cursor, type, storage } = part.instance.context;
       const once = part.type === 'globalRead';
@@ -253,8 +257,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     return `filterTargetSnapshot(${slot}, ts${j}, tf${j})`;
   });
 
-  // World traits are read before the first row. A walk whose world lacks one has no value to
-  // hand over, so it returns with no row walked and its caller ends it as usual. A plain walk
+  // World traits are read before the first row. A walk whose world lacks a required one or holds
+  // a forbidden one returns with no row walked and its caller ends it as usual. A plain walk
   // hands back nothing and a tracked one reports no changes.
   if (tabled || paged) {
     globals.push(`var index = ctx.worldEntity & ${ENTITY_ID_MASK};`);
@@ -466,6 +470,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'guardWalk',
     'callTrackWalk',
     'readGlobal',
+    'lacksGlobal',
     'readTable',
     'commitGlobal',
     'commitAtomicGlobal',
@@ -499,6 +504,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     guardWalk,
     callTrackWalk,
     readGlobal,
+    lacksGlobal,
     readTable,
     commitGlobal,
     commitAtomicGlobal,
@@ -530,6 +536,12 @@ function readGlobal(
   if (once || !instance.watched) return 1;
   snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
   return 2;
+}
+
+/** Whether there is a world and it lacks the trait. A destroyed world has nothing to walk. */
+function lacksGlobal(ctx: WorldContext, instance: TraitInstance): boolean {
+  const world = ctx.worldEntity;
+  return world !== null && !holdsTrait(ctx, getEntityId(world), instance);
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */

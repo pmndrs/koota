@@ -787,7 +787,7 @@ world.query(Global(Time)).each((time) => {
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. `Global` takes several traits. While the world lacks any of them, the walk visits nothing, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
+The value is the world's own and can be written like any other trait in the walk. `Global` takes several traits. While the world lacks any of them, the walk visits nothing, so a tag works as a switch and adds no argument. `Not(Global(IsPaused))` walks only while the world lacks the tag. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 

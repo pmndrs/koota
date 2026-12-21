@@ -384,12 +384,12 @@ type ExtractTrait<T> = T extends Identifier
 
 /** Maps modifier inputs to the traits they read. A relation gives its trait and a pair gives none. */
 export type ExtractModifierTraits<T extends unknown[]> = T extends [infer First, ...infer Rest]
-  ? First extends RelationPair
+  ? First extends RelationPair | GlobalModifier
     ? ExtractModifierTraits<Rest>
     : [ExtractTrait<First>, ...ExtractModifierTraits<Rest>]
   : T extends []
     ? []
-    : ExtractTrait<Exclude<T[number], RelationPair>>[];
+    : ExtractTrait<Exclude<T[number], RelationPair | GlobalModifier>>[];
 
 export type RelationFilterHooks = {
   added: Hook;

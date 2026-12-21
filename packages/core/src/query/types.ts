@@ -462,11 +462,12 @@ export type SelectionLayout = {
 
 /**
  * The traits of the world a selection names, each with its place among the arguments. A tag has
- * none: it has to be on the world, and takes no argument.
+ * none: it has to be on the world, and takes no argument. Neither has an absent trait, which has
+ * to be off it.
  */
 export type ColumnGlobals = {
   writable: boolean;
-  terms: { instance: TraitInstance; at: number }[];
+  terms: { instance: TraitInstance; at: number; absent: boolean }[];
 };
 
 export type TableEntry = [...any[], Table, number];

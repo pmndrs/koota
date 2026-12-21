@@ -11,7 +11,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { bindQueryView, selectViewBinding } from '../view/binding';
+import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import { endEach, endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -308,10 +308,6 @@ class WorldView extends RowView {
     endEach(ctx, buffers);
     return this;
   }
-}
-
-function isWorldProjection(part: ViewBinding['projection'][number]): boolean {
-  return typeof part !== 'function' && (part.type === 'global' || part.type === 'globalRead');
 }
 
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */

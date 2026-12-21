@@ -195,14 +195,14 @@ function createPartialTablesError(query: QueryInstance) {
 
 /**
  * Reads the world values a selection names into the list given. A world that lacks one of the
- * traits gives undefined, and the selection has no tables.
+ * traits, or holds one that has to be absent, gives undefined, and the selection has no tables.
  */
 function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[]) {
   if (ctx.worldEntity === null) return;
   const eid = getEntityId(ctx.worldEntity);
   for (let i = 0; i < globals.terms.length; i++) {
-    const { instance, at } = globals.terms[i];
-    if (!holdsTrait(ctx, eid, instance)) return;
+    const { instance, at, absent } = globals.terms[i];
+    if (holdsTrait(ctx, eid, instance) === absent) return;
     if (at < 0) continue;
     const { cursor, get } = instance.context;
     if (cursor === undefined) values[i] = get(ctx, eid, instance.store);

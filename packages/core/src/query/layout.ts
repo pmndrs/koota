@@ -1,7 +1,7 @@
 import { sharedSpace } from '../archetype/space';
 import { $internal } from '../internal';
 import { storageEpoch } from '../trait/trait';
-import { refreshViewBinding } from '../view/binding';
+import { isWorldProjection, refreshViewBinding } from '../view/binding';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IterationBuffers, ViewBinding } from '../view/types';
@@ -133,13 +133,15 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
   let argument = 0;
   for (const part of binding.projection) {
     if (typeof part === 'function' || part.type === 'read') argument++;
-    else if (part.type === 'global' || part.type === 'globalRead') {
+    else if (isWorldProjection(part)) {
       globals ??= { writable: false, terms: [] };
       if (part.type === 'global') globals.writable = true;
       const { instance } = part;
+      const absent = part.type === 'globalAbsent';
       globals.terms.push({
         instance,
-        at: instance.trait[$internal].type === 'tag' ? -1 : argument++,
+        at: absent || instance.trait[$internal].type === 'tag' ? -1 : argument++,
+        absent,
       });
     }
   }

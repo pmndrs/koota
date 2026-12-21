@@ -244,11 +244,11 @@ export type TargetProjection = {
 
 /**
  * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
- * the walk. Interned like a pair's entry.
+ * the walk, and so does GlobalAbsent, which the world must lack. Interned like a pair's entry.
  */
 export type GlobalProjection = {
   instance: TraitInstance;
-  type: 'global';
+  type: 'global' | 'globalAbsent';
   storage: object;
 };
 
