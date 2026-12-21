@@ -231,11 +231,13 @@ describe('saved worlds', () => {
     world.load(saved);
 
     // The mirror follows the world with no knowledge of the load.
-    expect([...mirror].sort()).toEqual([kept, back].sort());
+    expect([...mirror].sort((a, b) => a - b)).toEqual([kept, back].sort((a, b) => a - b));
     expect(spawned.mock.calls).toEqual([[back]]);
     expect(destroyed.mock.calls).toEqual([[later]]);
     expect(entered.mock.calls).toEqual([[kept]]);
     expect(exited.mock.calls).toEqual([[later]]);
-    expect(changed.mock.calls.map(([entity]) => entity).sort()).toEqual([kept, back].sort());
+    expect(changed.mock.calls.map(([entity]) => entity).sort((a, b) => a - b)).toEqual(
+      [kept, back].sort((a, b) => a - b)
+    );
   });
 });
