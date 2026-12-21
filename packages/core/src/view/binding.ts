@@ -177,9 +177,9 @@ export function matchesViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') {
-        if (param.modifiers === null) continue;
-        for (const trait of forbiddenWorldTraits(param)) {
-          const instance = getTraitInstance(ctx.traitInstances, trait);
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          const instance = getTraitInstance(ctx.traitInstances, absent[t]);
           if (
             instance === undefined ||
             projection[argument++] !== internProjection(instance, 'globalAbsent')
@@ -250,8 +250,9 @@ function fillViewBinding(
     }
     if (isModifier(param)) {
       if (param.type === 'not') {
-        for (const trait of forbiddenWorldTraits(param)) {
-          projection.push(internProjection(ensureTraitInstance(ctx, trait), 'globalAbsent'));
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          projection.push(internProjection(ensureTraitInstance(ctx, absent[t]), 'globalAbsent'));
           targets.push(undefined);
         }
         continue;
@@ -326,7 +327,9 @@ function bindPairProjection(
 
 /** Whether an entry concerns a trait of the world, for its value or for its absence. */
 export function isWorldProjection(part: Trait | Projection): part is TraitProjection {
-  return typeof part !== 'function' && part.type.startsWith('global');
+  if (typeof part === 'function') return false;
+  const { type } = part;
+  return type === 'global' || type === 'globalRead' || type === 'globalAbsent';
 }
 
 const projections = new WeakMap<

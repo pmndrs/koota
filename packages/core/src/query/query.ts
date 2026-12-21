@@ -183,7 +183,8 @@ export const createQueryHash = (
     }
     // A world trait a Not forbids gates the walk and joins no membership either.
     if (ordered && param.modifiers !== null) {
-      for (const trait of forbiddenWorldTraits(param)) sortBuf[cursor++] = trait.id + 0.3125;
+      const absent = forbiddenWorldTraits(param);
+      for (let j = 0; j < absent.length; j++) sortBuf[cursor++] = absent[j].id + 0.3125;
     }
 
     if (param.pairs !== null) {

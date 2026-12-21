@@ -357,6 +357,14 @@ describe('Global', () => {
       expect(visit).toHaveBeenCalledTimes(1);
     });
 
+    it('has no world to visit once it is destroyed', () => {
+      const gone = createWorld();
+      const query = gone.query(Not(Global(IsPaused)));
+      expect(count(query)).toBe(1);
+      gone.destroy();
+      expect(count(query)).toBe(0);
+    });
+
     it('mixes with traits of the entity in one Not', () => {
       const still = world.spawn(Position);
       world.spawn(Position, Velocity);

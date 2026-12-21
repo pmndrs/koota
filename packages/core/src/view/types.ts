@@ -244,11 +244,11 @@ export type TargetProjection = {
 
 /**
  * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
- * the walk. Interned like a pair's entry.
+ * the walk, and so does GlobalAbsent, which the world must lack. Interned like a pair's entry.
  */
 export type GlobalProjection = {
   instance: TraitInstance;
-  type: 'global';
+  type: 'global' | 'globalAbsent';
   storage: object;
 };
 
@@ -262,16 +262,8 @@ export type ReadProjection = {
   storage: object;
 };
 
-/** A world trait a walk requires to be absent. It gates the walk and adds no argument. */
-export type AbsentGlobalProjection = {
-  instance: TraitInstance;
-  type: 'globalAbsent';
-  storage: object;
-};
-
 /** An entry that reads a trait of the world, so it is interned for where the trait is stored. */
-export type TraitProjection =
-  TargetProjection | GlobalProjection | AbsentGlobalProjection | ReadProjection;
+export type TraitProjection = TargetProjection | GlobalProjection | ReadProjection;
 
 /** A callback argument that is not a walked trait handed over for writing. */
 export type Projection = TraitProjection | SelectionModifier;
