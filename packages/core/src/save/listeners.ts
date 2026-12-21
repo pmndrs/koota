@@ -19,7 +19,8 @@ import type { WorldContext } from '../world/types';
 /**
  * Listeners are code. A load replaces what the world holds and leaves them attached, in the
  * places they had. They are taken off the world while it is emptied and filled, so they hear
- * nothing of either, and put back on the instances the load made.
+ * nothing of either, and put back on the instances the load made. They are then told what the
+ * load changed between the world they knew and the one loaded.
  */
 export type HeldListeners = {
   /** The entities that were alive, by id. A listener on one entity stays if that entity is back. */
@@ -38,7 +39,6 @@ export type HeldListeners = {
   spawn: ((entity: Entity) => void)[];
   destroy: ((entity: Entity) => void)[];
   registered: ((trait: Trait) => void)[];
-  loaded: (() => void)[];
 };
 
 function hasCallbacks(subs: QuerySubscriptions | null): subs is QuerySubscriptions {
@@ -57,7 +57,6 @@ export function holdListeners(ctx: WorldContext): HeldListeners {
     spawn: [...ctx.entitySpawnSubscriptions],
     destroy: [...ctx.entityDestroySubscriptions],
     registered: [...ctx.traitRegisteredSubscriptions],
-    loaded: [...ctx.loadSubscriptions],
   };
   for (const trait of ctx.traits) {
     const instance = ctx.traitInstances[trait.id]!;
@@ -126,10 +125,11 @@ function namesDeadTarget(ctx: WorldContext, parameters: QueryParameter[]): boole
 }
 
 /**
- * Puts the listeners back on the loaded world. A callback wrapped by whenSettled reads the world
- * again by design, so each is called once. Any other callback hears of events, and a load is none.
+ * Puts the listeners back on the loaded world, then lets the load tell them what it removed
+ * while a listener on an entity that is gone can still hear it. A callback wrapped by whenSettled
+ * reads the world again by design, so each is called once.
  */
-export function restoreListeners(ctx: WorldContext, held: HeldListeners) {
+export function restoreListeners(ctx: WorldContext, held: HeldListeners, reportRemoved: () => void) {
   const settled: (() => void)[] = [];
   const note = (callback: unknown) => {
     if (isSettledListener(callback as object)) settled.push(callback as () => void);
@@ -149,35 +149,14 @@ export function restoreListeners(ctx: WorldContext, held: HeldListeners) {
     const instance = ensureTraitInstance(ctx, trait);
     const context = trait[$internal];
     if (context.machine !== undefined) ensureTraitInstance(ctx, context.machine.trait);
-    let scoped = false;
-    for (const hook of hooks) {
-      if (keepEntityListeners(ctx, held, hook)) scoped = true;
-      noteHook(hook);
-    }
     [instance.addHook, instance.removeHook, instance.changeHook] = hooks;
-    if (filters !== null) {
-      for (const filter of filters.values()) {
-        if (keepEntityListeners(ctx, held, filter.added)) scoped = true;
-        if (keepEntityListeners(ctx, held, filter.removed)) scoped = true;
-      }
-      instance.relationFilterHooks = filters;
-    }
+    if (filters !== null) instance.relationFilterHooks = filters;
     if (machine !== undefined && instance.machine !== undefined) {
-      for (const entity of machine.byEntity.keys()) {
-        if (isEntityAlive(ctx.entityIndex, entity)) scoped = true;
-        else machine.byEntity.delete(entity);
-      }
-      for (const callback of machine.subscribers.keys()) note(callback);
       instance.machine.subscribers = machine.subscribers;
       instance.machine.byEntity = machine.byEntity;
       instance.machine.subscriptionVersion = machine.subscriptionVersion;
     }
-    if (scoped) ctx.entitySubscribedInstances.add(instance);
-    syncTraitQuiet(instance);
   }
-  ctx.trackingRevision++;
-  listeners.revision++;
-
   for (const { parameters, added, removed } of held.queries) {
     if (namesDeadTarget(ctx, parameters)) continue;
     const query = ensureInlineQuery(ctx, parameters);
@@ -186,11 +165,37 @@ export function restoreListeners(ctx: WorldContext, held: HeldListeners) {
     for (const subs of [added, removed])
       if (subs !== null) for (const callback of subs.keys()) note(callback);
   }
-
   for (const callback of held.spawn) ctx.entitySpawnSubscriptions.add(callback);
   for (const callback of held.destroy) ctx.entityDestroySubscriptions.add(callback);
   for (const callback of held.registered) ctx.traitRegisteredSubscriptions.add(callback);
-  for (const callback of held.loaded) ctx.loadSubscriptions.add(callback);
+  listeners.revision++;
+  reportRemoved();
+
+  for (const { trait, hooks, filters, machine } of held.traits) {
+    const instance = ensureTraitInstance(ctx, trait);
+    let scoped = false;
+    for (const hook of hooks) {
+      if (keepEntityListeners(ctx, held, hook)) scoped = true;
+      noteHook(hook);
+    }
+    if (filters !== null) {
+      for (const filter of filters.values()) {
+        if (keepEntityListeners(ctx, held, filter.added)) scoped = true;
+        if (keepEntityListeners(ctx, held, filter.removed)) scoped = true;
+      }
+    }
+    if (machine !== undefined && instance.machine !== undefined) {
+      for (const entity of machine.byEntity.keys()) {
+        if (isEntityAlive(ctx.entityIndex, entity)) scoped = true;
+        else machine.byEntity.delete(entity);
+      }
+      for (const callback of machine.subscribers.keys()) note(callback);
+    }
+    if (scoped) ctx.entitySubscribedInstances.add(instance);
+    syncTraitQuiet(instance);
+  }
+  ctx.trackingRevision++;
+  listeners.revision++;
 
   // Inside a scope each wrapped callback is queued once for the world, however many listeners it has.
   if (settled.length !== 0) {

@@ -9,9 +9,7 @@ import type { Entity } from '../entity/types';
 import { getIdentifierOwners } from '../identifier/ownership';
 import type { IdentifierKey } from '../identifier/types';
 import { $internal } from '../internal';
-import { IsExcluded } from '../query/terms';
 import { isOrderedTrait } from '../relation/ordered';
-import { $relation } from '../relation/relation';
 import type { Relation } from '../relation/types';
 import type { Column, NumericColumn } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
@@ -20,6 +18,7 @@ import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
 import { copyValue } from './copy';
+import { type Heard, readHeard, reportAdded, reportRemoved } from './events';
 import { holdListeners, restoreListeners } from './listeners';
 import { loadTracking, saveTracking } from './tracking';
 import type {
@@ -414,7 +413,8 @@ export function saveWorld(world: World): SavedWorld {
  * Loads a saved world in place of what the world holds. The world is emptied as a reset empties
  * it, then every entity is placed again under its own handle, table by table and row by row, so
  * the tables and their rows come back in the order they had. The world gives what empties it.
- * No listener hears of the change but those of onLoad, which are told once it is done.
+ * The listeners hear nothing while it is done and are then told how the loaded world differs
+ * from the one they knew, as the removals, destroys, spawns, additions and writes that stand for.
  */
 export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: WorldContext) => void) {
   const ctx = world[$internal];
@@ -445,6 +445,7 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   }
 
   const held = holdListeners(ctx);
+  const before = readHeard(world, held);
   // The records of the world's own traits that hold objects, which a load fills where they are.
   const own = new Map<Trait, unknown>();
   for (let i = 0; i < traits.length; i++) {
@@ -623,6 +624,10 @@ export function loadWorld(world: World, saved: SavedWorld, emptyWorld: (ctx: Wor
   ctx.systemRounds = saved.systemRounds.slice();
   for (const place of saved.waiting) awaitReview(ctx, place === -1 ? undefined : instances[place]);
   loadTracking(ctx, saved.tracking, instances);
-  restoreListeners(ctx, held);
-  for (const callback of ctx.loadSubscriptions) callback();
+  let after!: Heard;
+  restoreListeners(ctx, held, () => {
+    after = readHeard(world, held);
+    reportRemoved(world, held, before, after);
+  });
+  reportAdded(world, held, before, after);
 }

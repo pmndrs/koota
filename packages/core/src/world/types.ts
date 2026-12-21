@@ -163,7 +163,6 @@ export type WorldContext = {
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
   traitRegisteredSubscriptions: Set<(trait: Trait) => void>;
-  loadSubscriptions: Set<() => void>;
 };
 
 /** A trait event subscription. With an entity first it only fires for that entity. */
@@ -285,9 +284,4 @@ export type World = {
   onEntitySpawn(callback: (entity: Entity) => void): QueryUnsubscriber;
   onEntityDestroy(callback: (entity: Entity) => void): QueryUnsubscriber;
   onTraitRegistered(callback: (trait: Trait) => void): QueryUnsubscriber;
-  /**
-   * Reports each load once the world holds what was saved. A load tells no other listener what it
-   * changed, so whatever follows the world by its events is built again here.
-   */
-  onLoad(callback: () => void): QueryUnsubscriber;
 };

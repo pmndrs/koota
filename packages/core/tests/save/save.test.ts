@@ -205,26 +205,37 @@ describe('saved worlds', () => {
     expect(world.query(Position, Ref).toArray()).toEqual([...kept, entities[1]]);
   });
 
-  it('tells a mirror built from events to build itself again after a load', () => {
+  it('tells listeners what a load changed as removals, additions and writes', () => {
     const world = createIsolatedWorld();
     const mirror = new Set<Entity>();
     world.onAdd(Position, (entity) => mirror.add(entity));
     world.onRemove(Position, (entity) => mirror.delete(entity));
-    const loads = vi.fn(() => {
-      mirror.clear();
-      for (const entity of world.query(Position)) mirror.add(entity);
-    });
-    world.onLoad(loads);
-    const kept = world.spawn(Position);
+    const changed = vi.fn();
+    const spawned = vi.fn();
+    const destroyed = vi.fn();
+    const entered = vi.fn();
+    const exited = vi.fn();
+    world.onChange(Position, changed);
+    world.onEntitySpawn(spawned);
+    world.onEntityDestroy(destroyed);
+    world.onEnter([Position, Sleeping], entered);
+    world.onExit([Position, Sleeping], exited);
+    const kept = world.spawn(Position, Sleeping);
+    const back = world.spawn(Position);
     const saved = world.save();
 
-    world.destroy(kept);
-    world.spawn(Position);
+    world.destroy(back);
+    world.remove(kept, Sleeping);
+    const later = world.spawn(Position, Sleeping);
+    for (const mock of [changed, spawned, destroyed, entered, exited]) mock.mockClear();
     world.load(saved);
 
-    expect(loads).toHaveBeenCalledTimes(1);
-    expect([...mirror]).toEqual([kept]);
-    world.load(saved);
-    expect(loads).toHaveBeenCalledTimes(2);
+    // The mirror follows the world with no knowledge of the load.
+    expect([...mirror].sort()).toEqual([kept, back].sort());
+    expect(spawned.mock.calls).toEqual([[back]]);
+    expect(destroyed.mock.calls).toEqual([[later]]);
+    expect(entered.mock.calls).toEqual([[kept]]);
+    expect(exited.mock.calls).toEqual([[later]]);
+    expect(changed.mock.calls.map(([entity]) => entity).sort()).toEqual([kept, back].sort());
   });
 });
