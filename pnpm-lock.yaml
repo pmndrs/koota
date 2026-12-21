@@ -21,6 +21,9 @@ catalogs:
     '@testing-library/svelte':
       specifier: ^5.4.2
       version: 5.4.2
+    '@threlte/core':
+      specifier: ^8.7.0
+      version: 8.7.0
     '@types/react':
       specifier: ^19.3.3
       version: 19.3.3
@@ -188,10 +191,19 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: 'catalog:'
+        version: 5.60.2(@typescript-eslint/types@8.58.0)
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.0
+        version: 0.2.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(typescript@7.1.1-rc)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 'catalog:'
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.58.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -219,6 +231,12 @@ importers:
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
+      '@threlte/core':
+        specifier: 'catalog:'
+        version: 8.7.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)
+      '@threlte/extras':
+        specifier: ^9.25.1
+        version: 9.25.1(@types/three@0.187.0)(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -231,6 +249,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: 'catalog:'
+        version: 5.60.2(@typescript-eslint/types@8.58.0)
       three:
         specifier: 'catalog:'
         version: 0.187.0
@@ -238,6 +259,12 @@ importers:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.0
+        version: 0.2.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(typescript@7.1.1-rc)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 'catalog:'
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.58.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -272,6 +299,9 @@ importers:
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
+      '@threlte/core':
+        specifier: 'catalog:'
+        version: 8.7.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -281,6 +311,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: 'catalog:'
+        version: 5.60.2(@typescript-eslint/types@8.58.0)
       three:
         specifier: 'catalog:'
         version: 0.187.0
@@ -288,6 +321,12 @@ importers:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.0
+        version: 0.2.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(typescript@7.1.1-rc)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 'catalog:'
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.58.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -352,10 +391,19 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: 'catalog:'
+        version: 5.60.2(@typescript-eslint/types@8.58.0)
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.0
+        version: 0.2.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(typescript@7.1.1-rc)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 'catalog:'
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.58.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -380,6 +428,9 @@ importers:
       '@react-three/fiber':
         specifier: 'catalog:'
         version: 9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
+      '@threlte/core':
+        specifier: 'catalog:'
+        version: 8.7.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)
       koota:
         specifier: workspace:*
         version: link:../../packages/publish
@@ -392,6 +443,9 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+      svelte:
+        specifier: 'catalog:'
+        version: 5.60.2(@typescript-eslint/types@8.58.0)
       three:
         specifier: 'catalog:'
         version: 0.187.0
@@ -399,6 +453,12 @@ importers:
       '@config/typescript':
         specifier: workspace:*
         version: link:../../.config/typescript
+      '@sveltejs/ts-content-mapper':
+        specifier: ^0.2.0
+        version: 0.2.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(typescript@7.1.1-rc)
+      '@sveltejs/vite-plugin-svelte':
+        specifier: 'catalog:'
+        version: 7.3.3(svelte@5.60.2(@typescript-eslint/types@8.58.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -1440,6 +1500,23 @@ packages:
       vitest:
         optional: true
 
+  '@threejs-kit/instanced-sprite-mesh@2.5.1':
+    resolution: {integrity: sha512-pmt1ALRhbHhCJQTj2FuthH6PeLIeaM4hOuS2JO3kWSwlnvx/9xuUkjFR3JOi/myMqsH7pSsLIROSaBxDfttjeA==}
+    peerDependencies:
+      three: '>=0.170.0'
+
+  '@threlte/core@8.7.0':
+    resolution: {integrity: sha512-8WbRlCy33soqiVwIQZZvPAtzWR6Y2i7AwOTpDIcFcsX/Ph0GWIIjsDxg4qcX0gbRp6ym76i1+CBU4dd0gA1g5Q==}
+    peerDependencies:
+      svelte: '>=5'
+      three: '>=0.172'
+
+  '@threlte/extras@9.25.1':
+    resolution: {integrity: sha512-lW2s8jzIK+uJfgJn0HNzI4nig+mAOjs41rm5FgQgGG3Zx2JjRRZfe1k1j+wDg4/SKJ3wQJQGxh5//9ww2SA3Ug==}
+    peerDependencies:
+      svelte: '>=5'
+      three: '>=0.172'
+
   '@tweenjs/tween.js@23.1.3':
     resolution: {integrity: sha512-vJmvvwFxYuGnF2axRtPYocag6Clbb5YS7kLL+SO/TeVFzHqDIWrNKYtcsPMibjDx9O+bu+psAy9NKfWklassUA==}
 
@@ -1811,6 +1888,9 @@ packages:
     resolution: {integrity: sha512-8L3d5HaKt6/wnWKRtwmJu7qrLM6YiGb6mxktIFfgjQzQzIAR5vAZdHioZv/252Pp4SN/xu47oxe7RlwoZzWTTA==}
     engines: {node: '>=18'}
 
+  diet-sprite@0.0.1:
+    resolution: {integrity: sha512-zSHI2WDAn1wJqJYxcmjWfJv3Iw8oL9reQIbEyx2x2/EZ4/qmUTIo8/5qOCurnAcq61EwtJJaZ0XTy2NRYqpB5A==}
+
   directed@0.1.6:
     resolution: {integrity: sha512-nF5Zm9Fdanolvvg/pohiuOfchRe5563LCVxFMekwwLz5vciRiK9Ej8B3JbKPGUsDeY5znStFPzSpZv3BtTwIoQ==}
     peerDependencies:
@@ -1827,6 +1907,9 @@ packages:
 
   draco3d@1.5.9:
     resolution: {integrity: sha512-MqC0eAfW5gPATGY3GABIyFWpHwdDGAyewTdek5R/e+mhI9ZDUMKb2mTDkTMUW0+Vm7an+ThEMUop3+svS72Uug==}
+
+  earcut@2.2.4:
+    resolution: {integrity: sha512-/pjZsA1b4RPHbeWZQn66SWS8nZZWLQQ23oE3Eam7aroEFGEvwKAsJfZ9ytiEMycfzXWpca4FA9QIOehf7PocBQ==}
 
   empathic@2.1.0:
     resolution: {integrity: sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw==}
@@ -2362,10 +2445,25 @@ packages:
     resolution: {integrity: sha512-AlsscDbX17QNh1MV4ZO/7a8XpjDrWTDX8Wv3QjHzFATvC7NL+z/PRvu0poBAkVZe8dvpvieGBqcJio7aopkh0A==}
     engines: {node: '>=18'}
 
+  three-instanced-uniforms-mesh@0.52.5:
+    resolution: {integrity: sha512-6HrT4tNoSSw83yVAxqPmBZDLg9T7blWsZCqfHjPu7MKxHLt3pV4RMA+NxEwLokbqh7qFGDadhfYwjL0aLhb5fw==}
+    peerDependencies:
+      three: '>=0.125.0'
+
+  three-mesh-bvh@0.10.1:
+    resolution: {integrity: sha512-iFaMOwSfUV34x6t5b5rxjfQ/uiobViRUh2xEZhFsNjsFB20mYeNfSSkLgSibysLuxMA0yPXhSrXiTvZNBjKRIw==}
+    peerDependencies:
+      three: '>= 0.159.0'
+
   three-mesh-bvh@0.8.3:
     resolution: {integrity: sha512-4G5lBaF+g2auKX3P0yqx+MJC6oVt6sB5k+CchS6Ob0qvH0YIhuUk1eYr7ktsIpY+albCqE80/FVQGV190PmiAg==}
     peerDependencies:
       three: '>= 0.159.0'
+
+  three-perf@1.0.11:
+    resolution: {integrity: sha512-OgBpZjwL+csQKGKZjpkH/QHdbGFMxqngMbSEJeSnVNfXDYd6On7WHNv/GhUZH4YxIpNMwMahBWrNnsJvnbSJHQ==}
+    peerDependencies:
+      three: '>=0.170'
 
   three-stdlib@2.36.1:
     resolution: {integrity: sha512-XyGQrFmNQ5O/IoKm556ftwKsBg11TIb301MB5dWNicziQBEs2g3gtOYIf7pFiLa0zI2gUwhtCjv9fmjnxKZ1Cg==}
@@ -2414,13 +2512,26 @@ packages:
     peerDependencies:
       three: '>=0.125.0'
 
+  troika-three-text@0.54.0:
+    resolution: {integrity: sha512-QaVQcG3VOflkjIznBmRWEMmksac/6dW3BxWtypS0fkjB0TmeZuI8BJfz4927/5bEjZIvIhESeMRLtt6X4CXMMw==}
+    peerDependencies:
+      three: '>=0.125.0'
+
   troika-three-utils@0.52.5:
     resolution: {integrity: sha512-WsePbcX8RtfidRfsxK1eCZCjF81ZDzAKHH/evLs0hdV2wpoCb0vArGZHdzdOJrSS3k4zfdtbKDaBh8+phkrYnw==}
     peerDependencies:
       three: '>=0.125.0'
 
+  troika-three-utils@0.54.0:
+    resolution: {integrity: sha512-J+QMbn6axRJbTW7UjLD5Xs7YAjsjeda2FKB/dwURSokKT593mu5FjsBGtfAtVDPy4+A9K62RDfkx9QncY2wdGg==}
+    peerDependencies:
+      three: '>=0.125.0'
+
   troika-worker-utils@0.52.0:
     resolution: {integrity: sha512-W1CpvTHykaPH5brv5VHLfQo9D1OYuo0cSBEUQFFT/nBUzM8iD6Lq2/tgG/f1OelbAS1WtaTPQzE5uM49egnngw==}
+
+  troika-worker-utils@0.54.0:
+    resolution: {integrity: sha512-J80blFJpQmM2dH9saOYBzVSnygf7k/R2+wKq496RA7unD6pH8Hnm/3dHuxvalOEoyqXsPvQAqrohNlEdvGn7Ew==}
 
   tsdown@0.23.10:
     resolution: {integrity: sha512-xNdB3cr1deeYZl6if1b4GUcRN+3wO6bJSUj04Fd0Qtm6jWjQX29oybtPGSgDSqjt8qCOW6/qSwweK0qovOJnCw==}
@@ -2463,6 +2574,9 @@ packages:
 
   tunnel-rat@0.1.2:
     resolution: {integrity: sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==}
+
+  tweakpane@3.1.10:
+    resolution: {integrity: sha512-rqwnl/pUa7+inhI2E9ayGTqqP0EPOOn/wVvSWjZsRbZUItzNShny7pzwL3hVlaN4m9t/aZhsP0aFQ9U5VVR2VQ==}
 
   typescript@7.1.1-rc:
     resolution: {integrity: sha512-8GBeyPI2xalJAR8T1dyYUyU026yDCUXBxPzApVh4lihpeeNZ2Co5IXx3Wzx8PTwzscvKs/w6akFPJHOXAqjVjA==}
@@ -3243,6 +3357,34 @@ snapshots:
       vite: 8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15)
       vitest: 5.1.2(@types/node@24.19.5)(jsdom@31.1.0(@noble/hashes@2.5.0))(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.15))
 
+  '@threejs-kit/instanced-sprite-mesh@2.5.1(@types/three@0.187.0)(three@0.187.0)':
+    dependencies:
+      diet-sprite: 0.0.1
+      earcut: 2.2.4
+      maath: 0.10.8(@types/three@0.187.0)(three@0.187.0)
+      three: 0.187.0
+      three-instanced-uniforms-mesh: 0.52.5(three@0.187.0)
+      troika-three-utils: 0.52.5(three@0.187.0)
+    transitivePeerDependencies:
+      - '@types/three'
+
+  '@threlte/core@8.7.0(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)':
+    dependencies:
+      svelte: 5.60.2(@typescript-eslint/types@8.58.0)
+      three: 0.187.0
+
+  '@threlte/extras@9.25.1(@types/three@0.187.0)(svelte@5.60.2(@typescript-eslint/types@8.58.0))(three@0.187.0)':
+    dependencies:
+      '@threejs-kit/instanced-sprite-mesh': 2.5.1(@types/three@0.187.0)(three@0.187.0)
+      camera-controls: 3.1.2(three@0.187.0)
+      svelte: 5.60.2(@typescript-eslint/types@8.58.0)
+      three: 0.187.0
+      three-mesh-bvh: 0.10.1(three@0.187.0)
+      three-perf: 1.0.11(three@0.187.0)
+      troika-three-text: 0.54.0(three@0.187.0)
+    transitivePeerDependencies:
+      - '@types/three'
+
   '@tweenjs/tween.js@23.1.3': {}
 
   '@types/aria-query@5.0.4': {}
@@ -3500,6 +3642,8 @@ snapshots:
 
   devalue@6.0.4: {}
 
+  diet-sprite@0.0.1: {}
+
   directed@0.1.6(@types/react@19.3.3)(react@19.3.1):
     optionalDependencies:
       '@types/react': 19.3.3
@@ -3508,6 +3652,8 @@ snapshots:
   dom-accessibility-api@0.5.16: {}
 
   draco3d@1.5.9: {}
+
+  earcut@2.2.4: {}
 
   empathic@2.1.0: {}
 
@@ -4037,9 +4183,24 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
+  three-instanced-uniforms-mesh@0.52.5(three@0.187.0):
+    dependencies:
+      three: 0.187.0
+      troika-three-utils: 0.52.5(three@0.187.0)
+
+  three-mesh-bvh@0.10.1(three@0.187.0):
+    dependencies:
+      three: 0.187.0
+
   three-mesh-bvh@0.8.3(three@0.187.0):
     dependencies:
       three: 0.187.0
+
+  three-perf@1.0.11(three@0.187.0):
+    dependencies:
+      three: 0.187.0
+      troika-three-text: 0.52.5(three@0.187.0)
+      tweakpane: 3.1.10
 
   three-stdlib@2.36.1(three@0.187.0):
     dependencies:
@@ -4090,11 +4251,25 @@ snapshots:
       troika-worker-utils: 0.52.0
       webgl-sdf-generator: 1.1.1
 
+  troika-three-text@0.54.0(three@0.187.0):
+    dependencies:
+      bidi-js: 1.1.0
+      three: 0.187.0
+      troika-three-utils: 0.54.0(three@0.187.0)
+      troika-worker-utils: 0.54.0
+      webgl-sdf-generator: 1.1.1
+
   troika-three-utils@0.52.5(three@0.187.0):
     dependencies:
       three: 0.187.0
 
+  troika-three-utils@0.54.0(three@0.187.0):
+    dependencies:
+      three: 0.187.0
+
   troika-worker-utils@0.52.0: {}
+
+  troika-worker-utils@0.54.0: {}
 
   tsdown@0.23.10(tsx@4.23.15)(typescript@7.1.1-rc):
     dependencies:
@@ -4135,6 +4310,8 @@ snapshots:
       - '@types/react'
       - immer
       - react
+
+  tweakpane@3.1.10: {}
 
   typescript@7.1.1-rc:
     optionalDependencies:

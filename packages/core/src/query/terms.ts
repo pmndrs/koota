@@ -303,7 +303,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
       } else if (isTrackingModifier(parameter)) {
         addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
       } else if (parameter.type === 'read') {
-        // A read trait is required like the bare trait. A read Global is none of these traits.
+        // A read trait is required like the bare trait.
         for (let j = 0; j < traits.length; j++) {
           required.push(ensureTraitInstance(ctx, traits[j]));
         }
@@ -316,7 +316,10 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     }
   }
 
-  forbidden.push(ensureTraitInstance(ctx, IsExcluded));
+  const excluded = ensureTraitInstance(ctx, IsExcluded);
+  forbidden.push(excluded);
+  // A query of the world alone also requires what every query forbids, so no entity matches it.
+  if (query.ofWorld) required.push(excluded);
 
   if (query.isTracking && query.filters !== null) {
     query.filters.keepStaticMatches =

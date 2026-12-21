@@ -148,7 +148,8 @@ export const createQueryHash = (
 
     // A global selects data and joins no membership, so only the ordered key names it.
     if (param.type === 'global') {
-      if (ordered) sortBuf[cursor++] = (param.inputs![0] as Trait).id + 0.125;
+      const traits = param.inputs as readonly Trait[];
+      for (let j = 0; ordered && j < traits.length; j++) sortBuf[cursor++] = traits[j].id + 0.125;
       continue;
     }
     // Only the ordered key distinguishes selections with the same membership.
@@ -180,6 +181,11 @@ export const createQueryHash = (
     for (let j = 0; j < param.traitIds.length; j++) {
       sortBuf[cursor++] = param.id * MODIFIER_FACTOR + param.traitIds[j];
     }
+    // A world trait a Not forbids gates the walk and joins no membership either.
+    if (ordered && param.modifiers !== null) {
+      const absent = forbiddenWorldTraits(param);
+      for (let j = 0; j < absent.length; j++) sortBuf[cursor++] = absent[j].id + 0.3125;
+    }
 
     if (param.pairs !== null) {
       for (const pair of param.pairs) {
@@ -207,6 +213,8 @@ export const createQueryHash = (
   } else if (identifier !== undefined) {
     hash += `|${identifier.length}:${identifier}`;
   }
+  // No membership terms leaves every entity, unless the terms name only the world.
+  if (!ordered && hash === '' && namesOnlyWorld(parameters)) return 'world';
   return hash;
 };
 
@@ -222,6 +230,39 @@ export function isSelectionModifier(param: QueryParameter): param is SelectionMo
   return (
     isModifier(param) && (param.type === 'row' || param.type === 'self' || param.type === 'index')
   );
+}
+
+/** Global terms concern the world and say nothing about entities. */
+export function isWorldTerm(param: QueryParameter): boolean {
+  if (!isModifier(param)) return false;
+  if (param.type === 'global') return true;
+  if (param.traits.length !== 0) return false;
+  return (
+    param.type === 'read' ||
+    (param.type === 'not' && param.pairs === null && param.modifiers !== null)
+  );
+}
+
+/** The world traits a Not forbids, which are the traits of the Globals in it. */
+export function forbiddenWorldTraits(not: Modifier): Trait[] {
+  if (not.modifiers === null) return [];
+  return not.modifiers.flatMap((term) =>
+    term.type === 'global' ? (term.inputs as readonly Trait[]) : []
+  );
+}
+
+/**
+ * Whether every term is a Global. Such a query names no entities. It matches none, and each
+ * visits the world once.
+ */
+export function namesOnlyWorld(parameters: readonly QueryParameter[]): boolean {
+  let named = false;
+  for (let i = 0; i < parameters.length; i++) {
+    const param = parameters[i];
+    if (!isWorldTerm(param)) return false;
+    if ((param as Modifier).inputs!.length !== 0) named = true;
+  }
+  return named;
 }
 
 export /* @inline @pure */ function isModifier(param: unknown): param is Modifier {

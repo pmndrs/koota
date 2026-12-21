@@ -31,6 +31,9 @@ type RelationInstances<
   Target extends RelationTarget | undefined,
 > = Target extends Entity ? [] : [Exclusive extends true ? Entity : readonly Entity[]];
 
+/** The traits of a Global. A trait typed any infers a list of no known length and stands for one. */
+type GlobalTraits<T extends Trait[]> = number extends T['length'] ? [T[number]] : T;
+
 /**
  * What each hands its callback and get hands back for a selection. A trait in a Read term comes
  * as a cursor a callback may not write.
@@ -51,8 +54,8 @@ export type InstancesFromParameters<
             : []
           : First extends ReadModifier<infer R extends ReadTerm[]>
             ? InstancesFromParameters<R, false, true>
-            : First extends GlobalModifier<infer G>
-              ? InstancesFromParameters<[G], false, Read>
+            : First extends GlobalModifier<infer G extends Trait[]>
+              ? InstancesFromParameters<GlobalTraits<G>, false, Read>
               : First extends RowModifier
                 ? [TableRow]
                 : First extends Modifier
@@ -241,11 +244,11 @@ export type TargetProjection = {
 
 /**
  * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
- * the walk. Interned like a pair's entry.
+ * the walk, and so does GlobalAbsent, which the world must lack. Interned like a pair's entry.
  */
 export type GlobalProjection = {
   instance: TraitInstance;
-  type: 'global';
+  type: 'global' | 'globalAbsent';
   storage: object;
 };
 

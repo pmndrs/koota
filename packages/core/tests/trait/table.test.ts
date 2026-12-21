@@ -112,6 +112,11 @@ describe('trait storage', () => {
       expect(other.query(Position).tables()).toHaveLength(1);
       expect(notify).not.toHaveBeenCalled();
       expect([player.get(Boost), runner.get(Boost)]).toEqual([{ speed: 3 }, { speed: 7 }]);
+      const out = { speed: 0 };
+      expect(world.get(player, Boost, out)).toBe(out);
+      expect(out.speed).toBe(3);
+      expect(other.get(runner, Boost, out)).toBe(out);
+      expect(out.speed).toBe(7);
       player.set(Boost, { speed: 5 });
       runner.set(Boost, (boost) => ({ speed: boost.speed + 2 }));
       move();
@@ -122,6 +127,9 @@ describe('trait storage', () => {
       player.remove(Boost);
       runner.remove(Boost);
       expect([player.has(Boost), runner.has(Boost)]).toEqual([false, false]);
+      expect(world.get(player, Boost)).toBeUndefined();
+      expect(other.get(runner, Boost, out)).toBeUndefined();
+      expect(out.speed).toBe(7);
       player.add(Boost);
       runner.add(Boost);
       expect([player.get(Boost), runner.get(Boost)]).toEqual([{ speed: 1 }, { speed: 1 }]);

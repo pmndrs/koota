@@ -2,7 +2,13 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
+import {
+  forbiddenWorldTraits,
+  isModifier,
+  isSelectionModifier,
+  resolveTargetQuery,
+  sameParams,
+} from '../query/query';
 import type { QueryParameter, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -170,19 +176,29 @@ export function matchesViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          const instance = getTraitInstance(ctx.traitInstances, absent[t]);
+          if (
+            instance === undefined ||
+            projection[argument++] !== internProjection(instance, 'globalAbsent')
+          )
+            return false;
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         if (projection[argument++] !== param) return false;
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = getTraitInstance(ctx.traitInstances, trait);
           const mode = row ? 'read' : read ? 'globalRead' : 'global';
@@ -233,20 +249,26 @@ function fillViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          projection.push(internProjection(ensureTraitInstance(ctx, absent[t]), 'globalAbsent'));
+          targets.push(undefined);
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         projection.push(param);
         targets.push(undefined);
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = ensureTraitInstance(ctx, trait);
           // A read trait is walked with the row but is none of the traits a walk may write. A
@@ -301,6 +323,13 @@ function bindPairProjection(
     !exclusive && pair.targetQuery !== undefined ? findTargetMatches(scope, pair) : undefined;
   binding.projection.push(internProjection(instance, matches === undefined ? 'slot' : 'filter'));
   binding.targets.push(matches);
+}
+
+/** Whether an entry concerns a trait of the world, for its value or for its absence. */
+export function isWorldProjection(part: Trait | Projection): part is TraitProjection {
+  if (typeof part === 'function') return false;
+  const { type } = part;
+  return type === 'global' || type === 'globalRead' || type === 'globalAbsent';
 }
 
 const projections = new WeakMap<

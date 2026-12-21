@@ -21,7 +21,13 @@ import { recheckQuery } from './updates';
 import { matchesQuery, matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, clearQueryResults } from './membership';
 
-import { createQueryHash, isSelectionModifier, isStableParameter } from './query';
+import {
+  createQueryHash,
+  isSelectionModifier,
+  isStableParameter,
+  isWorldTerm,
+  namesOnlyWorld,
+} from './query';
 import {
   bindDirectTargetFilter,
   bindTargetFilter,
@@ -44,6 +50,10 @@ import type {
   ResolvedRelationFilter,
 } from './types';
 
+function addsNoMembership(param: QueryParameter): boolean {
+  return isSelectionModifier(param) || isWorldTerm(param);
+}
+
 export function registerQuery<T extends QueryParameter[]>(
   ctx: WorldContext,
   parameters: T
@@ -52,8 +62,8 @@ export function registerQuery<T extends QueryParameter[]>(
     version: 0,
     ctx,
     // Views keep the full selection. Matching and tracking depend only on membership terms.
-    parameters: parameters.some(isSelectionModifier)
-      ? parameters.filter((param) => !isSelectionModifier(param))
+    parameters: parameters.some(addsNoMembership)
+      ? parameters.filter((param) => !addsNoMembership(param))
       : parameters,
     identifierFilters: undefined,
     hash: '',
@@ -95,12 +105,13 @@ export function registerQuery<T extends QueryParameter[]>(
     usesTables: false,
     countedAt: -1,
     traitless: false,
+    ofWorld: namesOnlyWorld(parameters),
     viewBindings: [],
   };
 
   const checksTraitless = compileQueryTerms(ctx, query);
   query.traitless = checksTraitless;
-  query.hash = createQueryHash(query.parameters);
+  query.hash = createQueryHash(parameters);
   // A trait registration hook can build the same query while its terms are being compiled.
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;

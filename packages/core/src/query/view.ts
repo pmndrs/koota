@@ -11,9 +11,9 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { bindQueryView, selectViewBinding } from '../view/binding';
+import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import { endEach, endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
@@ -289,14 +289,39 @@ class RowView extends View {
   }
 }
 
+/**
+ * The view of a query that names only the world. It holds no entities, and each visits the world
+ * once. A selection of entity data has no rows to walk.
+ */
+class WorldView extends RowView {
+  each(callback: Callback) {
+    const { ctx, binding, pool } = this;
+    const { projection } = binding;
+    if (projection.length === 0 || !projection.every(isWorldProjection)) {
+      return super.each(callback);
+    }
+    const buffers = takeIterationBuffers(pool, binding);
+    beginDefer(ctx);
+    // The walk reads no entity for these arguments, so one step needs no list. It ends itself
+    // when the callback throws.
+    buffers.iterators!.each(ctx, buffers.changedEntities, 1, callback, buffers, binding.stores);
+    endEach(ctx, buffers);
+    return this;
+  }
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView<T extends QueryParameter[]>(
   ctx: WorldContext,
   query: QueryInstance,
   binding: ViewBinding
 ): QueryView<T> {
-  binding.view ??= query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
+  binding.view ??= query.listed ? new View(ctx, query, binding) : createRowView(ctx, query, binding);
   return binding.view as unknown as QueryView<T>;
+}
+
+function createRowView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding): RowView {
+  return query.ofWorld ? new WorldView(ctx, query, binding) : new RowView(ctx, query, binding);
 }
 
 function runQueryInstance<T extends QueryParameter[]>(

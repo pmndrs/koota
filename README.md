@@ -771,7 +771,7 @@ The `Global` modifier requires a [world trait](#world-traits) and hands `each` i
 ```js
 import { Global } from 'koota'
 
-const Time = trait({ delta: 0 })
+const Time = trait({ delta: 0, elapsed: 0 })
 world.add(Time)
 
 world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
@@ -779,7 +779,15 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
+With no other terms, `each` visits the world once, however many entities there are.
+
+```js
+world.query(Global(Time)).each((time) => {
+  time.elapsed += time.delta
+})
+```
+
+The value is the world's own and can be written like any other trait in the walk. `Global` takes several traits. While the world lacks any of them, the walk visits nothing, so a tag works as a switch and adds no argument. `Not(Global(IsPaused))` walks only while the world lacks the tag. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 
@@ -1310,7 +1318,7 @@ In development, inspect a declaration's [name and source location](docs/framewor
 
 [Compatible edits](docs/frameworks/vite.md#what-survives-an-edit) to systems, schedules, actions and traits preserve the running world. Incompatible edits request a restart.
 
-Keep world initialization in its own module. Editing it or removing a live action command requires a restart. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
+Create the world in a function. Calling `createWorld()` at module scope requires a restart whenever an edit reaches that module, as does removing a live action command. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
 
 #### Optimizations
 

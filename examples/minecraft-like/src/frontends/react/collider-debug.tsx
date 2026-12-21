@@ -1,7 +1,7 @@
 import type { Entity } from 'koota';
 import { useTrait } from 'koota/react';
-import { captureRef } from './capture-ref';
-import { ColliderDebugRef } from './traits';
+import { captureRef } from '../capture-ref';
+import { ColliderDebugRef } from '../traits';
 import { BoxCollider } from '../../physics/traits';
 
 export function BoxColliderDebug({ entity }: { entity: Entity }) {

@@ -31,6 +31,8 @@ type Binding = {
 type ModuleState = {
   bindings: Map<string, Binding>;
   cleanup: (() => void)[];
+  /** Whether the console has named the module's other exports. */
+  noted: boolean;
 };
 
 /** Literal options compare by value. A closure can change even when its source does not. */
@@ -54,13 +56,25 @@ function same(a: unknown, b: unknown): boolean {
 type HotContext = {
   data: { koota?: unknown };
   prune(fn: () => void): void;
+  on?(event: string, listener: () => void): void;
   send?(event: string): void;
 };
+
+/** The declarations replaced since the last announcement, across every module of a save. */
+const replaced = new Set<object>();
+
+/** Vite tells every module when a save is applied. The first to hear of it speaks for them all. */
+function announce() {
+  if (replaced.size === 0) return;
+  const definitions = [...replaced];
+  replaced.clear();
+  globalThis.dispatchEvent(new CustomEvent('koota:afterUpdate', { detail: { definitions } }));
+}
 
 /** Vite gives successive evaluations of one module the same data object. */
 export function begin(hot: HotContext, url: string) {
   const previous = hot.data.koota as ModuleState | undefined;
-  const state: ModuleState = { bindings: new Map(), cleanup: [] };
+  const state: ModuleState = { bindings: new Map(), cleanup: [], noted: previous?.noted ?? false };
   const claimed = new Set<Trait>();
   const changingTraits = new Set<Trait>();
   const commits: Commit[] = [];
@@ -69,13 +83,14 @@ export function begin(hot: HotContext, url: string) {
   const queries = new Map<ReturnType<typeof replaceableQuery>, Query>();
   const subscriptions: (() => void)[] = [];
   let incompatible: IncompatibleEdit | undefined;
+  let changedImports: string[] | undefined;
 
   // The host can take over before Vite starts its normal full reload lifecycle.
-  function restart(error: unknown) {
+  function restart(error: unknown, dependencies?: string[]) {
     if (!(error instanceof IncompatibleEdit) || !hot.send) throw error;
     const request = new CustomEvent('koota:beforeReload', {
       cancelable: true,
-      detail: { url, reason: error.message },
+      detail: { url, reason: error.message, dependencies },
     });
     if (!globalThis.dispatchEvent(request)) return;
     console.warn(
@@ -87,6 +102,7 @@ export function begin(hot: HotContext, url: string) {
     hot.send('koota:reload');
   }
 
+  hot.on?.('vite:afterUpdate', announce);
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;
     if (active) for (const stop of active.cleanup.splice(0)) stop();
@@ -167,6 +183,7 @@ export function begin(hot: HotContext, url: string) {
         if (kind === 'trait') changingTraits.add(old.value);
         commits.push(() => {
           old.args = args;
+          replaced.add(old.value);
         });
       }
       if (location) commits.push(() => Object.assign(old.value.meta.source, location));
@@ -179,8 +196,22 @@ export function begin(hot: HotContext, url: string) {
     query<T>(declare: () => T) {
       return withQueryInputs(queries, declare);
     },
-    restartWorld() {
-      restart(new IncompatibleEdit('World initialization changed.'));
+    // One save can reach the world module through several of its imports. Vite reports each
+    // in the same turn, so ask once for all of them.
+    restartWorld(dependencies: string[] = []) {
+      if (changedImports) return void changedImports.push(...dependencies);
+      const changed = (changedImports = [...dependencies]);
+      queueMicrotask(() => {
+        changedImports = undefined;
+        if (changed.length === 0) restart(new IncompatibleEdit('World initialization changed.'));
+        else
+          restart(
+            new IncompatibleEdit(
+              `World initialization depends on ${changed.join(', ')}, which changed.`
+            ),
+            changed
+          );
+      });
     },
     listen(world: World, method: keyof World & string) {
       if (incompatible) return () => () => {};
@@ -210,7 +241,7 @@ export function begin(hot: HotContext, url: string) {
         return cancel;
       };
     },
-    commit() {
+    commit(others?: string[]) {
       if (incompatible) return restart(incompatible);
       if (previous) {
         for (const name of previous.bindings.keys()) {
@@ -229,7 +260,10 @@ export function begin(hot: HotContext, url: string) {
       for (const publish of commits) publish();
 
       // Attaching a listener can permanently register traits. Wait for the new definitions.
-      for (const [query, next] of queries) query.replace(next);
+      for (const [query, next] of queries) {
+        if (!same(query.value.parameters, next.parameters)) replaced.add(query.value);
+        query.replace(next);
+      }
       try {
         for (const start of subscriptions) start();
       } catch (error) {
@@ -237,6 +271,12 @@ export function begin(hot: HotContext, url: string) {
         throw error;
       }
       if (previous) for (const stop of previous.cleanup.splice(0)) stop();
+      if (previous && others && !state.noted) {
+        state.noted = true;
+        console.warn(
+          `[koota] ${url.split('?')[0]} also exports ${others.join(', ') || 'other values'}, so its edits pass to the modules that import it. Keep Koota declarations in a module that exports nothing else to update them in place.`
+        );
+      }
       hot.data.koota = state;
       for (const trait of changingTraits) {
         const listeners = trait[$internal].schemaListeners;

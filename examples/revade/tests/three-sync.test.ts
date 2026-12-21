@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Euler, Object3D, Quaternion } from 'three';
 import { createWorld, Movement, Transform } from '../src';
-import { renderFrame } from '../src/frontends/react/schedule';
-import { SceneObject } from '../src/frontends/react/traits';
+import { renderFrame } from '../src/frontends/schedule';
+import { SceneObject } from '../src/frontends/traits';
 import { AutoRotate } from '../src/motion/traits';
 
 await test('the Three frontend copies the simulated position and XYZ rotation after movement', (t) => {
