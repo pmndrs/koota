@@ -139,7 +139,7 @@ React’s `useTrait` reads the migrated record even if the game is paused. Remov
 
 ### Owning the restart
 
-Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. When an edit reached a module-scope world through its imports, `dependencies` lists those imports as the module wrote them. One save sends one event. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
+Koota dispatches a cancelable `koota:beforeReload` event on `globalThis` in the page or worker that received the incompatible edit. Its `detail` contains the module `url` and the `reason`. When an edit reached a module-scope world through its imports, `dependencies` lists those imports as the module wrote them. An edit that arrives through several of them sends one event. Call `preventDefault()` synchronously to take over. The previous definitions stay available while you save progress and start a fresh game. Resetting a world alone keeps the old module definitions.
 
 By default, Vite reloads only the affected page and runs any `vite:beforeFullReload` handlers. A shell that embeds a game in a same-origin iframe can replace just that frame.
 
