@@ -14,12 +14,19 @@ type BeforeReloadEvent = CustomEvent<{
   dependencies?: string[];
 }>;
 
+type AfterUpdateEvent = CustomEvent<{
+  /** The declarations the save replaced, which are the same objects the app already holds. */
+  definitions: readonly object[];
+}>;
+
 declare global {
   interface WindowEventMap {
     'koota:beforeReload': BeforeReloadEvent;
+    'koota:afterUpdate': AfterUpdateEvent;
   }
   interface WorkerGlobalScopeEventMap {
     'koota:beforeReload': BeforeReloadEvent;
+    'koota:afterUpdate': AfterUpdateEvent;
   }
 }
 

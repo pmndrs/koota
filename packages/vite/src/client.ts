@@ -56,8 +56,20 @@ function same(a: unknown, b: unknown): boolean {
 type HotContext = {
   data: { koota?: unknown };
   prune(fn: () => void): void;
+  on?(event: string, listener: () => void): void;
   send?(event: string): void;
 };
+
+/** The declarations replaced since the last announcement, across every module of a save. */
+const replaced = new Set<object>();
+
+/** Vite tells every module when a save is applied. The first to hear of it speaks for them all. */
+function announce() {
+  if (replaced.size === 0) return;
+  const definitions = [...replaced];
+  replaced.clear();
+  globalThis.dispatchEvent(new CustomEvent('koota:afterUpdate', { detail: { definitions } }));
+}
 
 /** Vite gives successive evaluations of one module the same data object. */
 export function begin(hot: HotContext, url: string) {
@@ -90,6 +102,7 @@ export function begin(hot: HotContext, url: string) {
     hot.send('koota:reload');
   }
 
+  hot.on?.('vite:afterUpdate', announce);
   hot.prune(() => {
     const active = hot.data.koota as ModuleState | undefined;
     if (active) for (const stop of active.cleanup.splice(0)) stop();
@@ -170,6 +183,7 @@ export function begin(hot: HotContext, url: string) {
         if (kind === 'trait') changingTraits.add(old.value);
         commits.push(() => {
           old.args = args;
+          replaced.add(old.value);
         });
       }
       if (location) commits.push(() => Object.assign(old.value.meta.source, location));
@@ -246,7 +260,10 @@ export function begin(hot: HotContext, url: string) {
       for (const publish of commits) publish();
 
       // Attaching a listener can permanently register traits. Wait for the new definitions.
-      for (const [query, next] of queries) query.replace(next);
+      for (const [query, next] of queries) {
+        if (!same(query.value.parameters, next.parameters)) replaced.add(query.value);
+        query.replace(next);
+      }
       try {
         for (const start of subscriptions) start();
       } catch (error) {

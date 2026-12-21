@@ -121,6 +121,21 @@ Lines start at 1 and columns start at 0. A direct anonymous default export has t
 
 The `DefinitionMeta` type is available from `koota`. The property is optional and non-enumerable. Production builds and code outside the plugin have no injected metadata.
 
+### Reacting to an edit
+
+Koota dispatches `koota:afterUpdate` on `globalThis` once per save, after every module has applied. Its `detail.definitions` lists the declarations that were replaced. They keep their identity, so compare them with the ones you import. Use it to refresh state that was built with the old code.
+
+```ts
+/// <reference types="koota/vite" />
+import { levelActions } from './level/actions'
+
+globalThis.addEventListener('koota:afterUpdate', ({ detail }) => {
+  if (detail.definitions.includes(levelActions)) levelActions(world).rebuild()
+})
+```
+
+A declaration that takes a function, such as a system or an action, is listed whenever its module runs again, including after an edit to something it imports. A declaration the save adds is not listed. A save that replaces nothing sends no event. If the module that listens can be replaced too, remove the listener in `import.meta.hot?.dispose`.
+
 ### Changing a trait
 
 Try adding `y` to the example above.

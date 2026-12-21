@@ -81,6 +81,64 @@ describe('declaration metadata', () => {
 });
 
 describe('module updates', () => {
+  it('announces once per save which declarations it replaced', () => {
+    const listeners: (() => void)[] = [];
+    const announced: unknown[][] = [];
+    vi.stubGlobal('dispatchEvent', (event: CustomEvent) =>
+      announced.push([event.type, ...event.detail.definitions])
+    );
+    const module = (url: string) => {
+      const hot = {
+        data: {},
+        prune() {},
+        on: (_: string, listener: () => void) => listeners.push(listener),
+      };
+      return () => begin(hot, url);
+    };
+    const save = () => {
+      for (const listener of listeners.splice(0)) listener();
+    };
+    const [loadTraits, loadSystems] = [module('/traits.ts'), module('/systems.ts')];
+    function traits(x: number, ...terms: any[]) {
+      const update = loadTraits();
+      const Position = update.wrap('Position', 'trait', trait)({ x });
+      const Velocity = update.wrap('Velocity', 'trait', trait)({ x: 1 });
+      const moving = update.wrap('moving', 'createQuery', createQuery)(Position, ...terms);
+      update.commit();
+      return { Position, Velocity, moving };
+    }
+    function systems() {
+      const update = loadSystems();
+      const move = update.wrap('move', 'system', system)(() => {});
+      update.commit();
+      return move;
+    }
+
+    try {
+      const { Position, Velocity, moving } = traits(0);
+      const move = systems();
+      save();
+      // Nothing was there to replace on the first load.
+      expect(announced).toEqual([]);
+
+      traits(5);
+      systems();
+      save();
+      expect(announced.splice(0)).toEqual([['koota:afterUpdate', Position, move]]);
+
+      traits(5, Velocity);
+      save();
+      expect(announced.splice(0)).toEqual([['koota:afterUpdate', moving]]);
+
+      // A save that changes no declaration has nothing to announce.
+      traits(5, Velocity);
+      save();
+      expect(announced).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps a scheduled system and destructured commands alive in each world', () => {
     const module = moduleScope();
     const a = createWorld();
