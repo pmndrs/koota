@@ -85,7 +85,6 @@ export function createTraitDefinition<S extends TraitSchema>(
     valueModifiers: undefined,
     globalModifier: undefined,
     readModifier: undefined,
-    globalReadModifier: undefined,
     createRecord: undefined,
     onRegister: undefined,
     machine: undefined,

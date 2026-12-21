@@ -209,17 +209,41 @@ export function isWhereModifier(modifier: Modifier): modifier is WhereModifier {
 }
 
 /**
- * Requires a trait of the world itself and hands each its value as one more argument. A tag has
- * no value and hands over nothing. The entities are the ones the other terms match, and a walk
- * visits none of them while the world does not hold the trait. For tables, use
- * Read(Global(T)) to read the world value once per call.
+ * Requires traits of the world itself and hands each the value of every one as one more argument,
+ * in the order given. A tag has no value and hands over nothing. The entities are the ones the
+ * other terms match. With no other terms, each visits the world once. A walk visits nothing while
+ * the world does not hold every trait. For tables, use Read(Global(T)) to read the world value
+ * once per call.
  */
-export function Global<T extends Trait>(trait: T): GlobalModifier<T> {
-  return (trait[$internal].globalModifier ?? createGlobal(trait)) as GlobalModifier<T>;
+export function Global<T extends Trait[]>(...traits: T): GlobalModifier<T> {
+  // One trait keeps its own term. Any other count is spread again, as in Read.
+  if (traits.length === 1) return globalOne(traits[0]) as GlobalModifier<T>;
+  return globalMany(...traits) as GlobalModifier<T>;
 }
 
-function createGlobal(trait: Trait): GlobalModifier {
-  const modifier: GlobalModifier = {
+function globalOne(trait: Trait): GlobalModifier {
+  return (trait[$internal].globalModifier ??= createGlobal([trait]));
+}
+
+const globalCache: ModifierCache = new WeakMap();
+
+function globalMany(...traits: Trait[]): GlobalModifier {
+  // A Global of nothing has no trait to be found under and is not shared.
+  if (traits.length === 0) return createGlobal(traits);
+  const shared = globalCache.get(traits[0]);
+  if (shared !== undefined) {
+    for (let i = 0; i < shared.length; i++) {
+      if (sameParams(shared[i].inputs!, traits)) return shared[i] as GlobalModifier;
+    }
+  }
+  const modifier = createGlobal(traits);
+  if (shared === undefined) globalCache.set(traits[0], [modifier]);
+  else shared.push(modifier);
+  return modifier;
+}
+
+function createGlobal(traits: Trait[]): GlobalModifier {
+  return {
     type: 'global',
     [$modifier]: true,
     [$stable]: true,
@@ -228,10 +252,9 @@ function createGlobal(trait: Trait): GlobalModifier {
     traitIds: [],
     pairs: null,
     modifiers: null,
-    inputs: [trait],
+    inputs: traits,
+    read: undefined,
   };
-  trait[$internal].globalModifier = modifier;
-  return modifier;
 }
 
 export function isGlobalModifier(modifier: Modifier): modifier is GlobalModifier {
@@ -286,15 +309,32 @@ export function Read<T extends ReadTerm[]>(...terms: T): ReadModifier<T> {
   return readMany(...terms) as ReadModifier<T>;
 }
 
+// Kept to a load and a call, so V8 inlines it and drops the argument array.
 function readOne(term: ReadTerm): ReadModifier {
-  const read =
-    typeof term === 'function'
-      ? term[$internal].readModifier
-      : term.inputs[0][$internal].globalReadModifier;
-  return read ?? createRead([term]);
+  const read = typeof term === 'function' ? term[$internal].readModifier : term.read;
+  return read ?? createReadOne(term);
+}
+
+function createReadOne(term: ReadTerm): ReadModifier {
+  if (typeof term === 'function' || isSingleTerm(term)) return createRead([term]);
+  return (term.read = createReadMany([term]));
 }
 
 const readCache: ModifierCache = new WeakMap();
+
+/** Whether a term hands over one trait, which every term but a Global of several does. */
+function isSingleTerm(term: ReadTerm): boolean {
+  return typeof term === 'function' || term.inputs.length === 1;
+}
+
+/** A Global of several traits reads as a Global of each. */
+function createReadMany(terms: ReadTerm[]): ReadModifier {
+  if (terms.every(isSingleTerm)) return createRead(terms);
+  const single = terms.flatMap((term): ReadTerm[] =>
+    typeof term === 'function' ? [term] : term.inputs.map(globalOne)
+  );
+  return Read(...single);
+}
 
 function readMany(...terms: ReadTerm[]): ReadModifier {
   const shared = terms.length !== 0 ? readCache.get(terms[0]) : undefined;
@@ -303,7 +343,7 @@ function readMany(...terms: ReadTerm[]): ReadModifier {
       if (sameParams(shared[i].inputs!, terms)) return shared[i] as ReadModifier;
     }
   }
-  return createRead(terms);
+  return createReadMany(terms);
 }
 
 function createRead(terms: ReadTerm[]): ReadModifier {
@@ -327,7 +367,7 @@ function createRead(terms: ReadTerm[]): ReadModifier {
     if (shared === undefined) readCache.set(first, [modifier]);
     else shared.push(modifier);
   } else if (typeof first === 'function') first[$internal].readModifier = modifier;
-  else first.inputs[0][$internal].globalReadModifier = modifier;
+  else first.read = modifier;
   return modifier;
 }
 

@@ -123,7 +123,7 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-While the world does not hold the trait, the walk visits no entities. A tag has no value, so it adds no argument and works as a switch for the walk.
+While the world does not hold the trait, the walk visits nothing. A tag has no value, so it adds no argument and works as a switch for the walk.
 
 ```js
 const IsRunning = trait()
@@ -134,9 +134,35 @@ world.query(Position, Velocity, Global(IsRunning)).each((position, velocity) => 
 })
 ```
 
+`Global` takes several traits. The world must hold all of them, and `Global(A, B)` means the same as `Global(A), Global(B)`.
+
+### Only the world
+
+`each` visits the entities the other terms name. When every term is a `Global`, the query names only the world and `each` visits it once, however many entities there are.
+
+```js
+const Time = trait({ delta: 0, elapsed: 0 })
+const Dream = trait({ wake: 0 })
+
+world.query(Global(Time)).each((time) => {
+  time.elapsed += time.delta
+})
+
+// Runs once, and only while the world holds IsRunning
+world.query(Global(IsRunning, Dream), R(Global(Time))).each((dream, time) => {
+  dream.wake += time.delta
+})
+```
+
+Such a query holds no entities, so its `length` is 0 and `tables` returns none. Any other term names entities again. Add `Self` to visit every entity with the world's value.
+
+```js
+world.query(R(Global(Time)), Self).each((time, entity) => {})
+```
+
 > [!NOTE]
 >
-> - `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
+> - Next to other parameters, `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
 > - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
 > - `tables` accepts `R(Global(T))` and throws for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
 > - `Global` is ignored inside `Not`, `Or` and tracking modifiers.

@@ -771,7 +771,7 @@ The `Global` modifier requires a [world trait](#world-traits) and hands `each` i
 ```js
 import { Global } from 'koota'
 
-const Time = trait({ delta: 0 })
+const Time = trait({ delta: 0, elapsed: 0 })
 world.add(Time)
 
 world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
@@ -779,7 +779,15 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
+With no other terms, `each` visits the world once, however many entities there are.
+
+```js
+world.query(Global(Time)).each((time) => {
+  time.elapsed += time.delta
+})
+```
+
+The value is the world's own and can be written like any other trait in the walk. `Global` takes several traits. While the world lacks any of them, the walk visits nothing, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 

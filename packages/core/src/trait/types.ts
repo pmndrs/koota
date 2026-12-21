@@ -150,9 +150,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */
   globalModifier: GlobalModifier | undefined;
-  /** The Read of this trait alone and the Read of its Global alone, created on first use. */
+  /** The Read of this trait alone, created on first use. */
   readModifier: ReadModifier | undefined;
-  globalReadModifier: ReadModifier | undefined;
   /** Builds a record of the schema defaults, compiled on first use. See record. */
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */

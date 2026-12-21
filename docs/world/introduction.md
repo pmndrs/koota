@@ -80,7 +80,7 @@ world.upsert(Time, { current: performance.now() })
 world.remove(Time)
 ```
 
-These methods mirror the [entity API](../entity/introduction.md). World traits do not appear in query results. Pass [`Global(Time)`](../advanced/query-modifiers.md#global) to a query to read one inside a walk.
+These methods mirror the [entity API](../entity/introduction.md). World traits do not appear in query results. Pass [`Global(Time)`](../advanced/query-modifiers.md#global) to a query to read one inside a walk, or on its own to visit the world once.
 
 ## Listening to changes
 
