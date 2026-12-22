@@ -248,7 +248,7 @@ When a query includes `Self`, the plugin can replace reads from that entity with
 
 Reading one scalar field from any other entity does not create a record in production. This applies to `entity.get(Stats)!.attack` and to the optional form `entity.get(Shield)?.block`. The rest of `get` is unchanged, and development builds still call it so its checks run.
 
-Spawning a fixed list of traits writes the values straight to storage in production, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written.
+Spawning a fixed list of traits writes the values straight to storage in production, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written. A spawn that has to wait for a walk or a hook, or that places a sparse trait, still runs the regular way.
 
 A standalone `forEach` can use `each` with read-only cursors, `Self` and an optional `Index` when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time.
 
