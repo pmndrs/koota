@@ -215,11 +215,6 @@ impl Squads for BevySquads {
     }
 
     fn tables(&mut self) -> usize {
-        let mut tables: Vec<_> = (self.units.iter())
-            .map(|&unit| self.world.entity(unit).archetype().id())
-            .collect();
-        tables.sort();
-        tables.dedup();
-        tables.len()
+        crate::count_archetypes(&self.world, &self.units)
     }
 }

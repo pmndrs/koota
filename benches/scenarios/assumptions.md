@@ -60,6 +60,8 @@ Each scenario has the size of the common app, except one that breaks the assumpt
 
 | Scenario     | Size          | What a frame does                                                                              |
 | ------------ | ------------- | ---------------------------------------------------------------------------------------------- |
+| Movement     | 512 entities  | Every entity gets a new velocity, position and transform                                       |
+| Actor parts  | 64 actors     | Every actor moves, its 7 parts follow it and its bounds are fitted around them                 |
 | Crowd        | 512 agents    | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
 | Agent states | 512 agents    | State tags, a selection tag and a relation change, then walks count who is in which state      |
 | Particles    | 240 alive     | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
@@ -70,6 +72,7 @@ Each scenario has the size of the common app, except one that breaks the assumpt
 | Inventory    | 512 items     | 16 items change owner, 8 are replaced, a chest of 16 is replaced and 8 owners are listed       |
 | Ownership    | 512 items     | The owner of 128 items and the items of 4 owners looked up, 2 writes, 1 item changes owner     |
 | N-body       | 2,000 bodies  | Every body reads every other body, four million pairs, in a world churned beforehand           |
+| Dungeon      | 512 entities  | 20 kinds move, sync and draw, a tag changes on 16, 1 is replaced and 32 are read by entity     |
 | Neighbors    | 512 particles | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
 
 N-body is the large one. It is bulk numeric data of the kind an app usually keeps out of the world, and it is here to show what each design does when one does not. Its group carries the `@large` tag. Read its result as the case where layout matters, and do not take it as the common one. Its world is churned before the bodies are spawned: 6,000 entities are spawned and 4,000 of them destroyed in no order. A steady scenario should be steady after the app has run for a while. Spawned in id order and measured at once, every design reads its data front to back and the layouts cannot be told apart.
@@ -80,20 +83,38 @@ A scenario imports its traits from its own `traits.ts`, as an app does. V8 treat
 
 ## The quadrants
 
-Three axes place a scenario. **Hot or cold** is how many entities have a value written each frame. **Steady or dynamic** is how many are spawned, destroyed or have a trait or relation added or removed. The third is whether the work goes through an entity's **own traits or a relation**. A relation keeps its targets by entity id, outside the tables that hold traits, so work that needs both crosses from one to the other.
+Four axes place a scenario. Two describe the work and two describe the memory it runs on.
 
-Each cell has one scenario. The shares are of the entities alive, per frame at the app size.
+- **Hot or cold.** How many entities have a value written each frame.
+- **Steady or dynamic.** How many are spawned, destroyed or have a trait or relation added or removed.
+- **Own traits or a relation.** A relation keeps its targets by entity id, outside the tables that hold traits. Work that needs both crosses from one to the other.
+- **Whole or split.** Split entities are spread over about 12 times the archetypes by traits they keep for life and no walk asks about. Only the layout changes, so the difference is the cost of fragmentation.
 
-| Quadrant      | Own traits   | Written | Changed | Through a relation | Written | Changed |
-| ------------- | ------------ | ------- | ------- | ------------------ | ------- | ------- |
-| Hot, steady   | N-body       | 100%    | 0%      | Scene graph        | 5%      | 0%      |
-| Hot, dynamic  | Particles    | 100%    | 20%     | Squads             | 100%    | 3%      |
-| Cold, dynamic | Agent states | 0%      | 16%     | Inventory          | 0%      | 10%     |
-| Cold, steady  | Unit lookup  | 0.4%    | 0.2%    | Ownership          | 0.4%    | 0.2%    |
+Each kind of work has one scenario on own traits and one through a relation, and every one runs whole and split. The counts are per frame at the app size, taken from the running benches.
 
-Scene graph is the weak one. It writes far more than a cold scenario and far less than a hot one. The other scenarios are here for a storage property and not for a cell: crowd for fragmentation, tweens for short lived data, neighbors for scattered reads.
+| Work          | Scenario     | Memory     | Written | Changed | What only it loads                                             |
+| ------------- | ------------ | ---------- | ------- | ------- | -------------------------------------------------------------- |
+| Hot, steady   | Movement     | Own traits | 100%    | 0%      | Three walks over every row, one of them into objects           |
+| Hot, steady   | Actor parts  | Relation   | 100%    | 0%      | 448 reads of a target and 64 queries of 7 sources each         |
+| Hot, dynamic  | Particles    | Own traits | 100%    | 20%     | 16 spawns, 16 destroys and a data trait on and off 8 live rows |
+| Hot, dynamic  | Squads       | Relation   | 100%    | 3%      | 16 targets change under 32 queries that are read every frame   |
+| Cold, dynamic | Agent states | Own traits | 0%      | 16%     | 80 tags and 32 targets change, then walks pick by them         |
+| Cold, dynamic | Inventory    | Relation   | 0%      | 10%     | 16 targets change, 8 items respawn and a target takes 16 along |
+| Cold, steady  | Unit lookup  | Own traits | 0.4%    | 0.2%    | 406 reads by entity and no walk                                |
+| Cold, steady  | Ownership    | Relation   | 0.4%    | 0.2%    | 128 lookups of a target and 4 lists of sources                 |
 
-Squads, inventory and ownership each have a control that keeps the target in a plain field, and each runs with one set of traits and with 12. [`benches/native`](../native/README.md) runs the same three in Flecs and Bevy.
+The relation scenarios also have a control that keeps the target in a plain field. [`benches/native`](../native/README.md) runs movement and the relation scenarios in Flecs and Bevy.
+
+The rest stand outside the quadrants, each for one property:
+
+- **Scene graph:** sparse updates through a deep tree. It writes 5% of its nodes, finds them by change tracking and follows a relation through several levels.
+- **N-body:** bulk numeric data.
+- **Crowd:** many flags on entities with data. Koota moves such flags to sparse storage by itself, so its agents share one archetype.
+- **Dungeon:** a realistic level of about 20 archetypes, mixing plain fields, tuples and objects.
+- **Tweens:** short lived data.
+- **Neighbors:** scattered reads by entity.
+
+The quadrants leave out hooks and subscriptions, which most surveyed apps use. The benches in `integrations` cover those.
 
 ## What each storage is expected to do
 
@@ -118,6 +139,8 @@ What follows from the trades:
 7. **Data that comes and goes on a few entities should be declared.** Tweens is built for this: short lived data, held by one element in eight, on elements that carry eleven other values. A walk over a declared trait and the table trait it drives visits the marked rows and finds the declared value by entity.
 
 ## Results
+
+These were measured before Koota moved traits that come and go to sparse storage by itself. The undeclared rows of crowd and tweens no longer describe it.
 
 Measured on 2026-11-30 against canary, which stores every trait by entity id and keeps a list per query. Times are per frame, and the ratio is this tree over canary.
 

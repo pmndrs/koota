@@ -3,10 +3,12 @@
  *
  * At the app size there are 512 units. They carry stats that never change and a few carry a shield. A frame
  * resolves 128 hits by looking up the attacker and the target, writes the health of 2 units and
- * gives or takes a shield from 1.
+ * gives or takes a shield from 1. The last two groups spread the units over one kind or 12, which
+ * differ only in fragmentation.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld } from 'koota';
+import { kindTraits } from '../../kinds';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { Health, Shield, Stats } from './traits';
@@ -14,12 +16,14 @@ import { Health, Shield, Stats } from './traits';
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => {
+function benchUnits(kinds?: 1 | 12) {
   bench('frame', function* () {
     warmTraits();
     const world = createWorld();
     const units = Array.from({ length: COUNT }, (_, i) =>
-      world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health)
+      kinds === undefined
+        ? world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health)
+        : world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health, ...kindTraits(i, kinds))
     );
     const shielded = new Uint8Array(COUNT);
     const health = new Int32Array(COUNT).fill(100);
@@ -81,4 +85,10 @@ group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => {
     };
     world.destroy();
   });
-});
+}
+
+group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => benchUnits());
+for (const kinds of [1, 12] as const) {
+  const title = `unit lookup ${COUNT}, ${kinds === 1 ? 'one kind' : '12 kinds'}`;
+  group(`${title} @unit-lookup @kinds`, () => benchUnits(kinds));
+}

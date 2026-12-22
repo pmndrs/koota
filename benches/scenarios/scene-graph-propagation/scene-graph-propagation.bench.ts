@@ -4,13 +4,13 @@ import { createSceneGraphContext } from './create-scene-graph-bench.ts';
 import { createSchedule } from './systems/schedule.ts';
 
 /**
- * Hot and steady, reached through a hierarchy: many mutations and few structural changes.
+ * Sparse updates through a deep tree: few mutations and no structural changes.
  *
  * Passes values down a synthetic hierarchy, as a scene graph does. A frame changes one node in a
  * hundred, walks up from each to add up its ancestors, then writes the new totals to everything
  * below it. Children are found through an exclusive relation.
  */
-group(`scene graph propagation ${COUNT} @scene @graph @relation @hot @steady`, () => {
+group(`scene graph propagation ${COUNT} @scene @graph @relation @steady`, () => {
   bench('frame', function* () {
     const ctx = createSceneGraphContext();
     const schedule = createSchedule(ctx);

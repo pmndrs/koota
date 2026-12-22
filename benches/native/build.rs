@@ -6,8 +6,10 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    let scenarios = ["src/squads/flecs.cpp", "src/items/flecs.cpp"];
-    for file in scenarios {
+    let scenarios =
+        ["squads", "items", "movement", "actor_parts"].map(|name| format!("src/{name}/flecs.cpp"));
+    println!("cargo:rerun-if-changed=src/common.h");
+    for file in &scenarios {
         println!("cargo:rerun-if-changed={file}");
     }
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -33,12 +35,13 @@ fn main() {
     let build = |cpp: bool| {
         let mut build = cc::Build::new();
         build.cpp(cpp).include(&out).opt_level(3).warnings(false);
-        build.define("NDEBUG", None);
+        // Compilers for ARM fuse a multiply with an add, which would change the checksums.
+        build.define("NDEBUG", None).flag("-ffp-contract=off");
         build
     };
     build(true)
         .std("c++17")
-        .files(scenarios)
+        .files(&scenarios)
         .compile("scenarios");
     build(false)
         .std("gnu99")

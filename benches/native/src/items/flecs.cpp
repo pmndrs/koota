@@ -1,7 +1,4 @@
-#include <flecs.h>
-
-#include <algorithm>
-#include <vector>
+#include "../common.h"
 
 namespace {
 
@@ -48,9 +45,6 @@ struct OwnedBy {};
 struct Owned {
     flecs::entity_t owner;
 };
-
-/** Matches Membership in main.rs. */
-enum Membership { Relation, DontFragment, Field };
 
 /** Matches Values in items.rs. */
 struct Values {
@@ -220,10 +214,5 @@ void items_item(Items* s, size_t index, double* out) {
 
 size_t items_alive(Items* s) { return s->world.count<Price>(); }
 
-size_t items_tables(Items* s) {
-    std::vector<ecs_table_t*> tables;
-    for (auto item : s->items) tables.push_back(ecs_get_table(s->world, item));
-    std::sort(tables.begin(), tables.end());
-    return std::unique(tables.begin(), tables.end()) - tables.begin();
-}
+size_t items_tables(Items* s) { return count_tables(s->world, s->items); }
 }

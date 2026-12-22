@@ -3,7 +3,10 @@
 //! Every engine does the same work in the same order on one thread and has to reach the checksum
 //! that the Koota scenario asserts. Times are medians in microseconds.
 
+mod actor_parts;
+mod flecs;
 mod items;
+mod movement;
 mod squads;
 
 use std::hint::black_box;
@@ -39,10 +42,33 @@ pub fn hash(index: usize, factor: u32) -> usize {
     ((index as u32 + 1).wrapping_mul(factor) >> 8) as usize
 }
 
+/// The archetypes that hold the entities, for the scenarios in Bevy.
+pub fn count_archetypes(
+    world: &bevy_ecs::world::World,
+    entities: &[bevy_ecs::entity::Entity],
+) -> usize {
+    let ids = entities
+        .iter()
+        .map(|&entity| world.entity(entity).archetype().id());
+    ids.collect::<std::collections::HashSet<_>>().len()
+}
+
 type Create = fn(Engine, usize, usize, Membership) -> Box<dyn Scenario>;
 
 /// The name, the parts, the checksums at both sizes after 96 frames and the scenario itself.
-const SCENARIOS: [(&str, &[&str], [f64; 2], Create); 3] = [
+const SCENARIOS: [(&str, &[&str], [f64; 2], Create); 5] = [
+    (
+        "movement",
+        movement::PARTS,
+        [414293.99783409096, 435760068.8694624],
+        movement::create,
+    ),
+    (
+        "actor-parts",
+        actor_parts::PARTS,
+        [30263.307649013368, 27375451.153441653],
+        actor_parts::create,
+    ),
     (
         "squads",
         squads::PARTS,
@@ -134,6 +160,10 @@ fn main() {
         }
         let mut rows = Vec::new();
         for (title, engine, membership) in VARIANTS {
+            // Movement has no relation, so only the rows of plain fields apply.
+            if name == "movement" && membership != Membership::Field {
+                continue;
+            }
             for kinds in [1, 12] {
                 let mut tables = 0;
                 let benches: Vec<Bench> = (0..parts.len())

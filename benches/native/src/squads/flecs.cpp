@@ -1,7 +1,4 @@
-#include <flecs.h>
-
-#include <algorithm>
-#include <vector>
+#include "../common.h"
 
 namespace {
 
@@ -48,9 +45,6 @@ struct MemberOf {};
 struct Squad {
     flecs::entity_t entity;
 };
-
-/** Matches Membership in main.rs. */
-enum Membership { Relation, DontFragment, Field };
 
 void steer_to(const Position& position, Velocity& velocity, const Rally& rally) {
     velocity.x = (rally.x - position.x) * 0.125;
@@ -194,10 +188,5 @@ void squads_unit(Squads* s, size_t index, double* out) {
     out[2] = s->units[index].get<Health>().value;
 }
 
-size_t squads_tables(Squads* s) {
-    std::vector<ecs_table_t*> tables;
-    for (auto unit : s->units) tables.push_back(ecs_get_table(s->world, unit));
-    std::sort(tables.begin(), tables.end());
-    return std::unique(tables.begin(), tables.end()) - tables.begin();
-}
+size_t squads_tables(Squads* s) { return count_tables(s->world, s->units); }
 }

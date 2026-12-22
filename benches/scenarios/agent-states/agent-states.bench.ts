@@ -6,10 +6,13 @@
  * selects 8, retargets 16 and then reads who is in which state. No field is written, so a change has no value to move.
  *
  * The first group declares no storage. The second stores the tags by entity id. An agent carries
- * no data, so a row has nothing to move and declaring is expected to gain nothing here.
+ * no data, so a row has nothing to move and declaring is expected to gain nothing here. The last two give each
+ * agent two traits it keeps for life and spread them over one kind or 12, which differ only in
+ * fragmentation.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait } from 'koota';
+import { kindTraits } from '../../kinds';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -18,7 +21,7 @@ import { warmWalks } from '../../warm-walks';
 const MASK = COUNT - 1;
 
 /** The frame with the tags as an app writes them, or stored by entity id. */
-function benchAgents(tagsByEntity: boolean) {
+function benchAgents(tagsByEntity: boolean, kinds?: 1 | 12) {
   bench('frame', function* () {
     warmWalks();
     warmTraits();
@@ -35,7 +38,11 @@ function benchAgents(tagsByEntity: boolean) {
       { length: COUNT },
       (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 8) % 3
     );
-    const agents = Array.from({ length: COUNT }, (_, i) => world.spawn(states[state[i]]));
+    const agents = Array.from({ length: COUNT }, (_, i) =>
+      kinds === undefined
+        ? world.spawn(states[state[i]])
+        : world.spawn(states[state[i]], ...kindTraits(i, kinds))
+    );
     const selected = new Uint8Array(COUNT);
     let frames = 0;
     let counted = 0;
@@ -107,3 +114,7 @@ function benchAgents(tagsByEntity: boolean) {
 
 group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => benchAgents(false));
 group(`agent states ${COUNT}, tags by entity id @agent-states @declared`, () => benchAgents(true));
+for (const kinds of [1, 12] as const) {
+  const title = `agent states ${COUNT}, ${kinds === 1 ? 'one kind' : '12 kinds'}`;
+  group(`${title} @agent-states @kinds`, () => benchAgents(false, kinds));
+}

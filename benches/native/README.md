@@ -1,6 +1,6 @@
 # Native comparison
 
-The relation scenarios [squads](../scenarios/squads/squads.bench.ts), [inventory](../scenarios/inventory/inventory.bench.ts) and [ownership](../scenarios/ownership/ownership.bench.ts) written for Flecs 4.2.0 and Bevy ECS 0.20.1, to compare how each engine stores a relation beside its component data.
+The scenarios [movement](../scenarios/movement/movement.bench.ts), [actor parts](../scenarios/actor-parts/actor-parts.bench.ts), [squads](../scenarios/squads/squads.bench.ts), [inventory](../scenarios/inventory/inventory.bench.ts) and [ownership](../scenarios/ownership/ownership.bench.ts) written for Flecs 4.2.0 and Bevy ECS 0.20.1, to compare what relations and fragmentation cost each engine. See [the quadrants](../scenarios/assumptions.md#the-quadrants) for what each one is for.
 
 ```sh
 cd benches/native
@@ -13,7 +13,7 @@ cargo run --release -- --large
 
 ## Reading the results
 
-Compare each engine with itself first. These engines run native code and Koota runs JavaScript, so a time across engines mostly measures the language. Divide the relation rows by the field rows of the same engine to see what its relation storage costs.
+Compare each engine with itself first. These engines run native code and Koota runs JavaScript, so a time across engines mostly measures the language. Divide the relation rows by the field rows of the same engine to see what its relation storage costs, and the rows of 12 kinds by the rows of one to see what fragmentation costs.
 
 | Held by         | Storage                                                                        |
 | --------------- | ------------------------------------------------------------------------------ |

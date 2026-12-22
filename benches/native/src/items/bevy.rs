@@ -255,11 +255,6 @@ impl Items for BevyItems {
     }
 
     fn tables(&mut self) -> usize {
-        let mut tables: Vec<_> = (self.items.iter())
-            .map(|&item| self.world.entity(item).archetype().id())
-            .collect();
-        tables.sort();
-        tables.dedup();
-        tables.len()
+        crate::count_archetypes(&self.world, &self.items)
     }
 }
