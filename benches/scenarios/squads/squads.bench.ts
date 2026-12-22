@@ -1,5 +1,5 @@
 /**
- * Relations against tables: hot and steady data on entities that also point at another entity.
+ * Hot and dynamic, through a relation: many mutations and many structural changes.
  *
  * Every unit belongs to a squad. A frame moves 1 unit in 32 to another squad, advances the rally
  * point of every squad, steers every unit toward the rally point of its own squad, moves every
@@ -141,7 +141,7 @@ function createSquads(kinds: 1 | 12, membership: 'relation' | 'field') {
 for (const kinds of [1, 12] as const) {
   for (const membership of ['relation', 'field'] as const) {
     const title = `squads ${COUNT}, ${kinds === 1 ? 'one kind' : '12 kinds'}, squad by ${membership}`;
-    const tags = membership === 'relation' ? '@squads @relation' : '@squads @control';
+    const tags = membership === 'relation' ? '@squads @relation @hot @dynamic' : '@squads @control';
     group(`${title} ${tags}`, () => {
       for (const part of ['frame', 'transfer', 'steer', 'move', 'resupply'] as const) {
         bench(part, function* () {

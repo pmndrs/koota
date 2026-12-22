@@ -6,7 +6,10 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/flecs.cpp");
+    let scenarios = ["src/squads/flecs.cpp", "src/items/flecs.cpp"];
+    for file in scenarios {
+        println!("cargo:rerun-if-changed={file}");
+    }
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     for file in ["flecs.c", "flecs.h"] {
         if out.join(file).exists() {
@@ -35,8 +38,8 @@ fn main() {
     };
     build(true)
         .std("c++17")
-        .file("src/flecs.cpp")
-        .compile("squads_flecs");
+        .files(scenarios)
+        .compile("scenarios");
     build(false)
         .std("gnu99")
         .file(out.join("flecs.c"))

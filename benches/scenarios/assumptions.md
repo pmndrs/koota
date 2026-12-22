@@ -67,6 +67,8 @@ Each scenario has the size of the common app, except one that breaks the assumpt
 | Unit lookup  | 512 units     | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
 | Scene graph  | 512 nodes     | A few nodes change and their totals pass down a hierarchy                                      |
 | Squads       | 512 units     | 16 units change squad, every unit steers by its squad and each squad resupplies its members    |
+| Inventory    | 512 items     | 16 items change owner, 8 are replaced, a chest of 16 is replaced and 8 owners are listed       |
+| Ownership    | 512 items     | The owner of 128 items and the items of 4 owners looked up, 2 writes, 1 item changes owner     |
 | N-body       | 2,000 bodies  | Every body reads every other body, four million pairs, in a world churned beforehand           |
 | Neighbors    | 512 particles | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
 
@@ -74,9 +76,24 @@ N-body is the large one. It is bulk numeric data of the kind an app usually keep
 
 Neighbors is the gas of a particle simulation. Each particle reads about 50 others by entity, scattered by id but close in time, and writes its own state. Its rows compare `entity.get` and `world.get` with a reused record against `view.get`.
 
-Squads holds relations against tables. A relation keeps its targets by entity id while a unit's traits sit in table rows, so a walk that reads both crosses between them. Its control keeps the squad in a plain field, and [`benches/native`](../native/README.md) runs the same work in Flecs and Bevy.
-
 A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
+
+## The quadrants
+
+Three axes place a scenario. **Hot or cold** is how many entities have a value written each frame. **Steady or dynamic** is how many are spawned, destroyed or have a trait or relation added or removed. The third is whether the work goes through an entity's **own traits or a relation**. A relation keeps its targets by entity id, outside the tables that hold traits, so work that needs both crosses from one to the other.
+
+Each cell has one scenario. The shares are of the entities alive, per frame at the app size.
+
+| Quadrant      | Own traits   | Written | Changed | Through a relation | Written | Changed |
+| ------------- | ------------ | ------- | ------- | ------------------ | ------- | ------- |
+| Hot, steady   | N-body       | 100%    | 0%      | Scene graph        | 5%      | 0%      |
+| Hot, dynamic  | Particles    | 100%    | 20%     | Squads             | 100%    | 3%      |
+| Cold, dynamic | Agent states | 0%      | 16%     | Inventory          | 0%      | 10%     |
+| Cold, steady  | Unit lookup  | 0.4%    | 0.2%    | Ownership          | 0.4%    | 0.2%    |
+
+Scene graph is the weak one. It writes far more than a cold scenario and far less than a hot one. The other scenarios are here for a storage property and not for a cell: crowd for fragmentation, tweens for short lived data, neighbors for scattered reads.
+
+Squads, inventory and ownership each have a control that keeps the target in a plain field, and each runs with one set of traits and with 12. [`benches/native`](../native/README.md) runs the same three in Flecs and Bevy.
 
 ## What each storage is expected to do
 

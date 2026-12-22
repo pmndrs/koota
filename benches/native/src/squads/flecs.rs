@@ -1,6 +1,7 @@
 //! Calls into flecs.cpp, one call per system.
 
-use crate::{Membership, Roster, Squads};
+use super::{Roster, Squads};
+use crate::Membership;
 use std::ffi::{c_int, c_void};
 
 unsafe extern "C" {

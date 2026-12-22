@@ -1,4 +1,5 @@
-use crate::{Membership, Roster, Squads};
+use super::{Roster, Squads};
+use crate::Membership;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 
