@@ -21,6 +21,7 @@ import { subscribeEntityDestroy, subscribeEntitySpawn } from '../entity/hooks';
 import { installEntityMethods } from '../entity/methods';
 import { closedAllocator, createPageAllocator, sharedAllocator } from '../entity/page-allocator';
 import { spawnEntity, spawnMany, spawnWorldEntity } from '../entity/spawn';
+import { compileSpawner } from '../entity/spawner';
 import type { Entity, PageAllocator } from '../entity/types';
 import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
@@ -163,6 +164,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
+    compileSpawner,
     holdsInTables,
     relocateQueries,
     entitySpawnSubscriptions: new Set(),

@@ -12,6 +12,7 @@ import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
+import { createSpawner } from './spawner';
 import type {
   RequiresInit,
   TagTrait,
@@ -69,6 +70,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     sharedStore: undefined,
     tableStore: undefined,
     createFieldReader,
+    createSpawner,
     createStore: createStoreFactory(schema),
     add,
     set,

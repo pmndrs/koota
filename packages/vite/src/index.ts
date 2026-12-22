@@ -83,7 +83,7 @@ export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin
       const output = new MagicString(code);
       let scope = '__koota';
       while (code.includes(scope)) scope += '_';
-      if (optimize && imports.hasSystem && /query|\.get\b/.test(code)) {
+      if (optimize && imports.hasWorldCallback && /query|\.(?:get|spawn)\b/.test(code)) {
         const { optimizeSystems } = await import('./optimize.ts');
         await optimizeSystems(this, id, program, output, scope, imports);
       }

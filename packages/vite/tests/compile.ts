@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
@@ -13,6 +13,9 @@ export const compileWith =
     try {
       writeFileSync(join(root, 'systems.ts'), source);
       if (traits) writeFileSync(join(root, 'traits.ts'), traits);
+      // A package that trait modules can import.
+      mkdirSync(join(root, 'node_modules/vectors'), { recursive: true });
+      writeFileSync(join(root, 'node_modules/vectors/index.js'), 'export const zero = () => [0, 0];');
       const result = await build({
         root,
         configFile: false,

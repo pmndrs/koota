@@ -17,7 +17,10 @@ export function kootaImports(program: ESTree.Program) {
     }
   }
   return {
-    hasSystem: namespaces.size > 0 || [...bindings.values()].includes('system'),
+    /** Whether the module can define a system or actions, the functions Koota hands a world. */
+    hasWorldCallback:
+      namespaces.size > 0 ||
+      [...bindings.values()].some((name) => name === 'system' || name === 'createActions'),
     name(this: void, callee: ESTree.Expression) {
       if (callee.type === 'Identifier') return bindings.get(callee.name);
       if (

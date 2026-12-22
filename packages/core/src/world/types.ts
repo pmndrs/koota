@@ -2,6 +2,7 @@ import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions/actions';
 import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
+import type { compileSpawner } from '../entity/spawner';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
@@ -155,6 +156,8 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
+  /** Compiles a spawn the Vite plugin found, for this world. */
+  compileSpawner: typeof compileSpawner;
   /** Whether a query of the world that took whole tables names a trait. */
   holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */

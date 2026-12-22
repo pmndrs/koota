@@ -97,4 +97,5 @@ function createSpawnList(ctx: WorldContext, configs: ConfigurableTrait[]): Spawn
 export function clearSpawnLists(graph: ArchetypeGraph) {
   graph.spawnLists.fill(undefined);
   graph.lastSpawnList = undefined;
+  graph.spawners.fill(undefined);
 }

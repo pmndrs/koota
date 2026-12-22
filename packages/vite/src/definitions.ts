@@ -75,8 +75,8 @@ export function definition(input: ESTree.Expression, imports: Imports): Definiti
 }
 
 /**
- * Follow a direct relative import to its declaration. Restrict this to leaf modules so lifting
- * a reference never reads through a cycle. A re-export or a mutable binding stays dynamic.
+ * Follow a direct relative import to its declaration. Restrict this to modules that import only
+ * packages, which never import the app, so lifting a reference never reads through a cycle. A re-export or a mutable binding stays dynamic.
  */
 export async function importedDefinitions(
   context: Rolldown.PluginContext,
@@ -109,17 +109,17 @@ export async function importedDefinitions(
         // Virtual modules and custom source formats have no plain declaration to inspect.
         return;
       }
-      if (
-        source.body.some(
-          (item) =>
-            (item.type === 'ImportDeclaration' &&
-              item.importKind !== 'type' &&
-              item.source.value !== 'koota') ||
-            item.type === 'ExportAllDeclaration' ||
-            (item.type === 'ExportNamedDeclaration' && item.source)
-        )
-      )
-        return;
+      const leaf = await Promise.all(
+        source.body.map(async (item) => {
+          if (item.type === 'ExportAllDeclaration') return false;
+          if (item.type === 'ExportNamedDeclaration') return !item.source;
+          if (item.type !== 'ImportDeclaration' || item.importKind === 'type') return true;
+          if (item.source.value === 'koota') return true;
+          const dependency = await context.resolve(item.source.value, resolved.id);
+          return !!dependency && (!!dependency.external || dependency.id.includes('/node_modules/'));
+        })
+      );
+      if (leaf.includes(false)) return;
       context.addWatchFile(resolved.id);
       const imports = kootaImports(source);
       for (const item of source.body) {

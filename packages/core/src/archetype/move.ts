@@ -457,7 +457,11 @@ function placeSpawnRecords(
 }
 
 /** Leaves the traits for the spawn to publish, or stamps them when only unwatched readers care. */
-function holdPlacedTraits(ctx: WorldContext, entity: Entity, { instances, archetype }: SpawnList) {
+export function holdPlacedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  { instances, archetype }: SpawnList
+) {
   const tabled = archetype.instances;
   const slots =
     tabled.length !== instances.length || ctx.notQueries.length

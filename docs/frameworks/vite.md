@@ -240,13 +240,15 @@ export const move = system((world) => {
 
 The key is shared, and every call still queries the world passed to the system. A callback that reads a system argument like `dt` stays inside the system. A key can be lifted even when its callback stays local.
 
-The plugin looks inside functions passed directly to top-level `system()` declarations. It recognizes earlier `const` definitions in the same file and direct named imports from relative files that declare their own traits and import only Koota at runtime. It can reuse static terms in `query`, `queryFirst` and `select`. Dynamic relation targets, tracking readers and user predicates keep their original evaluation.
+The plugin looks inside functions passed directly to top-level `system()` declarations. It recognizes earlier `const` definitions in the same file and direct named imports from relative files that declare their own traits and import only packages at runtime. It can reuse static terms in `query`, `queryFirst` and `select`. Dynamic relation targets, tracking readers and user predicates keep their original evaluation.
 
 In this example the callback only reads `velocity.x`, so the plugin can infer `R(Velocity)`. The walk can skip change detection for that input. A cursor passed to a helper, assigned to an alias or written through stays writable. Inference is limited to standalone walks on a direct query. If sparse storage could change the order, the callback must use only its row parameters and capture nothing.
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
 
 Reading one scalar field from any other entity does not create a record in production. This applies to `entity.get(Stats)!.attack` and to the optional form `entity.get(Shield)?.block`. The rest of `get` is unchanged, and development builds still call it so its checks run.
+
+Spawning a fixed list of traits writes the values straight to storage in production, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written.
 
 A standalone `forEach` can use `each` with read-only cursors, `Self` and an optional `Index` when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time.
 

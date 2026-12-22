@@ -36,6 +36,7 @@ import type {
 } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
+import type { createSpawner } from './spawner';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
 export type TraitType = StoreType;
@@ -132,6 +133,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly tableStore: Store<S> | undefined;
   /** Makes the reader of one field that the Vite plugin's output calls. */
   readonly createFieldReader: typeof createFieldReader;
+  /** Makes the spawn of a fixed list of traits that the Vite plugin's output calls. */
+  readonly createSpawner: typeof createSpawner;
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */

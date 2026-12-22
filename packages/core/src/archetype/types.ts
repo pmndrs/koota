@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { WorldContext } from '../world/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -150,6 +151,8 @@ export type ArchetypeGraph = {
   spawnLists: (SpawnList | undefined)[];
   /** The list in spawnLists that the last spawn of plain traits matched. */
   lastSpawnList: SpawnList | undefined;
+  /** The spawns the Vite plugin found that ran in this world, by site. See entity/spawner.ts. */
+  spawners: (((ctx: WorldContext, ...values: unknown[]) => Entity) | false | undefined)[];
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */

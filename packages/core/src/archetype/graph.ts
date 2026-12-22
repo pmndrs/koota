@@ -29,6 +29,7 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     retired: [],
     spawnLists: new Array<SpawnList | undefined>(256).fill(undefined),
     lastSpawnList: undefined,
+    spawners: [],
     created: [],
     reviewNodes: 64,
     onReview: undefined,

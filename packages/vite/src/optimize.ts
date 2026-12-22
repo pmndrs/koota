@@ -7,6 +7,7 @@ import { optimizeAccumulator } from './accumulators.ts';
 import { definition, importedDefinitions } from './definitions.ts';
 import { projectReads, readPosition } from './projection.ts';
 import type { kootaImports } from './imports.ts';
+import { literalFields } from './spawns.ts';
 
 type Run = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -46,6 +47,7 @@ export async function optimizeSystems(
   const helpers = new Set<string>();
   const convertedForEach = new WeakMap<ESTree.CallExpression, boolean>();
   const inputs = new WeakSet<ESTree.Argument>();
+  const positional = new WeakSet<object>();
 
   function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
     helpers.add(name);
@@ -78,11 +80,78 @@ export async function optimizeSystems(
     );
   }
 
-  function system(run: Run, start: number) {
+  /** Makes a value once, ahead of the statement at start, and returns its name. */
+  function liftTo(start: number, value: string) {
+    let name = keys.get(value);
+    if (!name) {
+      name = prefix + sequence++;
+      output.appendLeft(start, `const ${name} = ${value};\n`);
+      keys.set(value, name);
+    }
+    return name;
+  }
+
+  /**
+   * Spawns a fixed list of traits through a function made for that list, which takes the values
+   * by position. The values stay where they are, so they run in the same order and can hold
+   * code that is optimized in turn.
+   */
+  function spawn(call: ESTree.CallExpression, world: Variable, start: number) {
+    const { callee, arguments: args } = call;
+    if (
+      call.optional ||
+      !args.length ||
+      callee.type !== 'MemberExpression' ||
+      method(callee) !== 'spawn' ||
+      variables.get(callee.object) !== world
+    )
+      return;
+    const traits = new Set<string>();
+    const terms: string[] = [];
+    const values: ESTree.Expression[] = [];
+    for (const arg of args) {
+      const config = arg.type === 'CallExpression' && !arg.optional ? arg : undefined;
+      const trait = config ? config.callee : arg;
+      if (trait.type !== 'Identifier' || known(trait)?.kind !== 'trait' || traits.has(trait.name))
+        return;
+      traits.add(trait.name);
+      const value = config?.arguments[0];
+      if (!value) {
+        terms.push(trait.name);
+        continue;
+      }
+      if (config.arguments.length > 1 || value.type === 'SpreadElement') return;
+      const fields = literalFields(value);
+      values.push(...(fields?.values() ?? [value]));
+      const names = [...(fields?.keys() ?? [])].map((name) => JSON.stringify(name));
+      terms.push(`[${[trait.name, ...names].join(', ')}]`);
+    }
+    const [first] = traits;
+    const key = `${first}[${helper('$internal')}].createSpawner(${terms.join(', ')})`;
+    let from = call.start;
+    let code = `${liftTo(start, key)}(${text(callee.object)}`;
+    for (const value of values) {
+      positional.add(value);
+      // The range of a value leaves out its parentheses, which only a sequence needs here.
+      const sequence = value.type === 'SequenceExpression';
+      output.overwrite(from, value.start, `${code}, ${sequence ? '(' : ''}`);
+      from = value.end;
+      code = sequence ? ')' : '';
+    }
+    output.overwrite(from, call.end, code + ')');
+  }
+
+  /** The world a system or a set of actions is given, unless the code replaces it. */
+  function worldOf(run: Run) {
     const first = run.params[0];
     if (!run.body || first?.type !== 'Identifier') return;
     const world = variables.get(first);
-    if (!world || world.references.some((ref) => ref.isWrite())) return;
+    if (world && !world.references.some((ref) => ref.isWrite())) return world;
+  }
+
+  function system(run: Run, world: Variable, start: number) {
+    if (!run.body) return;
+    const lift = (value: string) => liftTo(start, value);
     const parents = new WeakMap<Node, Node>();
     const walks = new WeakSet<Node>();
     const projected = new WeakSet<Node>();
@@ -124,16 +193,6 @@ export async function optimizeSystems(
         method(node.callee.object.callee) === 'query'
       )
         return node;
-    }
-
-    function lift(value: string) {
-      let name = keys.get(value);
-      if (!name) {
-        name = prefix + sequence++;
-        output.appendLeft(start, `const ${name} = ${value};\n`);
-        keys.set(value, name);
-      }
-      return name;
     }
 
     function projection(terms: ESTree.Argument[]) {
@@ -310,18 +369,31 @@ export async function optimizeSystems(
       for (const statement of run.body.body) {
         if (statement.type !== 'VariableDeclaration' || statement.kind !== 'let') continue;
         const variable = variables.get(statement.declarations[0].id);
-        if (variable) optimizeAccumulator(output, variable, parents, walks, prefix + 'Sum');
+        if (variable)
+          optimizeAccumulator(output, variable, parents, walks, positional, prefix + 'Sum');
       }
     }
   }
 
   function candidate(value: ESTree.Expression, start: number) {
-    if (value.type !== 'CallExpression' || imports.name(value.callee) !== 'system') return;
+    if (value.type !== 'CallExpression') return;
+    const factory = imports.name(value.callee);
+    if (factory !== 'system' && factory !== 'createActions') return;
     const run = value.arguments[0];
     if (run?.type !== 'ArrowFunctionExpression' && run?.type !== 'FunctionExpression') return;
-    // Lexical receiver state and direct eval cannot be proven safe by identifier resolution.
-    if (/\b(this|super|eval|arguments)\b|new\s*\.\s*target/.test(text(run))) return;
-    system(run, start);
+    const world = worldOf(run);
+    // Direct eval cannot be proven safe by identifier resolution.
+    if (!world || /\beval\b/.test(text(run))) return;
+    // Spawns come first, since the edits below attach to the text around the values.
+    walk(run.body as unknown as Node, {
+      enter(node) {
+        if (node.type === 'CallExpression')
+          spawn(node as unknown as ESTree.CallExpression, world, start);
+      },
+    });
+    // Neither can lexical receiver state, once a callback moves out of the system.
+    if (factory === 'system' && !/\b(this|super|arguments)\b|new\s*\.\s*target/.test(text(run)))
+      system(run, world, start);
   }
 
   for (const statement of program.body) {

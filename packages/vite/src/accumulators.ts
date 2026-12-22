@@ -4,13 +4,15 @@ import type MagicString from 'magic-string';
 
 /**
  * Keep a numeric reduction in a field that V8 can store unboxed. Each invocation owns
- * its object, including when another walk reenters the same system.
+ * its object, including when another walk reenters the same system. A positional value was taken
+ * out of its literal, so a shorthand there no longer needs its key.
  */
 export function optimizeAccumulator(
   output: MagicString,
   variable: Variable,
   parents: WeakMap<object, Node>,
   walks: WeakSet<Node>,
+  positional: WeakSet<object>,
   field: string
 ) {
   const def = variable.defs[0];
@@ -56,7 +58,11 @@ export function optimizeAccumulator(
   for (const { identifier } of variable.references) {
     if (identifier === def.node.id) continue;
     const parent = parents.get(identifier);
-    const short = parent?.type === 'Property' && parent.shorthand && parent.value === identifier;
+    const short =
+      parent?.type === 'Property' &&
+      parent.shorthand &&
+      parent.value === identifier &&
+      !positional.has(identifier);
     const [from, to] = identifier.range!;
     const name = output.original.slice(from, to);
     output.overwrite(from, to, (short ? name + ': ' : '') + name + '.' + field);
