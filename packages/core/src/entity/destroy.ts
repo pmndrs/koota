@@ -88,8 +88,9 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   const slot = offset << 2;
   const instances = archetype.instances;
   // A world that keeps nothing by entity id has no words and nothing to ask or drop.
-  const kept = getRemovalWords(ctx).length !== 0;
-  if (kept && !holdsQuietMembership(ctx, pageId, slot)) return false;
+  const words = getRemovalWords(ctx);
+  const kept = words.length !== 0;
+  if (kept && !holdsQuietMembership(ctx, words, pageId, slot)) return false;
   if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   if (kept) dropQuietMembership(ctx, eid, pageId, slot);

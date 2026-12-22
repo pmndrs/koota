@@ -77,21 +77,21 @@ export function createRowSetter(
 }
 
 /** Bind converted numeric defaults once. Factories still run for each new record. */
-function bindDefaults(schema: Schema) {
+function bindDefaults(schema: Schema, tag = '') {
   return Object.keys(schema)
     .map((key, k) =>
       (schema as Record<string, unknown>)[key] instanceof NumericField
-        ? `var d${k} = schema[${JSON.stringify(key)}].value;`
+        ? `var d${tag}${k} = schema${tag}[${JSON.stringify(key)}].value;`
         : ''
     )
     .join('');
 }
 
 /** The expression that supplies a missing field when a record is created. */
-function defaultSource(schema: Schema, key: string, k: number) {
+function defaultSource(schema: Schema, key: string, k: number, tag = '') {
   const field = (schema as Record<string, unknown>)[key];
-  const read = `schema[${JSON.stringify(key)}]`;
-  if (field instanceof NumericField) return `d${k}`;
+  const read = `schema${tag}[${JSON.stringify(key)}]`;
+  if (field instanceof NumericField) return `d${tag}${k}`;
   return typeof field === 'function' ? `${read}()` : read;
 }
 
@@ -212,22 +212,54 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   )(schema);
 }
 
-/** Read defaults, overrides and tuple elements into locals before writing any field. */
-export function createInitializerReads(schema: Schema, keys: string[]) {
+/**
+ * Read defaults, overrides and tuple elements into locals before writing any field. Code that
+ * reads several traits gives each a tag, which ends the names of its value, schema and locals.
+ */
+export function createInitializerReads(schema: Schema, keys: string[], tag = '') {
   return keys
     .map((key, k) => {
       const name = JSON.stringify(key);
-      const fallback = defaultSource(schema, key, k);
-      let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
+      const local = `v${tag}${k}`;
+      const value = `value${tag}`;
+      const fallback = defaultSource(schema, key, k, tag);
+      let read = `var ${local} = ${value} != null && ${name} in ${value} ? ${value}[${name}] : ${fallback};`;
       const stride = getStride(schema, key);
       // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
       const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
       if (stride !== 0) {
-        read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}v${k}[${c}]`).join(', ')}];`;
-      } else if (numeric) read += ` v${k} = +v${k};`;
+        read += ` ${local} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}${local}[${c}]`).join(', ')}];`;
+      } else if (numeric) read += ` ${local} = +${local};`;
       return read;
     })
     .join('\n');
+}
+
+/** Source that reads what a record starts with into locals, and the defaults it binds once. */
+export function compileFieldReads(schema: Schema, tag: string) {
+  if (typeof schema === 'function') {
+    return { binds: '', reads: `var v${tag} = value${tag} ?? schema${tag}();` };
+  }
+  return {
+    binds: bindDefaults(schema, tag),
+    reads: createInitializerReads(schema, Object.keys(schema), tag),
+  };
+}
+
+/** Source that writes those locals to a row of the archetype id. */
+export function compileFieldWrites(schema: Schema, tag: string): string {
+  if (typeof schema === 'function') return `store${tag}[id][row] = v${tag};`;
+  return Object.keys(schema)
+    .map((key, k) => {
+      const column = `store${tag}[${JSON.stringify(key)}][id]`;
+      const stride = getStride(schema, key);
+      if (stride === 0) return `${column}[row] = v${tag}${k};`;
+      return `column = ${column}; base = row * ${stride}; ${unroll(
+        stride,
+        (c) => `column[base + ${c}] = v${tag}${k}[${c}];`
+      )}`;
+    })
+    .join(' ');
 }
 
 /**

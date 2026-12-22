@@ -207,9 +207,10 @@ function prepareTraitReplacement(
       instance.store = store;
       instance.version++;
       for (const node of ctx.archetypes.nodes) {
-        if (node.instances.includes(instance)) node.columns = createColumnSet(node.instances);
+        if (!node.instances.includes(instance)) continue;
+        node.columns = createColumnSet(node.instances);
+        node.spawnList = undefined;
       }
-      // A new field factory can turn a default-only spawn into one that needs initialization.
       clearSpawnLists(ctx.archetypes);
       retireQueryLookups(ctx);
     }

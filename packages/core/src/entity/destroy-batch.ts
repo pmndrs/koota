@@ -93,7 +93,7 @@ export function destroyArchetypeEntities(
       if (
         targetFlags[pageId]?.[offset] ||
         targetQueries[pageId]?.[offset] !== undefined ||
-        (loud && !holdsQuietMembership(ctx, pageId, offset << 2))
+        (loud && !holdsQuietMembership(ctx, ctx.removalWords, pageId, offset << 2))
       ) {
         return false;
       }
