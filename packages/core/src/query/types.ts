@@ -181,7 +181,7 @@ export type TrackingReader = {
     /** Ids heard of since the last run. Only the first count entries are current. */
     touched: number[];
     count: number;
-    /** How many ids are worth checking one by one. A count above it means some were dropped. */
+    /** Negative when collection is disabled. A count above the cap means some ids were dropped. */
     cap: number;
   } | null;
 };

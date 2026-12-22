@@ -459,16 +459,21 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   ctx.reads = now + 1;
 }
 
+/** A reader can rule out a match only with a complete record of changes since its last scan. */
+function noNewCandidates({ first, last, additional }: TrackingReader) {
+  if (first === null || last === 0) return false;
+  if (additional !== null) return additional.cap >= 0 && additional.count === 0;
+  return countNewBlocks(first, last, 1) === 0;
+}
+
 /**
  * Exposes the batch of a run in the set the previous run exposed, and starts collecting for the
  * subscribers again. A run nested inside a walk of the batch keeps it as it is.
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
-  if (query.exposed.length === 0 && query.entities.length === 0) {
-    const { first, last } = query.reader!;
-    if (first !== null && last !== 0 && countNewBlocks(first, last, 1) === 0) return;
-  }
+  if (query.exposed.length === 0 && query.entities.length === 0 && noNewCandidates(query.reader!))
+    return;
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;
