@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
-import type { Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, TraitInstance } from '../trait/types';
+import type { WorldContext } from '../world/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -96,20 +97,25 @@ export type ArchetypeSpace = {
   tables: Map<number, TraitTable>;
 };
 
+/**
+ * Places an entity in the archetype with the values its configs give and counts its table traits
+ * as written. Returns false and does nothing when the configs name other traits.
+ */
+export type SpawnWriter = (
+  ctx: WorldContext,
+  archetype: Archetype,
+  entity: Entity,
+  eid: number,
+  configs: ConfigurableTrait[]
+) => boolean;
+
 /** Distinct plain traits in the order a spawn named them, and where an entity with them is placed. */
 export type SpawnList = {
-  traits: Trait[];
   /** The world's instance of each trait. */
   instances: TraitInstance[];
-  /**
-   * Whether every trait is a table trait with constant defaults. A spawn that gives no values is
-   * then done once its row is filled.
-   */
-  direct: boolean;
-  /** Whether the spawn that matched last has values to store beyond its constant defaults. */
-  valued: boolean;
   /** The archetype that holds the table traits of the list. */
   archetype: Archetype;
+  write: SpawnWriter;
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */

@@ -2,7 +2,12 @@ import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { getColumnPage } from '../storage/stores';
-import { allocateColumns, copySharedRow, growArchetypeColumns } from '../storage/table';
+import {
+  allocateColumns,
+  compileRowSwap,
+  copySharedRow,
+  growArchetypeColumns,
+} from '../storage/table';
 import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
@@ -67,6 +72,7 @@ function growArchetype(archetype: Archetype, capacity: number) {
     for (let i = 0; i < instances.length; i++) {
       if (growArchetypeColumns(instances[i], id, capacity, starts[i])) {
         archetype.columns.fillDefaults = undefined;
+        archetype.columns.swap = undefined;
       }
     }
   }
@@ -85,7 +91,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
     entities[row] = moved;
     const eid = getEntityId(moved);
     graph.rows[eid >>> 10][((eid & 1023) << 1) + 1] = row;
-    if (set.columns.length !== 0) set.swap(set.columns, id, last, row);
+    if (set.columns.length !== 0) (set.swap ?? compileRowSwap(set, id))(last, row);
   }
   const { clears, clearStores } = set;
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);

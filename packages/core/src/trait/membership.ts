@@ -156,8 +156,12 @@ export function joinRemovalWords(ctx: WorldContext, position: 1 | 2 | 3): number
 }
 
 /** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
-export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
-  const words = getRemovalWords(ctx);
+export function holdsQuietMembership(
+  ctx: WorldContext,
+  words: number[],
+  pageId: number,
+  slot: number
+) {
   for (let i = 0; i < words.length; i += 4) {
     const loud = words[i + 1];
     if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) return false;
