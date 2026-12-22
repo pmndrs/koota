@@ -1,0 +1,16 @@
+[package]
+name = "koota-native-benches"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"

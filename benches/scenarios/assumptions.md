@@ -66,12 +66,15 @@ Each scenario has the size of the common app, except one that breaks the assumpt
 | Tweens       | 512 elements  | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
 | Unit lookup  | 512 units     | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
 | Scene graph  | 512 nodes     | A few nodes change and their totals pass down a hierarchy                                      |
+| Squads       | 512 units     | 16 units change squad, every unit steers by its squad and each squad resupplies its members    |
 | N-body       | 2,000 bodies  | Every body reads every other body, four million pairs, in a world churned beforehand           |
 | Neighbors    | 512 particles | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
 
 N-body is the large one. It is bulk numeric data of the kind an app usually keeps out of the world, and it is here to show what each design does when one does not. Its group carries the `@large` tag. Read its result as the case where layout matters, and do not take it as the common one. Its world is churned before the bodies are spawned: 6,000 entities are spawned and 4,000 of them destroyed in no order. A steady scenario should be steady after the app has run for a while. Spawned in id order and measured at once, every design reads its data front to back and the layouts cannot be told apart.
 
 Neighbors is the gas of a particle simulation. Each particle reads about 50 others by entity, scattered by id but close in time, and writes its own state. Its rows compare `entity.get` and `world.get` with a reused record against `view.get`.
+
+Squads holds relations against tables. A relation keeps its targets by entity id while a unit's traits sit in table rows, so a walk that reads both crosses between them. Its control keeps the squad in a plain field, and [`benches/native`](../native/README.md) runs the same work in Flecs and Bevy.
 
 A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
 
