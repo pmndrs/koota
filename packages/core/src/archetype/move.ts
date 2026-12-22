@@ -410,16 +410,50 @@ export function placeWithTraits(
   if (!matchesSpawnList(list, configs)) list = lookUpSpawnList(ctx, configs);
   if (list === undefined) return false;
   const eid = getEntityId(entity);
-  const valued = list.valued;
-  if (valued) readSpawnValues(ctx, eid, list, configs);
   const { archetype, instances } = list;
-  const row = placeDefaultRow(ctx.archetypes, archetype, entity, eid);
-  if (valued) writeSpawnValues(list, row, configs);
-  const tabled = archetype.instances;
-  for (let i = 0; i < tabled.length; i++) tabled[i].version++;
-  const heard = tabled.length !== instances.length && holdSparseTraits(eid, instances);
+  if (list.write !== undefined) list.write(ctx.archetypes, entity, eid, configs);
+  else placeSpawnRecords(ctx, entity, eid, list, configs);
+  const heard = archetype.instances.length !== instances.length && holdSparseTraits(eid, instances);
   if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, entity, list);
   return true;
+}
+
+/**
+ * The spawn owns its config list, so each table record can take the place of its config.
+ * Sparse records wait under the reserved id until the row and membership are in place.
+ */
+function placeSpawnRecords(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  { archetype, instances }: SpawnList,
+  configs: unknown[]
+) {
+  let i = 0;
+  try {
+    for (; i < instances.length; i++) {
+      const config = configs[i];
+      const value = typeof config === 'function' ? undefined : (config as TraitTuple)[1];
+      const { context, splits, store } = instances[i];
+      if (!splits) context.add(ctx, eid, store, value);
+      else if (value === undefined && context.direct) configs[i] = undefined;
+      else configs[i] = context.rowAccessors!.init(value);
+    }
+  } catch (error) {
+    for (let j = 0; j < i; j++) {
+      const instance = instances[j];
+      if (!instance.splits) instance.context.remove(eid, instance.store);
+    }
+    throw error;
+  }
+
+  const row = placeRow(ctx.archetypes, archetype, entity, eid);
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (!instance.splits) continue;
+    instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, configs[i]);
+    instance.version++;
+  }
 }
 
 /** Leaves the traits for the spawn to publish, or stamps them when only unwatched readers care. */
@@ -431,50 +465,6 @@ function holdPlacedTraits(ctx: WorldContext, entity: Entity, { instances, archet
       : trackingReaderSlots(archetype);
   if (slots !== null) stampPlacedTraits(ctx, entity, tabled, slots);
   else for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
-}
-
-/**
- * Reads every value before the entity has a row, since reading one can run user code or throw. A
- * sparse trait stores its value at once, under an id nothing can reach yet. The record of a table
- * trait takes the place of its config, in the list that belongs to this spawn.
- */
-function readSpawnValues(ctx: WorldContext, eid: number, list: SpawnList, configs: unknown[]) {
-  const instances = list.instances;
-  let i = 0;
-  try {
-    for (; i < instances.length; i++) {
-      const config = configs[i];
-      const bare = typeof config === 'function';
-      const value = bare ? undefined : (config as TraitTuple)[1];
-      const instance = instances[i];
-      const context = instance.context;
-      if (!instance.splits) context.add(ctx, eid, instance.store, value);
-      else if (!bare || !context.direct) configs[i] = context.rowAccessors!.init(value);
-    }
-  } catch (error) {
-    discardSparseValues(eid, instances, i);
-    throw error;
-  }
-}
-
-/** Lets go of the sparse values stored before a later one threw. */
-function discardSparseValues(eid: number, instances: TraitInstance[], count: number) {
-  for (let i = 0; i < count; i++) {
-    const instance = instances[i];
-    if (!instance.splits) instance.context.remove(eid, instance.store);
-  }
-}
-
-/** Writes the records over the row. A bare trait with constant defaults is already filled in. */
-function writeSpawnValues(list: SpawnList, row: number, records: unknown[]) {
-  const { traits, instances, archetype } = list;
-  for (let i = 0; i < instances.length; i++) {
-    const record = records[i];
-    const instance = instances[i];
-    const context = instance.context;
-    if (!instance.splits || (context.direct && record === traits[i])) continue;
-    context.rowAccessors!.write?.(instance.store, archetype.id, row, record);
-  }
 }
 
 /** Records the sparse traits once the row exists and reports whether any have listeners. */

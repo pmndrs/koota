@@ -1,4 +1,4 @@
-import { Self, system } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { Vector3 } from 'three';
 import { HITS_TO_BREAK, isSolidBlock } from '../blocks/kinds';
 import { Block, BlockDamage, BlockKind, Blocks } from '../blocks/traits';
@@ -53,9 +53,7 @@ export const updateConstruction = system((world) => {
 
 // Retire the cue once the block reaches its resting position.
 export const updateReveal = system((world) => {
-  const { delta } = world.get(Time)!;
-
-  world.query(Reveal, Self).each((reveal, entity) => {
+  world.query(Reveal, R(Global(Time)), Self).each((reveal, { delta }, entity) => {
     reveal.elapsed += delta;
     if (reveal.elapsed >= reveal.delay + reveal.duration) entity.remove(Reveal);
   });

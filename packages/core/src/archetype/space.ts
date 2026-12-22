@@ -19,6 +19,7 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
     quietAt: -1,
     readerSlots: undefined,
     columns: createColumnSet(instances),
+    spawnList: undefined,
     entities: [],
     capacity: 0,
     marks: [],

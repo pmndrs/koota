@@ -11,7 +11,6 @@ import { IsEnemy } from '../../enemies/traits';
 import { Controls } from '../../input/traits';
 import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
-import { updateTime } from '../../time/systems';
 import { ExplosionParticles } from './explosion-particles';
 import { attachKeyboard } from '../keyboard';
 import { renderFrame } from '../schedule';
@@ -41,17 +40,7 @@ export function Revade() {
 function Frameloop() {
   const world = useWorld();
   useEffect(() => attachKeyboard(world, window), [world]);
-  useEffect(() => {
-    // Start from the current tick when the tab becomes visible again.
-    const resume = () => {
-      if (!document.hidden) updateTime(world, performance.now());
-    };
-    resume();
-    document.addEventListener('visibilitychange', resume);
-    return () => document.removeEventListener('visibilitychange', resume);
-  }, [world]);
   useFrame(() => {
-    if (document.hidden) return;
     renderFrame(world, performance.now());
   }, -1);
   return null;

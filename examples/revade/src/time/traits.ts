@@ -1,4 +1,4 @@
 import { trait } from 'koota';
 
-// Each simulation tick advances by delta seconds.
-export const Time = trait({ lastTick: -1, delta: 1 / 60 });
+// Delta is in seconds. Current is in milliseconds and negative until the first update.
+export const Time = trait({ delta: 0, current: -1 });

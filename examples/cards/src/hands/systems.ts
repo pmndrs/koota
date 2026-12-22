@@ -1,4 +1,4 @@
-import { Not, R, system, type Entity } from 'koota';
+import { Global, Not, R, system, type Entity } from 'koota';
 import { spring2 } from 'math/time';
 import { Card, Position, Rotation, Velocity } from '../cards/traits';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
@@ -20,14 +20,14 @@ export const updateCardOrder = system((world) => {
 });
 
 export const updateHandLayout = system((world) => {
-  const viewport = world.get(Viewport)!;
-  const { delta } = world.get(Time)!;
   const reducedMotion = world.has(ReducedMotion);
 
-  world.query(R(Hand, OrderedCards)).each((hand, cards) => {
-    const slots = fanSlots(hand, cards.length, viewport);
-    cards.forEach((card, index) => placeCard(card, slots[index], delta, reducedMotion));
-  });
+  world
+    .query(R(Hand, OrderedCards, Global(Viewport, Time)))
+    .each((hand, cards, viewport, { delta }) => {
+      const slots = fanSlots(hand, cards.length, viewport);
+      cards.forEach((card, index) => placeCard(card, slots[index], delta, reducedMotion));
+    });
 });
 
 function placeCard(card: Entity, slot: FanSlot, delta: number, reducedMotion: boolean) {

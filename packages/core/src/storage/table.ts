@@ -65,6 +65,7 @@ const EMPTY_COLUMN_SET: ColumnSet = {
   clears: [],
   clearStores: [],
   fillDefaults: undefined,
+  layout: '',
 };
 
 /** How many elements a field takes in its column, which is more than one only for a tuple. */
@@ -115,10 +116,11 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     strides,
     starts,
     copy: ensureRowCopier(strides, layout),
-    swap: ensureRowSwapper(strides, layout),
+    swap: undefined,
     clears,
     clearStores,
     fillDefaults: undefined,
+    layout,
   };
 }
 
@@ -191,9 +193,12 @@ export function compileRowFillDefaults(
   return (set.fillDefaults = ensureFillDefaultFactory(strides, layout)(columns, defaults));
 }
 
-/** One copier and swapper per column layout. */
+/** One copier and swapper source per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
-const rowSwappers = new Map<string, ColumnSet['swap']>();
+const rowSwapperFactories = new Map<
+  string,
+  (columns: Column[][], archetype: number) => (from: number, to: number) => void
+>();
 
 /**
  * Compiles the copy of one row to another through a list of columns. Every column has a
@@ -224,29 +229,31 @@ function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
   return copier;
 }
 
-/** Same-archetype row copy for swap-remove, loading each column array once. */
-function ensureRowSwapper(strides: number[], key: string): ColumnSet['swap'] {
-  let swapper = rowSwappers.get(key);
-  if (swapper === undefined) {
-    const body = strides.map((stride, k) => {
-      const col = `c = columns[${k}][a];`;
-      if (stride === 1) return `${col} c[t] = c[f];`;
-      const elements = Array.from(
-        { length: stride },
-        (_, i) => `c[t * ${stride} + ${i}] = c[f * ${stride} + ${i}];`
-      );
-      return `${col} ${elements.join(' ')}`;
-    });
-    swapper = compileFunction(
+/**
+ * Binds the copy of one row to another within an archetype, for the last row that fills a vacated
+ * one. It holds the archetype's columns as the default fill does.
+ */
+export function compileRowSwap(set: ColumnSet, archetype: number) {
+  const { columns, strides } = set;
+  const key = set.layout;
+  let factory = rowSwapperFactories.get(key);
+  if (factory === undefined) {
+    const binds = strides.map((_, k) => `var c${k} = columns[${k}][archetype];`);
+    const body = strides.map((stride, k) =>
+      Array.from({ length: stride }, (_, i) =>
+        stride === 1
+          ? `c${k}[t] = c${k}[f];`
+          : `c${k}[t * ${stride} + ${i}] = c${k}[f * ${stride} + ${i}];`
+      ).join(' ')
+    );
+    factory = compileFunction(
       'columns',
-      'a',
-      'f',
-      't',
-      `// ${key}\nvar c; ${body.join(' ')}`
-    ) as ColumnSet['swap'];
-    rowSwappers.set(key, swapper);
+      'archetype',
+      `// ${key}\n${binds.join(' ')} return function (f, t) { ${body.join(' ')} };`
+    ) as (columns: Column[][], archetype: number) => (from: number, to: number) => void;
+    rowSwapperFactories.set(key, factory);
   }
-  return swapper;
+  return (set.swap = factory(columns, archetype));
 }
 
 /**

@@ -36,11 +36,12 @@ export const applyFriction = system((world) => {
 });
 
 export const moveBodies = system((world) => {
-  const { delta } = world.get(Time)!;
-  world.query(Position, R(Velocity), Not(Dragging)).each((position, velocity) => {
-    position.x += velocity.x * delta;
-    position.y += velocity.y * delta;
-  });
+  world
+    .query(Position, R(Velocity, Global(Time)), Not(Dragging))
+    .each((position, velocity, { delta }) => {
+      position.x += velocity.x * delta;
+      position.y += velocity.y * delta;
+    });
 });
 
 export const updateBallCollision = system((world) => {
@@ -172,11 +173,12 @@ export const tickWobbleCooldowns = system((world) => {
 
 export const updateIdleWobble = system((world) => {
   const { impulse } = springActions(world);
-  const { current } = world.get(Time)!;
 
-  world.query(R(WobblesOnIdle), IsIdle, Not(WobbleCooldown), Self).each((wobblesOnIdle, entity) => {
-    if (current < wobblesOnIdle.startsAt) return;
-    impulse(entity, wobblesOnIdle.strength);
-    entity.add(WobbleCooldown({ remaining: wobblesOnIdle.cooldown }));
-  });
+  world
+    .query(R(WobblesOnIdle, Global(Time)), IsIdle, Not(WobbleCooldown), Self)
+    .each((wobblesOnIdle, { current }, entity) => {
+      if (current < wobblesOnIdle.startsAt) return;
+      impulse(entity, wobblesOnIdle.strength);
+      entity.add(WobbleCooldown({ remaining: wobblesOnIdle.cooldown }));
+    });
 });

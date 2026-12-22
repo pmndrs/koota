@@ -1,4 +1,4 @@
-import { R, system } from 'koota';
+import { Global, R, system } from 'koota';
 import { Color, ParticleCycle, Position, Size } from '../../particles/traits';
 import { createVertexBuffers } from './renderer';
 import { WebGPURenderer } from './traits';
@@ -27,30 +27,33 @@ export const uploadParticles = system((world) => {
 });
 
 export const renderParticles = system((world) => {
-  const { device, context, pipeline, camera, depthView, buffers, count } = world.get(WebGPURenderer)!;
-  const encoder = device.createCommandEncoder();
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [
-      {
-        view: context.getCurrentTexture().createView(),
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        loadOp: 'clear',
-        storeOp: 'store',
-      },
-    ],
-    depthStencilAttachment: {
-      view: depthView,
-      depthClearValue: 1,
-      depthLoadOp: 'clear',
-      depthStoreOp: 'discard',
-    },
-  });
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, camera);
-  pass.setVertexBuffer(0, buffers.positions);
-  pass.setVertexBuffer(1, buffers.sizes);
-  pass.setVertexBuffer(2, buffers.colors);
-  if (count > 0) pass.draw(4, count);
-  pass.end();
-  device.queue.submit([encoder.finish()]);
+  world
+    .query(R(Global(WebGPURenderer)))
+    .each(({ device, context, pipeline, camera, depthView, buffers, count }) => {
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          {
+            view: context.getCurrentTexture().createView(),
+            clearValue: { r: 0, g: 0, b: 0, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          },
+        ],
+        depthStencilAttachment: {
+          view: depthView,
+          depthClearValue: 1,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'discard',
+        },
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, camera);
+      pass.setVertexBuffer(0, buffers.positions);
+      pass.setVertexBuffer(1, buffers.sizes);
+      pass.setVertexBuffer(2, buffers.colors);
+      if (count > 0) pass.draw(4, count);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+    });
 });

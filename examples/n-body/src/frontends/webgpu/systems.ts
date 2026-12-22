@@ -1,4 +1,4 @@
-import { Not, R, system } from 'koota';
+import { Global, Not, R, system } from 'koota';
 import { Circle, Position, Velocity } from '../../bodies/traits';
 import { Repulse } from '../../repulsors/traits';
 import { WebGPURenderer } from './traits';
@@ -36,39 +36,41 @@ export const uploadBodies = system((world) => {
 });
 
 export const renderBodies = system((world) => {
-  const {
-    device,
-    context,
-    pipeline,
-    camera,
-    targetView,
-    targetFormat,
-    positions,
-    velocities,
-    radii,
-    bodyCount,
-    repulsorCount,
-    maxBodies,
-  } = world.get(WebGPURenderer)!;
-  const encoder = device.createCommandEncoder();
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [
-      {
-        view: targetView,
-        resolveTarget: context.getCurrentTexture().createView({ format: targetFormat }),
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        loadOp: 'clear',
-        storeOp: 'discard',
-      },
-    ],
+  world.query(R(Global(WebGPURenderer))).each((renderer) => {
+    const {
+      device,
+      context,
+      pipeline,
+      camera,
+      targetView,
+      targetFormat,
+      positions,
+      velocities,
+      radii,
+      bodyCount,
+      repulsorCount,
+      maxBodies,
+    } = renderer;
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: targetView,
+          resolveTarget: context.getCurrentTexture().createView({ format: targetFormat }),
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          loadOp: 'clear',
+          storeOp: 'discard',
+        },
+      ],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, camera);
+    pass.setVertexBuffer(0, positions);
+    pass.setVertexBuffer(1, velocities);
+    pass.setVertexBuffer(2, radii);
+    pass.draw(12 * 3, bodyCount);
+    if (repulsorCount) pass.draw(12 * 3, repulsorCount, 0, maxBodies);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
   });
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, camera);
-  pass.setVertexBuffer(0, positions);
-  pass.setVertexBuffer(1, velocities);
-  pass.setVertexBuffer(2, radii);
-  pass.draw(12 * 3, bodyCount);
-  if (repulsorCount) pass.draw(12 * 3, repulsorCount, 0, maxBodies);
-  pass.end();
-  device.queue.submit([encoder.finish()]);
 });

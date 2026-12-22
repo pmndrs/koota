@@ -1,15 +1,10 @@
 import { $internal } from '../internal';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { ConfigurableTrait, Trait } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { stepArchetype } from './graph';
+import { createSpawnWriter } from './spawn-writer';
 import type { ArchetypeGraph, SpawnList } from './types';
-
-/**
- * A spawn is a list of traits and the values given to them. The traits alone decide the archetype,
- * so a world remembers where each list led and the next spawn that names the same traits goes
- * straight there, whatever values it gives.
- */
 
 /** The trait a config names, bare or with a value. Pairs and identifiers name none. */
 /* @inline @pure */ function namedTrait(config: ConfigurableTrait): Trait | undefined {
@@ -20,7 +15,7 @@ import type { ArchetypeGraph, SpawnList } from './types';
       : undefined;
 }
 
-/** A list matches configs that name its traits in the same order. */
+/** Match the whole list before reading any values. A tuple can supply its value with a getter. */
 export function matchesSpawnList(
   list: SpawnList | undefined,
   configs: ConfigurableTrait[]
@@ -28,21 +23,17 @@ export function matchesSpawnList(
   if (list === undefined) return false;
   const traits = list.traits;
   if (traits.length !== configs.length) return false;
-  let valued = !list.direct;
   for (let i = 0; i < traits.length; i++) {
     const config = configs[i];
     if (traits[i] === config) continue;
     if (!Array.isArray(config) || config[0] !== traits[i]) return false;
-    valued = true;
   }
-  list.valued = valued;
   return true;
 }
 
 /**
- * Finds the list that configs name by a hash of its trait ids, or undefined when they name anything
- * but distinct plain traits. Spawns of one kind tend to come in runs, so the list the last spawn
- * matched is worth trying before this.
+ * The world remembers where each ordered list of plain traits led, whatever values it gives.
+ * A hash of the trait ids picks a slot when the last spawn did not match.
  */
 export function lookUpSpawnList(
   ctx: WorldContext,
@@ -56,49 +47,50 @@ export function lookUpSpawnList(
     hash = (Math.imul(hash, 31) + trait.id) | 0;
   }
   const slot = hash & (graph.spawnLists.length - 1);
-  const list = graph.spawnLists[slot];
+  let list = graph.spawnLists[slot];
   if (!matchesSpawnList(list, configs)) {
-    return resolveSpawnList(ctx, configs, slot);
+    list = createSpawnList(ctx, configs);
+    if (list === undefined) return undefined;
+    graph.spawnLists[slot] = list;
   }
   return (graph.lastSpawnList = list);
 }
 
-/** Checks configs that each name a trait and keeps their list in place of the one its slot held. */
-function resolveSpawnList(
-  ctx: WorldContext,
-  configs: ConfigurableTrait[],
-  slot: number
-): SpawnList | undefined {
+/** Only distinct plain traits can be placed without the rules for pairs and machines. */
+function createSpawnList(ctx: WorldContext, configs: ConfigurableTrait[]): SpawnList | undefined {
+  const traits: Trait[] = [];
   for (let i = 0; i < configs.length; i++) {
     const trait = namedTrait(configs[i])!;
     if (trait[$internal].kind !== 'trait') return undefined;
-    for (let j = 0; j < i; j++) if (namedTrait(configs[j]) === trait) return undefined;
+    for (let j = 0; j < i; j++) if (traits[j].id === trait.id) return undefined;
+    traits.push(trait);
     ensureTraitInstance(ctx, trait);
   }
+
+  // Registration hooks can change the inputs or replace instances. Resolve them afterwards.
   const graph = ctx.archetypes;
-  const list = (graph.spawnLists[slot] ??= {
-    traits: [],
-    instances: [],
-    direct: true,
-    valued: false,
-    archetype: graph.root,
-  });
-  list.archetype = graph.root;
-  list.direct = true;
-  for (let i = 0; i < configs.length; i++) {
-    const trait = namedTrait(configs[i])!;
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    list.traits[i] = trait;
-    list.instances[i] = instance;
-    if (!instance.splits || !instance.context.direct) list.direct = false;
-    if (instance.splits) list.archetype = stepArchetype(graph, list.archetype, instance);
+  const instances: TraitInstance[] = [];
+  let archetype = graph.root;
+  for (let i = 0; i < traits.length; i++) {
+    if (namedTrait(configs[i]) !== traits[i]) return undefined;
+    const instance = getTraitInstance(ctx.traitInstances, traits[i])!;
+    instances.push(instance);
+    if (instance.splits) archetype = stepArchetype(graph, archetype, instance);
   }
-  while (list.traits.length > configs.length) {
-    list.traits.pop();
-    list.instances.pop();
+
+  // One writer belongs to the archetype. Sparse traits and other orders share its columns.
+  if (archetype.instances.length === instances.length) {
+    if (archetype.spawnList === undefined) {
+      return (archetype.spawnList = {
+        traits,
+        instances,
+        archetype,
+        write: createSpawnWriter(archetype, instances),
+      });
+    }
+    if (matchesSpawnList(archetype.spawnList, configs)) return archetype.spawnList;
   }
-  matchesSpawnList(list, configs);
-  return (graph.lastSpawnList = list);
+  return { traits, instances, archetype, write: undefined };
 }
 
 /** Forgets every list, for when a trait changes where it is stored and lists lead elsewhere. */

@@ -1,4 +1,4 @@
-import { Not, R, system } from 'koota';
+import { Global, Not, R, system } from 'koota';
 import { SPEED } from '../../bodies/config';
 import { Circle, Position, Velocity } from '../../bodies/traits';
 import { Repulse } from '../../repulsors/traits';
@@ -68,6 +68,7 @@ export const syncInstances = system((world) => {
 });
 
 export const renderScene = system((world) => {
-  const { renderer, scene, camera } = world.get(ThreeScene)!;
-  renderer.render(scene, camera);
+  world.query(R(Global(ThreeScene))).each(({ renderer, scene, camera }) => {
+    renderer.render(scene, camera);
+  });
 });

@@ -1,4 +1,4 @@
-import { Not, R, Self, system } from 'koota';
+import { Global, Not, R, Self, system } from 'koota';
 import type { Vector3 } from 'three';
 import { Block, Blocks } from '../blocks/traits';
 import { IsRiding } from '../characters/traits';
@@ -7,9 +7,7 @@ import { Position } from '../transform';
 import { BoxCollider, IsGrounded, PlaneCollider, Velocity } from './traits';
 
 export const moveEntity = system((world) => {
-  const { delta } = world.get(Time)!;
-
-  world.query(Position, R(Velocity)).each((position, velocity) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
     position.x += velocity.x * delta;
     position.y += velocity.y * delta;
     position.z += velocity.z * delta;
@@ -120,14 +118,13 @@ function resolveOverlap(
 }
 
 export const resolveBoxCollisions = system((world) => {
-  const grid = world.get(Blocks)!;
   // Blocks are looked up from the grid around each body rather than scanned every frame.
   const colliders = world.query(Position, BoxCollider, Not(IsRiding), Not(Block));
 
   world
     .query(Position, Velocity, BoxCollider)
-    .select(Position, Velocity, R(BoxCollider), Self)
-    .each((position, velocity, box, entity) => {
+    .select(Position, Velocity, R(BoxCollider, Global(Blocks)), Self)
+    .each((position, velocity, box, grid, entity) => {
       let isGrounded = entity.has(IsGrounded);
 
       // Every cell the body's box could touch, padded by one so touching counts.

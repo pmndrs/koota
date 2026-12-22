@@ -400,8 +400,13 @@ export type ColumnSet = {
     toArchetype: number,
     to: number
   ) => void;
-  /** Copies one row to another row of the same archetype, loading each column once. */
-  swap: (columns: Column[][], archetype: number, from: number, to: number) => void;
+  /**
+   * Copies one row to another row of the same archetype. It holds the archetype's columns, so it is
+   * bound when first needed and again when a column is replaced.
+   */
+  swap: ((from: number, to: number) => void) | undefined;
+  /** The kind and stride of every column, which keys the compiled functions above. */
+  layout: string;
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];

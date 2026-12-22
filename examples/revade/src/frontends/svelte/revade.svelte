@@ -8,7 +8,6 @@
   import { IsEnemy } from '../../enemies/traits';
   import { Transform } from '../../motion/traits';
   import { IsPlayer } from '../../player/traits';
-  import { updateTime } from '../../time/systems';
   import { attachKeyboard } from '../keyboard';
   import { renderFrame } from '../schedule';
   import Enemy from './enemy.svelte';
@@ -22,22 +21,12 @@
   const bullets = useQuery(Bullet, Transform);
   const explosions = useQuery(Explosion, Transform);
 
-  // Start from the current tick when the tab becomes visible again.
-  function resume() {
-    if (!document.hidden) updateTime(world, performance.now());
-  }
-
-  onMount(() => {
-    resume();
-    return attachKeyboard(world, window);
-  });
+  onMount(() => attachKeyboard(world, window));
 
   useTask(() => {
-    if (!document.hidden) renderFrame(world, performance.now());
+    renderFrame(world, performance.now());
   });
 </script>
-
-<svelte:document onvisibilitychange={resume} />
 
 <T.PerspectiveCamera makeDefault position.z={50} fov={50} far={2000} />
 <T.Color attach="background" args={['#111']} />

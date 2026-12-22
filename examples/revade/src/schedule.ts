@@ -15,6 +15,7 @@ import { updateSpatialIndex } from './spatial/systems';
 import { updateTime } from './time/systems';
 
 const steps = [
+  updateTime,
   spawnEnemies,
   followTargets,
   avoidNeighbors,
@@ -27,17 +28,13 @@ const steps = [
   explodeDyingEnemies,
   destroyDying,
   updateAutoRotate,
-  // Queries use the previous tick's cells. Movement publishes positions for the next tick.
+  // Queries use the previous step's cells. Movement publishes positions for the next step.
   updateSpatialIndex,
   tickShields,
   tickExplosions,
 ];
 
-// Takes the current time in milliseconds from any clock that only moves forward and runs every
-// tick that has passed. The first time starts the clock.
+// Takes the current time in milliseconds from any clock that only moves forward.
 export const runSchedule = system((world, now: number) => {
-  const ticks = updateTime(world, now);
-  for (let i = 0; i < ticks; i++) {
-    for (const step of steps) step(world);
-  }
+  for (const step of steps) step(world, now);
 });

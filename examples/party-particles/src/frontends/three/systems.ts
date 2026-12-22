@@ -1,4 +1,4 @@
-import { R, system } from 'koota';
+import { Global, R, system } from 'koota';
 import { Color, ParticleCycle, Position, Size } from '../../particles/traits';
 import { createPointGeometry } from './points';
 import { ThreeScene } from './traits';
@@ -28,6 +28,7 @@ export const syncPoints = system((world) => {
 });
 
 export const renderScene = system((world) => {
-  const { renderer, scene, camera } = world.get(ThreeScene)!;
-  renderer.render(scene, camera);
+  world.query(R(Global(ThreeScene))).each(({ renderer, scene, camera }) => {
+    renderer.render(scene, camera);
+  });
 });
