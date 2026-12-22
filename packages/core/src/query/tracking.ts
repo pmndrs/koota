@@ -4,7 +4,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { readStamp, setStamp, startStamps, touchStampBlock, writeStamp } from '../trait/membership';
-import type { TraitInstance } from '../trait/types';
+import type { Stamps, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck, recheckQuery } from './updates';
 import {
@@ -153,7 +153,7 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
   for (let m = 0; m < masks.length; m += 4) {
     if (((bitmasks[masks[m]] ?? 0) & masks[m + 2]) !== 0) return;
   }
-  let first: Float64Array[] | null = null;
+  let first: Stamps | null = null;
   for (let g = 0; g < bitmasks.length; g++) {
     for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
       const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
@@ -465,6 +465,10 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
  */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
+  const { first, last } = query.reader!;
+  const unchanged = first !== null && last !== 0 && (first.latest ?? 0) <= last;
+  if (unchanged && query.exposed.length === 0 && query.entities.length === 0) return;
+
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;

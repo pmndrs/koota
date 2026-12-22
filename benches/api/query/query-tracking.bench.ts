@@ -7,6 +7,24 @@ const Position = trait({ x: 0, y: 0, z: 0 });
 
 /** A system reads what was added or changed since it last ran. */
 group(`tracking queries ${COUNT} @query @tracking`, () => {
+  for (const [name, createTracker] of [
+    ['Changed', createChanged],
+    ['Added', createAdded],
+  ] as const) {
+    bench(`${name}, no writes`, function* () {
+      const world = createWorld();
+      for (let i = 0; i < COUNT; i++) world.spawn(Position);
+      const tracked = createTracker()(Position);
+      world.query(tracked);
+
+      const result = yield () => world.queryFirst(tracked) !== undefined;
+
+      world.destroy();
+      assert.equal(result, false);
+      return result;
+    });
+  }
+
   for (const written of [COUNT / 16, COUNT]) {
     bench(`Changed, ${written === COUNT ? 'all' : '1 in 16'} written`, function* () {
       const Changed = createChanged();

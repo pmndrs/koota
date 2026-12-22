@@ -81,6 +81,33 @@ describe('queryFirst', () => {
   });
 
   it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('keeps %s events pending for independent readers across idle polls', (_, create) => {
+    const Item = trait();
+    const Hidden = trait();
+    const visible = createQuery(create()(Item), Not(Hidden));
+    const all = create()(Item);
+    const entity = world.spawn(Hidden);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(world.queryFirst(all)).toBeUndefined();
+
+    entity.add(Item);
+    const view = world.query(visible);
+    expect(view).toHaveLength(0);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(world.queryFirst(all)).toBe(entity);
+    expect(world.queryFirst(all)).toBeUndefined();
+
+    entity.remove(Hidden);
+    expect(world.queryFirst(visible)).toBe(entity);
+    expect(view.toArray()).toEqual([entity]);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(view).toHaveLength(0);
+    expect(world.queryFirst(all)).toBeUndefined();
+  });
+
+  it.each([
     ['added', createAdded],
     ['changed', createChanged],
   ] as const)('consumes and resets the entire %s batch', (type, createTracker) => {

@@ -223,16 +223,10 @@ export /* @inline @pure */ function hasTraitMembership(
  * its query reads. Nothing is recorded that nobody reads.
  */
 
-/**
- * Writes one stamp. After its 1024 stamps a page holds the newest stamp of each block of
- * sixteen entities, and after those the newest of each group of eight blocks. A reader passes
- * over the groups and blocks nothing has happened in.
- */
-export /* @inline */ function writeStamp(pages: Float64Array[], eid: number, value: number) {
-  const page = (pages[eid >>> 10] ??= new Float64Array(1096));
-  page[eid & 1023] = value;
-  page[1024 + ((eid & 1023) >> 4)] = value;
-  page[1088 + ((eid & 1023) >> 7)] = value;
+/** Record an event for the entity and mark its block for readers. */
+export /* @inline */ function writeStamp(pages: Stamps, eid: number, value: number) {
+  setStamp(pages, eid, value);
+  touchStampBlock(pages, eid, value);
 }
 
 /**
@@ -244,14 +238,16 @@ export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value
 }
 
 /**
- * Marks the block of an entity as new without a stamp. A reader then looks at the entity again,
- * which it must after the entity comes to pass the reader's other terms.
+ * Mark the block, its group and the whole table for a recheck. The entity's stamp stays
+ * the same when it starts passing a query's other terms. Each page holds 1024 entity stamps,
+ * then one count per 16 entities and one per group of eight blocks.
  */
-export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number, value: number) {
+export /* @inline */ function touchStampBlock(pages: Stamps, eid: number, value: number) {
   const page = pages[eid >>> 10];
   if (page === undefined) return;
   page[1024 + ((eid & 1023) >> 4)] = value;
   page[1088 + ((eid & 1023) >> 7)] = value;
+  pages.latest = value;
 }
 
 /** Zero for an entity nothing was recorded for. */

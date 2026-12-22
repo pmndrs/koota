@@ -22,6 +22,8 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Query](src/query/)**. A set of conditions for selecting entities, such as having both `Position` and `Velocity`. Running a query in a world returns a view of the matching entities without guaranteeing their order. A domain that writes tells the query domain what changed, and only the query domain updates which entities match.
 
+**[Tracking query](src/query/tracking.ts)**. The trait domain records additions and writes in stamp tables shared by readers in one world. The query domain tracks what each reader has consumed. A change stays pending for that reader while the entity fails another term of the query.
+
 **[View](src/view/)**. A sequence of entities that can be walked. A query returns a view of its matches. An ordered relation maintains a view of related entities, such as a parent’s children. You can sort a view and choose which trait records to access as you walk it.
 
 **[Hook](src/hook/)**. A callback attached to a point in a lifecycle, such as an entity gaining a trait. Each domain names its own points, and this one keeps their subscribers and calls them. A hook can cover every entity or just one.

@@ -164,7 +164,7 @@ export type ResolvedRelationFilter = RelationPair & {
  */
 export type TrackingReader = {
   born: number;
-  /** The count of its last run. Zero before the first. */
+  /** The count at the last scan. Zero until the first scan. */
   last: number;
   seen: Float64Array[];
   /**
@@ -172,11 +172,11 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** First required stamp table, or null when the reader needs the general matcher. */
-  first: Float64Array[] | null;
+  /** Every potential match touches the first required table. Null for the general matcher. */
+  first: Stamps | null;
   /** Further required additions and scratch space for delivering matches in table order. */
   additional: {
-    stamps: Float64Array[][];
+    stamps: Stamps[];
     rows: Uint32Array;
     /** Ids heard of since the last run. Only the first count entries are current. */
     touched: number[];
