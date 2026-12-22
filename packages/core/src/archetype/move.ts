@@ -18,7 +18,7 @@ import {
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance, TraitTuple } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import {
   isArchetypeQuiet,
@@ -31,7 +31,7 @@ import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
-import { placeSpawnList } from './spawn-list';
+import { lookUpSpawnList, matchesSpawnList } from './spawn-list';
 import type { Archetype, ArchetypeGraph, SpawnList } from './types';
 
 /** A move in one direction lists nothing for the other. */
@@ -406,14 +406,54 @@ export function placeWithTraits(
   entity: Entity,
   configs: ConfigurableTrait[]
 ): boolean {
-  const list = placeSpawnList(ctx, entity, configs);
+  let list = ctx.archetypes.lastSpawnList;
+  if (!matchesSpawnList(list, configs)) list = lookUpSpawnList(ctx, configs);
   if (list === undefined) return false;
+  const eid = getEntityId(entity);
   const { archetype, instances } = list;
-  const tabled = archetype.instances;
-  const heard =
-    tabled.length !== instances.length && holdSparseTraits(getEntityId(entity), instances);
+  if (list.write !== undefined) list.write(ctx.archetypes, entity, eid, configs);
+  else placeSpawnRecords(ctx, entity, eid, list, configs);
+  const heard = archetype.instances.length !== instances.length && holdSparseTraits(eid, instances);
   if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, entity, list);
   return true;
+}
+
+/**
+ * The spawn owns its config list, so each table record can take the place of its config.
+ * Sparse records wait under the reserved id until the row and membership are in place.
+ */
+function placeSpawnRecords(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  { archetype, instances }: SpawnList,
+  configs: unknown[]
+) {
+  let i = 0;
+  try {
+    for (; i < instances.length; i++) {
+      const config = configs[i];
+      const value = typeof config === 'function' ? undefined : (config as TraitTuple)[1];
+      const { context, splits, store } = instances[i];
+      if (!splits) context.add(ctx, eid, store, value);
+      else if (value === undefined && context.direct) configs[i] = undefined;
+      else configs[i] = context.rowAccessors!.init(value);
+    }
+  } catch (error) {
+    for (let j = 0; j < i; j++) {
+      const instance = instances[j];
+      if (!instance.splits) instance.context.remove(eid, instance.store);
+    }
+    throw error;
+  }
+
+  const row = placeRow(ctx.archetypes, archetype, entity, eid);
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (!instance.splits) continue;
+    instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, configs[i]);
+    instance.version++;
+  }
 }
 
 /** Leaves the traits for the spawn to publish, or stamps them when only unwatched readers care. */

@@ -1,7 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
-import type { ConfigurableTrait, TraitInstance } from '../trait/types';
-import type { WorldContext } from '../world/types';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -34,6 +33,8 @@ export type Archetype = {
   readerSlots: number[] | null | undefined;
   /** Storage's columns for those traits. Every row here indexes each of them. */
   columns: ColumnSet;
+  /** The first order in which a spawn named just these table traits, with its writer. */
+  spawnList: SpawnList | undefined;
   /**
    * Its entities in row order. The row of a dying entity stays until it is released. The first
    * archetype of a world lists the entities that hold no table trait.
@@ -97,25 +98,23 @@ export type ArchetypeSpace = {
   tables: Map<number, TraitTable>;
 };
 
-/**
- * Places an entity in the archetype with the values its configs give and counts its table traits
- * as written. Returns false and does nothing when the configs name other traits.
- */
+/** Places a row for an already matched list of table traits and advances their versions. */
 export type SpawnWriter = (
-  ctx: WorldContext,
-  archetype: Archetype,
+  graph: ArchetypeGraph,
   entity: Entity,
   eid: number,
   configs: ConfigurableTrait[]
-) => boolean;
+) => void;
 
 /** Distinct plain traits in the order a spawn named them, and where an entity with them is placed. */
 export type SpawnList = {
+  traits: Trait[];
   /** The world's instance of each trait. */
   instances: TraitInstance[];
   /** The archetype that holds the table traits of the list. */
   archetype: Archetype;
-  write: SpawnWriter;
+  /** Other orders and lists with sparse traits use the individual trait writers. */
+  write: SpawnWriter | undefined;
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
