@@ -6,7 +6,7 @@ import type { Definition } from './definitions.ts';
 
 type Parents = WeakMap<Node, Node>;
 
-function readPosition(node: Node, parents: Parents) {
+export function readPosition(node: Node, parents: Parents) {
   const parent = parents.get(node);
   switch (parent?.type) {
     case 'BinaryExpression':
@@ -16,6 +16,10 @@ function readPosition(node: Node, parents: Parents) {
     case 'TemplateLiteral':
     case 'ArrayExpression':
       return true;
+    case 'UnaryExpression':
+      return parent.operator !== 'delete';
+    case 'IfStatement':
+      return parent.test === node;
     case 'VariableDeclarator':
       return parent.init === node;
     case 'Property':
@@ -110,13 +114,15 @@ type Analysis = {
   known: (term: ESTree.Node | Node) => Definition | undefined;
   variables: WeakMap<object, Variable>;
   parents: Parents;
+  /** Reads that already come from a cursor. */
+  projected: WeakSet<Node>;
 };
 
 export function projectReads(
   output: MagicString,
   callback: ESTree.ArrowFunctionExpression | ESTree.Function,
   terms: ESTree.Argument[],
-  { known, variables, parents }: Analysis,
+  { known, variables, parents, projected }: Analysis,
   { prefix, inputs, closed }: { prefix?: string; inputs?: WeakSet<ESTree.Argument>; closed?: boolean }
 ) {
   if (!callback.body) return false;
@@ -196,7 +202,10 @@ export function projectReads(
       entity.start === callback.start ? '(' + params + ')' : params
     );
   }
-  for (const [node, name] of replacements) output.overwrite(node.range![0], node.range![1], name);
+  for (const [node, name] of replacements) {
+    projected.add(node);
+    output.overwrite(node.range![0], node.range![1], name);
+  }
 
   // Dropping the last watched input can switch a sparse walk to page order.
   // Only allow that for a closed callback that sees nothing beyond this row.

@@ -5,7 +5,7 @@ import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
 import { definition, importedDefinitions } from './definitions.ts';
-import { projectReads } from './projection.ts';
+import { projectReads, readPosition } from './projection.ts';
 import type { kootaImports } from './imports.ts';
 
 type Run = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -47,7 +47,7 @@ export async function optimizeSystems(
   const convertedForEach = new WeakMap<ESTree.CallExpression, boolean>();
   const inputs = new WeakSet<ESTree.Argument>();
 
-  function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index') {
+  function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
     helpers.add(name);
     return prefix + name;
   }
@@ -85,9 +85,10 @@ export async function optimizeSystems(
     if (!world || world.references.some((ref) => ref.isWrite())) return;
     const parents = new WeakMap<Node, Node>();
     const walks = new WeakSet<Node>();
+    const projected = new WeakSet<Node>();
     walk(run.body as unknown as Node, {
       enter(node, parent) {
-        if (parent) parents.set(node, parent);
+        parents.set(node, parent ?? (run as unknown as Node));
       },
     });
 
@@ -199,7 +200,7 @@ export async function optimizeSystems(
       if (!scope) return;
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
       if (method(source.callee) === 'query') {
-        const analysis = { known, variables, parents };
+        const analysis = { known, variables, parents, projected };
         const standalone = parent?.type === 'ExpressionStatement' && source === callee.object;
         if (operation === 'each')
           projectReads(output, callback, projection(source.arguments), analysis, {
@@ -235,6 +236,56 @@ export async function optimizeSystems(
       output.move(callback.start, callback.end, start);
     }
 
+    /**
+     * Reads one scalar field of any entity without making its record. The receiver can be anything
+     * with a get, which the reader finds out when it runs.
+     */
+    function readField(call: ESTree.CallExpression) {
+      const node = call as unknown as Node;
+      const { callee, arguments: args } = call;
+      if (
+        projected.has(node) ||
+        call.optional ||
+        args.length !== 1 ||
+        callee.type !== 'MemberExpression' ||
+        method(callee) !== 'get' ||
+        callee.object.type === 'Super' ||
+        // World traits have a read of their own.
+        variables.get(callee.object) === world ||
+        // A parenthesized receiver starts later than the call.
+        callee.object.start !== call.start
+      )
+        return;
+      const member = parents.get(node);
+      if (
+        member?.type !== 'MemberExpression' ||
+        member.object !== node ||
+        member.computed ||
+        member.property.type !== 'Identifier' ||
+        // A chain that starts in the receiver decides whether get is called at all.
+        (callee.object as { type: string }).type === 'ChainExpression' ||
+        chained(callee.object)
+      )
+        return;
+      const field = member.property.name;
+      if (!known(args[0])?.fields?.has(field)) return;
+      const wrapper = parents.get(member);
+      const read = wrapper?.type === 'ChainExpression' ? wrapper : member;
+      if (!readPosition(read, parents) || (member as unknown as ESTree.Node).start !== call.start)
+        return;
+      const trait = text(args[0]);
+      const reader = lift(
+        `${trait}[${helper('$internal')}].createFieldReader(${trait}, ${JSON.stringify(field)}, ${!!member.optional})`
+      );
+      output.appendLeft(call.start, reader + '(');
+      output.overwrite(callee.object.end, (member as unknown as ESTree.Node).end, ')');
+    }
+
+    function chained(node: ESTree.Node): boolean {
+      if (node.type === 'MemberExpression') return node.optional || chained(node.object);
+      return node.type === 'CallExpression' && (node.optional || chained(node.callee));
+    }
+
     // Nested functions have their own lifetime. A query in one should stay there.
     walk(run.body as unknown as Node, {
       enter(node, parent) {
@@ -247,6 +298,12 @@ export async function optimizeSystems(
         )
           this.skip();
         if (node.type === 'CallExpression') visit(node as unknown as ESTree.CallExpression, parent);
+      },
+    });
+    // A field reader belongs to no call, so reads in nested functions use one too.
+    walk(run.body as unknown as Node, {
+      enter(node) {
+        if (node.type === 'CallExpression') readField(node as unknown as ESTree.CallExpression);
       },
     });
     if (run.body.type === 'BlockStatement') {

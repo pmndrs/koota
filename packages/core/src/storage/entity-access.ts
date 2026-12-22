@@ -38,6 +38,7 @@ export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unkno
     read = createRowReader(schema, locate('return miss();'), rows, store);
     write = createRowSetter(schema, locate('return;'), rows, store);
   }
+  (context as { tableStore: unknown }).tableStore = store;
   access[$read] = read;
   access[$write] = write;
   access[$held] = held;

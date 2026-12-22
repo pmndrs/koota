@@ -210,7 +210,7 @@ Vite still evaluates other top-level code on an update. Manage timers, DOM event
 
 ## Optimizing systems
 
-Opt in with `koota({ optimize: true })` to optimize systems in browser development and production builds. The production output uses Koota's regular APIs. It contains no HMR client or development metadata.
+Opt in with `koota({ optimize: true })` to optimize systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata.
 
 ```ts
 import { system, trait } from 'koota'
@@ -244,7 +244,9 @@ The plugin looks inside functions passed directly to top-level `system()` declar
 
 In this example the callback only reads `velocity.x`, so the plugin can infer `R(Velocity)`. The walk can skip change detection for that input. A cursor passed to a helper, assigned to an alias or written through stays writable. Inference is limited to standalone walks on a direct query. If sparse storage could change the order, the callback must use only its row parameters and capture nothing.
 
-When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples, dynamic indices and reads from other entities keep their original behavior.
+When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
+
+Reading one scalar field from any other entity does not create a record in production. This applies to `entity.get(Stats)!.attack` and to the optional form `entity.get(Shield)?.block`. The rest of `get` is unchanged, and development builds still call it so its checks run.
 
 A standalone `forEach` can use `each` with read-only cursors, `Self` and an optional `Index` when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time.
 
