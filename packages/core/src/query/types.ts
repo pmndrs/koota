@@ -173,10 +173,10 @@ export type TrackingReader = {
    */
   candidates: QueryInstance | null;
   /** Every potential match touches the first required table. Null for the general matcher. */
-  first: Stamps | null;
+  first: Float64Array[] | null;
   /** Further required additions and scratch space for delivering matches in table order. */
   additional: {
-    stamps: Stamps[];
+    stamps: Float64Array[][];
     rows: Uint32Array;
     /** Ids heard of since the last run. Only the first count entries are current. */
     touched: number[];
