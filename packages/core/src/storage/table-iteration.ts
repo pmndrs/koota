@@ -1,3 +1,4 @@
+import { compileRowBlocks } from '../archetype/row-blocks';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { MarkedRows } from '../archetype/types';
 import type { TraitInstance } from '../trait/types';
@@ -40,10 +41,6 @@ export function compileTableCursor(
  *
  * Marks limit the walk to the rows of the run that are in it.
  *
- * The first row of a run is stepped before the loop. A callback that reads a const, a let or an
- * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
- * every check and load of the run on each row. A step ahead of the loop lets V8 drop them.
- *
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its
  * entity's page there and binds again when the page is another one.
@@ -69,13 +66,7 @@ export function compileTableRunLoop(
         ${body}`;
   const rows =
     marks === null
-      ? `if (start < limit) {
-        var row = start;
-        ${row}
-        for (row = (start + 1) | 0; row < limit; row = (row + 1) | 0) {
-          ${row}
-        }
-      }`
+      ? compileRowBlocks('row', 'start', 'limit', row, true)
       : `${marks.bind}
       ${marks.rows(row)}`;
   return `var first = 0${byEntity.length === 0 ? '' : ', previous = -1'};

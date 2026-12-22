@@ -1,5 +1,6 @@
 import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows } from '../archetype/marks';
+import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/row-pages';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
@@ -399,15 +400,9 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
         var pg = ids[p], i = starts[p], end = i + counts[p], shift = firsts[p] - i;
         ${rebind.join(' ')}
         if (firsts[p] >= 0) {
-          for (; i < end; i = (i + 1) | 0) {
-            ${self || givesRow ? 'var entity = members[i];' : ''} var off = (i + shift) | 0;
-            ${plain}
-          }
+          ${compileRowBlocks('i', 'i', 'end', `${self || givesRow ? 'var entity = members[i];' : ''} var off = (i + shift) | 0; ${plain}`)}
         } else {
-          for (; i < end; i = (i + 1) | 0) {
-            ${self || givesRow ? 'var entity = members[i];' : ''} var off = offsets[i];
-            ${plain}
-          }
+          ${compileRowBlocks('i', 'i', 'end', `${self || givesRow ? 'var entity = members[i];' : ''} var off = offsets[i]; ${plain}`)}
         }
       }
       ${finish}
