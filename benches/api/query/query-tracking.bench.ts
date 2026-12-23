@@ -31,6 +31,24 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     });
   }
 
+  bench('Changed, a write outside the active set', function* () {
+    const world = createWorld();
+    world.spawn(Position, Active);
+    for (let i = 1; i < COUNT - 1; i++) world.spawn(Position);
+    const inactive = world.spawn(Position);
+    const changed = createChanged()(Position);
+    world.query(changed, Active);
+
+    const result = yield () => {
+      inactive.changed(Position);
+      return world.queryFirst(changed, Active) !== undefined;
+    };
+
+    world.destroy();
+    assert.equal(result, false);
+    return result;
+  });
+
   for (const written of [COUNT / 16, COUNT]) {
     bench(`Changed, ${written === COUNT ? 'all' : '1 in 16'} written`, function* () {
       const Changed = createChanged();

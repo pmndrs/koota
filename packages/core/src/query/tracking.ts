@@ -393,15 +393,18 @@ function addMarkedRows(
 }
 
 /**
- * Reads the reader's batch into a set. It tests the entities of a plain query made from the
- * terms every match passes, in the lists that query's archetypes already keep, or every live
- * entity when there are no such terms. Scan stamps when the blocks with something new hold
- * fewer entities than a quarter of those lists. Reporting advances each entity's read count.
+ * A run nested inside a walk keeps its batch. Otherwise test the entities that pass the
+ * required terms, or every live entity when no term is required. A reader can reuse an
+ * empty batch when its candidate source rules out new matches.
  */
-function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
+export function consumeTrackingBatch(query: QueryInstance) {
+  if (query.iterating !== 0) return;
+  const ctx = query.ctx;
   const reader = query.reader!;
+  let into: SparseSet;
   let candidates = reader.candidates;
   if (candidates === null) {
+    into = startTrackingBatch(query);
     testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
   } else {
     // A query that names a target is dropped when the target dies, and made again on demand.
@@ -419,12 +422,25 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       (reader.additional === null || (dense && nodes.length === 1))
     ) {
       for (let n = 0; n < nodes.length; n++) limit += nodes[n].entities.length;
+      // Scan blocks when they cover at most a quarter of the candidate rows.
       limit = (limit >> 6) + 1;
     }
     const extra = reader.additional;
-    if (limit !== 0 && extra !== null && extra.count <= extra.cap) {
+    const useTouched = limit !== 0 && extra !== null && extra.count <= extra.cap;
+    const empty = query.exposed.length === 0 && query.entities.length === 0;
+    let blocks = 0;
+    if (useTouched) {
+      if (empty && extra.count === 0) return;
+    } else if (first !== null && (limit !== 0 || empty)) {
+      // When the scan must follow candidate order, one changed block is enough to require it.
+      blocks = countNewBlocks(first, reader.last, limit || 1);
+      if (empty && blocks === 0) return;
+    }
+
+    into = startTrackingBatch(query);
+    if (useTouched) {
       scanTouched(ctx, reader, first!, candidates, into);
-    } else if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
+    } else if (blocks < limit) {
       scanStamps(ctx, reader, first!, candidates, into);
     } else if (nodes !== null && dense) {
       for (let n = 0; n < nodes.length; n++) {
@@ -450,19 +466,8 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   ctx.reads = now + 1;
 }
 
-/** A reader can rule out a match only with a complete record of changes since its last scan. */
-function noNewCandidates({ first, last }: TrackingReader) {
-  return first !== null && countNewBlocks(first, last, 1) === 0;
-}
-
-/**
- * Exposes the batch of a run in the set the previous run exposed, and starts collecting for the
- * subscribers again. A run nested inside a walk of the batch keeps it as it is.
- */
-export function consumeTrackingBatch(query: QueryInstance) {
-  if (query.iterating !== 0) return;
-  if (query.exposed.length === 0 && query.entities.length === 0 && noNewCandidates(query.reader!))
-    return;
+/** Expose a fresh batch and start collecting for subscribers again. */
+function startTrackingBatch(query: QueryInstance) {
   if (query.readers !== 0) detachWalkedSet(query);
   const exposed = query.entities;
   const next = query.exposed;
@@ -470,7 +475,7 @@ export function consumeTrackingBatch(query: QueryInstance) {
   query.entities = next;
   exposeQuerySet(query, exposed);
   exposed.clear();
-  readTrackingBatch(query.ctx, query, exposed);
+  return exposed;
 }
 
 /**
