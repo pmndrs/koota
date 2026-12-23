@@ -1925,11 +1925,11 @@ type AttackState = {
 
 const Attack = trait<AttackState>({
   stages: null,
-  range: () => [0, 10],
+  range: [0, 0],
 })
 ```
 
-The factory gives each entity its own array. In `each`, read it with `attack.range[0]`. To store a packed tuple and use `attack.range.$0`, pass a tuple literal as in `trait({ range: [0, 10] })`.
+Koota stores `range` as a packed tuple. In `each`, read or write its elements with `attack.range.$0` and `attack.range.$1`.
 
 If you declared `AttackState` as an interface, use `trait<Pick<AttackState, keyof AttackState>>(...)` to [give it an implicit index signature](https://github.com/microsoft/TypeScript/issues/15300).
 

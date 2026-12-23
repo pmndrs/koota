@@ -105,9 +105,9 @@ type SoASchema<Extra = never> = {
   [key: string]: Primitive | Tuple | (() => unknown) | Extra;
 };
 
-/** An explicit record type describes field values. Reference defaults are made per entity. */
-export type RecordDefaults<T> = {
-  [K in keyof T]-?: T[K] extends Primitive | AoSFactory | NumericDescriptor
+/** A tuple literal creates a packed column. A factory creates an array per entity. */
+export type RecordDefaults<T, Packed extends Tuple = never> = {
+  [K in keyof T]-?: T[K] extends Primitive | Packed | AoSFactory | NumericDescriptor
     ? T[K]
     : Extract<T[K], Primitive> | ((() => T[K]) & { readonly required?: never });
 };

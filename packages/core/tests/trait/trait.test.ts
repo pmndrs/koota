@@ -67,14 +67,17 @@ describe('Trait', () => {
     trait<ItemRecord>({ count: 0, label: '', pair: () => [0, 0] });
   });
 
-  it('accepts null as the initial value of a nullable array field', () => {
-    type AttackState = { stages: { damage: number }[] | null };
-    const Attack = trait<AttackState>({ stages: null });
+  it('accepts a tuple literal alongside a nullable array in an explicit record', () => {
+    type AttackState = { stages: { damage: number }[] | null; range: [number, number] };
+    const Attack = trait<AttackState>({ stages: null, range: [0, 0] });
     const entity = world.spawn(Attack);
     expectTypeOf(entity.get(Attack)).toEqualTypeOf<AttackState | undefined>();
-    expect(entity.get(Attack)!.stages).toBeNull();
+    expect(entity.get(Attack)).toEqual({ stages: null, range: [0, 0] });
     entity.set(Attack, { stages: [{ damage: 10 }] });
-    expect(entity.get(Attack)!.stages).toEqual([{ damage: 10 }]);
+    world.query(Attack).each((attack) => {
+      attack.range.$1 = 10;
+    });
+    expect(entity.get(Attack)).toEqual({ stages: [{ damage: 10 }], range: [0, 10] });
   });
 
   it('keeps an explicit factory schema distinct from a packed tuple', () => {
