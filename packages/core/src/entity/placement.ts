@@ -1,5 +1,5 @@
 import { holdPlacedTrait, placeWithTraits } from '../archetype/move';
-import { canClaimIdentifier, findIdentifierOwners, takeIdentifier } from '../identifier/ownership';
+import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { commitInitialState, prepareInitialState } from '../machine/transitions';
@@ -9,7 +9,7 @@ import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { getEntityId } from './handle';
-import { getSpawnPlan } from './spawn-plan';
+import { getScope, getSpawnPlan } from './spawn-plan';
 import type { SpawnPart, SpawnPlan } from './spawn-plan';
 import type { Entity } from './types';
 
@@ -20,7 +20,7 @@ import type { Entity } from './types';
 export function placeEntity(ctx: WorldContext, entity: Entity, configs: ConfigurableTrait[]) {
   const plan = getSpawnPlan(ctx, configs);
   if (plan.parts !== undefined) placeWithParts(ctx, entity, plan, configs);
-  else if (placeWithTraits(ctx, entity, getEntityId(entity), plan, configs)) {
+  else if (placeWithTraits(ctx, entity, getEntityId(entity), plan, configs, undefined)) {
     holdPlacedTraits(ctx, plan.instances);
   }
 }
@@ -51,7 +51,7 @@ function placeWithParts(
     for (; prepared < parts.length; prepared++) {
       preparePart(ctx, entity, parts, parts[prepared], configs);
     }
-    held = placeWithTraits(ctx, entity, eid, plan, configs);
+    held = placeWithTraits(ctx, entity, eid, plan, configs, plan.check);
   } catch (error) {
     for (let i = 0; i < prepared; i++) discardPart(eid, parts[i].instance);
     throw error;
@@ -77,28 +77,26 @@ function gatherParts({ instances, partIndices }: SpawnPlan, configs: Configurabl
 }
 
 /**
- * Lets the domain of a part check it and make its record. One that throws leaves nothing behind,
- * and one that is refused without an error is left out of the list.
+ * Lets the domain of a part make its record. One that throws leaves nothing behind, and one that
+ * is refused without an error is left out of the list. A key has no record, and the check of the
+ * plan looks at it once every record is made.
  */
 function preparePart(
   ctx: WorldContext,
   entity: Entity,
   parts: SpawnPart[],
-  { instance, slot, position, scopeSlot }: SpawnPart,
+  { instance, slot, position }: SpawnPart,
   configs: ConfigurableTrait[]
 ) {
   const config = configs[slot];
-  let accepted = true;
   if (instance.context.relation !== null) {
     const pair = config as RelationPair;
     const index = position === 0 ? 0 : findPairIndex(parts, instance, slot, configs);
-    accepted = index !== -1 && preparePairRecord(ctx, entity, instance, pair, index);
-  } else if (instance.identifier !== undefined) {
-    const pair = config as IdentifierPair;
-    const owners = findIdentifierOwners(instance.identifier, getScope(configs, scopeSlot));
-    accepted = canClaimIdentifier(ctx, entity, pair, owners?.get(pair.target));
-  } else prepareInitialState(ctx, entity, instance, Array.isArray(config) ? config[1] : undefined);
-  if (!accepted) (configs as unknown[])[slot] = undefined;
+    const accepted = index !== -1 && preparePairRecord(ctx, entity, instance, pair, index);
+    if (!accepted) (configs as unknown[])[slot] = undefined;
+  } else if (instance.identifier === undefined) {
+    prepareInitialState(ctx, entity, instance, Array.isArray(config) ? config[1] : undefined);
+  }
 }
 
 /** The place of a pair among the accepted pairs of its relation, or -1 when its target repeats. */
@@ -146,9 +144,4 @@ function commitPart(
     const scope = getScope(configs, scopeSlot);
     takeIdentifier(ctx, entity, instance, config as IdentifierPair, scope, batch);
   }
-}
-
-/* @inline */ function getScope(configs: ConfigurableTrait[], slot: number): Entity | undefined {
-  if (slot === -1) return undefined;
-  return (configs[slot] as RelationPair | undefined)?.target as Entity | undefined;
 }

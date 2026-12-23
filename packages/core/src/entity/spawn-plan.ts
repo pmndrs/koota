@@ -1,6 +1,8 @@
 import { resolveTraitPlacement } from '../archetype/trait-placement';
-import type { TraitPlacement } from '../archetype/types';
+import type { PlacementCheck, TraitPlacement } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
+import { canClaimIdentifier, findIdentifierOwners } from '../identifier/ownership';
+import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { selectMachineState } from '../machine/transitions';
 import { createRelationTargetError, isLiveRelationTarget } from '../relation/targets';
@@ -9,6 +11,7 @@ import type { RelationPair } from '../relation/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import type { Entity } from './types';
 
 /**
  * How a new entity gets what its spawn names. The world works a plan out once for each ordered
@@ -23,6 +26,8 @@ export type SpawnPlan = TraitPlacement & {
   parts: SpawnPart[] | undefined;
   /** Where the spawn names each part. */
   partIndices: number[];
+  /** Undefined when the spawn names no key. */
+  check: PlacementCheck | undefined;
 };
 
 /** A relation pair, an identifier key or a machine state. */
@@ -190,7 +195,35 @@ function createSpawnPlan(ctx: WorldContext, named: Trait[]): SpawnPlan {
   }
   const { archetype, write } = resolveTraitPlacement(ctx.archetypes, instances);
   const parts = partIndices.length === 0 ? undefined : planParts(ctx, named, partIndices);
-  return { named, instances, archetype, write, parts, partIndices };
+  const check = parts === undefined ? undefined : createKeyCheck(ctx, parts);
+  return { named, instances, archetype, write, parts, partIndices, check };
+}
+
+/**
+ * Any value a spawn reads can run a function that takes one of its keys, so the keys are checked
+ * after all of them. A key that is refused without an error is left out of the list.
+ */
+function createKeyCheck(ctx: WorldContext, parts: SpawnPart[]): PlacementCheck | undefined {
+  const keys = parts.filter(({ instance }) => instance.identifier !== undefined);
+  if (keys.length === 0) return undefined;
+  return (entity, configs) => {
+    for (let i = 0; i < keys.length; i++) {
+      const { instance, slot, scopeSlot } = keys[i];
+      const pair = configs[slot] as IdentifierPair;
+      const owners = findIdentifierOwners(instance.identifier!, getScope(configs, scopeSlot));
+      if (canClaimIdentifier(ctx, entity, pair, owners?.get(pair.target))) continue;
+      (configs as unknown[])[slot] = undefined;
+    }
+  };
+}
+
+/** The parent that scopes a key, or undefined for a key in the root scope. */
+export /* @inline */ function getScope(
+  configs: ConfigurableTrait[],
+  slot: number
+): Entity | undefined {
+  if (slot === -1) return undefined;
+  return (configs[slot] as RelationPair | undefined)?.target as Entity | undefined;
 }
 
 /** A machine named without a state starts in its initial one. */

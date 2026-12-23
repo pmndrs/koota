@@ -31,7 +31,7 @@ import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
-import type { Archetype, ArchetypeGraph, TraitPlacement } from './types';
+import type { Archetype, ArchetypeGraph, PlacementCheck, TraitPlacement } from './types';
 
 /** A move in one direction lists nothing for the other. */
 export const NONE: never[] = [];
@@ -408,11 +408,12 @@ export /* @inline */ function placeWithTraits(
   entity: Entity,
   eid: number,
   placement: TraitPlacement,
-  configs: ConfigurableTrait[]
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
 ): boolean {
   const { archetype, instances, write } = placement;
-  if (write !== undefined) write(ctx.archetypes, entity, eid, configs);
-  else placeTraitRecords(ctx, entity, eid, placement, configs);
+  if (write !== undefined) write(ctx.archetypes, entity, eid, configs, check);
+  else placeTraitRecords(ctx, entity, eid, placement, configs, check);
   const heard = archetype.instances.length !== instances.length && holdSparseTraits(eid, instances);
   return (heard || !isArchetypeQuiet(archetype)) && !stampPlacement(ctx, entity, placement);
 }
@@ -426,8 +427,10 @@ function placeTraitRecords(
   entity: Entity,
   eid: number,
   { archetype, instances }: TraitPlacement,
-  configs: unknown[]
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
 ) {
+  const values = configs as unknown[];
   let i = 0;
   try {
     for (; i < instances.length; i++) {
@@ -435,9 +438,10 @@ function placeTraitRecords(
       const value = typeof config === 'function' ? undefined : (config as TraitTuple)[1];
       const { context, splits, store } = instances[i];
       if (!splits) context.add(ctx, eid, store, value);
-      else if (value === undefined && context.direct) configs[i] = undefined;
-      else configs[i] = context.rowAccessors!.init(value);
+      else if (value === undefined && context.direct) values[i] = undefined;
+      else values[i] = context.rowAccessors!.init(value);
     }
+    if (check !== undefined) check(entity, configs);
   } catch (error) {
     for (let j = 0; j < i; j++) {
       const instance = instances[j];
@@ -450,7 +454,7 @@ function placeTraitRecords(
   for (let i = 0; i < instances.length; i++) {
     const instance = instances[i];
     if (!instance.splits) continue;
-    instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, configs[i]);
+    instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, values[i]);
     instance.version++;
   }
 }

@@ -88,6 +88,26 @@ describe('Spawn', () => {
     expect(world.lookup(parent, Name('free'))).toBe(entity);
   });
 
+  it('refuses a key that one of its own default values gave to another entity', () => {
+    const Id = identifier();
+    const findOrCreate = () => world.lookup(Id('shared')) ?? world.spawn(Id('shared'));
+    const holder = { entity: findOrCreate };
+    const Plain = trait(holder);
+    const Hidden = trait(holder).setStorage('sparse');
+    const State = trait(holder);
+    const Status = machine({ states: { State, Other: trait() }, initial: State });
+    const Owns = relation({ store: holder });
+    const target = world.spawn();
+
+    for (const config of [Plain, Hidden, Status, Owns(target)]) {
+      expect(() => world.spawn(Position, Id('shared'), config)).toThrow('IDENTIFIER_TAKEN');
+      const owner = world.lookup(Id('shared'))!;
+      expect(owner.has(Id)).toBe(true);
+      expect(world.query(Position).length).toBe(0);
+      owner.destroy();
+    }
+  });
+
   it('tells subscribers of traits and pairs in the order they are named', () => {
     const heard: string[] = [];
     const parent = world.spawn();

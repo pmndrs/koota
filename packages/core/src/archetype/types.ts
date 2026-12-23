@@ -103,8 +103,15 @@ export type RowWriter = (
   graph: ArchetypeGraph,
   entity: Entity,
   eid: number,
-  configs: ConfigurableTrait[]
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
 ) => void;
+
+/**
+ * Runs once every value has been read, so no more code of the app runs before the entity has its
+ * row. It refuses the placement by throwing, which leaves nothing behind.
+ */
+export type PlacementCheck = (entity: Entity, configs: ConfigurableTrait[]) => void;
 
 /** Distinct plain traits in the order they were named, and where an entity with them is placed. */
 export type TraitPlacement = {

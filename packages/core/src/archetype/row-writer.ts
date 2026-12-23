@@ -34,9 +34,10 @@ export function createRowWriter(archetype: Archetype, instances: TraitInstance[]
   return compileFunction(
     ...names,
     `${binds.join('\n')}
-    return function (graph, entity, eid, configs) {
+    return function (graph, entity, eid, configs, check) {
       var config, column, base;
       ${reads.join('\n')}
+      if (check !== undefined) check(entity, configs);
       var row = place(graph, archetype, entity, eid), id = archetype.id;
       ${writes.join('\n')}
     };`
