@@ -1830,6 +1830,8 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Use the arrays right away, since a later structural change can replace them.
 
+A numeric tuple can be any length and can be made by code, as in `i32(Array(127).fill(0))`. A tuple cursor names each element, as in `$0`, for up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
+
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 

@@ -1,3 +1,4 @@
+import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
@@ -12,6 +13,18 @@ import type {
   SetAccessor,
   StoreType,
 } from './types';
+
+/**
+ * Source that rejects a tuple value of another length, with assertions on. A shorter one would
+ * leave elements unset and a longer one would be cut short.
+ */
+function tupleLengthCheck(value: string, stride: number, key: string) {
+  if (!assertsEnabled) return '';
+  const message = JSON.stringify(
+    `Koota: [TUPLE_LENGTH] ${key} takes a tuple of ${stride}. Received one of `
+  );
+  return `if (${value}.length !== ${stride}) throw new RangeError(${message} + ${value}.length + '.');`;
+}
 
 /** Unrolls a statement for each tuple element, since the stride is fixed per trait. */
 function unroll(stride: number, statement: (c: number) => string): string {
@@ -36,7 +49,7 @@ function compileSoASet(
         return `if ('${key}' in value) ${col}[p][o] = value.${key};`;
       }
       hasTuple = true;
-      return `if ('${key}' in value) { tc = ${col}[p]; tv = value.${key}; tb = o * ${stride}; ${unroll(
+      return `if ('${key}' in value) { tc = ${col}[p]; tv = value.${key}; tb = o * ${stride}; ${tupleLengthCheck('tv', stride, key)} ${unroll(
         stride,
         (i) => `tc[tb + ${i}] = tv[${i}];`
       )} }`;
@@ -105,7 +118,7 @@ function compileSoAWrites(schema: Schema): string {
       if (stride === 0) {
         return `store.${key}[p][o] = ${source} : ${fallback};`;
       }
-      return `var c${k} = store.${key}[p], v${k} = ${source} : ${fallback}, b${k} = o * ${stride}; ${unroll(
+      return `var c${k} = store.${key}[p], v${k} = ${source} : ${fallback}, b${k} = o * ${stride}; ${tupleLengthCheck(`v${k}`, stride, key)} ${unroll(
         stride,
         (c) => `c${k}[b${k} + ${c}] = v${k}[${c}];`
       )}`;
@@ -238,6 +251,7 @@ export function createInitializerReads(
       // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
       const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
       if (stride !== 0) {
+        read += ` ${tupleLengthCheck(local, stride, key)}`;
         read += ` ${local} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}${local}[${c}]`).join(', ')}];`;
       } else if (numeric) read += ` ${local} = +${local};`;
       return read;
