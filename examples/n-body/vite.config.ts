@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   appType: 'mpa',
-  plugins: [react(), svelte(), koota({ optimize: true })],
+  plugins: [react(), svelte(), koota()],
   build: {
     rolldownOptions: {
       input: ['index.html', 'react/index.html', 'svelte/index.html', 'webgpu/index.html'],

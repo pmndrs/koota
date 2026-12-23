@@ -31,8 +31,8 @@ declare global {
   }
 }
 
-/** Enable Koota HMR in development and optionally optimize systems in client builds. */
-export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin {
+/** Enable Koota HMR in development and optimize systems in client builds unless optimize is false. */
+export function koota({ optimize = true }: { optimize?: boolean } = {}): Plugin {
   const activeModules = new Map<string, 'startup' | 'live'>();
   return {
     name: 'koota',

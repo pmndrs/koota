@@ -96,7 +96,7 @@ describe('Vite transforms', () => {
     }
   });
 
-  it('optimizes client systems independently of HMR and leaves SSR alone', async () => {
+  it('optimizes client systems by default, independently of HMR, and leaves SSR alone', async () => {
     writeFileSync(
       join(root, 'move.ts'),
       `import { system, trait } from 'koota'
@@ -105,7 +105,6 @@ describe('Vite transforms', () => {
     );
     const server = await createServer({
       ...config,
-      plugins: [koota({ optimize: true })],
       server: { middlewareMode: true, hmr: false, ws: false },
     });
     try {

@@ -1302,7 +1302,7 @@ You can query and update the world without a system. With `system()`, Koota can 
 
 ### Vite plugin
 
-Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to enable hot module replacement (HMR).
+Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to enable hot module replacement (HMR) and optimize systems.
 
 ```js
 // vite.config.js
@@ -1324,7 +1324,7 @@ Create the world in a function. Calling `createWorld()` at module scope requires
 
 #### Optimizations
 
-Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, copy only the fields a read uses, look up relation queries by target, spawn without creating configs and optimize running totals.
+The plugin [optimizes systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. Pass `koota({ optimize: false })` to turn that off. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, copy only the fields a read uses, look up relation queries by target, spawn without creating configs and optimize running totals.
 
 ### Query tips for the curious
 

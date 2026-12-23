@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to enable hot module replacement (HMR) in the browser during development and to [optimize systems](#optimizing-systems) in development and production builds. You can use it alongside a framework plugin or on its own.
 
 ```ts
 // vite.config.ts
@@ -210,7 +210,7 @@ Vite still evaluates other top-level code on an update. Manage timers, DOM event
 
 ## Optimizing systems
 
-Opt in with `koota({ optimize: true })` to optimize systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata.
+The plugin optimizes systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata. Pass `koota({ optimize: false })` to keep the code as written. The plugin then only enables HMR and does nothing in a build.
 
 ```ts
 import { system, trait } from 'koota'
@@ -266,6 +266,8 @@ return stats.attack - stats.defense
 ```
 
 A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin.
+
+A read stays as written where it could run before the module that holds it has. That is a `function` declaration which is exported, or called by another `function` declaration, in a module that imports a file with imports of its own. Another module in an import cycle can call such a function early. The same holds for a query by target, described next.
 
 A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target in production. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.
 
