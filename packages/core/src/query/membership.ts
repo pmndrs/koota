@@ -37,11 +37,14 @@ export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
   query.version++;
 }
 
-export function addEntityToQuery(query: QueryInstance, entity: Entity) {
+/** Only a fresh tracking event can report another entry while the entity is still held. */
+export function addEntityToQuery(query: QueryInstance, entity: Entity, repeat = false) {
   // A tracking query nobody listens to keeps no set between runs. Its runs read the stamps.
   if (query.isTracking && !query.watched) return;
-  // A move that adds several traits can reach the same query once for each of them.
-  if (!enterQuery(query, entity)) return;
+  const entities = query.entities;
+  const held = entities.length;
+  entities.add(entity);
+  if (entities.length === held && !repeat) return;
   query.version++;
 
   if (query.addSubscriptions !== null) {
@@ -63,15 +66,4 @@ export function removeEntityFromQuery(query: QueryInstance, entity: Entity) {
   if (query.removeSubscriptions !== null) {
     notifyQuerySubscribers(query, entity, false);
   }
-}
-
-/**
- * Adds to a query that can already hold the entity. The set ignores a repeated add, so an
- * unchanged length means nothing entered. Tracking queries collect every event.
- */
-function enterQuery(query: QueryInstance, entity: Entity) {
-  const entities = query.entities;
-  const held = entities.length;
-  entities.add(entity);
-  return entities.length !== held || query.isTracking;
 }

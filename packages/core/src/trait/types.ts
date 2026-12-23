@@ -5,7 +5,6 @@ import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from 
 import type { $internal } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -23,6 +22,7 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  FieldValue,
   ReadonlySchemaCursor,
   RequiredField,
   RowAccessors,
@@ -208,13 +208,7 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
   ? ReturnType<T>
   : T extends Record<string, never>
     ? undefined
-    : {
-        [P in keyof T]: T[P] extends NumericDescriptor
-          ? NumericInfo<T[P]>['value']
-          : T[P] extends (...args: never[]) => unknown
-            ? ReturnType<T[P]>
-            : T[P];
-      };
+    : { [P in keyof T]: FieldValue<T[P]> };
 
 /**
  * The record of a trait.

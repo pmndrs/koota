@@ -9,7 +9,15 @@ import {
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
-import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
+import type {
+  CheckTuples,
+  Norm,
+  RecordDefaults,
+  StoreType,
+  TraitSchema,
+  TraitStorage,
+  Tuple,
+} from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -32,7 +40,13 @@ function createTrait(schema?: Record<string, never>): TagTrait;
 function createTrait<Input extends object, Output extends object>(
   schema: StandardJSONSchema<Input, Output>
 ): ConvertedTrait<StandardFields<Input, Output>>;
-function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
+function createTrait<T extends Record<string, unknown> = never>(
+  schema: NoInfer<RecordDefaults<T> & CheckTuples<T>>
+): Trait<RecordDefaults<T>>;
+function createTrait<T extends Record<string, unknown> = never>(
+  schema: NoInfer<RecordDefaults<T, Tuple> & CheckTuples<T>>
+): Trait<RecordDefaults<T, Tuple>>;
+function createTrait<S extends TraitSchema>(schema: S & CheckTuples<S>): Trait<Norm<S>>;
 function createTrait(schema: TraitSchema | StandardJSONSchema = tagSchema): Trait {
   if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);
   // A plain trait starts in the tables unless setStorage declares otherwise.

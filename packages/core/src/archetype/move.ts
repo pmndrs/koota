@@ -4,7 +4,7 @@ import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
-import { refreshTrackingQuery } from '../query/tracking';
+import { markTrackingReader } from '../query/tracking';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -512,7 +512,7 @@ function stampPlacedTraits(
   }
   for (let i = 0; i < slots.length; i += 2) {
     const queries = instances[slots[i]].trackingQueries;
-    refreshTrackingQuery(ctx, queries[slots[i + 1]], entity, true);
+    markTrackingReader(queries[slots[i + 1]], eid);
   }
 }
 

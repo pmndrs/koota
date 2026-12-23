@@ -1,3 +1,5 @@
+import type { CheckTuple } from './types';
+
 // Consumers with older TypeScript libraries can still use the other numeric fields.
 type HalfArray = typeof globalThis extends { Float16Array: infer A } ? A : never;
 export type NumericArray =
@@ -87,9 +89,9 @@ export function decodeScalar(value: number) {
 }
 
 type NumericFactory<A extends NumericArray> = {
-  <const T extends NumericDefault>(value: T): NumericDescriptor<T, A, false>;
+  <const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, false>;
   /** Use a SharedArrayBuffer when available, otherwise an ArrayBuffer. */
-  shared<const T extends NumericDefault>(value: T): NumericDescriptor<T, A, true>;
+  shared<const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, true>;
 };
 
 function numeric<A extends NumericArray>(getArray: () => A): NumericFactory<A> {

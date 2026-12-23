@@ -32,11 +32,9 @@ export type Store<T extends Schema = any> = T extends AoSFactory
   : {
       [P in keyof T]: T[P] extends NumericDescriptor
         ? NumericStorage<NumericInfo<T[P]>['array'], NumericInfo<T[P]>['shared']>[]
-        : T[P] extends (...args: never[]) => unknown
-          ? ReturnType<T[P]>[][]
-          : T[P] extends Tuple
-            ? T[P][number][][]
-            : T[P][][];
+        : T[P] extends Tuple
+          ? T[P][number][][]
+          : FieldValue<T[P]>[][];
     };
 
 /** Typed array views share storage. Copies such as slice and map stay writable. */
@@ -101,9 +99,37 @@ export type TraitStorage = 'sparse' | 'table';
  */
 export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
+type TupleElement = number | bigint | string | boolean;
+type Primitive = TupleElement | null | undefined;
+
 type SoASchema<Extra = never> = {
-  [key: string]:
-    number | bigint | string | boolean | null | undefined | Tuple | (() => unknown) | Extra;
+  [key: string]: Primitive | Tuple | (() => unknown) | Extra;
+};
+
+/** Check each possible length against the whole field. Only one fixed stride can pass. */
+type FixedTuple<
+  Field,
+  Size = Field extends readonly unknown[] ? Field['length'] : never,
+> = Size extends number
+  ? number extends Size
+    ? never
+    : [Field] extends [Tuple & { length: Size }]
+      ? unknown
+      : never
+  : never;
+
+/** Primitive arrays in a record describe packed tuples. Factories own their return values. */
+export type CheckTuple<T> = Extract<T, readonly Primitive[]> extends never ? unknown : FixedTuple<T>;
+
+export type CheckTuples<S> = {
+  [K in keyof S]: CheckTuple<S[K]>;
+};
+
+/** A tuple literal creates a packed column. A factory creates an array per entity. */
+export type RecordDefaults<T, Packed extends Tuple = never> = {
+  [K in keyof T]-?: T[K] extends Primitive | Packed | AoSFactory | NumericDescriptor
+    ? T[K]
+    : Extract<T[K], Primitive> | ((() => T[K]) & { readonly required?: never });
 };
 
 /**
@@ -127,8 +153,6 @@ export type RequiredField<T = unknown> = (() => T) & { readonly required: true }
  * Its length is the stride of the column that stores it.
  */
 export type Tuple = readonly [TupleElement, ...TupleElement[]];
-
-type TupleElement = number | bigint | string | boolean | null | undefined;
 
 /** Widens boolean defaults, and number and string literals in readonly tuples. */
 type WidenTuple<T extends Tuple> = {
@@ -316,7 +340,7 @@ export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
   read(): { -readonly [I in keyof T]: T[I] };
   read<O extends { [index: number]: T[number] }>(out: O): O;
   /** Stores every element of the tuple from an array. */
-  write(value: ArrayLike<T[number]>): void;
+  write(value: Readonly<T>): void;
   /**
    * The column that stores the tuple and the index of its first element there. A write made
    * through the column is not detected as a change.
@@ -345,7 +369,7 @@ type TupleColumn<F> = F extends NumericDescriptor
 /** One object type for an intersection of them, with each field's modifiers kept. */
 type Flatten<T> = { [K in keyof T]: T[K] };
 
-type FieldValue<F> = F extends NumericDescriptor
+export type FieldValue<F> = F extends NumericDescriptor
   ? NumericInfo<F>['value']
   : F extends (...args: never[]) => unknown
     ? ReturnType<F>

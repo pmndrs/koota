@@ -109,7 +109,8 @@ actions(world).spawnPlayer()
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
 - To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
 - What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`. A tuple field is a tuple cursor as in `each`. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
-- A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
+- Use a nonempty, fixed-length tuple like `trait({ range: [0, 0] })`. The tuple and its elements must exclude `null` and `undefined`. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
+- Pass a record type to `trait<T>()` when a default is narrower than its field. For example, `trait<{ stages: { damage: number }[] | null }>({ stages: null })`.
 - Use `trait(schema)` for object schemas that implement Standard JSON Schema. Required inputs stay required. Defaults come from the output schema and must be primitives or fixed-length tuples. For typed columns, use `const fields = fromStandardSchema(schema)` and `trait({ ...fields, position: f32(fields.position) })`. Validate external data before writing it.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
@@ -122,6 +123,7 @@ actions(world).spawnPlayer()
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
+- A single mutation triggers `onEnter` at most once per entity and query. With `[Changed(Position), Active]`, spawning with both traits triggers one entry. Separate writes to `Position` each trigger another entry while the entity stays active.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
 **Storage**

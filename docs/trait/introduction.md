@@ -116,7 +116,7 @@ The library must expose both input and output descriptions for JSON Schema Draft
 
 - Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
 - Koota reads defaults only from the output schema. A field that is optional on input and required on output needs an explicit output default. Input defaults may still need a transformation, as with Zod prefaults. Some libraries, including ArkType, can report defaults only on input.
-- Defaults can be primitives or nonempty tuples of primitives. The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
+- Defaults can be primitives or [tuples](#tuples). The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
 - Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
 
 ## Tuples
@@ -165,7 +165,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
+Tuples are nonempty, fixed-length lists of numbers, bigints, strings or booleans. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
 
 > [!NOTE]
 > A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Every number written to a mixed tuple allocates, which is fine for data read and set through entities but slow in tight loops. Development builds [warn](../advanced/asserts.md#warnings) about it. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
@@ -301,40 +301,20 @@ type PositionRecord = TraitRecord<typeof Position>
 
 ## Typing traits
 
-Traits can have a schema type passed into its generic. This can be useful if the inferred type is not good enough.
+Koota infers field types from their defaults. Pass a record type to `trait<T>()` when a default such as `null` only describes part of the field's type.
 
 ```ts
-type AttackerSchema = {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
+type AttackState = {
+  stages: { damage: number }[] | null
+  range: [number, number]
 }
 
-const Attacker = trait<AttackerSchema>({
-  continueCombo: null,
-  currentStageIndex: null,
+const Attack = trait<AttackState>({
   stages: null,
-  startedAt: null,
+  range: [0, 0],
 })
 ```
 
-However, this will not work with interfaces without a workaround due to intended behavior in TypeScript: https://github.com/microsoft/TypeScript/issues/15300
-Interfaces can be used with `Pick` to convert the key signatures into something our type code can understand.
+Koota stores `range` as a packed tuple. In `each`, read or write its elements with `attack.range.$0` and `attack.range.$1`.
 
-```ts
-interface AttackerSchema {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
-}
-
-// Pick is required to not get type errors
-const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
-  continueCombo: null,
-  currentStageIndex: null,
-  stages: null,
-  startedAt: null,
-})
-```
+If you declared `AttackState` as an interface, use `trait<Pick<AttackState, keyof AttackState>>(...)` to [give it an implicit index signature](https://github.com/microsoft/TypeScript/issues/15300).

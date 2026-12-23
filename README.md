@@ -898,6 +898,8 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 Entities enter a query when they start matching and exit when they stop matching. Use `world.onEnter` and `world.onExit` with a query or an array of query parameters. Both return unsubscribe functions and report future events without replaying existing matches.
 
+Each `onEnter` listener runs at most once per entity for a single mutation. For example, spawning with both `Position` and `Active` triggers one entry for `[Changed(Position), Active]` in either order. While the entity stays active, each separate write to `Position` triggers another entry.
+
 ```js
 const moving = createQuery(Position, Velocity)
 const stopEnter = world.onEnter(moving, (entity) => startMoving(entity))
@@ -1773,7 +1775,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
+Tuples are nonempty, fixed-length lists of numbers, bigints, strings or booleans. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
 
 #### Structure of Arrays (SoA) - Schema-based traits
 
@@ -1915,43 +1917,23 @@ type PositionRecord = TraitRecord<typeof Position>
 
 #### Typing traits
 
-Traits can have a schema type passed into its generic. This can be useful if the inferred type is not good enough.
+Koota infers field types from their defaults. Pass a record type to `trait<T>()` when a default such as `null` only describes part of the field's type.
 
 ```ts
-type AttackerSchema = {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
+type AttackState = {
+  stages: { damage: number }[] | null
+  range: [number, number]
 }
 
-const Attacker = trait<AttackerSchema>({
-  continueCombo: null,
-  currentStageIndex: null,
+const Attack = trait<AttackState>({
   stages: null,
-  startedAt: null,
+  range: [0, 0],
 })
 ```
 
-However, this will not work with interfaces without a workaround due to intended behavior in TypeScript: https://github.com/microsoft/TypeScript/issues/15300
-Interfaces can be used with `Pick` to convert the key signatures into something our type code can understand.
+Koota stores `range` as a packed tuple. In `each`, read or write its elements with `attack.range.$0` and `attack.range.$1`.
 
-```ts
-interface AttackerSchema {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
-}
-
-// Pick is required to not get type errors
-const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
-  continueCombo: null,
-  currentStageIndex: null,
-  stages: null,
-  startedAt: null,
-})
-```
+If you declared `AttackState` as an interface, use `trait<Pick<AttackState, keyof AttackState>>(...)` to [give it an implicit index signature](https://github.com/microsoft/TypeScript/issues/15300).
 
 ### Query
 
