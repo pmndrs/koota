@@ -1,5 +1,3 @@
-import type { CheckTuple } from './types';
-
 // Consumers with older TypeScript libraries can still use the other numeric fields.
 type HalfArray = typeof globalThis extends { Float16Array: infer A } ? A : never;
 export type NumericArray =
@@ -12,10 +10,15 @@ export type NumericArray =
   | HalfArray
   | Float32ArrayConstructor
   | Float64ArrayConstructor;
-type NumericDefault = number | readonly [number, ...number[]];
+type NumericDefault = number | readonly number[];
+/** A tuple whose length the type does not know, such as Array(n).fill(0), is number[]. */
 type NumericValue<T extends NumericDefault> = T extends number
   ? number
-  : { -readonly [I in keyof T]: number };
+  : T extends readonly unknown[]
+    ? number extends T['length']
+      ? number[]
+      : { -readonly [I in keyof T]: number }
+    : never;
 
 declare const numericField: unique symbol;
 
@@ -89,9 +92,10 @@ export function decodeScalar(value: number) {
 }
 
 type NumericFactory<A extends NumericArray> = {
-  <const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, false>;
+  // A numeric field is one number or one tuple, so an array of any length is its tuple.
+  <const T extends NumericDefault>(value: T): NumericDescriptor<T, A, false>;
   /** Use a SharedArrayBuffer when available, otherwise an ArrayBuffer. */
-  shared<const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, true>;
+  shared<const T extends NumericDefault>(value: T): NumericDescriptor<T, A, true>;
 };
 
 function numeric<A extends NumericArray>(getArray: () => A): NumericFactory<A> {

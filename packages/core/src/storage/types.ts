@@ -306,13 +306,22 @@ export type CursorSet = Record<CursorKind | 'read', object>;
 type ElementName<I> = I extends `${number}` ? `$${I}` : never;
 
 /**
+ * The elements a tuple cursor names. A tuple of more than sixteen, or of a length the type does
+ * not know, names none and is reached with at and set.
+ */
+type NamedElements<T extends readonly unknown[]> = T['length'] extends
+  1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
+  ? T
+  : [];
+
+/**
  * What a tuple field of a read cursor hands out. A tuple is stored as elements of one column, so
  * there is no array to hand over. The tuple cursor reads them where they are stored, and it
  * moves with the cursor it came from, so copy with read to keep a value.
  */
 export type ReadonlyTupleCursor<T extends readonly unknown[], C = readonly T[number][]> = {
   /** Each element under its index, as in $0. */
-  readonly [I in keyof T as ElementName<I>]: T[I];
+  readonly [I in keyof NamedElements<T> as ElementName<I>]: NamedElements<T>[I];
 } & {
   /** The element at an index of the tuple. */
   at<I extends number>(index: I): T[I & keyof T];
@@ -330,7 +339,7 @@ export type ReadonlyTupleCursor<T extends readonly unknown[], C = readonly T[num
  */
 export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
   /** Each element under its index, as in $0. */
-  [I in keyof T as ElementName<I>]: T[I];
+  [I in keyof NamedElements<T> as ElementName<I>]: NamedElements<T>[I];
 } & {
   /** The element at an index of the tuple. */
   at<I extends number>(index: I): T[I & keyof T];
