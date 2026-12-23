@@ -49,6 +49,24 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     return result;
   });
 
+  // Every query runs through the same functions, so a reader can slow down the plain ones.
+  bench('plain query in an app with a reader', function* () {
+    const world = createWorld();
+    for (let i = 0; i < COUNT; i++) world.spawn(Position);
+    world.spawn(Active);
+    const changed = createChanged()(Position);
+    for (let i = 0; i < 20_000; i++) {
+      world.query(changed);
+      world.query(Active);
+    }
+
+    const result = yield () => world.query(Active).length;
+
+    world.destroy();
+    assert.equal(result, 1);
+    return result;
+  });
+
   for (const written of [COUNT / 16, COUNT]) {
     bench(`Changed, ${written === COUNT ? 'all' : '1 in 16'} written`, function* () {
       const Changed = createChanged();
