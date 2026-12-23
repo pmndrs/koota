@@ -92,8 +92,12 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     return result;
   });
 
-  for (const written of [COUNT / 16, COUNT]) {
-    bench(`Changed, ${written === COUNT ? 'all' : '1 in 16'} written`, function* () {
+  for (const [share, written] of [
+    ['one', 1],
+    ['1 in 16', COUNT / 16],
+    ['all', COUNT],
+  ] as const) {
+    bench(`Changed, ${share} written`, function* () {
       const Changed = createChanged();
       const world = createWorld();
       const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
