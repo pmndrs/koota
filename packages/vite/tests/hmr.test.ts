@@ -1,4 +1,5 @@
 import {
+  $internal,
   createActions,
   createAdded,
   createChanged,
@@ -14,6 +15,7 @@ import {
   system,
   trait,
   whenSettled,
+  type Entity,
   type World,
 } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
@@ -910,6 +912,31 @@ describe('field migration', () => {
     expect(step(world)).toBe(3);
     expect(entity.get(data)).toEqual({ x: 1 });
     expect(world.spawn(data).get(data)).toEqual({ x: 5 });
+    world.destroy();
+  });
+});
+
+describe('optimized reads', () => {
+  it('reads the fields a hot edit gave a trait', () => {
+    const module = moduleScope();
+    const load = (schema: Record<string, number>) => {
+      const update = module.load();
+      const Position = update.wrap('Position', 'trait', trait)(schema);
+      update.commit();
+      return Position;
+    };
+    const Position = load({ x: 1 });
+    const world = createWorld();
+    const entity = world.spawn(Position);
+    // What the plugin puts in place of entity.get(Position), made before the edit.
+    const read = Position[$internal].createEntityReader(
+      Position,
+      (e: Entity) => e.get(Position),
+      true
+    );
+    expect(read(entity)).toEqual({ x: 1 });
+    load({ x: 1, y: 2 });
+    expect(read(entity)).toEqual({ x: 1, y: 2 });
     world.destroy();
   });
 });

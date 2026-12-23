@@ -256,7 +256,7 @@ A cursor passed to a helper, assigned to an alias or written through stays writa
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
 
-Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems, and to production builds. Development builds still call `get` so its checks run.
+Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems. A development build reads the same way after it has checked that the entity exists, as `get` does.
 
 ```ts
 entity.get(Stats)!.attack // reads one number and creates no record

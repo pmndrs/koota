@@ -217,3 +217,26 @@ it('leaves a read as written where it can run before its reader is made', async 
     expect(app.result).toEqual([3, 0, 4]);
   }
 });
+
+it('checks the entity in development and reads without get', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const source = `
+    import {trait} from 'koota'
+    export const Stats=trait({attack:5})
+    export const read=(e)=>e.get(Stats).attack
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const entity = world.spawn(app.Stats);
+    const get = vi.spyOn(Number.prototype as unknown as { get(): unknown }, 'get');
+    expect(app.read(entity)).toBe(5);
+    expect(get).toHaveBeenCalledTimes(optimize ? 0 : 1);
+    get.mockRestore();
+    entity.destroy();
+    expect(() => app.read(entity)).toThrow('ENTITY_ALIVE');
+    world.destroy();
+  }
+});
