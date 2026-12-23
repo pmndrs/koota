@@ -90,6 +90,10 @@ applyDestroyEntity.run = function destroyRun(
  *
  * None of this runs code of the app. So a run asks once what holds for the world, and once for
  * each stretch of entities in the same archetype what holds for that.
+ *
+ * The release of tracked rows is written in place on purpose. It keeps this function above the 460
+ * bytes TurboFan inlines, so it compiles on its own and has the budget to inline the row and id
+ * release, which its callers would not have left.
  */
 function destroyQuietRun(
   ctx: WorldContext,
@@ -129,7 +133,15 @@ function destroyQuietRun(
     const archetype = getArchetype(graph, entity);
     if (archetype !== quiet) {
       if (isArchetypeQuiet(archetype)) quiet = archetype;
-      else if (!releaseTrackedRow(archetype, entity)) return at;
+      else {
+        // Unwatched readers can still hold the entity in their exposed batches.
+        const slots = trackingReaderSlots(archetype);
+        if (slots === null) return at;
+        for (let i = 0; i < slots.length; i += 2) {
+          const instance = archetype.instances[slots[i]];
+          evictEntityFromQuery(instance.trackingQueries[slots[i + 1]], entity);
+        }
+      }
       // Nothing reads a version during a run, so one advance stands for the whole stretch.
       const instances = archetype.instances;
       for (let i = 0; i < instances.length; i++) instances[i].version++;
@@ -141,17 +153,6 @@ function destroyQuietRun(
     if (at >= end) return at;
     entity = list![at] as Entity;
   }
-}
-
-/** Unwatched readers can still hold the entity in their exposed batches. */
-function releaseTrackedRow(archetype: Archetype, entity: Entity): boolean {
-  const slots = trackingReaderSlots(archetype);
-  if (slots === null) return false;
-  for (let i = 0; i < slots.length; i += 2) {
-    const queries = archetype.instances[slots[i]].trackingQueries;
-    evictEntityFromQuery(queries[slots[i + 1]], entity);
-  }
-  return true;
 }
 
 /**
