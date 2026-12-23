@@ -539,3 +539,28 @@ it('optimizes a function typed to take a World as it does a system', async () =>
   expect(results[0]).toEqual([3, 9, 1, 0]);
   expect(results[1]).toEqual(results[0]);
 });
+
+it('reads an element of a long tuple with at', async () => {
+  const source = `
+    import {system,trait,f32,i32,Self} from 'koota'
+    export const P=trait({wide:f32([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]),made:i32(Array(40).fill(7))})
+    export const step=system(world=>{
+      const results=[]
+      world.query(P,Self).each((p,e)=>{
+        const last=e.get(P).wide[19]
+        p.wide.set(19,last+100)
+        p.made.set(39,8)
+        results.push(last,e.get(P).wide[19],e.get(P).made[39])
+      })
+      return results
+    })
+  `;
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) expect(code).toContain('p.wide.at(19)');
+    const world = core.createWorld();
+    world.spawn(app.P);
+    expect(app.step(world)).toEqual([19, 119, 8]);
+    world.destroy();
+  }
+});

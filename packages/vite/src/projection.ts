@@ -66,7 +66,7 @@ function destructuresScalars(node: Node, info: Definition) {
 }
 
 /**
- * A snapshot uses array indices and a cursor uses $0, $1 and so on. Only replace
+ * A snapshot uses array indices and a cursor uses $0, $1 and so on, or at. Only replace
  * a whole read when its result is already a scalar at this point in the walk.
  */
 function inspectRead(node: Node, info: Definition, parents: Parents) {
@@ -105,7 +105,11 @@ function inspectRead(node: Node, info: Definition, parents: Parents) {
     key.value >= size
   )
     return;
-  return { node: component, suffix: `.${name}.$${key.value}` };
+  // A cursor names the elements of a tuple of up to sixteen. A longer one is read with at.
+  return {
+    node: component,
+    suffix: size > 16 ? `.${name}.at(${key.value})` : `.${name}.$${key.value}`,
+  };
 }
 
 /**
