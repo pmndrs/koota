@@ -43,12 +43,16 @@ export type SpawnPlans = {
   last: SpawnPlan | undefined;
   /** The length is a power of two. */
   slots: (SpawnPlan | undefined)[];
-  /** The layout of the archetype graph the plans were made for. */
-  layout: number;
 };
 
 export function createSpawnPlans(): SpawnPlans {
-  return { last: undefined, slots: new Array(256).fill(undefined), layout: 0 };
+  return { last: undefined, slots: new Array(256).fill(undefined) };
+}
+
+/** Forgets every plan, for when the archetypes they lead to are out of date. */
+export function clearSpawnPlans(plans: SpawnPlans) {
+  plans.last = undefined;
+  plans.slots.fill(undefined);
 }
 
 /** The trait a config names, bare or with a value. A pair names the trait behind it. */
@@ -86,18 +90,12 @@ export /* @inline */ function getSpawnPlan(
   ctx: WorldContext,
   configs: ConfigurableTrait[]
 ): SpawnPlan {
-  const plans = ctx.spawnPlans;
-  return plans.layout === ctx.archetypes.layout && matchesSpawnPlan(plans.last, configs)
-    ? plans.last
-    : findSpawnPlan(ctx, configs);
+  const last = ctx.spawnPlans.last;
+  return matchesSpawnPlan(last, configs) ? last : findSpawnPlan(ctx, configs);
 }
 
 function findSpawnPlan(ctx: WorldContext, configs: ConfigurableTrait[]): SpawnPlan {
   const plans = ctx.spawnPlans;
-  if (plans.layout !== ctx.archetypes.layout) {
-    plans.slots.fill(undefined);
-    plans.layout = ctx.archetypes.layout;
-  }
   for (;;) {
     let hash = configs.length;
     for (let i = 0; i < configs.length; i++) {

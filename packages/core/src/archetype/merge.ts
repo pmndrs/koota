@@ -65,7 +65,7 @@ export function leaveTables(
     nodes[kept++] = node;
   }
   nodes.length = kept;
-  graph.layout++;
+  graph.onLayoutChange?.();
   graph.revision++;
   return emptied;
 }
@@ -100,6 +100,6 @@ export function enterTables(
     }
     if (to !== undefined) to.version += from.version + 2;
   }
-  graph.layout++;
+  graph.onLayoutChange?.();
   graph.revision++;
 }

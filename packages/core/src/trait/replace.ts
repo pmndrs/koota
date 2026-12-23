@@ -210,7 +210,7 @@ function prepareTraitReplacement(
         node.columns = createColumnSet(node.instances);
         node.writer = undefined;
       }
-      ctx.archetypes.layout++;
+      ctx.archetypes.onLayoutChange?.();
       retireQueryLookups(ctx);
     }
   };

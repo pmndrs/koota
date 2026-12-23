@@ -2,7 +2,7 @@ import { createArchetypeGraph } from '../archetype/graph';
 import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
-import { createSpawnPlans } from '../entity/spawn-plan';
+import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
@@ -172,6 +172,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
+  ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
   ctx.entityIndex = createEntityIndex(
     allocator,
     ctx,
@@ -594,14 +595,15 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.dyingHeld.length = 0;
     ctx.round = 0;
     ctx.systemRounds = [];
+    clearSpawnPlans(ctx.spawnPlans);
     if (recreate) {
-      ctx.spawnPlans = createSpawnPlans();
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(
         shared ? sharedSpace : createArchetypeSpace(),
         ctx.pageLimit
       );
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
+      ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
       ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     } else {
@@ -615,8 +617,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.marked.length = 0;
       graph.leaving = undefined;
       graph.leavingId = -1;
-      ctx.spawnPlans.last = undefined;
-      ctx.spawnPlans.slots.fill(undefined);
       const batch = ctx.writeBatch;
       batch.traits.length = 0;
       batch.flipped.length = 0;

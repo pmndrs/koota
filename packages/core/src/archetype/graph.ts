@@ -27,10 +27,10 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     leaving: undefined,
     leavingId: -1,
     retired: [],
-    layout: 0,
     created: [],
     reviewNodes: 64,
     onReview: undefined,
+    onLayoutChange: undefined,
     marked: [],
   };
 }

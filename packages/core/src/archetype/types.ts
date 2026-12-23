@@ -142,17 +142,17 @@ export type ArchetypeGraph = {
    * to mean another archetype.
    */
   retired: number[];
-  /**
-   * Advances when a trait enters or leaves the tables or its columns are replaced. Whoever keeps a
-   * trait placement keeps the layout it was found under, and finds it again once they differ.
-   */
-  layout: number;
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */
   reviewNodes: number;
   /** Called once nodes reach reviewNodes so combinatorial tag splits can promote early. */
   onReview: (() => void) | undefined;
+  /**
+   * Called when a trait enters or leaves the tables or its columns are replaced. A trait placement
+   * found before then is out of date, and would keep the old columns alive.
+   */
+  onLayoutChange: (() => void) | undefined;
   /**
    * The traits stored by entity id whose holders are marked row by row, because a query tests
    * for them as it walks rows. A trait's place here is the place of its column in an archetype.
