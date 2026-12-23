@@ -634,4 +634,30 @@ describe('Query', () => {
       1, 4, 5,
     ]);
   });
+
+  it('visits every entity once when it walks thousands of them', () => {
+    const Moving = trait({ x: 0 }).setStorage('table');
+    const Awake = trait().setStorage('sparse');
+    const Drifting = trait({ x: 0 }).setStorage('sparse');
+    const Kinds = [trait(), trait()];
+    // Two groups that end just past, and well inside, a stretch of 1024
+    const entities = Array.from({ length: 3500 }, (_, i) =>
+      world.spawn(Moving, Awake, Drifting, Kinds[i < 2049 ? 0 : 1])
+    );
+    for (const [query, Value, x] of [
+      [world.query(Moving, Self, Index), Moving, 1],
+      [world.query(Moving, Awake, Self, Index), Moving, 2],
+      [world.query(Drifting, Self, Index), Drifting, 1],
+    ] as const) {
+      const seen: Entity[] = [];
+      query.each((value, entity, index) => {
+        value.x++;
+        expect(index).toBe(seen.length);
+        seen.push(entity);
+      });
+      expect(new Set(seen)).toEqual(new Set(entities));
+      expect(seen.length).toBe(entities.length);
+      expect(entities.every((entity) => entity.get(Value)!.x === x)).toBe(true);
+    }
+  });
 });

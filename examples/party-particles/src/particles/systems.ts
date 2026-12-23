@@ -1,4 +1,4 @@
-import { Global, R, type World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Time } from '../time/traits';
 import { particleActions } from './actions';
 import { GRAVITY } from './config';
@@ -13,14 +13,14 @@ import {
   Velocity,
 } from './traits';
 
-export function applyGravity(world: World) {
+export const applyGravity = system((world) => {
   const falling = world.query(Velocity, R(Global(Time)));
   for (const [{ value: velocity }, { delta }, { count }] of falling.tables()) {
     for (let row = 0; row < count; row++) velocity[row * 2 + 1] -= GRAVITY * delta;
   }
-}
+});
 
-export function applyFlutter(world: World) {
+export const applyFlutter = system((world) => {
   const fluttering = world.query(Velocity, Flutter, R(Global(Time)));
   for (const [{ value: velocity }, flutter, { delta }, { count }] of fluttering.tables()) {
     for (let row = 0; row < count; row++) {
@@ -36,9 +36,9 @@ export function applyFlutter(world: World) {
       velocity[v + 1] = vy * damp;
     }
   }
-}
+});
 
-export function updateShimmer(world: World) {
+export const updateShimmer = system((world) => {
   const shimmering = world.query(Size, Color, Shimmer, R(Global(Time)));
   for (const [size, color, shimmer, { delta }, { count }] of shimmering.tables()) {
     for (let row = 0; row < count; row++) {
@@ -57,9 +57,9 @@ export function updateShimmer(world: World) {
       color.rgba[c + 2] = b + (255 - b) * flash;
     }
   }
-}
+});
 
-export function moveParticles(world: World) {
+export const moveParticles = system((world) => {
   const moving = world.query(Position, R(Velocity, Global(Time)));
   for (const [{ value: position }, { value: velocity }, { delta }, { count }] of moving.tables()) {
     for (let row = 0; row < count; row++) {
@@ -67,9 +67,9 @@ export function moveParticles(world: World) {
       position[row * 3 + 1] += velocity[row * 2 + 1] * delta;
     }
   }
-}
+});
 
-export function markExpiredParticles(world: World) {
+export const markExpiredParticles = system((world) => {
   const particles = world
     .query(Position, Velocity, Size, Color)
     .select(R(Position, Global(ParticleCycle)));
@@ -80,17 +80,17 @@ export function markExpiredParticles(world: World) {
       }
     }
   });
-}
+});
 
-export function recycleParticles(world: World) {
+export const recycleParticles = system((world) => {
   const expired = world.query(IsExpired);
   const expiredCount = expired.length;
   if (expiredCount === 0) return;
   expired.destroyAll();
   if (!world.get(ParticleCycle)!.drain) particleActions(world).spawn(expiredCount);
-}
+});
 
-export function refillParticles(world: World) {
+export const refillParticles = system((world) => {
   const { drain, refilling, limit } = world.get(ParticleCycle)!;
   if (!drain || limit === 0) return;
 
@@ -105,4 +105,4 @@ export function refillParticles(world: World) {
   }
   const batch = Math.max(limit * 0.01, count * 0.5);
   particleActions(world).spawn(Math.min(Math.ceil(batch), limit - count));
-}
+});

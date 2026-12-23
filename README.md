@@ -137,7 +137,9 @@ See the [Svelte API](docs/frameworks/svelte.md) for all bindings.
 
 ### Mutate world with actions
 
-Use actions to safely mutate the world from inside of React or Svelte in either effects or events.
+Use actions to update the world from React or Svelte effects and event handlers.
+
+Keep persistent state in traits. Hot updates rerun the `createActions` initializer, so use its closure only for values you can recreate, like query views and scratch buffers.
 
 <details open>
 <summary>React</summary>
@@ -769,7 +771,7 @@ The `Global` modifier requires a [world trait](#world-traits) and hands `each` i
 ```js
 import { Global } from 'koota'
 
-const Time = trait({ delta: 0 })
+const Time = trait({ delta: 0, elapsed: 0 })
 world.add(Time)
 
 world.query(Position, Velocity, Global(Time)).each((position, velocity, time) => {
@@ -777,7 +779,15 @@ world.query(Position, Velocity, Global(Time)).each((position, velocity, time) =>
 })
 ```
 
-The value is the world's own and can be written like any other trait in the walk. While the world does not hold the trait, the walk visits no entities, so a tag works as a switch and adds no argument. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
+With no other terms, `each` visits the world once, however many entities there are.
+
+```js
+world.query(Global(Time)).each((time) => {
+  time.elapsed += time.delta
+})
+```
+
+The value is the world's own and can be written like any other trait in the walk. `Global` takes several traits. While the world lacks any of them, the walk visits nothing, so a tag works as a switch and adds no argument. `Not(Global(IsPaused))` walks only while the world lacks the tag. See the [query modifier API](docs/advanced/query-modifiers.md#global) for the details.
 
 #### Read
 
@@ -887,6 +897,8 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 ### Query lifecycle
 
 Entities enter a query when they start matching and exit when they stop matching. Use `world.onEnter` and `world.onExit` with a query or an array of query parameters. Both return unsubscribe functions and report future events without replaying existing matches.
+
+Each `onEnter` listener runs at most once per entity for a single mutation. For example, spawning with both `Position` and `Active` triggers one entry for `[Changed(Position), Active]` in either order. While the entity stays active, each separate write to `Position` triggers another entry.
 
 ```js
 const moving = createQuery(Position, Velocity)
@@ -1109,7 +1121,7 @@ for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
 > - **Rows indexed freely**, such as visiting each pair of entities once.
 >
-> In exchange, the query has to match whole tables, so it cannot use sparse traits, `Where` or tracking modifiers, and a sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`.
+> The query has to match whole tables, so it cannot use traits declared sparse, `Where` or tracking modifiers. A sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`. A query's first call can [move rows](#specifying-storage).
 
 #### Select traits on queries for updates
 
@@ -1249,6 +1261,66 @@ world.query(Position, Targeting('*')).each((position, target) => {
 Use what `get` returns right away. It stays on its entity until the next `get` on the same view or the next `add`, `remove` or `destroy`. Writes are detected as with `set`, and a [tuple](#tuples) field is a tuple cursor as in `each`.
 
 `get` assumes the entity is in the query, so check `bodies.has(entity)` when it may not be.
+
+### Systems
+
+A system is a unit of work that reads or updates the world. For example, a movement system updates positions based on velocity and elapsed time.
+
+Your app decides when systems run and in what order. Wrap a function once with `system()` to give it [its own query views](docs/world/introduction.md#systems).
+
+```js
+import { system } from 'koota'
+
+const updateMovement = system((world) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time) => {
+    position.x += velocity.x * time.delta
+    position.y += velocity.y * time.delta
+  })
+})
+
+// Call it like the function it wraps. Extra arguments and the return value pass through
+updateMovement(world)
+```
+
+A schedule can be a system too. Keep the steps private to `schedule.ts` and export the system that runs them.
+
+```ts
+// schedule.ts
+import { system } from 'koota'
+import { updateMovement, updateTime } from './systems'
+
+const steps = [updateTime, updateMovement]
+
+export const runSchedule = system((world, now: number) => {
+  for (const step of steps) step(world, now)
+})
+```
+
+The app owns the clock. A headless loop can call `runSchedule(world, now)` directly. A frontend can call it from a `renderFrame` system before syncing the view. With [Vite HMR](#hot-module-replacement-hmr), add, remove or reorder steps and the next call uses the new schedule.
+
+You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
+
+### Vite plugin
+
+Add [Koota's plugin](docs/frameworks/vite.md) to your Vite 8 config to enable hot module replacement (HMR).
+
+```js
+// vite.config.js
+import { koota } from 'koota/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ plugins: [koota()] })
+```
+
+With React, use `plugins: [react(), koota()]`.
+
+In development, inspect a declaration's [name and source location](docs/frameworks/vite.md#inspecting-a-declaration) with `Position.meta?.name` and `Position.meta?.source`.
+
+#### Hot module replacement (HMR)
+
+[Compatible edits](docs/frameworks/vite.md#what-survives-an-edit) to systems, schedules, actions and traits preserve the running world. Incompatible edits request a restart.
+
+Create the world in a function. Calling `createWorld()` at module scope requires a restart whenever an edit reaches that module, as does removing a live action command. By default, Vite reloads the affected page and leaves worker restarts to the host. [Your app can take over in either environment](docs/frameworks/vite.md#owning-the-restart).
 
 ### Query tips for the curious
 
@@ -1538,6 +1610,7 @@ entity.get(Position)
 
 - An isolated world owns everything it allocates. Nothing global refers to it, so it is freed when you drop the last reference.
 - Each isolated world numbers its entities from zero, so an entity only means something to the world that spawned it.
+- An isolated world keeps the same row order whatever else reads it, unless a reader calls `tables()`.
 - Importing `koota/isolated` removes the methods from the `Entity` type across the whole program. Everything else is imported from `koota` as usual, and the React and Svelte bindings work unchanged.
 - Create all of your worlds from `koota/isolated` or none of them. An entity method called on an entity of an isolated world is not caught, and reaches whichever world from `createWorld` holds that id.
 
@@ -1702,7 +1775,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
+Tuples are nonempty, fixed-length lists of numbers, bigints, strings or booleans. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
 
 #### Structure of Arrays (SoA) - Schema-based traits
 
@@ -1782,7 +1855,7 @@ A trait's storage decides where its records live. Koota chooses between two stra
 - **Table.** Entities with the same table traits share a table and sit in adjacent rows, which makes walks fast. Adding or removing the trait moves the entity's row to another table. Every plain trait starts here.
 - **Sparse.** Records are kept by entity id. Adding or removing the trait moves nothing, and a walk looks up each entity.
 
-Koota moves a trait to sparse storage when tables cost more than they save. That is when entities gain and lose it often, or when a tag held in many combinations splits entities into many small tables. The move happens as part of a spawn, add, removal or destroy that moves a row, never during a walk or another read. It keeps every value and runs no hook. A moved trait moves back when the walks that read it come to cost more than the move saves. A trait that has gone both ways needs more evidence to move again.
+Koota moves a trait to sparse storage when entities keep gaining and losing it, or when combinations of tags split entities into many small tables. Each world chooses for itself, and only as part of a spawn, add, removal or destroy, never because of a walk or a listener. A move keeps every value and fires no hooks, and the trait stays sparse until a query asks for it with `tables()` or the world resets. Declare a trait sparse when you know it comes and goes.
 
 ##### Specifying storage
 
@@ -1798,9 +1871,7 @@ const Position = trait({ x: 0, y: 0 }).setStorage('table')
 IsHovered.storage // 'sparse'
 ```
 
-`tables()` needs all row traits in tables, including filters. It throws if you set any to sparse.
-
-Koota restores table storage as needed and keeps it until the world resets or is destroyed. The move needs a moment when no walk or hook holds rows. A call that arrives while one does throws, and the trait returns once they end.
+`tables()` needs table storage. It moves traits that Koota made sparse back to tables when it can, and throws if you set one to sparse.
 
 #### Trait record
 
@@ -1846,43 +1917,23 @@ type PositionRecord = TraitRecord<typeof Position>
 
 #### Typing traits
 
-Traits can have a schema type passed into its generic. This can be useful if the inferred type is not good enough.
+Koota infers field types from their defaults. Pass a record type to `trait<T>()` when a default such as `null` only describes part of the field's type.
 
 ```ts
-type AttackerSchema = {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
+type AttackState = {
+  stages: { damage: number }[] | null
+  range: [number, number]
 }
 
-const Attacker = trait<AttackerSchema>({
-  continueCombo: null,
-  currentStageIndex: null,
+const Attack = trait<AttackState>({
   stages: null,
-  startedAt: null,
+  range: [0, 0],
 })
 ```
 
-However, this will not work with interfaces without a workaround due to intended behavior in TypeScript: https://github.com/microsoft/TypeScript/issues/15300
-Interfaces can be used with `Pick` to convert the key signatures into something our type code can understand.
+Koota stores `range` as a packed tuple. In `each`, read or write its elements with `attack.range.$0` and `attack.range.$1`.
 
-```ts
-interface AttackerSchema {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
-}
-
-// Pick is required to not get type errors
-const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
-  continueCombo: null,
-  currentStageIndex: null,
-  stages: null,
-  startedAt: null,
-})
-```
+If you declared `AttackState` as an interface, use `trait<Pick<AttackState, keyof AttackState>>(...)` to [give it an implicit index signature](https://github.com/microsoft/TypeScript/issues/15300).
 
 ### Query
 

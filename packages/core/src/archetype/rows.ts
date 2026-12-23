@@ -2,7 +2,12 @@ import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { getColumnPage } from '../storage/stores';
-import { allocateColumns, copySharedRow, growArchetypeColumns } from '../storage/table';
+import {
+  allocateColumns,
+  compileRowSwap,
+  copySharedRow,
+  growArchetypeColumns,
+} from '../storage/table';
 import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
@@ -67,6 +72,7 @@ function growArchetype(archetype: Archetype, capacity: number) {
     for (let i = 0; i < instances.length; i++) {
       if (growArchetypeColumns(instances[i], id, capacity, starts[i])) {
         archetype.columns.fillDefaults = undefined;
+        archetype.columns.swap = undefined;
       }
     }
   }
@@ -85,7 +91,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
     entities[row] = moved;
     const eid = getEntityId(moved);
     graph.rows[eid >>> 10][((eid & 1023) << 1) + 1] = row;
-    if (set.columns.length !== 0) set.swap(set.columns, id, last, row);
+    if (set.columns.length !== 0) (set.swap ?? compileRowSwap(set, id))(last, row);
   }
   const { clears, clearStores } = set;
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);
@@ -211,24 +217,30 @@ export function moveRows(
  * A dying entity is in no query from here on, while it keeps its row for now. Its archetype is
  * told, since nothing lists the entity.
  */
-export function holdDyingRow(graph: ArchetypeGraph, entity: Entity) {
-  const archetype = getArchetype(graph, entity);
+export function holdDyingRow(graph: ArchetypeGraph, entity: Entity, archetype: Archetype) {
   graph.leaving = entity;
   graph.leavingId = getEntityId(entity);
   archetype.version++;
   graph.revision++;
 }
 
-/** A destroyed entity gives up its row and is no longer the one that is leaving. */
-export function releaseRow(graph: ArchetypeGraph, eid: number) {
-  if (graph.leavingId !== -1) {
-    graph.leaving = undefined;
-    graph.leavingId = -1;
-  }
+/**
+ * The dying entity gives up the row it kept and is no longer the one that is leaving. A hook that
+ * throws after that brings it here again, without a row.
+ */
+export function releaseDyingRow(graph: ArchetypeGraph, entity: Entity) {
+  graph.leaving = undefined;
+  graph.leavingId = -1;
+  const eid = getEntityId(entity);
+  const id = readArchetypeId(graph.rows, eid);
+  if (id !== 0) releaseRow(graph, graph.byId[id], eid);
+}
+
+/** A destroyed entity gives up its row in the archetype given, which is the one it is in. */
+export function releaseRow(graph: ArchetypeGraph, archetype: Archetype, eid: number) {
   const rows = graph.rows[eid >>> 10];
   const slot = (eid & 1023) << 1;
-  if (rows[slot] === 0) return;
-  removeRow(graph, graph.byId[rows[slot]], rows[slot + 1]);
+  removeRow(graph, archetype, rows[slot + 1]);
   rows[slot] = 0;
   rows[slot + 1] = 0;
   graph.revision++;

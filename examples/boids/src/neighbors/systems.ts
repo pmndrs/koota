@@ -1,15 +1,15 @@
-import type { Entity, World } from 'koota';
+import { system, type Entity } from 'koota';
 import { vec3 } from 'math';
 import { flockSettings } from '../boids/config';
 import { neighborActions } from './actions';
 import { buildNeighborGrid } from './grid';
 import { NeighborGrid } from './traits';
 
-export function rebuildNeighborGrid(world: World) {
+export const rebuildNeighborGrid = system((world) => {
   world.set(NeighborGrid, buildNeighborGrid(world, flockSettings.neighborRadius));
-}
+});
 
-export function updateNeighbors(world: World) {
+export const updateNeighbors = system((world) => {
   const { boids, cells, radius } = world.get(NeighborGrid)!;
   const maxNeighbors = Math.floor(flockSettings.maxNeighbors);
   const neighbors = neighborActions(world);
@@ -40,4 +40,4 @@ export function updateNeighbors(world: World) {
 
     neighbors.set(boid.entity, next);
   }
-}
+});

@@ -2,18 +2,26 @@ import type { SparseSet } from '@koota/collections';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
-import { isModifier, isSelectionModifier, resolveTargetQuery, sameParams } from '../query/query';
+import {
+  forbiddenWorldTraits,
+  isModifier,
+  isSelectionModifier,
+  resolveTargetQuery,
+  sameParams,
+} from '../query/query';
 import type { QueryParameter, TableRow } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
+import type { SystemScope } from '../system/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { storageEpoch } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import type { EntityView } from './entity-view';
 import type { Projection, TraitProjection, ViewBinding, ViewScope } from './types';
 
 /** Handle-only snapshots need no world-specific stores or cached view. */
-const entityBinding: ViewBinding = {
+export const entityBinding: ViewBinding = {
   walkBuffers: [],
   walkDepth: 0,
   params: [],
@@ -33,6 +41,7 @@ const entityBinding: ViewBinding = {
   untracked: -1,
   chained: false,
   filter: null,
+  system: null,
 };
 
 /**
@@ -49,7 +58,7 @@ export function refreshViewBinding(binding: ViewBinding) {
   for (let i = 0; i < projection.length; i++) {
     const part = projection[i];
     if (!('instance' in part)) continue;
-    if (part.storage !== part.instance.trait[$internal].storageKey) moved = true;
+    if (part.storage !== part.instance.context.storageKey) moved = true;
   }
   const chained = scope !== null && scope.nodes !== null;
   const filter = scope === null ? null : scope.rowFilter;
@@ -71,11 +80,33 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.iterators = null;
 }
 
-/** A scope caches a binding for each distinct projection. A list binds without one. */
-export function ensureViewBinding(
+/** Repeated queries reuse the same parameter list. Check its identity before comparing projections. */
+export function bindQueryView(
+  ctx: WorldContext,
+  scope: ViewScope,
+  params: QueryParameter[]
+): ViewBinding {
+  const system = ctx.system;
+  const cache = scope.viewBindings;
+  for (let i = 0; i < cache.length; i++) {
+    const binding = cache[i];
+    if (binding.system === system && binding.params === params) return binding;
+  }
+  return ensureViewBinding(ctx, scope, params, system);
+}
+
+/** A selection inherits its source's scope, even when another system makes the selection. */
+export function selectViewBinding(view: EntityView, params: QueryParameter[]): ViewBinding {
+  const { scope, system } = view.binding;
+  return ensureViewBinding(view.ctx, scope, params, system);
+}
+
+/** A query caches one binding per system and projection. An ordered relation owns its list. */
+function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
-  params: QueryParameter[]
+  params: QueryParameter[],
+  system: SystemScope | null
 ): ViewBinding {
   if (
     scope === null &&
@@ -90,7 +121,9 @@ export function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (matchesViewBinding(ctx, scope, params, binding)) return binding;
+      if (binding.system === system && matchesViewBinding(ctx, scope, params, binding)) {
+        return binding;
+      }
     }
   }
   const binding: ViewBinding = {
@@ -113,6 +146,7 @@ export function ensureViewBinding(
     untracked: -1,
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
+    system,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
@@ -142,19 +176,29 @@ export function matchesViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          const instance = getTraitInstance(ctx.traitInstances, absent[t]);
+          if (
+            instance === undefined ||
+            projection[argument++] !== internProjection(instance, 'globalAbsent')
+          )
+            return false;
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         if (projection[argument++] !== param) return false;
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = getTraitInstance(ctx.traitInstances, trait);
           const mode = row ? 'read' : read ? 'globalRead' : 'global';
@@ -205,20 +249,26 @@ function fillViewBinding(
       continue;
     }
     if (isModifier(param)) {
-      if (param.type === 'not') continue;
+      if (param.type === 'not') {
+        const absent = forbiddenWorldTraits(param);
+        for (let t = 0; t < absent.length; t++) {
+          projection.push(internProjection(ensureTraitInstance(ctx, absent[t]), 'globalAbsent'));
+          targets.push(undefined);
+        }
+        continue;
+      }
       if (isSelectionModifier(param)) {
         projection.push(param);
         targets.push(undefined);
         continue;
       }
       if (isGlobalModifier(param) || isReadModifier(param)) {
-        // A Read holds terms, each a trait of the row or a Global. A bare Global is its own term.
+        // A Read holds traits of the row and Globals of one trait. A bare Global holds its traits.
         const read = isReadModifier(param);
-        const count = read ? param.inputs.length : 1;
-        for (let t = 0; t < count; t++) {
-          const term = read ? param.inputs[t] : param;
-          const row = typeof term === 'function';
-          const trait = row ? term : term.inputs[0];
+        for (let t = 0; t < param.inputs.length; t++) {
+          const term = param.inputs[t];
+          const row = read && typeof term === 'function';
+          const trait = typeof term === 'function' ? term : term.inputs[0];
           if (row && trait[$internal].type === 'tag') continue;
           const instance = ensureTraitInstance(ctx, trait);
           // A read trait is walked with the row but is none of the traits a walk may write. A
@@ -275,6 +325,13 @@ function bindPairProjection(
   binding.targets.push(matches);
 }
 
+/** Whether an entry concerns a trait of the world, for its value or for its absence. */
+export function isWorldProjection(part: Trait | Projection): part is TraitProjection {
+  if (typeof part === 'function') return false;
+  const { type } = part;
+  return type === 'global' || type === 'globalRead' || type === 'globalAbsent';
+}
+
 const projections = new WeakMap<
   TraitInstance,
   { [M in TraitProjection['type']]?: TraitProjection }
@@ -288,7 +345,7 @@ const projections = new WeakMap<
 function internProjection(instance: TraitInstance, mode: TraitProjection['type']): TraitProjection {
   let modes = projections.get(instance);
   if (modes === undefined) projections.set(instance, (modes = {}));
-  const storage = instance.trait[$internal].storageKey;
+  const storage = instance.context.storageKey;
   const entry = modes[mode];
   if (entry !== undefined && entry.storage === storage) return entry;
   return (modes[mode] = { instance, type: mode, storage } as TraitProjection);

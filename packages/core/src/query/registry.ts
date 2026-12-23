@@ -12,6 +12,7 @@ import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import { watchWrites } from '../trait/membership';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -20,7 +21,13 @@ import { recheckQuery } from './updates';
 import { matchesQuery, matchesQueryWithFilters } from './matching';
 import { addEntityToQuery, clearQueryResults } from './membership';
 
-import { createQueryHash, isSelectionModifier, isStableParameter } from './query';
+import {
+  createQueryHash,
+  isSelectionModifier,
+  isStableParameter,
+  isWorldTerm,
+  namesOnlyWorld,
+} from './query';
 import {
   bindDirectTargetFilter,
   bindTargetFilter,
@@ -29,7 +36,12 @@ import {
 } from './reconciliation';
 import { findQuerySource, readQueryEntities, stampMembership } from './sources';
 import { compileQueryTerms } from './terms';
-import { consumeTrackingBatch, createTrackingReader, matchesTrackingQuery } from './tracking';
+import {
+  consumeTrackingBatch,
+  createTrackingReader,
+  endUnreadStamps,
+  matchesTrackingQuery,
+} from './tracking';
 import type {
   InlineQueryNode,
   Query,
@@ -37,6 +49,10 @@ import type {
   QueryParameter,
   ResolvedRelationFilter,
 } from './types';
+
+function addsNoMembership(param: QueryParameter): boolean {
+  return isSelectionModifier(param) || isWorldTerm(param);
+}
 
 export function registerQuery<T extends QueryParameter[]>(
   ctx: WorldContext,
@@ -46,8 +62,8 @@ export function registerQuery<T extends QueryParameter[]>(
     version: 0,
     ctx,
     // Views keep the full selection. Matching and tracking depend only on membership terms.
-    parameters: parameters.some(isSelectionModifier)
-      ? parameters.filter((param) => !isSelectionModifier(param))
+    parameters: parameters.some(addsNoMembership)
+      ? parameters.filter((param) => !addsNoMembership(param))
       : parameters,
     identifierFilters: undefined,
     hash: '',
@@ -86,17 +102,16 @@ export function registerQuery<T extends QueryParameter[]>(
     stampBase: 0,
     sequence: null,
     counted: 0,
-    walks: 0,
     usesTables: false,
-    reviewWalks: 16,
     countedAt: -1,
     traitless: false,
+    ofWorld: namesOnlyWorld(parameters),
     viewBindings: [],
   };
 
   const checksTraitless = compileQueryTerms(ctx, query);
   query.traitless = checksTraitless;
-  query.hash = createQueryHash(query.parameters);
+  query.hash = createQueryHash(parameters);
   // A trait registration hook can build the same query while its terms are being compiled.
   const registered = ctx.queriesHashMap.get(query.hash);
   if (registered !== undefined) return registered;
@@ -130,6 +145,7 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
   if (query.isTracking) {
     // A tracking query starts to keep what it would report now, so an exit can be told too.
     query.watched = true;
+    ensureQueryInputs(query);
     const { dense, aliveCount } = ctx.entityIndex;
     for (let i = 0; i < aliveCount; i++) {
       if (matchesTrackingQuery(ctx, query, dense[i])) query.entities.add(dense[i]);
@@ -143,6 +159,7 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
       for (let g = 0; g < bitmasks.length; g++) {
         for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
           const watchers = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].changeWatchers;
+          if (watchers.includes(query)) continue;
           watchers.push(query);
           cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
         }
@@ -188,6 +205,16 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
   const rest = list.filter((other) => other !== query);
   if (rest.length === 0) queries!.delete(pair.target);
   else queries!.set(pair.target, rest);
+}
+
+/** Collect a batch when several inputs can report the same entity. */
+function ensureQueryInputs(query: QueryInstance) {
+  query.inputs ??= {
+    depth: 0,
+    query,
+    subjects: undefined,
+    tracked: query.isTracking ? [] : undefined,
+  };
 }
 
 /** Subscribe to the inputs that can change this result and find the narrowest source of candidates. */
@@ -236,11 +263,12 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
             'Koota: 32 Where queries read the same trait, and every write to it checks each one. A predicate written inline registers a new query on every call. Define the predicate once and reuse it.'
           );
         }
-        // Walks start to report their writes to the trait.
-        ctx.trackingRevision++;
+        watchWrites(ctx, instance);
         (query.cleanup ??= []).push(() => {
           queries.splice(queries.indexOf(query), 1);
-          if (queries.length === 0) instance.valueQueries = null;
+          if (queries.length !== 0) return;
+          instance.valueQueries = null;
+          syncTraitQuiet(instance);
         });
       }
     }
@@ -258,7 +286,6 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     }
   }
 
-  // A tracking query exposes one set while it collects the next batch in the other.
   query.exposed = query.isTracking ? new SparseSet() : query.entities;
 
   // Spawn resets tracking queries and adds entities that satisfy a query without traits.
@@ -271,14 +298,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
   // Entities already related to a concrete target are the only candidates such a query can match.
   let targetCandidates: readonly Entity[] | undefined;
 
-  if (relationFilters.length) {
-    query.inputs = {
-      depth: 0,
-      query,
-      subjects: undefined,
-      tracked: undefined,
-    };
-  }
+  if (relationFilters.length) ensureQueryInputs(query);
   for (let k = 0; k < relationFilters.length; k++) {
     const pair = relationFilters[k];
     const relationTrait = pair.relation[$internal].trait;
@@ -475,15 +495,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
-    // A trait nobody tracks stops hearing of its events, so its stamps end here and start over
-    // with the next reader.
-    if (
-      instance.trackingQueries.length === 0 &&
-      instance.valueQueries === null &&
-      instance.stamps !== null
-    ) {
-      instance.stamps = null;
-    }
+    endUnreadStamps(instance);
     syncTraitQuiet(instance);
   }
   const filters = query.filters?.pairs ?? [];

@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 import { ballActions } from '../../balls/actions';
 import { Ball, Bounds, Position } from '../../balls/traits';
 import { inputActions } from '../../input/actions';
-import { schedule } from './schedule';
-import { BallElement } from './traits';
+import { renderFrame } from '../schedule';
+import { BallElement } from '../traits';
 
 export function Balls() {
   const world = useWorld();
@@ -20,7 +20,7 @@ export function Balls() {
       world.set(Bounds, { width: window.innerWidth, height: window.innerHeight });
     }
     function frame(now: number) {
-      for (const system of schedule) system(world, now);
+      renderFrame(world, now);
       frameId = requestAnimationFrame(frame);
     }
     window.addEventListener('resize', resize);

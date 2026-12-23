@@ -40,7 +40,8 @@ export function ensureSharedStore(trait: Trait): unknown {
       (mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0
         ? undefined
         : pages[eid >>> 10][eid & 1023];
-    if (context.set === writeAoS) {
+    // A trait the world moved here from the tables still has its table writer on the definition.
+    if ((context.compiled.sparse ?? context).set === writeAoS) {
       write = (eid, value) => {
         if ((mask.table[eid >>> 10][(eid & 1023) << 2] & mask.bit) === 0) return;
         pages[eid >>> 10][eid & 1023] = value;

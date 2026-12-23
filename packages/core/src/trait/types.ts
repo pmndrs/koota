@@ -3,8 +3,8 @@ import type { Entity } from '../entity/types';
 import type { Hook } from '../hook/types';
 import type { Identifier, IdentifierIndex, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { MachineContext, MachineInstance } from '../machine/types';
-import type { NumericDescriptor, NumericInfo } from '../storage/numeric';
 import type {
   GlobalModifier,
   QueryInstance,
@@ -22,9 +22,11 @@ import type {
 import type {
   AoSFactory,
   CursorCompiler,
+  FieldValue,
   ReadonlySchemaCursor,
   RequiredField,
   RowAccessors,
+  TableAccessors,
   Schema,
   SchemaCursor,
   Store,
@@ -115,6 +117,10 @@ export type TraitKind = 'trait' | 'machine' | 'relation' | 'identifier';
 
 export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> & {
   readonly id: number;
+  /** For a replaceable schema, the definition whose accessors are currently in use. */
+  readonly schemaId?: number;
+  /** Snapshot subscribers can read a migrated record without a gameplay change event. */
+  readonly schemaListeners?: Set<() => void>;
   readonly sharedMask: SharedMaskSlot;
   /**
    * For a trait stored by entity id, the one store every world that shares entity ids uses.
@@ -129,27 +135,12 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly storage: TraitStorage;
   /** The storage is declared, which is final. Any other is chosen by the trait domain. */
   readonly pinned: boolean;
+  /** The accessors compiled for each storage, made when first needed and shared by every world. */
+  readonly compiled: { table: TableAccessors | undefined; sparse: TraitAccessors<S> | undefined };
   /** Stands for the trait's current storage. What is compiled for that storage is kept under it. */
   readonly storageKey: object;
-  /**
-   * How often the trait has changed storage. Each time out of the tables and back raises what
-   * its next moves have to show.
-   */
-  readonly moves: number;
-  /**
-   * What worlds that have since been reset or destroyed learned about the trait: what storing it
-   * by entity id saved and cost them in nanoseconds, and how often it was removed.
-   */
-  readonly saved: number;
-  readonly cost: number;
-  readonly removes: number;
-  /** The review of the trait's storage that waits for a world to be at rest, made on first use. */
-  readonly review: (() => boolean | void) | undefined;
-  /**
-   * The worlds that have registered the trait, which a change of storage has to reach. Held
-   * weakly, since a world with ids of its own is collected once it is dropped.
-   */
-  readonly worlds: WeakRef<WorldContext>[];
+  /** The automatic storage review of the trait, made once. */
+  readonly review: ((ctx: WorldContext) => void) | undefined;
   /** What fills and empties a row of a trait stored in tables, compiled from its schema. */
   readonly rowAccessors: RowAccessors | undefined;
   /** A plain trait with constant defaults can initialize a row without running user code. */
@@ -159,9 +150,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   valueModifiers: WeakMap<ValuePredicate, WhereModifier> | undefined;
   /** The one Global term for this trait, created on first use. */
   globalModifier: GlobalModifier | undefined;
-  /** The Read of this trait alone and the Read of its Global alone, created on first use. */
+  /** The Read of this trait alone, created on first use. */
   readModifier: ReadModifier | undefined;
-  globalReadModifier: ReadModifier | undefined;
   /** Builds a record of the schema defaults, compiled on first use. See record. */
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
@@ -175,11 +165,15 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
 };
 
 export type Trait<TSchema extends Schema = any> = {
+  readonly meta?: DefinitionMeta;
   /** Public read-only ID for fast array lookups */
   readonly id: number;
   /** Defaults for new members. Field names, storage kinds, and tuple lengths are fixed. */
   readonly schema: TSchema;
-  /** Where the trait's records live. A plain trait starts in the tables unless declared otherwise. */
+  /**
+   * The storage declared with setStorage, or 'table' when none is. Each world chooses where it
+   * stores a trait that declares none.
+   */
   readonly storage: TraitStorage;
   /**
    * Sets where the trait's records live and returns the trait. In a table a record sits in the
@@ -214,13 +208,7 @@ type TraitRecordFromSchema<T extends Schema> = T extends AoSFactory
   ? ReturnType<T>
   : T extends Record<string, never>
     ? undefined
-    : {
-        [P in keyof T]: T[P] extends NumericDescriptor
-          ? NumericInfo<T[P]>['value']
-          : T[P] extends (...args: never[]) => unknown
-            ? ReturnType<T[P]>
-            : T[P];
-      };
+    : { [P in keyof T]: FieldValue<T[P]> };
 
 /**
  * The record of a trait.
@@ -276,23 +264,27 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   /**
    * How often a living entity has lost the trait while it was stored in tables, and the count at
    * which its storage is next reviewed. A steady trait is never removed, so it is never reviewed.
+   * The count halves as rounds of the app's schedule pass, from the window of 64 rounds it was
+   * last brought up to date in. A command that removes from many entities notes the count it
+   * started from.
    */
   removes: number;
   reviewAt: number;
-  /**
-   * The membership count when the trait left the tables. Every change of who holds it since then
-   * is a row that would have moved.
-   */
-  movedAt: number;
-  /** The stamps of a trait some tracking query names, or null while none does. */
-  stamps: Stamps | null;
+  removesWindow: number;
+  removesMark: number;
+  /** When each holder last gained the trait. Kept while an Added query reads it. */
+  addedStamps: Stamps | null;
+  /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */
+  changedStamps: Stamps | null;
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;
   /** Whether the trait has no subscriber, listed query, anchor relation, or tracking query. */
   quiet: boolean;
-  /** Whether a write must notify change subscribers or update tracking stamps. */
+  /** Whether a write has a reader: a Changed query, a value filter or a change subscriber. */
   watched: boolean;
+  /** Whether a view sorts by the trait, so a destroyed holder has to advance its version. */
+  sorted: boolean;
   /**
    * Whether the trait is stored in tables, where holding it decides an entity's archetype. This
    * is where code that has a world asks. It follows the definition's storage, which is what code
@@ -319,6 +311,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   marks: RowMarks | null;
   bitflag: number;
   trait: T;
+  /** Accessors and storage decisions belong to the space that owns these rows. */
+  context: TraitContext;
+  /** The context's set, kept here so a write finds it in one load from the instance. */
+  set: TraitContext['set'];
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
@@ -382,12 +378,12 @@ type ExtractTrait<T> = T extends Identifier
 
 /** Maps modifier inputs to the traits they read. A relation gives its trait and a pair gives none. */
 export type ExtractModifierTraits<T extends unknown[]> = T extends [infer First, ...infer Rest]
-  ? First extends RelationPair
+  ? First extends RelationPair | GlobalModifier
     ? ExtractModifierTraits<Rest>
     : [ExtractTrait<First>, ...ExtractModifierTraits<Rest>]
   : T extends []
     ? []
-    : ExtractTrait<Exclude<T[number], RelationPair>>[];
+    : ExtractTrait<Exclude<T[number], RelationPair | GlobalModifier>>[];
 
 export type RelationFilterHooks = {
   added: Hook;
@@ -429,10 +425,7 @@ export type SubscribeTrait<P extends unknown[] = []> = {
 export type TraitInstanceArray = (TraitInstance | undefined)[];
 
 /**
- * For each entity, by entity page, the world's read count when it last gained a trait or a pair
- * and when that was last gained or written. Zero means never.
+ * For each entity, by entity page, the world's read count at its last event of one kind. Zero means
+ * never.
  */
-export type Stamps = {
-  added: Float64Array[];
-  changed: Float64Array[];
-};
+export type Stamps = Float64Array[];

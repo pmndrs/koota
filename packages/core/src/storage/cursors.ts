@@ -1,5 +1,6 @@
 import { compileRowLookup } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
+import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { NumericField } from './numeric';
 import { getStride } from './schema';
@@ -22,8 +23,8 @@ function compileOnce<T>(source: string, bound?: Map<string, unknown>): T {
   let result = compiled.get(source);
   if (result === undefined) {
     result = bound
-      ? new Function(...bound.keys(), source)(...bound.values())
-      : new Function(source)();
+      ? compileFunction(...bound.keys(), source)(...bound.values())
+      : compileFunction(source)();
     compiled.set(source, result);
   }
   return result as T;
@@ -113,7 +114,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       if (Fixed === undefined) {
         const bound = new Map<string, unknown>();
         Fixed = compileOnce<new () => object>(
-          `'use strict';
+          `
           ${createCursorClassSource(bound, 'Fixed', keys, strides, columns, prefix, 'write', true)}
           return Fixed;`,
           bound
@@ -145,7 +146,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       return new Copy();
     },
     readCopy(ctx, index, store, copy) {
-      readCopy ??= new Function(
+      readCopy ??= compileFunction(
         'ctx',
         'index',
         'store',
@@ -173,7 +174,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
         const source = this.compile('record', 'store');
         const bound = new Map<string, unknown>();
         reader = compileOnce<CursorCompiler['createReader']>(
-          `'use strict';
+          `
           ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
           return function (store, visit) {
             var record = new Read();
@@ -198,7 +199,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
           ['createPage', createPage],
         ]);
         tableReader = compileOnce<CursorCompiler['createTableReader']>(
-          `'use strict';
+          `
           ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
           return function (rows, store, visit) {
             var record = new Read();
@@ -313,7 +314,7 @@ function compileCursorSetClass(
 ): new () => CursorSet {
   const bound = new Map<string, unknown>();
   return compileOnce(
-    `'use strict';
+    `
     ${createCursorClassSource(bound, 'Write', keys, strides, columns, prefix, 'write')}
     ${createCursorClassSource(bound, 'Plain', keys, strides, columns, prefix, 'plain')}
     ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
@@ -353,7 +354,7 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
     return fieldAccessors(key, get);
   });
   return compileOnce(
-    `'use strict';
+    `
     function CopyFieldSet() { ${fields.join(' ')} }
     var CopyFields = new CopyFieldSet();
     function Copy() {
@@ -427,7 +428,7 @@ function compileLookupClass(
   slots.push(hidden(`${prefix}p`, '0'), hidden(`${prefix}o`, '0'));
   if (kind === 'write') slots.push(hidden(`${prefix}e`, '0'), hidden(`${prefix}tell`, 'tell'));
   return compileOnce(
-    `'use strict';
+    `
     function LookupFieldSet() { ${accessors.join(' ')} }
     var LookupFields = new LookupFieldSet();
     function Lookup(tell, ${keys.map((_, k) => `l${k}`).join(', ')}) {
@@ -556,7 +557,7 @@ function ensureTupleClass(
     hidden(`${prefix}b`, '0'),
     hidden(`${prefix}p`, '0'),
   ];
-  const source = `'use strict'; ${JSON.stringify(separate)};
+  const source = `${JSON.stringify(separate)};
     function Tuple(c, a) { ${slots.join(' ')} Object.preventExtensions(this); }
     Object.defineProperties(Tuple.prototype, { ${members.join('\n      ')} });
     return Tuple;`;

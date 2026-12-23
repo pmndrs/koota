@@ -4,6 +4,7 @@ import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
+import { markTrackingReader } from '../query/tracking';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -13,17 +14,24 @@ import {
   holdEntityMembership,
   holdTraitMembership,
   holdsTrait,
+  stampTrait,
 } from '../trait/membership';
 import { requestReview } from '../trait/promotion';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, Trait, TraitInstance, TraitTuple } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { isArchetypeQuiet, isTraitQuiet, jumpArchetype, stepArchetype } from './graph';
+import {
+  isArchetypeQuiet,
+  isTraitQuiet,
+  jumpArchetype,
+  stepArchetype,
+  trackingReaderSlots,
+} from './graph';
 import { markRow, unmarkRow } from './marks';
 import { noop } from '../storage/accessors';
 import { ensureRowFillDefaults } from '../storage/table';
 import { getArchetype, getRow, moveRow, moveRows, placeRow } from './rows';
-import type { Archetype, ArchetypeGraph } from './types';
+import type { Archetype, ArchetypeGraph, PlacementCheck, TraitPlacement } from './types';
 
 /** A move in one direction lists nothing for the other. */
 export const NONE: never[] = [];
@@ -112,19 +120,26 @@ export function moveArchetypeEntities(
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
       if (!instance.splits || instance.inArchetype[from.id] === true) continue;
-      const write = instance.trait[$internal].rowAccessors!.write;
+      const write = instance.context.rowAccessors!.write;
       if (write !== undefined) {
         for (let row = first; row < first + count; row++)
           write(instance.store, to.id, row, undefined);
       }
       instance.version++;
     }
+    // A batch counts the same removals as a listener sees, in the order each trait crosses its
+    // threshold within the batch.
+    let reviews: TraitInstance[] | undefined;
     for (let i = 0; i < removed.length; i++) {
       const instance = removed[i];
       if (!instance.splits || instance.inArchetype[from.id] !== true) continue;
-      // Leaving together is one move, so the review that weighs moves counts it once.
-      if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+      instance.removes += count;
+      if (instance.removes >= instance.reviewAt) (reviews ??= []).push(instance);
       dropTableMembership(instance);
+    }
+    if (reviews) {
+      reviews.sort((a, b) => a.reviewAt - a.removes - (b.reviewAt - b.removes));
+      for (const instance of reviews) requestReview(ctx, instance);
     }
   }
 }
@@ -136,7 +151,7 @@ function holdArchetypeTrait(
   length: number,
   instance: TraitInstance
 ) {
-  const add = instance.trait[$internal].add;
+  const add = instance.context.add;
   const { masks, bitflag, store } = instance;
   for (let n = 0; n < length; n++) {
     const entities = archetypes[n].entities;
@@ -151,7 +166,7 @@ function holdArchetypeTrait(
 
 /** Takes a trait stored by entity id from each entity of the archetypes that holds it. */
 function dropArchetypeTrait(archetypes: Archetype[], length: number, instance: TraitInstance) {
-  const remove = instance.trait[$internal].remove;
+  const remove = instance.context.remove;
   const { masks, bitflag, store } = instance;
   for (let n = 0; n < length; n++) {
     const entities = archetypes[n].entities;
@@ -199,7 +214,7 @@ export function addSparseTraits(
 ) {
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
-    const add = instance.trait[$internal].add;
+    const add = instance.context.add;
     if (add !== noop) add(ctx, eid, instance.store, values[i]);
   }
   const pageId = eid >>> 10;
@@ -230,7 +245,7 @@ export function removeSparseTraits(
   const slot = (eid & 1023) << 2;
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
-    const remove = instance.trait[$internal].remove;
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
     instance.masks[pageId][slot] &= ~instance.bitflag;
     instance.membership++;
@@ -313,7 +328,7 @@ function moveRecords(
   let tableAdds = false;
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
-    const context = instance.trait[$internal];
+    const context = instance.context;
     if (!instance.splits) context.add(ctx, eid, instance.store, values[i]);
     else {
       tableAdds = true;
@@ -334,20 +349,20 @@ function moveRecords(
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
       if (!instance.splits) continue;
-      instance.trait[$internal].rowAccessors!.write?.(instance.store, to.id, row, values[i]);
+      instance.context.rowAccessors!.write?.(instance.store, to.id, row, values[i]);
     }
   }
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
-    const remove = instance.trait[$internal].remove;
+    const remove = instance.context.remove;
     if (remove !== noop) remove(eid, instance.store);
   }
 }
 
 /* Only initializers may call user code. Finish them before placing the first row. */
 export function placeWithOneTrait(ctx: WorldContext, entity: Entity, trait: Trait, value: unknown) {
-  const context = trait[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? ensureTraitInstance(ctx, trait);
+  const context = instance.context;
   const graph = ctx.archetypes;
   const eid = getEntityId(entity);
   if (!instance.splits) return placeOneSparseTrait(ctx, entity, instance, value);
@@ -372,7 +387,7 @@ function placeOneSparseTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  instance.context.add(ctx, eid, instance.store, value);
   placeRow(ctx.archetypes, ctx.archetypes.root, entity, eid);
   holdEntityMembership(eid, instance);
   return instance;
@@ -384,69 +399,121 @@ export function holdPlacedTrait(ctx: WorldContext, instance: TraitInstance) {
   holdTraitAdded(batch, instance, undefined);
 }
 
-/** Known traits with constant defaults can be placed together without staging records. */
-export function placeWithTraits(
+/**
+ * Places an entity with the plain traits of a placement, whose configs come first in the list. It
+ * returns whether anyone is to be told, and then the caller holds the traits for its batch.
+ */
+export /* @inline */ function placeWithTraits(
   ctx: WorldContext,
   entity: Entity,
-  traits: ConfigurableTrait[]
+  eid: number,
+  placement: TraitPlacement,
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
 ): boolean {
-  const graph = ctx.archetypes;
-  let archetype = graph.root;
-  let firstSparse = traits.length;
-  for (let i = 0; i < traits.length; i++) {
-    const config = traits[i];
-    if (typeof config !== 'function') return false;
-    const trait = config as Trait;
-    const context = trait[$internal];
-    if (context.kind !== 'trait' || !context.direct) return false;
-    const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) return false;
-    if (!instance.splits) {
-      if (i < firstSparse) firstSparse = i;
-      continue;
+  const { archetype, instances, write } = placement;
+  if (write !== undefined) write(ctx.archetypes, entity, eid, configs, check);
+  else placeTraitRecords(ctx, entity, eid, placement, configs, check);
+  const heard = archetype.instances.length !== instances.length && holdSparseTraits(eid, instances);
+  return (heard || !isArchetypeQuiet(archetype)) && !stampPlacement(ctx, entity, placement);
+}
+
+/**
+ * The caller owns the config list, so each table record can take the place of its config.
+ * Sparse records wait under the reserved id until the row and membership are in place.
+ */
+function placeTraitRecords(
+  ctx: WorldContext,
+  entity: Entity,
+  eid: number,
+  { archetype, instances }: TraitPlacement,
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
+) {
+  const values = configs as unknown[];
+  let i = 0;
+  try {
+    for (; i < instances.length; i++) {
+      const config = configs[i];
+      const value = typeof config === 'function' ? undefined : (config as TraitTuple)[1];
+      const { context, splits, store } = instances[i];
+      if (!splits) context.add(ctx, eid, store, value);
+      else if (value === undefined && context.direct) values[i] = undefined;
+      else values[i] = context.rowAccessors!.init(value);
     }
-    // A trait named twice is rare and goes the long way, where the first config wins.
-    if ((archetype.words[instance.generationId] & instance.bitflag) !== 0) return false;
-    archetype = stepArchetype(graph, archetype, instance);
+    if (check !== undefined) check(entity, configs);
+  } catch (error) {
+    for (let j = 0; j < i; j++) {
+      const instance = instances[j];
+      if (!instance.splits) instance.context.remove(eid, instance.store);
+    }
+    throw error;
   }
 
-  const eid = getEntityId(entity);
-  placeDefaultRow(graph, archetype, entity, eid);
-  const instances = archetype.instances;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
-  const heard = firstSparse < traits.length && placeByEntity(ctx, eid, traits, firstSparse);
-  if (heard || !isArchetypeQuiet(archetype)) holdPlacedTraits(ctx, traits);
+  const row = placeRow(ctx.archetypes, archetype, entity, eid);
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (!instance.splits) continue;
+    instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, values[i]);
+    instance.version++;
+  }
+}
+
+/** Stamps the traits when only unwatched readers care, which leaves nobody to be told. */
+function stampPlacement(
+  ctx: WorldContext,
+  entity: Entity,
+  { instances, archetype }: TraitPlacement
+): boolean {
+  const tabled = archetype.instances;
+  if (tabled.length !== instances.length || ctx.notQueries.length) return false;
+  const slots = trackingReaderSlots(archetype);
+  if (slots === null) return false;
+  stampPlacedTraits(ctx, entity, tabled, slots);
   return true;
 }
 
-function placeDefaultRow(graph: ArchetypeGraph, archetype: Archetype, entity: Entity, eid: number) {
-  const row = placeRow(graph, archetype, entity, eid);
-  if (archetype.columns.columns.length !== 0) {
-    ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
-  }
-}
-
-function holdPlacedTraits(ctx: WorldContext, traits: ConfigurableTrait[]) {
-  for (let i = 0; i < traits.length; i++) {
-    if (traits.indexOf(traits[i]) !== i) continue;
-    holdPlacedTrait(ctx, getTraitInstance(ctx.traitInstances, traits[i] as Trait)!);
-  }
-}
-
-/** Place the sparse traits after the row exists and report whether any have listeners. */
-function placeByEntity(ctx: WorldContext, eid: number, traits: ConfigurableTrait[], first: number) {
+/** Records the sparse traits once the row exists and reports whether any have listeners. */
+function holdSparseTraits(eid: number, instances: TraitInstance[]): boolean {
   let heard = false;
-  for (let i = first; i < traits.length; i++) {
-    const trait = traits[i] as Trait;
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
     if (instance.splits) continue;
-    // Named twice, the first config has stored its value and the entity holds the trait.
-    if (holdsTrait(ctx, eid, instance)) continue;
-    trait[$internal].add(ctx, eid, instance.store, undefined);
     holdEntityMembership(eid, instance);
     if (!isTraitQuiet(instance)) heard = true;
   }
   return heard;
+}
+
+/** Places a row and fills in the constant defaults of its traits. */
+/* @inline */ function placeDefaultRow(
+  graph: ArchetypeGraph,
+  archetype: Archetype,
+  entity: Entity,
+  eid: number
+) {
+  const row = placeRow(graph, archetype, entity, eid);
+  if (archetype.columns.columns.length !== 0) {
+    ensureRowFillDefaults(archetype.columns, archetype.instances, archetype.id)(row);
+  }
+  return row;
+}
+
+/** The completed row holds each trait once. Unwatched readers only need the addition stamps. */
+function stampPlacedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  slots: number[]
+) {
+  const eid = getEntityId(entity);
+  for (let i = 0; i < instances.length; i++) {
+    stampTrait(ctx, instances[i], eid, 'add');
+  }
+  for (let i = 0; i < slots.length; i += 2) {
+    const queries = instances[slots[i]].trackingQueries;
+    markTrackingReader(queries[slots[i + 1]], eid);
+  }
 }
 
 /** Whether every trait of a move is stored in tables, so the archetype answers for all of them. */
@@ -505,7 +572,7 @@ export function addTableTrait(
   value: unknown
 ) {
   const graph = ctx.archetypes;
-  const traitCtx = instance.trait[$internal];
+  const traitCtx = instance.context;
   const accessors = traitCtx.rowAccessors!;
   // A tag stores nothing, so it has no record to make or write.
   const write = accessors.write;
@@ -539,7 +606,7 @@ export function addEntityTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.trait[$internal].add(ctx, eid, instance.store, value);
+  instance.context.add(ctx, eid, instance.store, value);
   holdEntityMembership(eid, instance);
 
   if (
@@ -585,7 +652,7 @@ export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: Tr
 /** The references the value holds are let go where it stands and the mask records the loss. */
 export function removeEntityTrait(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const eid = getEntityId(entity);
-  const remove = instance.trait[$internal].remove;
+  const remove = instance.context.remove;
   if (remove !== noop) remove(eid, instance.store);
   dropEntityMembership(eid, instance);
 

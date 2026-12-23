@@ -1,12 +1,13 @@
 import type { ArchetypeGraph } from '../archetype/types';
-import type { ActionInstance } from '../actions';
+import type { ActionInstance } from '../actions/actions';
 import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $internal } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { weighRowWalks } from '../query/archetypes';
+import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type {
@@ -21,6 +22,7 @@ import type {
   Table,
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
+import type { SystemScope } from '../system/types';
 import type {
   ConfigurableTrait,
   ExtractSchema,
@@ -33,11 +35,14 @@ import type {
   TraitRecord,
   TraitValue,
 } from '../trait/types';
+import type { SpawnPlans } from '../entity/spawn-plan';
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
   /** Which sets of traits exist in this world and which one each entity holds. */
   archetypes: ArchetypeGraph;
+  /** How new entities get what their spawns name, kept by the entity domain. */
+  spawnPlans: SpawnPlans;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with
@@ -49,10 +54,12 @@ export type WorldContext = {
   traitInstances: (TraitInstance | undefined)[];
   /** Trait instances by mask generation and bit index, so a mask word can be walked back to its traits. */
   traitsByBit: TraitInstance[][];
-  /** By mask group, the bits of the traits that have had a remove subscriber. Empty until the first one. */
-  observedRemovals: number[];
+  /** What the loss of each trait owes and the listener revision it holds for. See trait/membership.ts. */
+  removalWords: number[];
+  removalWordsAt: number;
   traits: Set<Trait>;
-  relations: Relation<Trait>[];
+  /** Registered relations in definition order. */
+  relations: TraitInstance[];
   queriesHashMap: Map<string, QueryInstance>;
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
@@ -60,6 +67,14 @@ export type WorldContext = {
   walkBuffers: IterationBuffers[];
   walkDepth: number;
   actionInstances: (ActionInstance | undefined)[];
+  /** The innermost system running on this world. */
+  system: SystemScope | null;
+  /**
+   * How many rounds of the app's schedule have ended, and the round each system last changed rows
+   * in, by the system's id. A round ends when a system that changed rows in it does so again.
+   */
+  round: number;
+  systemRounds: number[];
   /** Tracking queries, and static queries that an entity holding no traits satisfies. */
   notQueries: QueryInstance[];
   /** The queries that keep no list. Each is told of every new archetype. */
@@ -73,6 +88,14 @@ export type WorldContext = {
   moveFlips: number[];
   /** What the entity being destroyed held when its destroy began, by mask generation. */
   dyingHeld: number[];
+  /** The traits of that entity in the order of definition. Entries past its own are left over. */
+  dyingTraits: TraitInstance[];
+  /** Length of the ordered prefix in dyingTraits, or zero when the table alone suffices. */
+  dyingCount: number;
+  /** Machines, relations and identifiers finish their writes before any query exits. */
+  dyingNeedsBatch: boolean;
+  /** At least one relation on the dying entity cascades to its targets. */
+  dyingOwnsTargets: boolean;
   /** Number of queries with subscriptions or dependent queries. A trait instance counts its own. */
   subscribedQueryCount: number;
   /** The only entity whose base queries can change, null for several, undefined outside a batch. */
@@ -87,8 +110,8 @@ export type WorldContext = {
    */
   trackingRevision: number;
   /**
-   * How many times a tracking query has run or been created. A stamped trait records this count
-   * at each event, so a reader can tell what happened since it last looked.
+   * Creating a tracking reader or scanning its candidates advances this count. Events record
+   * the current count so each reader can tell what happened since its last scan.
    */
   reads: number;
   /** Queries indexed by target entity page and offset. */
@@ -102,8 +125,10 @@ export type WorldContext = {
   reservedKeyCount: number;
   /** Parents the commands in the log give their entities, by the id of the scoping relation's trait. */
   pendingScopes: (Map<Entity, Entity> | undefined)[];
-  /** Set when a command or a settled callback is queued, so a scope end reads one field. */
+  /** Set when work is queued, so a scope end reads one field. */
   unsettled: boolean;
+  /** A fragmentation review can move rows between commands, before the whole log settles. */
+  pendingGraphReview: RestWork | undefined;
   /** Work waiting for the world to be at rest. Command runs it after the outermost scope. */
   atRest: RestWork[];
   /**
@@ -112,8 +137,6 @@ export type WorldContext = {
    */
   atChange: RestWork[];
   changeMark: number;
-  /** A weak reference to this context, made once, for the lists that must not keep the world. */
-  ref: WeakRef<WorldContext> | null;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */
@@ -126,7 +149,7 @@ export type WorldContext = {
   entitySubscribedInstances: Set<TraitInstance>;
   /** Open defer scopes. Structural changes join the command log while it is nonzero. See command/buffer.ts. */
   deferDepth: number;
-  /** How many of the open scopes are world.defer calls, which hold no row themselves. */
+  /** How many open scopes only queue commands and hold no rows themselves. */
   scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
@@ -135,8 +158,8 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
-  /** What the world's queries have to say about where a trait is stored. */
-  weighRowWalks: typeof weighRowWalks;
+  /** Whether a query of the world that took whole tables names a trait. */
+  holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
@@ -148,6 +171,7 @@ export type WorldContext = {
 type SubscribeWorldTrait = SubscribeTrait & SubscribeTrait<[entity: Entity]>;
 
 export type World = {
+  readonly meta?: DefinitionMeta;
   readonly id: number;
   readonly entities: Entity[];
   readonly traits: Set<Trait>;

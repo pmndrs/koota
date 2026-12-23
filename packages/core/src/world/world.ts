@@ -1,7 +1,8 @@
 import { createArchetypeGraph } from '../archetype/graph';
-import { keepEvidence, requestGraphFragmentationReview } from '../trait/promotion';
+import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
+import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
@@ -30,7 +31,7 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
-import { weighRowWalks } from '../query/archetypes';
+import { holdsInTables } from '../query/archetypes';
 import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
@@ -106,7 +107,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     pageLimit: 0,
     traitInstances: [],
     traitsByBit: [],
-    observedRemovals: [],
+    removalWords: [],
+    removalWordsAt: -1,
     traits: new Set<Trait>(),
     relations: [],
     queriesHashMap: new Map(),
@@ -115,6 +117,9 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     walkBuffers: [],
     walkDepth: 0,
     actionInstances: [],
+    system: null,
+    round: 0,
+    systemRounds: [],
     notQueries: [],
     unlistedQueries: [],
     tableHandles: [],
@@ -122,6 +127,10 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     destroyId: 0,
     moveFlips: [],
     dyingHeld: [],
+    dyingTraits: [],
+    dyingCount: 0,
+    dyingNeedsBatch: false,
+    dyingOwnsTargets: false,
     subscribedQueryCount: 0,
     queryRoot: undefined,
     pendingQueries: [],
@@ -136,10 +145,10 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     reservedKeyCount: 0,
     pendingScopes: [],
     unsettled: false,
+    pendingGraphReview: undefined,
     atRest: [],
     atChange: [],
     changeMark: 0,
-    ref: null,
     destroyQueue: [],
     targetFlags: [],
     destroying: undefined,
@@ -149,12 +158,13 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     deferDepth: 0,
     scopeDepth: 0,
     writeBatch: createWriteBatch(),
+    spawnPlans: createSpawnPlans(),
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
-    weighRowWalks,
+    holdsInTables,
     relocateQueries,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
@@ -162,7 +172,13 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
-  ctx.entityIndex = createEntityIndex(allocator, ctx, initEntityPage);
+  ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
+  ctx.entityIndex = createEntityIndex(
+    allocator,
+    ctx,
+    initEntityPage,
+    requestGraphFragmentationReview
+  );
   ctx.worldEntity = spawnWorldEntity(ctx);
 
   return ctx;
@@ -309,7 +325,9 @@ const worldMethods: ThisType<World> = {
               return held[sharedRows[page][(target << 22) >>> 21]] === true;
             }
             const mask = (trait as Trait)[$internal].sharedMask;
-            return !!(mask.table[page][(target << 22) >>> 20] & mask.bit);
+            const byEntity = (mask.table[page][(target << 22) >>> 20] & mask.bit) !== 0;
+            if (byEntity || held === undefined || mask.tables === 0) return byEntity;
+            return held[sharedRows[page][(target << 22) >>> 21]] === true;
           }
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
@@ -352,12 +370,12 @@ const worldMethods: ThisType<World> = {
       return getOtherForm(ctx, first, second, out);
     }
     if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
-      if (ctx.traitInstances[(second as Trait).id] === undefined) return undefined;
+      const data = ctx.traitInstances[(second as Trait).id];
+      if (data === undefined) return undefined;
       const eid = getEntityId(first);
+      // A trait can move to sparse storage in one world and stay in tables in another.
       const moved = (second as EntityAccess)[$movedRead];
-      if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
-        return moved(eid, out);
-      }
+      if (moved !== undefined && !data.splits) return moved(eid, out);
       const read = (second as EntityAccess)[$read];
       if (read !== undefined) return read(eid, out);
     }
@@ -377,12 +395,11 @@ const worldMethods: ThisType<World> = {
       if (write !== undefined) {
         const next =
           typeof value === 'function'
-            ? resolveSharedSetValue(second as EntityAccess, eid, value)
+            ? resolveSharedSetValue(second as EntityAccess, eid, data.splits, value)
             : value;
         const moved = (second as EntityAccess)[$movedWrite];
-        if (moved !== undefined && (second as EntityAccess)[$movedSparse] === true) {
-          moved(eid, next);
-        } else write(eid, next);
+        if (moved !== undefined && !data.splits) moved(eid, next);
+        else write(eid, next);
         data.version++;
         if (flagChanged !== false && data.watched) {
           notifyChangeSubscribers(ctx, first, data, undefined);
@@ -514,12 +531,12 @@ function releaseIsolatedStores(ctx: WorldContext) {
 function clearWorld(ctx: WorldContext, recreate: boolean) {
   beginDefer(ctx);
   try {
+    ctx.pendingGraphReview = undefined;
     ctx.atRest.length = 0;
     ctx.atChange.length = 0;
     ctx.reservedKeys = [];
     ctx.reservedKeyCount = 0;
     ctx.pendingScopes = [];
-    keepEvidence(ctx);
     if (!canBatchDestroy(ctx)) {
       let checkSettled = ctx.settledCallbacks !== undefined;
       const worldEntity = ctx.worldEntity!;
@@ -546,20 +563,22 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       releaseSharedRecords(ctx.traits, ctx.traitInstances, ctx.entityIndex.ownedPages);
       releaseArchetypes(ctx.archetypes, ctx.entityIndex.ownedPages);
       // Every shared world registers IsExcluded for its world entity.
-      releaseMaskSlots(ctx.traits, IsExcluded[$internal].sharedMask.users === 1);
+      releaseMaskSlots(ctx.traits, ctx.traitInstances, IsExcluded[$internal].sharedMask.users === 1);
       // Reset leases its pages again and grows the new tables to match.
       if (recreate) ctx.pageLimit = 0;
     } else releaseIsolatedStores(ctx);
     ctx.entityMasks = [];
     ctx.traitsByBit = [];
-    ctx.observedRemovals = [];
+    ctx.removalWords = [];
+    ctx.removalWordsAt = -1;
 
     // A destroyed isolated world discards its allocator, so no page will be leased again.
     if (shared || recreate) releaseOwnedPages(ctx.entityIndex);
     ctx.entityIndex = createEntityIndex(
       recreate ? ctx.entityIndex.allocator : closedAllocator,
       ctx,
-      initEntityPage
+      initEntityPage,
+      requestGraphFragmentationReview
     );
 
     for (const query of ctx.queriesHashMap.values()) {
@@ -571,6 +590,12 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     }
 
     clearTraitInstances(ctx);
+    ctx.dyingTraits.length = 0;
+    ctx.dyingCount = 0;
+    ctx.dyingHeld.length = 0;
+    ctx.round = 0;
+    ctx.systemRounds = [];
+    clearSpawnPlans(ctx.spawnPlans);
     if (recreate) {
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(
@@ -578,6 +603,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
         ctx.pageLimit
       );
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
+      ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
       ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     } else {

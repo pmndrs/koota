@@ -7,6 +7,9 @@ export const $internal = Symbol.for('koota.internal');
  */
 export const $stable = Symbol.for('koota.stable');
 
+/** A live query exposes the immutable key for its current terms. */
+export const $querySnapshot = Symbol.for('koota.querySnapshot');
+
 /** Whether a parameter is the same object on every call. A definition is a function and always is. */
 export /* @inline @pure */ function isStable(param: unknown): boolean {
   return typeof param === 'function' || (param as { [$stable]?: boolean } | null)?.[$stable] === true;
@@ -16,9 +19,9 @@ export /* @inline @pure */ function isStable(param: unknown): boolean {
  * Set on a trait once a world with entity methods registers it: a reader, writer, table
  * membership list, and sparse flag. They sit on the trait itself and are written once in a
  * uniform order so every trait shares one V8 hidden class and keeps constant-field tracking.
- * When a table trait promotes to sparse storage, its new slots are written once onto the
- * separate moved symbols so unpromoted traits never lose constant-field tracking. The last of
- * them turns false if the trait comes back to the tables, and the moved slots are passed over.
+ * When a world first stores a table trait by entity id, the trait's sparse slots are written once
+ * onto the separate moved symbols, so every other trait keeps constant-field tracking. No slot is
+ * written again.
  */
 export const $read = Symbol.for('koota.read');
 export const $write = Symbol.for('koota.write');

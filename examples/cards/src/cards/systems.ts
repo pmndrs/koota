@@ -1,11 +1,11 @@
-import { Not, R, type World } from 'koota';
+import { Not, R, system } from 'koota';
 import { clamp, lerp } from 'math';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
 import { Time } from '../time/traits';
 import { restingScale } from './size';
 import { Card, Position, Rotation, Scale, Velocity } from './traits';
 
-export function moveDraggedCards(world: World) {
+export const moveDraggedCards = system((world) => {
   const cards = world.query(Card, Position, Velocity);
   const { delta } = world.get(Time)!;
   const invDelta = delta > 0 ? 1 / delta : 0;
@@ -21,9 +21,9 @@ export function moveDraggedCards(world: World) {
       y: pickup ? 0 : clamp(lerp(velocity.y, (y - position.y) * invDelta, blend), -1500, 1500),
     });
   }
-}
+});
 
-export function updateTransform(world: World) {
+export const updateTransform = system((world) => {
   const viewport = world.get(Viewport)!;
   const atRest = restingScale(viewport.width, viewport.height);
   const reducedMotion = world.has(ReducedMotion);
@@ -52,4 +52,4 @@ export function updateTransform(world: World) {
       rotation.y = reducedMotion ? 0 : clamp(velocity.x * 0.015, -20, 20);
       scale.x = scale.y = scale.z = 1.08;
     });
-}
+});

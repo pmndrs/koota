@@ -1,3 +1,4 @@
+import { compileFunction } from '../compile-function';
 import { PAGE_SIZE } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
 import { NumericField } from './numeric';
@@ -30,8 +31,8 @@ export function createStoreFactory(schema: Schema): () => unknown {
     .join(' ');
   let factory = storeFactories.get(fields);
   if (factory === undefined) {
-    factory = new Function(
-      `'use strict';
+    factory = compileFunction(
+      `
       function Store() { ${fields} }
       return function createStore() { return new Store(); };`
     )() as () => unknown;
@@ -54,7 +55,7 @@ export function createReleaseFunction(
   if (typeof schema === 'function') return releaseAoS;
   const writes = compileClearWrites(schema);
   if (writes.length === 0) return;
-  return new Function(
+  return compileFunction(
     'index',
     'store',
     `var p = index >>> 10, o = index & 1023; ${writes.join(' ')}`
@@ -72,7 +73,7 @@ export function createRowClearFunction(
   }
   const writes = compileClearWrites(schema);
   if (writes.length === 0) return;
-  return new Function('p', 'o', 'store', writes.join(' ')) as (
+  return compileFunction('p', 'o', 'store', writes.join(' ')) as (
     p: number,
     o: number,
     store: any
@@ -273,8 +274,8 @@ export function createPage(store: Record<string, Column[]>, id: number) {
       const name = JSON.stringify(key);
       return `this[${name}] = store[${name}][id];`;
     });
-    factory = new Function(
-      `'use strict';
+    factory = compileFunction(
+      `
       // page ${pageFactories.size}
       function Page(store, id) { ${fields.join(' ')} }
       return function createPage(store, id) { return new Page(store, id); };`

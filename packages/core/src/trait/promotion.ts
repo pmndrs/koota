@@ -1,24 +1,24 @@
 /**
  * The trait domain owns which storage each trait uses. A trait starts in tables and declared
- * storage is kept. Otherwise this file moves the trait to whichever storage costs less for the
- * way it is used.
+ * storage is kept. Each world chooses the storage of every other trait from what the app asks
+ * the world to hold, so that observing a world has no effect on its storage.
  *
- * 1. Storage is invisible. Nothing fails or changes its results because of a storage chosen
- *    here. A walk that wants another storage asks for it and still runs on the one it finds.
- * 2. One transition. Only moveTrait moves a trait, and only when every world that uses it is at
- *    rest. Any other code asks for a review, which waits for rest and is never dropped.
+ * 1. A move preserves membership and values and fires no hooks.
+ * 2. Only moveTrait moves a registered trait, in one world. The world holds no rows at the time,
+ *    with no walk or hook open and no entity dying. A blocked automatic review waits for another
+ *    change. An explicit table request waits for the walk or hook to end.
  * 3. One signal. A move ends with signalStorage, which advances the storage epoch and gives the
- *    trait a new storage key. Whatever is compiled or bound against a storage keeps one of the
- *    two. The queries of each world are told where its rows went.
- * 4. One decision. chooseStorage names the storage of a trait. A walk that needs the trait in
- *    the tables holds it there. Otherwise the cheaper storage wins by a margin of two, and a
- *    trait leaves the tables only on a minimum of evidence. Removals are counted on the trait
- *    and walks by the queries, which weigh them when asked through the world. What a world
- *    learned is kept when it is reset or destroyed.
- * 5. Bounded. Each time a trait has left the tables and come back, the margin its next moves
- *    have to show doubles, so a trait cannot go back and forth.
+ *    world's trait a new storage key. Whatever is compiled or bound against a storage keeps one
+ *    of the two. The queries of the world are told where its rows went.
+ * 4. A storage choice reads the world's removals of the trait, the rounds of its systems, the
+ *    fragmentation of its tables and its queries that took whole tables. A query that takes
+ *    whole tables keeps its traits in tables for as long as it lives. A walk, a count, a
+ *    listener, a system that only reads or another world leaves nothing a storage choice reads,
+ *    so none of them can change row order.
+ * 5. A trait in doubt stays in tables. Leaving them is for good unless a query asks for whole
+ *    tables, and an app that knows better declares the trait sparse.
  *
- * Queries and views ask for reviews and follow the signal. Nothing here imports them.
+ * Queries ask for tables and follow the signal. Nothing here imports them.
  */
 import { findWithoutArchetype } from '../archetype/graph';
 import { enterTables, leaveTables } from '../archetype/merge';
@@ -27,7 +27,6 @@ import type { Archetype } from '../archetype/types';
 import { holdsRows, runAtChange, runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
-import { moveEntityAccess } from '../storage/entity-access';
 import { dropColumns } from '../storage/table';
 import type { TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
@@ -43,305 +42,238 @@ import type { Trait, TraitInstance } from './types';
  * count doubles.
  */
 export function requestReview(ctx: WorldContext, instance: TraitInstance) {
-  instance.reviewAt *= 2;
-  requestStorage(ctx, instance.trait);
+  expireRemovals(ctx, instance);
+  while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
+  if (isMovable(instance.context)) runAtRest(ctx, automaticReview(instance));
 }
 
 /**
- * Asks for a trait's storage to be reviewed. A world where nothing holds a row reviews it at
- * once, so whoever asks finds the trait where it belongs. Any other reviews it as soon as it is
- * at rest.
+ * Removals count for less as the app's schedule goes round, so a trait leaves the tables for
+ * removals that keep coming and not for the sum of a long run. The count halves for each window
+ * of 64 rounds that has passed since it was last brought up to date, which a review and a
+ * command over many entities do. A world that runs no systems has no rounds and keeps its count.
  */
-export function requestStorage(ctx: WorldContext, trait: Trait) {
-  const context = trait[$internal] as WritableContext;
-  if (!isMovable(context)) return;
-  // One review per trait, so asking again while it waits adds nothing.
-  const review = (context.review ??= () => reviewStorage(trait));
-  if (holdsRows(ctx) || review() === true) runAtRest(ctx, review);
+function expireRemovals(ctx: WorldContext, instance: TraitInstance) {
+  const window = ctx.round >> 6;
+  if (window === instance.removesWindow) return;
+  // A shift reads its count modulo 32.
+  instance.removes >>= Math.min(window - instance.removesWindow, 31);
+  instance.removesWindow = window;
 }
 
 /**
- * Asks for a trait's storage to be reviewed on what walks have shown. A walk is a read and a
- * read moves no rows, so a trait that belongs elsewhere moves at the app's next structural change.
+ * A command that removes from many entities at once counts a quarter of them, whether their
+ * rows leave together or one by one for a listener. One such removal over every holder moves
+ * nothing, and one in every round still adds up. This notes the count each trait starts from.
  */
-export function requestStorageAtChange(ctx: WorldContext, trait: Trait) {
-  const context = trait[$internal] as WritableContext;
-  if (!isMovable(context) || chooseStorage(trait) === context.storage) return;
-  runAtChange(ctx, (context.review ??= () => reviewStorage(trait)));
-}
-
-/**
- * Gives a trait the storage chosen for it. True when a world that uses the trait was not at
- * rest, so the review has to run again.
- */
-export function reviewStorage(trait: Trait): boolean | void {
-  const storage = chooseStorage(trait);
-  if (storage !== trait[$internal].storage && !moveTrait(trait, storage)) return true;
-}
-
-/** What is known about a trait across its worlds. See weighWorld. */
-type Weight = {
-  saved: number;
-  cost: number;
-  removes: number;
-  rows: number;
-  merged: number;
-  mergedRows: number;
-  needsTable: boolean;
-};
-
-/**
- * The storage a trait should have, from everything known about it.
- *
- * A live walk that needs the trait in the tables decides alone.
- *
- * Otherwise the two storages are weighed in nanoseconds, as what storing the trait by entity id
- * saves and what it costs. It saves the row a change of who holds the trait would move, and the
- * archetypes a walk of other traits would visit twice. It costs the walks that name the trait a
- * test of marks and a read by entity id. The cheaper storage wins by a margin of two, which
- * doubles each time the trait has left the tables and come back.
- *
- * A trait leaves the tables only on a minimum of evidence, so setup that adds and removes it
- * once moves nothing: min(2 * rows, 512) removals, or for a tag at least 8 archetypes that it
- * splits into pairs of under 32 rows on average. It has no column, so no walk of rows reads it.
- */
-function chooseStorage(trait: Trait): TraitStorage {
-  const context = trait[$internal];
-  const storage = context.storage;
-  if (!isMovable(context)) return storage;
-  const weight: Weight = {
-    saved: context.saved,
-    cost: context.cost,
-    removes: context.removes,
-    rows: 0,
-    merged: 0,
-    mergedRows: 0,
-    needsTable: false,
-  };
-  for (let w = 0; w < context.worlds.length; w++) {
-    const ctx = context.worlds[w].deref();
-    const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
-    if (instance !== undefined) weighWorld(ctx!, instance, weight);
-  }
-  if (weight.needsTable) return 'table';
-  const { saved, cost, removes, merged } = weight;
-  const margin = 2 << Math.min(context.moves >> 1, 24);
-  if (storage === 'sparse') return cost > margin * saved ? 'table' : 'sparse';
-  const floor = Math.min(2 * weight.rows, 512);
-  const fragments = context.type === 'tag' && merged >= 8 && weight.mergedRows < merged * 32;
-  if (removes >= floor || fragments) return saved > margin * cost ? 'sparse' : 'table';
-  // The next review comes when the removals reach the minimum, where a doubled count may pass it.
-  for (let w = 0; w < context.worlds.length; w++) {
-    const ctx = context.worlds[w].deref();
-    const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
+export function startBulkRemoval(ctx: WorldContext, traits: readonly unknown[]) {
+  for (let i = 0; i < traits.length; i++) {
+    const instance = findCounted(ctx, traits[i]);
     if (instance === undefined) continue;
-    const at = Math.ceil(instance.removes + floor - removes);
-    if (at < instance.reviewAt) instance.reviewAt = at;
-  }
-  return 'table';
-}
-
-/**
- * Adds what one world knows about a trait to a weight. Its queries say what their walks save and
- * cost and whether one of them needs the trait in the tables. A removal stands for a toggle,
- * which moves a row out and back. For a trait stored by entity id every change of who holds it
- * since it left the tables counts as a row that would have moved, a spawn or a destroy included,
- * which leans towards leaving the trait where it is.
- */
-function weighWorld(ctx: WorldContext, instance: TraitInstance, weight: Weight) {
-  const { generationId, bitflag, edge, splits } = instance;
-  const isTag = instance.trait[$internal].type === 'tag';
-  const graph = ctx.archetypes;
-  const nodes = graph.nodes;
-  let rows = 0;
-  let values = 0;
-  let merged = 0;
-  let mergedRows = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    const length = node.entities.length;
-    if (!splits) {
-      // A holder can be on any row, so the move of an average row is weighed.
-      rows += length;
-      values += length * node.columns.columns.length;
-      continue;
-    }
-    if ((node.words[generationId] & bitflag) === 0) continue;
-    const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
-    const withoutLength = without === undefined ? 0 : without.entities.length;
-    const count = length + withoutLength;
-    if (length !== 0 && withoutLength !== 0) {
-      merged++;
-      mergedRows += count;
-    }
-    rows += count;
-    const carried =
-      without !== undefined
-        ? without.columns.columns.length
-        : Math.max(0, node.columns.columns.length - (isTag ? 0 : 1));
-    values += count * carried;
-  }
-  const walks = ctx.weighRowWalks(ctx, instance, 0);
-  const removes = instance.removes + (splits ? 0 : (instance.membership - instance.movedAt) / 2);
-  weight.saved += walks.saved + removes * 2 * weighRowMove(values, rows, graph.marked.length);
-  weight.cost += walks.cost;
-  weight.removes += removes;
-  weight.rows += rows;
-  if (walks.needsTable) weight.needsTable = true;
-  if (merged > weight.merged) {
-    weight.merged = merged;
-    weight.mergedRows = mergedRows;
+    expireRemovals(ctx, instance);
+    instance.removesMark = instance.removes;
   }
 }
 
-/** What a row move costs: 18, 6.5 for each value column it carries and 4 for each marked trait. */
-function weighRowMove(values: number, rows: number, marked: number): number {
-  return 18 + (6.5 * values) / Math.max(rows, 1) + 4 * marked;
+/** Keeps a quarter of what the command added to each count. */
+export function endBulkRemoval(ctx: WorldContext, traits: readonly unknown[]) {
+  for (let i = 0; i < traits.length; i++) {
+    const instance = findCounted(ctx, traits[i]);
+    if (instance === undefined) continue;
+    const mark = instance.removesMark;
+    if (instance.removes > mark) instance.removes = mark + ((instance.removes - mark + 3) >> 2);
+  }
 }
 
-/**
- * Keeps what a world learned about its traits when the world is reset or destroyed, on the
- * traits themselves. A trait keeps its storage past the world, so it keeps the evidence for it.
- * A trait that never left an entity of the world has none.
- */
-export function keepEvidence(ctx: WorldContext) {
-  for (const trait of ctx.traits) {
-    const context = trait[$internal] as WritableContext;
-    if (!isMovable(context)) continue;
+/** The world's instance of a plain trait a removal names, which is the kind whose removals count. */
+function findCounted(ctx: WorldContext, trait: unknown): TraitInstance | undefined {
+  if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') return;
+  return getTraitInstance(ctx.traitInstances, trait as Trait);
+}
+
+/** A blocked automatic move needs a fresh row change in the world. */
+function automaticReview({ trait, context }: TraitInstance) {
+  const storage = context as WritableContext;
+  return (storage.review ??= function review(ctx) {
     const instance = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined || (instance.splits && instance.removes === 0)) continue;
-    const weight: Weight = {
-      saved: 0,
-      cost: 0,
-      removes: 0,
-      rows: 0,
-      merged: 0,
-      mergedRows: 0,
-      needsTable: false,
-    };
-    weighWorld(ctx, instance, weight);
-    context.saved += weight.saved;
-    context.cost += weight.cost;
-    context.removes += weight.removes;
-  }
-}
-
-/**
- * Moves a trait between the tables and storage by entity id, in every world that uses it. Each
- * world must hold no rows, with no walk or hook open and no entity dying, since rows move and
- * every compiled reader of the trait is replaced. Nothing moves when one is not, and false is
- * returned. The values and what each entity holds stay as they are, so no hook runs and no query
- * gains or loses an entity.
- */
-function moveTrait(trait: Trait, to: TraitStorage): boolean {
-  const context = trait[$internal] as WritableContext;
-  const worlds: WorldContext[] = [];
-  for (let i = 0; i < context.worlds.length; i++) {
-    const ctx = context.worlds[i].deref();
-    if (ctx === undefined) continue;
-    if (holdsRows(ctx) || ctx.archetypes.leavingId !== -1) return false;
-    worlds.push(ctx);
-  }
-  // A value is read with the accessors of the storage it leaves and written with those of the
-  // storage it joins.
-  const { get, remove } = context;
-  applyStorage(trait, context, to);
-  const add = context.add;
-  const write = context.rowAccessors?.write;
-  for (let i = 0; i < worlds.length; i++) {
-    const ctx = worlds[i];
-    const instance = getTraitInstance(ctx.traitInstances, trait)!;
-    const graph = ctx.archetypes;
-    const from = instance.store;
-    // The table stays in its space while the trait is away, and so do the reader, writer and
-    // list of archetypes the trait first took from it. They serve again when it comes back.
-    const table = ensureTraitTable(graph.space, trait);
-    if (to === 'sparse') {
-      const store =
-        graph.space === sharedSpace ? (ensureSharedStore(trait) as never) : context.createStore();
-      instance.splits = false;
-      instance.store = store;
-      instance.inArchetype = [];
-      const retired = leaveTables(
-        graph,
-        instance,
-        (eid) => get(ctx, eid, from),
-        (eid, value) => {
-          add(ctx, eid, store, value as never);
-          holdTraitMembership(eid, instance);
-        }
-      );
-      for (let j = 0; j < retired.length; j++) {
-        table.inArchetype[retired[j].id] = false;
-        dropColumns(table.store, retired[j].id);
-      }
-      // Changes of who holds it are counted from here.
-      instance.movedAt = instance.membership;
-      ctx.relocateQueries(ctx, retired);
-    } else {
-      // The changes of who held it while it was away are the removals they would have been.
-      instance.removes += (instance.membership - instance.movedAt) >> 1;
-      while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
-      instance.splits = true;
-      instance.store = table.store as never;
-      instance.inArchetype = table.inArchetype;
-      // Every mark goes with the membership it followed. The column of marks stays, empty, and
-      // is filled again if the trait leaves again.
-      enterTables(
-        graph,
-        instance,
-        (eid) => {
-          const value = get(ctx, eid, from);
-          if (remove !== noop) remove(eid, from);
-          dropEntityMembership(eid, instance);
-          return value;
-        },
-        (archetype, row, value) => write?.(table.store, archetype, row, value)
-      );
-      // The store worlds share by entity id stays for the trait's readers by entity, which a
-      // trait keeps for good. It keeps no page of this world.
-      if (from === context.sharedStore) releaseStorePages(from, ctx.entityIndex.ownedPages);
-      ctx.relocateQueries(ctx, []);
+    if (instance === undefined) return;
+    const storage = chooseStorage(ctx, instance);
+    if (storage !== instance.context.storage && moveTrait(ctx, instance, storage)) {
+      runAtChange(ctx, review);
     }
-  }
-  moveEntityAccess(trait, to === 'sparse');
-  context.moves++;
-  signalStorage(trait);
-  return true;
-}
-
-/** Whether a trait is a tag in tables that the trait domain may move. */
-export function isMovableTag(instance: TraitInstance): boolean {
-  const context = instance.trait[$internal];
-  return instance.splits && context.type === 'tag' && isMovable(context);
-}
-
-/**
- * Reviews the world's archetype graph when archetype creation crosses a power-of-two threshold.
- * Tags no query names that combinatorially split entities sharing the same non-tag traits into
- * many tiny archetypes leave the tables early, before thousands of one-row archetypes accumulate.
- */
-export function requestGraphFragmentationReview(ctx: WorldContext) {
-  const graph = ctx.archetypes;
-  // Advance immediately so further archetype creations inside the same scope do not re-trigger.
-  graph.reviewNodes *= 2;
-  runAtRest(ctx, () => {
-    if (reviewTagSplits(graph.nodes, true)) return true;
-    // Keep the review threshold low when a move collapsed the graph, or back off exponentially.
-    graph.reviewNodes = Math.max(64, graph.nodes.length * 2);
   });
 }
 
 /**
- * Finds the movable tags that split populated archetypes sharing the same non-tag core into
- * sparsely populated groups (>= 8 archetypes, average < 16 rows per archetype). A tag held by
- * every archetype in a group does not split it and is excluded.
+ * Brings a trait back to the tables for a query that takes whole tables, which has already
+ * checked for declared sparse traits. True when the world holds rows, so the move has to wait.
  */
-function findCombinatorialTags(
-  nodes: Archetype[],
-  sparseOnly: boolean
-): Map<Trait, { splitCount: number; sparse: boolean }> {
-  const groups = new Map<string, { nodes: Archetype[]; rows: number }>();
+export function requestTable(ctx: WorldContext, instance: TraitInstance) {
+  return moveTrait(ctx, instance, 'table', true);
+}
+
+/**
+ * The storage a world should give a trait.
+ *
+ * A query that took whole tables keeps the trait in the tables. A trait stored by entity id
+ * stays there otherwise.
+ *
+ * A trait leaves the tables only on a minimum of evidence, so setup that adds and removes it
+ * moves nothing: removals that come to twice the rows of the tables it splits and to no less
+ * than 64, or for a tag at least 8 archetypes that it splits into pairs of under 32 rows on
+ * average.
+ */
+function chooseStorage(ctx: WorldContext, instance: TraitInstance): TraitStorage {
+  const context = instance.context;
+  if (!isMovable(context)) return context.storage;
+  if (ctx.holdsInTables(ctx, instance)) return 'table';
+  if (!instance.splits) return 'sparse';
+  const { generationId, bitflag, edge, removes } = instance;
+  const graph = ctx.archetypes;
+  const nodes = graph.nodes;
+  let rows = 0;
+  let merged = 0;
+  let mergedRows = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if ((node.words[generationId] & bitflag) === 0) continue;
+    const length = node.entities.length;
+    const without = findWithoutArchetype(graph, node, generationId, bitflag, edge);
+    const withoutLength = without === undefined ? 0 : without.entities.length;
+    if (length !== 0 && withoutLength !== 0) {
+      merged++;
+      mergedRows += length + withoutLength;
+    }
+    rows += length + withoutLength;
+  }
+  const floor = Math.max(2 * rows, 64);
+  const fragments = context.type === 'tag' && merged >= 8 && mergedRows < merged * 32;
+  if (removes >= floor || fragments) return 'sparse';
+  // The next review comes when the removals reach the minimum, where a doubled count may pass it.
+  if (floor < instance.reviewAt) instance.reviewAt = floor;
+  return 'table';
+}
+
+/**
+ * Moves a trait in its world. The world must hold no rows, with no walk or hook open and no
+ * entity dying, since rows move and every compiled reader of the trait is replaced. Only the
+ * world between commands or asking for tables may have a scope open. True when the world blocks
+ * the move, before anything is touched. A group of tags leaving together collects the retired
+ * tables and updates the queries once.
+ */
+function moveTrait(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  to: TraitStorage,
+  scoped = false,
+  retiredTogether?: Archetype[]
+): boolean {
+  if (ctx.archetypes.leavingId !== -1 || holdsRows(ctx)) return true;
+  if (ctx.scopeDepth !== 0 && !scoped) return true;
+  const { trait } = instance;
+  const context = instance.context as WritableContext;
+  // A value is read with the accessors of the storage it leaves and written with those of the
+  // storage it joins.
+  const { get, remove } = context;
+  applyStorage(trait, context, to);
+  instance.set = context.set;
+  const add = context.add;
+  const write = context.rowAccessors?.write;
+  const graph = ctx.archetypes;
+  const revision = graph.revision;
+  const pending = ctx.pendingGraphReview;
+  const from = instance.store;
+  ctx.removalWordsAt = -1;
+  // The table stays in its space while the trait is away, and so do the reader, writer and
+  // list of archetypes the trait first took from it. They serve again when it comes back.
+  const table = ensureTraitTable(graph.space, trait);
+  if (to === 'sparse') {
+    const store =
+      graph.space === sharedSpace ? (ensureSharedStore(trait) as never) : context.createStore();
+    instance.splits = false;
+    if (graph.space === sharedSpace) trait[$internal].sharedMask.tables--;
+    instance.store = store;
+    instance.inArchetype = [];
+    const retired = leaveTables(
+      graph,
+      instance,
+      (eid) => get(ctx, eid, from),
+      (eid, value) => {
+        add(ctx, eid, store, value as never);
+        holdTraitMembership(eid, instance);
+      }
+    );
+    for (let j = 0; j < retired.length; j++) {
+      table.inArchetype[retired[j].id] = false;
+      dropColumns(table.store, retired[j].id);
+    }
+    if (retiredTogether === undefined) ctx.relocateQueries(ctx, retired);
+    else for (let j = 0; j < retired.length; j++) retiredTogether.push(retired[j]);
+  } else {
+    instance.splits = true;
+    if (graph.space === sharedSpace) trait[$internal].sharedMask.tables++;
+    instance.store = table.store as never;
+    instance.inArchetype = table.inArchetype;
+    // Every mark goes with the membership it followed. The column of marks stays, empty, and
+    // is filled again if the trait leaves again.
+    enterTables(
+      graph,
+      instance,
+      (eid) => {
+        const value = get(ctx, eid, from);
+        if (remove !== noop) remove(eid, from);
+        dropEntityMembership(eid, instance);
+        return value;
+      },
+      (archetype, row, value) => write?.(table.store, archetype, row, value)
+    );
+    // The store worlds share by entity id stays for the trait's readers by entity, which a
+    // trait keeps for good. It keeps no page of this world.
+    if (from === trait[$internal].sharedStore) releaseStorePages(from, ctx.entityIndex.ownedPages);
+    ctx.relocateQueries(ctx, []);
+  }
+  // A storage move changes table revisions, but only an app change can wake a review.
+  // New destinations can themselves cross the graph threshold.
+  if (ctx.changeMark === revision) ctx.changeMark = graph.revision;
+  if (pending === undefined && ctx.pendingGraphReview !== undefined) {
+    ctx.pendingGraphReview = undefined;
+    runAtChange(ctx, reviewGraphFragmentation);
+  }
+  signalStorage(context);
+  return false;
+}
+
+/** Whether a trait is a tag in tables that the trait domain may move. */
+function isMovableTag(instance: TraitInstance): boolean {
+  const context = instance.context;
+  return instance.splits && context.type === 'tag' && isMovable(context);
+}
+
+/**
+ * Check for fragmentation each time the world doubles, in archetypes or in entity ids. A single
+ * walk can queue enough tag additions to create thousands of tables, so the command log checks
+ * between commands.
+ */
+export function requestGraphFragmentationReview(ctx: WorldContext) {
+  ctx.pendingGraphReview = reviewGraphFragmentation;
+  ctx.unsettled = true;
+}
+
+function reviewGraphFragmentation(ctx: WorldContext) {
+  const graph = ctx.archetypes;
+  if (reviewTagSplits(ctx)) return true;
+  // Keep the review threshold low when a move collapsed the graph, or back off exponentially.
+  graph.reviewNodes = Math.max(64, graph.nodes.length * 2);
+}
+
+/**
+ * Finds the movable tags that split the world's populated archetypes into small tables. The
+ * archetypes that share a non-tag core form a group, and a tag splits a group when only some of
+ * its archetypes hold the tag. A tag is found when the groups it splits come to at least 8 tables
+ * that average under 16 rows.
+ */
+function findCombinatorialTags(nodes: Archetype[]): Set<TraitInstance> {
+  const groups = new Map<string, { nodes: Archetype[]; rows: number; largest: Archetype }>();
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     const len = node.entities.length;
@@ -355,73 +287,71 @@ function findCombinatorialTags(
     const key = coreIds.join(',');
     let group = groups.get(key);
     if (group === undefined) {
-      group = { nodes: [], rows: 0 };
+      group = { nodes: [], rows: 0, largest: node };
       groups.set(key, group);
     }
+    if (len > group.largest.entities.length) group.largest = node;
     group.nodes.push(node);
     group.rows += len;
   }
 
-  const splitInfo = new Map<Trait, { splitCount: number; sparse: boolean }>();
+  // A tag splits a group when only some of its archetypes hold the tag. The tables of every
+  // group a tag splits are weighed together.
+  const split = new Map<TraitInstance, { tables: number; rows: number }>();
   for (const group of groups.values()) {
-    const groupSize = group.nodes.length;
-    const isSparse = group.rows < groupSize * 16;
-    if (groupSize < 8 || (sparseOnly && !isSparse)) continue;
-    const counts = new Map<Trait, number>();
-    for (let i = 0; i < groupSize; i++) {
+    const size = group.nodes.length;
+    if (size === 1) continue;
+    let tables = size;
+    let rows = group.rows;
+    let source: Archetype | undefined;
+    // During setup one table can still hold most of the entities waiting for tags. If the
+    // other tables are sparse, consider only them and the tags whose move leaves that table
+    // untouched.
+    const largest = group.largest.entities.length;
+    if (rows >= size * 16 && rows - largest < (size - 1) * 16) {
+      source = group.largest;
+      tables--;
+      rows -= largest;
+    }
+    const counts = new Map<TraitInstance, number>();
+    for (let i = 0; i < size; i++) {
       const instances = group.nodes[i].instances;
       for (let j = 0; j < instances.length; j++) {
         const instance = instances[j];
-        if (isMovableTag(instance)) {
-          counts.set(instance.trait, (counts.get(instance.trait) ?? 0) + 1);
+        if (isMovableTag(instance) && (source === undefined || !instance.inArchetype[source.id])) {
+          counts.set(instance, (counts.get(instance) ?? 0) + 1);
         }
       }
     }
-    for (const [trait, count] of counts) {
-      if (count < groupSize) {
-        const prev = splitInfo.get(trait);
-        if (prev === undefined) splitInfo.set(trait, { splitCount: count, sparse: isSparse });
-        else {
-          prev.splitCount += count;
-          if (isSparse) prev.sparse = true;
-        }
-      }
+    for (const [tag, count] of counts) {
+      if (count === size) continue;
+      let weight = split.get(tag);
+      if (weight === undefined) split.set(tag, (weight = { tables: 0, rows: 0 }));
+      weight.tables += tables;
+      weight.rows += rows;
     }
   }
-  return splitInfo;
+  const tags = new Set<TraitInstance>();
+  for (const [tag, weight] of split) {
+    if (weight.tables >= 8 && weight.rows < weight.tables * 16) tags.add(tag);
+  }
+  return tags;
 }
 
 /**
- * Moves the tags that combinatorially fragment a group of archetypes out of the tables. This is
- * a second ground for a tag to leave them, weighed in the same terms. When archetypes are being
- * created (unqueriedOnly), only a tag no query names goes, so one that is named waits until its
- * walks are counted. When a query is walked, a tag no query names goes, and one that is named
- * must also split sparse archetypes and save its walks more than twice what it costs them. A
- * walk that needs the tag in tables keeps it there. A tag goes on this ground once, and after
- * that only what chooseStorage weighs moves it. True when a world was not at rest.
+ * Moves every tag that splits the world's tables to sparse storage, regardless of who names or
+ * walks it. A query that took whole tables keeps its tags there. No walk sees the intermediate
+ * tables, so the queries are rebound once at the end. True when the world still holds rows.
  */
-export function reviewTagSplits(nodes: Archetype[], unqueriedOnly: boolean): boolean | void {
-  const splitInfo = findCombinatorialTags(nodes, unqueriedOnly);
-  for (const [trait, { splitCount, sparse }] of splitInfo) {
-    const context = trait[$internal];
-    if (context.storage !== 'table' || context.moves !== 0) continue;
-    let cost = 0;
-    let saved = 0;
-    let named = false;
-    let needed = false;
-    for (let w = 0; w < context.worlds.length; w++) {
-      const ctx = context.worlds[w].deref();
-      const instance = ctx && getTraitInstance(ctx.traitInstances, trait);
-      if (instance === undefined) continue;
-      const walks = ctx!.weighRowWalks(ctx!, instance, unqueriedOnly ? 0 : splitCount);
-      if (walks.needsTable) needed = true;
-      if (walks.named) named = true;
-      cost += walks.cost;
-      saved += walks.saved;
-    }
-    if (needed) continue;
-    if (unqueriedOnly ? !named : !named || (sparse && saved > 2 * cost)) {
-      if (!moveTrait(trait, 'sparse')) return true;
-    }
+function reviewTagSplits(ctx: WorldContext): boolean {
+  const retired: Archetype[] = [];
+  let moved = false;
+  let retry = false;
+  for (const tag of findCombinatorialTags(ctx.archetypes.nodes)) {
+    if (ctx.holdsInTables(ctx, tag)) continue;
+    if (moveTrait(ctx, tag, 'sparse', true, retired)) retry = true;
+    else moved = true;
   }
+  if (moved) ctx.relocateQueries(ctx, retired);
+  return retry;
 }

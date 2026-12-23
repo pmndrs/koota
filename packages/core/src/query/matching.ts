@@ -249,16 +249,16 @@ export function matchesTrackingGroup(
     for (let p = 0; p < pairs.length; p++) {
       const stamps = pairs[p].stamps;
       if (stamps === null || !hasFilterPair(ctx, entity, pairs[p])) return false;
-      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+      if (readStamp(stamps, eid) <= since) return false;
     }
     return true;
   }
   for (let g = 0; g < bitmasks.length; g++) {
     for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
       const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-      const stamps = instance.stamps;
+      const stamps = type === 'add' ? instance.addedStamps : instance.changedStamps;
       if (stamps === null || !holdsTrait(ctx, eid, instance)) return false;
-      if (readStamp(type === 'add' ? stamps.added : stamps.changed, eid) <= since) return false;
+      if (readStamp(stamps, eid) <= since) return false;
     }
   }
   return true;

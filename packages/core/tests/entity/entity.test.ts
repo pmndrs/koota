@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { $internal, createWorld, trait, unpackEntity } from '../../src';
+import { $internal, createWorld, f32, trait, unpackEntity } from '../../src';
+import { members } from '../utils/members';
 
 const Foo = trait();
 const Bar = trait({ value: 0 });
@@ -64,6 +65,131 @@ describe('Entity', () => {
     expect(entity.has(Foo)).toBe(true);
     expect(entity.has(Bar)).toBe(true);
   });
+
+  it('spawns with the values given and the defaults of the rest', () => {
+    const Position = trait({ x: 1, y: 2 });
+    const Velocity = trait({ x: 3 });
+    const Mesh = trait(() => ({ name: 'default' }));
+    const Health = trait({ value: () => 10 });
+    const Selected = trait({ by: 'nobody' }).setStorage('sparse');
+    const read = (entity: ReturnType<typeof world.spawn>) =>
+      [Position, Velocity, Mesh, Health, Selected].map((t) => entity.get(t));
+    const defaults = [{ x: 1, y: 2 }, { x: 3 }, { name: 'default' }, { value: 10 }, { by: 'nobody' }];
+
+    // The same traits in the same order, with other values given each time.
+    const bare = world.spawn(Position, Velocity, Mesh, Health, Selected);
+    const some = world.spawn(Position({ y: 5 }), Velocity, Mesh, Health, Selected({ by: 'ada' }));
+    const all = world.spawn(
+      Position({ x: 6, y: 7 }),
+      Velocity({ x: 8 }),
+      Mesh({ name: 'ship' }),
+      Health({ value: 9 }),
+      Selected({ by: 'bob' })
+    );
+    const again = world.spawn(Position, Velocity, Mesh, Health, Selected);
+
+    expect(read(bare)).toEqual(defaults);
+    expect(read(some)).toEqual([
+      { x: 1, y: 5 },
+      { x: 3 },
+      { name: 'default' },
+      { value: 10 },
+      { by: 'ada' },
+    ]);
+    expect(read(all)).toEqual([
+      { x: 6, y: 7 },
+      { x: 8 },
+      { name: 'ship' },
+      { value: 9 },
+      { by: 'bob' },
+    ]);
+    expect(read(again)).toEqual(defaults);
+    expect(again.get(Mesh)).not.toBe(bare.get(Mesh));
+    expect(members(world.query(Position, Selected))).toEqual(members([bare, some, all, again]));
+  });
+
+  it('places all traits when a registered trait is passed through a proxy', () => {
+    const Position = trait({ x: 1 });
+    const Active = trait();
+    const players = world.query(Position, Active);
+
+    const player = world.spawn(new Proxy(Position, {}), Active);
+
+    expect(players.toArray()).toEqual([player]);
+    expect(player.get(Position)).toEqual({ x: 1 });
+  });
+
+  it('reads each spawn value once in input order when the list of traits changes', () => {
+    const reads: string[] = [];
+    const Position = trait({ x: 0 });
+    const Speed = trait({ value: () => reads.push('speed') });
+    const Active = trait();
+    const position = Position();
+    Object.defineProperty(position, 1, {
+      get: () => ({ x: reads.push('position') }),
+    });
+
+    world.spawn(Position, Active);
+    const first = world.spawn(position, Speed);
+    const second = world.spawn(Speed, position);
+
+    expect(reads).toEqual(['position', 'speed', 'speed', 'position']);
+    expect(first.get(Position)).toEqual({ x: 1 });
+    expect(second.get(Position)).toEqual({ x: 4 });
+  });
+
+  it('moves the last record into a vacated row after typed columns grow', () => {
+    const Position = trait({ xy: f32([0, 0]) });
+    const Active = trait();
+    const spawn = (x: number) => world.spawn(Position({ xy: [x, -x] }), Active);
+    const first = spawn(1);
+    const second = spawn(2);
+    first.destroy();
+    const capacity = world.query(Position).tables()[0][0].xy.length / 2;
+    for (let i = 1; i < capacity; i++) spawn(i);
+    const last = spawn(42);
+    second.destroy();
+    expect(last.get(Position)).toEqual({ xy: [42, -42] });
+  });
+
+  it('keeps the first value when spawn names a trait twice', () => {
+    const entity = world.spawn(Bar({ value: 1 }), Foo, Bar({ value: 2 }), Foo);
+    expect(entity.get(Bar)).toEqual({ value: 1 });
+    expect(entity.has(Foo)).toBe(true);
+    expect(world.query(Bar, Foo)).toHaveLength(1);
+  });
+
+  it.each(['table', 'sparse'] as const)(
+    'rolls back a spawn with a %s trait when a later value throws',
+    (storage) => {
+      const Position = trait({ x: 0 });
+      const Selected = trait({ by: 'nobody' }).setStorage(storage);
+      const Health = trait({ value: 10 });
+      const failing = {
+        get value(): number {
+          throw new Error('no value');
+        },
+      };
+      const added: unknown[] = [];
+      world.onAdd(Selected, (entity) => added.push(entity.get(Position)));
+      world.spawn(Position, Selected, Health);
+      const before = world.entities.length;
+
+      expect(() => world.spawn(Position({ x: 5 }), Selected({ by: 'ada' }), Health(failing))).toThrow(
+        'no value'
+      );
+      expect(world.entities).toHaveLength(before);
+      expect(world.query(Selected)).toHaveLength(1);
+
+      const next = world.spawn(Position, Selected, Health({ value: 3 }));
+      expect([next.get(Position), next.get(Selected), next.get(Health)]).toEqual([
+        { x: 0 },
+        { by: 'nobody' },
+        { value: 3 },
+      ]);
+      expect(added).toEqual([{ x: 0 }, { x: 0 }]);
+    }
+  );
 
   it('should return undefined for missing traits', () => {
     const entity = world.spawn();

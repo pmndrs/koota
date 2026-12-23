@@ -8,11 +8,12 @@ packages:
   - .config/*
 
 catalog:
-  '@pmndrs/labs': ^0.14.0
+  '@pmndrs/labs': ^0.15.0
   '@react-three/fiber': ^9.8.2
   '@sveltejs/vite-plugin-svelte': ^7.3.3
   '@testing-library/react': ^16.3.3
   '@testing-library/svelte': ^5.4.2
+  '@threlte/core': ^8.7.0
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@types/three': ^0.187.0
@@ -48,7 +49,7 @@ onlyBuiltDependencies:
   - esbuild
 
 minimumReleaseAgeExclude:
-  - '@pmndrs/labs@0.14.0'
+  - '@pmndrs/labs@0.15.0'
   - prettier@3.9.4
   - vite@8.1.2
   - unplugin-inline-functions@0.8.0

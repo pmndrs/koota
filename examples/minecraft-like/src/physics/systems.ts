@@ -1,4 +1,4 @@
-import { Not, R, Self, type World } from 'koota';
+import { Global, Not, R, Self, system } from 'koota';
 import type { Vector3 } from 'three';
 import { Block, Blocks } from '../blocks/traits';
 import { IsRiding } from '../characters/traits';
@@ -6,19 +6,17 @@ import { Time } from '../time/traits';
 import { Position } from '../transform';
 import { BoxCollider, IsGrounded, PlaneCollider, Velocity } from './traits';
 
-export function moveEntity(world: World) {
-  const { delta } = world.get(Time)!;
-
-  world.query(Position, R(Velocity)).each((position, velocity) => {
+export const moveEntity = system((world) => {
+  world.query(Position, R(Velocity, Global(Time))).each((position, velocity, { delta }) => {
     position.x += velocity.x * delta;
     position.y += velocity.y * delta;
     position.z += velocity.z * delta;
   });
-}
+});
 
 const MIN_GROUND_NORMAL_Y = Math.SQRT1_2;
 
-export function resolveBoxPlaneCollisions(world: World) {
+export const resolveBoxPlaneCollisions = system((world) => {
   const planes = world.query(R(PlaneCollider, Position));
 
   world.query(Position, Velocity, R(BoxCollider), Self).each((position, velocity, box, entity) => {
@@ -62,7 +60,7 @@ export function resolveBoxPlaneCollisions(world: World) {
     if (isGrounded) entity.add(IsGrounded);
     else entity.remove(IsGrounded);
   });
-}
+});
 
 // Pushes the body out of the other box along the axis of least overlap. Returns whether the body
 // ended up standing on the other box.
@@ -119,15 +117,14 @@ function resolveOverlap(
   return false;
 }
 
-export function resolveBoxCollisions(world: World) {
-  const grid = world.get(Blocks)!;
+export const resolveBoxCollisions = system((world) => {
   // Blocks are looked up from the grid around each body rather than scanned every frame.
   const colliders = world.query(Position, BoxCollider, Not(IsRiding), Not(Block));
 
   world
     .query(Position, Velocity, BoxCollider)
-    .select(Position, Velocity, R(BoxCollider), Self)
-    .each((position, velocity, box, entity) => {
+    .select(Position, Velocity, R(BoxCollider, Global(Blocks)), Self)
+    .each((position, velocity, box, grid, entity) => {
       let isGrounded = entity.has(IsGrounded);
 
       // Every cell the body's box could touch, padded by one so touching counts.
@@ -173,4 +170,4 @@ export function resolveBoxCollisions(world: World) {
 
       if (isGrounded) entity.add(IsGrounded);
     });
-}
+});

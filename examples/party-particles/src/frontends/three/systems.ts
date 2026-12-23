@@ -1,9 +1,9 @@
-import { R, type World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Color, ParticleCycle, Position, Size } from '../../particles/traits';
 import { createPointGeometry } from './points';
 import { ThreeScene } from './traits';
 
-export function syncPoints(world: World) {
+export const syncPoints = system((world) => {
   const { points, renderer } = world.get(ThreeScene)!;
   const { limit } = world.get(ParticleCycle)!;
   if (points.geometry.attributes.size?.count !== limit) {
@@ -25,9 +25,10 @@ export function syncPoints(world: World) {
   size.needsUpdate = true;
   color.needsUpdate = true;
   points.material.uniforms.pixelRatio.value = renderer.getPixelRatio();
-}
+});
 
-export function renderScene(world: World) {
-  const { renderer, scene, camera } = world.get(ThreeScene)!;
-  renderer.render(scene, camera);
-}
+export const renderScene = system((world) => {
+  world.query(R(Global(ThreeScene))).each(({ renderer, scene, camera }) => {
+    renderer.render(scene, camera);
+  });
+});

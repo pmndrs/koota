@@ -1,14 +1,13 @@
-import type { World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Time } from '../time/traits';
 import { Position } from '../transform';
 import { itemActions } from './actions';
 import { Mining, ToolSwing } from './traits';
 
-export function updateToolSwing(world: World) {
-  const { delta } = world.get(Time)!;
+export const updateToolSwing = system((world) => {
   const { mineBlock } = itemActions(world);
 
-  world.query(ToolSwing).each((swing) => {
+  world.query(ToolSwing, R(Global(Time))).each((swing, { delta }) => {
     swing.elapsed += delta;
   });
 
@@ -26,4 +25,4 @@ export function updateToolSwing(world: World) {
     mineBlock(block, blockPosition);
     if (world.has(block)) entity.add(ToolSwing({ elapsed: elapsed - duration }));
   });
-}
+});

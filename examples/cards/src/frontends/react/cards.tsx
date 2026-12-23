@@ -6,11 +6,11 @@ import { cardSize } from '../../cards/size';
 import { Card } from '../../cards/traits';
 import { Hand, OrderedCards } from '../../hands/traits';
 import { Dragging, ReducedMotion, Viewport } from '../../input/traits';
-import { attachHandInput } from './hand-input';
-import { schedule } from './schedule';
-import { spellAppearance } from './spell-art/appearance';
-import { SpellArt } from './spell-art/spell-art';
-import { CardElement } from './traits';
+import { attachHandInput } from '../hand-input';
+import { renderFrame } from '../schedule';
+import { spellAppearance } from '../spell-art/appearance';
+import { SpellArt } from './spell-art';
+import { CardElement } from '../traits';
 
 export function Cards() {
   const world = useWorld();
@@ -31,7 +31,7 @@ export function Cards() {
       world.set(Viewport, { width: window.innerWidth, height: window.innerHeight });
     }
     function frame(now: number) {
-      for (const system of schedule) system(world, now);
+      renderFrame(world, now);
       frameId = requestAnimationFrame(frame);
     }
 

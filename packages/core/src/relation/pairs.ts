@@ -1,11 +1,7 @@
 import { assertsEnabled } from '../build-flags';
 import { holdReconcile, notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
-import {
-  assertEntityAllocated,
-  createEntityNotAliveError,
-  isEntityAlive,
-} from '../entity/entity-index';
+import { assertEntityAllocated, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit, emitSubscribers, hasSubscribers } from '../hook/hook';
@@ -30,7 +26,6 @@ import {
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { queueOwnedTargets } from './cascade';
 import type { RelationView } from './ordered';
 import {
   assertPairRecordParams,
@@ -46,11 +41,13 @@ import { createTargetPage } from './target-pages';
 import {
   addToRelationSources,
   clearDyingTargets,
+  createRelationTargetError,
   detachRelationTargets,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
   hasRelationToTarget,
+  isLiveRelationTarget,
   removeFromRelationSources,
 } from './targets';
 import type { OrderedRelation, Relation, RelationPair } from './types';
@@ -195,6 +192,7 @@ export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
   if (!hasSubscribers(hook)) return;
   // Subscribers run inside a defer scope, so the stored list holds still through the walk.
   const targets = getStoredRelationTargets(instance, entity);
+  if (typeof targets === 'number') return emitSubscribers(hook, entity, targets);
   for (let i = 0; i < targets.length; i++) {
     emitSubscribers(hook, entity, targets[i]);
   }
@@ -295,12 +293,11 @@ function removeScopedRelationPair(
 
 export function cleanupRelationTarget(
   ctx: WorldContext,
-  relation: Relation<Trait>,
+  instance: TraitInstance,
   entity: Entity,
   target: Entity
 ): void {
-  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  if (!instance) return;
+  const relation = instance.trait[$internal].relation!;
   emit(instance.removeHook, entity, target);
   if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
     releaseConflictingRootKeys(ctx, relation, entity);
@@ -520,28 +517,6 @@ export /* @inline */ function assertRelationTarget(
   if (!isLiveRelationTarget(ctx, target)) throw createRelationTargetError(ctx, target);
 }
 
-/** Liveness in this index also establishes world membership. */
-export /* @inline @pure */ function isLiveRelationTarget(
-  ctx: WorldContext,
-  target: unknown
-): target is Entity {
-  return typeof target === 'number' && isEntityAlive(ctx.entityIndex, target as Entity);
-}
-
-export const createRelationTargetError = (ctx: WorldContext, target: unknown): Error => {
-  if (typeof target !== 'number') {
-    return new Error(
-      'Koota: [RELATION_TARGET] Adding or setting a relation requires one entity target. Wildcards and query filters cannot be written.'
-    );
-  }
-  if (ctx.entityIndex.allocator.pageOwners[getEntityId(target as Entity) >>> 10] !== ctx) {
-    return new Error(
-      `Koota: [RELATION_WORLD] Relation target ${target} must belong to the source world.`
-    );
-  }
-  return createEntityNotAliveError(target as Entity);
-};
-
 /**
  * Write a prepared pair so membership and both directions of the edge are readable, then reconcile
  * and notify. A replaced exclusive target is named so its queries reconcile with the new edge.
@@ -664,18 +639,18 @@ function removeTargetAt(
 export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
   const relationCtx = instance.trait[$internal].relation![$internal];
   const targets = getStoredRelationTargets(instance, entity);
-  detachRelationTargets(instance, entity);
+  detachRelationTargets(instance, entity, targets);
   const ordered = instance.orderedTraits;
   if (ordered) {
-    for (let i = 0; i < targets.length; i++) {
-      syncOrderedViews(ctx, ordered, entity, targets[i], false, undefined);
-    }
+    if (typeof targets === 'number')
+      syncOrderedViews(ctx, ordered, entity, targets, false, ctx.writeBatch);
+    else
+      for (let i = 0; i < targets.length; i++) {
+        syncOrderedViews(ctx, ordered, entity, targets[i], false, ctx.writeBatch);
+      }
   }
-  // Other removals follow, so the entity stops holding the relation as it loses its targets. A
-  // query that looks in between finds the two agree.
   clearDyingTraitMembership(ctx, entity, instance);
   reconcileDyingTraitQueries(ctx, entity, instance, targets);
-  if (relationCtx.autoDestroy === 'target') queueOwnedTargets(ctx, targets);
   const eid = getEntityId(entity);
   const exclusive = relationCtx.exclusive;
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);

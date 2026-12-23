@@ -1,3 +1,4 @@
+import { insertTrait } from '../trait/registry';
 import { growPageTable } from '../entity/page-table';
 import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
@@ -29,6 +30,7 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     created: [],
     reviewNodes: 64,
     onReview: undefined,
+    onLayoutChange: undefined,
     marked: [],
   };
 }
@@ -44,6 +46,7 @@ export /* @inline */ function isArchetypeQuiet(archetype: Archetype): boolean {
 /** Exported so the inline check above can expand in other modules. */
 export function findArchetypeQuiet(archetype: Archetype): boolean {
   archetype.quietAt = listeners.revision;
+  archetype.readerSlots = undefined;
   const instances = archetype.instances;
   let quiet = true;
   for (let i = 0; i < instances.length && quiet; i++) quiet = isTraitQuiet(instances[i]);
@@ -55,16 +58,59 @@ export /* @inline */ function isTraitQuiet(instance: TraitInstance): boolean {
   return instance.quiet;
 }
 
-/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
-export function syncTraitQuiet(instance: TraitInstance) {
-  instance.quiet =
+/** Hooks and live query lists need the full publication and removal paths. */
+function hasNoListeners(instance: TraitInstance) {
+  return (
     instance.queries.length === 0 &&
-    instance.trackingQueries.length === 0 &&
     instance.anchorRelations.length === 0 &&
     instance.addHook.count === 0 &&
     instance.removeHook.count === 0 &&
-    instance.changeHook.count === 0;
-  instance.watched = instance.stamps !== null || instance.changeHook.count !== 0;
+    instance.changeHook.count === 0
+  );
+}
+
+/**
+ * A query can track several columns of one table. Keep its slot once for the whole table.
+ * Slots let a dropped query be collected even if this table is never visited again.
+ */
+function collectReaders(archetype: Archetype): number[] | null {
+  const instances = archetype.instances;
+  const slots: number[] = [];
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (instance.quiet) continue;
+    const queries = instance.trackingQueries;
+    if (queries.length === 0 || !hasNoListeners(instance)) return null;
+    // A query met under an earlier trait is found by looking, since a table has few readers.
+    const earlier = slots.length;
+    for (let j = 0; j < queries.length; j++) {
+      const query = queries[j];
+      let k = 0;
+      while (k < earlier && instances[slots[k]].trackingQueries[slots[k + 1]] !== query) k += 2;
+      if (k === earlier) slots.push(i, j);
+    }
+  }
+  return slots;
+}
+
+/** Check after isArchetypeQuiet. A reader can gain a subscriber without changing slots. */
+export function trackingReaderSlots(archetype: Archetype): number[] | null {
+  if (archetype.readerSlots === undefined) archetype.readerSlots = collectReaders(archetype);
+  const slots = archetype.readerSlots;
+  if (slots === null) return null;
+  for (let i = 0; i < slots.length; i += 2) {
+    if (archetype.instances[slots[i]].trackingQueries[slots[i + 1]].watched) return null;
+  }
+  return slots;
+}
+
+/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
+export function syncTraitQuiet(instance: TraitInstance) {
+  instance.quiet = instance.trackingQueries.length === 0 && hasNoListeners(instance);
+  instance.watched =
+    instance.changedStamps !== null ||
+    instance.valueQueries !== null ||
+    instance.changeHook.count !== 0;
 }
 
 /**
@@ -110,9 +156,11 @@ export function linkArchetypes(
   let to = graph.byKey.get(key);
   if (to === undefined) {
     const held = from.instances;
-    const instances = held.includes(instance)
-      ? held.filter((other) => other !== instance)
-      : [...held, instance];
+    const instances: TraitInstance[] = [];
+    for (let i = 0; i < held.length; i++) {
+      if (held[i] !== instance) instances.push(held[i]);
+    }
+    if (instances.length === held.length) insertTrait(instances, instance);
     to = registerArchetype(graph, key, words, instances);
   }
   to.edges[edge] = from;
@@ -166,7 +214,7 @@ export function jumpArchetype(
     }
     for (let i = 0; i < added.length; i++) {
       const instance = added[i];
-      if (instance.splits && !held.includes(instance)) instances.push(instance);
+      if (instance.splits && !held.includes(instance)) insertTrait(instances, instance);
     }
     to = registerArchetype(graph, key, words, instances);
   }
@@ -188,6 +236,7 @@ function registerArchetype(
   const created = graph.created;
   for (let i = 0; i < created.length; i++) created[i](to);
   if (graph.nodes.length === graph.reviewNodes && graph.onReview !== undefined) {
+    graph.reviewNodes *= 2;
     graph.onReview();
   }
   return to;

@@ -1,11 +1,15 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import react from '@vitejs/plugin-react';
+import { koota } from 'koota/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
   appType: 'mpa',
-  plugins: [react()],
+  plugins: [react(), svelte(), koota()],
   build: {
-    rolldownOptions: { input: ['index.html', 'react/index.html', 'webgpu/index.html'] },
+    rolldownOptions: {
+      input: ['index.html', 'react/index.html', 'svelte/index.html', 'webgpu/index.html'],
+    },
   },
   server: {
     headers: {

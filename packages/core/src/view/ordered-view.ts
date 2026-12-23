@@ -2,7 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { beginDefer, endDefer } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
+import { listeners } from '../hook/hook';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import {
   addTraitsToView,
@@ -17,7 +17,7 @@ import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { ensureViewBinding, matchesViewBinding } from './binding';
+import { entityBinding, matchesViewBinding, selectViewBinding } from './binding';
 import { EntityView } from './entity-view';
 import type {
   EntityComparator,
@@ -115,7 +115,7 @@ export class OrderedSource implements EntitySource {
 export class ListView extends EntityView {
   declare source: OrderedSource;
 
-  constructor(ctx: WorldContext, source: OrderedSource, binding: ViewBinding) {
+  constructor(ctx: WorldContext, source: OrderedSource, binding: ViewBinding = entityBinding) {
     // A scoped binding keeps its walk buffers. A relation list borrows the world's.
     super(ctx, binding, source, source, binding.scope === null ? ctx : binding);
   }
@@ -140,13 +140,12 @@ export class ListView extends EntityView {
   select(...params: QueryParameter[]): ListView;
   select(...params: QueryParameter[]): ListView {
     const { ctx, source } = this;
-    const { scope } = this.binding;
     for (const view of source.views) {
-      if (matchesViewBinding(ctx, scope, params, view.binding)) return view;
+      if (matchesViewBinding(ctx, this.binding.scope, params, view.binding)) return view;
     }
     // A selection shares the sequence. Only the relation owner can edit it.
     const View = source instanceof SortedSource ? SortedView : ListView;
-    const view = new View(ctx, source, ensureViewBinding(ctx, scope, params));
+    const view = new View(ctx, source, selectViewBinding(this, params));
     source.views.push(view);
     return view;
   }
@@ -242,6 +241,11 @@ class SortedSource extends OrderedSource {
     this.sorter = sorter;
     this.traits = traits.slice();
     this.instances = this.traits.map((trait) => ensureTraitInstance(base.ctx, trait));
+    for (const instance of this.instances) {
+      if (instance.sorted) continue;
+      instance.sorted = true;
+      listeners.revision++;
+    }
     this.revisions = this.traits.map(() => -1);
   }
 
@@ -313,7 +317,7 @@ class SortedKeys {
     let reader: ((entities: readonly Entity[]) => void) | undefined;
     let readerEpoch = -1;
     this.collect = (entities) => {
-      const { cursor, get } = trait[$internal];
+      const { cursor, get } = instance.context;
       const store = instance.store;
       if (cursor && entities.length !== 0) {
         if (readerEpoch !== storageEpoch) {

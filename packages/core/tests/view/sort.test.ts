@@ -55,6 +55,21 @@ describe('Sorted query views', () => {
     expect(sorted.entities).toEqual([c, a]);
   });
 
+  it('follows a dependency when an entity outside the view is destroyed', () => {
+    const Reversed = trait().setStorage('sparse');
+    const a = world.spawn(Position({ x: 1 }));
+    const b = world.spawn(Position({ x: 2 }));
+    const settings = world.spawn(Reversed);
+    const reversed = world.query(Reversed);
+    const sorted = world
+      .query(Position)
+      .sort((x, y) => (reversed.length === 0 ? 1 : -1) * ascending(x, y), [Position, Reversed]);
+    expect(sorted.entities).toEqual([b, a]);
+
+    settings.destroy();
+    expect(sorted.entities).toEqual([a, b]);
+  });
+
   it.each(['sort', 'sortBy'] as const)(
     'defers a removal made while the base query is walked until the walk ends (%s)',
     (method) => {

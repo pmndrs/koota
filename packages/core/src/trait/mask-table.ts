@@ -3,13 +3,17 @@ import { sharedAllocator } from '../entity/page-allocator';
 import { growPageTable } from '../entity/page-table';
 import { $internal } from '../internal';
 import type { WorldContext } from '../world/types';
-import type { Trait } from './types';
+import type { Trait, TraitInstanceArray } from './types';
 
 /**
  * The layout of ctx.entityMasks. Four words per entity. The first holds the traits stored by
  * entity id that the entity holds, since a table trait is recorded by the entity's row. The
- * other three are spare, kept so a slot is found by a shift. Entity slots are shift-indexed as (eid & 1023) << 2. A word covers 31 traits, one
- * mask generation.
+ * other three are spare, kept so a slot is found by a shift. Entity slots are shift-indexed as
+ * (eid & 1023) << 2. A word covers 31 traits, one mask generation.
+ *
+ * A bit is an address. Whoever registers a trait first decides it, and that can be a reader, so
+ * nothing an app can observe follows the order of bits. Work it can observe goes through traits
+ * in the order they were defined, as the traits of an archetype and the relations of a world are.
  *
  * Worlds with entity methods share one table per generation and one slot per trait. A page of
  * ids has one owner, so an entity method can read the trait's bit directly. Isolated worlds
@@ -29,10 +33,14 @@ export const sharedMaskTables: Uint32Array[][] = [];
  */
 export const sharedEmptyMaskTable: Uint32Array[] = [];
 
-/** Held by the trait definition. Only worlds with entity methods count as users. */
+/**
+ * Held by the trait definition. Only worlds with entity methods count as users. An entity method
+ * looks for the trait in an entity's row only while some user keeps the trait in tables.
+ */
 export type SharedMaskSlot = {
   slot: number;
   users: number;
+  tables: number;
   table: Uint32Array[];
   bit: number;
 };
@@ -50,9 +58,14 @@ export function claimMaskSlot(mask: SharedMaskSlot): number {
   return mask.slot;
 }
 
-export function releaseMaskSlots(traits: Set<Trait>, lastWorld: boolean) {
+export function releaseMaskSlots(
+  traits: Set<Trait>,
+  instances: TraitInstanceArray,
+  lastWorld: boolean
+) {
   for (const trait of traits) {
     const mask = trait[$internal].sharedMask;
+    if (instances[trait.id]!.splits) mask.tables--;
     if (--mask.users !== 0) continue;
     if (!lastWorld) freeSlots.push(mask.slot);
     mask.slot = -1;

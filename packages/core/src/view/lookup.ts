@@ -1,14 +1,14 @@
 import { compileRowAt } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
+import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
 import { requiresTrait } from '../query/sources';
 import { readTable } from '../query/tables';
 import { readAoS } from '../storage/accessors';
-import { notifyChangeSubscribers } from '../trait/hooks';
+import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
-import type { Trait } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import { createRow, refreshViewBinding } from './binding';
 import type { Lookup, LookupView } from './types';
 
@@ -57,7 +57,7 @@ export function createLookup(view: LookupView): Lookup {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
     } else if (part.type === 'row') places.push(-1);
-    else if ('instance' in part) return unreadable;
+    else if ('instance' in part && part.type !== 'globalAbsent') return unreadable;
   }
   if (places.length === 0) return unreadable;
 
@@ -66,13 +66,14 @@ export function createLookup(view: LookupView): Lookup {
   const bound: unknown[] = [];
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
-    const context = trait[$internal];
     const instance = instances[i];
+    const context = instance.context;
     const table = context.storage === 'table';
     // An exposed tracking batch can outlive changes to the traits an entity holds.
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
-    key += `${trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
+    // Tuple offsets are compiled into the lookup and can change when a schema is replaced.
+    key += `${context.schemaId ?? trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
     const cursor = context.cursor;
     bound.push(
       stores[i],
@@ -85,13 +86,13 @@ export function createLookup(view: LookupView): Lookup {
       reads[i]
         ? undefined
         : cursor?.createLookup('write', stores[i], (entity) =>
-            notifyChangeSubscribers(ctx, entity, instance)
+            notifyTraitChanged(ctx, entity, instance)
           )
     );
   }
 
   view.lookupState = { moved: false };
-  return ensureLookupFactory(key, traits, reads, guaranteed, places)(
+  return ensureLookupFactory(key, instances, reads, guaranteed, places)(
     ctx,
     ctx.archetypes.rows,
     view,
@@ -144,7 +145,7 @@ const factories = new Map<string, LookupFactory>();
  */
 function ensureLookupFactory(
   key: string,
-  traits: Trait[],
+  instances: TraitInstance[],
   reads: boolean[],
   guaranteed: boolean[],
   places: number[]
@@ -175,12 +176,14 @@ function ensureLookupFactory(
   const rowed = places.includes(-1);
   let tables = rowed;
   let sparse = false;
+  let canMove = false;
   if (rowed) {
     plain.push('rw.table = readTable(ctx, ta); rw.index = row;');
     watched.push('rw.table = readTable(ctx, ta); rw.index = row;');
   }
-  for (let t = 0; t < traits.length; t++) {
-    const context = traits[t][$internal];
+  for (let t = 0; t < instances.length; t++) {
+    const context = instances[t].context;
+    canMove ||= isMovable(context) || context.schemaId !== undefined;
     const table = context.storage === 'table';
     if (table) tables = true;
     else sparse = true;
@@ -192,8 +195,8 @@ function ensureLookupFactory(
     if (assertsEnabled && !guaranteed[t]) {
       checks.push(
         table
-          ? `if (h${t}[ta] !== true) throw missingError(entity, ${traits[t].id});`
-          : `if ((h${t}[pg][off << 2] & f${t}) === 0) throw missingError(entity, ${traits[t].id});`
+          ? `if (h${t}[ta] !== true) throw missingError(entity, ${instances[t].trait.id});`
+          : `if ((h${t}[pg][off << 2] & f${t}) === 0) throw missingError(entity, ${instances[t].trait.id});`
       );
     }
     if (!reads[t]) written.push(t);
@@ -230,7 +233,7 @@ function ensureLookupFactory(
   // What is handed over, in selection order. A cursor and the row are held for good.
   const handed = places.map((place) => (place === -1 ? 'rw' : values[place]));
   const handedWatched = places.map((place) => (place === -1 ? 'rw' : watchedValues[place]));
-  const kept = places.map((place) => place === -1 || traits[place][$internal].cursor !== undefined);
+  const kept = places.map((place) => place === -1 || instances[place].context.cursor !== undefined);
   const single = places.length === 1;
   const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');
@@ -241,7 +244,7 @@ function ensureLookupFactory(
     single
       ? `return ${values[0]};`
       : `${values.map((value, k) => (kept[k] ? '' : `${out}[${k}] = ${value};`)).join(' ')} return ${out};`;
-  const body = `'use strict';
+  const body = `
   // ${key}
   ${hoist.join('\n  ')}
   ${single ? '' : `var out = ${list(handed)};`}
@@ -256,7 +259,7 @@ function ensureLookupFactory(
   }`
   }
   return function get(entity) {
-    ${traits.some((trait) => isMovable(trait[$internal])) ? 'if (state.moved) return renew(view, entity);' : ''}
+    ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
     ${tables ? `var w = rows[${sparse ? 'pg' : page}]; ${compileRowAt('w', sparse ? 'off' : offset)}` : ''}
@@ -266,7 +269,7 @@ function ensureLookupFactory(
     ${counts}
     ${hand('out', handed)}
   };`;
-  factory = new Function(...names, body) as LookupFactory;
+  factory = compileFunction(...names, body) as LookupFactory;
   factories.set(key, factory);
   return factory;
 }

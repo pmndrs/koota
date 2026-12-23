@@ -1,3 +1,4 @@
+import { compileFunction } from '../compile-function';
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
 import { NumericField } from './numeric';
@@ -47,7 +48,13 @@ function compileSoASet(
 }
 
 function createSoASetFunction(schema: Schema, locate: string): SetAccessor {
-  return new Function('ctx', 'index', 'store', 'value', compileSoASet(schema, locate)) as SetAccessor;
+  return compileFunction(
+    'ctx',
+    'index',
+    'store',
+    'value',
+    compileSoASet(schema, locate)
+  ) as SetAccessor;
 }
 
 /**
@@ -62,7 +69,7 @@ export function createRowSetter(
 ): (index: number, value: unknown) => void {
   const keys = Object.keys(schema);
   const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
-  return new Function(
+  return compileFunction(
     'rows',
     'store',
     `${binds} return function (index, value) { ${compileSoASet(schema, locate, (_, k) => `s${k}`)} };`
@@ -70,21 +77,21 @@ export function createRowSetter(
 }
 
 /** Bind converted numeric defaults once. Factories still run for each new record. */
-function bindDefaults(schema: Schema) {
+function bindDefaults(schema: Schema, tag = '') {
   return Object.keys(schema)
     .map((key, k) =>
       (schema as Record<string, unknown>)[key] instanceof NumericField
-        ? `var d${k} = schema[${JSON.stringify(key)}].value;`
+        ? `var d${tag}${k} = schema${tag}[${JSON.stringify(key)}].value;`
         : ''
     )
     .join('');
 }
 
 /** The expression that supplies a missing field when a record is created. */
-function defaultSource(schema: Schema, key: string, k: number) {
+function defaultSource(schema: Schema, key: string, k: number, tag = '') {
   const field = (schema as Record<string, unknown>)[key];
-  const read = `schema[${JSON.stringify(key)}]`;
-  if (field instanceof NumericField) return `d${k}`;
+  const read = `schema${tag}[${JSON.stringify(key)}]`;
+  if (field instanceof NumericField) return `d${tag}${k}`;
   return typeof field === 'function' ? `${read}()` : read;
 }
 
@@ -119,7 +126,7 @@ export function createRowWriter(
     };
   }
   if (Object.keys(schema).length === 0) return undefined;
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function (store, p, o, value) { ${compileSoAWrites(schema)} };`
   )(schema);
@@ -140,7 +147,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
   const writes = compileSoAWrites(schema);
 
   // Outlining first writes keeps page allocation out of the generated initializer's inlining budget.
-  return new Function(
+  return compileFunction(
     'schema',
     'createColumn',
     'growColumns',
@@ -178,7 +185,7 @@ export function createRowReader(
   const keys = Object.keys(schema);
   const binds = keys.map((key, k) => `var s${k} = store.${key};`).join(' ');
   const col = (_: string, k: number) => `s${k}`;
-  return new Function(
+  return compileFunction(
     'rows',
     'store',
     'miss',
@@ -199,28 +206,60 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   if (keys.length === 0) return () => undefined;
 
   const fields = keys.map((key, k) => `${JSON.stringify(key)}: v${k}`);
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
   )(schema);
 }
 
-/** Read defaults, overrides and tuple elements into locals before writing any field. */
-export function createInitializerReads(schema: Schema, keys: string[]) {
+/**
+ * Read defaults, overrides and tuple elements into locals before writing any field. Code that
+ * reads several traits gives each a tag, which ends the names of its value, schema and locals.
+ */
+export function createInitializerReads(schema: Schema, keys: string[], tag = '') {
   return keys
     .map((key, k) => {
       const name = JSON.stringify(key);
-      const fallback = defaultSource(schema, key, k);
-      let read = `var v${k} = value != null && ${name} in value ? value[${name}] : ${fallback};`;
+      const local = `v${tag}${k}`;
+      const value = `value${tag}`;
+      const fallback = defaultSource(schema, key, k, tag);
+      let read = `var ${local} = ${value} != null && ${name} in ${value} ? ${value}[${name}] : ${fallback};`;
       const stride = getStride(schema, key);
       // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
       const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
       if (stride !== 0) {
-        read += ` v${k} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}v${k}[${c}]`).join(', ')}];`;
-      } else if (numeric) read += ` v${k} = +v${k};`;
+        read += ` ${local} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}${local}[${c}]`).join(', ')}];`;
+      } else if (numeric) read += ` ${local} = +${local};`;
       return read;
     })
     .join('\n');
+}
+
+/** Source that reads what a record starts with into locals, and the defaults it binds once. */
+export function compileFieldReads(schema: Schema, tag: string) {
+  if (typeof schema === 'function') {
+    return { binds: '', reads: `var v${tag} = value${tag} ?? schema${tag}();` };
+  }
+  return {
+    binds: bindDefaults(schema, tag),
+    reads: createInitializerReads(schema, Object.keys(schema), tag),
+  };
+}
+
+/** Source that writes those locals to a row of the archetype id. */
+export function compileFieldWrites(schema: Schema, tag: string): string {
+  if (typeof schema === 'function') return `store${tag}[id][row] = v${tag};`;
+  return Object.keys(schema)
+    .map((key, k) => {
+      const column = `store${tag}[${JSON.stringify(key)}][id]`;
+      const stride = getStride(schema, key);
+      if (stride === 0) return `${column}[row] = v${tag}${k};`;
+      return `column = ${column}; base = row * ${stride}; ${unroll(
+        stride,
+        (c) => `column[base + ${c}] = v${tag}${k}[${c}];`
+      )}`;
+    })
+    .join(' ');
 }
 
 /**
@@ -270,7 +309,7 @@ function compileSoAFill(
 }
 
 function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
-  return new Function(
+  return compileFunction(
     'ctx',
     'index',
     'store',
@@ -281,7 +320,7 @@ function createSoAGetFunction(schema: Schema, locate: string): GetAccessor {
 
 /** Kept apart from get so snapshot reads stay as small as possible. */
 function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccessor {
-  return new Function(
+  return compileFunction(
     'ctx',
     'index',
     'store',
@@ -308,7 +347,7 @@ function createSoARecordFunction(schema: Schema): () => any {
     return `${key}: [${Array.from({ length: stride }, (_, c) => `${fallback}[${c}]`).join(', ')}]`;
   });
 
-  return new Function(
+  return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function () { return { ${fields.join(', ')} }; };`
   )(schema);

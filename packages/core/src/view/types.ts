@@ -18,9 +18,10 @@ import type {
   TableRow,
   UnwrapModifierData,
 } from '../query/types';
-import type { QueryLayoutCache, SelectionLayout } from '../query/types';
+import type { QueryLayout, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
 import type { CursorSet, Store } from '../storage/types';
+import type { SystemScope } from '../system/types';
 import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
@@ -29,6 +30,9 @@ type RelationInstances<
   Exclusive extends boolean,
   Target extends RelationTarget | undefined,
 > = Target extends Entity ? [] : [Exclusive extends true ? Entity : readonly Entity[]];
+
+/** The traits of a Global. A trait typed any infers a list of no known length and stands for one. */
+type GlobalTraits<T extends Trait[]> = number extends T['length'] ? [T[number]] : T;
 
 /**
  * What each hands its callback and get hands back for a selection. A trait in a Read term comes
@@ -50,8 +54,8 @@ export type InstancesFromParameters<
             : []
           : First extends ReadModifier<infer R extends ReadTerm[]>
             ? InstancesFromParameters<R, false, true>
-            : First extends GlobalModifier<infer G>
-              ? InstancesFromParameters<[G], false, Read>
+            : First extends GlobalModifier<infer G extends Trait[]>
+              ? InstancesFromParameters<GlobalTraits<G>, false, Read>
               : First extends RowModifier
                 ? [TableRow]
                 : First extends Modifier
@@ -182,6 +186,8 @@ export type ViewBinding = {
   built: number;
   ctx: WorldContext | null;
   scope: ViewScope | null;
+  /** Selections inherit the system that first requested the view. */
+  system: SystemScope | null;
   /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
   walkBuffers: IterationBuffers[];
   walkDepth: number;
@@ -238,11 +244,11 @@ export type TargetProjection = {
 
 /**
  * A trait the world itself must hold, handed to a walk like a trait of the row. A tag only gates
- * the walk. Interned like a pair's entry.
+ * the walk, and so does GlobalAbsent, which the world must lack. Interned like a pair's entry.
  */
 export type GlobalProjection = {
   instance: TraitInstance;
-  type: 'global';
+  type: 'global' | 'globalAbsent';
   storage: object;
 };
 
@@ -373,7 +379,7 @@ export type IteratorCache = {
   iterators: ViewIterators | undefined;
 };
 
-export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayoutCache) => void;
+export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayout) => void;
 
 export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[]) => R;
 

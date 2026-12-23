@@ -1,5 +1,7 @@
+import { compileFunction } from '../compile-function';
 import { getEntityId } from '../entity/handle';
 import type { TraitInstance } from '../trait/types';
+import { compileRowBlocks } from './row-blocks';
 import type { Archetype, ArchetypeGraph, MarkedRows, MarkReaders, MarkTest, RowMarks } from './types';
 
 /**
@@ -257,9 +259,7 @@ export function compileMarkedRows(test: MarkTest): MarkedRows {
   // An archetype whose rows all pass is walked as a count and reads no bits, which is what a
   // trait that every entity of the archetype holds gives.
   const rows = (body: string) => `if (mfull) {
-        for (var row = start; row < limit; row = (row + 1) | 0) {
-          ${body}
-        }
+        ${compileRowBlocks('row', 'start', 'limit', body)}
       } else {
         ${words(`while (word !== 0) {
             var row = ((w << 5) + 31 - Math.clz32(word & -word)) | 0;
@@ -302,7 +302,7 @@ export function compileMarkReaders(test: MarkTest): MarkReaders {
       marked.rows(`var entity = entities[row];
             ${tested ? 'if (entity !== leaving) { out[n] = entity; n = (n + 1) | 0; }' : 'out[n] = entity; n = (n + 1) | 0;'}`)
     );
-  return new Function(`'use strict';
+  return compileFunction(`
     return {
       count: function count(ctx, nodes) {
         var total = 0;

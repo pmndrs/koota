@@ -96,6 +96,8 @@ export type EntityIndex = {
   owner: WorldContext;
   /** Prepares the world's tables once per leased page, including a reused id. */
   initPage: (owner: WorldContext, page: number) => void;
+  /** Called each time the number of ids the index has handed out doubles, from 64 up. */
+  onDouble: (owner: WorldContext) => void;
 };
 
 export type PageAllocator = {

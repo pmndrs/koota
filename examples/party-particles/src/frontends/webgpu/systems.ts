@@ -1,9 +1,9 @@
-import { R, type World } from 'koota';
+import { Global, R, system } from 'koota';
 import { Color, ParticleCycle, Position, Size } from '../../particles/traits';
 import { createVertexBuffers } from './renderer';
 import { WebGPURenderer } from './traits';
 
-export function uploadParticles(world: World) {
+export const uploadParticles = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const { limit } = world.get(ParticleCycle)!;
   if (renderer.buffers.capacity !== limit) {
@@ -24,33 +24,36 @@ export function uploadParticles(world: World) {
     queue.writeBuffer(sizes, offset * 4, size.value, 0, count);
     queue.writeBuffer(colors, offset * 4, color.rgba, 0, count * 4);
   }
-}
+});
 
-export function renderParticles(world: World) {
-  const { device, context, pipeline, camera, depthView, buffers, count } = world.get(WebGPURenderer)!;
-  const encoder = device.createCommandEncoder();
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [
-      {
-        view: context.getCurrentTexture().createView(),
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        loadOp: 'clear',
-        storeOp: 'store',
-      },
-    ],
-    depthStencilAttachment: {
-      view: depthView,
-      depthClearValue: 1,
-      depthLoadOp: 'clear',
-      depthStoreOp: 'discard',
-    },
-  });
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, camera);
-  pass.setVertexBuffer(0, buffers.positions);
-  pass.setVertexBuffer(1, buffers.sizes);
-  pass.setVertexBuffer(2, buffers.colors);
-  if (count > 0) pass.draw(4, count);
-  pass.end();
-  device.queue.submit([encoder.finish()]);
-}
+export const renderParticles = system((world) => {
+  world
+    .query(R(Global(WebGPURenderer)))
+    .each(({ device, context, pipeline, camera, depthView, buffers, count }) => {
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          {
+            view: context.getCurrentTexture().createView(),
+            clearValue: { r: 0, g: 0, b: 0, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          },
+        ],
+        depthStencilAttachment: {
+          view: depthView,
+          depthClearValue: 1,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'discard',
+        },
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, camera);
+      pass.setVertexBuffer(0, buffers.positions);
+      pass.setVertexBuffer(1, buffers.sizes);
+      pass.setVertexBuffer(2, buffers.colors);
+      if (count > 0) pass.draw(4, count);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+    });
+});

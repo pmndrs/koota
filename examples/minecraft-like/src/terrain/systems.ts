@@ -1,4 +1,4 @@
-import { Self, type World } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { Vector3 } from 'three';
 import { HITS_TO_BREAK, isSolidBlock } from '../blocks/kinds';
 import { Block, BlockDamage, BlockKind, Blocks } from '../blocks/traits';
@@ -8,7 +8,7 @@ import { Position } from '../transform';
 import { Construction, Reveal, Terrain } from './traits';
 
 // Spawn blocks a tenth of a second ahead of their reveal.
-export function buildWorld(world: World) {
+export const buildWorld = system((world) => {
   const job = world.get(Construction)!;
   const grid = world.get(Blocks)!;
   const due = job.elapsed + 0.1;
@@ -41,22 +41,20 @@ export function buildWorld(world: World) {
     job.pending.length = job.doomed.length = 0;
     job.nextPending = job.nextDoomed = 0;
   }
-}
+});
 
-export function updateConstruction(world: World) {
+export const updateConstruction = system((world) => {
   const job = world.get(Construction)!;
   if (job.nextDoomed >= job.doomed.length && job.nextPending >= job.pending.length) return;
 
   job.elapsed += world.get(Time)!.delta;
   buildWorld(world);
-}
+});
 
 // Retire the cue once the block reaches its resting position.
-export function updateReveal(world: World) {
-  const { delta } = world.get(Time)!;
-
-  world.query(Reveal, Self).each((reveal, entity) => {
+export const updateReveal = system((world) => {
+  world.query(Reveal, R(Global(Time)), Self).each((reveal, { delta }, entity) => {
     reveal.elapsed += delta;
     if (reveal.elapsed >= reveal.delay + reveal.duration) entity.remove(Reveal);
   });
-}
+});

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createAdded,
   createQuery,
   createWorld,
   identifier,
@@ -194,8 +195,13 @@ describe('query hooks', () => {
     });
 
     it('finishes destroying an entity when an exit hook throws', () => {
+      const Selected = trait().setStorage('sparse');
+      const Added = createAdded();
       const other = world.spawn(Position, Value);
-      const entity = world.spawn(Position, Value);
+      world.query(Added(Selected));
+      const entity = world.spawn(Position, Value, Selected);
+      const added = world.query(Added(Selected));
+      expect(added.first).toBe(entity);
       const stop = world.onExit([Position], () => {
         throw new Error('exit failed');
       });
@@ -205,6 +211,8 @@ describe('query hooks', () => {
 
       expect(world.has(entity)).toBe(false);
       expect(world.query(Value).toArray()).toEqual([other]);
+      expect(added).toHaveLength(0);
+      expect(world.spawn().has(Selected)).toBe(false);
     });
 
     it('matches a removal of several traits once, against what the entity keeps', () => {

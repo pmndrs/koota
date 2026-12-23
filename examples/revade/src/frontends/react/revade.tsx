@@ -11,12 +11,10 @@ import { IsEnemy } from '../../enemies/traits';
 import { Controls } from '../../input/traits';
 import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
-import { updateTime } from '../../time/systems';
 import { ExplosionParticles } from './explosion-particles';
-import { attachKeyboard } from './keyboard';
-import { schedule } from './schedule';
-import { syncTransform } from './systems';
-import { SceneObject } from './traits';
+import { attachKeyboard } from '../keyboard';
+import { renderFrame } from '../schedule';
+import { SceneObject } from '../traits';
 
 export function Revade() {
   const fps = useActions(fpsActions);
@@ -42,19 +40,8 @@ export function Revade() {
 function Frameloop() {
   const world = useWorld();
   useEffect(() => attachKeyboard(world, window), [world]);
-  useEffect(() => {
-    // Start from the current tick when the tab becomes visible again.
-    const resume = () => {
-      if (!document.hidden) updateTime(world, performance.now());
-    };
-    resume();
-    document.addEventListener('visibilitychange', resume);
-    return () => document.removeEventListener('visibilitychange', resume);
-  }, [world]);
   useFrame(() => {
-    if (document.hidden) return;
-    const now = performance.now();
-    for (const system of schedule) system(world, now);
+    renderFrame(world, performance.now());
   }, -1);
   return null;
 }
@@ -100,7 +87,9 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
   const attach = useCallback(
     (group: Group | null) => {
       if (!group || !entity.isAlive()) return;
-      syncTransform(entity.get(Transform)!, group);
+      const transform = entity.get(Transform)!;
+      group.position.fromArray(transform.position);
+      group.quaternion.fromArray(transform.quaternion);
       entity.add(SceneObject(group));
       return () => {
         if (entity.isAlive()) entity.remove(SceneObject);

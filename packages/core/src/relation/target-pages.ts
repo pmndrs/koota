@@ -19,9 +19,8 @@ export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pag
 
 /** Unpublish shared targets before their ids can be leased again. */
 export function releaseWorldTargetPages(ctx: WorldContext) {
-  for (const relation of ctx.relations) {
-    const def = relation[$internal];
-    const instance = ctx.traitInstances[def.trait.id]!;
+  for (const instance of ctx.relations) {
+    const def = instance.trait[$internal].relation![$internal];
     if (ctx.entityIndex.allocator === sharedAllocator && instance.relationTargets !== undefined) {
       const pageIds = Object.keys(instance.relationTargets);
       def.sharedTargetPageCount -= pageIds.length;

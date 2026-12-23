@@ -12,7 +12,6 @@ import type { WorldContext } from '../world/types';
 import { matchesMaskWord, readHeld } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import { getTrackingType, isTrackingModifier, isWhereModifier } from './modifiers';
-import { ensureTraitStamps } from '../trait/membership';
 import { isModifier, resolveTargetQuery } from './query';
 import type {
   Modifier,
@@ -113,13 +112,10 @@ function addTrackingModifier(
     for (const trait of modifier.traits) {
       const instance = ensureTraitInstance(ctx, trait);
       group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
-      ensureTraitStamps(ctx, instance);
       query.traitInstances.push(instance);
 
       const genId = instance.generationId;
       group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
-
-      if (trackingType === 'change') ctx.trackingRevision++;
     }
   }
 
@@ -167,15 +163,13 @@ function ensureQueryFilters(query: QueryInstance) {
 function bindValueFilter(ctx: WorldContext, modifier: WhereModifier): ValueFilter {
   const [trait, predicate] = modifier.inputs;
   const instance = ensureTraitInstance(ctx, trait);
-  // A stamped trait reports its writes, which is how a write reaches the query.
-  ensureTraitStamps(ctx, instance);
   const read = bindValueReader(ctx, instance);
   return { instance, test: (eid) => predicate(read(eid)) };
 }
 
 /** Reuse one complete record when reading a column-backed trait for a predicate. */
 function bindValueReader(ctx: WorldContext, instance: TraitInstance) {
-  const traitCtx = instance.trait[$internal];
+  const traitCtx = instance.context;
   if (traitCtx.type !== 'soa') return (eid: number) => traitCtx.get(ctx, eid, instance.store);
   let record: ReturnType<typeof traitCtx.get>;
   return (eid: number) => {
@@ -309,7 +303,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
       } else if (isTrackingModifier(parameter)) {
         addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
       } else if (parameter.type === 'read') {
-        // A read trait is required like the bare trait. A read Global is none of these traits.
+        // A read trait is required like the bare trait.
         for (let j = 0; j < traits.length; j++) {
           required.push(ensureTraitInstance(ctx, traits[j]));
         }
@@ -322,7 +316,10 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
     }
   }
 
-  forbidden.push(ensureTraitInstance(ctx, IsExcluded));
+  const excluded = ensureTraitInstance(ctx, IsExcluded);
+  forbidden.push(excluded);
+  // A query of the world alone also requires what every query forbids, so no entity matches it.
+  if (query.ofWorld) required.push(excluded);
 
   if (query.isTracking && query.filters !== null) {
     query.filters.keepStaticMatches =

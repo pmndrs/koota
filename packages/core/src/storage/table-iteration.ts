@@ -1,7 +1,7 @@
+import { compileRowBlocks } from '../archetype/row-blocks';
 import { ENTITY_ID_MASK } from '../entity/handle';
-import { $internal } from '../internal';
 import type { MarkedRows } from '../archetype/types';
-import type { Trait } from '../trait/types';
+import type { TraitInstance } from '../trait/types';
 import type { CursorSource, TableCursor } from './types';
 
 /**
@@ -14,9 +14,9 @@ export function compileTableCursor(
   store: string,
   cursor: string,
   record: string,
-  trait: Trait
+  instance: TraitInstance
 ): { column: TableCursor; source: CursorSource | undefined; read: string } {
-  const compiler = trait[$internal].cursor;
+  const compiler = instance.context.cursor;
   if (compiler === undefined) {
     return {
       column: { index, bind: `var records${index} = ${store}[tb${index}];`, probe: `${store}[tp]` },
@@ -25,7 +25,7 @@ export function compileTableCursor(
     };
   }
   const source = compiler.compile(cursor, store, `tb${index}`, `to${index}`);
-  const key = JSON.stringify(Object.keys(trait.schema)[0]);
+  const key = JSON.stringify(Object.keys(instance.schema)[0]);
   return {
     column: { index, bind: source.bind, probe: `${store}[${key}][tp]` },
     source,
@@ -40,10 +40,6 @@ export function compileTableCursor(
  * per run, the entity at every row, or neither.
  *
  * Marks limit the walk to the rows of the run that are in it.
- *
- * The first row of a run is stepped before the loop. A callback that reads a const, a let or an
- * import from outside carries a check for an unset variable, and with it in the loop V8 repeats
- * every check and load of the run on each row. A step ahead of the loop lets V8 drop them.
  *
  * A walk may also read traits stored by entity id, whose binds are written against the locals pg
  * and off. The run's own pg has been read by the time its rows start, so each row puts its
@@ -70,13 +66,7 @@ export function compileTableRunLoop(
         ${body}`;
   const rows =
     marks === null
-      ? `if (start < limit) {
-        var row = start;
-        ${row}
-        for (row = (start + 1) | 0; row < limit; row = (row + 1) | 0) {
-          ${row}
-        }
-      }`
+      ? compileRowBlocks('row', 'start', 'limit', row, true)
       : `${marks.bind}
       ${marks.rows(row)}`;
   return `var first = 0${byEntity.length === 0 ? '' : ', previous = -1'};

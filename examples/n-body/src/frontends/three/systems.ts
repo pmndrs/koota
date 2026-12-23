@@ -1,4 +1,4 @@
-import { Not, R, type World } from 'koota';
+import { Global, Not, R, system } from 'koota';
 import { SPEED } from '../../bodies/config';
 import { Circle, Position, Velocity } from '../../bodies/traits';
 import { Repulse } from '../../repulsors/traits';
@@ -8,7 +8,7 @@ import { InstancedMesh, ThreeScene } from './traits';
  * Writes one instance per body into the mesh, bodies first and repulsors after them. An instance
  * is a column-major matrix that scales and places a circle, and a color.
  */
-export function syncInstances(world: World) {
+export const syncInstances = system((world) => {
   const mesh = world.get(InstancedMesh);
   if (!mesh) return;
   const matrices = mesh.instanceMatrix.array;
@@ -65,9 +65,10 @@ export function syncInstances(world: World) {
   mesh.count = Math.min(start + repulsors.length, capacity);
   mesh.instanceMatrix.needsUpdate = true;
   mesh.instanceColor!.needsUpdate = true;
-}
+});
 
-export function renderScene(world: World) {
-  const { renderer, scene, camera } = world.get(ThreeScene)!;
-  renderer.render(scene, camera);
-}
+export const renderScene = system((world) => {
+  world.query(R(Global(ThreeScene))).each(({ renderer, scene, camera }) => {
+    renderer.render(scene, camera);
+  });
+});

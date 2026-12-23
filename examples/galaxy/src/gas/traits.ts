@@ -44,7 +44,11 @@ export const GasForce = trait({
   courant: f64.shared(0),
   // Each point owns an offset. Only active points need space for a count and indices.
   neighborStart: i32.shared(-1),
-  neighbors: i32.shared([0, ...Array<number>(2 * NEIGHBORS - 2).fill(0)]),
+  // A count and then up to 2 * NEIGHBORS - 2 indices. The length is stated for the type, which
+  // needs a fixed stride.
+  neighbors: i32.shared(
+    Array<number>(2 * NEIGHBORS - 1).fill(0) as [number, ...number[]] & { length: 127 }
+  ),
 });
 
 // The first slots of cut list the sleeping particles whose step a neighbor shortened.

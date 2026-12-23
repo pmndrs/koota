@@ -1,6 +1,7 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { compileRowLookup } from '../archetype/row-pages';
+import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
 import { createCursorCompiler } from './cursors';
@@ -59,13 +60,24 @@ const EMPTY_COLUMN_SET: ColumnSet = {
   columns: [],
   strides: [],
   starts: [],
-  layout: '',
   copy: noop,
   swap: noop,
   clears: [],
   clearStores: [],
   fillDefaults: undefined,
+  layout: '',
 };
+
+/** How many elements a field takes in its column, which is more than one only for a tuple. */
+function getFieldStride(field: unknown): number {
+  const value = fieldDefault(field);
+  return Array.isArray(value) ? value.length : 1;
+}
+
+/** The part a field has in the key of a compiled layout: the kind of its array and its stride. */
+function describeField(field: unknown, stride: number): string {
+  return (field instanceof NumericField ? field.array.name : '') + stride + ',';
+}
 
 /** The columns of the traits given, in one list a row can be moved through. */
 export function createColumnSet(traits: TraitInstance[]): ColumnSet {
@@ -87,14 +99,12 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
       const schema = member.schema as Record<string, unknown>;
       for (const key in store) {
         columns.push(store[key]);
-        const field = schema[key];
-        const value = fieldDefault(field);
-        const stride = Array.isArray(value) ? value.length : 1;
+        const stride = getFieldStride(schema[key]);
         strides.push(stride);
-        layout += (field instanceof NumericField ? field.array.name : '') + stride + ',';
+        layout += describeField(schema[key], stride);
       }
     }
-    const clear = member.trait[$internal].rowAccessors!.clear;
+    const clear = member.context.rowAccessors!.clear;
     if (clear !== undefined) {
       clears.push(clear);
       clearStores.push(store);
@@ -105,16 +115,16 @@ export function createColumnSet(traits: TraitInstance[]): ColumnSet {
     columns,
     strides,
     starts,
-    layout,
     copy: ensureRowCopier(strides, layout),
-    swap: ensureRowSwapper(strides, layout),
+    swap: undefined,
     clears,
     clearStores,
     fillDefaults: undefined,
+    layout,
   };
 }
 
-/** Compiled once per table for spawns with only constant defaults. */
+/** Compiled once per table to fill a row with the constant defaults of its traits. */
 export /* @inline */ function ensureRowFillDefaults(
   set: ColumnSet,
   traits: TraitInstance[],
@@ -147,7 +157,7 @@ function ensureFillDefaultFactory(strides: number[], key: string) {
         );
       }
     }
-    factory = new Function(
+    factory = compileFunction(
       'c',
       'd',
       `// ${key}\n${binds.join(' ')} return function (row) { ${writes.join(' ')} };`
@@ -157,7 +167,7 @@ function ensureFillDefaultFactory(strides: number[], key: string) {
   return factory;
 }
 
-/** Binds the default-only fill for a direct archetype when spawn gives no overrides. */
+/** Binds the fill for an archetype. A trait without constant defaults is written by its spawn. */
 export function compileRowFillDefaults(
   set: ColumnSet,
   traits: TraitInstance[],
@@ -165,21 +175,30 @@ export function compileRowFillDefaults(
 ): (row: number) => void {
   const columns: unknown[] = [];
   const defaults: unknown[] = [];
+  const strides: number[] = [];
+  let layout = '';
   for (const member of traits) {
+    if (!member.context.direct) continue;
     const store = member.store as Record<string, Column[]>;
     const schema = member.schema as Record<string, unknown>;
     for (const key in store) {
       columns.push(store[key][archetype]);
       const value = fieldDefault(schema[key]);
-      defaults.push(Array.isArray(value) && value.length === 1 ? value[0] : value);
+      const stride = getFieldStride(schema[key]);
+      defaults.push(Array.isArray(value) && stride === 1 ? value[0] : value);
+      strides.push(stride);
+      layout += describeField(schema[key], stride);
     }
   }
-  return (set.fillDefaults = ensureFillDefaultFactory(set.strides, set.layout)(columns, defaults));
+  return (set.fillDefaults = ensureFillDefaultFactory(strides, layout)(columns, defaults));
 }
 
-/** One copier and swapper per column layout. */
+/** One copier and swapper source per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
-const rowSwappers = new Map<string, ColumnSet['swap']>();
+const rowSwapperFactories = new Map<
+  string,
+  (columns: Column[][], archetype: number) => (from: number, to: number) => void
+>();
 
 /**
  * Compiles the copy of one row to another through a list of columns. Every column has a
@@ -197,7 +216,7 @@ function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
       );
       return `${pair} ${elements.join(' ')}`;
     });
-    copier = new Function(
+    copier = compileFunction(
       'columns',
       'fa',
       'f',
@@ -210,29 +229,31 @@ function ensureRowCopier(strides: number[], key: string): ColumnSet['copy'] {
   return copier;
 }
 
-/** Same-archetype row copy for swap-remove, loading each column array once. */
-function ensureRowSwapper(strides: number[], key: string): ColumnSet['swap'] {
-  let swapper = rowSwappers.get(key);
-  if (swapper === undefined) {
-    const body = strides.map((stride, k) => {
-      const col = `c = columns[${k}][a];`;
-      if (stride === 1) return `${col} c[t] = c[f];`;
-      const elements = Array.from(
-        { length: stride },
-        (_, i) => `c[t * ${stride} + ${i}] = c[f * ${stride} + ${i}];`
-      );
-      return `${col} ${elements.join(' ')}`;
-    });
-    swapper = new Function(
+/**
+ * Binds the copy of one row to another within an archetype, for the last row that fills a vacated
+ * one. It holds the archetype's columns as the default fill does.
+ */
+export function compileRowSwap(set: ColumnSet, archetype: number) {
+  const { columns, strides } = set;
+  const key = set.layout;
+  let factory = rowSwapperFactories.get(key);
+  if (factory === undefined) {
+    const binds = strides.map((_, k) => `var c${k} = columns[${k}][archetype];`);
+    const body = strides.map((stride, k) =>
+      Array.from({ length: stride }, (_, i) =>
+        stride === 1
+          ? `c${k}[t] = c${k}[f];`
+          : `c${k}[t * ${stride} + ${i}] = c${k}[f * ${stride} + ${i}];`
+      ).join(' ')
+    );
+    factory = compileFunction(
       'columns',
-      'a',
-      'f',
-      't',
-      `// ${key}\nvar c; ${body.join(' ')}`
-    ) as ColumnSet['swap'];
-    rowSwappers.set(key, swapper);
+      'archetype',
+      `// ${key}\n${binds.join(' ')} return function (f, t) { ${body.join(' ')} };`
+    ) as (columns: Column[][], archetype: number) => (from: number, to: number) => void;
+    rowSwapperFactories.set(key, factory);
   }
-  return swapper;
+  return (set.swap = factory(columns, archetype));
 }
 
 /**

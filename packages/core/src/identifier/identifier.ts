@@ -7,6 +7,14 @@ import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } fro
 export function identifier<K extends IdentifierKey = string>(
   options?: IdentifierOptions
 ): Identifier<K> {
+  const result = defineIdentifier<K>(options);
+  attachScope(result);
+  return result;
+}
+
+export function defineIdentifier<K extends IdentifierKey>(
+  options?: IdentifierOptions
+): Identifier<K> {
   const scope = options?.scope;
   if (scope !== undefined && !scope[$internal].exclusive) {
     throw new Error('Koota: [IDENTIFIER_SCOPE] A scoping relation must be exclusive.');
@@ -34,8 +42,12 @@ export function identifier<K extends IdentifierKey = string>(
   });
   backing[$internal].identifier = Identifier;
   backing[$internal].onRegister = registerIdentifier;
-  if (scope !== undefined) (scope[$internal].scopedIdentifiers ??= []).push(Identifier);
   return Identifier;
+}
+
+export function attachScope(value: Identifier) {
+  const scope = value[$internal].scope;
+  if (scope !== undefined) (scope[$internal].scopedIdentifiers ??= []).push(value);
 }
 
 export /* @inline @pure */ function isIdentifier(value: unknown): value is Identifier {

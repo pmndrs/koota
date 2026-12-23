@@ -32,11 +32,9 @@ export type Store<T extends Schema = any> = T extends AoSFactory
   : {
       [P in keyof T]: T[P] extends NumericDescriptor
         ? NumericStorage<NumericInfo<T[P]>['array'], NumericInfo<T[P]>['shared']>[]
-        : T[P] extends (...args: never[]) => unknown
-          ? ReturnType<T[P]>[][]
-          : T[P] extends Tuple
-            ? T[P][number][][]
-            : T[P][][];
+        : T[P] extends Tuple
+          ? T[P][number][][]
+          : FieldValue<T[P]>[][];
     };
 
 /** Typed array views share storage. Copies such as slice and map stay writable. */
@@ -101,9 +99,37 @@ export type TraitStorage = 'sparse' | 'table';
  */
 export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
+type TupleElement = number | bigint | string | boolean;
+type Primitive = TupleElement | null | undefined;
+
 type SoASchema<Extra = never> = {
-  [key: string]:
-    number | bigint | string | boolean | null | undefined | Tuple | (() => unknown) | Extra;
+  [key: string]: Primitive | Tuple | (() => unknown) | Extra;
+};
+
+/** Check each possible length against the whole field. Only one fixed stride can pass. */
+type FixedTuple<
+  Field,
+  Size = Field extends readonly unknown[] ? Field['length'] : never,
+> = Size extends number
+  ? number extends Size
+    ? never
+    : [Field] extends [Tuple & { length: Size }]
+      ? unknown
+      : never
+  : never;
+
+/** Primitive arrays in a record describe packed tuples. Factories own their return values. */
+export type CheckTuple<T> = Extract<T, readonly Primitive[]> extends never ? unknown : FixedTuple<T>;
+
+export type CheckTuples<S> = {
+  [K in keyof S]: CheckTuple<S[K]>;
+};
+
+/** A tuple literal creates a packed column. A factory creates an array per entity. */
+export type RecordDefaults<T, Packed extends Tuple = never> = {
+  [K in keyof T]-?: T[K] extends Primitive | Packed | AoSFactory | NumericDescriptor
+    ? T[K]
+    : Extract<T[K], Primitive> | ((() => T[K]) & { readonly required?: never });
 };
 
 /**
@@ -127,8 +153,6 @@ export type RequiredField<T = unknown> = (() => T) & { readonly required: true }
  * Its length is the stride of the column that stores it.
  */
 export type Tuple = readonly [TupleElement, ...TupleElement[]];
-
-type TupleElement = number | bigint | string | boolean | null | undefined;
 
 /** Widens boolean defaults, and number and string literals in readonly tuples. */
 type WidenTuple<T extends Tuple> = {
@@ -316,7 +340,7 @@ export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
   read(): { -readonly [I in keyof T]: T[I] };
   read<O extends { [index: number]: T[number] }>(out: O): O;
   /** Stores every element of the tuple from an array. */
-  write(value: ArrayLike<T[number]>): void;
+  write(value: Readonly<T>): void;
   /**
    * The column that stores the tuple and the index of its first element there. A write made
    * through the column is not detected as a change.
@@ -345,7 +369,7 @@ type TupleColumn<F> = F extends NumericDescriptor
 /** One object type for an intersection of them, with each field's modifiers kept. */
 type Flatten<T> = { [K in keyof T]: T[K] };
 
-type FieldValue<F> = F extends NumericDescriptor
+export type FieldValue<F> = F extends NumericDescriptor
   ? NumericInfo<F>['value']
   : F extends (...args: never[]) => unknown
     ? ReturnType<F>
@@ -392,8 +416,6 @@ export type ColumnSet = {
   strides: number[];
   /** For each trait of the archetype, where its columns start in the list. */
   starts: number[];
-  /** Column kinds and strides, shared by the generated row helpers. */
-  layout: string;
   /** Copies one row to a row of another archetype. Compiled for the layout. */
   copy: (
     columns: Column[][],
@@ -402,12 +424,17 @@ export type ColumnSet = {
     toArchetype: number,
     to: number
   ) => void;
-  /** Copies one row to another row of the same archetype, loading each column once. */
-  swap: (columns: Column[][], archetype: number, from: number, to: number) => void;
+  /**
+   * Copies one row to another row of the same archetype. It holds the archetype's columns, so it is
+   * bound when first needed and again when a column is replaced.
+   */
+  swap: ((from: number, to: number) => void) | undefined;
+  /** The kind and stride of every column, which keys the compiled functions above. */
+  layout: string;
   /** The clear functions of the traits whose rows hold references, and the store of each. */
   clears: ((archetype: number, row: number, store: any) => void)[];
   clearStores: unknown[];
-  /** Writes only schema defaults for a new row when no trait values were given on spawn. */
+  /** Writes the constant defaults of the traits that have them to a new row. */
   fillDefaults: ((row: number) => void) | undefined;
 };
 

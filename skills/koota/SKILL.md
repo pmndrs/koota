@@ -1,6 +1,6 @@
 ---
 name: koota
-description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react` or `koota/svelte`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
+description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react`, `koota/svelte` or `koota/vite`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
 ---
 
 # Koota
@@ -10,7 +10,7 @@ For version-specific API details, check the installed package's `node_modules/ko
 ## The shape of the API
 
 ```ts
-import { createActions, createWorld, relation, trait, Global, Not, R, type World } from 'koota'
+import { createActions, createWorld, relation, system, trait, Global, Not, R } from 'koota'
 
 // A trait is data: a schema of primitives, a factory for an object, or a tag
 const Position = trait({ x: 0, y: 0 })
@@ -35,14 +35,15 @@ player.has(IsPlayer)
 pet.targetFor(ChildOf) // player
 world.query(ChildOf(player)) // Every child of player
 
-// A system is a function of the world
+// This movement system updates positions using velocity and elapsed time
 // each passes one record per data trait in query order
 // R marks the terms the walk only reads, which leaves Position as the one it writes
-export function updateMovement(world: World) {
+export const updateMovement = system((world) => {
   world.query(Position, R(Velocity, Global(Time)), Not(IsFrozen)).each((position, velocity, time) => {
     position.x += velocity.x * time.delta
   })
-}
+})
+updateMovement(world)
 
 // Actions are commands on the world, either mutations or structural changes
 export const actions = createActions((world) => ({
@@ -67,14 +68,35 @@ actions(world).spawnPlayer()
 - A `for...of` loop defers nothing. Wrap it in `world.defer` when it changes structure.
 - Use `sortBy`, `sort` or an ordered relation when order matters. A sorted walk keeps its starting order. `sorted.has(entity)` checks current membership in the base query.
 - Use `each` by default. It works with every query, detects writes to observed traits and holds structural changes until the walk ends.
-- Use `query.tables()` only when the columns themselves are needed: a whole column at once (a GPU upload, a `fill`), a tight numeric loop over many entities, or rows indexed freely (each pair once). It needs a query that matches whole tables, so no sparse traits, `Where` or tracking modifiers. It ignores a sorted order, and its writes skip change detection.
-- Use `R(Global(Time))` with `each` or `tables` for one world value per call. A missing world trait skips the walk. A world tag adds no argument. Only `each` accepts writable globals.
+- Use `query.tables()` when you need the columns themselves for a GPU upload, a `fill`, a tight numeric loop or direct row indexing. It requires whole tables, so it excludes traits declared sparse, `Where` and tracking modifiers. It ignores a sorted order, and its writes skip change detection.
+- Use `R(Global(Time))` with `each` or `tables` for one world value per call. A missing world trait skips the walk, and `Not(Global(IsPaused))` skips it while the world holds one. A world tag adds no argument. Only `each` accepts writable globals.
+- To work on world traits alone, pass only globals: `world.query(Global(Dream), R(Global(Time))).each((dream, time) => {})` runs once and holds no entities. `Global(A, B)` takes several traits.
 - Loop over `query.tables()` as `[position, velocity, { count, entities }, offset]`. Use only rows below `count`. Row `i` belongs to `entities[i]`. `offset` counts the rows of earlier tables, so upload at destination row `offset`. Tables are good until a structural change and the array is reused by the next call, so use them right away and wrap a loop that spawns, adds, removes or destroys in `world.defer`.
-- `tables()` requires whole tables and keeps row traits and filters in table storage. Declared sparse traits throw. The call that brings a trait back to tables throws while a walk or hook holds rows, and moves rows of tables already taken from other queries. Use `each` for sparse filters or sorted results. A sort keyed on a written column refreshes on its next read.
+- `tables()` keeps row traits and filters in tables for the life of the query. Declared sparse traits throw. A query's first call can move rows in its world, so call it before taking columns you need to keep. If a walk or hook blocks the move, the call throws and Koota retries once it ends. A sort keyed on a written column refreshes on its next read.
 - A table is data: `id`, `revision`, `count` and `entities`. Destroy through the query with `view.destroy(count)` or `view.destroyAll()`.
 - Select `Row` to get an entity's table and row from `each` or `get`, in any query: `world.query(IsActive, Position, Row).each((position, row) => ...)` or `bodies.select(Row).get(entity)`. `row.table.entities[row.index]` is the entity. To index a buffer filled from `tables()`, save `starts[table.id] = offset` in that loop and read `starts[row.table.id] + row.index`. The row moves on with the walk.
 - Type a helper that takes a trait's columns with `Columns<typeof Gas>`, or `ReadonlyColumns<typeof Gas>` when it only reads. The readonly type accepts columns from plain and `R` terms.
 - For unique pairs, index the same `tables()` result twice. Start the inner table at the outer table. Within the same table, start the second row at `i + 1`.
+
+**Systems**
+
+- A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
+- Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
+- Query membership and tracking history stay shared. Use separate `createAdded()` or `createChanged()` readers for independent consumption.
+- You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
+- When the app owns the schedule, use `export const runSchedule = system((world, now: number) => { ... })` in `schedule.ts`. Keep any step array private. The headless loop calls `runSchedule` directly. A frontend's `renderFrame` system calls it before syncing the view. Keep the clock and frame loop in the host.
+
+**Vite plugin**
+
+- Add `koota()` from `koota/vite` to the Vite 8 config to enable hot module replacement (HMR). With React, use `plugins: [react(), koota()]`. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
+- HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
+- Create the world in a function. Calling `createWorld()` at module scope requests a restart whenever an edit reaches that module. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
+- To refresh state built with old code, listen for `koota:afterUpdate` on `globalThis`. Its `detail.definitions` lists the declarations a save replaced, so check `definitions.includes(levelActions)`.
+- By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
+
+**Actions**
+
+- Keep persistent state in traits. Hot updates rerun the `createActions` initializer, so use its closure only for values you can recreate, like query views and scratch buffers.
 
 **Reading and writing**
 
@@ -87,7 +109,8 @@ actions(world).spawnPlayer()
 - `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
 - To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
 - What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`. A tuple field is a tuple cursor as in `each`. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
-- A schema field cannot hold an object or array literal. Use a factory, `trait({ items: () => [] })`. An array of numbers such as `[0, 0, 0]` is a fixed length tuple.
+- Use a nonempty, fixed-length tuple like `trait({ range: [0, 0] })`. The tuple and its elements must exclude `null` and `undefined`. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
+- Pass a record type to `trait<T>()` when a default is narrower than its field. For example, `trait<{ stages: { damage: number }[] | null }>({ stages: null })`.
 - Use `trait(schema)` for object schemas that implement Standard JSON Schema. Required inputs stay required. Defaults come from the output schema and must be primitives or fixed-length tuples. For typed columns, use `const fields = fromStandardSchema(schema)` and `trait({ ...fields, position: f32(fields.position) })`. Validate external data before writing it.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
 - `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
@@ -100,6 +123,7 @@ actions(world).spawnPlayer()
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
+- A single mutation triggers `onEnter` at most once per entity and query. With `[Changed(Position), Active]`, spawning with both traits triggers one entry. Separate writes to `Position` each trigger another entry while the entity stays active.
 - Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
 
 **Storage**
@@ -108,7 +132,9 @@ actions(world).spawnPlayer()
 - `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. A large array starts partway into its buffer, so pass the array itself on, not its `buffer`. `setColumnStagger(false)` before spawning starts every array at its buffer, at the cost of slower row walks over large tables. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
-- Plain traits live in tables, where adding or removing one moves the entity's row. Koota moves a trait to sparse storage by itself when it churns, or when a tag splits entities into many small tables, and moves it back if walks that read it come to cost more. A move only happens as part of a structural change, never in a read. Leave traits undeclared by default.
+- Plain traits start in tables. Each world moves a trait to sparse storage by itself when its removals keep coming, or when tags split entities into many small tables. It stays sparse until a `tables()` request or a reset. Leave storage undeclared by default, and declare a trait sparse when it is known to come and go.
+- `Trait.storage` shows only the declared storage, or `'table'`.
+- `tables()` is the one read that can change storage and row order. Code that must not affect the simulation, such as a renderer, reads with `each()` or requests only traits the simulation already keeps in tables.
 - Set the storage before any world sees the trait and Koota never moves it. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
 **Relations**
@@ -121,7 +147,7 @@ actions(world).spawnPlayer()
 The project's own conventions come first. Without any, use these.
 
 - **Names.** Tags start with `Is` (`IsPlayer`), relations read as prepositions (`ChildOf`, `HeldBy`) and data traits are nouns (`Position`).
-- **Systems.** A system takes `world: World` and does one job. Run systems from a frame loop or an event handler.
+- **Systems.** Give each system one job, such as updating positions. Run it from a frame loop or an event handler.
 - **Actions and systems.** An action is a command on the world, either a mutation or a structural change, and can be called from anywhere. "When X happens, do Y" is a system.
 - **Entities over arrays.** Model a collection as many entities joined by a relation, not one entity holding an array.
 - **Traits over classes.** Put data in traits and behavior in systems and actions. Keep a class only where another library needs one.

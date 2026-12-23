@@ -3,7 +3,7 @@ import { markRow, unmarkRow } from '../archetype/marks';
 import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
+import { listeners } from '../hook/hook';
 import { noop } from '../storage/accessors';
 import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
@@ -101,72 +101,92 @@ export function clearDyingTraitMembership(
 }
 
 /**
- * Finishes the membership of traits whose removal declined while their entity was destroyed.
- * The destroy clears their bits itself. They are given as the bits of one mask generation.
+ * What the loss of each trait owes beyond the write, as four words for each mask generation that
+ * owes anything. The first is the generation. The second has the traits kept by entity id that
+ * take the full destroy, since they release state of their own or someone is told of them. The
+ * third has the traits kept by entity id that a quiet destroy finishes one by one: a value to
+ * release or a view sorted by the trait. The fourth has the traits with remove subscribers,
+ * wherever they are stored. A trait kept by entity id that is in none of them owes nothing, so its
+ * bit is cleared with the rest of its word. A world that keeps nothing by entity id and has no
+ * remove subscriber has no words. Whoever starts to listen advances listeners.revision, and the
+ * words are worked out again when next read.
  */
-export function dropDeclinedMembership(ctx: WorldContext, generation: number, bits: number) {
-  const traits = ctx.traitsByBit[generation];
-  while (bits !== 0) {
-    const low = bits & -bits;
-    bits &= ~low;
-    const instance = traits[31 - Math.clz32(low)];
-    instance.membership++;
-  }
+export /* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
+  return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
 }
 
-/**
- * What a world keeps by entity id, as a quiet destroy of many entities sees it. 0 when no trait is
- * kept that way, 1 when each one is a plain trait nobody listens to and 2 when some trait is not,
- * so that each entity has to be asked what it holds.
- */
-export function getMembershipLoudness(ctx: WorldContext): number {
-  let loudness = 0;
-  for (const trait of ctx.traits) {
-    const instance = ctx.traitInstances[trait.id]!;
-    if (instance.splits) continue;
-    if (trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return 2;
-    loudness = 1;
+function collectRemovalWords(ctx: WorldContext): number[] {
+  const words = ctx.removalWords;
+  let count = 0;
+  for (let g = 0; g < ctx.traitsByBit.length; g++) {
+    const traits = ctx.traitsByBit[g];
+    if (traits === undefined) continue;
+    let kept = false;
+    let loud = 0;
+    let finished = 0;
+    let observed = 0;
+    for (let i = 0; i < traits.length; i++) {
+      const instance = traits[i];
+      if (instance === undefined) continue;
+      const { context } = instance;
+      if (!instance.splits) {
+        kept = true;
+        if (context.kind !== 'trait' || !isTraitQuiet(instance)) loud |= instance.bitflag;
+        if (context.remove !== noop || instance.sorted) finished |= instance.bitflag;
+      }
+      if (instance.removeHook.count !== 0) observed |= instance.bitflag;
+    }
+    if (!kept && observed === 0) continue;
+    words[count++] = g;
+    words[count++] = loud;
+    words[count++] = finished;
+    words[count++] = observed;
   }
-  return loudness;
+  while (words.length > count) words.pop();
+  ctx.removalWordsAt = listeners.revision;
+  return words;
+}
+
+/** Every bit set in one of the words, by its position. It is zero when no trait owes that work. */
+export function joinRemovalWords(ctx: WorldContext, position: 1 | 2 | 3): number {
+  const words = getRemovalWords(ctx);
+  let joined = 0;
+  for (let i = position; i < words.length; i += 4) joined |= words[i];
+  return joined;
 }
 
 /** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
-export function holdsQuietMembership(ctx: WorldContext, pageId: number, slot: number) {
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    if (page === EMPTY_MASK_PAGE) continue;
-    let bits = page[slot];
-    const traits = ctx.traitsByBit[g];
-    while (bits !== 0) {
-      const low = bits & -bits;
-      bits &= ~low;
-      const instance = traits[31 - Math.clz32(low)];
-      if (instance.trait[$internal].kind !== 'trait' || !isTraitQuiet(instance)) return false;
-    }
+export function holdsQuietMembership(
+  ctx: WorldContext,
+  words: number[],
+  pageId: number,
+  slot: number
+) {
+  for (let i = 0; i < words.length; i += 4) {
+    const loud = words[i + 1];
+    if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) return false;
   }
   return true;
 }
 
 /**
  * Lets go of the traits a quietly destroyed entity holds by entity id: the record of holding
- * them and any value they keep. The row that goes with the entity takes its marks.
+ * them and any value they keep. The row that goes with the entity takes its marks and tells the
+ * queries that could have matched it. The caller has just read the words, so they are current.
  */
 export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: number, slot: number) {
-  const entityMasks = ctx.entityMasks;
-  for (let g = 0; g < entityMasks.length; g++) {
-    const page = entityMasks[g][pageId];
-    let bits = page[slot];
-    if (bits === 0) continue;
+  const words = ctx.removalWords;
+  for (let i = 0; i < words.length; i += 4) {
+    const page = ctx.entityMasks[words[i]][pageId];
+    const held = page[slot];
+    if (held === 0) continue;
     page[slot] = 0;
-    const traits = ctx.traitsByBit[g];
-    while (bits !== 0) {
-      const low = bits & -bits;
-      bits &= ~low;
-      const instance = traits[31 - Math.clz32(low)];
+    const traits = ctx.traitsByBit[words[i]];
+    for (let bits = held & words[i + 2]; bits !== 0; bits &= bits - 1) {
+      const instance = traits[31 - Math.clz32(bits & -bits)];
       instance.membership++;
       instance.version++;
-      const remove = instance.trait[$internal].remove;
+      const remove = instance.context.remove;
       if (remove !== noop) remove(eid, instance.store);
     }
   }
@@ -197,15 +217,11 @@ export /* @inline @pure */ function hasTraitMembership(
 }
 
 /**
- * Stamps are the record change detection reads. For each entity they hold the world's read count
- * when the entity last gained something and when that was last gained or written. A trait keeps
- * stamps while a tracking query names it, and so does each pair such a query tracks. Nothing is
- * recorded for a trait nobody tracks.
+ * Stamps are the record change detection reads. An Added query reads when an entity last gained a
+ * trait or pair, and a Changed query reads when it last gained or wrote it. A trait keeps a table
+ * for each of the two only while a tracking query reads it. Each tracked pair keeps the one table
+ * its query reads. Nothing is recorded that nobody reads.
  */
-
-export function createStamps(): Stamps {
-  return { added: [], changed: [] };
-}
 
 /**
  * Writes one stamp. After its 1024 stamps a page holds the newest stamp of each block of
@@ -227,10 +243,7 @@ export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value
   (pages[eid >>> 10] ??= new Float64Array(1096))[eid & 1023] = value;
 }
 
-/**
- * Marks the block of an entity as new without a stamp. A reader then looks at the entity again,
- * which it must after the entity comes to pass the reader's other terms.
- */
+/** Marks the block of stamps that setStamp wrote. */
 export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number, value: number) {
   const page = pages[eid >>> 10];
   if (page === undefined) return;
@@ -244,30 +257,82 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
   return page === undefined ? 0 : page[eid & 1023];
 }
 
-/** Records one event for an entity. A gain also counts as a write and a loss leaves no stamp. */
-export function stampEvent(ctx: WorldContext, stamps: Stamps, eid: number, type: EventType) {
-  if (type === 'remove') return;
-  const now = ctx.reads;
-  if (type === 'add') writeStamp(stamps.added, eid, now);
-  writeStamp(stamps.changed, eid, now);
+/**
+ * Marks each entity with a stamp later than a count, in the pages of marks a tracking reader keeps.
+ * Returns how many it marked that were not marked before, and stops at the end of the block that
+ * reaches a limit.
+ */
+export function markNewStamps(
+  pages: Float64Array[],
+  since: number,
+  marks: Uint32Array[],
+  limit: number
+): number {
+  let count = 0;
+  for (let p = 0; p < pages.length; p++) {
+    const page = pages[p];
+    if (page === undefined) continue;
+    for (let group = 0; group < 8; group++) {
+      if (page[1088 + group] <= since) continue;
+      for (let block = group << 3, end = block + 8; block < end; block++) {
+        if (page[1024 + block] <= since) continue;
+        const marked = (marks[p] ??= new Uint32Array(33));
+        const word = block >> 1;
+        let bits = marked[word] | 0;
+        for (let i = block << 4, last = i + 16; i < last; i++) {
+          const bit = 1 << (i & 31);
+          if (page[i] <= since || (bits & bit) !== 0) continue;
+          bits |= bit;
+          count++;
+        }
+        marked[word] = bits;
+        marked[32] |= 1 << word;
+        if (count >= limit) return count;
+      }
+    }
+  }
+  return count;
 }
 
 /**
- * Starts the stamps of a trait a tracking query names. Entities that hold the trait count as
- * having gained it now, which is what a new reader is offered. The stamps end when the last
- * tracking query on the trait goes away.
+ * Records an event in the tables the trait keeps. A gain also counts as a write, a loss as neither.
+ * Readers are told of each gain, so only the table of writes keeps its blocks.
  */
-export function ensureTraitStamps(ctx: WorldContext, instance: TraitInstance) {
-  if (instance.stamps !== null) return;
-  const stamps = (instance.stamps = createStamps());
-  instance.watched = true;
-  const now = ctx.reads;
+export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: number, type: EventType) {
+  if (type === 'remove') return;
+  const { addedStamps, changedStamps } = instance;
+  if (type === 'add' && addedStamps !== null) setStamp(addedStamps, eid, ctx.reads);
+  if (changedStamps !== null) writeStamp(changedStamps, eid, ctx.reads);
+}
+
+/**
+ * Starts the table a new tracking query reads, unless another query already reads it. Entities that
+ * hold the trait count as having gained it now, which is what a new reader is offered.
+ */
+export function startStamps(ctx: WorldContext, instance: TraitInstance, type: 'add' | 'change') {
+  const key = type === 'add' ? 'addedStamps' : 'changedStamps';
+  if (instance[key] !== null) return;
+  const stamps: Stamps = (instance[key] = []);
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
-    if (holdsTrait(ctx, eid, instance)) {
-      writeStamp(stamps.added, eid, now);
-      writeStamp(stamps.changed, eid, now);
-    }
+    if (holdsTrait(ctx, eid, instance)) setStamp(stamps, eid, ctx.reads);
   }
+  if (type === 'change') watchWrites(ctx, instance);
+}
+
+/** Ends a table no query reads any more. syncTraitQuiet stops the watching of writes after it. */
+export function endStamps(instance: TraitInstance, type: 'add' | 'change') {
+  if (type === 'add') instance.addedStamps = null;
+  else instance.changedStamps = null;
+}
+
+/**
+ * Has writes to the trait reported from here on. A walk that found nothing watched looks again when
+ * the tracking revision moves. The last reader to leave ends it through syncTraitQuiet.
+ */
+export function watchWrites(ctx: WorldContext, instance: TraitInstance) {
+  if (instance.watched) return;
+  instance.watched = true;
+  ctx.trackingRevision++;
 }

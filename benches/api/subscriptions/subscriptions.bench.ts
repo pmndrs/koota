@@ -1,7 +1,8 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, trait, whenSettled, type Entity } from 'koota';
+import { createAdded, createChanged, createWorld, trait, whenSettled, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
+import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 
@@ -60,6 +61,52 @@ group(`subscriptions per entity ${COUNT} @subscription`, () => {
 
 /** One subscriber on the world, told of every entity. */
 group(`world subscriptions ${COUNT} @subscription`, () => {
+  for (const write of ['set', 'each'] as const) {
+    bench(`onEnter with Changed and a filter, every entity written by ${write}`, function* () {
+      if (write === 'each') warmWalks();
+      const world = createWorld();
+      const Active = trait();
+      const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Active));
+      const moving = world.query(Position, Active);
+      const Changed = createChanged();
+      let entries = 0;
+      world.onEnter([Changed(Position), Active], () => entries++);
+
+      const move = (position: { x: number }) => {
+        position.x++;
+      };
+      yield () => {
+        entries = 0;
+        if (write === 'each') moving.each(move);
+        else for (let i = 0; i < COUNT; i++) entities[i].set(Position, { x: i, y: i });
+      };
+
+      world.destroy();
+      assert.equal(entries, COUNT);
+      return entries;
+    });
+  }
+
+  bench('onEnter with Added and a filter, both toggled together', function* () {
+    warmTraits();
+    const world = createWorld();
+    const Active = trait();
+    const Added = createAdded();
+    const entities = Array.from({ length: COUNT }, () => world.spawn());
+    let entries = 0;
+    world.onEnter([Added(Position), Active], () => entries++);
+
+    yield () => {
+      entries = 0;
+      for (let i = 0; i < COUNT; i++) entities[i].add(Position, Active);
+      for (let i = 0; i < COUNT; i++) entities[i].remove(Position, Active);
+    };
+
+    world.destroy();
+    assert.equal(entries, COUNT);
+    return entries;
+  });
+
   bench('entity.changed with a world.onChange subscriber', function* () {
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position));

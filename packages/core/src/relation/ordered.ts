@@ -9,7 +9,6 @@ import { hasTraitMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { createTraitDefinition } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
-import { ensureViewBinding } from '../view/binding';
 import { ListView, OrderedSource } from '../view/ordered-view';
 import type { EntityComparator, MutableOrderedView } from '../view/types';
 import type { WorldContext } from '../world/types';
@@ -148,7 +147,7 @@ export class RelationView extends ListView implements MutableOrderedView {
     trait: Trait,
     entities: Entity[]
   ) {
-    super(ctx, new OrderedSource(entities), ensureViewBinding(ctx, null, []));
+    super(ctx, new OrderedSource(entities));
     this.parent = parent;
     this.relation = relation;
     this.trait = trait;

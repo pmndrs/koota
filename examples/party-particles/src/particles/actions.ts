@@ -1,10 +1,8 @@
-import { createActions, trait } from 'koota';
+import { createActions } from 'koota';
 import { Time } from '../time/traits';
 import { fountainLaunch } from './fountain';
+import { tags } from './tags';
 import { Color, Flutter, ParticleCycle, Position, Shimmer, Size, Velocity } from './traits';
-
-// Vary each particle's trait set so that recycling exercises different combinations.
-const tags = Array.from({ length: 100 }, () => trait());
 
 export const particleActions = createActions((world) => {
   function emit(count: number, start: 'at-nozzle' | 'in-flight') {

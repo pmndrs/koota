@@ -2,7 +2,7 @@ import { PerspectiveCamera } from '@react-three/drei';
 import type { Entity } from 'koota';
 import { useQuery } from 'koota/react';
 import { Position, Rotation } from '../../transform';
-import { captureRef } from './capture-ref';
+import { captureRef } from '../capture-ref';
 import { Camera } from '../../camera/traits';
 
 export function CameraRenderer() {

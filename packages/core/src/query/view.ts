@@ -11,9 +11,9 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { ensureViewBinding } from '../view/binding';
+import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import { endEach, endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
 import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
@@ -30,14 +30,14 @@ import type {
   WalkGuard,
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
-import { countArchetypes, reviewWalks } from './archetypes';
+import { countArchetypes } from './archetypes';
 import {
   addTraitsToView,
   destroySomeViewEntities,
   destroyViewEntities,
   removeTraitsFromView,
 } from './bulk';
-import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout, walksPages } from './layout';
+import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout } from './layout';
 import { isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
@@ -51,16 +51,17 @@ import {
   holdsEntity,
   readMarkedRows,
   readQueryEntities,
-  readQueryVersion,
+  stampMembership,
 } from './sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { getQueryTables } from './tables';
-import type { Query, QueryInstance, QueryParameter, QueryView } from './types';
+import type { Query, QueryInstance, QueryLayout, QueryParameter, QueryView } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
 
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- View shares traversal methods through EntityView.prototype.
 class View implements QueryView<any> {
   ctx: WorldContext;
   binding: ViewBinding;
@@ -130,9 +131,7 @@ class View implements QueryView<any> {
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    const binding = ensureViewBinding(this.ctx, this.query, params);
-    if (binding === this.binding) return this as unknown as QueryView<U>;
-    return ensureLiveView(this.ctx, this.query, binding) as unknown as QueryView<U>;
+    return ensureLiveView(this.ctx, this.query, selectViewBinding(this, params));
   }
 }
 
@@ -145,12 +144,11 @@ function bindDenseWalk(buffers: IterationBuffers, binding: ViewBinding) {
 
 function eachPaged(
   ctx: WorldContext,
-  query: QueryInstance,
+  pages: QueryLayout,
   binding: ViewBinding,
   buffers: IterationBuffers,
   callback: Callback
 ) {
-  const pages = sparseLayout(query);
   beginDefer(ctx);
   const walk = (buffers.paged ??= buffers.iterators!.bindPages!(buffers, binding.stores));
   guardWalk(walk, ctx, callback, pages, buffers);
@@ -190,8 +188,9 @@ class RowView extends View {
     return { dense, length: dense.length };
   }
 
+  // Moving between two matching tables can change order without sending an enter or exit.
   getRevision(): number {
-    return readQueryVersion(this.query);
+    return stampMembership(this.query);
   }
 
   has(entity: Entity) {
@@ -215,9 +214,6 @@ class RowView extends View {
   }
 
   [Symbol.iterator](): IterableIterator<Entity> {
-    if (++this.query.walks === this.query.reviewWalks) {
-      reviewWalks(this.ctx, this.query);
-    }
     return this.sequence()[Symbol.iterator]();
   }
 
@@ -231,9 +227,6 @@ class RowView extends View {
   }
 
   forEach(callback: (entity: Entity, index: number) => void) {
-    if (++this.query.walks === this.query.reviewWalks) {
-      reviewWalks(this.ctx, this.query);
-    }
     // Deferred structural edits keep both the rows and their marks stable for this walk.
     const { ctx, query } = this;
     const nodes = query.nodes!;
@@ -266,14 +259,16 @@ class RowView extends View {
    */
   each(callback: Callback) {
     const { ctx, binding, pool, query } = this;
-    if (++query.walks === query.reviewWalks) reviewWalks(ctx, query);
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;
     if (layout.packed && iterators.ranged && binding.untracked === ctx.trackingRevision) {
-      if (iterators.bindPages !== undefined && walksPages(query, layout)) {
-        eachPaged(ctx, query, binding, buffers, callback);
-        return this;
+      if (iterators.bindPages !== undefined) {
+        const pages = sparseLayout(query, layout);
+        if (pages !== null) {
+          eachPaged(ctx, pages, binding, buffers, callback);
+          return this;
+        }
       }
       // Most walks find the world as the last one left it, which one number says.
       if (layout.rows !== ctx.archetypes.revision) {
@@ -294,29 +289,39 @@ class RowView extends View {
   }
 }
 
-/** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
-function ensureLiveView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
-  let view = binding.view as View | null;
-  if (view === null) {
-    view = query.listed ? new View(ctx, query, binding) : new RowView(ctx, query, binding);
-    binding.view = view;
+/**
+ * The view of a query that names only the world. It holds no entities, and each visits the world
+ * once. A selection of entity data has no rows to walk.
+ */
+class WorldView extends RowView {
+  each(callback: Callback) {
+    const { ctx, binding, pool } = this;
+    const { projection } = binding;
+    if (projection.length === 0 || !projection.every(isWorldProjection)) {
+      return super.each(callback);
+    }
+    const buffers = takeIterationBuffers(pool, binding);
+    beginDefer(ctx);
+    // The walk reads no entity for these arguments, so one step needs no list. It ends itself
+    // when the callback throws.
+    buffers.iterators!.each(ctx, buffers.changedEntities, 1, callback, buffers, binding.stores);
+    endEach(ctx, buffers);
+    return this;
   }
-  return view;
 }
 
-/** Resolves the live view for this run's parameters. */
-export function bindQueryView(
+/** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
+function ensureLiveView<T extends QueryParameter[]>(
   ctx: WorldContext,
   query: QueryInstance,
-  params: QueryParameter[]
-): QueryView<any> {
-  // A parameter list keeps its identity between runs, so each projection finds its own binding.
-  const bindings = query.viewBindings;
-  for (let i = 0; i < bindings.length; i++) {
-    const binding = bindings[i];
-    if (binding.params === params && binding.view !== null) return binding.view as View;
-  }
-  return ensureLiveView(ctx, query, ensureViewBinding(ctx, query, params));
+  binding: ViewBinding
+): QueryView<T> {
+  binding.view ??= query.listed ? new View(ctx, query, binding) : createRowView(ctx, query, binding);
+  return binding.view as unknown as QueryView<T>;
+}
+
+function createRowView(ctx: WorldContext, query: QueryInstance, binding: ViewBinding): RowView {
+  return query.ofWorld ? new WorldView(ctx, query, binding) : new RowView(ctx, query, binding);
 }
 
 function runQueryInstance<T extends QueryParameter[]>(
@@ -325,7 +330,7 @@ function runQueryInstance<T extends QueryParameter[]>(
   params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
-  return bindQueryView(ctx, query, params) as QueryView<T>;
+  return ensureLiveView(ctx, query, bindQueryView(ctx, query, params));
 }
 
 function runQueryFirst(query: QueryInstance): Entity | undefined {

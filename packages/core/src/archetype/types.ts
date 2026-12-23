@@ -1,6 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
-import type { TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -20,7 +20,7 @@ export type Archetype = {
    * is taken.
    */
   edges: (Archetype | undefined)[];
-  /** The table traits its entities hold, as this world's instances. */
+  /** The table traits its entities hold, as this world's instances in the order of definition. */
   instances: TraitInstance[];
   /**
    * Whether none of those traits has a subscriber, a query that is told of changes or a tracker,
@@ -29,8 +29,12 @@ export type Archetype = {
    */
   quiet: boolean;
   quietAt: number;
+  /** Each distinct tracking query by instance and slot, valid at the same listener revision. */
+  readerSlots: number[] | null | undefined;
   /** Storage's columns for those traits. Every row here indexes each of them. */
   columns: ColumnSet;
+  /** The compiled writer of new rows and the order it takes the values of its traits in. */
+  writer: { instances: TraitInstance[]; write: RowWriter } | undefined;
   /**
    * Its entities in row order. The row of a dying entity stays until it is released. The first
    * archetype of a world lists the entities that hold no table trait.
@@ -94,6 +98,31 @@ export type ArchetypeSpace = {
   tables: Map<number, TraitTable>;
 };
 
+/** Places a row for an already matched list of table traits and advances their versions. */
+export type RowWriter = (
+  graph: ArchetypeGraph,
+  entity: Entity,
+  eid: number,
+  configs: ConfigurableTrait[],
+  check: PlacementCheck | undefined
+) => void;
+
+/**
+ * Runs once every value has been read, so no more code of the app runs before the entity has its
+ * row. It refuses the placement by throwing, which leaves nothing behind.
+ */
+export type PlacementCheck = (entity: Entity, configs: ConfigurableTrait[]) => void;
+
+/** Distinct plain traits in the order they were named, and where an entity with them is placed. */
+export type TraitPlacement = {
+  /** The world's instance of each trait. */
+  instances: TraitInstance[];
+  /** The archetype that holds the table traits of the list. */
+  archetype: Archetype;
+  /** Other orders and lists with sparse traits use the individual trait writers. */
+  write: RowWriter | undefined;
+};
+
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
 export type ArchetypeGraph = {
   space: ArchetypeSpace;
@@ -126,6 +155,11 @@ export type ArchetypeGraph = {
   reviewNodes: number;
   /** Called once nodes reach reviewNodes so combinatorial tag splits can promote early. */
   onReview: (() => void) | undefined;
+  /**
+   * Called when a trait enters or leaves the tables or its columns are replaced. A trait placement
+   * found before then is out of date, and would keep the old columns alive.
+   */
+  onLayoutChange: (() => void) | undefined;
   /**
    * The traits stored by entity id whose holders are marked row by row, because a query tests
    * for them as it walks rows. A trait's place here is the place of its column in an archetype.

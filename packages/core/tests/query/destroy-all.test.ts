@@ -52,4 +52,19 @@ describe('destroyAll', () => {
     expect(world.has(child)).toBe(false);
     world.destroy();
   });
+
+  it('leaves nothing of the destroyed entities on the ones that reuse their ids', () => {
+    const world = createWorld();
+    const Enemy = trait();
+    const Burning = trait().setStorage('sparse');
+    const burning = world.query(Burning);
+    for (let i = 0; i < 4; i++) world.spawn(Enemy, Burning);
+
+    world.query(Enemy).destroyAll();
+    const spawned = Array.from({ length: 4 }, () => world.spawn(Enemy));
+
+    expect(spawned.some((entity) => entity.has(Burning))).toBe(false);
+    expect(burning).toHaveLength(0);
+    world.destroy();
+  });
 });

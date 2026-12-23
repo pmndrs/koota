@@ -1,4 +1,3 @@
-import { storeByEntity } from '../trait/trait';
 import { assertsEnabled } from '../build-flags';
 import { runCommand } from '../command/buffer';
 import { assertEntityAllocated } from '../entity/entity-index';
@@ -8,13 +7,20 @@ import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { isOrderedTrait } from '../relation/ordered';
 import { createInitializer } from '../storage/accessors';
-import { trait } from '../trait/trait';
+import { storeByEntity, trait } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
 import { applyEnter, getCurrentState, getMachineRevision } from './transitions';
 import type { Machine, MachineContext, MachineOptions, MachineStates } from './types';
 
 export function machine<const S extends MachineStates>(options: MachineOptions<S>): Machine<S> {
+  const result = defineMachine(options);
+  claimStates(result);
+  return result;
+}
+
+/** Validate the entire definition before changing any member. */
+export function defineMachine<const S extends MachineStates>(options: MachineOptions<S>): Machine<S> {
   const states = Object.freeze({ ...options.states });
   const members = Object.values(states);
   if (members.length === 0 || new Set(members).size !== members.length) {
@@ -29,7 +35,7 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
         'Koota: [MACHINE_REGISTERED] Declare machines before registering their states.'
       );
     // A state comes and goes on an entity by design, so it is kept out of the tables.
-    if (!storeByEntity(member)) {
+    if (context.storage === 'table' && context.pinned) {
       throw new Error('Koota: Table storage for machine states is unsupported.');
     }
     if (context.kind !== 'trait' || isOrderedTrait(member)) {
@@ -93,11 +99,16 @@ export function machine<const S extends MachineStates>(options: MachineOptions<S
   marker[$internal].onRegister = registerMachine;
   marker[$internal].machine = context;
   marker[$internal].kind = 'machine';
-  for (const member of members) {
+  return result;
+}
+
+export function claimStates(machine: Machine) {
+  const context = machine[$internal].machine!;
+  for (const member of context.members) {
+    storeByEntity(member);
     member[$internal].machine = context;
     member[$internal].kind = 'machine';
   }
-  return result;
 }
 
 function registerMachine(_ctx: WorldContext, instance: TraitInstance) {

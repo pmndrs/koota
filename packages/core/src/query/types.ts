@@ -1,4 +1,5 @@
 import type { $stable } from '../internal';
+import type { DefinitionMeta } from '../meta';
 import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
@@ -7,6 +8,7 @@ import type { ReadonlyStore } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
+  ExtractModifierTraits,
   ExtractStore,
   IsTag,
   ReadonlyCursor,
@@ -27,16 +29,25 @@ import type {
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
 
+/** A tracking reader returned by createAdded or createChanged. */
+export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
+  readonly meta?: DefinitionMeta;
+  <T extends (TraitInput | RelationPair)[]>(
+    ...inputs: T
+  ): Modifier<ExtractModifierTraits<T>, `${Type}-${number}`>;
+};
+
 export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
   Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
 export type QuerySubscriber = (entity: Entity) => void;
-/** A relation filter runs after every query it reads has finished updating. */
+/** Collect each subject once per mutation. Relation filters wait for their target queries. */
 export type QueryInputs = {
   depth: number;
   query: QueryInstance;
   subjects: SparseSet | undefined;
-  tracked: SparseSet | undefined;
+  /** One flag per dense subject, set if any input was a new tracking event. */
+  tracked: boolean[] | undefined;
 };
 
 /** A queued event keeps this record, so unsubscribing cancels the delivery. */
@@ -96,8 +107,10 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * wrap a loop that makes one in world.defer. The array is reused by the next call.
    * Each tuple holds the selected columns and Read(Global(T)) values, then the table and its
    * offset, the number of rows in the tables before it in this result.
-   * Requires whole tables and keeps the query's row traits in table storage. Declared
-   * sparse traits and optional columns throw. Column writes do not send change events.
+   * Requires whole tables. The first call can restore and reserve table storage for the row
+   * traits, invalidating other columns. If a walk or hook of the world blocks the move, the
+   * call throws and the move is made when the walk or hook ends.
+   * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
   tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
 
@@ -119,6 +132,7 @@ export type IsNotModifier<T> =
 export type QueryHash = string;
 
 export type Query<T extends QueryParameter[] = QueryParameter[]> = {
+  readonly meta?: DefinitionMeta;
   readonly [$query]: true;
   readonly [$stable]: true;
   /** Public read-only ID for fast array lookups */
@@ -151,7 +165,7 @@ export type ResolvedRelationFilter = RelationPair & {
  */
 export type TrackingReader = {
   born: number;
-  /** The count of its last run. Zero before the first. */
+  /** The count at the last scan. Zero until the first scan. */
   last: number;
   seen: Float64Array[];
   /**
@@ -159,8 +173,26 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** The one page table of stamps that decides a candidate, when nothing else has to be tested. */
-  only: Float64Array[] | null;
+  /**
+   * The stamps of the first required trait. Every match has one here that the reader has not
+   * reported, so a run after the first needs only the marked entities. Null for the general
+   * matcher.
+   */
+  first: Float64Array[] | null;
+  /** The trait whose writes this reader discovers between runs, when there is one. */
+  changed: TraitInstance | null;
+  /** Its revision when the reader last checked for writes. */
+  revision: number;
+  /**
+   * The entities to test on the next run. Each had an event that was not reported when it was
+   * marked. A page has a bit for each of its 1024 ids in 32 words. A last word has a bit for each
+   * of those in use, so a run passes over the rest.
+   */
+  marks: Uint32Array[];
+  /** How many entities are marked. */
+  marked: number;
+  /** The stamps of the other required additions. */
+  additional: Float64Array[][] | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
@@ -185,9 +217,11 @@ export type WhereModifier = Modifier<[], 'where'> & {
   inputs: readonly [Trait, ValuePredicate];
 };
 
-/** Selects the world's own value of a trait. It joins no membership. */
-export type GlobalModifier<T extends Trait = Trait> = Modifier<[], 'global'> & {
-  inputs: readonly [T];
+/** Selects the world's own value of each trait, in order. It joins no membership. */
+export type GlobalModifier<T extends Trait[] = Trait[]> = Modifier<[], 'global'> & {
+  inputs: readonly [...T];
+  /** The Read of this term alone, created on first use. */
+  read: ReadModifier | undefined;
 };
 
 /** Selects where an entity is stored. It joins no membership. */
@@ -225,8 +259,11 @@ export type ReadModifier<T extends ReadTerm[] = ReadTerm[]> = Modifier<Trait[], 
 
 export type ValueFilter = { instance: TraitInstance; test: (eid: number) => boolean };
 
-/** Parameter types that can be passed to Or modifier */
-export type OrParameter = TraitInput | RelationPair | Modifier;
+/** What can be an alternative of an Or. Terms that only select data or test the world cannot. */
+export type OrParameter =
+  | TraitInput
+  | RelationPair
+  | Modifier<Trait[], 'or' | 'not' | 'where' | `added-${number}` | `changed-${number}`>;
 
 /** Or modifier that can contain both traits and nested modifiers */
 export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
@@ -289,11 +326,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Unified tracking groups with explicit AND/OR logic */
   trackingGroups: TrackingGroup[];
   /**
-   * The entities of a query that keeps a list. A tracking query accumulates its next batch here.
-   * Empty for a query that keeps none.
+   * A plain query's matches when it keeps a list. A tracking query keeps pending matches
+   * here for its subscribers.
    */
   entities: SparseSet;
-  /** The set results read. Aliases entities for plain queries, swaps with it for tracking ones. */
+  /** The set live views read. Plain queries share entities. Tracking queries refill this set on each run. */
   exposed: SparseSet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;
@@ -326,7 +363,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Position in each trait list the query joined, trait lists first, then one per relation filter. */
   listSlots: number[];
   cleanup: QueryUnsubscriber[] | null;
-  /** Pending changes to relation-filter inputs, ordered from targets to sources. */
+  /** Pending changes to watched trackers and relation filters, ordered from targets to sources. */
   inputs: QueryInputs | null;
   addSubscriptions: QuerySubscriptions | null;
   removeSubscriptions: QuerySubscriptions | null;
@@ -385,15 +422,13 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * that are all matches, the stamp for marked rows.
    */
   counted: number;
-  /** How many walks of rows the query has served, for the review of a trait's storage. */
-  walks: number;
-  /** The query's tables were handed out, so every trait it names has to stay in the tables. */
+  /** The query requested tables, so every row trait it names must stay in the tables. */
   usesTables: boolean;
-  /** The walk count at which storage is next reviewed on what the query's walks have shown. */
-  reviewWalks: number;
   countedAt: number;
   /** Matches entities without traits, which spawn and destroy tell it about. */
   traitless: boolean;
+  /** Every term is a Global. The query matches no entities and each visits the world once. */
+  ofWorld: boolean;
   viewBindings: ViewBinding[];
 };
 
@@ -439,11 +474,12 @@ export type SelectionLayout = {
 
 /**
  * The traits of the world a selection names, each with its place among the arguments. A tag has
- * none: it has to be on the world, and takes no argument.
+ * none: it has to be on the world, and takes no argument. Neither has an absent trait, which has
+ * to be off it.
  */
 export type ColumnGlobals = {
   writable: boolean;
-  terms: { instance: TraitInstance; at: number }[];
+  terms: { instance: TraitInstance; at: number; absent: boolean }[];
 };
 
 export type TableEntry = [...any[], Table, number];
@@ -477,7 +513,7 @@ export type QueryLayout = {
   entities: readonly Entity[];
 };
 
-export type QueryLayoutCache = QueryLayout & { version: number };
+export type QueryLayoutCache = { version: number; pages: QueryLayout | null };
 
 export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, false>;
 
@@ -501,9 +537,9 @@ type StoreArguments<
             ]
         : First extends ReadModifier<infer R extends ReadTerm[]>
           ? StoreArguments<R, Pages, true>
-          : First extends GlobalModifier<infer G>
-            ? [Pages, Read, IsTag<G>] extends [true, true, false]
-              ? [ReadonlyCursor<G>]
+          : First extends GlobalModifier<infer G extends Trait[]>
+            ? [Pages, Read] extends [true, true]
+              ? WorldRecords<G>
               : []
             : First extends Modifier
               ? IsNotModifier<First> extends true
@@ -515,6 +551,14 @@ type StoreArguments<
   : number extends T['length']
     ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
+
+/** The world values tables hands out, one for each trait that is not a tag. */
+type WorldRecords<T extends Trait[]> = T extends [
+  infer First extends Trait,
+  ...infer Rest extends Trait[],
+]
+  ? [...(IsTag<First> extends true ? [] : [ReadonlyCursor<First>]), ...WorldRecords<Rest>]
+  : [];
 
 /** The columns tables hands out for one trait. */
 type StorePage<S> = S extends readonly unknown[]

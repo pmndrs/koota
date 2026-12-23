@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Euler, Object3D, Quaternion } from 'three';
 import { createWorld, Movement, Transform } from '../src';
-import { schedule } from '../src/frontends/react/schedule';
-import { SceneObject } from '../src/frontends/react/traits';
+import { renderFrame } from '../src/frontends/schedule';
+import { SceneObject } from '../src/frontends/traits';
 import { AutoRotate } from '../src/motion/traits';
 
 await test('the Three frontend copies the simulated position and XYZ rotation after movement', (t) => {
@@ -16,9 +16,8 @@ await test('the Three frontend copies the simulated position and XYZ rotation af
     AutoRotate({ angle: 0.5 }),
     SceneObject(object)
   );
-  for (const now of [0, 35]) {
-    for (const system of schedule) system(world, now);
-  }
+  renderFrame(world, 0);
+  renderFrame(world, 35);
 
   const angle = 0.5 + 1 / 30;
   const expected = new Quaternion().setFromEuler(new Euler(angle, angle, 0, 'XYZ'));

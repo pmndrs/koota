@@ -7,7 +7,7 @@ import { attachPointer } from '../pointer';
 import { viewHeight } from '../viewport';
 import { meshActions } from './actions';
 import { createScene } from './scene';
-import { schedule } from './schedule';
+import { renderFrame } from './schedule';
 import { ThreeScene } from './traits';
 
 const world = createWorld();
@@ -30,7 +30,7 @@ attachPointer(world, view.renderer.domElement, viewHeight);
 fpsActions(world).mount(app);
 
 function frame(now: number) {
-  for (const system of schedule) system(world, now);
+  renderFrame(world, now);
   requestAnimationFrame(frame);
 }
 

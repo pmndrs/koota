@@ -1,4 +1,4 @@
-import { Not, R, type Entity, type World } from 'koota';
+import { Global, Not, R, system, type Entity } from 'koota';
 import { spring2 } from 'math/time';
 import { Card, Position, Rotation, Velocity } from '../cards/traits';
 import { Dragging, DragSamples, ReducedMotion, Viewport } from '../input/traits';
@@ -6,7 +6,7 @@ import { Time } from '../time/traits';
 import { fanSlots, nearestSlot, type FanSlot } from './fan';
 import { Hand, HeldBy, OrderedCards } from './traits';
 
-export function updateCardOrder(world: World) {
+export const updateCardOrder = system((world) => {
   const viewport = world.get(Viewport)!;
   const heldCards = world.query(Card, HeldBy('*'));
   for (const { entity, x, pickup } of world.get(DragSamples)!.current) {
@@ -17,18 +17,18 @@ export function updateCardOrder(world: World) {
     if (!hand || !cards) continue;
     cards.moveTo(entity, nearestSlot(fanSlots(hand, cards.length, viewport), x));
   }
-}
+});
 
-export function updateHandLayout(world: World) {
-  const viewport = world.get(Viewport)!;
-  const { delta } = world.get(Time)!;
+export const updateHandLayout = system((world) => {
   const reducedMotion = world.has(ReducedMotion);
 
-  world.query(R(Hand, OrderedCards)).each((hand, cards) => {
-    const slots = fanSlots(hand, cards.length, viewport);
-    cards.forEach((card, index) => placeCard(card, slots[index], delta, reducedMotion));
-  });
-}
+  world
+    .query(R(Hand, OrderedCards, Global(Viewport, Time)))
+    .each((hand, cards, viewport, { delta }) => {
+      const slots = fanSlots(hand, cards.length, viewport);
+      cards.forEach((card, index) => placeCard(card, slots[index], delta, reducedMotion));
+    });
+});
 
 function placeCard(card: Entity, slot: FanSlot, delta: number, reducedMotion: boolean) {
   const dragging = card.has(Dragging);
@@ -55,7 +55,7 @@ function placeCard(card: Entity, slot: FanSlot, delta: number, reducedMotion: bo
   card.set(Velocity, { x: spring.velocity[0], y: spring.velocity[1] });
 }
 
-export function dampUnheldCards(world: World) {
+export const dampUnheldCards = system((world) => {
   const retention = Math.pow(0.0001, world.get(Time)!.delta);
   world
     .query(Card, Velocity, Not(Dragging, HeldBy('*')))
@@ -64,4 +64,4 @@ export function dampUnheldCards(world: World) {
       velocity.x *= retention;
       velocity.y *= retention;
     });
-}
+});

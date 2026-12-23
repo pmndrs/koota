@@ -7,6 +7,7 @@ import { destroyArchetypeEntities } from '../entity/destroy-batch';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import type { RelationPair } from '../relation/types';
 import { addTraitsToArchetypes, applyAddTrait } from '../trait/add';
+import { endBulkRemoval, startBulkRemoval } from '../trait/promotion';
 import { removeTraitsFromArchetypes, applyRemoveTraits } from '../trait/remove';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import type { EntityView } from '../view/entity-view';
@@ -51,15 +52,13 @@ function applyDestroySome(ctx: WorldContext, _world: Entity, view: EntityView, c
     applyToMatches(ctx, tail.reverse(), applyDestroyEntity, undefined);
     return;
   }
-  const table: Archetype[] = [];
   for (let i = nodes.length - 1; i >= 0 && count > 0; i--) {
     const node = nodes[i];
     const rows = node.entities.length;
     if (rows === 0) continue;
     const first = Math.max(0, rows - count);
     count -= rows - first;
-    table[0] = node;
-    if (destroyArchetypeEntities(ctx, table, first)) continue;
+    if (destroyArchetypeEntities(ctx, nodes, i, first)) continue;
     // Removing the last row first avoids filling gaps with rows that are about to go.
     applyToMatches(ctx, node.entities.slice(first).reverse(), applyDestroyEntity, undefined);
   }
@@ -92,8 +91,13 @@ function applyAdd(ctx: WorldContext, _world: Entity, view: EntityView, traits: C
 
 function applyRemove(ctx: WorldContext, _world: Entity, view: EntityView, traits: Removal) {
   const nodes = findWholeArchetypes(view);
-  if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
-  applyToMatches(ctx, view, applyRemoveTraits, traits);
+  startBulkRemoval(ctx, traits);
+  try {
+    if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
+    applyToMatches(ctx, view, applyRemoveTraits, traits);
+  } finally {
+    endBulkRemoval(ctx, traits);
+  }
 }
 
 /**

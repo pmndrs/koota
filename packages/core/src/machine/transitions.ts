@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { holdReconcile, notifyWrite } from '../command/batch';
+import { holdNotify, holdReconcile, notifyWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -23,7 +23,7 @@ export function applyEnter(
 ) {
   const target = Array.isArray(state) ? state[0] : state;
   const value = Array.isArray(state) ? state[1] : undefined;
-  changeMachine(ctx, entity, machine, target, value, true, false, undefined);
+  changeMachine(ctx, entity, machine, target, value, true, undefined);
 }
 
 export function getCurrentState(
@@ -64,7 +64,7 @@ export function addMachineTrait(
     member = Array.isArray(selected) ? selected[0] : (selected ?? machine.initial);
     params = Array.isArray(selected) ? selected[1] : undefined;
   }
-  changeMachine(ctx, entity, machine, member, params, false, false, batch);
+  changeMachine(ctx, entity, machine, member, params, false, batch);
 }
 
 export function selectMachineState(machine: MachineContext, configs: readonly ConfigurableTrait[]) {
@@ -107,14 +107,39 @@ export function removeMachineTrait(
   ctx: WorldContext,
   entity: Entity,
   member: Trait,
-  dying: boolean,
   batch: WriteBatch | undefined
 ) {
   const machine = member[$internal].machine!;
-  if (!dying && member !== machine.trait) {
+  if (member !== machine.trait) {
     throw new Error('Koota: [MACHINE_STATE_REQUIRED] Enter another state or remove the machine.');
   }
-  changeMachine(ctx, entity, machine, undefined, undefined, false, dying, batch);
+  changeMachine(ctx, entity, machine, undefined, undefined, false, batch);
+}
+
+/** Destroy knows the active state. Release both traits and hold the transition until queries exit. */
+export function removeDyingState(ctx: WorldContext, entity: Entity, state: TraitInstance) {
+  const marker = ctx.traitInstances[state.trait[$internal].machine!.trait.id]!;
+  const data = marker.machine!;
+  const eid = getEntityId(entity);
+  if (data.subscribers.size !== 0 || data.byEntity.has(entity)) {
+    const previous = state.trait[$internal].get(ctx, eid, state.store);
+    holdNotify(
+      ctx.writeBatch,
+      notifyTransition,
+      data,
+      data.subscriptionVersion,
+      state.trait,
+      undefined,
+      previous
+    );
+  }
+  leaveMachine(entity, state, marker, eid);
+  advanceMachineRevision(data, eid);
+}
+
+function leaveMachine(entity: Entity, state: TraitInstance, marker: TraitInstance, eid: number) {
+  state.trait[$internal].remove(eid, state.store);
+  swapTraitMembership(entity, state, undefined, undefined, marker);
 }
 
 /** Write the new state, reconcile its queries, then notify the trait hooks and the transition. */
@@ -125,7 +150,6 @@ function changeMachine(
   to: Trait | undefined,
   value: unknown,
   reenter: boolean,
-  dying: boolean,
   batch: WriteBatch | undefined
 ) {
   const from = getCurrentState(ctx, entity, machine);
@@ -155,7 +179,7 @@ function changeMachine(
   if (before && after) switchMachineState(ctx, entity, machine, before, after, value, data, batch);
   else {
     if (after) after.trait[$internal].add(ctx, getEntityId(entity), after.store, value);
-    changeMachinePresence(ctx, entity, before, after, marker, dying, batch);
+    changeMachinePresence(ctx, entity, before, after, marker, batch);
   }
   if (subscribed) {
     notifyWrite(ctx, entity, batch, notifyTransition, data, version, from, to, previous);
@@ -183,7 +207,7 @@ function switchMachineState(
   if (before === after) after.trait[$internal].set(ctx, eid, after.store, prepared);
   swapTraitMembership(entity, before, after, undefined, undefined);
   advanceMachineRevision(data, eid);
-  reconcileTransition(ctx, entity, batch, before, after, undefined, false);
+  reconcileTransition(ctx, entity, batch, before, after, undefined);
   notifyTraitAdded(entity, batch, after, undefined);
 }
 
@@ -197,11 +221,10 @@ function reconcileTransition(
   batch: WriteBatch | undefined,
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
-  marker: TraitInstance | undefined,
-  dying: boolean
+  marker: TraitInstance | undefined
 ) {
   if (batch === undefined) {
-    reconcileMachine(ctx, entity, before, after, marker, dying);
+    reconcileMachine(ctx, entity, before, after, marker);
     return;
   }
   if (before !== undefined) batch.flipped[batch.flippedCount++] = before;
@@ -215,6 +238,16 @@ function advanceMachineRevision(data: MachineInstance, eid: number) {
   revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
 }
 
+/** Makes the record of the first state while the entity is reserved. */
+export function prepareInitialState(
+  ctx: WorldContext,
+  entity: Entity,
+  state: TraitInstance,
+  value: unknown
+) {
+  state.context.add(ctx, getEntityId(entity), state.store, value);
+}
+
 /* The state record was initialized while the entity was reserved. */
 export function commitInitialState(
   ctx: WorldContext,
@@ -224,7 +257,7 @@ export function commitInitialState(
 ) {
   const marker = ctx.traitInstances[after.trait[$internal].machine!.trait.id]!;
   const data = marker.machine!;
-  changeMachinePresence(ctx, entity, undefined, after, marker, false, batch);
+  changeMachinePresence(ctx, entity, undefined, after, marker, batch);
   if (data.subscribers.size !== 0 || data.byEntity.has(entity)) {
     notifyWrite(
       ctx,
@@ -247,7 +280,6 @@ function changeMachinePresence(
   before: TraitInstance | undefined,
   after: TraitInstance | undefined,
   marker: TraitInstance,
-  dying: boolean,
   batch: WriteBatch | undefined
 ) {
   const data = marker.machine!;
@@ -255,11 +287,10 @@ function changeMachinePresence(
   if (after) {
     swapTraitMembership(entity, undefined, after, marker, undefined);
   } else if (before) {
-    before.trait[$internal].remove(eid, before.store);
-    swapTraitMembership(entity, before, undefined, undefined, marker);
+    leaveMachine(entity, before, marker, eid);
   }
   advanceMachineRevision(data, eid);
-  reconcileTransition(ctx, entity, batch, before, after, marker, dying);
+  reconcileTransition(ctx, entity, batch, before, after, marker);
   if (after) {
     notifyTraitAdded(entity, batch, after, undefined);
     notifyTraitAdded(entity, batch, marker, undefined);

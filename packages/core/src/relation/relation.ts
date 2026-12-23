@@ -1,6 +1,7 @@
 import type { Entity } from '../entity/types';
-import { $internal, $stable, isStable } from '../internal';
+import { $internal, $querySnapshot, $stable, isStable } from '../internal';
 import type { RelationSchema } from '../storage/types';
+import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -61,7 +62,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
   const targetQueryPairs = new WeakMap<object, RelationPair<Trait<S>>[]>();
 
   function relationFn(...args: any[]): RelationPair<Trait<S>> {
-    const firstArg = args[0];
+    let firstArg = args[0];
     if (firstArg === '*') return wildcard;
 
     if (typeof firstArg === 'number') {
@@ -74,6 +75,13 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
     }
 
     if (firstArg === undefined) throw Error('Relation target is undefined');
+
+    // A cached pair must keep the same target even when its query declaration changes.
+    const snapshot = firstArg[$querySnapshot];
+    if (snapshot) {
+      firstArg = snapshot;
+      args[0] = snapshot;
+    }
 
     // Anything but an entity or the wildcard names the target by terms a query will read. The
     // relation keeps them as written and never looks inside. It only shares one pair between
@@ -116,7 +124,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 }
 
 function registerRelation(ctx: WorldContext, instance: TraitInstance) {
-  ctx.relations.push(instance.trait[$internal].relation!);
+  insertTrait(ctx.relations, instance);
 }
 
 export const relation = createRelation;
