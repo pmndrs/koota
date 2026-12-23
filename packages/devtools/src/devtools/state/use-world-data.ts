@@ -1,20 +1,19 @@
 import type { Entity, Trait, World } from '@koota/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { devtoolsTraits } from '../../traits';
+import { type Archetype, readArchetypes } from '../model/archetypes';
+import { readEntityTraits, readTraitCounts, readTraitEntities } from '../model/membership';
 import {
-  readEntityCount,
-  readEntityTraits,
-  readTraitCounts,
-  readTraitEntities,
-} from '../model/membership';
-import {
+  countRevision,
   membershipRevision,
+  queryRevision,
   type Revision,
   rowRevision,
   trackRevision,
   traitRevision,
 } from '../model/revision';
-import { readWorldStorage, type WorldStorage } from '../model/world-storage';
+import { readCounts, readOverview } from '../model/overview';
+import { readQueries, type Query } from '../model/queries';
 import { onTick } from './clock';
 
 /** A number that changes, at most once per tick, when the revision of the world moves. */
@@ -53,8 +52,21 @@ export function useWorldEntities(world: World): Entity[] {
   return useWorldValue(world, rowRevision, readEntities);
 }
 
-export function useEntityCount(world: World): number {
-  return useWorldValue(world, rowRevision, readEntityCount);
+export function useWorldCounts(world: World) {
+  return useWorldValue(world, countRevision, readCounts);
+}
+
+export function useWorldOverview(world: World) {
+  return useWorldValue(world, queryRevision, readOverview);
+}
+
+export function useWorldArchetypes(world: World): Archetype[] {
+  return useWorldValue(world, rowRevision, readArchetypes);
+}
+
+/** The list is new whenever the result of a query may have changed. */
+export function useWorldQueries(world: World): Query[] {
+  return useWorldValue(world, queryRevision, readQueries);
 }
 
 export function useTraitEntities(world: World, trait: Trait): Entity[] {
@@ -71,8 +83,4 @@ export function useTraitCounts(world: World): Map<Trait, number> {
 export function useEntityTraits(world: World, entity: Entity): Trait[] {
   const read = useCallback((w: World) => readEntityTraits(w, entity), [entity]);
   return useWorldValue(world, membershipRevision, read);
-}
-
-export function useWorldStorage(world: World): WorldStorage {
-  return useWorldValue(world, rowRevision, readWorldStorage);
 }

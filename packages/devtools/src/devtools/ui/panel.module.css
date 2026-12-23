@@ -3,8 +3,13 @@
   box-sizing: border-box;
 }
 
+/* A panel that was closed in a corner opens inside the window and goes back there when it closes */
 .root {
+  --width: var(--panel-width);
+  --height: calc(var(--header-height) + var(--content-height));
   position: fixed;
+  left: max(0px, min(var(--x), 100vw - var(--width)));
+  top: max(0px, min(var(--y), 100vh - var(--height) - 2px));
   z-index: 99999;
   font-family: var(--font);
   font-size: var(--text-base);
@@ -22,6 +27,15 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
+}
+
+.closed {
+  --width: 60px;
+  --height: var(--header-height);
+}
+
+.closed .panel {
+  width: max-content;
 }
 
 .header {

@@ -1,20 +1,24 @@
-import type { Entity, Trait, World } from '@koota/core';
+import type { World } from '@koota/core';
 import { useMemo, useState } from 'react';
 import type { Editor } from '../types';
 import { getWorldEntity } from './model/entity-info';
 import { getTraitType } from './model/trait-info';
-import { getTab } from './state/nav';
+import type { NavEvent, NavState } from './state/nav';
 import { HighlightProvider, useHighlight } from './state/use-highlight';
-import { useNav } from './state/use-nav';
-import { useEntityCount, useWorldTraits } from './state/use-world-data';
+import { SendProvider, useNav } from './state/use-nav';
+import { useWorldCounts, useWorldTraits } from './state/use-world-data';
 import { useWorlds } from './state/use-worlds';
 import { WorldProvider } from './state/use-world';
 import { Panel } from './ui/panel';
 import { ScrollArea } from './ui/scroll-area';
+import { ArchetypeDetail } from './views/archetypes/archetype-detail';
+import { WorldArchetypeList } from './views/archetypes/archetype-list';
 import { EntityDetail } from './views/entities/entity-detail';
 import { WorldEntityList } from './views/entities/entity-list';
 import { RelationGraph } from './views/graph/relation-graph';
 import { Header } from './views/header';
+import { QueryDetail } from './views/queries/query-detail';
+import { WorldQueryList } from './views/queries/query-list';
 import { TraitDetail } from './views/traits/trait-detail';
 import { TraitList } from './views/traits/trait-list';
 import { WorldDetail } from './views/worlds/world-detail';
@@ -35,6 +39,24 @@ export function Devtools({ world, ...options }: DevtoolsProps) {
   return <Inspector {...options} worlds={worlds} />;
 }
 
+/** Tells pages of one kind apart, so each starts at its top. */
+function getScreenKey(nav: NavState): string {
+  switch (nav.screen) {
+    case 'world-detail':
+      return `world:${nav.world.id}`;
+    case 'entity-detail':
+      return `entity:${nav.entity}`;
+    case 'archetype-detail':
+      return `archetype:${nav.archetype.id}`;
+    case 'trait-detail':
+      return `trait:${nav.trait.id}`;
+    case 'query-detail':
+      return `query:${nav.query.hash}`;
+    default:
+      return nav.screen;
+  }
+}
+
 interface InspectorProps extends Omit<DevtoolsProps, 'world'> {
   /** Never empty. */
   worlds: World[];
@@ -42,8 +64,7 @@ interface InspectorProps extends Omit<DevtoolsProps, 'world'> {
 
 /**
  * The root of the panel. It owns the navigation machine and what every
- * screen needs to know of the world, and hands each screen the events it can
- * send.
+ * screen needs to know of the world, and lets every row send events to it.
  */
 function Inspector({
   worlds,
@@ -56,92 +77,78 @@ function Inspector({
   const world = picked !== null && worlds.includes(picked) ? picked : worlds[0];
 
   const traits = useWorldTraits(world);
-  const entityCount = useEntityCount(world);
+  const counts = useWorldCounts(world);
   const { nav, send } = useNav(world, worlds, traits);
   const highlight = useHighlight(world, nav.screen === 'entity-detail' ? nav.entity : null);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
 
   const relationTraits = useMemo(
     () => traits.filter((trait) => getTraitType(trait) === 'rel'),
     [traits]
   );
 
-  const openEntity = (entity: Entity) => send({ type: 'open-entity', entity });
-  const openTrait = (trait: Trait) => send({ type: 'open-trait', trait });
-  const openWorld = (next: World) => {
-    setPicked(next);
-    send({ type: 'open-world', world: next });
+  const sendEvent = (event: NavEvent) => {
+    if (event.type === 'open-world') setPicked(event.world);
+    send(event);
   };
 
-  // Tells pages of one kind apart, so each starts at its top.
-  const screenKey =
-    nav.screen === 'world-detail'
-      ? `world:${nav.world.id}`
-      : nav.screen === 'entity-detail'
-        ? `entity:${nav.entity}`
-        : nav.screen === 'trait-detail'
-          ? `trait:${nav.trait.id}`
-          : nav.screen;
-
-  // The world entity is the world, and with a single world its list is no choice.
-  const detailedWorld =
-    nav.screen === 'world-detail'
-      ? nav.world
-      : (nav.screen === 'world-list' && worlds.length === 1) ||
-          (nav.screen === 'entity-detail' && nav.entity === getWorldEntity(world))
-        ? world
-        : null;
+  const renderScreen = () => {
+    switch (nav.screen) {
+      case 'world-list':
+        // With a single world the list is no choice.
+        if (worlds.length === 1) return <WorldDetail world={world} />;
+        return <WorldList worlds={worlds} activeWorld={world} />;
+      case 'world-detail':
+        return <WorldDetail world={nav.world} />;
+      case 'entity-list':
+        return <WorldEntityList />;
+      case 'entity-detail':
+        // The world entity is the world, and both tabs land on the same page for it.
+        if (nav.entity === getWorldEntity(world)) return <WorldDetail world={world} />;
+        return <EntityDetail entity={nav.entity} />;
+      case 'archetype-list':
+        return <WorldArchetypeList />;
+      case 'archetype-detail':
+        return <ArchetypeDetail archetype={nav.archetype} />;
+      case 'trait-list':
+        return <TraitList traits={traits} />;
+      case 'trait-detail':
+        return <TraitDetail trait={nav.trait} editor={editor} />;
+      case 'query-list':
+        return <WorldQueryList />;
+      case 'query-detail':
+        return <QueryDetail query={nav.query} />;
+    }
+  };
 
   return (
     <WorldProvider value={world}>
       <HighlightProvider value={highlight}>
-        <Panel
-          defaultPosition={defaultPosition}
-          defaultOpen={defaultOpen}
-          header={
-            <Header
-              tab={getTab(nav)}
-              counts={{
-                worlds: worlds.length,
-                entities: entityCount,
-                traits: traits.length,
-                graph: relationTraits.length,
-              }}
-              onShowTab={(tab) => send({ type: 'show-tab', tab })}
-            />
-          }
-        >
-          {nav.screen === 'graph' ? (
-            <RelationGraph
-              key={world.id}
-              relationTraits={relationTraits}
-              onSelectEntity={openEntity}
-            />
-          ) : (
-            <ScrollArea key={screenKey}>
-              {detailedWorld ? (
-                <WorldDetail
-                  world={detailedWorld}
-                  onSelectTrait={openTrait}
-                  onSelectEntity={openEntity}
-                />
-              ) : nav.screen === 'world-list' ? (
-                <WorldList worlds={worlds} activeWorld={world} onSelect={openWorld} />
-              ) : nav.screen === 'entity-list' ? (
-                <WorldEntityList onSelect={openEntity} />
-              ) : nav.screen === 'entity-detail' ? (
-                <EntityDetail
-                  entity={nav.entity}
-                  onSelectTrait={openTrait}
-                  onSelectEntity={openEntity}
-                />
-              ) : nav.screen === 'trait-list' ? (
-                <TraitList traits={traits} onSelect={openTrait} />
-              ) : nav.screen === 'trait-detail' ? (
-                <TraitDetail trait={nav.trait} editor={editor} onSelectEntity={openEntity} />
-              ) : null}
-            </ScrollArea>
-          )}
-        </Panel>
+        <SendProvider value={sendEvent}>
+          <Panel
+            defaultPosition={defaultPosition}
+            isOpen={isOpen}
+            header={
+              <Header
+                nav={nav}
+                counts={{
+                  ...counts,
+                  worlds: worlds.length,
+                  traits: traits.length,
+                  graph: relationTraits.length,
+                }}
+                isOpen={isOpen}
+                onToggle={() => setIsOpen(!isOpen)}
+              />
+            }
+          >
+            {nav.screen === 'graph' ? (
+              <RelationGraph key={world.id} relationTraits={relationTraits} />
+            ) : (
+              <ScrollArea key={getScreenKey(nav)}>{renderScreen()}</ScrollArea>
+            )}
+          </Panel>
+        </SendProvider>
       </HighlightProvider>
     </WorldProvider>
   );

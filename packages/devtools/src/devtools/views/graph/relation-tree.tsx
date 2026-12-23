@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { membershipRevision } from '../../model/revision';
 import { useEntityHover } from '../../state/use-highlight';
+import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
 import { Button } from '../../ui/button';
@@ -17,16 +18,16 @@ import styles from './relation-tree.module.css';
 
 interface RelationTreeProps {
   relation: RelationRecord;
-  onSelectEntity: (entity: Entity) => void;
 }
 
 /**
  * Outliner for one relation: targets are parents, sources are children. Exclusive relations
  * form a strict forest. For the others an entity with several targets appears under each.
  */
-export function RelationTree({ relation, onSelectEntity }: RelationTreeProps) {
+export function RelationTree({ relation }: RelationTreeProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const send = useSend();
   const [collapsed, setCollapsed] = useState<ReadonlySet<Entity>>(new Set());
   useWorldVersion(world, membershipRevision);
 
@@ -46,7 +47,7 @@ export function RelationTree({ relation, onSelectEntity }: RelationTreeProps) {
     return (
       <Row
         depth={depth}
-        onClick={() => onSelectEntity(entity)}
+        onClick={() => send({ type: 'open-entity', entity })}
         onMouseEnter={() => hover.hover(entity)}
         onMouseLeave={() => hover.unhover(entity)}
       >
@@ -83,7 +84,7 @@ export function RelationTree({ relation, onSelectEntity }: RelationTreeProps) {
       />
       {tree.dangling.length > 0 && (
         <Section label="Dangling" count={tree.dangling.length}>
-          <EntityList entities={tree.dangling} onSelect={onSelectEntity} />
+          <EntityList entities={tree.dangling} />
         </Section>
       )}
     </>

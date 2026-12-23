@@ -46,6 +46,7 @@
   --header-height: 32px;
 
   --panel-width: 260px;
-  --content-height: 280px;
+  /* A short window gets a shorter panel, with the same margin below it as above */
+  --content-height: min(280px, calc(100vh - 66px));
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }

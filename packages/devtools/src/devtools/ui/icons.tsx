@@ -46,10 +46,40 @@ export function WorldIcon(props: IconProps) {
   );
 }
 
+export function ArchetypeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path fillRule="evenodd" d="M2 2.5h12v11H2v-11zM3 6v2.2h10V6H3zm0 3.2v3.3h10V9.2H3z" />
+    </Svg>
+  );
+}
+
+export function QueryIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M10 10l3.5 3.5" stroke="currentColor" strokeWidth="1.2" />
+    </Svg>
+  );
+}
+
 export function GraphIcon(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M2 2h2v12H2V2zm4 4h2v8H6V6zm4 2h2v6h-2V8zm4-4h2v10h-2V4z" />
+      <path d="M8 4L4 12M8 4l4 8" stroke="currentColor" strokeWidth="1" />
+      <circle cx="8" cy="4" r="2.2" />
+      <circle cx="4" cy="12" r="2.2" />
+      <circle cx="12" cy="12" r="2.2" />
+    </Svg>
+  );
+}
+
+export function MoreIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="3.5" cy="8" r="1.3" />
+      <circle cx="8" cy="8" r="1.3" />
+      <circle cx="12.5" cy="8" r="1.3" />
     </Svg>
   );
 }

@@ -5,6 +5,8 @@ import { cx } from './cx';
 interface ButtonProps extends HTMLAttributes<HTMLElement> {
   active?: boolean;
   danger?: boolean;
+  /** Names the button on hover, for one that is only an icon. */
+  tooltip?: string;
   /** Makes the button square, for a single glyph. */
   icon?: boolean;
   /** Makes the button a link. */
@@ -12,14 +14,16 @@ interface ButtonProps extends HTMLAttributes<HTMLElement> {
 }
 
 /** The one quiet control. Tabs, toggles, filters and actions all use it. */
-export function Button({ active, danger, icon, href, ...props }: ButtonProps) {
+export function Button({ active, danger, tooltip, icon, href, ...props }: ButtonProps) {
   const className = cx(
     styles.button,
     active && styles.active,
     danger && styles.danger,
+    tooltip && styles.tooltip,
     icon && styles.icon
   );
 
+  if (tooltip) props['aria-label'] = tooltip;
   if (href) return <a {...props} href={href} className={className} />;
   return <button {...props} className={className} />;
 }

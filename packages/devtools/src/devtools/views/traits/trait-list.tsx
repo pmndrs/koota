@@ -17,12 +17,7 @@ import { TraitRow } from './trait-row';
 
 const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
 
-interface TraitListProps {
-  traits: Trait[];
-  onSelect: (trait: Trait) => void;
-}
-
-export function TraitList({ traits, onSelect }: TraitListProps) {
+export function TraitList({ traits }: { traits: Trait[] }) {
   const world = useWorld();
   const counts = useTraitCounts(world);
   const [text, setText] = useState('');
@@ -87,7 +82,7 @@ export function TraitList({ traits, onSelect }: TraitListProps) {
       )}
 
       {visibleTraits.map((trait) => (
-        <TraitRow key={trait.id} trait={trait} onSelect={onSelect}>
+        <TraitRow key={trait.id} trait={trait}>
           <RowCount>{counts.get(trait) ?? 0}</RowCount>
         </TraitRow>
       ))}

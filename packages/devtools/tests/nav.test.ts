@@ -1,4 +1,4 @@
-import { createWorld, trait } from '@koota/core';
+import { $internal, createWorld, trait } from '@koota/core';
 import { describe, expect, it } from 'vitest';
 import { getTab, INITIAL_NAV, transition, type NavState } from '../src/devtools/state/nav';
 
@@ -8,15 +8,36 @@ const entityA = world.spawn();
 const entityB = world.spawn();
 const TraitA = trait();
 const TraitB = trait();
+world.spawn(TraitA);
+world.query(TraitA);
+world.query(TraitB);
+const [archetypeA, archetypeB] = world[$internal].archetypes.nodes;
+const [queryA, queryB] = world[$internal].queriesHashMap.values();
 
 const worldList: NavState = { screen: 'world-list' };
 const worldDetail: NavState = { screen: 'world-detail', world };
 const entityList: NavState = { screen: 'entity-list' };
 const entityDetail: NavState = { screen: 'entity-detail', entity: entityA };
+const archetypeList: NavState = { screen: 'archetype-list' };
+const archetypeDetail: NavState = { screen: 'archetype-detail', archetype: archetypeA };
 const traitList: NavState = { screen: 'trait-list' };
 const traitDetail: NavState = { screen: 'trait-detail', trait: TraitA };
+const queryList: NavState = { screen: 'query-list' };
+const queryDetail: NavState = { screen: 'query-detail', query: queryA };
 const graph: NavState = { screen: 'graph' };
-const everyScreen = [worldList, worldDetail, entityList, entityDetail, traitList, traitDetail, graph];
+const everyScreen = [
+  worldList,
+  worldDetail,
+  entityList,
+  entityDetail,
+  archetypeList,
+  archetypeDetail,
+  traitList,
+  traitDetail,
+  queryList,
+  queryDetail,
+  graph,
+];
 
 describe('navigation machine', () => {
   it('starts on the entity list', () => {
@@ -28,7 +49,9 @@ describe('navigation machine', () => {
     for (const state of everyScreen) {
       expect(transition(state, { type: 'show-tab', tab: 'worlds' })).toEqual(worldList);
       expect(transition(state, { type: 'show-tab', tab: 'entities' })).toEqual(entityList);
+      expect(transition(state, { type: 'show-tab', tab: 'archetypes' })).toEqual(archetypeList);
       expect(transition(state, { type: 'show-tab', tab: 'traits' })).toEqual(traitList);
+      expect(transition(state, { type: 'show-tab', tab: 'queries' })).toEqual(queryList);
       expect(transition(state, { type: 'show-tab', tab: 'graph' })).toEqual(graph);
     }
   });
@@ -86,6 +109,29 @@ describe('navigation machine', () => {
   it('ignores unregistered traits that are not on screen', () => {
     for (const state of everyScreen) {
       expect(transition(state, { type: 'trait-unregistered', trait: TraitB })).toBe(state);
+    }
+  });
+
+  it('opens an archetype and a query from every screen and shows their tabs', () => {
+    for (const state of everyScreen) {
+      const archetype = transition(state, { type: 'open-archetype', archetype: archetypeB });
+      expect(archetype).toEqual({ screen: 'archetype-detail', archetype: archetypeB });
+      expect(getTab(archetype)).toBe('archetypes');
+
+      const query = transition(state, { type: 'open-query', query: queryB });
+      expect(query).toEqual({ screen: 'query-detail', query: queryB });
+      expect(getTab(query)).toBe('queries');
+    }
+  });
+
+  it('leaves an archetype or a query only when the one on screen is dropped', () => {
+    expect(transition(archetypeDetail, { type: 'archetype-dropped', archetype: archetypeA })).toEqual(
+      archetypeList
+    );
+    expect(transition(queryDetail, { type: 'query-dropped', query: queryA })).toEqual(queryList);
+    for (const state of everyScreen) {
+      expect(transition(state, { type: 'archetype-dropped', archetype: archetypeB })).toBe(state);
+      expect(transition(state, { type: 'query-dropped', query: queryB })).toBe(state);
     }
   });
 

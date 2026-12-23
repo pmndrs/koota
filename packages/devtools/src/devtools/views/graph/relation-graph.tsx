@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { membershipRevision } from '../../model/revision';
 import { useEntityHover } from '../../state/use-highlight';
+import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
 import { Button } from '../../ui/button';
@@ -19,7 +20,6 @@ import { RelationTree } from './relation-tree';
 
 interface RelationGraphProps {
   relationTraits: Trait[];
-  onSelectEntity: (entity: Entity) => void;
 }
 
 /**
@@ -27,9 +27,10 @@ interface RelationGraphProps {
  * group node whose size grows with its count, and picking one out of a group pins it as its own
  * node. Tree lays one relation out as an outliner, which suits parent-child relations.
  */
-export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphProps) {
+export function RelationGraph({ relationTraits }: RelationGraphProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const send = useSend();
   const hovered = useRef<Entity | undefined>(undefined);
   useWorldVersion(world, membershipRevision);
 
@@ -165,11 +166,7 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
       {mode === 'tree' && (
         <ScrollArea>
           {treeRelation ? (
-            <RelationTree
-              key={treeRelation.trait.id}
-              relation={treeRelation}
-              onSelectEntity={onSelectEntity}
-            />
+            <RelationTree key={treeRelation.trait.id} relation={treeRelation} />
           ) : (
             <Empty>No relations defined</Empty>
           )}
@@ -183,7 +180,7 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
           onClose={() => setOpenNodeId(null)}
           onSelect={(entity) => {
             // A lone entity has no group to be pinned out of, so picking it opens its page.
-            if (openNode.entity !== null) return onSelectEntity(entity);
+            if (openNode.entity !== null) return send({ type: 'open-entity', entity });
             setPicked([...picked, entity]);
             setOpenNodeId(null);
           }}

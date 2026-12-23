@@ -6,7 +6,7 @@ import { EntityRow } from './entity-row';
 
 interface EntityListProps {
   entities: Entity[];
-  onSelect: (entity: Entity) => void;
+  onSelect?: (entity: Entity) => void;
 }
 
 export function EntityList({ entities, onSelect }: EntityListProps) {
@@ -21,6 +21,6 @@ export function EntityList({ entities, onSelect }: EntityListProps) {
 }
 
 /** Every entity in the world, kept in sync with spawns and destroys. */
-export function WorldEntityList({ onSelect }: { onSelect: (entity: Entity) => void }) {
-  return <EntityList entities={useWorldEntities(useWorld())} onSelect={onSelect} />;
+export function WorldEntityList() {
+  return <EntityList entities={useWorldEntities(useWorld())} />;
 }

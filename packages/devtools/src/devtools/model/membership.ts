@@ -7,6 +7,7 @@ import {
   type World,
 } from '@koota/core';
 import { devtoolsTraits } from '../../traits';
+import { getEntityArchetype } from './archetypes';
 
 type WorldContext = World[typeof $internal];
 type TraitInstance = NonNullable<WorldContext['traitInstances'][number]>;
@@ -33,24 +34,23 @@ function forEachSparse(ctx: WorldContext, entity: Entity, visit: (instance: Trai
   }
 }
 
-function getArchetype({ archetypes }: WorldContext, entity: Entity) {
-  const { entityId } = unpackEntity(entity);
-  return archetypes.byId[archetypes.rows[entityId >>> 10][(entityId & 1023) << 1]];
-}
-
 /** The archetypes a query can match. The world entity and its like are excluded from all of them. */
 function getArchetypes(world: World) {
   const { archetypes } = world[$internal];
   return archetypes.nodes.filter(({ instances }) => instances.every((i) => i.trait !== IsExcluded));
 }
 
-/** The traits an entity holds in the order they were defined. None once it is destroyed. */
+/**
+ * The traits an entity holds in the order they were defined. None once it is destroyed. The world
+ * entity is shown without the tag that keeps it out of queries, which is not the app's to remove.
+ */
 export function readEntityTraits(world: World, entity: Entity): Trait[] {
   if (!world.has(entity)) return [];
   const ctx = world[$internal];
-  const traits: Trait[] = getArchetype(ctx, entity).instances.map((instance) => instance.trait);
+  const traits: Trait[] = getEntityArchetype(world, entity).instances.map(({ trait }) => trait);
   forEachSparse(ctx, entity, (instance) => traits.push(instance.trait));
-  return traits.sort((a, b) => a.id - b.id);
+  const isWorld = entity === ctx.worldEntity;
+  return traits.filter((trait) => !isWorld || trait !== IsExcluded).sort((a, b) => a.id - b.id);
 }
 
 /** The entities that hold a trait, the same ones a query for it would return. */
