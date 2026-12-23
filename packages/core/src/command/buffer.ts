@@ -1,4 +1,4 @@
-import { applyDestroyEntity, destroyQuietRun, discardReservedSpawns } from '../entity/destroy';
+import { discardReservedSpawns } from '../entity/destroy';
 import { isEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -125,21 +125,20 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           );
         }
         const end = ctx.commandCount;
-        for (; head < end; head += 4) {
-          // Destroys that follow one another apply together, up to one that notifies somebody. A
-          // review that waits moves rows after the next command, so no run starts before it.
-          if (commands[head] === applyDestroyEntity && ctx.pendingGraphReview === undefined) {
-            let stop = head + 4;
-            while (stop < end && commands[stop] === applyDestroyEntity) stop += 4;
-            const first = commands[head + 1] as Entity;
-            head = destroyQuietRun(ctx, first, commands, head + 1, stop, 4) - 1;
-            if (head === end) break;
-          }
-          const entity = commands[head + 1] as Entity;
+        while (head < end) {
+          const at = head;
+          head += 4;
+          const entity = commands[at + 1] as Entity;
           // A spawn targets its own reservation. Later commands see the live handle or a stale id.
           if (!isEntityAllocated(ctx.entityIndex, entity)) continue;
+          const apply = commands[at] as Command;
           try {
-            (commands[head] as Command)(ctx, entity, commands[head + 2], commands[head + 3]);
+            // A review that waits moves rows after this command, so the next ones wait for it.
+            if (apply.run !== undefined && ctx.pendingGraphReview === undefined) {
+              let stop = head;
+              while (stop < end && commands[stop] === apply) stop += 4;
+              head = apply.run(ctx, commands, at + 1, stop, 4) - 1;
+            } else apply(ctx, entity, commands[at + 2], commands[at + 3]);
             if (ctx.pendingGraphReview !== undefined) reviewBetweenCommands(ctx);
           } catch (error) {
             failure ??= { error };

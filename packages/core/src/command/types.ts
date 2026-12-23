@@ -3,7 +3,24 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 
 /** Applies one structural change to one entity. */
-export type Command = (ctx: WorldContext, entity: Entity, a: any, b: any) => void;
+export type Command = {
+  (ctx: WorldContext, entity: Entity, a: any, b: any): void;
+  run?: CommandRun;
+};
+
+/**
+ * Applies the command whose entity is at a place in a list, and may go on with those of the same
+ * kind that follow, every stride-th item up to end. It returns the place after the last one it
+ * applied. It goes on only while no code of the app has run and no row has moved but its own, so
+ * nobody can tell the commands apart from ones applied on their own.
+ */
+export type CommandRun = (
+  ctx: WorldContext,
+  list: readonly unknown[],
+  at: number,
+  end: number,
+  stride: number
+) => number;
 
 /**
  * Work that needs the world at rest, with no scope open and every command applied. It returns

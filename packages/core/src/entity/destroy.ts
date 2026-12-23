@@ -64,6 +64,21 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   if (destroyQuietRun(ctx, entity, null, 0, 0, 1) === 0) destroyCascade(ctx, entity);
 }
 
+/** Destroys that nobody observes apply together. One that has to notify applies alone. */
+applyDestroyEntity.run = function destroyRun(
+  ctx: WorldContext,
+  list: readonly unknown[],
+  at: number,
+  end: number,
+  stride: number
+): number {
+  const entity = list[at] as Entity;
+  const next = destroyQuietRun(ctx, entity, list, at, end, stride);
+  if (next !== at) return next;
+  destroyCascade(ctx, entity);
+  return at + stride;
+};
+
 /**
  * Destroys the entity at a place in a list, then every stride-th one after it up to end. It
  * returns the place of the first that has to take the cascade, or a place past the end. An entity
@@ -76,7 +91,7 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
  * None of this runs code of the app. So a run asks once what holds for the world, and once for
  * each stretch of entities in the same archetype what holds for that.
  */
-export function destroyQuietRun(
+function destroyQuietRun(
   ctx: WorldContext,
   entity: Entity,
   list: readonly unknown[] | null,
