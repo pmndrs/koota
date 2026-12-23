@@ -1,5 +1,5 @@
 /**
- * Heavy, varied and dynamic entities that link to a target and are drawn by a reactive front end.
+ * Heavy, varied and dynamic entities that link to a target.
  *
  * This is the Revade example with its enemy cap raised. Enemies chase a player and avoid each
  * other while players shoot them. A frame fires 1 bullet for every 128 entities the world is
@@ -11,12 +11,9 @@
  *
  * Space is not searched here. The neighbors of an enemy and the mark of a bullet are given, and
  * are still read by entity as the example reads what its search finds.
- *
- * The reactive row gives each entity an object when it enters the query that draws it and copies
- * the transforms with a walk, as the example does. The difference to headless is the front end.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Global, R, Self, whenSettled, type Entity } from 'koota';
+import { createWorld, Global, R, Self } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -32,14 +29,13 @@ import {
   IsPlayer,
   IsShieldVisible,
   Movement,
-  SceneObject,
   Shield,
   Targeting,
   Time,
   Transform,
 } from './traits';
 
-function createSkirmish(frontEnd: 'headless' | 'reactive') {
+function createSkirmish() {
   const world = createWorld();
   world.add(Time);
   const enemyCount = COUNT / 2;
@@ -47,23 +43,6 @@ function createSkirmish(frontEnd: 'headless' | 'reactive') {
   let frames = 0;
   let shots = 0;
   let killed: number[] = [];
-
-  const shieldShown = new Map<Entity, boolean>();
-  if (frontEnd === 'reactive') {
-    const mount = (entity: Entity) => entity.add(SceneObject);
-    world.onEnter([IsEnemy, Transform], mount);
-    world.onEnter([Bullet, Transform], mount);
-    world.onEnter([Explosion, Transform], mount);
-    world.onEnter([IsPlayer, Transform], (player) => {
-      mount(player);
-      shieldShown.set(player, false);
-      const refresh = whenSettled(() => {
-        shieldShown.set(player, world.has(player) && player.has(IsShieldVisible));
-      });
-      player.onAdd(IsShieldVisible, refresh);
-      player.onRemove(IsShieldVisible, refresh);
-    });
-  }
 
   const players = Array.from({ length: playerCount }, (_, i) =>
     world.spawn(
@@ -203,15 +182,6 @@ function createSkirmish(frontEnd: 'headless' | 'reactive') {
     });
   };
 
-  const draw = () => {
-    world.query(R(Transform), SceneObject).each(({ position, quaternion }, object) => {
-      object.x = position.$0;
-      object.y = position.$1;
-      object.z = position.$2;
-      object.spin = quaternion.$2;
-    });
-  };
-
   const frame = () => {
     refillEnemies();
     chase();
@@ -220,7 +190,6 @@ function createSkirmish(frontEnd: 'headless' | 'reactive') {
     move();
     fight();
     expire();
-    if (frontEnd === 'reactive') draw();
     frames = (frames + 1) & 0xffff;
   };
 
@@ -241,34 +210,20 @@ function createSkirmish(frontEnd: 'headless' | 'reactive') {
     assert.equal(world.query(IsEnemy).length, enemyCount - killed.length);
     assert.equal(world.query(IsEnemy, Targeting('*')).length, enemyCount - killed.length);
     assert.equal(Number.isFinite(checksum()), true);
-    if (frontEnd === 'reactive') {
-      const drawn = world.query(Transform).length;
-      assert.equal(world.query(Transform, SceneObject).length, drawn);
-      for (const player of players) {
-        assert.equal(shieldShown.get(player), player.has(IsShieldVisible));
-      }
-      for (const entity of world.query(Transform, SceneObject)) {
-        const [x, y, z] = entity.get(Transform)!.position;
-        const object = entity.get(SceneObject)!;
-        assert.equal([object.x, object.y, object.z], [x, y, z]);
-      }
-    }
     return COUNT;
   };
 
   return { world, frame, checksum, check };
 }
 
-group(`skirmish ${COUNT} @skirmish @projection @relation`, () => {
-  for (const frontEnd of ['headless', 'reactive'] as const) {
-    bench(frontEnd, function* () {
-      warmWalks();
-      warmTraits();
-      const skirmish = createSkirmish(frontEnd);
-      for (let i = 0; i < 96; i++) skirmish.frame();
-      assert.equal(skirmish.checksum(), COUNT === 512 ? -3193.5312989087747 : -54345.765027197034);
-      yield { bench: skirmish.frame, snapshot: skirmish.check };
-      skirmish.world.destroy();
-    }).baseline(frontEnd === 'headless');
-  }
+group(`skirmish ${COUNT} @skirmish @relation`, () => {
+  bench('frame', function* () {
+    warmWalks();
+    warmTraits();
+    const skirmish = createSkirmish();
+    for (let i = 0; i < 96; i++) skirmish.frame();
+    assert.equal(skirmish.checksum(), COUNT === 512 ? -3193.5312989087747 : -54345.765027197034);
+    yield { bench: skirmish.frame, snapshot: skirmish.check };
+    skirmish.world.destroy();
+  });
 });

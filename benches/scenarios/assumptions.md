@@ -83,6 +83,7 @@ pnpm bench scenarios/crowd            # a scenario beside its controls
 | Card table   | 512 cards          | Cards are dragged, reordered, changed and replaced, every hand lays out its 8 cards            |
 | Skirmish     | About 410 entities | Enemies chase and avoid, players shoot, 8 entities spawn and 8 are destroyed                   |
 | Sandbox      | 512 entities       | 36 characters move among 459 blocks, 4 blocks are replaced, a player changes items             |
+| Cold UI      | 512 files          | 4 files are edited, the selection moves, 16 files sync and a list of rows listens to all of it |
 | N-body       | 2,000 bodies       | Every body reads every other body, four million pairs, in a world churned beforehand           |
 | Dungeon      | 512 entities       | 20 kinds move, sync and draw, a tag changes on 16, 1 is replaced and 32 are read by entity     |
 | Neighbors    | 512 particles      | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
@@ -138,6 +139,7 @@ The counts are per frame at the app size, taken from the running benches.
 | Card table   | Heavy, hot  | Dynamic         | One parent, in order | The same app headless, polled and reactive                                |
 | Skirmish     | Heavy, hot  | Varied, dynamic | One target, rewired  | 8 spawned, 8 destroyed and 6 links under 9 walks that also read by entity |
 | Sandbox      | Heavy, cold | Varied, dynamic | Five kinds of one    | 500 reads by entity, a state machine, small queries, 4 blocks replaced    |
+| Cold UI      | Light, cold | Steady          | None                 | 4,096 listeners held, of which 27 hear of a change                        |
 
 ### What each difference means
 
@@ -151,13 +153,16 @@ A scenario on its own says that something got slower. Two of its groups that dif
 | Traits, steady to dynamic  | Particles with particles steady                                                 | 5x                       |
 | Links, none to one or many | Relation with field, or with list in flock                                      | 0.7x to 2.5x             |
 | Links, fixed to rewired    | Flock scattered with flock settled                                              | 1.3x                     |
-| Projection                 | Polled and reactive with headless in card table                                 | 1.5x and 4x              |
+| Projection, hot            | Polled and reactive with headless in card table                                 | 1.5x and 4x              |
+| Projection, cold           | Reactive with headless in cold UI                                               | 8x                       |
 
 Unit lookup is expected to stay at 1.0x with 12 kinds, since a lookup by entity does not notice fragmentation. One link and many are not compared with each other, only each with its control.
 
 Crowd, tweens and the static flags of dungeon depend on the storage Koota picks by itself. Their warm up ends before Koota has picked, at both sizes, so the pick itself is part of what is measured. A `frame` bench makes the move within its first hundred frames and runs in the new layout from then on. A part that only walks, such as `draw all`, changes no trait and stays in the layout the warm up left. Crowd and tweens carry pinned controls that show whether the pick is good. The scenario should stay level with the faster pin, which is entity ids in both. If both pins move with it, the pick is not the cause. At 512 entities crowd is level and tweens takes 1.1 times as long as the faster pin, while tables take about 4.5 and 1.7 times. At 16,384 tweens takes 1.3 to 1.7 times as long as the faster pin, which is open.
 
-Subscribing is loaded by card table alone and change tracking by scene graph alone, so a change to either shows in one place.
+Projection has two scenarios with one job each. Card table mounts and unmounts while the world is hot, so it loads subscribing. Cold UI holds its subscriptions and changes little, so it loads telling the few that hear. Skirmish and sandbox run headless. Change tracking is loaded by scene graph alone.
+
+At 16,384 files cold UI takes 33 times as long reactive as headless. A listener that hears of a change costs about 150 ns at 512 files and about 440 ns at 16,384, which is open.
 
 [`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
 
@@ -181,6 +186,8 @@ Each example app has a scenario of its shape:
 | Cards           | Card table | A table of hands where the app has one                   |
 | Revade          | Skirmish   | More enemies, and the search for neighbors is left out   |
 | Minecraft-like  | Sandbox    | More players and pigs                                    |
+
+Skirmish and sandbox leave out the reactive front ends of their apps. A plain app with Koota as its state, which is cold and reactive, is the shape of cold UI.
 
 The reactive front ends stand in for a framework with plain objects. `integrations` measures React itself. Relations that store data and `Or`, `Added` and `Removed` queries are only in the benches of `api`, which make one call at a time. No bench covers `defer`.
 

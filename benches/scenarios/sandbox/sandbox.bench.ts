@@ -11,12 +11,10 @@
  * The cost of a frame is in single entities and not in long walks. Characters look up blocks
  * through a grid, and systems ask small questions such as who rides this pig.
  *
- * The grid is kept by query events, which is part of the simulation. The reactive row adds a
- * front end that subscribes as the example's hooks do and copies positions with a walk. The
- * difference to headless is the front end.
+ * The grid is kept by query events, which is part of the simulation.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Global, Not, R, Self, whenSettled, type Entity } from 'koota';
+import { createWorld, Global, Not, R, Self, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -44,7 +42,6 @@ import {
   PlaneCollider,
   Player,
   Position,
-  Ref,
   Reveal,
   Rideable,
   Rides,
@@ -55,7 +52,7 @@ import {
   Wander,
 } from './traits';
 
-function createSandbox(frontEnd: 'headless' | 'reactive') {
+function createSandbox() {
   const world = createWorld();
   world.add(Time);
   const playerCount = COUNT / 128;
@@ -76,30 +73,6 @@ function createSandbox(frontEnd: 'headless' | 'reactive') {
     const { x, z } = block.get(Position)!;
     grid.delete(cellOf(x, z));
   });
-
-  const drawnBlocks = new Set<Entity>();
-  const isWalking = new Map<Entity, boolean>();
-  const inHand = new Map<Entity, Entity | undefined>();
-  if (frontEnd === 'reactive') {
-    world.onEnter([Block, BlockKind], (block) => drawnBlocks.add(block));
-    world.onExit([Block, BlockKind], (block) => drawnBlocks.delete(block));
-    const mount = (character: Entity) => {
-      character.add(Ref);
-      isWalking.set(character, false);
-      const refresh = whenSettled(() => {
-        isWalking.set(character, world.has(character) && character.has(IsWalking));
-      });
-      character.onAdd(IsWalking, refresh);
-      character.onRemove(IsWalking, refresh);
-    };
-    world.onEnter([Pig, Position], mount);
-    world.onEnter([Player, Position], (player) => {
-      mount(player);
-      const refresh = whenSettled(() => inHand.set(player, world.queryFirst(Item, HeldBy(player))));
-      world.onEnter([Item, HeldBy(player)], refresh);
-      world.onExit([Item, HeldBy(player)], refresh);
-    });
-  }
 
   const spawnBlock = (slot: number) => {
     const at = Position({ x: slot % 32, y: 0.5, z: Math.floor(slot / 32) });
@@ -302,17 +275,6 @@ function createSandbox(frontEnd: 'headless' | 'reactive') {
     });
   };
 
-  const draw = () => {
-    world.query(R(Position), Ref).each((position, ref) => {
-      ref.position.x = position.x;
-      ref.position.y = position.y;
-      ref.position.z = position.z;
-    });
-    world.query(R(Rotation), Ref).each((rotation, ref) => {
-      ref.rotation.y = rotation.y;
-    });
-  };
-
   const frame = () => {
     build();
     mine();
@@ -320,7 +282,6 @@ function createSandbox(frontEnd: 'headless' | 'reactive') {
     steer();
     collide();
     ride();
-    if (frontEnd === 'reactive') draw();
     // Shared by the cycles of every system, so a long run repeats the same work
     frames = (frames + 1) % 49_152;
   };
@@ -340,32 +301,20 @@ function createSandbox(frontEnd: 'headless' | 'reactive') {
     assert.equal(world.query(Item, CarriedBy('*')).length, playerCount * 3);
     assert.equal(world.query(Item, HeldBy('*')).length, playerCount);
     assert.equal(Number.isFinite(checksum()), true);
-    if (frontEnd === 'reactive') {
-      assert.equal(drawnBlocks, new Set(blocks));
-      for (const character of [...players, ...pigs]) {
-        assert.equal(isWalking.get(character), character.has(IsWalking));
-        assert.equal(character.get(Ref)!.position, character.get(Position)!);
-      }
-      for (const player of players) {
-        assert.equal(inHand.get(player), world.queryFirst(Item, HeldBy(player)));
-      }
-    }
     return COUNT;
   };
 
   return { world, frame, checksum, check };
 }
 
-group(`sandbox ${COUNT} @sandbox @projection @relation`, () => {
-  for (const frontEnd of ['headless', 'reactive'] as const) {
-    bench(frontEnd, function* () {
-      warmWalks();
-      warmTraits();
-      const sandbox = createSandbox(frontEnd);
-      for (let i = 0; i < 96; i++) sandbox.frame();
-      assert.equal(sandbox.checksum(), COUNT === 512 ? 1570.998230674122 : 759922.9516583545);
-      yield { bench: sandbox.frame, snapshot: sandbox.check };
-      sandbox.world.destroy();
-    }).baseline(frontEnd === 'headless');
-  }
+group(`sandbox ${COUNT} @sandbox @relation`, () => {
+  bench('frame', function* () {
+    warmWalks();
+    warmTraits();
+    const sandbox = createSandbox();
+    for (let i = 0; i < 96; i++) sandbox.frame();
+    assert.equal(sandbox.checksum(), COUNT === 512 ? 1570.998230674122 : 759922.9516583545);
+    yield { bench: sandbox.frame, snapshot: sandbox.check };
+    sandbox.world.destroy();
+  });
 });

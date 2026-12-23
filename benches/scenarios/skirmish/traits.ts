@@ -31,6 +31,3 @@ export const FiredBy = relation({ exclusive: true, autoDestroy: 'orphan' });
 
 export const IsDying = trait();
 export const Explosion = trait({ duration: 30, age: 0, count: 12 });
-
-/** The object a front end draws an entity with. */
-export const SceneObject = trait(() => ({ x: 0, y: 0, z: 0, spin: 0 }));

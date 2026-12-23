@@ -60,6 +60,3 @@ export const HeldBy = relation({ exclusive: true });
 export const Mining = relation({ exclusive: true });
 export const Rides = relation({ exclusive: true });
 export const Follows = relation({ exclusive: true });
-
-/** The object a front end draws an entity with. */
-export const Ref = trait(() => ({ position: vec3(), rotation: { x: 0, y: 0, z: 0, w: 1 } }));
