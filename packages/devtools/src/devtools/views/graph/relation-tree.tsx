@@ -1,114 +1,91 @@
 import type { Entity } from '@koota/core';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
+import { membershipRevision } from '../../model/revision';
 import { useEntityHover } from '../../state/use-highlight';
 import { useWorld } from '../../state/use-world';
-import { Empty } from '../../ui/empty';
+import { useWorldVersion } from '../../state/use-world-data';
+import { Button } from '../../ui/button';
+import { Chevron } from '../../ui/icons';
+import { Section } from '../../ui/page';
+import { Row, RowCount, RowMeta, RowName } from '../../ui/row';
+import { VirtualList } from '../../ui/virtual-list';
 import { EntityGlyph } from '../entities/entity-glyph';
+import { EntityList } from '../entities/entity-list';
 import { buildTree, flattenTree, type RelationRecord, type TreeRow } from './graph-data';
 import styles from './relation-tree.module.css';
 
 interface RelationTreeProps {
   relation: RelationRecord;
-  /** Bumps when the world changes; triggers a rebuild. */
-  version: number;
   onSelectEntity: (entity: Entity) => void;
 }
 
-const MAX_ROWS = 400;
-
 /**
  * Outliner for one relation: targets are parents, sources are children. Exclusive relations
- * form a strict forest; for the others an entity with several targets appears under each.
+ * form a strict forest. For the others an entity with several targets appears under each.
  */
-export function RelationTree({ relation, version, onSelectEntity }: RelationTreeProps) {
+export function RelationTree({ relation, onSelectEntity }: RelationTreeProps) {
   const world = useWorld();
   const hover = useEntityHover();
-  const [collapsed, setCollapsed] = useState<Set<Entity>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<Entity>>(new Set());
+  useWorldVersion(world, membershipRevision);
 
-  const tree = useMemo(
-    () => buildTree(world, relation),
-    // version is the change signal, not a value the tree reads
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [world, relation, version]
-  );
-
-  const rows = useMemo(() => flattenTree(tree, collapsed), [tree, collapsed]);
+  const tree = buildTree(world, relation);
 
   const toggle = (entity: Entity) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(entity)) next.delete(entity);
-      else next.add(entity);
-      return next;
-    });
+    const next = new Set(collapsed);
+    if (!next.delete(entity)) next.add(entity);
+    setCollapsed(next);
   };
 
-  const renderRow = (row: TreeRow, index: number) => {
-    const info = getEntityInfo(world, row.entity);
-    const isCollapsed = collapsed.has(row.entity);
-    const expandable = row.childCount > 0 && !row.repeated;
+  const renderRow = ({ entity, depth, childCount, repeated }: TreeRow) => {
+    const info = getEntityInfo(world, entity);
+    const isOpen = !collapsed.has(entity);
+    const canOpen = childCount > 0 && !repeated;
+
     return (
-      <div
-        key={`${row.entity}-${row.depth}-${index}`}
-        className={styles.row}
-        style={{ paddingLeft: 8 + row.depth * 12 }}
-        onClick={() => onSelectEntity(row.entity)}
-        onMouseEnter={() => hover.hover(row.entity)}
-        onMouseLeave={() => hover.unhover(row.entity)}
+      <Row
+        depth={depth}
+        onClick={() => onSelectEntity(entity)}
+        onMouseEnter={() => hover.hover(entity)}
+        onMouseLeave={() => hover.unhover(entity)}
       >
-        {expandable ? (
-          <button
-            className={styles.chevron}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggle(row.entity);
-            }}
-            title={isCollapsed ? 'Expand' : 'Collapse'}
-          >
-            {isCollapsed ? '▶' : '▼'}
-          </button>
-        ) : (
-          <span className={styles.chevronSpacer} />
-        )}
-        <EntityGlyph isWorld={info.isWorld} size={11} />
-        <span className={styles.name}>{info.label}</span>
-        {row.repeated ? (
-          <span className={styles.meta} title="Already shown above">
-            ↺
-          </span>
-        ) : (
-          row.childCount > 0 && <span className={styles.meta}>{row.childCount}</span>
-        )}
-      </div>
+        <span className={styles.toggle}>
+          {canOpen && (
+            <Button
+              icon
+              title={isOpen ? 'Collapse' : 'Expand'}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle(entity);
+              }}
+            >
+              <Chevron open={isOpen} />
+            </Button>
+          )}
+        </span>
+        <EntityGlyph isWorld={info.isWorld} />
+        <RowName>{info.label}</RowName>
+        {repeated && <RowMeta title="Already shown above">↺</RowMeta>}
+        {canOpen && <RowCount>{childCount}</RowCount>}
+      </Row>
     );
   };
 
   return (
-    <div className={styles.tree}>
-      <div className={styles.rows}>
-        {rows.length === 0 ? (
-          <Empty inline>No entities use {relation.name}</Empty>
-        ) : (
-          rows.slice(0, MAX_ROWS).map(renderRow)
-        )}
-        {rows.length > MAX_ROWS && (
-          <div className={styles.notice}>
-            {rows.length - MAX_ROWS} more rows hidden. Collapse branches to see them.
-          </div>
-        )}
-
-        {tree.dangling.length > 0 && (
-          <>
-            <div className={styles.sectionLabel}>Dangling ({tree.dangling.length})</div>
-            {tree.dangling
-              .slice(0, 50)
-              .map((entity, index) =>
-                renderRow({ entity, depth: 0, childCount: 0, repeated: false }, index)
-              )}
-          </>
-        )}
-      </div>
-    </div>
+    <>
+      <VirtualList
+        items={flattenTree(tree, collapsed)}
+        // An entity can be in the tree many times, so its place is the only thing unique to a row.
+        keyOf={(_, index) => index}
+        renderRow={renderRow}
+        emptyMessage={`No entities use ${relation.name}`}
+      />
+      {tree.dangling.length > 0 && (
+        <Section label="Dangling" count={tree.dangling.length}>
+          <EntityList entities={tree.dangling} onSelect={onSelectEntity} />
+        </Section>
+      )}
+    </>
   );
 }

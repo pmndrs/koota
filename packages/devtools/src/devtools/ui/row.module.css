@@ -2,62 +2,85 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  height: var(--row-height);
+  padding: 0 var(--edge);
+  white-space: nowrap;
   cursor: default;
+  outline: none;
   transition: background 0.1s;
 }
 
-.row:hover {
-  background: var(--surface-1);
-}
-
-.rowClickable {
+.clickable {
   cursor: pointer;
 }
 
-.rowFlat:hover {
-  background: transparent;
+.clickable:hover,
+.clickable:focus-visible {
+  background: var(--surface-1);
+}
+
+.flat:hover {
+  background: none;
+}
+
+.disabled > * {
+  opacity: 0.4;
 }
 
 .name {
-  font-size: var(--text-md);
-  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--text-md);
 }
 
 .meta {
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
   font-size: var(--text-2xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
+.key {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.value {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
 .count {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   min-width: 16px;
-  margin: -2px 0 -2px auto;
+  margin-left: auto;
   padding: 2px 6px;
   border-radius: var(--radius-md);
   background: var(--surface-1);
   font-size: var(--text-sm);
+  text-align: center;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .actions {
   display: flex;
-  align-items: center;
   gap: 2px;
   margin-left: auto;
   opacity: 0;
   transition: opacity 0.15s;
 }
 
-.row:hover .actions {
+.row:hover .actions,
+.actions:focus-within {
   opacity: 1;
+}
+
+.children {
+  margin-left: 18px;
+  border-left: 1px solid var(--border);
 }

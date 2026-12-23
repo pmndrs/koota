@@ -2,73 +2,62 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Chevron } from './icons';
 import styles from './page.module.css';
+import { Row, RowKey, RowMeta, RowValue } from './row';
 
 interface PageProps {
-  title: ReactNode;
-  subtitle?: ReactNode;
-  /** Controls or a badge shown on the right of the title. */
-  actions?: ReactNode;
+  /** The glyph or badge of the rows that lead here. */
+  icon: ReactNode;
+  title: string;
+  /** The one thing to do here, on the right of the title. */
+  action?: ReactNode;
   children: ReactNode;
 }
 
 /** A detail view with a heading followed by sections. */
-export function Page({ title, subtitle, actions, children }: PageProps) {
+export function Page({ icon, title, action, children }: PageProps) {
   return (
-    <div className={styles.page}>
+    <>
       <div className={styles.header}>
-        <div className={styles.heading}>
-          <span className={styles.title}>{title}</span>
-          {subtitle && <span className={styles.subtitle}>{subtitle}</span>}
-        </div>
-        {actions}
+        {icon}
+        <span className={styles.title}>{title}</span>
+        {action}
       </div>
       {children}
-    </div>
+    </>
   );
 }
 
 interface SectionProps {
   label: string;
   count?: number;
+  /** When set the section starts collapsed and shows this in place of its rows. */
+  summary?: string;
   children: ReactNode;
-  /** When set the section starts collapsed and shows this next to the label. */
-  summary?: ReactNode;
 }
 
-export function Section({ label, count, children, summary }: SectionProps) {
-  const collapsible = summary !== undefined;
-  const [open, setOpen] = useState(!collapsible);
+export function Section({ label, count, summary, children }: SectionProps) {
+  const isCollapsible = summary !== undefined;
+  const [isOpen, setIsOpen] = useState(!isCollapsible);
 
   return (
     <div className={styles.section}>
-      <div
-        className={`${styles.sectionHeader} ${collapsible ? styles.sectionToggle : ''}`}
-        onClick={collapsible ? () => setOpen((prev) => !prev) : undefined}
-      >
-        <span>{label}</span>
-        {count !== undefined && <span className={styles.sectionCount}>{count}</span>}
-        {collapsible && <Chevron open={open} />}
-        {collapsible && !open && <span className={styles.sectionSummary}>{summary}</span>}
-      </div>
-      {open && children}
+      <Row flat onClick={isCollapsible ? () => setIsOpen(!isOpen) : undefined}>
+        <span className={styles.label}>{label}</span>
+        {isCollapsible && <Chevron open={isOpen} />}
+        {count !== undefined && <RowMeta>{count}</RowMeta>}
+        {!isOpen && <RowMeta>{summary}</RowMeta>}
+      </Row>
+      {isOpen && children}
     </div>
   );
 }
 
-interface PropertyListProps {
-  items: { label: string; value: ReactNode }[];
-}
-
-/** Label and value pairs, for metadata and schemas. */
-export function PropertyList({ items }: PropertyListProps) {
+/** One fact about what the page shows. */
+export function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={styles.properties}>
-      {items.map(({ label, value }) => (
-        <div key={label} className={styles.property}>
-          <span className={styles.propertyLabel}>{label}</span>
-          <span className={styles.propertyValue}>{value}</span>
-        </div>
-      ))}
-    </div>
+    <Row>
+      <RowKey>{label}</RowKey>
+      <RowValue>{children}</RowValue>
+    </Row>
   );
 }

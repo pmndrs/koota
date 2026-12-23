@@ -1,48 +1,36 @@
+/* Three letters wide, so the names after a column of badges line up */
 .badge {
+  flex-shrink: 0;
+  min-width: 21px;
   padding: 2px 4px;
   border-radius: 2px;
   font-size: var(--text-3xs);
   font-weight: 600;
+  text-align: center;
   text-transform: uppercase;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.badgeMd {
-  padding: 2px 5px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-2xs);
-}
-
-.mint,
-.gold,
-.lavender,
-.pink,
-.sky,
-.coral {
   color: var(--bg-panel);
 }
 
-.mint {
+.tag {
   background: var(--tone-mint);
 }
 
-.gold {
+.soa {
   background: var(--tone-gold);
 }
 
-.lavender {
+.aos {
   background: var(--tone-lavender);
 }
 
-.pink {
+.rel {
   background: var(--tone-pink);
 }
 
-.sky {
+.id {
   background: var(--tone-sky);
 }
 
-.coral {
+.fsm {
   background: var(--tone-coral);
 }

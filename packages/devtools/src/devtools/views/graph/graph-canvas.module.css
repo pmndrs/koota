@@ -4,7 +4,7 @@
   min-height: 0;
   overflow: hidden;
   background-color: var(--bg-panel);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-image: radial-gradient(var(--surface-1) 1px, transparent 1px);
   background-size: 14px 14px;
 }
 
@@ -29,13 +29,13 @@
 
 .edgePath {
   fill: none;
-  stroke: rgba(214, 214, 221, 0.38);
+  stroke: color-mix(in srgb, var(--text) 38%, transparent);
   stroke-width: 1.2;
   transition: stroke 0.15s;
 }
 
 .edge:hover .edgePath {
-  stroke: rgba(214, 214, 221, 0.75);
+  stroke: color-mix(in srgb, var(--text) 75%, transparent);
 }
 
 .edgeLabel {
@@ -58,12 +58,9 @@
 
 /* Nodes */
 .node {
+  cursor: pointer;
   transition: opacity 0.15s;
   animation: nodeIn 0.25s ease-out;
-}
-
-.clickable {
-  cursor: pointer;
 }
 
 @keyframes nodeIn {
@@ -79,32 +76,32 @@
     stroke 0.15s;
 }
 
-/* A group: several entities that cannot be told apart */
+/* A group: several entities that cannot be told apart. It shows how many, so it is grey like every count */
 .nodeGroup .shape {
-  fill: rgba(168, 85, 247, 0.22);
-  stroke: rgba(168, 85, 247, 0.7);
+  fill: color-mix(in srgb, var(--text-secondary) 20%, var(--bg-panel));
+  stroke: color-mix(in srgb, var(--text-secondary) 70%, transparent);
 }
 
 .nodeGroup:hover .shape {
-  fill: rgba(168, 85, 247, 0.36);
-  stroke: rgba(196, 139, 250, 1);
+  fill: color-mix(in srgb, var(--text-secondary) 35%, var(--bg-panel));
+  stroke: var(--text);
 }
 
-/* One entity */
+/* One entity, in the color of its glyph */
 .nodeSingle .shape {
-  fill: rgba(74, 158, 255, 0.2);
-  stroke: rgba(74, 158, 255, 0.7);
+  fill: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  stroke: var(--accent);
 }
 
 .nodeSingle:hover .shape {
-  fill: rgba(74, 158, 255, 0.34);
-  stroke: rgba(142, 202, 255, 1);
+  fill: color-mix(in srgb, var(--accent) 35%, var(--bg-panel));
+  stroke: var(--text);
 }
 
 /* Singled out by the user: stays its own node until regrouped */
 .pinRing {
   fill: none;
-  stroke: rgba(191, 224, 255, 0.5);
+  stroke: color-mix(in srgb, var(--accent) 50%, transparent);
   stroke-width: 1;
 }
 
@@ -142,7 +139,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow);
   pointer-events: none;
 }
 

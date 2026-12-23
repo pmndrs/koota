@@ -1,25 +1,19 @@
 import type { Entity, Trait } from '@koota/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { membershipRevision } from '../../model/revision';
-import { getTraitName } from '../../model/trait-info';
 import { useEntityHover } from '../../state/use-highlight';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
-import { Button, IconButton } from '../../ui/button';
-import { Empty } from '../../ui/empty';
+import { Button } from '../../ui/button';
 import { FilterIcon, FitIcon } from '../../ui/icons';
-import { Segmented } from '../../ui/segmented';
+import { Empty } from '../../ui/row';
+import { ScrollArea } from '../../ui/scroll-area';
 import { Select } from '../../ui/select';
-import { Toolbar } from '../../ui/toolbar';
+import { Spacer, Toolbar } from '../../ui/toolbar';
+import { EntityPicker } from '../entities/entity-picker';
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
-import {
-  buildEntityGraph,
-  resolveRelations,
-  type EntityGraph,
-  type RelationRecord,
-} from './graph-data';
-import { GraphEntitiesSheet } from './graph-entities-sheet';
+import { buildEntityGraph, resolveRelations } from './graph-data';
 import styles from './relation-graph.module.css';
 import { RelationTree } from './relation-tree';
 
@@ -28,258 +22,171 @@ interface RelationGraphProps {
   onSelectEntity: (entity: Entity) => void;
 }
 
-type Mode = 'graph' | 'tree';
-
-const MODES = [
-  { value: 'graph', label: 'Graph', title: 'Entities and how they relate' },
-  { value: 'tree', label: 'Tree', title: 'Hierarchy of one relation' },
-] satisfies { value: Mode; label: string; title: string }[];
-
-/** Exclusive relations form strict trees, so one of those is the natural default. */
-function defaultTreeRelation(relations: RelationRecord[]): RelationRecord | null {
-  return relations.find((r) => r.exclusive) ?? relations[0] ?? null;
-}
-
-interface Canvas {
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
-}
-
-const NO_FILTER = new Set<string>();
-
-function toCanvas(graph: EntityGraph, labelFor: (entity: Entity) => string): Canvas {
-  return {
-    nodes: graph.nodes.map((node): CanvasNode => {
-      const { shape, entities } = node;
-      if (node.entity !== null) {
-        const label = labelFor(node.entity);
-        return {
-          id: node.id,
-          variant: 'single',
-          label: label.startsWith('Entity ') ? label.replace('Entity ', '') : 'W',
-          title: label,
-          detail: shape.fullLabel,
-          entity: node.entity,
-          pinned: node.pinned,
-        };
-      }
-      return {
-        id: node.id,
-        variant: 'group',
-        label: String(entities.length),
-        count: entities.length,
-        title: shape.label,
-        detail: shape.fullLabel,
-      };
-    }),
-    edges: graph.edges.map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      label: edge.relation.name,
-      count: edge.count,
-    })),
-  };
-}
-
 /**
  * Entities that relate, drawn as nodes. Entities that cannot be told apart merge into one
- * group node whose size grows with its count; picking one out of a group pins it as its own
+ * group node whose size grows with its count, and picking one out of a group pins it as its own
  * node. Tree lays one relation out as an outliner, which suits parent-child relations.
  */
 export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphProps) {
   const world = useWorld();
-  const version = useWorldVersion(world, membershipRevision);
   const hover = useEntityHover();
-  const hoveredRef = useRef<Entity | null>(null);
+  const hovered = useRef<Entity | undefined>(undefined);
+  useWorldVersion(world, membershipRevision);
 
-  const [mode, setMode] = useState<Mode>('graph');
-  const [selectedRelations, setSelectedRelations] = useState<Set<string>>(() => new Set());
+  const [mode, setMode] = useState<'graph' | 'tree'>('graph');
   const [showFilter, setShowFilter] = useState(false);
+  const [names, setNames] = useState<ReadonlySet<string>>(new Set());
+  const [picked, setPicked] = useState<readonly Entity[]>([]);
+  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
+  const [treeTraitId, setTreeTraitId] = useState<number | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
 
-  // Entities the user singled out; they never merge back into a group until regrouped.
-  const [pinned, setPinned] = useState<Set<Entity>>(() => new Set());
-
-  // The relation the tree shows, by trait id; falls back when unset or gone.
-  const [treeRelationId, setTreeRelationId] = useState<string | null>(null);
-
-  // The sheet lists the members of a group node, resolved live by id.
-  const [sheetNodeId, setSheetNodeId] = useState<string | null>(null);
-
-  const labelFor = useCallback((entity: Entity) => getEntityInfo(world, entity).label, [world]);
-
-  const relationNames = useMemo(
-    () => Array.from(new Set(relationTraits.map(getTraitName))).sort(),
-    [relationTraits]
-  );
-
-  const relations = useMemo(
-    () => resolveRelations(relationTraits, selectedRelations),
-    [relationTraits, selectedRelations]
-  );
-
-  const allRelations = useMemo(() => resolveRelations(relationTraits, NO_FILTER), [relationTraits]);
-
+  const relations = resolveRelations(relationTraits);
+  const relationNames = [...new Set(relations.map((relation) => relation.name))].sort();
+  // Exclusive relations form strict trees, so one of those is the natural default.
   const treeRelation =
-    allRelations.find((r) => String(r.trait.id) === treeRelationId) ??
-    defaultTreeRelation(allRelations);
+    relations.find((relation) => relation.trait.id === treeTraitId) ??
+    relations.find((relation) => relation.exclusive) ??
+    relations[0];
 
-  // Forget pins on entities that no longer exist.
-  useEffect(() => {
-    if (![...pinned].some((entity) => !world.has(entity))) return;
-    setPinned((prev) => new Set([...prev].filter((entity) => world.has(entity))));
-  }, [pinned, world, version]);
+  const pinned = new Set(picked.filter((entity) => world.has(entity)));
+  const shown = relations.filter(({ name }) => names.size === 0 || names.has(name));
+  const graph = buildEntityGraph(world, mode === 'graph' ? shown : [], pinned);
+  const openNode = graph.nodes.find((node) => node.id === openNodeId);
 
-  const graph = useMemo(
-    () => (mode === 'graph' ? buildEntityGraph(world, relations, pinned) : null),
-    // version is the change signal for the world
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [world, relations, pinned, mode, version]
-  );
+  const nodes = graph.nodes.map(({ id, shape, entities, entity, pinned }): CanvasNode => {
+    const detail = shape.fullLabel;
+    if (entity === null) {
+      const count = entities.length;
+      return { id, variant: 'group', label: String(count), count, title: shape.label, detail };
+    }
+    const info = getEntityInfo(world, entity);
+    const label = info.isWorld ? 'W' : String(info.id);
+    return { id, variant: 'single', label, title: info.label, detail, entity, pinned };
+  });
 
-  const canvas = useMemo(
-    () => (graph ? toCanvas(graph, labelFor) : { nodes: [], edges: [] }),
-    [graph, labelFor]
-  );
+  const edges = graph.edges.map(({ relation, ...edge }): CanvasEdge => ({
+    ...edge,
+    label: relation.name,
+  }));
 
-  const pin = useCallback((entity: Entity) => {
-    setPinned((prev) => new Set(prev).add(entity));
-    setSheetNodeId(null);
-  }, []);
-
-  const sheet = useMemo(() => {
-    if (sheetNodeId === null || !graph) return null;
-    const node = graph.nodes.find((n) => n.id === sheetNodeId);
-    if (!node) return null;
-    return {
-      title: node.shape.fullLabel,
-      entities: node.entities,
-      // A lone entity has nothing to pin out of; picking it opens the inspector instead.
-      onSelect: node.entity !== null ? onSelectEntity : pin,
-    };
-  }, [sheetNodeId, graph, onSelectEntity, pin]);
-
-  const regroup = useCallback(() => setPinned(new Set()), []);
-
-  const handleNodeClick = useCallback((node: CanvasNode) => setSheetNodeId(node.id), []);
-
-  const handleNodeHover = useCallback(
-    (node: CanvasNode | null) => {
-      const prev = hoveredRef.current;
-      if (prev !== null) hover.unhover(prev);
-      const next = node?.entity ?? null;
-      if (next !== null) hover.hover(next);
-      hoveredRef.current = next;
-    },
-    [hover]
-  );
-
-  const toggleRelation = (name: string) => {
-    setSelectedRelations((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
+  const toggleName = (name: string) => {
+    const next = new Set(names);
+    if (!next.delete(name)) next.add(name);
+    setNames(next);
   };
 
-  const showCanvas = mode === 'graph';
+  const hoverNode = (node: CanvasNode | null) => {
+    if (hovered.current !== undefined) hover.unhover(hovered.current);
+    hovered.current = node?.entity;
+    if (hovered.current !== undefined) hover.hover(hovered.current);
+  };
 
   return (
     <div className={styles.container}>
-      <Toolbar
-        actions={
-          showCanvas ? (
-            <>
-              {pinned.size > 0 && (
-                <Button onClick={regroup} title="Merge pinned entities back into their groups">
-                  Regroup
-                </Button>
-              )}
-              <IconButton onClick={() => setFitSignal((n) => n + 1)} title="Fit to view">
-                <FitIcon />
-              </IconButton>
-              {relationNames.length > 1 && (
-                <IconButton
-                  active={showFilter}
-                  count={selectedRelations.size}
-                  onClick={() => setShowFilter(!showFilter)}
-                  title="Filter relations"
-                >
-                  <FilterIcon />
-                </IconButton>
-              )}
-            </>
-          ) : (
-            treeRelation && (
-              <Select
-                value={String(treeRelation.trait.id)}
-                onChange={setTreeRelationId}
-                title={treeRelation.exclusive ? 'Exclusive relation' : 'Non-exclusive relation'}
-                options={allRelations.map((r) => ({
-                  value: String(r.trait.id),
-                  label: r.exclusive ? r.name : `${r.name} (multi)`,
-                }))}
-              />
-            )
-          )
-        }
-        drawer={
-          showCanvas &&
-          showFilter &&
-          relationNames.length > 1 &&
-          relationNames.map((name) => (
-            <Button
-              key={name}
-              active={selectedRelations.has(name)}
-              onClick={() => toggleRelation(name)}
-              title={`Toggle ${name}`}
-            >
-              {name}
+      <Toolbar>
+        <Button
+          active={mode === 'graph'}
+          title="Entities and how they relate"
+          onClick={() => setMode('graph')}
+        >
+          Graph
+        </Button>
+        <Button
+          active={mode === 'tree'}
+          title="Hierarchy of one relation"
+          onClick={() => setMode('tree')}
+        >
+          Tree
+        </Button>
+        <Spacer />
+        {mode === 'graph' && (
+          <>
+            {pinned.size > 0 && (
+              <Button
+                title="Merge pinned entities back into their groups"
+                onClick={() => setPicked([])}
+              >
+                Regroup
+              </Button>
+            )}
+            <Button icon title="Fit to view" onClick={() => setFitSignal(fitSignal + 1)}>
+              <FitIcon />
             </Button>
-          ))
-        }
-      >
-        <Segmented options={MODES} value={mode} onChange={setMode} />
+            {relationNames.length > 1 && (
+              <Button
+                icon
+                active={showFilter || names.size > 0}
+                title="Filter relations"
+                onClick={() => setShowFilter(!showFilter)}
+              >
+                <FilterIcon />
+              </Button>
+            )}
+          </>
+        )}
+        {mode === 'tree' && treeRelation && (
+          <Select
+            title="Relation"
+            value={treeRelation.trait.id}
+            onChange={(e) => setTreeTraitId(Number(e.target.value))}
+          >
+            {relations.map(({ trait, name, exclusive }) => (
+              <option key={trait.id} value={trait.id}>
+                {exclusive ? name : `${name} (multi)`}
+              </option>
+            ))}
+          </Select>
+        )}
       </Toolbar>
 
-      {showCanvas ? (
-        <GraphCanvas
-          nodes={canvas.nodes}
-          edges={canvas.edges}
-          fitSignal={fitSignal}
-          epoch="graph"
-          onNodeClick={handleNodeClick}
-          onNodeHover={handleNodeHover}
-        >
-          <Empty
-            hint={
-              relationTraits.length === 0
-                ? 'Create a relation to visualize it'
-                : 'Add a relation to an entity to see it here'
-            }
-          >
-            {relationTraits.length === 0 ? 'No relations defined' : 'No relations in use'}
-          </Empty>
-        </GraphCanvas>
-      ) : treeRelation ? (
-        <RelationTree
-          key={treeRelation.trait.id}
-          relation={treeRelation}
-          version={version}
-          onSelectEntity={onSelectEntity}
-        />
-      ) : (
-        <Empty>No relations to show</Empty>
+      {mode === 'graph' && showFilter && (
+        <Toolbar>
+          {relationNames.map((name) => (
+            <Button key={name} active={names.has(name)} onClick={() => toggleName(name)}>
+              {name}
+            </Button>
+          ))}
+        </Toolbar>
       )}
 
-      {sheet && (
-        <GraphEntitiesSheet
-          title={sheet.title}
-          entities={sheet.entities}
-          onSelect={sheet.onSelect}
-          onClose={() => setSheetNodeId(null)}
+      {mode === 'graph' && (
+        <GraphCanvas
+          nodes={nodes}
+          edges={edges}
+          fitSignal={fitSignal}
+          onNodeClick={(node) => setOpenNodeId(node.id)}
+          onNodeHover={hoverNode}
+        >
+          <Empty>{relations.length === 0 ? 'No relations defined' : 'No relations in use'}</Empty>
+        </GraphCanvas>
+      )}
+
+      {mode === 'tree' && (
+        <ScrollArea>
+          {treeRelation ? (
+            <RelationTree
+              key={treeRelation.trait.id}
+              relation={treeRelation}
+              onSelectEntity={onSelectEntity}
+            />
+          ) : (
+            <Empty>No relations defined</Empty>
+          )}
+        </ScrollArea>
+      )}
+
+      {openNode && (
+        <EntityPicker
+          title={openNode.shape.fullLabel}
+          entities={openNode.entities}
+          onClose={() => setOpenNodeId(null)}
+          onSelect={(entity) => {
+            // A lone entity has no group to be pinned out of, so picking it opens its page.
+            if (openNode.entity !== null) return onSelectEntity(entity);
+            setPicked([...picked, entity]);
+            setOpenNodeId(null);
+          }}
         />
       )}
     </div>

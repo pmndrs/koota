@@ -1,51 +1,82 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import { cx } from './cx';
 import styles from './row.module.css';
 
-interface RowProps {
-  children: ReactNode;
-  onClick?: () => void;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
-  title?: string;
-  /** Rows that host their own controls skip the hover background. */
+interface RowProps extends HTMLAttributes<HTMLDivElement> {
+  /** How many levels the row is indented in a tree. */
+  depth?: number;
+  /** Skips the hover background, for rows that hold their own controls. */
   flat?: boolean;
+  disabled?: boolean;
 }
 
-/**
- * One line in a list. Compose it from RowName, RowMeta, RowCount and
- * RowActions so every list shares the same rhythm.
- */
-export function Row({ children, onClick, onMouseEnter, onMouseLeave, title, flat }: RowProps) {
-  const className = [styles.row, onClick && styles.rowClickable, flat && styles.rowFlat]
-    .filter(Boolean)
-    .join(' ');
+function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key === 'Enter' && e.target === e.currentTarget) e.currentTarget.click();
+}
+
+/** One line of the panel. Every list, property and value is a row made of the parts below. */
+export function Row({ depth = 0, flat, disabled, onClick, ...props }: RowProps) {
+  const isClickable = onClick !== undefined && !disabled;
 
   return (
     <div
-      className={className}
-      onClick={onClick}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      title={title}
-    >
-      {children}
-    </div>
+      {...props}
+      {...(isClickable && { onClick, onKeyDown: clickOnEnter, role: 'button', tabIndex: 0 })}
+      className={cx(
+        styles.row,
+        isClickable && styles.clickable,
+        flat && styles.flat,
+        disabled && styles.disabled
+      )}
+      style={depth > 0 ? { paddingLeft: 8 + depth * 12 } : undefined}
+    />
   );
 }
 
-export function RowName({ children }: { children: ReactNode }) {
-  return <span className={styles.name}>{children}</span>;
+interface PartProps {
+  children: ReactNode;
+  title?: string;
 }
 
-export function RowMeta({ children }: { children: ReactNode }) {
-  return <span className={styles.meta}>{children}</span>;
+export function RowName(props: PartProps) {
+  return <span {...props} className={styles.name} />;
 }
 
-export function RowCount({ children }: { children: ReactNode }) {
-  return <span className={styles.count}>{children}</span>;
+/** A quiet detail after a name, such as a generation, a key or a state. */
+export function RowMeta(props: PartProps) {
+  return <span {...props} className={styles.meta} />;
 }
 
-/** Controls that appear when the row is hovered. */
-export function RowActions({ children }: { children: ReactNode }) {
-  return <span className={styles.actions}>{children}</span>;
+/** The label of a value. */
+export function RowKey(props: PartProps) {
+  return <span {...props} className={styles.key} />;
+}
+
+/** A value at the right edge. */
+export function RowValue(props: PartProps) {
+  return <span {...props} className={styles.value} />;
+}
+
+/** How many of something there are, at the right edge. */
+export function RowCount(props: PartProps) {
+  return <span {...props} className={styles.count} />;
+}
+
+/** Controls at the right edge that appear when the row is hovered. Their clicks stay with them. */
+export function RowActions(props: PartProps) {
+  return <span {...props} className={styles.actions} onClick={(e) => e.stopPropagation()} />;
+}
+
+/** What a row opens to, set in along a guide line. */
+export function RowChildren(props: PartProps) {
+  return <div {...props} className={styles.children} />;
+}
+
+/** Says that there is nothing to list, where the first row would be. */
+export function Empty(props: PartProps) {
+  return (
+    <Row>
+      <RowKey {...props} />
+    </Row>
+  );
 }

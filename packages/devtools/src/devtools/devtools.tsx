@@ -9,7 +9,8 @@ import { useNav } from './state/use-nav';
 import { useEntityCount, useWorldTraits } from './state/use-world-data';
 import { useWorlds } from './state/use-worlds';
 import { WorldProvider } from './state/use-world';
-import { Panel } from './ui/panel/panel';
+import { Panel } from './ui/panel';
+import { ScrollArea } from './ui/scroll-area';
 import { EntityDetail } from './views/entities/entity-detail';
 import { WorldEntityList } from './views/entities/entity-list';
 import { RelationGraph } from './views/graph/relation-graph';
@@ -71,6 +72,7 @@ function Inspector({
     send({ type: 'open-world', world: next });
   };
 
+  // Tells pages of one kind apart, so each starts at its top.
   const screenKey =
     nav.screen === 'world-detail'
       ? `world:${nav.world.id}`
@@ -80,11 +82,22 @@ function Inspector({
           ? `trait:${nav.trait.id}`
           : nav.screen;
 
+  // The world entity is the world, and with a single world its list is no choice.
+  const detailedWorld =
+    nav.screen === 'world-detail'
+      ? nav.world
+      : (nav.screen === 'world-list' && worlds.length === 1) ||
+          (nav.screen === 'entity-detail' && nav.entity === getWorldEntity(world))
+        ? world
+        : null;
+
   return (
     <WorldProvider value={world}>
       <HighlightProvider value={highlight}>
-        <Panel defaultPosition={defaultPosition} defaultOpen={defaultOpen}>
-          <Panel.Header>
+        <Panel
+          defaultPosition={defaultPosition}
+          defaultOpen={defaultOpen}
+          header={
             <Header
               tab={getTab(nav)}
               counts={{
@@ -95,44 +108,39 @@ function Inspector({
               }}
               onShowTab={(tab) => send({ type: 'show-tab', tab })}
             />
-          </Panel.Header>
-
-          <Panel.Content scrollKey={screenKey} locked={nav.screen === 'graph'}>
-            {nav.screen === 'world-list' &&
-              (worlds.length > 1 ? (
+          }
+        >
+          {nav.screen === 'graph' ? (
+            <RelationGraph
+              key={world.id}
+              relationTraits={relationTraits}
+              onSelectEntity={openEntity}
+            />
+          ) : (
+            <ScrollArea key={screenKey}>
+              {detailedWorld ? (
+                <WorldDetail
+                  world={detailedWorld}
+                  onSelectTrait={openTrait}
+                  onSelectEntity={openEntity}
+                />
+              ) : nav.screen === 'world-list' ? (
                 <WorldList worlds={worlds} activeWorld={world} onSelect={openWorld} />
-              ) : (
-                <WorldDetail world={world} onSelectTrait={openTrait} onSelectEntity={openEntity} />
-              ))}
-            {nav.screen === 'world-detail' && (
-              <WorldDetail world={nav.world} onSelectTrait={openTrait} onSelectEntity={openEntity} />
-            )}
-            {nav.screen === 'entity-list' && <WorldEntityList onSelect={openEntity} />}
-            {nav.screen === 'entity-detail' &&
-              // The world entity is the world; both tabs land on the same page for it.
-              (nav.entity === getWorldEntity(world) ? (
-                <WorldDetail world={world} onSelectTrait={openTrait} onSelectEntity={openEntity} />
-              ) : (
+              ) : nav.screen === 'entity-list' ? (
+                <WorldEntityList onSelect={openEntity} />
+              ) : nav.screen === 'entity-detail' ? (
                 <EntityDetail
-                  key={nav.entity}
                   entity={nav.entity}
                   onSelectTrait={openTrait}
                   onSelectEntity={openEntity}
                 />
-              ))}
-            {nav.screen === 'trait-list' && <TraitList traits={traits} onSelect={openTrait} />}
-            {nav.screen === 'trait-detail' && (
-              <TraitDetail
-                key={nav.trait.id}
-                trait={nav.trait}
-                editor={editor}
-                onSelectEntity={openEntity}
-              />
-            )}
-            {nav.screen === 'graph' && (
-              <RelationGraph relationTraits={relationTraits} onSelectEntity={openEntity} />
-            )}
-          </Panel.Content>
+              ) : nav.screen === 'trait-list' ? (
+                <TraitList traits={traits} onSelect={openTrait} />
+              ) : nav.screen === 'trait-detail' ? (
+                <TraitDetail trait={nav.trait} editor={editor} onSelectEntity={openEntity} />
+              ) : null}
+            </ScrollArea>
+          )}
         </Panel>
       </HighlightProvider>
     </WorldProvider>

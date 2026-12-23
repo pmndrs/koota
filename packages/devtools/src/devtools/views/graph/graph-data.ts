@@ -11,9 +11,6 @@ import {
   isMachineState,
 } from '../../model/trait-info';
 
-/** Longest node label that still fits comfortably in the panel. */
-const MAX_LABEL_LENGTH = 14;
-
 export interface RelationRecord {
   trait: Trait;
   relation: Relation<Trait>;
@@ -21,14 +18,13 @@ export interface RelationRecord {
   exclusive: boolean;
 }
 
-/** Resolve the relation behind each relation trait, optionally narrowed by name. */
-export function resolveRelations(relationTraits: Trait[], selectedNames: Set<string>) {
+/** Resolve the relation behind each relation trait. */
+export function resolveRelations(relationTraits: Trait[]): RelationRecord[] {
   const records: RelationRecord[] = [];
   for (const trait of relationTraits) {
     const relation = getTraitRelation(trait);
     if (!relation) continue;
     const name = getTraitName(trait);
-    if (selectedNames.size > 0 && !selectedNames.has(name)) continue;
     records.push({ trait, relation, name, exclusive: relation[$internal].exclusive });
   }
   // A fixed order keeps layouts stable across rebuilds.
@@ -45,11 +41,8 @@ export function resolveRelations(relationTraits: Trait[], selectedNames: Set<str
 export interface Shape {
   /** Stable identity: sorted ids of the traits. */
   key: string;
-  traits: Trait[];
   /** Title for a node: the leading trait name, e.g. "Bullet". */
   label: string;
-  /** Traits that did not fit in the title. */
-  hiddenTraits: number;
   /** Every trait name, for tooltips and sheet titles. */
   fullLabel: string;
 }
@@ -80,21 +73,9 @@ export function getShape(world: World, entity: Entity): Shape {
   return shape;
 }
 
-/**
- * One name only: the panel is narrow and two shapes must sit side by side at full size.
- * The rest is spelled out on the node's second line and in full in the tooltip and sheet.
- */
-function shortLabel(names: string[]): { label: string; shown: number } {
-  const first = names[0];
-  const label = first.length <= MAX_LABEL_LENGTH ? first : `${first.slice(0, MAX_LABEL_LENGTH - 1)}…`;
-  return { label, shown: 1 };
-}
-
 function buildShape(key: string, traits: Trait[], isWorld: boolean): Shape {
-  if (isWorld) return { key, traits, label: 'World', hiddenTraits: 0, fullLabel: 'World entity' };
-  if (traits.length === 0) {
-    return { key, traits, label: 'untyped', hiddenTraits: 0, fullLabel: 'No data traits' };
-  }
+  if (isWorld) return { key, label: 'World', fullLabel: 'World entity' };
+  if (traits.length === 0) return { key, label: 'untyped', fullLabel: 'No data traits' };
 
   // Tags read like type names ("Player", "Bullet"), so they lead the label.
   const named = [...traits].sort((a, b) => {
@@ -103,14 +84,8 @@ function buildShape(key: string, traits: Trait[], isWorld: boolean): Shape {
     return aTag - bTag || compareTraitNames(a, b);
   });
   const names = named.map(getTraitName);
-  const { label, shown } = shortLabel(names);
-  return {
-    key,
-    traits: named,
-    label,
-    hiddenTraits: names.length - shown,
-    fullLabel: names.join(', '),
-  };
+  // The first name stands for the entity. The card and the sheet spell out the rest.
+  return { key, label: names[0], fullLabel: names.join(', ') };
 }
 
 /* Entity graph: entities that relate, merged when they are structurally identical ---------- */
@@ -138,8 +113,6 @@ export interface EntityGraphEdge {
 export interface EntityGraph {
   nodes: EntityGroup[];
   edges: EntityGraphEdge[];
-  entityCount: number;
-  pairCount: number;
 }
 
 /**
@@ -167,7 +140,7 @@ function hash(text: string): string {
 export function buildEntityGraph(
   world: World,
   relations: RelationRecord[],
-  pinned: Set<Entity>
+  pinned: ReadonlySet<Entity>
 ): EntityGraph {
   const pairs: { source: Entity; relation: RelationRecord; target: Entity }[] = [];
   const entities = new Set<Entity>();
@@ -271,8 +244,6 @@ export function buildEntityGraph(
   return {
     nodes: nodes.sort((a, b) => a.id.localeCompare(b.id)),
     edges: [...edges.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    entityCount: entities.size,
-    pairCount: pairs.length,
   };
 }
 
@@ -330,7 +301,7 @@ export function buildTree(world: World, relation: RelationRecord): TreeData {
 }
 
 /** Flatten a tree for rendering, honoring collapsed nodes and guarding against cycles. */
-export function flattenTree(tree: TreeData, collapsed: Set<Entity>): TreeRow[] {
+export function flattenTree(tree: TreeData, collapsed: ReadonlySet<Entity>): TreeRow[] {
   const rows: TreeRow[] = [];
   const visit = (entity: Entity, depth: number, path: Set<Entity>) => {
     const kids = tree.children.get(entity) ?? [];

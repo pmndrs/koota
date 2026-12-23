@@ -1,6 +1,7 @@
 import type { Entity } from '@koota/core';
 import type { ReactNode, RefObject } from 'react';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { cx } from '../../ui/cx';
 import styles from './graph-canvas.module.css';
 import {
   layoutGraph,
@@ -47,8 +48,6 @@ interface GraphCanvasProps {
   edges: CanvasEdge[];
   /** Bump to re-fit the viewport, e.g. from a toolbar button. */
   fitSignal?: number;
-  /** Identifies what is being shown; when it changes, nothing from the previous view lingers. */
-  epoch?: string;
   onNodeClick?: (node: CanvasNode) => void;
   onNodeHover?: (node: CanvasNode | null) => void;
   /** Shown when there are no nodes. */
@@ -105,34 +104,36 @@ function edgeText(edge: CanvasEdge): string {
 function useLinger<T extends { id: string; ghost?: boolean }>(
   items: T[],
   ms: number,
-  epoch: string,
   shouldLinger: (item: T) => boolean
 ): T[] {
-  const seenRef = useRef({ epoch, entries: new Map<string, { item: T; expires: number }>() });
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const seenRef = useRef(new Map<string, { item: T; expires: number }>());
+  const [tick, rerender] = useReducer((n: number) => n + 1, 0);
 
-  if (seenRef.current.epoch !== epoch) seenRef.current = { epoch, entries: new Map() };
-
-  const now = performance.now();
-  const seen = seenRef.current.entries;
-  const live = new Set<string>();
-  for (const item of items) {
-    live.add(item.id);
-    if (shouldLinger(item)) seen.set(item.id, { item, expires: Infinity });
-  }
-
-  const result = [...items];
-  let nextExpiry = Infinity;
-  for (const [id, entry] of seen) {
-    if (live.has(id)) continue;
-    if (entry.expires === Infinity) entry.expires = now + ms;
-    if (entry.expires <= now) {
-      seen.delete(id);
-      continue;
+  // The list is only new when its content is, so nothing animates while the graph stands still.
+  const { result, nextExpiry } = useMemo(() => {
+    const now = performance.now();
+    const seen = seenRef.current;
+    const live = new Set(items.map((item) => item.id));
+    for (const item of items) {
+      if (shouldLinger(item)) seen.set(item.id, { item, expires: Infinity });
     }
-    result.push({ ...entry.item, ghost: true });
-    nextExpiry = Math.min(nextExpiry, entry.expires);
-  }
+
+    const result = [...items];
+    let nextExpiry = Infinity;
+    for (const [id, entry] of seen) {
+      if (live.has(id)) continue;
+      if (entry.expires === Infinity) entry.expires = now + ms;
+      if (entry.expires <= now) {
+        seen.delete(id);
+        continue;
+      }
+      result.push({ ...entry.item, ghost: true });
+      nextExpiry = Math.min(nextExpiry, entry.expires);
+    }
+    return { result, nextExpiry };
+    // The tick stands for the time that has passed, and the predicate never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, ms, tick]);
 
   useEffect(() => {
     if (nextExpiry === Infinity) return;
@@ -415,15 +416,14 @@ export function GraphCanvas({
   nodes: liveNodes,
   edges: liveEdges,
   fitSignal = 0,
-  epoch = '',
   onNodeClick,
   onNodeHover,
   children,
 }: GraphCanvasProps) {
   // Groups stand for many entities and linger so churn underneath them never moves the layout.
   // Singles stand for one entity each, and their coming and going is information.
-  const nodes = useLinger(liveNodes, LINGER_MS, epoch, (node) => node.variant === 'group');
-  const edges = useLinger(liveEdges, LINGER_MS, epoch, () => true);
+  const nodes = useLinger(liveNodes, LINGER_MS, (node) => node.variant === 'group');
+  const edges = useLinger(liveEdges, LINGER_MS, () => true);
   const markerId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -611,7 +611,7 @@ export function GraphCanvas({
         ref={svgRef}
         width={size.width}
         height={size.height}
-        className={`${styles.svg} ${dragging ? styles.dragging : ''}`}
+        className={cx(styles.svg, dragging && styles.dragging)}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
         onMouseUp={endDrag}
@@ -644,9 +644,7 @@ export function GraphCanvas({
               return (
                 <g
                   key={edge.id}
-                  className={[styles.edge, dimmed && styles.dimmed, edge.ghost && styles.ghost]
-                    .filter(Boolean)
-                    .join(' ')}
+                  className={cx(styles.edge, dimmed && styles.dimmed, edge.ghost && styles.ghost)}
                 >
                   <path d={curve.d} className={styles.edgePath} markerEnd={`url(#${markerId})`} />
                   <text
@@ -671,20 +669,15 @@ export function GraphCanvas({
               const box = boxFor(m.node.id);
               if (!box) return null;
               const dimmed = connected !== null && !connected.has(m.node.id);
-              const className = [
-                styles.node,
-                m.node.variant === 'group' ? styles.nodeGroup : styles.nodeSingle,
-                dimmed && styles.dimmed,
-                m.node.ghost && styles.ghost,
-                m.node.pinned && styles.pinned,
-                onNodeClick && styles.clickable,
-              ]
-                .filter(Boolean)
-                .join(' ');
               return (
                 <g
                   key={m.node.id}
-                  className={className}
+                  className={cx(
+                    styles.node,
+                    m.node.variant === 'group' ? styles.nodeGroup : styles.nodeSingle,
+                    dimmed && styles.dimmed,
+                    m.node.ghost && styles.ghost
+                  )}
                   style={{ transform: `translate(${box.x}px, ${box.y}px)` }}
                   onClick={() => {
                     if (movedRef.current) return;
@@ -707,9 +700,10 @@ export function GraphCanvas({
 
       {hovered && hoveredBox && (
         <div
-          className={`${styles.card} ${
-            view.y + hoveredBox.y * view.scale > size.height / 2 ? styles.cardAbove : ''
-          }`}
+          className={cx(
+            styles.card,
+            view.y + hoveredBox.y * view.scale > size.height / 2 && styles.cardAbove
+          )}
           style={{
             left: view.x + hoveredBox.x * view.scale,
             top:

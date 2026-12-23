@@ -1,7 +1,7 @@
 import type { Entity, Trait } from '@koota/core';
 import { useMemo } from 'react';
 import type { Editor } from '../../../types';
-import { formatSource, getEditorUrl } from '../../model/debug-source';
+import { formatSource, formatSourceTitle, getEditorUrl } from '../../model/debug-source';
 import { readLinkedEntities } from '../../model/entity-data';
 import {
   getSchemaKeys,
@@ -11,12 +11,12 @@ import {
   getTraitStorage,
   getTraitType,
 } from '../../model/trait-info';
-import { previewChildren } from '../../model/value-preview';
+import { previewValue } from '../../model/value-preview';
 import { useTraitEntities } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
-import { Page, PropertyList, Section } from '../../ui/page';
+import { Button } from '../../ui/button';
+import { Page, Property, Section } from '../../ui/page';
 import { EntityList } from '../entities/entity-list';
-import styles from './trait-detail.module.css';
 import { TraitTypeBadge } from './trait-type-badge';
 
 interface TraitDetailProps {
@@ -29,8 +29,7 @@ interface TraitDetailProps {
 function formatDefault(value: unknown): string {
   // The stand-in for the default of a required field is a function that says so.
   if (typeof value === 'function') return 'required' in value ? 'required' : 'fn()';
-  if (typeof value === 'object' && value !== null) return previewChildren(value);
-  return String(value);
+  return previewValue(value);
 }
 
 export function TraitDetail({ trait, editor, onSelectEntity }: TraitDetailProps) {
@@ -38,6 +37,7 @@ export function TraitDetail({ trait, editor, onSelectEntity }: TraitDetailProps)
   const entities = useTraitEntities(world, trait);
   const relation = getTraitRelation(trait);
   const source = getTraitSource(trait);
+  const storage = getTraitStorage(world, trait);
   const schemaKeys = getSchemaKeys(trait);
 
   const targets = useMemo(() => {
@@ -51,38 +51,35 @@ export function TraitDetail({ trait, editor, onSelectEntity }: TraitDetailProps)
 
   return (
     <Page
+      icon={<TraitTypeBadge type={getTraitType(trait)} />}
       title={getTraitName(trait)}
-      subtitle={
-        <>
-          <span>id:{trait.id}</span>
-          <span>•</span>
-          <span>{getTraitStorage(world, trait)}</span>
-          {source && (
-            <>
-              <span>•</span>
-              <a href={getEditorUrl(editor, source)} className={styles.source}>
-                {formatSource(source)}
-              </a>
-            </>
-          )}
-        </>
+      action={
+        source && (
+          <Button href={getEditorUrl(editor, source)} title={formatSourceTitle(source)}>
+            Source
+          </Button>
+        )
       }
-      actions={<TraitTypeBadge type={getTraitType(trait)} size="md" />}
     >
+      <Section label="Metadata" summary={`id:${trait.id} ${storage}`}>
+        <Property label="ID">{trait.id}</Property>
+        <Property label="Storage">{storage}</Property>
+        {source && <Property label="Source">{formatSource(source)}</Property>}
+      </Section>
+
       {schemaKeys.length > 0 && (
         <Section label="Schema">
-          <PropertyList
-            items={schemaKeys.map((key) => {
-              const value = (trait.schema as Record<string, unknown>)[key];
-              return { label: key, value: formatDefault(value) };
-            })}
-          />
+          {schemaKeys.map((key) => (
+            <Property key={key} label={key}>
+              {formatDefault((trait.schema as Record<string, unknown>)[key])}
+            </Property>
+          ))}
         </Section>
       )}
 
       {relation && (
         <Section label="Targets" count={targets.length}>
-          <EntityList entities={targets} onSelect={onSelectEntity} emptyMessage="No targets" />
+          <EntityList entities={targets} onSelect={onSelectEntity} />
         </Section>
       )}
 

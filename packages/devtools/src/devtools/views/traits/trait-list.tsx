@@ -8,11 +8,11 @@ import {
 } from '../../model/trait-info';
 import { useTraitCounts } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
-import { Button, IconButton } from '../../ui/button';
-import { Empty } from '../../ui/empty';
+import { Button } from '../../ui/button';
 import { FilterIcon } from '../../ui/icons';
+import { Empty, RowCount } from '../../ui/row';
 import { TextInput } from '../../ui/text-input';
-import styles from './trait-list.module.css';
+import { Toolbar } from '../../ui/toolbar';
 import { TraitRow } from './trait-row';
 
 const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
@@ -27,11 +27,12 @@ export function TraitList({ traits, onSelect }: TraitListProps) {
   const counts = useTraitCounts(world);
   const [text, setText] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [hiddenTypes, setHiddenTypes] = useState<Set<TraitType>>(new Set());
-  const [showEmpty, setShowEmpty] = useState(true);
+  // Each filter narrows the list, so with none picked every trait shows.
+  const [types, setTypes] = useState<Set<TraitType>>(new Set());
+  const [onlyUsed, setOnlyUsed] = useState(false);
 
   const toggleType = (type: TraitType) => {
-    setHiddenTypes((prev) => {
+    setTypes((prev) => {
       const next = new Set(prev);
       if (next.has(type)) next.delete(type);
       else next.add(type);
@@ -43,50 +44,52 @@ export function TraitList({ traits, onSelect }: TraitListProps) {
     const filter = text.trim();
     return traits
       .filter((trait) => {
-        if (hiddenTypes.has(getTraitType(trait))) return false;
-        if (!showEmpty && (counts.get(trait) ?? 0) === 0) return false;
+        if (types.size > 0 && !types.has(getTraitType(trait))) return false;
+        if (onlyUsed && (counts.get(trait) ?? 0) === 0) return false;
         return matchesTraitFilter(trait, filter);
       })
       .sort(compareTraitNames);
-  }, [traits, text, hiddenTypes, showEmpty, counts]);
+  }, [traits, text, types, onlyUsed, counts]);
 
   return (
     <>
-      <div className={styles.toolbar}>
-        <TextInput value={text} onChange={setText} placeholder="Filter…" />
-        <IconButton
-          active={showFilters}
-          count={hiddenTypes.size}
-          title="Filter by type"
-          onClick={() => setShowFilters((prev) => !prev)}
+      <Toolbar>
+        <TextInput value={text} onChange={setText} placeholder="Search traits" />
+        <Button
+          icon
+          active={showFilters || types.size > 0 || onlyUsed}
+          title="Filter traits"
+          onClick={() => setShowFilters(!showFilters)}
         >
           <FilterIcon />
-        </IconButton>
-      </div>
+        </Button>
+      </Toolbar>
 
       {showFilters && (
-        <div className={styles.filters}>
+        <Toolbar>
           {TRAIT_TYPES.map((type) => (
-            <Button key={type} active={!hiddenTypes.has(type)} onClick={() => toggleType(type)}>
+            <Button key={type} active={types.has(type)} onClick={() => toggleType(type)}>
               {type}
             </Button>
           ))}
           <Button
-            active={showEmpty}
-            title="Show traits with 0 entities"
-            onClick={() => setShowEmpty((prev) => !prev)}
+            active={onlyUsed}
+            title="Only traits that an entity has"
+            onClick={() => setOnlyUsed(!onlyUsed)}
           >
-            empty
+            used
           </Button>
-        </div>
+        </Toolbar>
       )}
 
       {visibleTraits.length === 0 && (
-        <Empty>{traits.length === 0 ? 'No traits registered' : 'No traits match filters'}</Empty>
+        <Empty>{traits.length === 0 ? 'No traits registered' : 'No traits match'}</Empty>
       )}
 
       {visibleTraits.map((trait) => (
-        <TraitRow key={trait.id} trait={trait} count={counts.get(trait) ?? 0} onSelect={onSelect} />
+        <TraitRow key={trait.id} trait={trait} onSelect={onSelect}>
+          <RowCount>{counts.get(trait) ?? 0}</RowCount>
+        </TraitRow>
       ))}
     </>
   );

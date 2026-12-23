@@ -1,0 +1,14 @@
+.editable {
+  cursor: text;
+}
+
+.input {
+  all: unset;
+  field-sizing: content;
+  min-width: 3ch;
+  border-bottom: 1px solid var(--text-secondary);
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
