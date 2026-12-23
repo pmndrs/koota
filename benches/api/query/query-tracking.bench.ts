@@ -8,14 +8,18 @@ const Position = trait({ x: 0, y: 0, z: 0 });
 /** A system reads what was added or changed since it last ran. */
 group(`tracking queries ${COUNT} @query @tracking`, () => {
   const Active = trait();
-  for (const [name, track] of [
-    ['Changed', () => createChanged()(Position)],
-    ['Added', () => createAdded()(Position)],
-    ['Added with two traits', () => createAdded()(Position, Active)],
+  const Team = trait();
+  for (const [name, track, tables] of [
+    ['Changed', () => createChanged()(Position), 1],
+    ['Added with two traits', () => createAdded()(Position, Active), 1],
+    ['Added with two traits in two tables', () => createAdded()(Position, Active), 2],
   ] as const) {
     bench(`${name}, no writes`, function* () {
       const world = createWorld();
-      for (let i = 0; i < COUNT; i++) world.spawn(Position, Active);
+      for (let i = 0; i < COUNT; i++) {
+        const entity = world.spawn(Position, Active);
+        if (i % tables !== 0) entity.add(Team);
+      }
       const tracked = track();
       world.query(tracked);
 

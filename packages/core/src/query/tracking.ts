@@ -3,7 +3,14 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { readStamp, setStamp, startStamps, touchStampBlock, writeStamp } from '../trait/membership';
+import {
+  countNewBlocks,
+  readStamp,
+  setStamp,
+  startStamps,
+  touchStampBlock,
+  writeStamp,
+} from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck, recheckQuery } from './updates';
@@ -260,22 +267,6 @@ function testCandidates(
   }
 }
 
-/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
-function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
-  let count = 0;
-  for (let p = 0; p < pages.length; p++) {
-    const page = pages[p];
-    if (page === undefined) continue;
-    for (let group = 0; group < 8; group++) {
-      if (page[1088 + group] <= since) continue;
-      for (let block = group << 3, end = block + 8; block < end; block++) {
-        if (page[1024 + block] > since && ++count === limit) return count;
-      }
-    }
-  }
-  return count;
-}
-
 /**
  * Scan only blocks touched since the last read. The first stamp rules out unchanged entities
  * before checking the other required additions. For a single term, reuse the candidate test
@@ -460,10 +451,8 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
 }
 
 /** A reader can rule out a match only with a complete record of changes since its last scan. */
-function noNewCandidates({ first, last, additional }: TrackingReader) {
-  if (first === null || last === 0) return false;
-  if (additional !== null) return additional.cap >= 0 && additional.count === 0;
-  return countNewBlocks(first, last, 1) === 0;
+function noNewCandidates({ first, last }: TrackingReader) {
+  return first !== null && countNewBlocks(first, last, 1) === 0;
 }
 
 /**
