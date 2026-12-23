@@ -110,7 +110,8 @@ function findPairIndex(
 ): number {
   const target = (configs[slot] as RelationPair).target;
   let index = 0;
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     if (part.instance !== instance || part.slot >= slot) continue;
     const earlier = configs[part.slot] as RelationPair | undefined;
     if (earlier === undefined) continue;

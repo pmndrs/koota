@@ -64,12 +64,10 @@ function namedTrait(config: ConfigurableTrait): Trait {
     : config.identifier[$internal].trait;
 }
 
-/* A call of its own, so matching a list of plain traits stays small enough to inline. */
-function namesPair(config: ConfigurableTrait, trait: Trait): boolean {
-  return typeof config !== 'function' && namedTrait(config) === trait;
-}
-
-/** Match the whole list before reading any values. A tuple can supply its value with a getter. */
+/**
+ * Match the whole list before reading any values. A tuple can supply its value with a getter. The
+ * loop is left at the first pair, because it only unrolls while it deals with plain traits alone.
+ */
 function matchesSpawnPlan(
   plan: SpawnPlan | undefined,
   configs: ConfigurableTrait[]
@@ -80,7 +78,17 @@ function matchesSpawnPlan(
   for (let i = 0; i < named.length; i++) {
     const config = configs[i];
     if (named[i] === config) continue;
-    if (Array.isArray(config) ? config[0] !== named[i] : !namesPair(config, named[i])) return false;
+    if (!Array.isArray(config) || config[0] !== named[i]) {
+      return plan.parts !== undefined && namesFrom(i, named, configs);
+    }
+  }
+  return true;
+}
+
+/** Whether the configs from an index on name the same traits, pairs included. */
+function namesFrom(index: number, named: Trait[], configs: ConfigurableTrait[]): boolean {
+  for (let i = index; i < named.length; i++) {
+    if (namedTrait(configs[i]) !== named[i]) return false;
   }
   return true;
 }
@@ -94,54 +102,57 @@ export /* @inline */ function getSpawnPlan(
   return matchesSpawnPlan(last, configs) ? last : findSpawnPlan(ctx, configs);
 }
 
+/* Spawns that take turns come here for a plan the world knows, so this path allocates nothing. */
 function findSpawnPlan(ctx: WorldContext, configs: ConfigurableTrait[]): SpawnPlan {
   const plans = ctx.spawnPlans;
-  for (;;) {
-    let hash = configs.length;
-    for (let i = 0; i < configs.length; i++) {
-      hash = (Math.imul(hash, 31) + namedTrait(configs[i]).id) | 0;
-    }
-    const slot = hash & (plans.slots.length - 1);
-    let plan = plans.slots[slot];
-    if (matchesSpawnPlan(plan, configs)) return (plans.last = plan);
-
-    const named = configs.map(namedTrait);
-    if (named.some((trait, i) => repeatsTrait(named, trait, i))) {
-      reduceConfigs(ctx, configs);
-      continue;
-    }
-    plan = createSpawnPlan(ctx, named);
-    // A registration hook can change the list it is called for.
-    if (matchesSpawnPlan(plan, configs)) return (plans.last = plans.slots[slot] = plan);
+  let hash = configs.length;
+  for (let i = 0; i < configs.length; i++) {
+    hash = (Math.imul(hash, 31) + namedTrait(configs[i]).id) | 0;
   }
+  const slot = hash & (plans.slots.length - 1);
+  const plan = plans.slots[slot];
+  return matchesSpawnPlan(plan, configs) ? (plans.last = plan) : addSpawnPlan(ctx, configs, slot);
 }
 
-/** An entity holds a trait once, and one state of a machine. Only a relation can repeat. */
-function repeatsTrait(named: Trait[], trait: Trait, index: number): boolean {
-  const { relation, machine } = trait[$internal];
-  if (relation !== null && !relation[$internal].exclusive) return false;
-  for (let i = 0; i < index; i++) {
-    if (named[i] === trait) return true;
-    if (machine !== undefined && named[i][$internal].machine === machine) return true;
+function addSpawnPlan(ctx: WorldContext, configs: ConfigurableTrait[], slot: number): SpawnPlan {
+  for (let i = 1; i < configs.length; i++) {
+    if (findRepeated(configs, i, configs[i]) === -1) continue;
+    reduceConfigs(ctx, configs);
+    return getSpawnPlan(ctx, configs);
   }
-  return false;
+  const plan = createSpawnPlan(ctx, configs.map(namedTrait));
+  // A registration hook can change the list it is called for.
+  if (!matchesSpawnPlan(plan, configs)) return getSpawnPlan(ctx, configs);
+  const plans = ctx.spawnPlans;
+  return (plans.last = plans.slots[slot] = plan);
 }
 
 /**
- * Reduces a list to what the entity ends up with, so a plan never deals with repeats. The first
- * value of a plain trait stays. A later key or live exclusive target takes the place of the first.
- * A named state stands in for its machine.
+ * Finds what a config repeats among those before the end given, or -1. An entity holds a trait
+ * once, and one state of a machine. Only a relation with many targets can be named again.
+ */
+function findRepeated(configs: ConfigurableTrait[], end: number, config: ConfigurableTrait) {
+  const trait = namedTrait(config);
+  const { relation, machine } = trait[$internal];
+  if (relation !== null && !relation[$internal].exclusive) return -1;
+  for (let i = 0; i < end; i++) {
+    const earlier = namedTrait(configs[i]);
+    if (earlier === trait) return i;
+    if (machine !== undefined && earlier[$internal].machine === machine) return i;
+  }
+  return -1;
+}
+
+/**
+ * Reduces a list in place to what the entity ends up with, so a plan never deals with repeats. The
+ * first value of a plain trait stays. A later key or live exclusive target takes the place of the
+ * first. A named state stands in for its machine.
  */
 function reduceConfigs(ctx: WorldContext, configs: ConfigurableTrait[]) {
-  const kept: ConfigurableTrait[] = [];
-  const owners: Trait[] = [];
-  for (let config of configs) {
-    let owner = namedTrait(config);
-    const { relation, identifier, machine } = owner[$internal];
-    if (machine !== undefined) {
-      owner = machine.trait;
-      config = (selectMachineState(machine, configs) as ConfigurableTrait) ?? config;
-    }
+  let count = 0;
+  for (let i = 0; i < configs.length; i++) {
+    let config = configs[i];
+    const { relation, identifier, machine } = namedTrait(config)[$internal];
     if (relation !== null) {
       const target = (config as RelationPair).target;
       if (!isLiveRelationTarget(ctx, target)) {
@@ -149,19 +160,19 @@ function reduceConfigs(ctx: WorldContext, configs: ConfigurableTrait[]) {
         continue;
       }
     }
-    const repeats = relation === null || relation[$internal].exclusive;
-    const index = repeats ? owners.indexOf(owner) : -1;
+    const index = findRepeated(configs, count, config);
     if (index === -1) {
-      kept.push(config);
-      owners.push(owner);
+      if (machine !== undefined) {
+        config = (selectMachineState(machine, configs) as ConfigurableTrait) ?? config;
+      }
+      configs[count++] = config;
     } else if (relation !== null) {
       // A pair named again with the same target keeps its first record.
-      const { target } = config as RelationPair;
-      if ((kept[index] as RelationPair).target !== target) kept[index] = config;
-    } else if (identifier !== undefined) kept[index] = config;
+      const target = (configs[index] as RelationPair).target;
+      if (target !== (config as RelationPair).target) configs[index] = config;
+    } else if (identifier !== undefined) configs[index] = config;
   }
-  for (let i = 0; i < kept.length; i++) configs[i] = kept[i];
-  while (configs.length > kept.length) configs.pop();
+  while (configs.length > count) configs.pop();
 }
 
 function createSpawnPlan(ctx: WorldContext, named: Trait[]): SpawnPlan {
