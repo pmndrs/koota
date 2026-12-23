@@ -2,7 +2,7 @@ import { createArchetypeGraph } from '../archetype/graph';
 import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
-import { clearSpawnLists } from '../archetype/spawn-list';
+import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
@@ -158,6 +158,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     deferDepth: 0,
     scopeDepth: 0,
     writeBatch: createWriteBatch(),
+    spawnPlans: createSpawnPlans(),
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
@@ -171,6 +172,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
+  ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
   ctx.entityIndex = createEntityIndex(
     allocator,
     ctx,
@@ -593,6 +595,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.dyingHeld.length = 0;
     ctx.round = 0;
     ctx.systemRounds = [];
+    clearSpawnPlans(ctx.spawnPlans);
     if (recreate) {
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(
@@ -600,6 +603,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
         ctx.pageLimit
       );
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
+      ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
       ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
     } else {
@@ -611,7 +615,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
-      clearSpawnLists(graph);
       graph.leaving = undefined;
       graph.leavingId = -1;
       const batch = ctx.writeBatch;

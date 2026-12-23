@@ -1,5 +1,9 @@
 import { assertsEnabled } from '../build-flags';
-import { assertEntityAllocated } from '../entity/entity-index';
+import {
+  assertEntityAllocated,
+  createEntityNotAliveError,
+  isEntityAlive,
+} from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
@@ -19,6 +23,28 @@ export /* @inline @pure */ function getExclusiveTarget(
     eid & 1023
   ] as Entity | undefined;
 }
+
+/** Liveness in this index also establishes world membership. */
+export /* @inline @pure */ function isLiveRelationTarget(
+  ctx: WorldContext,
+  target: unknown
+): target is Entity {
+  return typeof target === 'number' && isEntityAlive(ctx.entityIndex, target as Entity);
+}
+
+export const createRelationTargetError = (ctx: WorldContext, target: unknown): Error => {
+  if (typeof target !== 'number') {
+    return new Error(
+      'Koota: [RELATION_TARGET] Adding or setting a relation requires one entity target. Wildcards and query filters cannot be written.'
+    );
+  }
+  if (ctx.entityIndex.allocator.pageOwners[getEntityId(target as Entity) >>> 10] !== ctx) {
+    return new Error(
+      `Koota: [RELATION_WORLD] Relation target ${target} must belong to the source world.`
+    );
+  }
+  return createEntityNotAliveError(target as Entity);
+};
 
 export function ensureRelationPage(arr: any[], pageId: number): any[] {
   if (!arr[pageId]) arr[pageId] = [];

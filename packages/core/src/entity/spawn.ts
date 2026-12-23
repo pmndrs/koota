@@ -1,4 +1,4 @@
-import { holdPlacedTrait, placeWithOneTrait, placeWithTraits } from '../archetype/move';
+import { holdPlacedTrait, placeWithOneTrait } from '../archetype/move';
 import { placeRow } from '../archetype/rows';
 import { publishBatch } from '../command/batch';
 import { deferCommand, runRootCommand } from '../command/buffer';
@@ -15,7 +15,7 @@ import type { WorldContext } from '../world/types';
 import { releaseUnpublishedEntity } from './destroy';
 import { activateEntity, reserveEntity } from './entity-index';
 import { getEntityId } from './handle';
-import { placeMixedTraits } from './placement';
+import { placeEntity } from './placement';
 import type { Entity } from './types';
 
 /* Keep the caller's rest array local so empty and single spawns can pass their input directly. */
@@ -76,7 +76,7 @@ function applySpawn(
   let single: TraitInstance | undefined;
   try {
     if (traits !== undefined) {
-      if (!placeWithTraits(ctx, entity, traits)) placeMixedTraits(ctx, entity, traits);
+      placeEntity(ctx, entity, traits);
     } else if (config === undefined) {
       placeRow(ctx.archetypes, ctx.archetypes.root, entity, getEntityId(entity));
     } else {
@@ -84,7 +84,7 @@ function applySpawn(
       const trait = tuple ? config[0] : config;
       if (typeof trait === 'function' && trait[$internal].kind === 'trait') {
         single = placeWithOneTrait(ctx, entity, trait, tuple ? config[1] : undefined);
-      } else placeMixedTraits(ctx, entity, [config]);
+      } else placeEntity(ctx, entity, [config]);
     }
   } catch (error) {
     releaseUnpublishedEntity(ctx, entity);
