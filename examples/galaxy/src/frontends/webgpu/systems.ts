@@ -1,5 +1,4 @@
 import { system } from 'koota';
-import type { World } from 'koota';
 import { updateTime } from '../../time/systems';
 import { Pace } from '../../time/traits';
 import { updateCamera } from './camera';

@@ -1,14 +1,4 @@
-import {
-  type Cursor,
-  type Entity,
-  Global,
-  Not,
-  R,
-  type ReadonlyCursor,
-  Self,
-  type World,
-  system,
-} from 'koota';
+import { type Cursor, type Entity, Global, Not, R, type ReadonlyCursor, Self, system } from 'koota';
 import { endStep, TICK, ticksFor, TOP_RUNG } from './steps';
 import { Active, Clock, Pace, Rung, Time } from './traits';
 
