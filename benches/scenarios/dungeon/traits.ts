@@ -23,3 +23,12 @@ export const behaviors = [Patrol, Guard, Hazard, Prop] as const;
 
 // Short-lived spark spawned and destroyed each frame outside the main queries.
 export const Spark = trait({ ttl: 1 });
+
+/** The outline of a few entities, which moves on every frame. */
+export const Highlighted = trait();
+
+export const CastsShadow = trait();
+export const Flammable = trait();
+export const BlocksLight = trait();
+export const Climbable = trait();
+export const levelFlags = [CastsShadow, Flammable, BlocksLight, Climbable] as const;

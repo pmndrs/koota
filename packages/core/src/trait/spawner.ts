@@ -50,7 +50,7 @@ export function createSpawner(...terms: SpawnTerm[]) {
     assertsEnabled
       ? `return function (world${params}) { return ${spawn}; };`
       : `return function (world${params}) {
-      var ctx = world[internal], compiled = ctx.archetypes.spawners[${site.id}];
+      var ctx = world[internal], compiled = ctx.spawnPlans.spawners[${site.id}];
       if (compiled && ctx.deferDepth === 0) return compiled(ctx${params});
       var entity = ${spawn};
       if (compiled === undefined) ctx.compileSpawner(ctx, site);

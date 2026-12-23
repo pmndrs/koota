@@ -44,13 +44,13 @@ export function batchQueryUpdates(
       const inputs = pending[pending.length - 1];
       const { dense, length } = inputs.subjects!;
       for (let i = 0; i < length; i++) {
-        const entity = dense[i] as Entity;
-        recheckQuery(inputs.query, entity, inputs.tracked?.has(entity) === true);
+        recheckQuery(inputs.query, dense[i] as Entity, inputs.tracked?.[i] === true);
       }
-      clearInputs(pending.pop()!);
+      pending.pop();
+      inputs.subjects!.clear();
     }
   } catch (error) {
-    while (pending.length) clearInputs(pending.pop()!);
+    while (pending.length) pending.pop()!.subjects!.clear();
     // The events of an update that failed are not reported.
     const events = ctx.queryEvents;
     while (ctx.queryEventCount > start) events[--ctx.queryEventCount] = undefined;
@@ -59,11 +59,6 @@ export function batchQueryUpdates(
     ctx.queryRoot = undefined;
   }
   if (ctx.queryEventCount !== start) publishQueryEvents(ctx, start);
-}
-
-function clearInputs(inputs: QueryInputs) {
-  inputs.subjects!.clear();
-  inputs.tracked?.clear();
 }
 
 /** Mark a subject once, however many inputs changed. Tracking hits are recorded by their input. */
@@ -75,7 +70,8 @@ export function queueQueryRecheck(
 ) {
   if (ctx.queryRoot === undefined) return recheckQuery(inputs.query, entity, tracked);
   const subjects = (inputs.subjects ??= new SparseSet());
-  if (!subjects.length) {
+  const index = subjects.length;
+  if (index === 0) {
     const pending = ctx.pendingQueries;
     let i = pending.length;
     // Queries of one depth are checked in the order their inputs changed. The ones that wait
@@ -87,7 +83,11 @@ export function queueQueryRecheck(
     pending[i] = inputs;
   }
   subjects.add(entity);
-  if (tracked) (inputs.tracked ??= new SparseSet()).add(entity);
+  // A new subject overwrites its slot. Later inputs can only promote it to a tracked event.
+  if (inputs.tracked !== undefined) {
+    if (subjects.length !== index) inputs.tracked[index] = tracked;
+    else if (tracked) inputs.tracked[subjects.getIndex(entity)] = true;
+  }
 }
 
 /** Rechecking membership only repeats an entry when a tracking term received a new event. */
@@ -96,9 +96,8 @@ export function recheckQuery(query: QueryInstance, entity: Entity, tracked: bool
   const match = query.isTracking
     ? matchesTrackingQuery(ctx, query, entity)
     : matchesQueryWithFilters(ctx, query, entity);
-  if (!match) removeEntityFromQuery(query, entity);
-  else if (!query.isTracking || tracked || !query.entities.has(entity))
-    addEntityToQuery(query, entity);
+  if (match) addEntityToQuery(query, entity, tracked);
+  else removeEntityFromQuery(query, entity);
 }
 
 export function notifyQuerySubscribers(query: QueryInstance, entity: Entity, added: boolean) {

@@ -41,12 +41,13 @@ export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
   Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
 export type QuerySubscriber = (entity: Entity) => void;
-/** A relation filter runs after every query it reads has finished updating. */
+/** Collect each subject once per mutation. Relation filters wait for their target queries. */
 export type QueryInputs = {
   depth: number;
   query: QueryInstance;
   subjects: SparseSet | undefined;
-  tracked: SparseSet | undefined;
+  /** One flag per dense subject, set if any input was a new tracking event. */
+  tracked: boolean[] | undefined;
 };
 
 /** A queued event keeps this record, so unsubscribing cancels the delivery. */
@@ -164,7 +165,7 @@ export type ResolvedRelationFilter = RelationPair & {
  */
 export type TrackingReader = {
   born: number;
-  /** The count of its last run. Zero before the first. */
+  /** The count at the last scan. Zero until the first scan. */
   last: number;
   seen: Float64Array[];
   /**
@@ -172,18 +173,22 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** First required stamp table, or null when the reader needs the general matcher. */
+  /**
+   * The stamps of the first required trait. Every match has one here that the reader has not
+   * reported, so a run after the first needs only the marked entities. Null for the general
+   * matcher.
+   */
   first: Float64Array[] | null;
-  /** Further required additions and scratch space for delivering matches in table order. */
-  additional: {
-    stamps: Float64Array[][];
-    rows: Uint32Array;
-    /** Ids heard of since the last run. Only the first count entries are current. */
-    touched: number[];
-    count: number;
-    /** How many ids are worth checking one by one. A count above it means some were dropped. */
-    cap: number;
-  } | null;
+  /**
+   * The entities to test on the next run. Each had an event that was not reported when it was
+   * marked. A page has a bit for each of its 1024 ids in 32 words. A last word has a bit for each
+   * of those in use, so a run passes over the rest.
+   */
+  marks: Uint32Array[];
+  /** How many entities are marked. */
+  marked: number;
+  /** The stamps of the other required additions. */
+  additional: Float64Array[][] | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;
@@ -317,11 +322,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Unified tracking groups with explicit AND/OR logic */
   trackingGroups: TrackingGroup[];
   /**
-   * The entities of a query that keeps a list. A tracking query accumulates its next batch here.
-   * Empty for a query that keeps none.
+   * A plain query's matches when it keeps a list. A tracking query keeps pending matches
+   * here for its subscribers.
    */
   entities: SparseSet;
-  /** The set results read. Aliases entities for plain queries, swaps with it for tracking ones. */
+  /** The set live views read. Plain queries share entities. Tracking queries refill this set on each run. */
   exposed: SparseSet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;
@@ -354,7 +359,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Position in each trait list the query joined, trait lists first, then one per relation filter. */
   listSlots: number[];
   cleanup: QueryUnsubscriber[] | null;
-  /** Pending changes to relation-filter inputs, ordered from targets to sources. */
+  /** Pending changes to watched trackers and relation filters, ordered from targets to sources. */
   inputs: QueryInputs | null;
   addSubscriptions: QuerySubscriptions | null;
   removeSubscriptions: QuerySubscriptions | null;

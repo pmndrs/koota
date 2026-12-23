@@ -3,7 +3,6 @@ import { dropColumns } from '../storage/table';
 import type { TraitInstance } from '../trait/types';
 import { stepArchetype } from './graph';
 import { moveRow } from './rows';
-import { clearSpawnLists } from './spawn-list';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /**
@@ -66,7 +65,7 @@ export function leaveTables(
     nodes[kept++] = node;
   }
   nodes.length = kept;
-  clearSpawnLists(graph);
+  graph.onLayoutChange?.();
   graph.revision++;
   return emptied;
 }
@@ -101,6 +100,6 @@ export function enterTables(
     }
     if (to !== undefined) to.version += from.version + 2;
   }
-  clearSpawnLists(graph);
+  graph.onLayoutChange?.();
   graph.revision++;
 }

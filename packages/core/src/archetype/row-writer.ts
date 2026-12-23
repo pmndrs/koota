@@ -3,14 +3,14 @@ import { compileFieldReads, compileFieldWrites } from '../storage/accessors';
 import type { Schema } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { placeRow } from './rows';
-import type { Archetype, SpawnWriter } from './types';
+import type { Archetype, RowWriter } from './types';
 
 /**
  * Read each table record into locals in input order. A getter or factory can throw, so the
  * entity gets its row only after the last read. Placing the row can grow the columns, so the
  * writer holds the stores and looks up each column after placement.
  */
-export function createSpawnWriter(archetype: Archetype, instances: TraitInstance[]): SpawnWriter {
+export function createRowWriter(archetype: Archetype, instances: TraitInstance[]): RowWriter {
   const names = ['place', 'archetype'];
   const bound: unknown[] = [placeRow, archetype];
   const binds: string[] = [];
@@ -34,9 +34,10 @@ export function createSpawnWriter(archetype: Archetype, instances: TraitInstance
   return compileFunction(
     ...names,
     `${binds.join('\n')}
-    return function (graph, entity, eid, configs) {
+    return function (graph, entity, eid, configs, check) {
       var config, column, base;
       ${reads.join('\n')}
+      if (check !== undefined) check(entity, configs);
       var row = place(graph, archetype, entity, eid), id = archetype.id;
       ${writes.join('\n')}
     };`

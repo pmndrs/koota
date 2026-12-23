@@ -1,4 +1,3 @@
-import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import { notifyQuerySubscribers } from './updates';
 import type { QueryInstance } from './types';
@@ -38,11 +37,14 @@ export function evictEntityFromQuery(query: QueryInstance, entity: Entity) {
   query.version++;
 }
 
-export function addEntityToQuery(query: QueryInstance, entity: Entity) {
+/** Only a fresh tracking event can report another entry while the entity is still held. */
+export function addEntityToQuery(query: QueryInstance, entity: Entity, repeat = false) {
   // A tracking query nobody listens to keeps no set between runs. Its runs read the stamps.
   if (query.isTracking && !query.watched) return;
-  // A move that adds several traits can reach the same query once for each of them.
-  if (!enterQuery(query, entity)) return;
+  const entities = query.entities;
+  const held = entities.length;
+  entities.add(entity);
+  if (entities.length === held && !repeat) return;
   query.version++;
 
   if (query.addSubscriptions !== null) {
@@ -63,29 +65,5 @@ export function removeEntityFromQuery(query: QueryInstance, entity: Entity) {
 
   if (query.removeSubscriptions !== null) {
     notifyQuerySubscribers(query, entity, false);
-  }
-}
-
-/**
- * Adds to a query that can already hold the entity. The set ignores a repeated add, so an
- * unchanged length means nothing entered. Tracking queries collect every event.
- */
-function enterQuery(query: QueryInstance, entity: Entity) {
-  const entities = query.entities;
-  const held = entities.length;
-  entities.add(entity);
-  return entities.length !== held || query.isTracking;
-}
-
-/** Points every live view of a tracking query at the batch it now exposes. */
-export function exposeQuerySet(query: QueryInstance, set: SparseSet) {
-  // Batch sets are reused, so array identity cannot identify their contents.
-  query.layoutCache = null;
-  query.version++;
-  query.exposed = set;
-  const bindings = query.viewBindings;
-  for (let i = 0; i < bindings.length; i++) {
-    const view = bindings[i].view;
-    if (view !== null) view.source = set;
   }
 }

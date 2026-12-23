@@ -1,3 +1,4 @@
+import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -9,8 +10,13 @@ import type { Schema } from '../storage/types';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { ensureRelationPage, getTargetIndex } from './targets';
-import type { Relation } from './types';
+import {
+  createRelationTargetError,
+  ensureRelationPage,
+  getTargetIndex,
+  isLiveRelationTarget,
+} from './targets';
+import type { Relation, RelationPair } from './types';
 
 export function removePairRecordAt(
   store: any,
@@ -255,6 +261,33 @@ export function initPairRecord(
     else field = schema[key];
     writePairField(store, schema, key, field, exclusive, p, o, targetIndex);
   }
+}
+
+/**
+ * Makes the record of a new entity's pair before the pair exists. Returns false when the target is
+ * refused. A failure leaves no record.
+ */
+export function preparePairRecord(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  { relation, target, params }: RelationPair,
+  index: number
+): boolean {
+  if (!isLiveRelationTarget(ctx, target)) {
+    if (assertsEnabled) throw createRelationTargetError(ctx, target);
+    return false;
+  }
+  const { type, required } = instance.context;
+  if (type === 'tag') return true;
+  if (assertsEnabled && required) assertPairRecordParams(instance.trait.schema, params);
+  try {
+    initPairRecord(ctx, entity, relation, instance, index, params);
+  } catch (error) {
+    clearPairRecords(instance, getEntityId(entity), relation[$internal].exclusive);
+    throw error;
+  }
+  return true;
 }
 
 export function setPairRecord(

@@ -1,0 +1,100 @@
+/**
+ * Moving a few entities should pay little to start the walks. Moving every entity
+ * should add work mostly in proportion to the rows visited.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, no links, headless.
+ * Axes tested: data from cold to hot (1 in 16 moves) and traits from uniform to varied (12
+ * kinds).
+ *
+ * Every entity swings on a spring and is drawn. A frame pulls each velocity toward the origin,
+ * moves each position by it and copies the position to a transform, which is an object as the mesh
+ * of a renderer is. At the app size there are 512 entities and every one of them is written three
+ * times.
+ *
+ * Every other group changes one thing against one kind. The entities are spread over 12 sets of
+ * traits that no walk asks about, which leaves the cost of fragmentation. Or only 1 in 16 holds a
+ * velocity, which makes the world cold. The walks stay and the rows go, so what is left is the
+ * fixed cost of a walk.
+ */
+import { assert, bench, group } from '@pmndrs/labs';
+import { createWorld, R, system, type Entity } from 'koota';
+import { kindTraits } from '../../kinds';
+import { COUNT } from '../../size';
+import { warmWalks } from '../../warm-walks';
+import { Position, Transform, Velocity } from './traits';
+
+const accelerate = system((world) => {
+  world.query(R(Position), Velocity).each((position, velocity) => {
+    velocity.x -= position.x * 0.0625;
+    velocity.y -= position.y * 0.0625;
+  });
+});
+
+const move = system((world) => {
+  world.query(Position, R(Velocity)).each((position, velocity) => {
+    position.x += velocity.x;
+    position.y += velocity.y;
+  });
+});
+
+const sync = system((world) => {
+  const moving = world.query(Velocity, Position, Transform);
+  moving.select(R(Position), Transform).each((position, transform) => {
+    transform.x = position.x * transform.scale;
+    transform.y = position.y * transform.scale;
+  });
+});
+
+const frame = system((world) => {
+  accelerate(world);
+  move(world);
+  sync(world);
+});
+
+function createMovement(kinds: 1 | 12, step: 1 | 16) {
+  const world = createWorld();
+  const entities = Array.from({ length: COUNT }, (_, i) => {
+    const traits = [Position({ x: i + 0.5, y: 0.25 }), Transform, ...kindTraits(i, kinds)];
+    if (i % step === 0) traits.push(Velocity({ x: 0.5, y: 0.5 }));
+    return world.spawn(...traits);
+  });
+  return { world, entities };
+}
+
+/** Sums the entities in spawn order, so every engine adds the same numbers alike. */
+function checksum(entities: Entity[]) {
+  let sum = 0;
+  for (const entity of entities) {
+    const position = entity.get(Position)!;
+    const transform = entity.get(Transform)!;
+    sum += position.x + position.y * 2 + transform.x * 3 + transform.y * 4;
+  }
+  return sum;
+}
+
+function check(entities: Entity[]) {
+  assert.equal(Number.isFinite(checksum(entities)), true);
+  return COUNT;
+}
+
+for (const [title, kinds, step, tags] of [
+  ['one kind', 1, 1, '@hot @steady'],
+  ['12 kinds', 12, 1, '@hot @steady'],
+  ['1 in 16 moves', 1, 16, '@cold @steady'],
+] as const) {
+  group(`movement ${COUNT}, ${title} @move-and-sync ${tags}`, () => {
+    for (const [name, run] of Object.entries({ frame, accelerate, move, sync })) {
+      bench(name, function* () {
+        warmWalks();
+        const { world, entities } = createMovement(kinds, step);
+        for (let i = 0; i < 96; i++) frame(world);
+        // The checksum after 96 frames, which pins the work a frame does
+        const hot = COUNT === 512 ? 414293.99783409096 : 435760068.8694624;
+        const cold = COUNT === 512 ? 150153.51047169397 : 153108288.64376745;
+        assert.equal(checksum(entities), step === 1 ? hot : cold);
+        yield { bench: () => run(world), snapshot: () => check(entities) };
+        world.destroy();
+      });
+    }
+  });
+}

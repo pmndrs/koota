@@ -223,11 +223,20 @@ A page is valid until the next structural change. Inside a deferred scope adds, 
 - `getStore()` throws for a table trait and is deprecated.
 - A query narrowed by a sparse term, such as a tag most entities lack, never gets runs. Only a table trait splits tables.
 
-## Reproduce
+## Run the current benchmarks
 
-The initial page API measurements use `fc6e2d8b` as the candidate. Run these commands from a checkout of that revision.
+Run `pnpm bench api/table-storage` from the repository root. For a comparison, keep the same fixtures at the same paths in both checkouts. Labs uses the file path as part of each benchmark's identity.
+
+## Reproduce the historical measurements
+
+The measurements above used the original commits from before the rebase and squash of [#415](https://github.com/pmndrs/koota/pull/415). These steps require a clone that still has that history. The original fixtures use `getPages()` and live in `benches/scenarios/table-storage/` on both sides of each comparison.
+
+Run the blocks in order, starting from the repository root. The first block creates a separate worktree for the candidate with the initial page API.
 
 ```sh
+git worktree add --detach ../table-storage-replay fc6e2d8b
+cd ../table-storage-replay
+pnpm install --frozen-lockfile
 pnpm bench '@table-storage' -n storage-specific-iteration
 ```
 
@@ -240,16 +249,10 @@ pnpm bench --against ../table-storage-shared-indices '@table-objects @query-acce
 pnpm bench --against ../table-storage-shared-indices '@table-motion @table-split @movement' -n native-pages-control
 ```
 
-To compare the 10,000-entity steady motion layouts and the structural motion frames by pass count, run these commands.
+For the named callback comparison, use the fixtures from `e2d992a2` on both sides. This commit adds the movement benchmark changes to the implementation from `f1ee668a`.
 
 ```sh
-pnpm bench '@movement' --blocks 8 -n steady-motion-labs
-pnpm bench '@motion-passes' --blocks 8 -n motion-labs-pass-counts
-```
-
-For the named callback comparison, run from the current experiment branch. Copy the current fixtures to the comparison checkout of `fc6e2d8b`.
-
-```sh
+git switch --detach e2d992a2
 git worktree add --detach ../each-named-base fc6e2d8b
 cp benches/warm-walks.ts ../each-named-base/benches/
 cp benches/api/query/query-walk.bench.ts ../each-named-base/benches/api/query/
@@ -259,9 +262,18 @@ pnpm bench --against ../each-named-base '@table-selection @table-objects' -n nam
 pnpm bench --against ../each-named-base '@movement @table-motion @table-split' -n motion-named-frame
 ```
 
+The 10,000-entity steady motion layouts and the structural motion frames by pass count are available together at `79c282f3`.
+
+```sh
+git switch --detach 79c282f3
+pnpm bench '@movement' --blocks 8 -n steady-motion-labs
+pnpm bench '@motion-passes' --blocks 8 -n motion-labs-pass-counts
+```
+
 For the change to packed range invalidation, compare against the preceding implementation with identical benchmark fixtures.
 
 ```sh
+git switch --detach cd78b236
 git worktree add --detach ../motion-cache-base 79c282f3
 cp benches/api/query/query-walk.bench.ts ../motion-cache-base/benches/api/query/
 cp benches/scenarios/table-storage/each-throughput.bench.ts ../motion-cache-base/benches/scenarios/table-storage/

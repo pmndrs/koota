@@ -1,8 +1,6 @@
 import { isArchetypeQuiet } from '../archetype/graph';
-import { holdPlacedTraits } from '../archetype/move';
+import { stampPlacement } from '../archetype/move';
 import { placeRow } from '../archetype/rows';
-import { lookUpSpawnList } from '../archetype/spawn-list';
-import type { SpawnList } from '../archetype/types';
 import { failDefer, settleWorld } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { compileFieldReads, compileFieldWrites } from '../storage/accessors';
@@ -13,26 +11,34 @@ import type { WorldContext } from '../world/types';
 import { releaseUnpublishedEntity } from './destroy';
 import { reserveEntity } from './entity-index';
 import { ENTITY_ID_MASK } from './handle';
+import { holdPlacedTraits } from './placement';
 import { publishPlaced } from './spawn';
+import { getSpawnPlan, type SpawnPlan } from './spawn-plan';
 import type { Entity } from './types';
 
 /**
  * Compiles a spawn whose traits are all in tables into one function that follows the steps of
  * world.spawn and writes the row's columns itself. The archetype, its columns and the values are
- * known by name, so nothing is looked up. The world forgets it with its spawn lists, and keeps
+ * known by name, so nothing is looked up. The world forgets it with its spawn plans, and keeps
  * false for a spawn that places a trait by entity id.
  */
 export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
   // The spawn that led here may have waited, been undone by a hook or ended the world.
   if (ctx.deferDepth !== 0 || ctx.destroyed) return;
-  const { spawners } = ctx.archetypes;
-  const list = lookUpSpawnList(ctx, site.traits as ConfigurableTrait[]);
-  if (list === undefined || list.archetype.instances.length !== list.instances.length) {
+  const { spawners } = ctx.spawnPlans;
+  // A list that repeats a trait is reduced to a shorter plan, whose values are not the site's.
+  const plan = getSpawnPlan(ctx, site.traits.slice() as ConfigurableTrait[]);
+  const { archetype, instances, parts } = plan;
+  if (
+    parts !== undefined ||
+    instances.length !== site.traits.length ||
+    archetype.instances.length !== instances.length
+  ) {
     spawners[site.id] = false;
     return;
   }
 
-  const names = ['reserve', 'place', 'release', 'publish', 'fail', 'settle', 'list', 'archetype'];
+  const names = ['reserve', 'place', 'release', 'publish', 'fail', 'settle', 'plan', 'archetype'];
   const bound: unknown[] = [
     reserveEntity,
     placeRow,
@@ -40,13 +46,13 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
     publishSpawner,
     failDefer,
     settleWorld,
-    list,
-    list.archetype,
+    plan,
+    archetype,
   ];
   const binds: string[] = [];
   const reads: string[] = [];
   const writes: string[] = [];
-  list.instances.forEach((instance, t) => {
+  instances.forEach((instance, t) => {
     const schema = instance.schema as Schema;
     const value = site.values[t];
     const tag = `${t}_`;
@@ -78,7 +84,7 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
           release(ctx, entity);
           throw error;
         }
-        publish(ctx, entity, list);
+        publish(ctx, entity, plan);
       } catch (error) {
         fail(ctx, error);
       }
@@ -89,7 +95,9 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
   )(...bound);
 }
 
-function publishSpawner(ctx: WorldContext, entity: Entity, list: SpawnList) {
-  if (!isArchetypeQuiet(list.archetype)) holdPlacedTraits(ctx, entity, list);
+function publishSpawner(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
+  if (!isArchetypeQuiet(plan.archetype) && !stampPlacement(ctx, entity, plan)) {
+    holdPlacedTraits(ctx, plan.instances);
+  }
   publishPlaced(ctx, entity);
 }

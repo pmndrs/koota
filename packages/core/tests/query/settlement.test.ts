@@ -5,15 +5,134 @@ import {
   createQuery,
   createWorld,
   identifier,
+  machine,
   Or,
   relation,
+  Self,
   trait,
+  Where,
   type Entity,
 } from '../../src';
 
 describe('query settlement', () => {
   const world = createWorld();
   afterEach(() => world.reset());
+
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)(
+    'reports one %s entry when an unread gain is removed and added again',
+    (_, createTracker) => {
+      const Position = trait({ x: 0 });
+      const Active = trait();
+      const Tracked = createTracker();
+      const query = createQuery(Tracked(Position), Active);
+      const entered = vi.fn();
+      world.onEnter(query, entered);
+
+      const entity = world.spawn(Position);
+      entity.remove(Position);
+      entity.add(Active, Position);
+
+      expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
+      expect(world.query(query).toArray()).toEqual([entity]);
+    }
+  );
+
+  it('settles both Or branches together and reports later writes separately', () => {
+    const Position = trait({ x: 0 });
+    const Active = trait();
+    const Changed = createChanged();
+    const entered = vi.fn();
+    world.onEnter([Or(Changed(Position), Active)], entered);
+
+    const first = world.spawn(Position, Active);
+    const second = world.spawn();
+    second.add(Active, Position);
+    expect(entered.mock.calls).toEqual([[first], [second]]);
+
+    entered.mockClear();
+    first.set(Position, { x: 1 });
+    first.set(Position, { x: 2 });
+    expect(entered.mock.calls).toEqual([[first], [first]]);
+  });
+
+  it('repeats entries only for the rows whose tracked value changed in this walk', () => {
+    const Position = trait({ x: 0 });
+    const Health = trait({ hp: 10 });
+    const Changed = createChanged();
+    const query = createQuery(
+      Changed(Position),
+      Where(Health, (h) => h.hp > 0)
+    );
+    const first = world.spawn(Health, Position);
+    const second = world.spawn(Health, Position);
+    const entered = vi.fn();
+    world.onEnter(query, entered);
+
+    const units = world.query(Health, Position, Self);
+    units.each((health, position) => {
+      health.hp--;
+      position.x++;
+    });
+    expect(entered.mock.calls).toEqual([[first], [second]]);
+
+    entered.mockClear();
+    units.each((health, position, entity) => {
+      health.hp--;
+      if (entity === second) position.x++;
+    });
+    expect(entered).toHaveBeenCalledExactlyOnceWith(second);
+    expect(world.query(query).toArray()).toEqual([first, second]);
+  });
+
+  it('keeps an Or match through a read while its plain branch holds', () => {
+    const Position = trait({ x: 0 });
+    const Active = trait();
+    const query = createQuery(Or(createAdded()(Position), Active));
+    const enter = vi.fn();
+    const exit = vi.fn();
+    world.onEnter(query, enter);
+    world.onExit(query, exit);
+
+    const entity = world.spawn(Position, Active);
+    expect(world.query(query).toArray()).toEqual([entity]);
+    entity.remove(Position);
+    expect(enter).toHaveBeenCalledExactlyOnceWith(entity);
+    expect(exit).not.toHaveBeenCalled();
+    entity.remove(Active);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(entity);
+  });
+
+  it('ignores events on other targets while a tracked pair is pending', () => {
+    const Link = relation({ store: { weight: 0 } });
+    const target = world.spawn();
+    const other = world.spawn();
+    const Changed = createChanged();
+    const entered = vi.fn();
+    world.onEnter([Changed(Link(target))], entered);
+    const entity = world.spawn(Link(target));
+    entity.add(Link(other));
+    entity.set(Link(other), { weight: 1 });
+    entity.remove(Link(other));
+    expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
+    entity.set(Link(target), { weight: 2 });
+    expect(entered).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a pending match when a machine switches between matching states', () => {
+    const Idle = trait();
+    const Busy = trait();
+    const State = machine({ states: { Idle, Busy }, initial: Idle });
+    const Active = trait();
+    const Added = createAdded();
+    const entered = vi.fn();
+    world.onEnter([Added(Active), Or(Idle, Busy)], entered);
+    const entity = world.spawn(Active, State);
+    State.enter(entity, Busy);
+    expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
+  });
 
   it('updates both keys before recording a filtered pair entering or leaving', () => {
     const Name = identifier();

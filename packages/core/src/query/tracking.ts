@@ -3,10 +3,11 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { readStamp, setStamp, startStamps, touchStampBlock, writeStamp } from '../trait/membership';
+import { endStamps, markNewStamps, readStamp, setStamp, startStamps } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { queueQueryRecheck, recheckQuery } from './updates';
+import { countArchetypeRows } from './archetypes';
+import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
@@ -16,12 +17,19 @@ import {
   matchesStaticMasks,
   matchesTrackingGroup,
 } from './matching';
-import { detachWalkedSet, exposeQuerySet } from './membership';
+import { detachWalkedSet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
-import { readQueryEntities } from './sources';
-import type { EventType, OrGroup, QueryInstance, QueryParameter, TrackingReader } from './types';
+import { countMarkedRows, readQueryEntities } from './sources';
+import type {
+  EventType,
+  OrGroup,
+  QueryInstance,
+  QueryParameter,
+  ResolvedRelationFilter,
+  TrackingReader,
+} from './types';
 
 /**
  * A tracking query is a reader of stamps. Each of its tracking terms is a test of one entity
@@ -37,8 +45,12 @@ import type { EventType, OrGroup, QueryInstance, QueryParameter, TrackingReader 
  * reader what they held before it existed.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
- * runs, the entities it would report now, so they hear of a change when it happens. A reader
- * of several additions also remembers a bounded list of ids to check on its next run.
+ * runs, the entities it would report now, so they hear of a change when it happens.
+ *
+ * A reader of required traits marks the entities to test on its next run. A match needs an event
+ * the reader has not reported and every other term to pass. So it marks an entity whenever it is
+ * told of one of its terms while such an event waits. It is not told of plain writes. A Changed
+ * reader finds those in the stamps when it runs.
  */
 
 /**
@@ -61,6 +73,8 @@ export function createTrackingReader(
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     first: null,
+    marks: [],
+    marked: 0,
     additional: null,
   };
   const groups = query.trackingGroups;
@@ -92,7 +106,7 @@ export function createTrackingReader(
       const pairs = groups[i].pairs;
       if (pairs === null) continue;
       for (let p = 0; p < pairs.length; p++) {
-        if (hasFilterPair(ctx, entity, pairs[p])) writeStamp(pairs[p].stamps!, eid, born);
+        if (hasFilterPair(ctx, entity, pairs[p])) setStamp(pairs[p].stamps!, eid, born);
       }
     }
   }
@@ -161,14 +175,7 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
       if (first === null) first = stamps;
       else {
         if (type !== 'add') return;
-        const additional = (reader.additional ??= {
-          stamps: [],
-          rows: new Uint32Array(0),
-          touched: [],
-          count: 0,
-          cap: -1,
-        });
-        additional.stamps.push(stamps);
+        (reader.additional ??= []).push(stamps);
       }
     }
   }
@@ -214,10 +221,16 @@ function matchesTerms(
 
 /** Whether the query would report the entity now. */
 export function matchesTrackingQuery(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  const reader = query.reader!;
+  const { seen, born, first, additional, candidates } = query.reader!;
   const eid = getEntityId(entity);
-  const reported = readStamp(reader.seen, eid);
-  return matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : reader.born);
+  const since = readStamp(seen, eid) || born;
+  if (first === null) return matchesTerms(ctx, query, entity, eid, since);
+  // The candidate masks test the tracked traits and the plain terms together.
+  return (
+    readStamp(first, eid) > since &&
+    (additional === null || remainingAdded(additional, eid, since)) &&
+    matchesQuery(ctx, candidates!, entity)
+  );
 }
 
 /**
@@ -256,80 +269,46 @@ function testCandidates(
     const reported = seenPage === undefined ? 0 : seenPage[eid & 1023];
     const since = reported !== 0 ? reported : born;
     if (stampPage[eid & 1023] <= since) continue;
-    if (additional === null || remainingAdded(additional.stamps, eid, since)) into.add(entity);
+    if (additional === null || remainingAdded(additional, eid, since)) into.add(entity);
   }
-}
-
-/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
-function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
-  let count = 0;
-  for (let p = 0; p < pages.length; p++) {
-    const page = pages[p];
-    if (page === undefined) continue;
-    for (let group = 0; group < 8; group++) {
-      if (page[1088 + group] <= since) continue;
-      for (let block = group << 3, end = block + 8; block < end; block++) {
-        if (page[1024 + block] > since && ++count === limit) return count;
-      }
-    }
-  }
-  return count;
 }
 
 /**
- * Scan only blocks touched since the last read. The first stamp rules out unchanged entities
- * before checking the other required additions. For a single term, reuse the candidate test
- * across entities in the same archetype unless the query needs a row filter.
+ * Tests the marked entities and clears the marks. Entities of one archetype share the answer of
+ * the candidate query, unless it tests every row.
  */
-function scanStamps(
+function testMarked(
   ctx: WorldContext,
   reader: TrackingReader,
   first: Float64Array[],
   candidates: QueryInstance,
   into: SparseSet
 ) {
-  const { born, last, seen, additional } = reader;
+  const { born, seen, marks, additional } = reader;
   const { byId, rows, leavingId } = ctx.archetypes;
   const byRow = candidates.rowFilter !== null;
-  // A multi-trait scan is confined to one dense table. Mark rows to preserve candidate order.
-  const table = additional === null ? null : candidates.nodes![0];
-  if (additional !== null && additional.rows.length * 32 < table!.entities.length) {
-    additional.rows = new Uint32Array((table!.capacity + 31) >>> 5);
-  }
-  let firstWord = additional?.rows.length ?? 0;
-  let lastWord = -1;
   let tested = -1;
   let passes = false;
   let entities: Entity[] = byId[0].entities;
-  for (let p = 0; p < first.length; p++) {
-    const page = first[p];
-    if (page === undefined) continue;
-    const seenPage = seen[p];
-    const rowPage = rows[p];
-    for (let block = 0; block < 64; block++) {
-      // A group nothing has happened in is passed over whole.
-      if ((block & 7) === 0 && page[1088 + (block >> 3)] <= last) {
-        block += 7;
-        continue;
-      }
-      if (page[1024 + block] <= last) continue;
-      for (let i = block << 4, end = i + 16; i < end; i++) {
-        const reported = seenPage === undefined ? 0 : seenPage[i];
+  for (let pageId = 0; pageId < marks.length; pageId++) {
+    const marked = marks[pageId];
+    if (marked === undefined) continue;
+    const page = first[pageId];
+    const seenPage = seen[pageId];
+    const rowPage = rows[pageId];
+    for (let words = marked[32] | 0; words !== 0; words &= words - 1) {
+      const word = 31 - Math.clz32(words & -words);
+      for (let bits = marked[word] | 0; bits !== 0; bits &= bits - 1) {
+        const slot = (word << 5) | (31 - Math.clz32(bits & -bits));
+        const eid = (pageId << 10) | slot;
+        const reported = seenPage === undefined ? 0 : seenPage[slot];
         const since = reported !== 0 ? reported : born;
-        if (page[i] <= since) continue;
+        if (page[slot] <= since) continue;
         // A destroyed entity has no row and reads as the archetype of none.
-        const archetype = rowPage[i << 1];
-        if (archetype === 0 || ((p << 10) | i) === leavingId) continue;
-        const row = rowPage[(i << 1) + 1];
-        if (additional !== null) {
-          if (archetype !== table!.id || !remainingAdded(additional.stamps, (p << 10) | i, since))
-            continue;
-          const word = row >>> 5;
-          additional.rows[word] |= 1 << (row & 31);
-          if (word < firstWord) firstWord = word;
-          if (word > lastWord) lastWord = word;
-          continue;
-        }
+        const archetype = rowPage[slot << 1];
+        if (archetype === 0 || eid === leavingId) continue;
+        if (additional !== null && !remainingAdded(additional, eid, since)) continue;
+        const row = rowPage[(slot << 1) + 1];
         if (archetype !== tested || byRow) {
           tested = archetype;
           entities = byId[archetype].entities;
@@ -337,75 +316,17 @@ function scanStamps(
         }
         if (passes) into.add(entities[row]);
       }
+      marked[word] = 0;
     }
-  }
-  if (additional !== null) addMarkedRows(table!.entities, additional.rows, firstWord, lastWord, into);
-}
-
-/**
- * A multi-trait Added reader hears when any term changes. Check just those ids against
- * their current rows and stamps. Marking the rows handles duplicate ids and preserves order.
- */
-function scanTouched(
-  ctx: WorldContext,
-  reader: TrackingReader,
-  first: Float64Array[],
-  candidates: QueryInstance,
-  into: SparseSet
-) {
-  const { seen, born } = reader;
-  const { rows, leavingId } = ctx.archetypes;
-  const table = candidates.nodes![0];
-  const extra = reader.additional!;
-  if (extra.rows.length * 32 < table.entities.length)
-    extra.rows = new Uint32Array((table.capacity + 31) >>> 5);
-  const { rows: marks, touched, stamps, count } = extra;
-  let firstWord = marks.length;
-  let lastWord = -1;
-  for (let i = 0; i < count; i++) {
-    const eid = touched[i];
-    const p = eid >>> 10;
-    const slot = eid & 1023;
-    const page = first[p];
-    if (page === undefined) continue;
-    const since = seen[p]?.[slot] || born;
-    if (page[slot] <= since) continue;
-    const rowPage = rows[p];
-    if (rowPage[slot << 1] !== table.id || eid === leavingId || !remainingAdded(stamps, eid, since))
-      continue;
-    const row = rowPage[(slot << 1) + 1];
-    const word = row >>> 5;
-    marks[word] |= 1 << (row & 31);
-    if (word < firstWord) firstWord = word;
-    if (word > lastWord) lastWord = word;
-  }
-  addMarkedRows(table.entities, marks, firstWord, lastWord, into);
-}
-
-function addMarkedRows(
-  entities: Entity[],
-  marks: Uint32Array,
-  firstWord: number,
-  lastWord: number,
-  into: SparseSet
-) {
-  for (let word = firstWord; word <= lastWord; word++) {
-    let bits = marks[word];
-    if (bits === 0) continue;
-    marks[word] = 0;
-    while (bits !== 0) {
-      const row = (word << 5) + 31 - Math.clz32(bits & -bits);
-      into.add(entities[row]);
-      bits &= bits - 1;
-    }
+    marked[32] = 0;
   }
 }
 
 /**
  * Reads the reader's batch into a set. It tests the entities of a plain query made from the
  * terms every match passes, in the lists that query's archetypes already keep, or every live
- * entity when there are no such terms. Scan stamps when the blocks with something new hold
- * fewer entities than a quarter of those lists. Reporting advances each entity's read count.
+ * entity when there are no such terms. After the first run it tests only the marked entities while
+ * they are fewer than half of those lists. Reporting advances each entity's read count.
  */
 function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
   const reader = query.reader!;
@@ -419,37 +340,35 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     }
     const nodes = candidates.nodes;
     const first = reader.first;
-    // Multiple additions follow candidate order. Only one dense table can be ordered by row alone.
-    const dense = candidates.rowFilter === null && ctx.archetypes.leaving === undefined;
     let limit = 0;
-    if (
-      first !== null &&
-      nodes !== null &&
-      (reader.additional === null || (dense && nodes.length === 1))
-    ) {
-      for (let n = 0; n < nodes.length; n++) limit += nodes[n].entities.length;
-      limit = (limit >> 6) + 1;
-    }
-    const extra = reader.additional;
-    if (limit !== 0 && extra !== null && extra.count <= extra.cap) {
-      scanTouched(ctx, reader, first!, candidates, into);
-    } else if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
-      scanStamps(ctx, reader, first!, candidates, into);
-    } else if (nodes !== null && dense) {
-      for (let n = 0; n < nodes.length; n++) {
-        const entities = nodes[n].entities;
-        testCandidates(ctx, query, entities, entities.length, into);
+    if (first !== null && reader.last !== 0) {
+      // A gain is marked when it happens. Only writes are left to look for.
+      const written = query.trackingGroups[0].type === 'change';
+      if (!written && reader.marked === 0) return;
+      const byRow = candidates.rowFilter !== null;
+      const count = byRow ? countMarkedRows(candidates) : countArchetypeRows(nodes!);
+      // The search reads at least eight stamps a page. A shorter list is tested whole.
+      if (!written || count > first.length << 3) limit = (count >> 1) + 1;
+      if (written && reader.marked < limit) {
+        reader.marked += markNewStamps(first, reader.last, reader.marks, limit);
+        if (reader.marked === 0) return;
       }
+    }
+    if (reader.marked < limit) {
+      testMarked(ctx, reader, first!, candidates, into);
     } else {
-      const { dense, length } = readQueryEntities(candidates);
-      testCandidates(ctx, query, dense, length, into);
+      if (reader.marked !== 0) for (let p = 0; p < reader.marks.length; p++) reader.marks[p]?.fill(0);
+      if (nodes !== null && candidates.rowFilter === null && ctx.archetypes.leaving === undefined) {
+        for (let n = 0; n < nodes.length; n++) {
+          const entities = nodes[n].entities;
+          testCandidates(ctx, query, entities, entities.length, into);
+        }
+      } else {
+        const { dense, length } = readQueryEntities(candidates);
+        testCandidates(ctx, query, dense, length, into);
+      }
     }
-    if (extra !== null) {
-      // Collect up to about one id per 16 candidates. A negative cap forces a full
-      // check after an ineligible run and on the first read.
-      extra.count = 0;
-      extra.cap = limit === 0 ? -1 : Math.min(1024, limit << 2);
-    }
+    reader.marked = 0;
   }
   const now = ctx.reads;
   const seen = reader.seen;
@@ -459,63 +378,89 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   ctx.reads = now + 1;
 }
 
-/**
- * Exposes the batch of a run in the set the previous run exposed, and starts collecting for the
- * subscribers again. A run nested inside a walk of the batch keeps it as it is.
- */
+/** Live views always read the same set. Open iterators keep the array they started with. */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
-  if (query.readers !== 0) detachWalkedSet(query);
-  const exposed = query.entities;
-  const next = query.exposed;
-  next.clear();
-  query.entities = next;
-  exposeQuerySet(query, exposed);
+  const exposed = query.exposed;
   exposed.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.entities.clear();
+  query.layoutCache = null;
+  query.version++;
   readTrackingBatch(query.ctx, query, exposed);
+  // Reading consumes the tracked branches of an Or. A plain branch can still hold membership.
+  if (query.watched && query.filters?.keepStaticMatches) {
+    for (let i = 0; i < exposed.length; i++) {
+      const entity = exposed.dense[i] as Entity;
+      if (matchesTrackingQuery(query.ctx, query, entity)) query.entities.add(entity);
+    }
+  }
 }
 
 /**
- * Tells a query of an event that concerns one entity, after the event has been stamped. A reader
- * must revisit the first stamp's block even when a different trait completes the match.
- * An earlier addition may still be waiting to be reported. A watched query updates its set
- * and tells subscribers about entries, exits and repeated events on tracked terms.
+ * Marks an entity that has an event the reader has not reported. It may pass every term now,
+ * whichever of them the news was about.
  */
-export function refreshTrackingQuery(
+export function markTrackingReader(query: QueryInstance, eid: number) {
+  const reader = query.reader!;
+  const first = reader.first;
+  if (first === null) return;
+  const stamp = readStamp(first, eid);
+  if (stamp <= reader.last && stamp <= (readStamp(reader.seen, eid) || reader.born)) return;
+  const page = (reader.marks[eid >>> 10] ??= new Uint32Array(33));
+  const word = (eid & 1023) >> 5;
+  const bit = 1 << (eid & 31);
+  if ((page[word] & bit) !== 0) return;
+  page[word] |= bit;
+  page[32] |= 1 << word;
+  reader.marked++;
+}
+
+/** Readers find writes in the stamp blocks. Only subscribers need the event now. */
+export function refreshTrackingWrite(ctx: WorldContext, entity: Entity, data: TraitInstance) {
+  const watchers = data.changeWatchers;
+  for (let i = 0; i < watchers.length; i++) queueQueryRecheck(ctx, watchers[i].inputs!, entity, true);
+}
+
+/** A gain or a filter change can make an unreported event ready for the next read. */
+function refreshTrackingQuery(
   ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
   tracked: boolean
 ) {
-  const { first, additional } = query.reader!;
-  const eid = getEntityId(entity);
-  if (additional !== null) {
-    // One extra entry signals overflow. A reader that is never consumed stays bounded.
-    const count = additional.count;
-    if (count <= additional.cap) {
-      additional.touched[count] = eid;
-      additional.count = count + 1;
-    }
-  }
-  if (first !== null) touchStampBlock(first, eid, ctx.reads);
-  if (!query.watched) return;
-  if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
-  else recheckQuery(query, entity, tracked);
+  markTrackingReader(query, getEntityId(entity));
+  if (query.watched) queueQueryRecheck(ctx, query.inputs!, entity, tracked);
+}
+
+/** A gain counts for both Added and Changed. A plain filter only affects membership. */
+export function refreshTrackingMembership(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  gained?: TraitInstance,
+  alsoGained?: TraitInstance
+) {
+  const tracked =
+    query.watched &&
+    gained !== undefined &&
+    (tracksTrait(query, gained) || (alsoGained !== undefined && tracksTrait(query, alsoGained)));
+  refreshTrackingQuery(ctx, query, entity, tracked);
 }
 
 /**
- * Stamps a pair event on the tracked pairs of a query that read it. A pair with a target query
- * is concerned when the target is one of its matches.
+ * Every pair can affect membership. Only an event that stamps a tracked pair can repeat an entry.
  */
-export function stampTrackedPairs(
+export function refreshTrackingPair(
   ctx: WorldContext,
   query: QueryInstance,
-  eid: number,
+  entity: Entity,
   traitId: number,
   target: Entity,
   type: EventType
 ) {
-  if (type === 'remove') return;
+  if (type === 'remove') return refreshTrackingQuery(ctx, query, entity, false);
+  let tracked = false;
   const groups = query.trackingGroups;
   for (let i = 0; i < groups.length; i++) {
     const { pairs, type: read } = groups[i];
@@ -526,22 +471,43 @@ export function stampTrackedPairs(
       if (pair.relation[$internal].trait.id !== traitId) continue;
       const matches = pair.targetQueryMatches;
       if (matches !== undefined ? matches.has(target) : pair.target === target) {
-        writeStamp(pair.stamps!, eid, ctx.reads);
+        setStamp(pair.stamps!, getEntityId(entity), ctx.reads);
+        tracked = true;
       }
     }
   }
+  refreshTrackingQuery(ctx, query, entity, tracked);
+}
+
+/** A target entering its filter counts as a gain of the filtered pair. */
+export function refreshTrackingTarget(
+  ctx: WorldContext,
+  query: QueryInstance,
+  source: Entity,
+  pair: ResolvedRelationFilter,
+  type: 'add' | 'remove'
+) {
+  const tracked = pair.term === 4 && type === 'add';
+  if (tracked) setStamp(pair.stamps!, getEntityId(source), ctx.reads);
+  refreshTrackingQuery(ctx, query, source, tracked);
 }
 
 /** Ends the tables of a trait that no tracking query reads any more. */
-export function endStamps(instance: TraitInstance) {
-  if (!isTracked(instance, 'add')) instance.addedStamps = null;
-  if (!isTracked(instance, 'change')) instance.changedStamps = null;
+export function endUnreadStamps(instance: TraitInstance) {
+  if (!isTracked(instance, 'add')) endStamps(instance, 'add');
+  if (!isTracked(instance, 'change')) endStamps(instance, 'change');
 }
 
-function isTracked({ trackingQueries, generationId, bitflag }: TraitInstance, type: EventType) {
-  return trackingQueries.some((query) =>
-    query.trackingGroups.some(
-      (group) => group.type === type && ((group.bitmasks[generationId] ?? 0) & bitflag) !== 0
-    )
-  );
+function isTracked(instance: TraitInstance, type: EventType) {
+  return instance.trackingQueries.some((query) => tracksTrait(query, instance, type));
+}
+
+function tracksTrait(query: QueryInstance, instance: TraitInstance, type?: EventType) {
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (type !== undefined && group.type !== type) continue;
+    if (((group.bitmasks[instance.generationId] ?? 0) & instance.bitflag) !== 0) return true;
+  }
+  return false;
 }

@@ -56,6 +56,11 @@ describe('Standard JSON Schema traits', () => {
     expect(() => trait(z.object({ status }))).toThrow(/default.*status/);
 
     const position = z.tuple([z.number(), z.number().optional()]).default([0, 1]);
+    // @ts-expect-error An optional element permits more than one length.
     expect(() => fromStandardSchema(z.object({ position }))).toThrow(/position.*fixed tuple/);
+
+    const offset = z.tuple([z.number(), z.null()]).default([0, null]);
+    // @ts-expect-error Tuple defaults cannot contain null.
+    expect(() => fromStandardSchema(z.object({ offset }))).toThrow(/offset.*fixed tuple/);
   });
 });

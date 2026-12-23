@@ -1,5 +1,5 @@
-import { required } from './schema';
-import type { RequiredField, TraitSchema } from './types';
+import { isTupleElement, required } from './schema';
+import type { CheckTuples, RequiredField, TraitSchema } from './types';
 
 // The part of StandardJSONSchemaV1 Koota consumes.
 type Convert = (options: { target: 'draft-2020-12' }) => Record<string, unknown>;
@@ -13,7 +13,9 @@ export type StandardJSONSchema<Input = {}, Output = Input> = {
   };
 } & NamedObject<Input> &
   NamedObject<Output> &
-  (StandardFields<Input, Output> extends TraitSchema ? unknown : never);
+  (StandardFields<Input, Output> extends TraitSchema & CheckTuples<StandardFields<Input, Output>>
+    ? unknown
+    : never);
 
 // A trait needs named fields or an empty object for a tag.
 type NamedObject<T> = [T] extends [Record<string, never>]
@@ -83,12 +85,15 @@ export function fromStandardSchema<Input extends object, Output extends object>(
         value.length !== length ||
         field.minItems !== length ||
         maxItems !== length ||
-        !value.every(isPrimitive)
+        !value.every(isTupleElement)
       ) {
         throw new TypeError(`Koota: "${key}" needs a fixed tuple of primitive values.`);
       }
       fields[key] = value.slice();
-    } else if (field.type !== 'object' && (value === undefined || isPrimitive(value))) {
+    } else if (
+      field.type !== 'object' &&
+      (value === undefined || value === null || isTupleElement(value))
+    ) {
       fields[key] = value;
     } else {
       throw new TypeError(
@@ -97,15 +102,6 @@ export function fromStandardSchema<Input extends object, Output extends object>(
     }
   }
   return fields as StandardFields<Input, Output>;
-}
-
-function isPrimitive(value: unknown) {
-  return (
-    value === null ||
-    typeof value === 'number' ||
-    typeof value === 'string' ||
-    typeof value === 'boolean'
-  );
 }
 
 function readObject(schema: Record<string, unknown>) {

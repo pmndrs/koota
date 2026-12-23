@@ -1,25 +1,32 @@
 import { bench, group } from '@pmndrs/labs';
 import { COUNT } from '../../size.ts';
-import { createSceneGraphContext } from './create-scene-graph-bench.ts';
+import { checkTotals, createSceneGraph } from './create-scene-graph.ts';
 import { createSchedule } from './systems/schedule.ts';
 
 /**
- * Hot and steady, reached through a hierarchy: many mutations and few structural changes.
+ * A sparse edit should pay for finding the changed nodes, walking their ancestors and
+ * updating the affected subtrees. Untouched branches should add little work.
  *
- * Passes values down a synthetic hierarchy, as a scene graph does. A frame changes one node in a
- * hundred, walks up from each to add up its ancestors, then writes the new totals to everything
- * below it. Children are found through an exclusive relation.
+ * Dimensions: light and cold data, uniform and steady traits, one parent that is fixed,
+ * headless.
+ * Axes tested: the share of nodes changed, from 1% to 10% on the same tree.
+ *
+ * For each node found by Changed, the system walks up to sum its ancestors and passes the total
+ * down to its descendants. Two edits can visit the same subtree.
  */
-group(`scene graph propagation ${COUNT} @scene @graph @relation @hot @steady`, () => {
-  bench('frame', function* () {
-    const ctx = createSceneGraphContext();
-    const schedule = createSchedule(ctx);
+for (const [title, dirtyFraction] of [
+  [`scene graph propagation ${COUNT}`, 0.01],
+  [`scene graph propagation ${COUNT}, 10% dirty`, 0.1],
+] as const) {
+  group(`${title} @scene @graph @relation @steady`, () => {
+    bench('frame', function* () {
+      const graph = createSceneGraph(dirtyFraction);
+      const { world } = graph;
+      const schedule = createSchedule();
 
-    yield {
-      bench: () => schedule.run({ world: ctx.world }),
-      snapshot: ctx.snapshot,
-    };
+      yield { bench: () => schedule.run(graph), snapshot: () => checkTotals(world) };
 
-    ctx.world.destroy();
+      world.destroy();
+    });
   });
-});
+}

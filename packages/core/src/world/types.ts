@@ -36,11 +36,14 @@ import type {
   TraitRecord,
   TraitValue,
 } from '../trait/types';
+import type { SpawnPlans } from '../entity/spawn-plan';
 import type { IterationBuffers } from '../view/types';
 
 export type WorldContext = {
   /** Which sets of traits exist in this world and which one each entity holds. */
   archetypes: ArchetypeGraph;
+  /** How new entities get what their spawns name, kept by the entity domain. */
+  spawnPlans: SpawnPlans;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with
@@ -108,8 +111,8 @@ export type WorldContext = {
    */
   trackingRevision: number;
   /**
-   * How many times a tracking query has run or been created. A stamped trait records this count
-   * at each event, so a reader can tell what happened since it last looked.
+   * Creating a tracking reader or scanning its candidates advances this count. Events record
+   * the current count so each reader can tell what happened since its last scan.
    */
   reads: number;
   /** Queries indexed by target entity page and offset. */

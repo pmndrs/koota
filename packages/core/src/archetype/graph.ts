@@ -4,7 +4,7 @@ import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype, EMPTY_ROW_PAGE } from './space';
-import type { Archetype, ArchetypeGraph, ArchetypeSpace, SpawnList } from './types';
+import type { Archetype, ArchetypeGraph, ArchetypeSpace } from './types';
 
 /**
  * A graph for a world in the space given. The world has leased entity pages up to the limit, and
@@ -27,12 +27,10 @@ export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): 
     leaving: undefined,
     leavingId: -1,
     retired: [],
-    spawnLists: new Array<SpawnList | undefined>(256).fill(undefined),
-    lastSpawnList: undefined,
-    spawners: [],
     created: [],
     reviewNodes: 64,
     onReview: undefined,
+    onLayoutChange: undefined,
     marked: [],
   };
 }

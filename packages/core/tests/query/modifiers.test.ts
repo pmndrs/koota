@@ -201,6 +201,31 @@ describe('Query modifiers', () => {
     expect(read()).toHaveLength(0);
   });
 
+  it('reports a burst of additions once after an idle read', () => {
+    const added = createAdded()(Foo, Bar);
+    const first = world.spawn(Foo, Bar);
+    expect(world.query(added).toArray()).toEqual([first]);
+    expect(world.query(added)).toHaveLength(0);
+    expect(world.query(added)).toHaveLength(0);
+
+    const players = Array.from({ length: 32 }, () => world.spawn(Foo, Bar));
+    expect(members(world.query(added))).toEqual(members(players));
+    expect(world.query(added)).toHaveLength(0);
+  });
+
+  it('finds new additions across tables after empty reads', () => {
+    const Added = createAdded();
+    const read = () => world.query(Added(Foo, Bar));
+    world.spawn(Foo, Bar);
+    world.spawn(Foo, Bar, IsActive);
+    expect(read()).toHaveLength(2);
+    expect(read()).toHaveLength(0);
+    expect(read()).toHaveLength(0);
+
+    const player = world.spawn(Foo, Bar, IsActive);
+    expect(read().toArray()).toEqual([player]);
+  });
+
   it('should seed Added queries from the world history when created after the trait is added', () => {
     const Added = createAdded();
 
@@ -312,6 +337,25 @@ describe('Query modifiers', () => {
     const second = world.spawn(IsActive, Position);
     expect(members(world.query(Tracked(Position), IsActive))).toEqual(members([first, second]));
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
+  });
+
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('reports one %s entry when a batch also adds the filter', (_, createTracker) => {
+    const Tracked = createTracker();
+    const entered = vi.fn();
+    world.onEnter([Tracked(Position), IsActive], entered);
+
+    const first = world.spawn(Position, IsActive);
+    const second = world.spawn(IsActive, Position);
+    const third = world.spawn();
+    third.add(Position, IsActive);
+
+    expect(entered.mock.calls).toEqual([[first], [second], [third]]);
+    expect(members(world.query(Tracked(Position), IsActive))).toEqual(
+      members([first, second, third])
+    );
   });
 
   it('drops destroyed entities from a live Added result', () => {
@@ -606,6 +650,25 @@ describe('Query modifiers', () => {
       expect(entities.length).toBe(1);
     }
   );
+
+  it('reports the few entities written or replaced in a large world', () => {
+    const Added = createAdded();
+    const Changed = createChanged();
+    const entities = Array.from({ length: 3000 }, () => world.spawn(Position));
+    world.query(Added(Position));
+    world.query(Changed(Position));
+
+    const written = [entities[7], entities[1500], entities[2999]];
+    for (const entity of written) entity.set(Position, { x: 1 });
+    expect(members(world.query(Changed(Position)))).toEqual(members(written));
+    expect(world.query(Changed(Position)).length).toBe(0);
+    expect(world.query(Added(Position)).length).toBe(0);
+
+    entities[1500].destroy();
+    const replacement = world.spawn(Position);
+    expect(members(world.query(Added(Position)))).toEqual([replacement]);
+    expect(members(world.query(Changed(Position)))).toEqual([replacement]);
+  });
 
   it('should track Changed on a relation', () => {
     const ChildOf = relation({ store: { order: 0 } });

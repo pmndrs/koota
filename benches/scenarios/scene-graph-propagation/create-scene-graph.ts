@@ -1,31 +1,16 @@
-import { createChanged, createWorld, relation, trait, type Entity, type World } from 'koota';
+import { assert } from '@pmndrs/labs';
+import { createWorld, type Entity, type World } from 'koota';
 import { CONFIG } from './config.ts';
+import { propagateTotals } from './systems/propagate-totals.ts';
+import { ChildOf, IsGroup, IsObject, TotalValue, Value } from './traits.ts';
 
 /**
  * Dirties a mix of leaves and groups, then propagates ancestor totals to descendants.
  * Fixed batches balance estimated traversal cost by depth and subtree size.
  */
-export type SceneGraphContext = {
-  world: World;
-  dirty: (ctx: { world: World }) => void;
-  propagate: (ctx: { world: World }) => void;
-  snapshot: () => number;
-};
+export type SceneGraph = ReturnType<typeof createSceneGraph>;
 
-function createTraits() {
-  const ChildOf = relation({ exclusive: true });
-  const IsGroup = trait();
-  const IsObject = trait();
-  const Value = trait({ value: 0 });
-  const TotalValue = trait({ value: 0 });
-
-  return { ChildOf, IsGroup, IsObject, Value, TotalValue };
-}
-
-type Traits = ReturnType<typeof createTraits>;
-
-function buildGraph(world: World, traits: Traits) {
-  const { ChildOf, IsGroup, IsObject, Value, TotalValue } = traits;
+function buildGraph(world: World) {
   const { targetEntityCount, bottomLeafFraction, groupChildrenCycle, objectChildrenCycle } = CONFIG;
   const allEntities: Entity[] = [];
   // Groups in spawn order. A query promises no order and the graph must not depend on one.
@@ -107,8 +92,8 @@ function buildGraph(world: World, traits: Traits) {
   return allEntities;
 }
 
-function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits) {
-  const dirtyCount = Math.max(1, Math.floor(allEntities.length * CONFIG.dirtyFraction));
+function createBatches(allEntities: Entity[], dirtyFraction: number) {
+  const dirtyCount = Math.max(1, Math.floor(allEntities.length * dirtyFraction));
   const candidatesByEntity = new Map(allEntities.map((entity) => [entity, { entity, cost: 1 }]));
 
   // Each ancestor step adds an upward visit here and a descendant visit at the ancestor.
@@ -150,80 +135,34 @@ function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits) {
     lightest.cost += candidate.cost;
   }
 
-  // Fill short batches with cheap nodes so every frame dirties the same count.
-  let fillerIndex = candidates.length - 1;
+  // Changed reports a node only once, so fill short batches with distinct cheap nodes.
   for (const batch of batches) {
-    while (batch.entities.length < dirtyCount) {
-      batch.entities.push(candidates[fillerIndex].entity);
-      fillerIndex = fillerIndex > 0 ? fillerIndex - 1 : candidates.length - 1;
+    for (let i = candidates.length - 1; batch.entities.length < dirtyCount; i--) {
+      const entity = candidates[i].entity;
+      if (!batch.entities.includes(entity)) batch.entities.push(entity);
     }
   }
-  const dirtyBatches = batches.map((batch) => batch.entities);
-
-  let dirtyBatchIndex = 0;
-  let frame = 0;
-
-  return () => {
-    const dirtyBatch = dirtyBatches[dirtyBatchIndex];
-
-    for (let i = 0; i < dirtyBatch.length; i++) {
-      const entity = dirtyBatch[i];
-      entity.set(Value, { value: (frame + entity.id()) % 65 });
-    }
-
-    dirtyBatchIndex = (dirtyBatchIndex + 1) % dirtyBatches.length;
-    frame++;
-  };
+  return batches.map((batch) => batch.entities);
 }
 
-function createPropagateSystem({ ChildOf, Value, TotalValue }: Traits) {
-  const Changed = createChanged();
-
-  const collectAncestorSum = (entity: Entity) => {
-    let sum = 0;
-    let current = entity.targetFor(ChildOf);
-    while (current) {
-      sum += current.get(Value)!.value;
-      current = current.targetFor(ChildOf);
-    }
-    return sum;
-  };
-
-  const propagate = (world: World, entity: Entity, ancestorSum: number) => {
-    const total = ancestorSum + entity.get(Value)!.value;
-
-    if (entity.has(TotalValue)) {
-      entity.set(TotalValue, { value: total });
-    }
-
-    for (const child of world.query(ChildOf(entity))) {
-      propagate(world, child, total);
-    }
-  };
-
-  return ({ world }: { world: World }) => {
-    for (const entity of world.query(Changed(Value))) {
-      propagate(world, entity, collectAncestorSum(entity));
-    }
-  };
-}
-
-export function createSceneGraphContext(): SceneGraphContext {
+export function createSceneGraph(dirtyFraction: number) {
   const world = createWorld();
-  const traits = createTraits();
-  const allEntities = buildGraph(world, traits);
-  const dirty = createDirtySystem(allEntities, traits);
-  const propagate = createPropagateSystem(traits);
+  const batches = createBatches(buildGraph(world), dirtyFraction);
+  // The initial Changed batch contains every spawned node. Start with their totals up to date.
+  propagateTotals(world);
+  return { world, batches, frames: 0 };
+}
 
-  return {
-    world,
-    dirty,
-    propagate,
-    snapshot: () => {
-      let sum = 0;
-      for (const entity of world.query(traits.TotalValue))
-        sum += entity.get(traits.TotalValue)!.value;
-      return sum;
-    },
-  };
+export function checkTotals(world: World) {
+  let sum = 0;
+  for (const entity of world.query(TotalValue)) {
+    let expected = entity.get(Value)!.value;
+    for (let parent = entity.targetFor(ChildOf); parent; parent = parent.targetFor(ChildOf)) {
+      expected += parent.get(Value)!.value;
+    }
+    const total = entity.get(TotalValue)!.value;
+    assert.equal(total, expected);
+    sum += total;
+  }
+  return sum;
 }
