@@ -205,6 +205,17 @@ const store = {
 
 Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. [`tables()`](../query/introduction.md#whole-tables) hands out the arrays of table traits directly. For a sparse trait, a tuple cursor's `array` and `offset` in `each` give the array and where the entity's tuple starts. Records still hold ordinary numbers and tuples.
 
+For a tuple too long to write out, give its length and what each element starts at, as in `i32.tuple(127)` or `f32.shared.tuple(count, 1)`. The length is fixed like any tuple's and can be a number the code works out. Such a tuple is typed as `number[]`, and its cursor has `at`, `set`, `read`, `write`, `array` and `offset` but no property for each element.
+
+```js
+const NEIGHBORS = 64
+const Links = trait({ near: i32.tuple(2 * NEIGHBORS - 1, -1) })
+
+world.query(Links).each(({ near }) => {
+  for (let i = 0; i < near.at(0); i++) near.set(i + 1, -1)
+})
+```
+
 Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before a structural change, which can replace it.
 
 > [!NOTE]

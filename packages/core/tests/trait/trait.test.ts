@@ -3,6 +3,7 @@ import {
   createChanged,
   createWorld,
   f32,
+  i32,
   f64,
   Read,
   record,
@@ -536,6 +537,47 @@ describe('Trait', () => {
       });
 
       expect(body.get(Body)).toEqual({ position: [11, 22, 3], rotation: [0, 1, 0, 0] });
+    });
+
+    it('declares a tuple by a length the code works out', () => {
+      const SLOTS = 64;
+      const Links = trait({ near: i32.tuple(2 * SLOTS - 1, -1), weight: f32.shared.tuple(SLOTS) });
+      const changed = vi.fn();
+      world.onChange(Links, changed);
+      const plain = world.spawn(Links);
+      const given = world.spawn(Links({ near: Array(127).fill(5) }));
+      changed.mockClear();
+
+      expectTypeOf(plain.get(Links)!.near).toEqualTypeOf<number[]>();
+      expect(plain.get(Links)!.near).toEqual(Array(127).fill(-1));
+      expect(plain.get(Links)!.weight).toEqual(Array(64).fill(0));
+      expect(given.get(Links)!.near).toEqual(Array(127).fill(5));
+
+      world.query(Links, Self).each(({ near, weight }, entity) => {
+        if (entity !== plain) return;
+        expectTypeOf(near.at(3)).toEqualTypeOf<number>();
+        expectTypeOf(near.read()).toEqualTypeOf<number[]>();
+        // An element is reached by its index as a value, whatever the length.
+        for (let i = 0; i < 127; i++) near.set(i, near.at(i) + i);
+        weight.write(Array(64).fill(0.5));
+        expect(near.array[near.offset + 126]).toBe(125);
+        expect(near.read().length).toBe(127);
+        // @ts-expect-error A tuple declared by length names no element.
+        expect(near.$0).toBeUndefined();
+        expect(() => near.at(127)).toThrow('[TUPLE_INDEX]');
+        // @ts-expect-error A tuple cursor is not an array.
+        expect(() => near[0]).toThrow('[TUPLE_CURSOR]');
+      });
+
+      expect(plain.get(Links)!.near[126]).toBe(125);
+      expect(plain.get(Links)!.weight).toEqual(Array(64).fill(0.5));
+      expect(changed.mock.calls).toEqual([[plain]]);
+      // One typed column holds every entity's tuple.
+      for (const [links, table] of world.query(Links).tables()) {
+        expect(links.near).toBeInstanceOf(Int32Array);
+        expect(links.near.length).toBeGreaterThanOrEqual(table.count * 127);
+      }
+      expect(() => i32.tuple(0)).toThrow(RangeError);
     });
 
     it('writes tuple elements in each and detects changes per element', () => {

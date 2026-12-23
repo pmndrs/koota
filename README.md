@@ -1826,6 +1826,17 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Use the arrays right away, since a later structural change can replace them.
 
+For a tuple too long to write out, give its length and what each element starts at, as in `i32.tuple(127)` or `f32.shared.tuple(count, 1)`. The length is fixed like any tuple's and can be a number the code works out. Such a tuple is typed as `number[]`, and its cursor has `at`, `set`, `read`, `write`, `array` and `offset` but no property for each element.
+
+```js
+const NEIGHBORS = 64
+const Links = trait({ near: i32.tuple(2 * NEIGHBORS - 1, -1) })
+
+world.query(Links).each(({ near }) => {
+  for (let i = 0; i < near.at(0); i++) near.set(i + 1, -1)
+})
+```
+
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 

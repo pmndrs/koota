@@ -130,6 +130,7 @@ actions(world).spawnPlayer()
 
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
 - `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. A large array starts partway into its buffer, so pass the array itself on, not its `buffer`. `setColumnStagger(false)` before spawning starts every array at its buffer, at the cost of slower row walks over large tables. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
+- Declare a long numeric tuple by length with `i32.tuple(length, fill)` or `i32.shared.tuple(length, fill)`. It is typed as `number[]` and its cursor has `at`, `set`, `read`, `write`, `array` and `offset` but no `$0` properties.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
 - Plain traits start in tables. Each world moves a trait to sparse storage by itself when its removals keep coming, or when tags split entities into many small tables. It stays sparse until a `tables()` request or a reset. Leave storage undeclared by default, and declare a trait sparse when it is known to come and go.

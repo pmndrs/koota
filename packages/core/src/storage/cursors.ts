@@ -8,7 +8,7 @@ import { $pages, createPage } from './stores';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
 /** What a cursor needs to know of a field's column. The array names the kind of array it is. */
-type CursorColumn = { growing: boolean; narrows: boolean; array: string };
+type CursorColumn = { growing: boolean; narrows: boolean; array: string; named: boolean };
 
 /**
  * What each source compiled to, by its text. Traits whose cursors come to the same source share
@@ -92,6 +92,8 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       growing: table && numeric,
       narrows: numeric && field.array !== Float64Array,
       array: numeric ? field.array.name : 'Array',
+      // A tuple declared by its length has too many elements to name each one.
+      named: !(numeric && field.sized),
     };
   });
   // No schema field can shadow an internal slot, including fields that begin with dollars.
@@ -142,7 +144,12 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       return { init: init.join(' '), seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
     },
     createCopy() {
-      Copy ??= compileCopyClass(keys, strides, prefix);
+      Copy ??= compileCopyClass(
+        keys,
+        strides,
+        columns.map((column) => column.named),
+        prefix
+      );
       return new Copy();
     },
     readCopy(ctx, index, store, copy) {
@@ -330,7 +337,12 @@ function compileCursorSetClass(
  * The values sit past the fifth slot, clear of the slots a walk writes on its row cursors for
  * every entity. V8 would otherwise load a value there again for each one.
  */
-function compileCopyClass(keys: string[], strides: number[], prefix: string): new () => object {
+function compileCopyClass(
+  keys: string[],
+  strides: number[],
+  named: boolean[],
+  prefix: string
+): new () => object {
   const bound = new Map<string, unknown>();
   const slots = [0, 1, 2, 3, 4].map((pad) => hidden(`${prefix}pad${pad}`, '0'));
   strides.forEach((stride, k) =>
@@ -343,6 +355,7 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
         bound,
         'Array',
         strides[k],
+        named[k],
         `this.${prefix}a`,
         '',
         prefix,
@@ -409,6 +422,7 @@ function compileLookupClass(
         bound,
         kind === 'write' ? owner : columns[k].array,
         stride,
+        columns[k].named,
         `this.${prefix}a[this.${prefix}p]`,
         `this.${prefix}b`,
         prefix,
@@ -486,6 +500,7 @@ function ensureTupleClass(
   bound: Map<string, unknown>,
   separate: string,
   stride: number,
+  named: boolean,
   column: string,
   base: string,
   prefix: string,
@@ -493,6 +508,8 @@ function ensureTupleClass(
   narrows = false,
   then = ''
 ) {
+  if (!named)
+    return ensureSizedTupleClass(bound, separate, stride, column, base, prefix, kind, narrows, then);
   const elements = Array.from({ length: stride }, (_, e) => e);
   const index = (e: number | string) => (base === '' ? `${e}` : e === 0 ? base : `${base} + ${e}`);
   const put = (e: number | string) =>
@@ -568,6 +585,80 @@ function ensureTupleClass(
   return name;
 }
 
+/**
+ * The tuple cursor of a tuple declared by its length. It has the methods of any tuple cursor and
+ * no accessor for each element, so a tuple of any length gives it the same few properties. Its
+ * copies loop over the elements, since writing each one out would make a function too large for
+ * V8 to inline.
+ */
+function ensureSizedTupleClass(
+  bound: Map<string, unknown>,
+  separate: string,
+  stride: number,
+  column: string,
+  base: string,
+  prefix: string,
+  kind: CursorKind | 'read',
+  narrows: boolean,
+  then: string
+) {
+  const index = base === '' ? 'i' : `${base} + i`;
+  const check = assertsEnabled
+    ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
+    : '';
+  const locals = `var p = ${column}, b = ${base === '' ? '0' : base}`;
+  const members = [
+    `array: { get: function () { return ${column}; } },`,
+    `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
+    `at: { value: function (i) { ${check} return ${column}[${index}]; } },`,
+    `read: { value: function (out) {
+      ${locals};
+      if (out === undefined) out = new Array(${stride});
+      for (var e = 0; e < ${stride}; e++) out[e] = p[b + e];
+      return out;
+    } },`,
+  ];
+  if (kind !== 'read') {
+    const put =
+      kind === 'write'
+        ? `var p = ${column}, n = ${index}; ${trackedWrite('p[n]', 'v', then, narrows)}`
+        : `${column}[${index}] = v;`;
+    const store =
+      kind === 'write'
+        ? `n = b + e; x = v[e]; ${trackedWrite('p[n]', 'x', 'd = true;', narrows)}`
+        : 'p[b + e] = v[e];';
+    members.push(
+      `set: { value: function (i, v) { ${check} ${put} } },`,
+      `write: { value: function (v) {
+      ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
+      for (var e = 0; e < ${stride}; e++) { ${store} }
+      ${kind === 'write' ? `if (d) { ${then} }` : ''}
+    } },`
+    );
+  }
+  // The first index stands for them all, so the mistake is named without a member for each.
+  if (assertsEnabled) {
+    const misuse = `function () { throw new TypeError('Koota: [TUPLE_CURSOR] A tuple field hands out a cursor, not an array. Use at(index) and set(index, value), or copy the tuple with read().'); }`;
+    members.push(`0: { get: ${misuse}, set: ${misuse} },`);
+  }
+  const slots = [
+    hidden(`${prefix}a`, 'a'),
+    hidden(`${prefix}c`, 'c'),
+    hidden(`${prefix}pad`, '0'),
+    hidden(`${prefix}b`, '0'),
+    hidden(`${prefix}p`, '0'),
+  ];
+  const source = `${JSON.stringify(separate)};
+    function Tuple(c, a) { ${slots.join(' ')} Object.preventExtensions(this); }
+    Object.defineProperties(Tuple.prototype, { ${members.join('\n      ')} });
+    return Tuple;`;
+  const Tuple = compileOnce(source);
+  let name = tupleNames.get(Tuple);
+  if (name === undefined) tupleNames.set(Tuple, (name = `T${tupleNames.size}`));
+  bound.set(name, Tuple);
+  return name;
+}
+
 function createCursorClassSource(
   bound: Map<string, unknown>,
   Cursor: string,
@@ -597,6 +688,7 @@ function createCursorClassSource(
         bound,
         kind === 'write' ? owner : columns[k].array,
         strides[k],
+        columns[k].named,
         `this.${prefix}a`,
         `this.${prefix}b`,
         prefix,
