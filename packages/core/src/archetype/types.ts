@@ -1,6 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
-import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
+import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 
 /**
  * The entities that hold the same table traits, packed into adjacent rows. The archetype owns
@@ -33,8 +33,8 @@ export type Archetype = {
   readerSlots: number[] | null | undefined;
   /** Storage's columns for those traits. Every row here indexes each of them. */
   columns: ColumnSet;
-  /** The first order in which a spawn named just these table traits, with its writer. */
-  spawnList: SpawnList | undefined;
+  /** The compiled writer of new rows and the order it takes the values of its traits in. */
+  writer: { instances: TraitInstance[]; write: RowWriter } | undefined;
   /**
    * Its entities in row order. The row of a dying entity stays until it is released. The first
    * archetype of a world lists the entities that hold no table trait.
@@ -99,22 +99,21 @@ export type ArchetypeSpace = {
 };
 
 /** Places a row for an already matched list of table traits and advances their versions. */
-export type SpawnWriter = (
+export type RowWriter = (
   graph: ArchetypeGraph,
   entity: Entity,
   eid: number,
   configs: ConfigurableTrait[]
 ) => void;
 
-/** Distinct plain traits in the order a spawn named them, and where an entity with them is placed. */
-export type SpawnList = {
-  traits: Trait[];
+/** Distinct plain traits in the order they were named, and where an entity with them is placed. */
+export type TraitPlacement = {
   /** The world's instance of each trait. */
   instances: TraitInstance[];
   /** The archetype that holds the table traits of the list. */
   archetype: Archetype;
   /** Other orders and lists with sparse traits use the individual trait writers. */
-  write: SpawnWriter | undefined;
+  write: RowWriter | undefined;
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
@@ -144,12 +143,10 @@ export type ArchetypeGraph = {
    */
   retired: number[];
   /**
-   * The lists of traits that spawns have resolved. A list sits in the slot a hash of its trait ids
-   * picks, and a later list replaces it there. The length is a power of two.
+   * Advances when a trait enters or leaves the tables or its columns are replaced. Whoever keeps a
+   * trait placement keeps the layout it was found under, and finds it again once they differ.
    */
-  spawnLists: (SpawnList | undefined)[];
-  /** The list in spawnLists that the last spawn of plain traits matched. */
-  lastSpawnList: SpawnList | undefined;
+  layout: number;
   /** Called with each archetype when it is created. */
   created: ((archetype: Archetype) => void)[];
   /** Archetype count that triggers a fragmentation review when reached. */

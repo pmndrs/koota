@@ -1,5 +1,4 @@
 import { IncompatibleEdit, worldRef } from '../replace';
-import { clearSpawnLists } from '../archetype/spawn-list';
 import { sharedSpace } from '../archetype/space';
 import type { ArchetypeSpace } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
@@ -209,9 +208,9 @@ function prepareTraitReplacement(
       for (const node of ctx.archetypes.nodes) {
         if (!node.instances.includes(instance)) continue;
         node.columns = createColumnSet(node.instances);
-        node.spawnList = undefined;
+        node.writer = undefined;
       }
-      clearSpawnLists(ctx.archetypes);
+      ctx.archetypes.layout++;
       retireQueryLookups(ctx);
     }
   };

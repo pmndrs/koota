@@ -2,7 +2,7 @@ import { createArchetypeGraph } from '../archetype/graph';
 import { requestGraphFragmentationReview } from '../trait/promotion';
 import { initRowPage } from '../archetype/rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
-import { clearSpawnLists } from '../archetype/spawn-list';
+import { createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
@@ -158,6 +158,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     deferDepth: 0,
     scopeDepth: 0,
     writeBatch: createWriteBatch(),
+    spawnPlans: createSpawnPlans(),
     settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
@@ -594,6 +595,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.round = 0;
     ctx.systemRounds = [];
     if (recreate) {
+      ctx.spawnPlans = createSpawnPlans();
       // A world with ids of its own starts over with a space of its own.
       ctx.archetypes = createArchetypeGraph(
         shared ? sharedSpace : createArchetypeSpace(),
@@ -611,9 +613,10 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       graph.byKey.clear();
       graph.created.length = 0;
       graph.marked.length = 0;
-      clearSpawnLists(graph);
       graph.leaving = undefined;
       graph.leavingId = -1;
+      ctx.spawnPlans.last = undefined;
+      ctx.spawnPlans.slots.fill(undefined);
       const batch = ctx.writeBatch;
       batch.traits.length = 0;
       batch.flipped.length = 0;

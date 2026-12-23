@@ -49,30 +49,60 @@ export function addIdentifierPair(
   const scope =
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
   const ownerMap = getIdentifierOwners(index, scope);
-  const owners = ownerMap.get(pair.target);
-  if (!canClaimIdentifier(ctx, entity, pair, owners)) return;
+  if (!canClaimIdentifier(ctx, entity, pair, ownerMap.get(pair.target))) return;
+  if (previous === undefined) return takeIdentifier(ctx, entity, data, pair, scope, batch);
 
-  if (previous !== undefined) releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
+  releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
+  recordIdentifierOwner(index, entity, pair, scope);
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, false);
+  notifyReplacedTarget(entity, batch, data, previous);
+  notifyTraitAdded(entity, batch, data, pair.target);
+}
+
+/**
+ * Gives an entity that holds no key one it was found free to claim. Nobody is told when the
+ * identifier has no query or subscriber.
+ */
+export function takeIdentifier(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  pair: IdentifierPair,
+  scope: Entity | undefined,
+  batch: WriteBatch | undefined
+) {
+  recordIdentifierOwner(instance.identifier!, entity, pair, scope);
+  holdTraitMembership(getEntityId(entity), instance);
+  if (instance.quiet && instance.identifier!.queries.size === 0) return;
+  // The identifier's trait reconciles with the other traits of a batch.
+  const alone = batch === undefined;
+  if (!alone) batch.traits[batch.traitCount++] = instance;
+  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, instance, pair, undefined, alone);
+  notifyTraitAdded(entity, batch, instance, pair.target);
+}
+
+/** Writes the mapping in both directions. */
+function recordIdentifierOwner(
+  index: IdentifierIndex,
+  entity: Entity,
+  pair: IdentifierPair,
+  scope: Entity | undefined
+) {
+  const eid = getEntityId(entity);
+  const key = pair.target;
+  const ownerMap = getIdentifierOwners(index, scope);
   if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
   // An exclusive key that passed the check is free or reserved, for this entity or by a command
   // that never claimed it.
-  if (owners === undefined || pair.identifier[$internal].exclusive) {
-    ownerMap.set(pair.target, entity);
-  } else {
-    addSharedIdentifierOwner(index, entity, pair.target, owners);
-  }
-  page[eid & 1023] = pair.target;
-  let joins = previous === undefined;
-  if (joins) holdTraitMembership(eid, data);
-  // The identifier's trait reconciles with the other traits of a batch.
-  if (batch !== undefined && joins) {
-    batch.traits[batch.traitCount++] = data;
-    joins = false;
-  }
+  const owners = pair.identifier[$internal].exclusive ? undefined : ownerMap.get(key);
+  if (owners === undefined) ownerMap.set(key, entity);
+  else addSharedIdentifierOwner(index, entity, key, owners);
+  (index.targets[eid >>> 10] ??= [])[eid & 1023] = key;
+}
 
-  reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, joins);
-  if (previous !== undefined) notifyReplacedTarget(entity, batch, data, previous);
-  notifyTraitAdded(entity, batch, data, pair.target);
+/** The owners of the keys in a scope, without making room for a scope that has none. */
+export function findIdentifierOwners(index: IdentifierIndex, scope: Entity | undefined) {
+  return scope === undefined ? index.owners : index.scopes!.get(scope);
 }
 
 /**

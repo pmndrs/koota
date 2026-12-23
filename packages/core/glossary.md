@@ -4,7 +4,7 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[World](src/world/)**. The runtime context that owns a set of entities and their data. Worlds can share trait definitions. Each query runs against one world. By default, worlds share a page table that maps entity pages to their owners. An isolated world has its own page table and entity ID space.
 
-**[Entity](src/entity/)**. An entity is both an identity in a world and a handle for accessing its data. Its identity stays the same as its traits and relations change.
+**[Entity](src/entity/)**. An entity is both an identity in a world and a handle for accessing its data. Its identity stays the same as its traits and relations change. A spawn gives a new entity everything it names at once. The entity domain works out a **plan** for each list of traits, pairs and states and reuses it for later spawns that name the same list. Each domain **prepares** its part while nothing can find the entity, then **commits** it once the entity has its row, so a spawn that fails leaves nothing behind.
 
 **[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. A **cursor** is a borrowed position on one entity’s row that reads and writes its fields in place, where a record is a copy of them. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
 

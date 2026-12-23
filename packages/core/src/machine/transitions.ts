@@ -238,6 +238,16 @@ function advanceMachineRevision(data: MachineInstance, eid: number) {
   revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
 }
 
+/** Makes the record of the first state while the entity is reserved. */
+export function prepareInitialState(
+  ctx: WorldContext,
+  entity: Entity,
+  state: TraitInstance,
+  value: unknown
+) {
+  state.context.add(ctx, getEntityId(entity), state.store, value);
+}
+
 /* The state record was initialized while the entity was reserved. */
 export function commitInitialState(
   ctx: WorldContext,

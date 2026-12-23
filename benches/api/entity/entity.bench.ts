@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, record, trait, type Entity } from 'koota';
+import { createWorld, identifier, record, relation, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -62,6 +62,45 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
 
     world.destroy();
   });
+
+  // Parts of a scene, sixteen to a parent, with and without a name of their own.
+  for (const named of [false, true]) {
+    bench(named ? 'spawn a named child' : 'spawn a child', function* () {
+      warmTraits();
+      const ChildOf = relation({ exclusive: true });
+      const Name = identifier({ scope: ChildOf });
+      const world = createWorld();
+      const parents = Array.from({ length: COUNT / 16 }, () => world.spawn());
+      const keys = Array.from({ length: 16 }, (_, i) => `part-${i}`);
+      const entities: Entity[] = [];
+
+      yield {
+        bench: () => {
+          for (let i = 0; i < COUNT; i++) {
+            const parent = ChildOf(parents[i >> 4]);
+            entities[i] = named
+              ? world.spawn(Position, Velocity, parent, Name(keys[i & 15]))
+              : world.spawn(Position, Velocity, parent);
+          }
+        },
+        after: () => {
+          for (let i = 0; i < COUNT; i++) entities[i].destroy();
+        },
+        snapshot: () => {
+          let spawned = 0;
+          for (let i = 0; i < COUNT; i++) {
+            const parent = parents[i >> 4];
+            if (entities[i].targetFor(ChildOf) !== parent) continue;
+            if (!named || world.lookup(parent, Name(keys[i & 15])) === entities[i]) spawned++;
+          }
+          assert.equal(spawned, COUNT);
+          return spawned;
+        },
+      };
+
+      world.destroy();
+    });
+  }
 
   bench('destroy entities with 3 traits', function* () {
     warmTraits();
