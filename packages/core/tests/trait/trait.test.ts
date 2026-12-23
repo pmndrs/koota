@@ -542,7 +542,7 @@ describe('Trait', () => {
     it('takes a numeric tuple of any length and names the elements of a short one', () => {
       const SLOTS = 64;
       const Links = trait({
-        near: i32(Array<number>(2 * SLOTS - 1).fill(-1)),
+        near: i32(Array(2 * SLOTS - 1).fill(-1)),
         weight: f32.shared(Array<number>(SLOTS).fill(0)),
         matrix: f32([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
         wide: f32([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]),

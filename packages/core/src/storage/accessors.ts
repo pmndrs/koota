@@ -18,9 +18,12 @@ import type {
  * Source that rejects a tuple value of another length, with assertions on. A shorter one would
  * leave elements unset and a longer one would be cut short.
  */
-export function tupleLengthCheck(value: string, stride: number, key: string) {
+function tupleLengthCheck(value: string, stride: number, key: string) {
   if (!assertsEnabled) return '';
-  return `if (${value}.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] ${key} takes a tuple of ${stride}. Received one of ' + ${value}.length + '.');`;
+  const message = JSON.stringify(
+    `Koota: [TUPLE_LENGTH] ${key} takes a tuple of ${stride}. Received one of `
+  );
+  return `if (${value}.length !== ${stride}) throw new RangeError(${message} + ${value}.length + '.');`;
 }
 
 /** Unrolls a statement for each tuple element, since the stride is fixed per trait. */
