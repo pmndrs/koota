@@ -242,11 +242,30 @@ The key is shared, and every call still queries the world passed to the system. 
 
 The plugin looks inside functions passed directly to top-level `system()` declarations. It recognizes earlier `const` definitions in the same file and direct named imports from relative files that declare their own traits and import only packages at runtime. It can reuse static terms in `query`, `queryFirst` and `select`. Dynamic relation targets, tracking readers and user predicates keep their original evaluation.
 
-In this example the callback only reads `velocity.x`, so the plugin can infer `R(Velocity)`. The walk can skip change detection for that input. A cursor passed to a helper, assigned to an alias or written through stays writable. Inference is limited to standalone walks on a direct query. If sparse storage could change the order, the callback must use only its row parameters and capture nothing.
+In this example the callback only reads `velocity.x`, so the plugin can infer `R(Velocity)`. The walk can skip change detection for that input. The plugin also infers `R` for a record the callback takes no argument for, for reads inside a nested function, for tuple elements read with `$0`, `at` or `read`, and for a callback passed by name when the function is declared in the same file. An ordered list is always an input, since the list reports its own edits.
+
+A record or a field made by a function counts when the function only writes out an object of numbers, as in `trait(() => ({ x: 0, y: 0 }))` or `{ size: () => ({ w: 1, h: 1 }) }`. Reading those numbers is a read.
+
+Inference covers a walk written out with its query or its selection, such as `world.query(A, B).each(...)` or `view.select(A).each(...)`. It also covers a view kept in a `const` when the code only walks it with `each` or reads its `length` or `first`. A term is then an input when every walk only reads it.
+
+A cursor passed to a helper, assigned to an alias or written through stays writable. So does a record that is an object of your own, such as a `Vector3` or an element, since the plugin cannot see what a method does to it. Write `R` yourself in those cases, and for views you read with `tables` or `get`. An inferred `R` acts like one you write, so a walk of sparse records may visit them a page at a time.
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
 
-Reading one scalar field from any other entity does not create a record in production. This applies to `entity.get(Stats)!.attack` and to the optional form `entity.get(Shield)?.block`. The rest of `get` is unchanged, and development builds still call it so its checks run.
+Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems, and to production builds. Development builds still call `get` so its checks run.
+
+```ts
+entity.get(Stats)!.attack // reads one number and creates no record
+entity.get(Shield)?.block // the same, or undefined without the trait
+entity.get(Position)!.value[0] // reads one element and copies no tuple
+const { x, y } = entity.get(Position)! // reads two fields
+const stats = entity.get(Stats)! // copies the fields used below
+return stats.attack - stats.defense
+```
+
+A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin.
+
+A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target in production. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.
 
 Spawning a fixed list of traits writes the values straight to storage in production, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written. A spawn that has to wait for a walk or a hook, or that places a sparse trait, still runs the regular way.
 
@@ -265,3 +284,5 @@ export const weigh = system((world) => {
 ```
 
 Use a separate `let` declaration initialized with a number at the top level of the system body. The plugin recognizes `+=`, `-=`, `*=`, `/=`, `++` and `--` inside synchronous `each` and `forEach` callbacks. Reassignment elsewhere or capture by another function leaves the variable alone.
+
+The optimized build keeps top-level `const` declarations. Vite 8 turns them into `var` by default, and V8 only treats a `const` as a fixed value when it compiles a function that reads it.

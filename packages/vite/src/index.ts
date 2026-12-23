@@ -48,6 +48,11 @@ export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin
         (optimize || environment.config.server.hmr !== false)
       );
     },
+    // Vite writes each top-level const as a var. V8 builds the value of a const into the code it
+    // compiles and has to load a var every time, which keeps it from inlining reads by entity.
+    outputOptions(options) {
+      if (optimize) return { ...options, topLevelVar: false };
+    },
     configureServer(server) {
       // Keep the reload local to the page or worker that requested it.
       server.environments.client.hot.on('koota:reload', (_, client) => {
@@ -76,14 +81,16 @@ export function koota({ optimize = false }: { optimize?: boolean } = {}): Plugin
       const hmr = this.environment.mode === 'dev' && this.environment.config.server.hmr !== false;
       // An edit can remove the last subscription from a module.
       const active = activeModules.has(id);
-      if (!code.includes('koota') && !(hmr && (active || code.includes('.on')))) return;
+      // A function can use the traits and relations of another module without naming koota.
+      const uses = optimize && /\.(?:get|query|queryFirst)\(/.test(code);
+      if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
 
       const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
       const imports = kootaImports(program);
       const output = new MagicString(code);
       let scope = '__koota';
       while (code.includes(scope)) scope += '_';
-      if (optimize && imports.hasWorldCallback && /query|\.(?:get|spawn)\b/.test(code)) {
+      if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
         const { optimizeSystems } = await import('./optimize.ts');
         await optimizeSystems(this, id, program, output, scope, imports);
       }

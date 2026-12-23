@@ -1324,7 +1324,7 @@ Create the world in a function. Calling `createWorld()` at module scope requires
 
 #### Optimizations
 
-Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, read fields without creating records, spawn without creating configs and optimize running totals.
+Use `koota({ optimize: true })` to [optimize systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. The plugin can reuse query keys, hoist callbacks, infer read-only inputs, copy only the fields a read uses, look up relation queries by target, spawn without creating configs and optimize running totals.
 
 ### Query tips for the curious
 

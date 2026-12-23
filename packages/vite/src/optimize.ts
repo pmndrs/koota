@@ -4,9 +4,10 @@ import { walk } from 'estree-walker';
 import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
-import { definition, importedDefinitions } from './definitions.ts';
+import { definition, importedDefinitions, namedFunctions } from './definitions.ts';
 import { projectReads, readPosition } from './projection.ts';
 import type { kootaImports } from './imports.ts';
+import { inspectGet } from './reads.ts';
 import { literalFields } from './spawns.ts';
 
 type Run = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -46,8 +47,21 @@ export async function optimizeSystems(
   let sequence = 0;
   const helpers = new Set<string>();
   const convertedForEach = new WeakMap<ESTree.CallExpression, boolean>();
-  const inputs = new WeakSet<ESTree.Argument>();
+  const inputs = new Set<ESTree.Argument>();
   const positional = new WeakSet<object>();
+  const parents = new WeakMap<Node, Node>();
+  walk(ast, {
+    enter(node, parent) {
+      if (parent) parents.set(node, parent);
+    },
+  });
+  /** Reads that already come from a cursor. */
+  const projected = new WeakSet<Node>();
+  /** The worlds given to systems and actions. */
+  const worlds = new WeakSet<Variable>();
+  /** Where each trait of this module is ready. An imported one is from the first statement on. */
+  const readyAt = new Map<string, number>();
+  const start = program.body.find((node) => node.type !== 'ImportDeclaration')?.start ?? 0;
 
   function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
     helpers.add(name);
@@ -80,12 +94,58 @@ export async function optimizeSystems(
     );
   }
 
+  /**
+   * How many arguments each gets for a term that hands no record of the row. A machine only
+   * filters. Every target a relation finds is one argument, and a Global is one for each trait
+   * of the world that holds data.
+   */
+  function handed(term: ESTree.Argument) {
+    const info = known(term);
+    if (info) return info.kind === 'machine' ? 0 : undefined;
+    if (term.type !== 'CallExpression' || !constant(term)) return;
+    if (known(term.callee)?.kind === 'relation') return 1;
+    if (imports.name(term.callee) !== 'Global') return;
+    let places = 0;
+    for (const trait of term.arguments) {
+      const held = known(trait);
+      if (held?.kind !== 'trait' || held.tag === undefined) return;
+      if (!held.tag) places++;
+    }
+    return places;
+  }
+
+  /** The function a name stands for, when the name is given one function and never another value. */
+  function namedFunction(node: ESTree.Argument) {
+    if (node.type !== 'Identifier') return;
+    const variable = variables.get(node);
+    const [declaration] = variable?.defs ?? [];
+    if (variable?.defs.length !== 1 || variable.references.some((ref) => ref.isWrite() && !ref.init))
+      return;
+    const value =
+      declaration.type === 'FunctionName'
+        ? declaration.node
+        : declaration.type === 'Variable' && declaration.parent.kind === 'const'
+          ? declaration.node.init
+          : undefined;
+    if (
+      (value?.type !== 'FunctionDeclaration' &&
+        value?.type !== 'ArrowFunctionExpression' &&
+        value?.type !== 'FunctionExpression') ||
+      value.async ||
+      value.generator
+    )
+      return;
+    return value as unknown as ESTree.ArrowFunctionExpression | ESTree.Function;
+  }
+
+  const analysis = { known, handed, variables, parents, projected };
+
   /** Makes a value once, ahead of the statement at start, and returns its name. */
   function liftTo(start: number, value: string) {
     let name = keys.get(value);
     if (!name) {
       name = prefix + sequence++;
-      output.appendLeft(start, `const ${name} = ${value};\n`);
+      output.appendLeft(start, `\nconst ${name} = ${value};\n`);
       keys.set(value, name);
     }
     return name;
@@ -152,14 +212,7 @@ export async function optimizeSystems(
   function system(run: Run, world: Variable, start: number) {
     if (!run.body) return;
     const lift = (value: string) => liftTo(start, value);
-    const parents = new WeakMap<Node, Node>();
     const walks = new WeakSet<Node>();
-    const projected = new WeakSet<Node>();
-    walk(run.body as unknown as Node, {
-      enter(node, parent) {
-        parents.set(node, parent ?? (run as unknown as Node));
-      },
-    });
 
     const query = (node: ESTree.CallExpression) => {
       const { callee } = node;
@@ -171,6 +224,10 @@ export async function optimizeSystems(
       );
     };
 
+    /**
+     * The call that makes a view: a query of the world or a selection of a view, kept in a const
+     * or not.
+     */
     function view(node: ESTree.Expression): ESTree.CallExpression | undefined {
       if (node.type === 'Identifier') {
         const declaration = variables.get(node)?.defs[0];
@@ -181,16 +238,17 @@ export async function optimizeSystems(
           declaration.node.init?.type !== 'CallExpression'
         )
           return;
-        node = declaration.node.init as unknown as ESTree.CallExpression;
+        const value = declaration.node.init as unknown as ESTree.CallExpression;
+        // A name has no value until its declaration is over, so the search only goes back.
+        if (value.end > node.start) return;
+        node = value;
       }
       if (node.type !== 'CallExpression' || node.optional) return;
       if (query(node) && method(node.callee) === 'query') return node;
       if (
         node.callee.type === 'MemberExpression' &&
         method(node.callee) === 'select' &&
-        node.callee.object.type === 'CallExpression' &&
-        query(node.callee.object) &&
-        method(node.callee.object.callee) === 'query'
+        view(node.callee.object as ESTree.Expression)
       )
         return node;
     }
@@ -211,11 +269,56 @@ export async function optimizeSystems(
       return result;
     }
 
+    /**
+     * A view kept under a name serves every walk of it. A term is an input when each walk only
+     * reads the term and nothing else is done with the name but to read the size of the view or
+     * its first entity, which hands out no record.
+     */
+    function keptReads(call: ESTree.CallExpression, declarator: Node | null) {
+      const variable = declarator?.type === 'VariableDeclarator' && variables.get(declarator.id);
+      if (!variable) return;
+      const terms = projection(call.arguments);
+      let read: ESTree.Argument[] | undefined;
+      for (const ref of variable.references) {
+        if (ref.init) continue;
+        const member = parents.get(ref.identifier as Node) as ESTree.Node | undefined;
+        if (
+          ref.isWrite() ||
+          member?.type !== 'MemberExpression' ||
+          (member.object as object) !== ref.identifier
+        )
+          return;
+        const name = method(member);
+        if ((name === 'length' || name === 'first') && readPosition(member as Node, parents))
+          continue;
+        const walked = parents.get(member as Node) as ESTree.Node | undefined;
+        if (
+          name !== 'each' ||
+          walked?.type !== 'CallExpression' ||
+          walked.callee !== member ||
+          walked.arguments.length !== 1 ||
+          parents.get(walked as unknown as Node)?.type !== 'ExpressionStatement'
+        )
+          return;
+        const [callback] = walked.arguments;
+        const fn =
+          callback.type === 'ArrowFunctionExpression' || callback.type === 'FunctionExpression'
+            ? callback
+            : namedFunction(callback);
+        if (!fn) return;
+        const found = new Set<ESTree.Argument>();
+        projectReads(output, fn, terms, analysis, { inputs: found, shared: true });
+        read = (read ?? terms).filter((term) => found.has(term));
+      }
+      for (const term of read ?? []) inputs.add(term);
+    }
+
     function visit(call: ESTree.CallExpression, parent: Node | null) {
       const { callee, arguments: args } = call;
       if (call.optional || callee.type !== 'MemberExpression' || !args.length) return;
       if (query(call)) {
         if (!args.every(constant)) return;
+        if (method(callee) === 'query') keptReads(call, parent);
         const terms = args
           .map((term) => (inputs.has(term) ? `${helper('Read')}(${text(term)})` : text(term)))
           .join(', ');
@@ -239,13 +342,26 @@ export async function optimizeSystems(
       const source = view(callee.object);
       if (!source) return;
       if (operation === 'select') {
+        if (args.every(constant)) keptReads(call, parent);
         for (const term of args) {
-          if (term.type === 'CallExpression' && constant(term))
+          if (inputs.has(term))
+            output.overwrite(term.start, term.end, lift(`${helper('Read')}(${text(term)})`));
+          else if (term.type === 'CallExpression' && constant(term))
             output.overwrite(term.start, term.end, lift(text(term)));
         }
         return;
       }
       const callback = args[0];
+      const direct = method(source.callee) === 'query';
+      // The terms of a walk written out with its query or its selection are its own to mark.
+      const owned = parent?.type === 'ExpressionStatement' && source === callee.object;
+      // A callback given by name is read for what it does with its arguments and left alone.
+      const named = args.length === 1 && operation === 'each' && owned && namedFunction(callback);
+      if (named)
+        projectReads(output, named, projection(source.arguments), analysis, {
+          inputs,
+          shared: true,
+        });
       if (
         args.length !== 1 ||
         !(
@@ -258,25 +374,23 @@ export async function optimizeSystems(
       const scope = scopes.acquire(callback as unknown as Node);
       if (!scope) return;
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
-      if (method(source.callee) === 'query') {
-        const analysis = { known, variables, parents, projected };
-        const standalone = parent?.type === 'ExpressionStatement' && source === callee.object;
-        if (operation === 'each')
-          projectReads(output, callback, projection(source.arguments), analysis, {
-            inputs: standalone ? inputs : undefined,
-            closed: scope.through.length === 0,
-          });
-        if (
-          operation === 'forEach' &&
-          callback.type === 'ArrowFunctionExpression' &&
-          standalone &&
-          callback.params.length <= 2 &&
-          callback.params.every((param) => param.type === 'Identifier') &&
-          projectReads(output, callback, source.arguments, analysis, { prefix: prefix + 'Row' })
-        ) {
-          convertedForEach.set(source, callback.params.length === 2);
-          output.overwrite(callee.property.start, callee.property.end, 'each');
-        }
+      // Only a walk of a query has its body changed. A selection is read for its inputs alone.
+      if (operation === 'each' && (direct || owned))
+        projectReads(output, callback, projection(source.arguments), analysis, {
+          inputs: owned ? inputs : undefined,
+          shared: !direct,
+        });
+      if (
+        direct &&
+        owned &&
+        operation === 'forEach' &&
+        callback.type === 'ArrowFunctionExpression' &&
+        callback.params.length <= 2 &&
+        callback.params.every((param) => param.type === 'Identifier') &&
+        projectReads(output, callback, source.arguments, analysis, { prefix: prefix + 'Row' })
+      ) {
+        convertedForEach.set(source, callback.params.length === 2);
+        output.overwrite(callee.property.start, callee.property.end, 'each');
       }
       // Keep closure state local to the call. In particular, never share scratch storage
       // between a nested walk and the callback it interrupted.
@@ -295,56 +409,6 @@ export async function optimizeSystems(
       output.move(callback.start, callback.end, start);
     }
 
-    /**
-     * Reads one scalar field of any entity without making its record. The receiver can be anything
-     * with a get, which the reader finds out when it runs.
-     */
-    function readField(call: ESTree.CallExpression) {
-      const node = call as unknown as Node;
-      const { callee, arguments: args } = call;
-      if (
-        projected.has(node) ||
-        call.optional ||
-        args.length !== 1 ||
-        callee.type !== 'MemberExpression' ||
-        method(callee) !== 'get' ||
-        callee.object.type === 'Super' ||
-        // World traits have a read of their own.
-        variables.get(callee.object) === world ||
-        // A parenthesized receiver starts later than the call.
-        callee.object.start !== call.start
-      )
-        return;
-      const member = parents.get(node);
-      if (
-        member?.type !== 'MemberExpression' ||
-        member.object !== node ||
-        member.computed ||
-        member.property.type !== 'Identifier' ||
-        // A chain that starts in the receiver decides whether get is called at all.
-        (callee.object as { type: string }).type === 'ChainExpression' ||
-        chained(callee.object)
-      )
-        return;
-      const field = member.property.name;
-      if (!known(args[0])?.fields?.has(field)) return;
-      const wrapper = parents.get(member);
-      const read = wrapper?.type === 'ChainExpression' ? wrapper : member;
-      if (!readPosition(read, parents) || (member as unknown as ESTree.Node).start !== call.start)
-        return;
-      const trait = text(args[0]);
-      const reader = lift(
-        `${trait}[${helper('$internal')}].createFieldReader(${trait}, ${JSON.stringify(field)}, ${!!member.optional})`
-      );
-      output.appendLeft(call.start, reader + '(');
-      output.overwrite(callee.object.end, (member as unknown as ESTree.Node).end, ')');
-    }
-
-    function chained(node: ESTree.Node): boolean {
-      if (node.type === 'MemberExpression') return node.optional || chained(node.object);
-      return node.type === 'CallExpression' && (node.optional || chained(node.callee));
-    }
-
     // Nested functions have their own lifetime. A query in one should stay there.
     walk(run.body as unknown as Node, {
       enter(node, parent) {
@@ -359,12 +423,6 @@ export async function optimizeSystems(
         if (node.type === 'CallExpression') visit(node as unknown as ESTree.CallExpression, parent);
       },
     });
-    // A field reader belongs to no call, so reads in nested functions use one too.
-    walk(run.body as unknown as Node, {
-      enter(node) {
-        if (node.type === 'CallExpression') readField(node as unknown as ESTree.CallExpression);
-      },
-    });
     if (run.body.type === 'BlockStatement') {
       for (const statement of run.body.body) {
         if (statement.type !== 'VariableDeclaration' || statement.kind !== 'let') continue;
@@ -373,6 +431,103 @@ export async function optimizeSystems(
           optimizeAccumulator(output, variable, parents, walks, positional, prefix + 'Sum');
       }
     }
+  }
+
+  /**
+   * Reads a record of any entity through a function made for the trait and for what the code uses
+   * of the record. The receiver can be anything with a get, which that function finds out when
+   * it runs.
+   */
+  function read(call: ESTree.CallExpression) {
+    const { callee, arguments: args } = call;
+    if (
+      projected.has(call as unknown as Node) ||
+      call.optional ||
+      args.length !== 1 ||
+      callee.type !== 'MemberExpression' ||
+      callee.computed ||
+      callee.property.type !== 'Identifier' ||
+      callee.property.name !== 'get' ||
+      callee.object.type === 'Super' ||
+      isWorld(callee.object) ||
+      // A chain that starts in the receiver decides whether get is called at all.
+      (callee.object as { type: string }).type === 'ChainExpression' ||
+      chained(callee.object)
+    )
+      return;
+    const info = known(args[0]);
+    if (info?.kind !== 'trait' || info.tag) return;
+    const use = inspectGet(call as unknown as Node, info, parents, variables);
+    const node = use?.node as unknown as ESTree.Node | undefined;
+    // A parenthesized part starts later than the read around it.
+    if (!use || !node || node.start !== call.start || callee.object.start !== call.start) return;
+    const trait = text(args[0]);
+    const pick = [use.pick, use.element].flatMap((part) =>
+      part === undefined ? [] : [', ' + JSON.stringify(part)]
+    );
+    // The reader falls back to the code as it is written here.
+    const written = `(entity) => entity${output.original.slice(callee.object.end, node.end)}`;
+    const reader = liftTo(
+      readyAt.get(trait) ?? start,
+      `${trait}[${helper('$internal')}].createEntityReader(${trait}, ${written}, ${use.optional}${pick.join('')})`
+    );
+    output.appendLeft(call.start, reader + '(');
+    output.overwrite(callee.object.end, node.end, ')');
+  }
+
+  /**
+   * Runs a query that names one target known as the code runs through a function made for its
+   * terms, which takes the world and the target. The target stays where it is and can hold code
+   * that is optimized in turn.
+   */
+  function queryByTarget(call: ESTree.CallExpression) {
+    const { callee, arguments: args } = call;
+    if (call.optional || callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier')
+      return;
+    const name = method(callee);
+    if (name !== 'query' && name !== 'queryFirst') return;
+    const dynamic = args.filter((term) => !constant(term));
+    const [pair] = dynamic;
+    if (
+      dynamic.length !== 1 ||
+      pair.type !== 'CallExpression' ||
+      pair.optional ||
+      pair.callee.type !== 'Identifier' ||
+      known(pair.callee)?.kind !== 'relation' ||
+      pair.arguments.length !== 1
+    )
+      return;
+    const [target] = pair.arguments;
+    if (/^(SpreadElement|SequenceExpression|Literal)$/.test(target.type)) return;
+    const relation = pair.callee.name;
+    const terms = args.map((term) => (term === pair ? `${relation}(target)` : text(term)));
+    // It is made where the last thing it names is ready.
+    let ready = readyAt.get(relation) ?? start;
+    for (const term of args) {
+      if (term === pair) continue;
+      walk(term as unknown as Node, {
+        enter(node) {
+          if (node.type === 'Identifier') ready = Math.max(ready, readyAt.get(node.name) ?? 0);
+        },
+      });
+    }
+    const site = liftTo(
+      ready,
+      `${relation}[${helper('$internal')}].createTargetQuery((target) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
+    );
+    output.overwrite(call.start, target.start, `${site}(${callee.object.name}, `);
+    output.overwrite(target.end, call.end, ')');
+  }
+
+  /** Reads of a world have a way of their own, so a reader would only be in between. */
+  function isWorld(node: ESTree.Expression) {
+    const variable = variables.get(node);
+    return !!variable && (worlds.has(variable) || variable.name === 'world');
+  }
+
+  function chained(node: ESTree.Node): boolean {
+    if (node.type === 'MemberExpression') return node.optional || chained(node.object);
+    return node.type === 'CallExpression' && (node.optional || chained(node.callee));
   }
 
   function candidate(value: ESTree.Expression, start: number) {
@@ -384,6 +539,7 @@ export async function optimizeSystems(
     const world = worldOf(run);
     // Direct eval cannot be proven safe by identifier resolution.
     if (!world || /\beval\b/.test(text(run))) return;
+    worlds.add(world);
     // Spawns come first, since the edits below attach to the text around the values.
     walk(run.body as unknown as Node, {
       enter(node) {
@@ -396,6 +552,7 @@ export async function optimizeSystems(
       system(run, world, start);
   }
 
+  const functions = namedFunctions(program);
   for (const statement of program.body) {
     if (
       statement.type === 'ExportDefaultDeclaration' &&
@@ -408,10 +565,23 @@ export async function optimizeSystems(
       if (init && id.type === 'Identifier') candidate(init, statement.start);
     for (const { id, init } of node.declarations) {
       if (!init || id.type !== 'Identifier') continue;
-      const value = definition(init, imports);
-      if (value) definitions.set(id.name, value);
+      const value = definition(init, imports, functions);
+      if (!value) continue;
+      definitions.set(id.name, value);
+      readyAt.set(id.name, statement.end);
     }
   }
+  // Neither of these has to know the world, so every function in the module can use them. What
+  // they call is made where its traits are ready, which is before anything can run a function
+  // that names the traits.
+  if (!/\beval\b/.test(output.original))
+    walk(ast, {
+      enter(node) {
+        if (node.type !== 'CallExpression') return;
+        read(node as unknown as ESTree.CallExpression);
+        queryByTarget(node as unknown as ESTree.CallExpression);
+      },
+    });
   if (helpers.size) {
     const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
     output.prepend(`import { ${names.join(', ')} } from "koota";\n`);

@@ -27,8 +27,8 @@ it.each(['production', 'development'])('reads fields of any entity in %s', async
   `;
   for (const optimize of [false, true]) {
     const { app, code } = await compile(source, undefined, optimize);
-    // One reader for each field that is read by entity, and none for the world's own trait.
-    expect(code.match(/createFieldReader\(/g)?.length ?? 0).toBe(optimize ? 4 : 0);
+    // One reader for each use of a trait by entity, and none for the world's own trait.
+    expect(code.match(/createEntityReader\(/g)?.length ?? 0).toBe(optimize ? 6 : 0);
     const world = core.createWorld();
     world.add(app.Clock);
     const attacker = world.spawn(app.Stats({ attack: 8 }));
@@ -65,8 +65,122 @@ it('reads fields in a typed module that has no query', async () => {
     export const Stats=trait({attack:5})
     export const attack=system((world, entity: Entity)=>entity.get(Stats)!.attack)
   `);
-  expect(code).toContain('createFieldReader(');
+  expect(code).toContain('createEntityReader(');
   const world = core.createWorld();
   expect(app.attack(world, world.spawn(app.Stats))).toBe(5);
   world.destroy();
+});
+
+// Each form is run as written and as compiled, for every kind of receiver below.
+const forms = [
+  'e.get(Body)',
+  'e.get(Body).mass',
+  'e.get(Body)?.mass',
+  'e?.get(Body).mass',
+  'e?.get(Body)?.mass ?? 7',
+  'e.get(Body).position',
+  'e.get(Body).position[1]',
+  'e.get(Body)?.position[1]',
+  'e.get(Body)?.position.length',
+  'e?.get(Body).position[1]',
+  'e.get(Body).position[3]',
+  'e.get(Body).position[i]',
+  '[...e.get(Body).position]',
+  'e.get(Body).position.map((x) => x * 2)',
+  'e.get(Body).toString()',
+  'e.get(Body).mass.toFixed(1)',
+  '(e.get(Body)).mass',
+  'e.get(Body).label',
+  'e.get(Body).list',
+  'e.get(Body).missing',
+  '(e.get(Body).mass = 3)',
+  'e.get(Body).mass++',
+  'delete e.get(Body).mass',
+  '!e.get(Body)',
+  'e.get(Point)',
+  'e.get(Point).x',
+  'e.get(Point).length()',
+  'e.get(Point)?.x',
+  'e.get(Marked)',
+  'e.get(Small).at',
+  'e.get(Body, {})',
+];
+const bodies = [
+  ...forms.map((form) => `return ${form}`),
+  'const { mass, position } = e.get(Body); return [mass, position]',
+  'const { mass: m, label = 2 } = e.get(Body); return [m, label]',
+  'const { position: [x, , z] } = e.get(Body); return x + z',
+  'const { mass, ...rest } = e.get(Body); return rest',
+  'const { mass, missing } = e.get(Body); return [mass, missing]',
+  'const {} = e.get(Body); return 1',
+  'const [x, y] = e.get(Body).position; return x - y',
+  'const body = e.get(Body); return body.mass + body.position[0]',
+  'const body = e.get(Body); if (!body) return 0; return body.mass',
+  'const body = e?.get(Body); return body === undefined ? 0 : body && body.mass',
+  'const body = e.get(Body); body.mass += 1; body.position[0]++; return [body.mass, body.position]',
+  'const body = e.get(Body); const kept = body; return [kept, body.mass]',
+  'const body = e.get(Body); return Object.keys(body)',
+  'const body = e.get(Body); return body.list.concat(body.mass)',
+  'const body = e.get(Body); return body.toString() + body.mass',
+  'let body = e.get(Body); const { mass } = body; body = { mass: 1 }; return mass + body.mass',
+  'const body = e.get(Body); const read = () => body.mass; change(e); return [read(), e.get(Body).mass]',
+  'const point = e.get(Point); point.x = 5; return e.get(Point).x',
+  'let sum = 0; for (const x of e.get(Body).position) sum += x; return sum',
+];
+
+it.each(['production', 'development'])('reads what the code uses in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const traits = `
+    import {trait, f32} from 'koota'
+    class Vector { x = 1; length() { return Math.abs(this.x) } }
+    export const Body=trait({mass:2, position:[1, 2, 3] as const, label:'a', list:()=>[1]})
+    export const Point=trait(()=>new Vector()), Small=trait({at:f32([1, 2]), size:f32(4)}), Marked=trait()
+  `;
+  const source = `
+    import {Body, Point, Small, Marked} from './traits'
+    export {Body, Point, Small, Marked}
+    const change = (e) => e.set(Body, {mass: 40})
+    ${bodies.map((body, i) => `export function read${i}(e, i) { ${body} }`).join('\n')}
+  `;
+  const compile = compileWith(core);
+  const run = async (optimize: boolean) => {
+    const { app, code } = await compile(source, traits, optimize);
+    expect(code.includes('createEntityReader(')).toBe(optimize);
+    const world = core.createWorld();
+    const attempt = (read: (e: unknown, i: number) => unknown, e: unknown) => {
+      try {
+        return structuredClone(read(e, 1));
+      } catch (error) {
+        return (error as Error).constructor.name;
+      }
+    };
+    const results = bodies.map((_, i) => {
+      const read = app[`read${i}`];
+      const full = world.spawn(app.Body({ mass: 8, position: [4, 5, 6] }), app.Point, app.Small);
+      const other = world.spawn(app.Marked);
+      const map = new Map<unknown, unknown>([[app.Body, { mass: 9, position: [7, 8, 9], list: [] }]]);
+      return [full, other, map, undefined, null].map((e) => attempt(read, e));
+    });
+    return { app, world, results };
+  };
+  const [written, compiled] = [await run(false), await run(true)];
+  bodies.forEach((body, i) => expect(compiled.results[i], body).toEqual(written.results[i]));
+  // The trait leaves the tables of one world while the other keeps it there.
+  const { app, world } = compiled;
+  const kept = world.spawn(app.Body({ mass: 3 }));
+  const busy = core.createWorld();
+  const moving = busy.spawn(app.Body({ position: [6, 5, 4] }));
+  for (let i = 0; i < 200; i++) {
+    moving.remove(app.Body);
+    expect(app.read2(moving)).toBeUndefined();
+    moving.add(app.Body({ mass: i, position: [i, 0, 1] }));
+    expect(app.read1(moving)).toBe(i);
+    expect(app.read0(moving)).toEqual({ mass: i, position: [i, 0, 1], label: 'a', list: [1] });
+    expect(app.read0(kept)).toEqual({ mass: 3, position: [1, 2, 3], label: 'a', list: [1] });
+  }
+  busy.destroy();
+  world.destroy();
+  written.world.destroy();
 });

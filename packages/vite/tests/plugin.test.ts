@@ -119,6 +119,24 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('keeps a top-level const in an optimized build', async () => {
+    for (const optimize of [false, true]) {
+      const result = await build({
+        ...config,
+        plugins: [koota({ optimize })],
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry: join(root, 'move.ts'), formats: ['es'] },
+          rolldownOptions: { external: ['koota'] },
+        },
+      });
+      const [bundle] = [result].flat();
+      if (!('output' in bundle)) throw new Error('Expected a bundle');
+      expect(bundle.output[0].code).toMatch(optimize ? /const P = / : /var P = /);
+    }
+  });
+
   it('does not include the runtime in a production build', async () => {
     const result = await build({
       ...config,

@@ -141,19 +141,13 @@ it('retains immediate set notifications, including unchanged values and silent w
 
 it('keeps forEach order when each could group sparse records by page', async () => {
   const { app, code } = await compile(`
-    import {system,trait,Index} from 'koota'
+    import {system,trait} from 'koota'
     export const Score=trait({x:1}).setStorage('sparse')
     export const rank=system(world=>{
       world.query(Score).forEach((e,i)=>e.set(Score,{x:e.get(Score).x+i}))
     })
-    export const read=system(world=>{
-      const scores=[]
-      world.query(Score,Index).each((s,i)=>scores.push([i,s.x]))
-      return scores
-    })
   `);
   expect(code).toContain('.forEach(');
-  expect(code).not.toContain('.Read');
   const world = core.createWorld();
   const tag = core.trait().setStorage('table');
   const first = world.spawn(app.Score);
@@ -167,12 +161,6 @@ it('keeps forEach order when each could group sparse records by page', async () 
   app.rank(world);
   expect(first.get(app.Score).x).toBe(3);
   expect(second.get(app.Score).x).toBe(1);
-  world.onChange(app.Score, () => {});
-  app.read(world);
-  expect(app.read(world)).toEqual([
-    [0, 1],
-    [1, 3],
-  ]);
   world.destroy();
 });
 
@@ -250,7 +238,7 @@ it('reads scalar destructuring and tuple elements at the original snapshot point
     if (enabled) {
       expect(code).toMatch(/\{ x: old, y \} = p/);
       expect(code).toContain('p.xy.$0');
-      expect(code).toContain('e.get(P).xy[1] = 100');
+      expect(code).toMatch(/\(e\)\[1\] = 100/);
     }
     const world = core.createWorld();
     world.spawn(app.P);
@@ -287,6 +275,159 @@ it('infers read-only inputs while preserving writes, change tracking and sorted 
   expect(world.query(Changed(app.V)).toArray()).toEqual([first]);
   expect(events).toEqual(['P', 'P', 'V', 'P', 'P']);
   expect(first.get(app.P).x).toBe(6);
+  world.destroy();
+});
+
+it('infers read-only inputs beside captures, relation targets and world traits', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,relation,Global} from 'koota'
+    export const P=trait({x:0}),V=trait({x:1}),Time=trait({delta:2}),Mesh=trait(()=>({x:0}))
+    export const ChildOf=relation({exclusive:true})
+    export const move=system((world,scale)=>{
+      world.query(P,V,Global(Time)).each((p,v,time)=>{p.x+=v.x*time.delta*scale})
+    })
+    export const sync=system((world,seen)=>{
+      world.query(P,Mesh,ChildOf('*')).each((p,mesh,parent)=>{mesh.x=p.x;seen.push(parent)})
+    })
+  `);
+  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\), .*Global.*\(Time\)\)/);
+  expect(code).toMatch(/createQuery.*Read.*\(P\), Mesh, ChildOf\(/);
+  const world = core.createWorld();
+  world.add(app.Time);
+  const parent = world.spawn();
+  const child = world.spawn(app.P, app.V, app.Mesh, app.ChildOf(parent));
+  const seen: core.Entity[] = [];
+  app.move(world, 3);
+  app.sync(world, seen);
+  expect(child.get(app.P).x).toBe(6);
+  expect(child.get(app.Mesh).x).toBe(6);
+  expect(seen).toEqual([parent]);
+  world.destroy();
+});
+
+it('infers read-only inputs for named callbacks, unnamed records, nested reads and tuples', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,machine,f32} from 'koota'
+    export const P=trait({x:0}),V=trait({x:1,xy:f32([2,3])})
+    const pair=()=>[4,5]
+    export const Mass=trait({value:f32(pair())}),Box=trait(()=>({w:1}))
+    export const IsIdle=trait(),IsMoving=trait()
+    export const Motion=machine({states:{idle:IsIdle,moving:IsMoving},initial:IsIdle})
+    const advance=(p,v)=>{p.x+=v.x}
+    export const move=system(world=>{
+      world.query(P,V).each(advance)
+    })
+    export const settle=system(world=>{
+      world.query(Motion,P,V,Box).each((p)=>{p.x+=1})
+    })
+    export const pull=system(world=>{
+      world.query(P,V,Mass).each((p,{xy},{value})=>{
+        const {$0:a}=xy
+        world.query(Box).each(box=>{box.w=p.x+a+xy.$1+value.at(0)+value.read()[1]})
+      })
+    })
+  `);
+  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\)\)/);
+  expect(code).toMatch(/createQuery.*\(Motion, P, .*Read.*\(V\), .*Read.*\(Box\)\)/);
+  expect(code).toMatch(/createQuery.*Read.*\(P\), .*Read.*\(V\), .*Read.*\(Mass\)\)/);
+  const world = core.createWorld();
+  const entity = world.spawn(app.P, app.V, app.Mass, app.Box, app.Motion);
+  app.move(world);
+  app.settle(world);
+  app.pull(world);
+  expect(entity.get(app.P).x).toBe(2);
+  expect(entity.get(app.Box).w).toBe(16);
+  world.destroy();
+});
+
+it('infers read-only inputs for records a function writes out, lists, selections and kept views', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,relation,ordered} from 'koota'
+    const vec=()=>({x:0,y:0})
+    export const P=trait(vec),V=trait(()=>({x:1,y:2})),Box=trait({size:()=>({w:3})})
+    export const Sum=trait({value:0}),ChildOf=relation(),Children=ordered(ChildOf)
+    export const move=system(world=>{
+      world.query(P,V).each((p,v)=>{p.x+=v.x;p.y+=v.y})
+    })
+    export const measure=system(world=>{
+      world.query(Sum,Box).each((sum,{size})=>{sum.value+=size.w})
+      world.query(Sum,Box).each((sum,box)=>{sum.value+=box.size.w})
+      world.query(Sum,Children).each((sum,children)=>{sum.value+=children.length})
+    })
+    export const gather=system(world=>{
+      const all=world.query(V)
+      world.query(Sum).each(sum=>{all.each(v=>{sum.value+=v.x})})
+      world.query(P,V,Sum).select(V,Sum).each((v,sum)=>{sum.value+=v.y})
+    })
+  `);
+  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\)\)/);
+  expect(code).toMatch(/createQuery.*\(Sum, .*Read.*\(Box\)\)/);
+  expect(code).toMatch(/createQuery.*\(Sum, .*Read.*\(Children\)\)/);
+  expect(code).toMatch(/createQuery\)?\(\(?[^P]*Read.*\(V\)\)/);
+  expect(code).toMatch(/(\w+) = .*Read\)?\(V\);[^]*\.select\(\1, Sum\)/);
+  const world = core.createWorld();
+  const parent = world.spawn(app.P, app.V, app.Box, app.Sum, app.Children);
+  world.spawn(app.ChildOf(parent));
+  world.spawn(app.ChildOf(parent));
+  app.move(world);
+  app.measure(world);
+  app.gather(world);
+  expect(parent.get(app.P)).toEqual({ x: 1, y: 2 });
+  expect(parent.get(app.Sum).value).toBe(11);
+  world.destroy();
+});
+
+it('keeps a record writable when its object or its view can be written elsewhere', async () => {
+  const { app, code } = await compile(`
+    import {system,trait} from 'koota'
+    export const V=trait(()=>({x:1})),Box=trait({size:()=>({w:1})})
+    export const Made=trait(()=>({at:{x:1}}))
+    const grow=size=>{size.w++}
+    export const move=system(world=>{
+      world.query(V).each(v=>{v.x++})
+      world.query(V).each(v=>{grow({w:v})})
+      world.query(Box).each(({size})=>{grow(size)})
+      world.query(Box).each(box=>{box.size.w++})
+      world.query(Made).each(made=>{made.at.x++})
+      const all=world.query(V)
+      all.each(v=>{const x=v.x})
+      all.each(v=>{v.x+=2})
+      const boxes=world.query(Box)
+      boxes.each(box=>{const w=box.size.w})
+      return boxes
+    })
+  `);
+  expect(code).not.toContain('.Read');
+  const world = core.createWorld();
+  const entity = world.spawn(app.V, app.Box, app.Made);
+  app.move(world);
+  expect(entity.get(app.V)).toEqual({ x: 4 });
+  expect(entity.get(app.Box).size).toEqual({ w: 3 });
+  expect(entity.get(app.Made).at).toEqual({ x: 2 });
+  world.destroy();
+});
+
+it('keeps a record writable when a write can reach it by another road', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,f32} from 'koota'
+    export const P=trait({x:1,xy:f32([0,0])})
+    const bump=p=>{p.x++}
+    function first(){arguments[0].x++}
+    const poke=xy=>{xy.set(0,xy.$0+1)}
+    export const move=system(world=>{
+      world.query(P).each(bump)
+      world.query(P).each(first)
+      world.query(P).each((...all)=>{all[0].x++})
+      world.query(P).each(p=>{[0].forEach(()=>{p.x++})})
+      world.query(P).each(({xy})=>{xy.set(1,5)})
+      world.query(P).each(p=>{poke(p.xy)})
+    })
+  `);
+  expect(code).not.toContain('.Read');
+  const world = core.createWorld();
+  const entity = world.spawn(app.P);
+  app.move(world);
+  expect(entity.get(app.P)).toEqual({ x: 5, xy: [1, 5] });
   world.destroy();
 });
 

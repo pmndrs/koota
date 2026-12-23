@@ -4,9 +4,17 @@ import { kootaImports } from './imports.ts';
 
 export type Definition = {
   kind: string;
+  /** Every field. Unknown for a schema that is not written out as a literal. */
+  keys?: Set<string>;
   // Unknown schemas are safe as query terms, but cannot establish callback positions.
   fields?: Set<string>;
   tuples?: Map<string, number>;
+  /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
+  typed?: Set<string>;
+  /** Fields that hold an object the schema writes out, each with the members that are numbers. */
+  objects?: Map<string, Set<string>>;
+  /** The members that are numbers, when the record is an object the schema writes out. */
+  members?: Set<string>;
   tag?: boolean;
   table?: boolean;
 };
@@ -23,8 +31,84 @@ function scalar(node: ESTree.Node) {
   );
 }
 
-/** Only literal records give us a known projection and fields that can be read by value. */
-export function definition(input: ESTree.Expression, imports: Imports): Definition | undefined {
+/** An imported module is read as it is written, where a value can carry a type. */
+function written(node: ESTree.Node): ESTree.Node {
+  switch (node.type) {
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSTypeAssertion':
+    case 'ParenthesizedExpression':
+      return written(node.expression);
+  }
+  return node;
+}
+
+/** The functions a file names, for good, at the top. */
+export function namedFunctions(program: ESTree.Program) {
+  const functions = new Map<string, ESTree.Node>();
+  for (const statement of program.body) {
+    const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+    if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
+    for (const { id, init } of node.declarations) {
+      const value = init && written(init);
+      if (
+        id.type === 'Identifier' &&
+        (value?.type === 'ArrowFunctionExpression' || value?.type === 'FunctionExpression')
+      )
+        functions.set(id.name, value);
+    }
+  }
+  return functions;
+}
+
+type Functions = ReturnType<typeof namedFunctions>;
+
+/**
+ * The members that are numbers in the object a function makes, when all the function does is
+ * write the object out and hand it back. Reading one of them cannot change the object.
+ */
+function made(node: ESTree.Node, functions?: Functions) {
+  const fn = node.type === 'Identifier' ? functions?.get(node.name) : node;
+  if (
+    (fn?.type !== 'ArrowFunctionExpression' && fn?.type !== 'FunctionExpression') ||
+    fn.async ||
+    fn.generator ||
+    !fn.body
+  )
+    return;
+  let value: ESTree.Node | null | undefined = fn.body;
+  if (value.type === 'BlockStatement') {
+    const [only] = value.body;
+    value = value.body.length === 1 && only.type === 'ReturnStatement' ? only.argument : undefined;
+  }
+  value = value && written(value);
+  if (value?.type !== 'ObjectExpression') return;
+  const members = new Set<string>();
+  for (const property of value.properties) {
+    if (
+      property.type !== 'Property' ||
+      property.computed ||
+      property.key.type !== 'Identifier' ||
+      property.kind !== 'init' ||
+      property.key.name === '__proto__'
+    )
+      return;
+    if (scalar(written(property.value))) members.add(property.key.name);
+    else members.delete(property.key.name);
+  }
+  return members;
+}
+
+/**
+ * Only literal records give us a known projection and fields that can be read by value. A trait
+ * of any other schema is still known to hold data when the schema is a function, written in
+ * place or named at the top of the file, or a required value.
+ */
+export function definition(
+  input: ESTree.Expression,
+  imports: Imports,
+  functions?: Functions
+): Definition | undefined {
   if (input.type !== 'CallExpression' || input.optional) return;
   const { callee } = input;
   if (
@@ -35,19 +119,30 @@ export function definition(input: ESTree.Expression, imports: Imports): Definiti
     callee.object.type === 'CallExpression' &&
     imports.name(callee.object.callee) === 'trait'
   ) {
-    const value = definition(callee.object, imports);
+    const value = definition(callee.object, imports, functions);
     const storage = input.arguments[0];
     if (value) value.table = storage?.type === 'Literal' && storage.value === 'table';
     return value;
   }
   const kind = imports.name(callee);
   if (!kind || !['trait', 'machine', 'ordered', 'identifier', 'relation'].includes(kind)) return;
-  const schema = input.arguments[0];
   if (kind !== 'trait') return { kind };
-  if (!schema) return { kind, tag: true };
+  if (!input.arguments[0]) return { kind, tag: true };
+  const schema = written(input.arguments[0]);
+  // A function makes a record for each entity, so the trait holds data whatever it returns.
+  if (
+    schema.type === 'ArrowFunctionExpression' ||
+    schema.type === 'FunctionExpression' ||
+    (schema.type === 'Identifier' && functions?.has(schema.name)) ||
+    (schema.type === 'CallExpression' && imports.name(schema.callee) === 'required')
+  )
+    return { kind, tag: false, members: made(schema, functions) };
   if (schema.type !== 'ObjectExpression') return { kind };
+  const keys = new Set<string>();
   const fields = new Set<string>();
   const tuples = new Map<string, number>();
+  const typed = new Set<string>();
+  const objects = new Map<string, Set<string>>();
   for (const property of schema.properties) {
     if (
       property.type !== 'Property' ||
@@ -58,20 +153,27 @@ export function definition(input: ESTree.Expression, imports: Imports): Definiti
     )
       return { kind };
     const name = property.key.name;
-    let value: ESTree.Node = property.value;
-    if (
+    let value = written(property.value);
+    const wrapped =
       value.type === 'CallExpression' &&
       /^(?:[iu](?:8|16|32)|f(?:16|32|64))$/.test(imports.name(value.callee) ?? '') &&
-      value.arguments.length === 1
-    )
-      value = value.arguments[0];
+      value.arguments.length === 1;
+    if (wrapped) value = written((value as ESTree.CallExpression).arguments[0]);
+    keys.add(name);
     fields.delete(name);
     tuples.delete(name);
+    typed.delete(name);
+    objects.delete(name);
     if (scalar(value)) fields.add(name);
-    if (value.type === 'ArrayExpression' && value.elements.every((item) => item && scalar(item)))
+    else if (value.type === 'ArrayExpression' && value.elements.every((item) => item && scalar(item)))
       tuples.set(name, value.elements.length);
+    else if (wrapped) typed.add(name);
+    else {
+      const members = made(value, functions);
+      if (members) objects.set(name, members);
+    }
   }
-  return { kind, fields, tuples, tag: schema.properties.length === 0 };
+  return { kind, keys, fields, tuples, typed, objects, tag: schema.properties.length === 0 };
 }
 
 /**
@@ -122,6 +224,7 @@ export async function importedDefinitions(
       if (leaf.includes(false)) return;
       context.addWatchFile(resolved.id);
       const imports = kootaImports(source);
+      const functions = namedFunctions(source);
       for (const item of source.body) {
         if (
           item.type !== 'ExportNamedDeclaration' ||
@@ -131,7 +234,7 @@ export async function importedDefinitions(
           continue;
         for (const { id: declared, init } of item.declaration.declarations) {
           if (declared.type !== 'Identifier' || !init) continue;
-          const value = definition(init, imports);
+          const value = definition(init, imports, functions);
           if (!value) continue;
           for (const spec of node.specifiers) {
             if (

@@ -27,7 +27,14 @@ export function readPosition(node: Node, parents: Parents) {
     case 'AssignmentExpression':
       return parent.right === node;
     case 'CallExpression':
+    case 'NewExpression':
       return parent.callee !== node;
+    case 'MemberExpression':
+      return parent.object === node;
+    case 'ForOfStatement':
+      return parent.right === node;
+    case 'SpreadElement':
+      return true;
     case 'ArrowFunctionExpression':
       return parent.body === node;
   }
@@ -62,7 +69,7 @@ function destructuresScalars(node: Node, info: Definition) {
  * A snapshot uses array indices and a cursor uses $0, $1 and so on. Only replace
  * a whole read when its result is already a scalar at this point in the walk.
  */
-function inspectRead(node: Node, info: Definition, parents: Parents, snapshot: boolean) {
+function inspectRead(node: Node, info: Definition, parents: Parents) {
   const field = parents.get(node);
   if (
     field?.type === 'VariableDeclarator' &&
@@ -89,29 +96,140 @@ function inspectRead(node: Node, info: Definition, parents: Parents, snapshot: b
   )
     return;
   const key = component.property;
-  if (snapshot) {
-    if (
-      !component.computed ||
-      key.type !== 'Literal' ||
-      typeof key.value !== 'number' ||
-      !Number.isInteger(key.value) ||
-      key.value < 0 ||
-      key.value >= size
-    )
-      return;
-    return { node: component, suffix: `.${name}.$${key.value}` };
-  }
   if (
-    !component.computed &&
-    key.type === 'Identifier' &&
-    /^\$(0|[1-9]\d*)$/.test(key.name) &&
-    Number(key.name.slice(1)) < size
+    !component.computed ||
+    key.type !== 'Literal' ||
+    typeof key.value !== 'number' ||
+    !Number.isInteger(key.value) ||
+    key.value < 0 ||
+    key.value >= size
   )
-    return { node, suffix: '' };
+    return;
+  return { node: component, suffix: `.${name}.$${key.value}` };
+}
+
+type Reads = { parents: Parents; variables: WeakMap<object, Variable> };
+
+/** Whether every use of a name passes the test. The declaration that gives it its value is no use. */
+function everyUse(name: Node, { variables }: Reads, test: (use: Node) => boolean) {
+  const variable = variables.get(name);
+  return (
+    !!variable &&
+    variable.references.every((ref) => (ref.isWrite() ? ref.init : test(ref.identifier as Node)))
+  );
+}
+
+/** Whether a pattern only takes values out of what it is given, each under a plain name. */
+function takes(pattern: Node, allows: (key: string, name: Node) => boolean) {
+  return (
+    pattern.type === 'ObjectPattern' &&
+    pattern.properties.every(
+      (property) =>
+        property.type === 'Property' &&
+        !property.computed &&
+        property.key.type === 'Identifier' &&
+        property.value.type === 'Identifier' &&
+        allows(property.key.name, property.value)
+    )
+  );
+}
+
+/** Whether a name is $0, $1 and so on, within a tuple of this size. */
+function isElement(name: string, size: number) {
+  return /^\$(0|[1-9]\d*)$/.test(name) && Number(name.slice(1)) < size;
+}
+
+/**
+ * Whether the code at this node only reads from a tuple cursor. Its elements, at and read hand
+ * out numbers or a copy. Anything else can reach the column, so it counts as a write.
+ */
+function readsTuple(node: Node, size: number, reads: Reads): boolean {
+  const parent = reads.parents.get(node);
+  if (parent?.type === 'VariableDeclarator' && parent.init === node)
+    return takes(parent.id, (key) => isElement(key, size));
+  if (
+    parent?.type !== 'MemberExpression' ||
+    parent.object !== node ||
+    parent.computed ||
+    parent.property.type !== 'Identifier'
+  )
+    return false;
+  const name = parent.property.name;
+  if (isElement(name, size)) return readPosition(parent, reads.parents);
+  const call = reads.parents.get(parent);
+  return (
+    (name === 'at' || name === 'read') && call?.type === 'CallExpression' && call.callee === parent
+  );
+}
+
+/**
+ * Whether the code at this node only reads numbers out of an object that the schema writes out.
+ * A member that is a number comes out as a copy.
+ */
+function readsObject(node: Node, members: Set<string>, reads: Reads): boolean {
+  const parent = reads.parents.get(node);
+  if (parent?.type === 'VariableDeclarator' && parent.init === node)
+    return takes(parent.id, (key) => members.has(key));
+  return (
+    parent?.type === 'MemberExpression' &&
+    parent.object === node &&
+    !parent.computed &&
+    parent.property.type === 'Identifier' &&
+    members.has(parent.property.name) &&
+    readPosition(parent, reads.parents)
+  );
+}
+
+/**
+ * The size of a field that may hand out a tuple cursor. A typed field of unknown shape counts as
+ * one of any size, since what reads a tuple cannot write a number.
+ */
+function tupleSize(info: Definition, name: string) {
+  return info.tuples?.get(name) ?? (info.typed?.has(name) ? Infinity : undefined);
+}
+
+/**
+ * A number taken out of a record is a copy. A tuple taken out is still its cursor, and an object
+ * is still the one the record holds.
+ */
+function takesFields(pattern: Node, info: Definition, reads: Reads) {
+  return takes(pattern, (key, name) => {
+    if (info.fields?.has(key) || info.members?.has(key)) return true;
+    const members = info.objects?.get(key);
+    if (members) return everyUse(name, reads, (use) => readsObject(use, members, reads));
+    const size = tupleSize(info, key);
+    return !!size && everyUse(name, reads, (use) => readsTuple(use, size, reads));
+  });
+}
+
+/**
+ * Whether the code at this node only reads from a record. That holds for a number read where its
+ * value is used, for a tuple or an object field that is only read, and for a pattern that takes
+ * such fields out.
+ */
+function readsRecord(node: Node, info: Definition, reads: Reads): boolean {
+  const parent = reads.parents.get(node);
+  if (parent?.type === 'VariableDeclarator' && parent.init === node)
+    return takesFields(parent.id, info, reads);
+  if (
+    parent?.type !== 'MemberExpression' ||
+    parent.object !== node ||
+    parent.computed ||
+    parent.property.type !== 'Identifier'
+  )
+    return false;
+  const name = parent.property.name;
+  if (info.fields?.has(name) || info.members?.has(name)) return readPosition(parent, reads.parents);
+  const members = info.objects?.get(name);
+  if (members) return readsObject(parent, members, reads);
+  const size = tupleSize(info, name);
+  return !!size && readsTuple(parent, size, reads);
 }
 
 type Analysis = {
   known: (term: ESTree.Node | Node) => Definition | undefined;
+  /** How many callback arguments a term the walk cannot read through takes, when that is known. */
+  handed: (term: ESTree.Argument) => number | undefined;
   variables: WeakMap<object, Variable>;
   parents: Parents;
   /** Reads that already come from a cursor. */
@@ -122,8 +240,17 @@ export function projectReads(
   output: MagicString,
   callback: ESTree.ArrowFunctionExpression | ESTree.Function,
   terms: ESTree.Argument[],
-  { known, variables, parents, projected }: Analysis,
-  { prefix, inputs, closed }: { prefix?: string; inputs?: WeakSet<ESTree.Argument>; closed?: boolean }
+  { known, handed, variables, parents, projected }: Analysis,
+  {
+    prefix,
+    inputs,
+    shared,
+  }: {
+    prefix?: string;
+    inputs?: Set<ESTree.Argument>;
+    /** The callback has a name, so other code may call it and its body stays as written. */
+    shared?: boolean;
+  }
 ) {
   if (!callback.body) return false;
   const slots = new Map<Definition, { term: ESTree.Argument; index: number }>();
@@ -138,16 +265,29 @@ export function projectReads(
       position++;
       continue;
     }
-    if (!info?.fields || slots.has(info)) return false;
-    slots.set(info, { term, index: position++ });
+    // A trait that holds data hands one record, which the callback can be read for. So does an
+    // ordered list, which reports every edit of its own, so that no walk writes it.
+    if (
+      info?.fields ||
+      (!prefix && (info?.kind === 'ordered' || (info?.kind === 'trait' && info.tag === false)))
+    ) {
+      if (slots.has(info)) return false;
+      slots.set(info, { term, index: position++ });
+      continue;
+    }
+    // Such a term is left as it is, but the arguments after it still have to be counted.
+    const places = prefix ? undefined : handed(term);
+    if (places === undefined) return false;
+    position += places;
   }
 
   const table = [...slots.keys()].some((info) => info.table);
   const owner = entity?.type === 'Identifier' ? variables.get(entity) : undefined;
   const replacements = new Map<Node, string>();
+  const calls: Node[] = [];
   const used = new Set<Definition>();
   const fn = callback as unknown as Node;
-  if (owner && !owner.references.some((ref) => ref.isWrite())) {
+  if (!shared && owner && !owner.references.some((ref) => ref.isWrite())) {
     for (const ref of owner.references) {
       if (
         ref.identifier.type !== 'Identifier' ||
@@ -171,7 +311,7 @@ export function projectReads(
       if (!info) continue;
       const slot = slots.get(info);
       if (!slot) continue;
-      const read = inspectRead(call, info, parents, true);
+      const read = inspectRead(call, info, parents);
       if (!read) continue;
       const { index } = slot;
       let cursor: string;
@@ -186,6 +326,7 @@ export function projectReads(
       }
       used.add(info);
       replacements.set(read.node, cursor + read.suffix);
+      calls.push(call);
     }
   }
 
@@ -202,36 +343,27 @@ export function projectReads(
       entity.start === callback.start ? '(' + params + ')' : params
     );
   }
-  for (const [node, name] of replacements) {
-    projected.add(node);
-    output.overwrite(node.range![0], node.range![1], name);
-  }
+  for (const call of calls) projected.add(call);
+  for (const [node, name] of replacements) output.overwrite(node.range![0], node.range![1], name);
 
-  // Dropping the last watched input can switch a sparse walk to page order.
-  // Only allow that for a closed callback that sees nothing beyond this row.
-  const rowOnly =
-    closed &&
-    position === slots.size &&
-    callback.params.length <= slots.size &&
-    callback.params.every((param) => param.type === 'Identifier' || param.type === 'ObjectPattern');
-  if (inputs && (table || rowOnly)) {
+  // An input the callback only reads is one a person would have marked. A walk of records
+  // stored by entity id has no order to keep, since the engine regroups it by page by itself.
+  // A record the callback has no name for is out of its reach, unless the callback can take its
+  // arguments as a list.
+  const listed =
+    callback.params.some((param) => param.type === 'RestElement') ||
+    (callback.type !== 'ArrowFunctionExpression' &&
+      /\barguments\b/.test(output.original.slice(callback.body.start, callback.body.end)));
+  if (inputs && !listed) {
+    const reads = { parents, variables };
     for (const [info, { term, index }] of slots) {
-      const param = callback.params[index];
-      if (!param) continue;
-      if (destructuresScalars(param as unknown as Node, info)) {
-        inputs.add(term);
-        continue;
-      }
-      if (param.type !== 'Identifier') continue;
-      const binding = variables.get(param);
-      if (!binding || (!binding.references.length && !used.has(info))) continue;
+      const param = callback.params[index] as Node | undefined;
       if (
-        binding.references.every(
-          (ref) =>
-            ref.identifier.type === 'Identifier' &&
-            ref.from.variableScope.block === fn &&
-            inspectRead(ref.identifier, info, parents, false)
-        )
+        param === undefined ||
+        info.kind === 'ordered' ||
+        (param.type === 'Identifier'
+          ? everyUse(param, reads, (use) => readsRecord(use, info, reads))
+          : takesFields(param, info, reads))
       )
         inputs.add(term);
     }
