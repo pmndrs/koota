@@ -39,8 +39,11 @@ export function koota({ optimize = true }: { optimize?: boolean } = {}): Plugin 
     apply: optimize ? undefined : 'serve',
     enforce: 'post',
     // The injected client and application must share the same ESM core from the first request.
+    // The constant tells code at runtime whether the plugin optimized it. It is undefined in a
+    // build the plugin takes no part in.
     configEnvironment(name) {
-      if (name === 'client') return { optimizeDeps: { exclude: ['koota'] } };
+      if (name === 'client')
+        return { define: { __KOOTA_OPTIMIZED__: optimize }, optimizeDeps: { exclude: ['koota'] } };
     },
     applyToEnvironment(environment) {
       return (

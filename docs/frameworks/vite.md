@@ -212,6 +212,8 @@ Vite still evaluates other top-level code on an update. Manage timers, DOM event
 
 The plugin optimizes systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata. Pass `koota({ optimize: false })` to keep the code as written. The plugin then only enables HMR and does nothing in a build.
 
+The plugin defines the constant `__KOOTA_OPTIMIZED__` as `true` or `false` for client code, so code can tell at runtime whether it was optimized. The constant is undefined in a build without the plugin, which includes a build with `optimize: false`, so test it with `typeof` first.
+
 ```ts
 import { system, trait } from 'koota'
 

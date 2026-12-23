@@ -136,6 +136,33 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('tells the code whether the plugin optimized it', async () => {
+    writeFileSync(
+      join(root, 'flag.ts'),
+      `export const optimized = typeof __KOOTA_OPTIMIZED__ !== 'undefined' && __KOOTA_OPTIMIZED__`
+    );
+    const flags = [];
+    for (const plugins of [[koota()], [koota({ optimize: false })], []]) {
+      const result = await build({
+        ...config,
+        plugins,
+        build: { write: false, lib: { entry: join(root, 'flag.ts'), formats: ['es'] } },
+      });
+      const [bundle] = [result].flat();
+      if (!('output' in bundle)) throw new Error('Expected a bundle');
+      const url = `data:text/javascript,${encodeURIComponent(bundle.output[0].code)}`;
+      flags.push((await import(/* @vite-ignore */ url)).optimized);
+    }
+    expect(flags).toEqual([true, false, false]);
+    const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
+    try {
+      const env = await server.transformRequest('/@vite/env');
+      expect(env!.code).toMatch(/__KOOTA_OPTIMIZED__["']?\s*:\s*true/);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('does not include the runtime in a production build', async () => {
     const result = await build({
       ...config,
