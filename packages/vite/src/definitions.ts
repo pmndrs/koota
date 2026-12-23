@@ -184,6 +184,54 @@ export function definition(
   return { kind, keys, fields, tuples, typed, open, objects, tag };
 }
 
+/** Whether a module imports only packages and passes nothing on from another file. */
+async function importsPackages(context: Rolldown.PluginContext, id: string, program: ESTree.Program) {
+  const leaf = await Promise.all(
+    program.body.map(async (item) => {
+      if (item.type === 'ExportAllDeclaration') return false;
+      if (item.type === 'ExportNamedDeclaration') return !item.source;
+      if (item.type !== 'ImportDeclaration' || item.importKind === 'type') return true;
+      if (item.source.value === 'koota') return true;
+      const dependency = await context.resolve(item.source.value, id);
+      return !!dependency && (!!dependency.external || dependency.id.includes('/node_modules/'));
+    })
+  );
+  return !leaf.includes(false);
+}
+
+/**
+ * Whether nothing a module imports can import it back, since each import is a package or a file
+ * that imports only packages. Such a module has run before anything calls a function it declares.
+ */
+export async function importsLeaves(
+  context: Rolldown.PluginContext,
+  id: string,
+  program: ESTree.Program
+) {
+  const leaves = await Promise.all(
+    program.body.map(async (node) => {
+      if (!('source' in node) || !node.source) return true;
+      const source = node.source.value;
+      if (source === 'koota' || source.startsWith('koota/')) return true;
+      const resolved = await context.resolve(source, id);
+      if (!resolved) return false;
+      if (resolved.external || resolved.id.includes('/node_modules/')) return true;
+      if (!/\.[cm]?[jt]sx?$/.test(resolved.id)) return false;
+      try {
+        const code = await readFile(resolved.id, 'utf8');
+        const lang = resolved.id.endsWith('x') ? 'tsx' : 'ts';
+        if (!(await importsPackages(context, resolved.id, context.parse(code, { lang }))))
+          return false;
+      } catch {
+        return false;
+      }
+      context.addWatchFile(resolved.id);
+      return true;
+    })
+  );
+  return !leaves.includes(false);
+}
+
 /**
  * Follow a direct relative import to its declaration. Restrict this to modules that import only
  * packages, which never import the app, so lifting a reference never reads through a cycle. A re-export or a mutable binding stays dynamic.
@@ -219,17 +267,7 @@ export async function importedDefinitions(
         // Virtual modules and custom source formats have no plain declaration to inspect.
         return;
       }
-      const leaf = await Promise.all(
-        source.body.map(async (item) => {
-          if (item.type === 'ExportAllDeclaration') return false;
-          if (item.type === 'ExportNamedDeclaration') return !item.source;
-          if (item.type !== 'ImportDeclaration' || item.importKind === 'type') return true;
-          if (item.source.value === 'koota') return true;
-          const dependency = await context.resolve(item.source.value, resolved.id);
-          return !!dependency && (!!dependency.external || dependency.id.includes('/node_modules/'));
-        })
-      );
-      if (leaf.includes(false)) return;
+      if (!(await importsPackages(context, resolved.id, source))) return;
       context.addWatchFile(resolved.id);
       const imports = kootaImports(source);
       const functions = namedFunctions(source);

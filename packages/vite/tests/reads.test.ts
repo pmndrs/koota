@@ -184,3 +184,36 @@ it.each(['production', 'development'])('reads what the code uses in %s', async (
   world.destroy();
   written.world.destroy();
 });
+
+it('leaves a read as written where it can run before its reader is made', async () => {
+  const core = await import('@koota/core');
+  const files = {
+    'traits.ts': `
+      import {trait, relation} from 'koota'
+      export const Stats=trait({attack:3}), ChildOf=relation()
+    `,
+    // The cycle calls both functions before systems.ts has run.
+    'early.ts': `
+      import {createWorld} from 'koota'
+      import {Stats} from './traits'
+      import {attackOf, countChildren} from './systems'
+      const world=createWorld(), entity=world.spawn(Stats)
+      export const early=[attackOf(entity), countChildren(world, entity)]
+      world.destroy()
+    `,
+  };
+  const source = `
+    import {createWorld, trait} from 'koota'
+    import {Stats, ChildOf} from './traits'
+    import {early} from './early'
+    export function attackOf(e) { return e.get(Stats).attack }
+    export function countChildren(world, e) { return world.query(ChildOf(e)).length }
+    const Local=trait({x:4}), world=createWorld(), x=world.spawn(Local).get(Local).x
+    world.destroy()
+    export const result=[...early, x]
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, files, optimize);
+    expect(app.result).toEqual([3, 0, 4]);
+  }
+});

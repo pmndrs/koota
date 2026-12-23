@@ -1,10 +1,10 @@
 import { analyze, type Variable } from 'eslint-scope';
-import type { Node, Program } from 'estree';
+import type { FunctionDeclaration, Node, Program } from 'estree';
 import { walk } from 'estree-walker';
 import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
-import { definition, importedDefinitions, namedFunctions } from './definitions.ts';
+import { definition, importedDefinitions, importsLeaves, namedFunctions } from './definitions.ts';
 import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from './imports.ts';
 import { inspectGet } from './reads.ts';
@@ -62,7 +62,43 @@ export async function optimizeSystems(
   const worlds = new WeakSet<Variable>();
   /** Where each trait of this module is ready. An imported one is from the first statement on. */
   const readyAt = new Map<string, number>();
+  /** Traits whose statement goes on to run code, which could use a value made after the statement. */
+  const late = new Set<string>();
   const start = program.body.find((node) => node.type !== 'ImportDeclaration')?.start ?? 0;
+  /** Whether a file this module imports could import it back. */
+  let cycles = false;
+  /**
+   * Function declarations exist before the module runs. Another module in an import cycle can call
+   * one it imports, or one such a function calls, ahead of any value made at the top of this one.
+   */
+  const early = new Set<Node>();
+  const declared = (statement: Node) => {
+    const node =
+      statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
+        ? statement.declaration
+        : statement;
+    return node?.type === 'FunctionDeclaration' ? (node as FunctionDeclaration) : undefined;
+  };
+  const topLevel = (node: Node) => {
+    for (let parent = parents.get(node); parent && parent !== ast; parent = parents.get(node))
+      node = parent;
+    return node;
+  };
+  for (const statement of ast.body) {
+    const fn = declared(statement);
+    if (!fn) continue;
+    if (statement !== fn) early.add(fn);
+    for (const { identifier } of (fn.id && variables.get(fn.id)?.references) ?? []) {
+      const user = topLevel(identifier as Node);
+      const exported =
+        user.type === 'ExportNamedDeclaration'
+          ? !user.declaration
+          : user.type === 'ExportDefaultDeclaration' && user.declaration === identifier;
+      if (exported || (declared(user) ?? fn) !== fn) early.add(fn);
+    }
+  }
+  /** Whether the code at a node can run before the values made at the top of the module exist. */
+  const runsEarly = (node: Node) => cycles && early.has(declared(topLevel(node)) ?? node);
 
   function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
     helpers.add(name);
@@ -477,7 +513,8 @@ export async function optimizeSystems(
     )
       return;
     const info = known(args[0]);
-    if (info?.kind !== 'trait' || info.tag) return;
+    if (info?.kind !== 'trait' || info.tag || late.has(text(args[0]))) return;
+    if (runsEarly(call as unknown as Node)) return;
     const use = inspectGet(call as unknown as Node, info, parents, variables);
     const node = use?.node as unknown as ESTree.Node | undefined;
     // A parenthesized part starts later than the read around it.
@@ -521,17 +558,22 @@ export async function optimizeSystems(
     const [target] = pair.arguments;
     if (/^(SpreadElement|SequenceExpression|Literal)$/.test(target.type)) return;
     const relation = pair.callee.name;
+    if (runsEarly(call as unknown as Node)) return;
     const terms = args.map((term) => (term === pair ? `${relation}(target)` : text(term)));
     // It is made where the last thing it names is ready.
     let ready = readyAt.get(relation) ?? start;
+    let waits = late.has(relation);
     for (const term of args) {
       if (term === pair) continue;
       walk(term as unknown as Node, {
         enter(node) {
-          if (node.type === 'Identifier') ready = Math.max(ready, readyAt.get(node.name) ?? 0);
+          if (node.type !== 'Identifier') return;
+          ready = Math.max(ready, readyAt.get(node.name) ?? 0);
+          waits ||= late.has(node.name);
         },
       });
     }
+    if (waits) return;
     const site = liftTo(
       ready,
       `${relation}[${helper('$internal')}].createTargetQuery((target) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
@@ -573,6 +615,30 @@ export async function optimizeSystems(
       system(run, world, start);
   }
 
+  /**
+   * Whether a value is made without running code of the app. Koota's factories keep the functions
+   * they are given for later, and a function written out runs when it is called.
+   */
+  function inert(value: ESTree.Expression) {
+    let quiet = true;
+    walk(value as unknown as Node, {
+      enter(node) {
+        if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression')
+          return this.skip();
+        if (node.type === 'CallExpression') {
+          const { callee } = node as unknown as ESTree.CallExpression;
+          const stored =
+            callee.type === 'MemberExpression' &&
+            method(callee) === 'setStorage' &&
+            callee.object.type === 'CallExpression';
+          if (!imports.name(callee) && !stored) quiet = false;
+        } else if (/^(New|TaggedTemplate|Import|Await|Yield|Class)Expression$/.test(node.type))
+          quiet = false;
+      },
+    });
+    return quiet;
+  }
+
   const functions = namedFunctions(program);
   for (const statement of program.body) {
     if (
@@ -584,18 +650,21 @@ export async function optimizeSystems(
     if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
     for (const { id, init } of node.declarations)
       if (init && id.type === 'Identifier') candidate(init, statement.start);
-    for (const { id, init } of node.declarations) {
-      if (!init || id.type !== 'Identifier') continue;
+    node.declarations.forEach(({ id, init }, index) => {
+      if (!init || id.type !== 'Identifier') return;
       const value = definition(init, imports, functions);
-      if (!value) continue;
+      if (!value) return;
       definitions.set(id.name, value);
-      readyAt.set(id.name, statement.end);
-    }
+      // A value lifted for the trait is made after the statement, so nothing in between may use it.
+      if (node.declarations.slice(index + 1).every(({ init }) => !init || inert(init)))
+        readyAt.set(id.name, statement.end);
+      else late.add(id.name);
+    });
   }
   // Neither of these has to know the world, so every function in the module can use them. What
-  // they call is made where its traits are ready, which is before anything can run a function
-  // that names the traits.
-  if (!/\beval\b/.test(output.original))
+  // they call is made where its traits are ready. A use that can run before that is left as written.
+  if (!/\beval\b/.test(output.original)) {
+    cycles = early.size > 0 && !(await importsLeaves(context, id, program));
     walk(ast, {
       enter(node) {
         if (node.type !== 'CallExpression') return;
@@ -603,6 +672,7 @@ export async function optimizeSystems(
         queryByTarget(node as unknown as ESTree.CallExpression);
       },
     });
+  }
   if (helpers.size) {
     const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
     output.prepend(`import { ${names.join(', ')} } from "koota";\n`);

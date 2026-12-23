@@ -5,14 +5,18 @@ import { build } from 'vite';
 import { expect } from 'vitest';
 import { koota } from '../src/index';
 
-/** Builds a module with the plugin and runs it over the copy of Koota given. */
+/**
+ * Builds a module with the plugin and runs it over the copy of Koota given. The modules it imports
+ * are traits.ts, or files by name.
+ */
 export const compileWith =
   (core: object) =>
-  async (source: string, traits?: string, optimize = true) => {
+  async (source: string, traits?: string | Record<string, string>, optimize = true) => {
     const root = mkdtempSync(join(tmpdir(), 'koota-opt-'));
     try {
       writeFileSync(join(root, 'systems.ts'), source);
-      if (traits) writeFileSync(join(root, 'traits.ts'), traits);
+      const files = typeof traits === 'string' ? { 'traits.ts': traits } : traits;
+      for (const name in files) writeFileSync(join(root, name), files[name]);
       // A package that trait modules can import.
       mkdirSync(join(root, 'node_modules/vectors'), { recursive: true });
       writeFileSync(join(root, 'node_modules/vectors/index.js'), 'export const zero = () => [0, 0];');
