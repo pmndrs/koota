@@ -33,7 +33,14 @@
   font-size: var(--text-md);
 }
 
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
 .meta {
+  flex-shrink: 0;
   padding: 1px 4px;
   font-size: var(--text-2xs);
   color: var(--text-secondary);
@@ -56,6 +63,7 @@
 }
 
 .count {
+  flex-shrink: 0;
   min-width: 16px;
   margin-left: auto;
   padding: 2px 6px;

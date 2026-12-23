@@ -3,25 +3,28 @@ import { useEffect } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { readEntityTraits } from '../../model/membership';
 import { useEntityHover } from '../../state/use-highlight';
+import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { Row, RowCount, RowMeta, RowName } from '../../ui/row';
 import { EntityGlyph } from './entity-glyph';
 
 interface EntityRowProps {
   entity: Entity;
-  onSelect: (entity: Entity) => void;
+  /** Opens the entity when it is left out. */
+  onSelect?: (entity: Entity) => void;
 }
 
 export function EntityRow({ entity, onSelect }: EntityRowProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const send = useSend();
   const info = getEntityInfo(world, entity);
 
   useEffect(() => () => hover.unhover(entity), [hover, entity]);
 
   return (
     <Row
-      onClick={() => onSelect(entity)}
+      onClick={() => (onSelect ? onSelect(entity) : send({ type: 'open-entity', entity }))}
       onMouseEnter={() => hover.hover(entity)}
       onMouseLeave={() => hover.unhover(entity)}
     >

@@ -7,8 +7,8 @@ import { getTraitName } from '../src/devtools/model/trait-info';
 const Health = trait({ amount: 100 });
 const IsPlayer = trait();
 
-const getCount = (tab: string) => Number(screen.getByTitle(tab).textContent);
-const openTab = (tab: string) => fireEvent.click(screen.getByTitle(tab));
+const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
+const openTab = (tab: string) => fireEvent.click(screen.getByLabelText(tab));
 
 /** Lets the panel catch up with the world. */
 const refresh = () => {
@@ -33,6 +33,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('Devtools', () => {
@@ -68,12 +69,66 @@ describe('Devtools', () => {
     second.spawn(Health);
 
     render(<Devtools world={[first, second]} />);
-    expect(getCount('Worlds')).toBe(2);
+    expect(getCount('World')).toBe(2);
     expect(getCount('Entities')).toBe(first.entities.length);
 
     first.destroy();
     refresh();
-    expect(getCount('Worlds')).toBe(1);
+    expect(getCount('World')).toBe(1);
     expect(getCount('Entities')).toBe(second.entities.length);
+  });
+
+  it('counts the queries an app runs without adding any', () => {
+    const world = createWorld();
+    world.spawn(Health);
+    render(<Devtools world={world} />);
+    for (const tab of ['World', 'Entities', 'Archetypes', 'Traits', 'Queries']) openTab(tab);
+    refresh();
+    expect(getCount('Queries')).toBe(0);
+
+    world.query(Health);
+    refresh();
+    expect(getCount('Queries')).toBe(1);
+  });
+
+  it('shrinks to the tab on screen when that tab is picked again', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+
+    openTab('Entities');
+    expect(screen.queryByLabelText('Traits')).toBeNull();
+
+    world.spawn();
+    refresh();
+    const pill = screen.getByTitle('Show Entities');
+    expect(Number(pill.textContent)).toBe(world.entities.length);
+
+    fireEvent.click(pill);
+    expect(screen.getByLabelText('Traits')).toBeTruthy();
+  });
+
+  it('shortens a large count in its tab', () => {
+    const world = createWorld();
+    for (let i = 0; i < 1234; i++) world.spawn();
+    render(<Devtools world={world} />);
+    expect(screen.getByLabelText('Entities').textContent).toBe('1.2k');
+  });
+
+  it('puts the tabs that do not fit behind a more button', () => {
+    const world = createWorld();
+    const { unmount } = render(<Devtools world={world} />);
+    expect(screen.queryByLabelText('More')).toBeNull();
+    unmount();
+
+    // The row is as wide as four of its six tabs.
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.tagName === 'BUTTON' ? 50 : 200;
+    });
+    render(<Devtools world={world} />);
+    openTab('More');
+    fireEvent.click(screen.getByText('Relations'));
+    expect(screen.getByText('Graph')).toBeTruthy();
   });
 });

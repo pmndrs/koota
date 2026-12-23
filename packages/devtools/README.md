@@ -25,13 +25,13 @@ Traits, relations and worlds are named after their declarations by the `koota()`
 
 The UI is split into layers that only depend downward.
 
-| Layer                   | Knows about  | Purpose                                                                                            |
-| ----------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
-| `devtools/ui`           | React        | Primitives. Panel, sheet, scroll area, toolbar, page, row, button, input.                          |
-| `devtools/model`        | koota        | Plain functions that read a world and describe its traits and entities. No React.                  |
-| `devtools/state`        | koota, React | Hooks that follow the world, the navigation machine, and highlight tags.                           |
-| `devtools/views`        | all of above | The screens: world list and detail, entity list and detail, trait list and detail, relation graph. |
-| `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.                    |
+| Layer                   | Knows about  | Purpose                                                                                                        |
+| ----------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `devtools/ui`           | React        | Primitives. Panel, sheet, scroll area, toolbar, page, row, button, input.                                      |
+| `devtools/model`        | koota        | Plain functions that read a world and describe its traits and entities. No React.                              |
+| `devtools/state`        | koota, React | Hooks that follow the world, the navigation machine, and highlight tags.                                       |
+| `devtools/views`        | all of above | The screens: a list and a detail for worlds, entities, archetypes, traits and queries, and the relation graph. |
+| `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.                                |
 
 ## Look
 
@@ -45,9 +45,21 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 
 `ui/theme.module.css` is the only place colors, sizes and radii are defined.
 
+## Discovery
+
+The pages follow how koota stores a world, and every row opens what it stands for.
+
+- An entity is in one archetype. An archetype is a set of table traits with the entities that hold them. A query is a set of terms that finds its entities in some of the archetypes.
+- The world page is the overview. It counts everything and holds the traits of the world itself.
+- An archetype has no name, so it goes by its leading tag and the number of its other traits, as in `IsEnemy +5`.
+- A sparse trait is not part of the archetype and is marked as sparse. A trait page says "moved to sparse" when the world took it out of the tables on its own.
+- A query is listed once the app has run it, by the terms it was written with.
+
+Hovering a tab names it. A tab shortens a large count, as in 9.2k, and the world page has the exact one. A more button joins the end of the row when the tabs do not all fit. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+
 ## Navigation
 
-`state/nav.ts` is a finite state machine. The screens and the events that move between them are listed in a transition table next to `transition()`, and `tests/nav.test.ts` walks every cell of that table. Screens never decide where to go. They send an event and the machine answers.
+`state/nav.ts` is a finite state machine. The events and where each leads are listed in a table next to `transition()`, and `tests/nav.test.ts` tries every event from every screen. Screens never decide where to go. A row sends an event with `useSend` and the machine answers.
 
 ## Highlighting
 
@@ -55,8 +67,9 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 
 ## Staying out of the app's way
 
-The panel sits next to a real-time loop, so it follows three rules.
+The panel sits next to a real-time loop, so it follows four rules.
 
 - Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
 - Never read membership through `world.query`. A query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
+- Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `model/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.

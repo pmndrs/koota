@@ -8,7 +8,7 @@ import {
   isTraitRequired,
   matchesTraitFilter,
 } from '../../model/trait-info';
-import { useEntityTraits, useWorldEntities, useWorldTraits } from '../../state/use-world-data';
+import { useWorldEntities, useWorldTraits } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
 import { Empty, Row, RowMeta, RowName } from '../../ui/row';
@@ -52,7 +52,6 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
   const world = useWorld();
   const traits = useWorldTraits(world);
   const entities = useWorldEntities(world);
-  const current = useEntityTraits(world, entity);
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<Trait | null>(null);
 
@@ -89,7 +88,7 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
             type === 'rel' ? 'target' : type === 'id' ? 'key' : isRequired ? 'value' : undefined;
           // One entity can have many targets and take another key. Other traits it has only once,
           // and there is nowhere to type the value that a required one needs.
-          const isDone = needs === undefined && current.includes(trait);
+          const isDone = needs === undefined && world.has(entity) && world.has(entity, trait);
 
           return (
             <TraitRow

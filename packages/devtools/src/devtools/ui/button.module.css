@@ -30,6 +30,33 @@
   padding: 0;
 }
 
+.tooltip {
+  position: relative;
+}
+
+.tooltip:hover::after,
+.tooltip:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: 2;
+  margin-top: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* What an open menu holds says enough */
+.tooltip[aria-expanded='true']::after {
+  content: none;
+}
+
 .danger:hover {
   background: color-mix(in srgb, var(--danger) 20%, transparent);
   color: var(--danger);

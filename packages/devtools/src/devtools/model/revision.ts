@@ -8,16 +8,16 @@ import { devtoolsTraits } from '../../traits';
  * trait with a hook on it is no longer quiet, and every spawn, destroy, add and remove that
  * touches it takes the slower path that publishes the change.
  */
-export type Revision = (world: World) => number;
+export type Revision = (world: World) => number | string;
 
 /** Moves when an entity is spawned, destroyed or changes archetype. */
-export const rowRevision: Revision = (world) => world[$internal].archetypes.revision;
+export const rowRevision = (world: World): number => world[$internal].archetypes.revision;
 
 /** Moves when the world uses a trait for the first time. */
 export const traitRevision: Revision = (world) => world.traits.size;
 
 /** Moves when an entity gains or loses a trait, a relation target, an identifier key or a state. */
-export const membershipRevision: Revision = (world) => {
+export const membershipRevision = (world: World): number => {
   let revision = rowRevision(world);
   for (const trait of world.traits) {
     if (devtoolsTraits.has(trait)) continue;
@@ -28,6 +28,21 @@ export const membershipRevision: Revision = (world) => {
     revision += isLink ? instance.version : instance.membership;
   }
   return revision;
+};
+
+/** Moves when the number of entities, archetypes or queries may have changed. */
+export const countRevision: Revision = (world) =>
+  `${rowRevision(world)}/${world[$internal].queriesHashMap.size}`;
+
+/**
+ * Moves when a query is added or its result may have changed. A result that koota lists can also
+ * depend on written values, so its own version is counted as well.
+ */
+export const queryRevision: Revision = (world) => {
+  const { queriesHashMap } = world[$internal];
+  let revision = membershipRevision(world);
+  for (const query of queriesHashMap.values()) if (query.listed) revision += query.version;
+  return `${revision}/${queriesHashMap.size}`;
 };
 
 /** Moves when the trait may have been written on any entity. */

@@ -60,11 +60,15 @@ export function getTraitSource(trait: Trait): Source | undefined {
   return trait.meta?.source;
 }
 
-/** Each world chooses where it keeps a trait that declares no storage. */
-export function getTraitStorage(world: World, trait: Trait): TraitStorage {
+/**
+ * Where the world keeps a trait. One that declares no storage starts in the tables, and the world
+ * moves it out when it is added and removed too often or splits its entities too finely.
+ */
+export function getTraitStorage(world: World, trait: Trait): TraitStorage | 'moved to sparse' {
   const instance = world[$internal].traitInstances[trait.id];
   if (instance === undefined) return trait.storage;
-  return instance.splits ? 'table' : 'sparse';
+  if (instance.splits) return 'table';
+  return instance.context.pinned ? 'sparse' : 'moved to sparse';
 }
 
 /** A required field has no default, so the trait cannot be added without a value for it. */

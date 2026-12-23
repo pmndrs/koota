@@ -42,6 +42,11 @@ export function RowName(props: PartProps) {
   return <span {...props} className={styles.name} />;
 }
 
+/** The glyph before a name, grey for everything that is not an entity. */
+export function RowIcon(props: PartProps) {
+  return <span {...props} className={styles.icon} />;
+}
+
 /** A quiet detail after a name, such as a generation, a key or a state. */
 export function RowMeta(props: PartProps) {
   return <span {...props} className={styles.meta} />;

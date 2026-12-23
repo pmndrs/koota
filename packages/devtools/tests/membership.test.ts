@@ -58,6 +58,13 @@ describe('membership', () => {
     expect(readTraitCounts(world).get(IsPlayer)).toBe(0);
   });
 
+  it('shows the world entity without the tag that keeps it out of queries', () => {
+    const world = createWorld();
+    world.add(IsPlayer);
+
+    expect(readEntityTraits(world, world[$internal].worldEntity!)).toEqual([IsPlayer]);
+  });
+
   it('is empty for traits the world has never seen', () => {
     const world = createWorld();
     const Unused = trait();

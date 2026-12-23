@@ -11,18 +11,20 @@ import {
   getTraitStorage,
   getTraitType,
 } from '../../model/trait-info';
+import { getQueryTerms } from '../../model/queries';
 import { previewValue } from '../../model/value-preview';
-import { useTraitEntities } from '../../state/use-world-data';
+import { useTraitEntities, useWorldArchetypes, useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
 import { Page, Property, Section } from '../../ui/page';
+import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
+import { QueryList } from '../queries/query-list';
 import { TraitTypeBadge } from './trait-type-badge';
 
 interface TraitDetailProps {
   trait: Trait;
   editor: Editor;
-  onSelectEntity: (entity: Entity) => void;
 }
 
 /** A field is declared by its default, by a function that makes one, or by a descriptor of its kind. */
@@ -32,13 +34,19 @@ function formatDefault(value: unknown): string {
   return previewValue(value);
 }
 
-export function TraitDetail({ trait, editor, onSelectEntity }: TraitDetailProps) {
+export function TraitDetail({ trait, editor }: TraitDetailProps) {
   const world = useWorld();
   const entities = useTraitEntities(world, trait);
   const relation = getTraitRelation(trait);
   const source = getTraitSource(trait);
   const storage = getTraitStorage(world, trait);
   const schemaKeys = getSchemaKeys(trait);
+  const archetypes = useWorldArchetypes(world).filter(
+    ({ entities, instances }) => entities.length > 0 && instances.some((i) => i.trait === trait)
+  );
+  const queries = useWorldQueries(world).filter((query) =>
+    getQueryTerms(world, query.parameters).some((term) => term.trait === trait)
+  );
 
   const targets = useMemo(() => {
     if (!relation) return [];
@@ -79,12 +87,24 @@ export function TraitDetail({ trait, editor, onSelectEntity }: TraitDetailProps)
 
       {relation && (
         <Section label="Targets" count={targets.length}>
-          <EntityList entities={targets} onSelect={onSelectEntity} />
+          <EntityList entities={targets} />
+        </Section>
+      )}
+
+      {archetypes.length > 0 && (
+        <Section label="Archetypes" summary={String(archetypes.length)}>
+          <ArchetypeList archetypes={archetypes} />
+        </Section>
+      )}
+
+      {queries.length > 0 && (
+        <Section label="Queries" summary={String(queries.length)}>
+          <QueryList queries={queries} />
         </Section>
       )}
 
       <Section label="Entities" count={entities.length}>
-        <EntityList entities={entities} onSelect={onSelectEntity} />
+        <EntityList entities={entities} />
       </Section>
     </Page>
   );
