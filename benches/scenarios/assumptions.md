@@ -58,22 +58,26 @@ So the numbers are a floor on app size. Assumption 5 is set above the survey's m
 
 Each scenario has the size of the common app, except one that breaks the assumptions on purpose. Every scenario runs as an app would write it, with no storage declared, as assumption 10 says. Four of them have a second group that declares storage for the traits that come and go, to show what the declaration buys or fails to buy. Those groups carry the `@declared` tag.
 
-| Scenario     | Size          | What a frame does                                                                              |
-| ------------ | ------------- | ---------------------------------------------------------------------------------------------- |
-| Movement     | 512 entities  | Every entity gets a new velocity, position and transform                                       |
-| Actor parts  | 64 actors     | Every actor moves, its 7 parts follow it and its bounds are fitted around them                 |
-| Crowd        | 512 agents    | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
-| Agent states | 512 agents    | State tags, a selection tag and a relation change, then walks count who is in which state      |
-| Particles    | 240 alive     | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
-| Tweens       | 512 elements  | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
-| Unit lookup  | 512 units     | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
-| Scene graph  | 512 nodes     | A few nodes change and their totals pass down a hierarchy                                      |
-| Squads       | 512 units     | 16 units change squad, every unit steers by its squad and each squad resupplies its members    |
-| Inventory    | 512 items     | 16 items change owner, 8 are replaced, a chest of 16 is replaced and 8 owners are listed       |
-| Ownership    | 512 items     | The owner of 128 items and the items of 4 owners looked up, 2 writes, 1 item changes owner     |
-| N-body       | 2,000 bodies  | Every body reads every other body, four million pairs, in a world churned beforehand           |
-| Dungeon      | 512 entities  | 20 kinds move, sync and draw, a tag changes on 16, 1 is replaced and 32 are read by entity     |
-| Neighbors    | 512 particles | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
+| Scenario     | Size               | What a frame does                                                                              |
+| ------------ | ------------------ | ---------------------------------------------------------------------------------------------- |
+| Movement     | 512 entities       | Every entity gets a new velocity, position and transform                                       |
+| Actor parts  | 64 actors          | Every actor moves, its 7 parts follow it and its bounds are fitted around them                 |
+| Crowd        | 512 agents         | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
+| Agent states | 512 agents         | State tags, a selection tag and a relation change, then walks count who is in which state      |
+| Particles    | 240 alive          | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
+| Tweens       | 512 elements       | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
+| Unit lookup  | 512 units          | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
+| Scene graph  | 512 nodes          | A few nodes change and their totals pass down a hierarchy                                      |
+| Squads       | 512 units          | 16 units change squad, every unit steers by its squad and each squad resupplies its members    |
+| Inventory    | 512 items          | 16 items change owner, 8 are replaced, a chest of 16 is replaced and 8 owners are listed       |
+| Ownership    | 512 items          | The owner of 128 items and the items of 4 owners looked up, 2 writes, 1 item changes owner     |
+| Flock        | 512 boids          | Every boid gets its neighbors, 8 or 32 links change, three walks read them and one moves       |
+| Card table   | 512 cards          | Cards are dragged, reordered, changed and replaced, every hand lays out its 8 cards            |
+| Skirmish     | About 410 entities | Enemies chase and avoid, players shoot, 8 entities spawn and 8 are destroyed                   |
+| Sandbox      | 512 entities       | 36 characters move among 459 blocks, 4 blocks are replaced, a player changes items             |
+| N-body       | 2,000 bodies       | Every body reads every other body, four million pairs, in a world churned beforehand           |
+| Dungeon      | 512 entities       | 20 kinds move, sync and draw, a tag changes on 16, 1 is replaced and 32 are read by entity     |
+| Neighbors    | 512 particles      | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
 
 N-body is the large one. It is bulk numeric data of the kind an app usually keeps out of the world, and it is here to show what each design does when one does not. Its group carries the `@large` tag. Read its result as the case where layout matters, and do not take it as the common one. Its world is churned before the bodies are spawned: 6,000 entities are spawned and 4,000 of them destroyed in no order. A steady scenario should be steady after the app has run for a while. Spawned in id order and measured at once, every design reads its data front to back and the layouts cannot be told apart.
 
@@ -112,18 +116,20 @@ Every example also runs headless. The reactive ones use hooks for what exists an
 
 The counts are per frame at the app size, taken from the running benches.
 
-| Scenario     | Data        | Traits  | Links                | What it loads                                                      |
-| ------------ | ----------- | ------- | -------------------- | ------------------------------------------------------------------ |
-| Movement     | Light, hot  | Steady  | None                 | Three walks over every row, one of them into objects               |
-| Particles    | Light, hot  | Dynamic | None                 | 16 spawns, 16 destroys and a data trait on and off 8 live rows     |
-| Agent states | Light, cold | Dynamic | One target, rewired  | 80 tags and 32 targets change, then walks pick by them             |
-| Unit lookup  | Light, cold | Steady  | None                 | 406 reads by entity and no walk                                    |
-| Actor parts  | Light, hot  | Steady  | One parent, fixed    | 448 reads of a target and 64 queries of 7 sources each             |
-| Squads       | Light, hot  | Steady  | One parent, rewired  | 16 targets change under 32 queries that are read every frame       |
-| Inventory    | Light, cold | Dynamic | One parent, rewired  | 16 targets change, 8 items respawn and a target takes 16 along     |
-| Ownership    | Light, cold | Steady  | One parent, fixed    | 128 lookups of a target and 4 lists of sources                     |
-| Flock        | Light, hot  | Steady  | 6 each, rewired      | 3,072 links compared, 8 or 32 of them changed and all read 3 times |
-| Card table   | Heavy, hot  | Dynamic | One parent, in order | The same app headless, polled and reactive                         |
+| Scenario     | Data        | Traits          | Links                | What it loads                                                             |
+| ------------ | ----------- | --------------- | -------------------- | ------------------------------------------------------------------------- |
+| Movement     | Light, hot  | Steady          | None                 | Three walks over every row, one of them into objects                      |
+| Particles    | Light, hot  | Dynamic         | None                 | 16 spawns, 16 destroys and a data trait on and off 8 live rows            |
+| Agent states | Light, cold | Dynamic         | One target, rewired  | 80 tags and 32 targets change, then walks pick by them                    |
+| Unit lookup  | Light, cold | Steady          | None                 | 406 reads by entity and no walk                                           |
+| Actor parts  | Light, hot  | Steady          | One parent, fixed    | 448 reads of a target and 64 queries of 7 sources each                    |
+| Squads       | Light, hot  | Steady          | One parent, rewired  | 16 targets change under 32 queries that are read every frame              |
+| Inventory    | Light, cold | Dynamic         | One parent, rewired  | 16 targets change, 8 items respawn and a target takes 16 along            |
+| Ownership    | Light, cold | Steady          | One parent, fixed    | 128 lookups of a target and 4 lists of sources                            |
+| Flock        | Light, hot  | Steady          | 6 each, rewired      | 3,072 links compared, 8 or 32 of them changed and all read 3 times        |
+| Card table   | Heavy, hot  | Dynamic         | One parent, in order | The same app headless, polled and reactive                                |
+| Skirmish     | Heavy, hot  | Varied, dynamic | One target, rewired  | 8 spawned, 8 destroyed and 6 links under 9 walks that also read by entity |
+| Sandbox      | Heavy, cold | Varied, dynamic | Five kinds of one    | 500 reads by entity, a state machine, small queries, 4 blocks replaced    |
 
 The first eight run with uniform and with varied traits. Varied entities are spread over 12 kinds by two traits they keep for life and no walk asks about, so the difference is the cost of fragmentation. The relation scenarios and flock have a control that keeps the link in a plain field or list. [`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
 
@@ -136,7 +142,28 @@ The rest are kept for one property each:
 - **Tweens:** short lived data.
 - **Neighbors:** scattered reads by entity.
 
-Two things are not covered. No scenario puts heavy, varied and dynamic entities together, as Revade does. The card table stands in for a framework with plain objects, and `integrations` measures React itself.
+Each example app has a scenario of its shape:
+
+| App             | Scenario   | What differs                                             |
+| --------------- | ---------- | -------------------------------------------------------- |
+| N-body          | N-body     |                                                          |
+| Boids           | Flock      | The search for neighbors is left out                     |
+| Party particles | Particles  | Light entities, where the app's hold more than 10 fields |
+| React 120       | Card table | Comparing every pair of balls is the work of N-body      |
+| Cards           | Card table | A table of hands where the app has one                   |
+| Revade          | Skirmish   | More enemies, and the search for neighbors is left out   |
+| Minecraft-like  | Sandbox    | More players and pigs                                    |
+
+The reactive front ends stand in for a framework with plain objects. `integrations` measures React itself. Relations that store data and `Or`, `Added` and `Removed` queries are only in the benches of `api`, which make one call at a time. No bench covers `defer`.
+
+To see what a change to Koota affects, name a run of every scenario before it and compare after it.
+
+```sh
+pnpm bench scenarios/ -n before
+pnpm bench baseline before
+pnpm bench scenarios/ -n after
+pnpm bench compare after
+```
 
 ## What each storage is expected to do
 
