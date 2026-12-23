@@ -10,7 +10,7 @@ import {
 } from '../storage/table';
 import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
-import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
+import { carryMarks, clearMarks, growMarks, hasMarks, swapMarks } from './marks';
 import { readArchetypeId, readRow } from './row-pages';
 import { EMPTY_ROW_PAGE } from './space';
 import type { Archetype, ArchetypeGraph } from './types';
@@ -95,7 +95,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   }
   const { clears, clearStores } = set;
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);
-  if (archetype.markCount !== 0) swapMarks(archetype, row, last);
+  if (archetype.markCount !== 0 && hasMarks(archetype, row, last)) swapMarks(archetype, row, last);
   archetype.version++;
 }
 

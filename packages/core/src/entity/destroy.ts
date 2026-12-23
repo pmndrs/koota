@@ -61,42 +61,71 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
 
 /** The destroy as a command. Most entities leave by the short path and the rest by the cascade. */
 export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
-  if (!destroyQuietEntity(ctx, entity)) destroyCascade(ctx, entity);
+  if (destroyQuietRun(ctx, entity, null, 0, 0, 1) === 0) destroyCascade(ctx, entity);
 }
 
 /**
+ * Destroys the entity at a place in a list, then every stride-th one after it up to end. It
+ * returns the place of the first that has to take the cascade, or a place past the end. An entity
+ * on its own needs no list.
+ *
  * Plain traits with no observers to notify can release their row and id directly. An unwatched
  * tracking query also needs to forget the entity if it is in the last batch. Check all sparse
  * memberships before evicting anything so the cascade can still run on an intact entity.
+ *
+ * None of this runs code of the app. So a run asks once what holds for the world, and once for
+ * each stretch of entities in the same archetype what holds for that.
  */
-function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
-  const eid = getEntityId(entity);
-  const pageId = eid >>> 10;
-  const offset = eid & 1023;
-  const flags = ctx.targetFlags[pageId];
+export function destroyQuietRun(
+  ctx: WorldContext,
+  entity: Entity,
+  list: readonly unknown[] | null,
+  at: number,
+  end: number,
+  stride: number
+): number {
   if (
-    (flags !== undefined && flags[offset] !== 0) ||
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0 ||
-    ctx.targetQueries[pageId]?.[offset] !== undefined ||
-    !isEntityAlive(ctx.entityIndex, entity)
+    ctx.entitySubscribedInstances.size !== 0
   ) {
-    return false;
+    return at;
   }
-  const archetype = getArchetype(ctx.archetypes, entity);
-  const slot = offset << 2;
-  const instances = archetype.instances;
-  // A world that keeps nothing by entity id has no words and nothing to ask or drop.
+  const { targetFlags, targetQueries, entityMasks, entityIndex: index, archetypes: graph } = ctx;
   const words = getRemovalWords(ctx);
-  const kept = words.length !== 0;
-  if (kept && !holdsQuietMembership(ctx, words, pageId, slot)) return false;
-  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (kept) dropQuietMembership(ctx, eid, pageId, slot);
-  releaseRow(ctx.archetypes, archetype, eid);
-  freeEntity(ctx.entityIndex, entity);
-  return true;
+  let quiet: Archetype | undefined;
+  for (;;) {
+    const eid = getEntityId(entity);
+    const pageId = eid >>> 10;
+    const offset = eid & 1023;
+    const flags = targetFlags[pageId];
+    if (
+      (flags !== undefined && flags[offset] !== 0) ||
+      targetQueries[pageId]?.[offset] !== undefined ||
+      !isEntityAlive(index, entity)
+    ) {
+      return at;
+    }
+    // Most entities hold nothing by entity id, and then there is nothing to ask or drop.
+    const slot = offset << 2;
+    let held = 0;
+    for (let i = 0; i < words.length; i += 4) held |= entityMasks[words[i]][pageId][slot];
+    if (held !== 0 && !holdsQuietMembership(ctx, words, pageId, slot)) return at;
+    const archetype = getArchetype(graph, entity);
+    if (archetype !== quiet) {
+      if (isArchetypeQuiet(archetype)) quiet = archetype;
+      else if (!releaseTrackedRow(archetype, entity)) return at;
+      // Nothing reads a version during a run, so one advance stands for the whole stretch.
+      const instances = archetype.instances;
+      for (let i = 0; i < instances.length; i++) instances[i].version++;
+    }
+    if (held !== 0) dropQuietMembership(ctx, eid, pageId, slot);
+    releaseRow(graph, archetype, eid);
+    freeEntity(index, entity);
+    at += stride;
+    if (at >= end) return at;
+    entity = list![at] as Entity;
+  }
 }
 
 /** Unwatched readers can still hold the entity in their exposed batches. */

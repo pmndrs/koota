@@ -321,6 +321,24 @@ describe('deferred structural changes', () => {
     world.destroy();
   });
 
+  it('notifies for each observed entity among the destroys of one scope', () => {
+    const world = createWorld();
+    const plain = Array.from({ length: 3 }, () => world.spawn(Position));
+    const moving = Array.from({ length: 2 }, () => world.spawn(Position, Velocity));
+    const survivor = world.spawn(Position({ x: 7 }));
+    const removed: Entity[] = [];
+    world.onRemove(Velocity, (entity) => removed.push(entity));
+
+    world.defer(() => {
+      for (const entity of [plain[0], moving[0], plain[1], plain[2], moving[1]]) entity.destroy();
+    });
+
+    expect(removed).toEqual(moving);
+    expect(world.query(Position).toArray()).toEqual([survivor]);
+    expect(survivor.get(Position)).toEqual({ x: 7 });
+    world.destroy();
+  });
+
   it('drops deferred commands for an entity destroyed earlier in the log', () => {
     const world = createWorld();
     const entity = world.spawn(Position);

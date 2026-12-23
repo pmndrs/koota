@@ -211,6 +211,23 @@ describe('Sorted query views', () => {
     expect(sorted.first).toBe(b);
   });
 
+  it('re-sorts when an entity the comparator reads is destroyed', () => {
+    const Rank = trait({ value: 0 });
+    const high = world.spawn(Rank({ value: 2 }));
+    const low = world.spawn(Rank({ value: 1 }));
+    const a = world.spawn(Position);
+    const b = world.spawn(Position);
+    const rank = (entity: Entity) => {
+      const leader = entity === a ? high : low;
+      return leader.isAlive() ? leader.get(Rank)!.value : 0;
+    };
+    const sorted = world.query(Position).sort((a, b) => rank(a) - rank(b), [Rank]);
+    expect(sorted.entities).toEqual([b, a]);
+
+    high.destroy();
+    expect(sorted.entities).toEqual([a, b]);
+  });
+
   it.each([{ deps: undefined }, { deps: [] }])(
     're-sorts without dependencies ($deps)',
     ({ deps }) => {

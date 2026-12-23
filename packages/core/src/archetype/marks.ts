@@ -143,6 +143,17 @@ export function carryMarks(from: Archetype, old: number, to: Archetype, row: num
   }
 }
 
+/** Whether either of two rows is marked. Most rows are not, so asking first saves the swap. */
+export /* @inline */ function hasMarks(archetype: Archetype, row: number, last: number): boolean {
+  const marks = archetype.marks;
+  let bits = 0;
+  for (let i = 0; i < marks.length; i++) {
+    const column = marks[i];
+    bits |= (column[row >>> 5] >>> row) | (column[last >>> 5] >>> last);
+  }
+  return (bits & 1) !== 0;
+}
+
 /**
  * The last row of an archetype fills a vacated one, and its marks go with it. The marks of the
  * vacated row are gone. The caller has seen that the archetype has marks set. Most rows hold no
