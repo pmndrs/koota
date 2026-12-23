@@ -9,7 +9,7 @@ import {
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
-import type { Norm, StoreType, TraitSchema, TraitStorage } from '../storage/types';
+import type { Norm, RecordDefaults, StoreType, TraitSchema, TraitStorage } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
 import type {
   RequiresInit,
@@ -32,6 +32,9 @@ function createTrait(schema?: Record<string, never>): TagTrait;
 function createTrait<Input extends object, Output extends object>(
   schema: StandardJSONSchema<Input, Output>
 ): ConvertedTrait<StandardFields<Input, Output>>;
+function createTrait<T extends Record<string, unknown> = never>(
+  schema: NoInfer<RecordDefaults<T>>
+): Trait<RecordDefaults<T>>;
 function createTrait<S extends TraitSchema>(schema: S): Trait<Norm<S>>;
 function createTrait(schema: TraitSchema | StandardJSONSchema = tagSchema): Trait {
   if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);

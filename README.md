@@ -1915,43 +1915,23 @@ type PositionRecord = TraitRecord<typeof Position>
 
 #### Typing traits
 
-Traits can have a schema type passed into its generic. This can be useful if the inferred type is not good enough.
+Koota infers field types from their defaults. Pass a record type to `trait<T>()` when a default such as `null` only describes part of the field's type.
 
 ```ts
-type AttackerSchema = {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
+type AttackState = {
+  stages: { damage: number }[] | null
+  range: [number, number]
 }
 
-const Attacker = trait<AttackerSchema>({
-  continueCombo: null,
-  currentStageIndex: null,
+const Attack = trait<AttackState>({
   stages: null,
-  startedAt: null,
+  range: () => [0, 10],
 })
 ```
 
-However, this will not work with interfaces without a workaround due to intended behavior in TypeScript: https://github.com/microsoft/TypeScript/issues/15300
-Interfaces can be used with `Pick` to convert the key signatures into something our type code can understand.
+The factory gives each entity its own array. In `each`, read it with `attack.range[0]`. To store a packed tuple and use `attack.range.$0`, pass a tuple literal as in `trait({ range: [0, 10] })`.
 
-```ts
-interface AttackerSchema {
-  continueCombo: boolean | null
-  currentStageIndex: number | null
-  stages: Array<AttackStage> | null
-  startedAt: number | null
-}
-
-// Pick is required to not get type errors
-const Attacker = trait<Pick<AttackerSchema, keyof AttackerSchema>>({
-  continueCombo: null,
-  currentStageIndex: null,
-  stages: null,
-  startedAt: null,
-})
-```
+If you declared `AttackState` as an interface, use `trait<Pick<AttackState, keyof AttackState>>(...)` to [give it an implicit index signature](https://github.com/microsoft/TypeScript/issues/15300).
 
 ### Query
 

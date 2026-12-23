@@ -32,11 +32,9 @@ export type Store<T extends Schema = any> = T extends AoSFactory
   : {
       [P in keyof T]: T[P] extends NumericDescriptor
         ? NumericStorage<NumericInfo<T[P]>['array'], NumericInfo<T[P]>['shared']>[]
-        : T[P] extends (...args: never[]) => unknown
-          ? ReturnType<T[P]>[][]
-          : T[P] extends Tuple
-            ? T[P][number][][]
-            : T[P][][];
+        : T[P] extends Tuple
+          ? T[P][number][][]
+          : FieldValue<T[P]>[][];
     };
 
 /** Typed array views share storage. Copies such as slice and map stay writable. */
@@ -101,9 +99,17 @@ export type TraitStorage = 'sparse' | 'table';
  */
 export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
+type Primitive = number | bigint | string | boolean | null | undefined;
+
 type SoASchema<Extra = never> = {
-  [key: string]:
-    number | bigint | string | boolean | null | undefined | Tuple | (() => unknown) | Extra;
+  [key: string]: Primitive | Tuple | (() => unknown) | Extra;
+};
+
+/** An explicit record type describes field values. Reference defaults are made per entity. */
+export type RecordDefaults<T> = {
+  [K in keyof T]-?: T[K] extends Primitive | AoSFactory | NumericDescriptor
+    ? T[K]
+    : Extract<T[K], Primitive> | ((() => T[K]) & { readonly required?: never });
 };
 
 /**
@@ -126,9 +132,7 @@ export type RequiredField<T = unknown> = (() => T) & { readonly required: true }
  * A fixed-length list of primitives, such as a vector, quaternion, matrix or Euler.
  * Its length is the stride of the column that stores it.
  */
-export type Tuple = readonly [TupleElement, ...TupleElement[]];
-
-type TupleElement = number | bigint | string | boolean | null | undefined;
+export type Tuple = readonly [Primitive, ...Primitive[]];
 
 /** Widens boolean defaults, and number and string literals in readonly tuples. */
 type WidenTuple<T extends Tuple> = {
@@ -345,7 +349,7 @@ type TupleColumn<F> = F extends NumericDescriptor
 /** One object type for an intersection of them, with each field's modifiers kept. */
 type Flatten<T> = { [K in keyof T]: T[K] };
 
-type FieldValue<F> = F extends NumericDescriptor
+export type FieldValue<F> = F extends NumericDescriptor
   ? NumericInfo<F>['value']
   : F extends (...args: never[]) => unknown
     ? ReturnType<F>

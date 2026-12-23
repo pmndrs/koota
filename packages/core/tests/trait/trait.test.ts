@@ -51,6 +51,42 @@ describe('Trait', () => {
     expect(() => trait({ object: { a: 1, b: 2 } })).toThrow();
   });
 
+  it('accepts factories for fields of an explicit record type', () => {
+    type ItemRecord = { count: number; label: string; pair: [number, string] };
+    const Item = trait<ItemRecord>({ count: 0, label: '', pair: () => [0, ''] });
+    const first = world.spawn(Item);
+    const second = world.spawn(Item);
+    expectTypeOf(first.get(Item)).toEqualTypeOf<ItemRecord | undefined>();
+    expect(first.get(Item)!.pair).not.toBe(second.get(Item)!.pair);
+    world.query(Item).each((item) => {
+      expectTypeOf(item.pair).toEqualTypeOf<[number, string]>();
+      expect(item.pair).toEqual([0, '']);
+    });
+
+    // @ts-expect-error The factory must return the declared pair.
+    trait<ItemRecord>({ count: 0, label: '', pair: () => [0, 0] });
+  });
+
+  it('accepts null as the initial value of a nullable array field', () => {
+    type AttackState = { stages: { damage: number }[] | null };
+    const Attack = trait<AttackState>({ stages: null });
+    const entity = world.spawn(Attack);
+    expectTypeOf(entity.get(Attack)).toEqualTypeOf<AttackState | undefined>();
+    expect(entity.get(Attack)!.stages).toBeNull();
+    entity.set(Attack, { stages: [{ damage: 10 }] });
+    expect(entity.get(Attack)!.stages).toEqual([{ damage: 10 }]);
+  });
+
+  it('keeps an explicit factory schema distinct from a packed tuple', () => {
+    const ArrayField = trait<{ pair: () => [number, number] }>({ pair: () => [0, 1] });
+    const Packed = trait<{ pair: [number, number] }>({ pair: [0, 1] });
+    world.spawn(ArrayField, Packed);
+    world.query(ArrayField, Packed).each((array, packed) => {
+      expect(array.pair[1]).toBe(1);
+      expect(packed.pair.$1).toBe(1);
+    });
+  });
+
   it('should add and remove traits to an entity', () => {
     const entity = world.spawn();
 
