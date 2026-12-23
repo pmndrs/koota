@@ -44,6 +44,7 @@ import {
   ensureQueryInstance,
   findInlineQuery,
   rememberInlineQuery,
+  rememberTargetQuery,
 } from './registry';
 import {
   countMarkedRows,
@@ -56,7 +57,14 @@ import {
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { getQueryTables } from './tables';
-import type { Query, QueryInstance, QueryLayout, QueryParameter, QueryView } from './types';
+import type {
+  Query,
+  QueryInstance,
+  QueryLayout,
+  QueryParameter,
+  QueryView,
+  TargetTerms,
+} from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -389,12 +397,8 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (args.length === 1) {
     const arg = args[0];
     if (isQuery(arg)) return runQueryFirst(ensureQueryInstance(ctx, arg));
-    if (isRelationPair(arg) && typeof arg.target === 'number') {
-      const id = getEntityId(arg.target);
-      // An existing query may have reordered its members as sources entered or left.
-      if (!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length) {
-        return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
-      }
+    if (isRelationPair(arg) && typeof arg.target === 'number' && !isTargetQueried(ctx, arg.target)) {
+      return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
     }
   }
 
@@ -402,6 +406,36 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (node !== null) return runQueryFirst(node.query!);
 
   return queryFirstSlow(ctx, args as QueryParameter[]);
+}
+
+/** An existing query may have reordered its members as sources entered or left. */
+function isTargetQueried(ctx: WorldContext, target: Entity): boolean {
+  const id = getEntityId(target);
+  return !!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length;
+}
+
+/** Finds the query of terms the Vite plugin compiled by the relation target they are given. */
+function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+  return ctx.inlineQueries.next?.get(terms)?.next?.get(target);
+}
+
+export function runTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+  const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  return runQueryInstance(ctx, node.query!, node.params!);
+}
+
+/** The relation is given when the pair is the only term, which needs no query of its own. */
+export function runTargetQueryFirst(
+  ctx: WorldContext,
+  terms: TargetTerms,
+  target: Entity,
+  relation: Relation<Trait> | undefined
+) {
+  if (relation !== undefined && !isTargetQueried(ctx, target)) {
+    return getFirstRelationSource(ctx, relation, target);
+  }
+  const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  return runQueryFirst(node.query!);
 }
 
 /** Identifier lookup and first-time inline query registration kept out of queryFirst's hot path. */

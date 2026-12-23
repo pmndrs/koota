@@ -11,6 +11,7 @@ import type { Machine, MachineStates, TransitionSubscriber } from '../machine/ty
 import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
+import type { runTargetQuery, runTargetQueryFirst } from '../query/view';
 import type {
   InlineQueryNode,
   Query,
@@ -159,6 +160,9 @@ export type WorldContext = {
   settledCount: number;
   settledRound: number;
   createQueryStore: typeof createQueryStore;
+  /** Run a query the Vite plugin found that names a target known when it runs. */
+  runTargetQuery: typeof runTargetQuery;
+  runTargetQueryFirst: typeof runTargetQueryFirst;
   /** Compiles a spawn the Vite plugin found, for this world. */
   compileSpawner: typeof compileSpawner;
   /** Whether a query of the world that took whole tables names a trait. */

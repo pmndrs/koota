@@ -6,7 +6,7 @@ import {
   type StandardFields,
   type StandardJSONSchema,
 } from '../storage/from-standard-schema';
-import { createFieldReader } from '../storage/field-reader';
+import { createEntityReader } from '../storage/entity-reader';
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
@@ -83,7 +83,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     sharedMask: { slot: -1, users: 0, tables: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
     tableStore: undefined,
-    createFieldReader,
+    createEntityReader,
     createSpawner,
     createStore: createStoreFactory(schema),
     add,

@@ -579,13 +579,19 @@ export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArgument
 
 /**
  * A step in the tree of resolved inline parameter lists. The list ending here holds its query. A
- * concrete relation or identifier pair takes two steps, its definition and then its target.
+ * concrete relation or identifier pair takes two steps, its definition and then its target. A query
+ * the Vite plugin compiled is found in two as well, by its terms and then its target.
  */
 export type InlineQueryNode = {
-  next: Map<QueryParameter | Relation<Trait> | IdentifierKey, InlineQueryNode> | null;
+  next: Map<InlineQueryKey, InlineQueryNode> | null;
   params: QueryParameter[] | null;
   query: QueryInstance | null;
   /** Pruning stops at the stable prefix before the first identifier key or concrete target. */
   parent: InlineQueryNode | null;
-  key: QueryParameter | Relation<Trait> | IdentifierKey | null;
+  key: InlineQueryKey | null;
 };
+
+export type InlineQueryKey = QueryParameter | Relation<Trait> | IdentifierKey | TargetTerms;
+
+/** The terms of a query in the source of the app, for the relation target given. */
+export type TargetTerms = (target: Entity) => QueryParameter[];

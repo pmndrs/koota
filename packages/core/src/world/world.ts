@@ -38,7 +38,7 @@ import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropQueryEvents } from '../query/updates';
-import { query, queryFirst } from '../query/view';
+import { query, queryFirst, runTargetQuery, runTargetQueryFirst } from '../query/view';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
@@ -165,6 +165,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledCount: 0,
     settledRound: 0,
     createQueryStore,
+    runTargetQuery,
+    runTargetQueryFirst,
     compileSpawner,
     holdsInTables,
     relocateQueries,

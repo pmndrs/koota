@@ -19,7 +19,7 @@ import type {
   RelationPair,
   RelationSources,
 } from '../relation/types';
-import type { createFieldReader } from '../storage/field-reader';
+import type { createEntityReader } from '../storage/entity-reader';
 import type {
   AoSFactory,
   CursorCompiler,
@@ -131,8 +131,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly sharedStore: Store<S> | undefined;
   /** The columns every world that shares entity ids uses while it keeps the trait in tables. */
   readonly tableStore: Store<S> | undefined;
-  /** Makes the reader of one field that the Vite plugin's output calls. */
-  readonly createFieldReader: typeof createFieldReader;
+  /** Makes the read of a record by entity that the Vite plugin's output calls. */
+  readonly createEntityReader: typeof createEntityReader;
   /** Makes the spawn of a fixed list of traits that the Vite plugin's output calls. */
   readonly createSpawner: typeof createSpawner;
   readonly createStore: () => Store<S>;
