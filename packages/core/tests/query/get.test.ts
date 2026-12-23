@@ -102,6 +102,10 @@ describe('query get', () => {
     position.x = 5;
     expect(heard).toEqual([5]);
     expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
+    expect(world.query(Changed(Position))).toHaveLength(0);
+    position.x = 8;
+    expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
+    expect(heard).toEqual([5, 8]);
     world.destroy();
   });
 

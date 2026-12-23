@@ -179,6 +179,10 @@ export type TrackingReader = {
    * matcher.
    */
   first: Float64Array[] | null;
+  /** The trait whose writes this reader discovers between runs, when there is one. */
+  changed: TraitInstance | null;
+  /** Its revision when the reader last checked for writes. */
+  revision: number;
   /**
    * The entities to test on the next run. Each had an event that was not reported when it was
    * marked. A page has a bit for each of its 1024 ids in 32 words. A last word has a bit for each

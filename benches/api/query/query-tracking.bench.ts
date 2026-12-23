@@ -31,6 +31,56 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     });
   }
 
+  // One controller polls each input independently, even after finding a change.
+  const inputs = Array.from({ length: 8 }, () => trait({ value: 0 }));
+  for (const [name, create, written] of [
+    ['Added', createAdded, 0],
+    ['Changed', createChanged, 0],
+    ['Changed', createChanged, 1],
+    ['Changed', createChanged, inputs.length],
+  ] as const) {
+    bench(`${name}, poll eight inputs on one entity, ${written} written`, function* () {
+      const world = createWorld();
+      const controller = world.spawn(...inputs);
+      for (let i = 1; i < COUNT; i++) world.spawn(Position);
+      const readers = inputs.map((input) => create()(input));
+      const poll = () => {
+        let matches = 0;
+        for (const reader of readers) {
+          if (world.queryFirst(reader) !== undefined) matches++;
+        }
+        return matches;
+      };
+      assert.equal(poll(), inputs.length);
+
+      const result = yield () => {
+        for (let i = 0; i < written; i++) controller.changed(inputs[i]);
+        return poll();
+      };
+
+      world.destroy();
+      assert.equal(result, written);
+      return result;
+    });
+  }
+
+  bench('Changed, write through a held cursor', function* () {
+    const world = createWorld();
+    const entity = world.spawn(Position, Active);
+    for (let i = 1; i < COUNT; i++) world.spawn(Position);
+    const changed = createChanged()(Position);
+    world.query(changed, Active);
+    const position = world.query(Position).get(entity);
+
+    yield () => {
+      position.x++;
+    };
+
+    assert(position.x > 0);
+    assert.equal(world.queryFirst(changed, Active), entity);
+    world.destroy();
+  }).batch(true);
+
   bench('Changed, a write outside the active set', function* () {
     const world = createWorld();
     world.spawn(Position, Active);

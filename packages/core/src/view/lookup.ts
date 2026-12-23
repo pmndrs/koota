@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import { requiresTrait } from '../query/sources';
 import { readTable } from '../query/tables';
 import { readAoS } from '../storage/accessors';
-import { notifyChangeSubscribers } from '../trait/hooks';
+import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { createRow, refreshViewBinding } from './binding';
@@ -86,7 +86,7 @@ export function createLookup(view: LookupView): Lookup {
       reads[i]
         ? undefined
         : cursor?.createLookup('write', stores[i], (entity) =>
-            notifyChangeSubscribers(ctx, entity, instance)
+            notifyTraitChanged(ctx, entity, instance)
           )
     );
   }
