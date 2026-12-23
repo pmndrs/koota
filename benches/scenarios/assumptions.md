@@ -131,7 +131,27 @@ The counts are per frame at the app size, taken from the running benches.
 | Skirmish     | Heavy, hot  | Varied, dynamic | One target, rewired  | 8 spawned, 8 destroyed and 6 links under 9 walks that also read by entity |
 | Sandbox      | Heavy, cold | Varied, dynamic | Five kinds of one    | 500 reads by entity, a state machine, small queries, 4 blocks replaced    |
 
-The first eight run with uniform and with varied traits. Varied entities are spread over 12 kinds by two traits they keep for life and no walk asks about, so the difference is the cost of fragmentation. The relation scenarios and flock have a control that keeps the link in a plain field or list. [`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
+### What each difference means
+
+A scenario on its own says that something got slower. Two of its groups that differ in one thing say what. Every row here changes one thing, except that a plain field also changes how the frame finds its entities, so a link is compared with what an app would write without it.
+
+| Axis                       | Compare                                                                         | Frame time, 512 entities |
+| -------------------------- | ------------------------------------------------------------------------------- | ------------------------ |
+| Data, light to heavy       | Particles heavy with particles                                                  | 1.2x                     |
+| Data, cold to hot          | Movement one kind with 1 in 16 moves                                            | 6x                       |
+| Traits, uniform to varied  | 12 kinds with one kind, or with the plain group of agent states and unit lookup | 1.0x to 1.4x             |
+| Traits, steady to dynamic  | Particles with particles steady                                                 | 5x                       |
+| Links, none to one or many | Relation with field, or with list in flock                                      | 0.7x to 2.5x             |
+| Links, fixed to rewired    | Flock scattered with flock settled                                              | 1.3x                     |
+| Projection                 | Polled and reactive with headless in card table                                 | 1.5x and 4x              |
+
+Unit lookup is expected to stay at 1.0x with 12 kinds, since a lookup by entity does not notice fragmentation. One link and many are not compared with each other, only each with its control.
+
+Crowd, tweens and the static flags of dungeon guard the storage Koota picks by itself. With that turned off they take 5 to 8, 2 and 1.5 times as long. The groups of agent states and particles that store tags or heat by entity id show no clear difference to the plain ones.
+
+Subscribing is loaded by card table alone and change tracking by scene graph alone, so a change to either shows in one place.
+
+[`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
 
 The rest are kept for one property each:
 
