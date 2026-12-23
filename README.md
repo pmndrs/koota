@@ -1772,7 +1772,6 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > [!NOTE]
 >
 > - `read()` without an argument returns a new array. In a walk, pass one you keep.
-> - Each element has a property of its own, `$0` and so on, in a tuple of up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
@@ -1827,16 +1826,7 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Use the arrays right away, since a later structural change can replace them.
 
-A numeric tuple can be any length, written out or made by code, as in `i32(Array(127).fill(-1))`. The length is fixed once the trait is defined. A tuple of a length the type does not know is typed as `number[]`.
-
-```js
-const NEIGHBORS = 64
-const Links = trait({ near: i32(Array(2 * NEIGHBORS - 1).fill(-1)) })
-
-world.query(Links).each(({ near }) => {
-  for (let i = 0; i < near.at(0); i++) near.set(i + 1, -1)
-})
-```
+A numeric tuple can be any length and can be made by code, as in `i32(Array(127).fill(0))`. A tuple cursor names each element, as in `$0`, for up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
 
 > 👉 **Numeric conversions**<br>
 > Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow, so `u8(-1)` stores `255`. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.

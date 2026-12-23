@@ -569,6 +569,7 @@ describe('Trait', () => {
         expect(near.array[near.offset + 126]).toBe(125);
         expect(near.read().length).toBe(127);
         expect(() => near.at(127)).toThrow('[TUPLE_INDEX]');
+        expect(() => near.write([1, 2])).toThrow('[TUPLE_LENGTH]');
         // @ts-expect-error A tuple cursor is not an array.
         expect(() => near[0]).toThrow('[TUPLE_CURSOR]');
 
@@ -591,6 +592,10 @@ describe('Trait', () => {
         expect(links.near.length).toBeGreaterThanOrEqual(table.count * 127);
       }
       expect(() => i32([])).toThrow(TypeError);
+      // The type cannot hold a value to a length it does not know, so development builds do.
+      expect(() => world.spawn(Links({ near: [1, 2] }))).toThrow('[TUPLE_LENGTH]');
+      expect(() => plain.set(Links, { near: Array(128).fill(0) })).toThrow('[TUPLE_LENGTH]');
+      expect(plain.get(Links)!.near[126]).toBe(125);
     });
 
     it('writes tuple elements in each and detects changes per element', () => {

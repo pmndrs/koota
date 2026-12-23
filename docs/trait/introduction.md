@@ -162,7 +162,6 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > [!NOTE]
 >
 > - `read()` without an argument returns a new array. In a walk, pass one you keep.
-> - Each element has a property of its own, `$0` and so on, in a tuple of up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
@@ -206,16 +205,7 @@ const store = {
 
 Wrap a number or tuple in a numeric descriptor to choose its column type. For example, `trait({ x: f64(0), y: f64(0) })` stores each coordinate in a `Float64Array`. [`tables()`](../query/introduction.md#whole-tables) hands out the arrays of table traits directly. For a sparse trait, a tuple cursor's `array` and `offset` in `each` give the array and where the entity's tuple starts. Records still hold ordinary numbers and tuples.
 
-A numeric tuple can be any length, written out or made by code, as in `i32(Array(127).fill(-1))`. The length is fixed once the trait is defined. A tuple of a length the type does not know is typed as `number[]`.
-
-```js
-const NEIGHBORS = 64
-const Links = trait({ near: i32(Array(2 * NEIGHBORS - 1).fill(-1)) })
-
-world.query(Links).each(({ near }) => {
-  for (let i = 0; i < near.at(0); i++) near.set(i + 1, -1)
-})
-```
+A numeric tuple can be any length and can be made by code, as in `i32(Array(127).fill(0))`. A tuple cursor names each element, as in `$0`, for up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
 
 Use `.shared()` on any numeric descriptor, such as `f64.shared(0)` or `f32.shared([0, 0])`. Koota uses a `SharedArrayBuffer` when available and falls back to a local `ArrayBuffer`. Check for shared memory before starting workers. Synchronize access and finish using the column before a structural change, which can replace it.
 

@@ -506,6 +506,10 @@ function ensureTupleClass(
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
     : '';
+  // A value of another length would leave elements unset or be cut short.
+  const length = assertsEnabled
+    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
+    : '';
   // The copies read the column and the base once and name each element from them.
   const locals = `var p = ${column}${base === '' ? '' : `, b = ${base}`}`;
   const slot = (e: number) => (base === '' ? `${e}` : e === 0 ? 'b' : `b + ${e}`);
@@ -535,6 +539,7 @@ function ensureTupleClass(
     members.push(
       `set: { value: function (i, v) { ${check} ${put('i')} } },`,
       `write: { value: function (v) {
+      ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
       ${elements.map((e) => (kind === 'write' ? tracked(e) : `${local(e)} = v[${e}];`)).join(' ')}
       ${kind === 'write' ? `if (d) { ${then} }` : ''}
@@ -593,6 +598,10 @@ function ensureLongTupleClass(
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
     : '';
+  // A value of another length would leave elements unset or be cut short.
+  const length = assertsEnabled
+    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
+    : '';
   const locals = `var p = ${column}, b = ${base === '' ? '0' : base}`;
   const members = [
     `array: { get: function () { return ${column}; } },`,
@@ -617,6 +626,7 @@ function ensureLongTupleClass(
     members.push(
       `set: { value: function (i, v) { ${check} ${put} } },`,
       `write: { value: function (v) {
+      ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
       for (var e = 0; e < ${stride}; e++) { ${store} }
       ${kind === 'write' ? `if (d) { ${then} }` : ''}
