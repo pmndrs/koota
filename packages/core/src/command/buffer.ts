@@ -125,6 +125,9 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           );
         }
         const end = ctx.commandCount;
+        // The commands from here to stop are of one kind. A run may end early, and the next one
+        // goes on without looking for the place again.
+        let stop = head;
         while (head < end) {
           const at = head;
           head += 4;
@@ -135,8 +138,10 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
           try {
             // A review that waits moves rows after this command, so the next ones wait for it.
             if (apply.run !== undefined && ctx.pendingGraphReview === undefined) {
-              let stop = head;
-              while (stop < end && commands[stop] === apply) stop += 4;
+              if (stop <= at) {
+                stop = head;
+                while (stop < end && commands[stop] === apply) stop += 4;
+              }
               head = apply.run(ctx, commands, at + 1, stop, 4) - 1;
             } else apply(ctx, entity, commands[at + 2], commands[at + 3]);
             if (ctx.pendingGraphReview !== undefined) reviewBetweenCommands(ctx);
