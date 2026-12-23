@@ -32,12 +32,27 @@ Cost per entity inside a long walk is the minority case. It still matters for th
 
 A survey on 2026-11-29 of 36 public repositories that use Koota, read from source. Nothing was run.
 
-- **Entities:** median about 25, and 34 of 36 apps under 1,000.
-- **Traits:** median 14 per app, 2 fields per trait and 3 given at spawn. 28% hold an object.
-- **Front ends:** 25 of 36 are reactive, and the two largest apps are reactive interfaces with no bulk walk.
-- **Structure:** 20 of 36 add and remove at runtime, nearly all flags and short lived state. 13 use relations, mostly a parent link.
+| Measure                   | Finding                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| Entities                  | Median about 25. 24 of 36 under 100, 34 under 1,000, none above 10,000 |
+| Traits per app            | Median 14, range 2 to 134. Two apps exceed 60                          |
+| Trait kinds               | 19% tags, 53% plain fields, 28% hold an object                         |
+| Fields per trait          | Median 2, 90th percentile 6                                            |
+| Traits given at spawn     | Median 3, 90th percentile 7                                            |
+| React hooks               | 23 of 36, and 2 more with their own Solid or Svelte bindings           |
+| Add and remove at runtime | 20 of 36, nearly all flags and short-lived state                       |
+| Relations                 | 13 of 36, mostly a parent link                                         |
+| Queries                   | Almost all inline                                                      |
 
-The sample leans toward jam games and toys, and private apps are not visible. So the numbers are a floor on app size, and assumption 5 is set above the median.
+The two largest apps in the sample are reactive user interfaces. They read through hooks, subscriptions and `entity.get`, and use no bulk walk.
+
+Limits of the survey:
+
+- Entity counts for the larger apps are estimates from the shape of the app.
+- The sample leans toward jam games, toys and projects derived from starters.
+- Private and commercial apps are not visible.
+
+So the numbers are a floor on app size. Assumption 5 is set above the survey's median for that reason.
 
 ## App profiles
 
