@@ -1,4 +1,4 @@
-import { type Entity, Global, R, type ReadonlyCursor, Self, type World } from 'koota';
+import { type Entity, Global, R, type ReadonlyCursor, Self, system } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { equationOfState } from '../cooling/rates';
 import { gasActions } from '../gas/actions';
@@ -40,11 +40,11 @@ function formationRate(pressure: number) {
  * pressure. A particle turns into a star particle whole, by chance, so that on average the rate
  * holds. It keeps its mass, motion and metals.
  */
-export function formStars(world: World) {
+export const formStars = system((world) => {
   world.query(Active, R(Gas, Clock, Mass), Self).each(collapse);
   // The walk has added Star to the particles that collapsed. They shed Gas together.
   world.query(Star, Gas).remove(Gas);
-}
+});
 
 function collapse(
   gas: ReadonlyCursor<typeof Gas>,
@@ -68,7 +68,7 @@ function collapse(
 const DELAY = 30;
 
 /** Age the clusters that lived through the step and record the ones due to explode. */
-export function ageStars(world: World) {
+export const ageStars = system((world) => {
   const supernovae = world.get(Supernovae)!;
   supernovae.length = 0;
   world.query(Star, R(Position, Global(Time))).each((star, { x, y, z }, { delta }) => {
@@ -76,20 +76,20 @@ export function ageStars(world: World) {
     star.age += delta;
     if (before < DELAY && star.age >= DELAY) supernovae.push({ x, y, z, mass: star.birthMass });
   });
-}
+});
 
 /** Heat the gas that remains after star formation. */
-export function explodeSupernovae(world: World) {
+export const explodeSupernovae = system((world) => {
   const stars = starActions(world);
   for (const cluster of world.get(Supernovae)!) stars.explode(cluster);
-}
+});
 
 /**
  * Stars return mass and metals to the gas around them as they age, shared by the kernel the gas
  * is smoothed with. Stars whose step ended return what they shed over it. Returned gas fuels later
  * star formation, and its metals let the gas cool faster and form stars at lower density.
  */
-export function enrichGas(world: World) {
+export const enrichGas = system((world) => {
   gasActions(world).absorb((give) => {
     world
       .query(Active, R(Star, Clock, Position, Velocity), Mass)
@@ -99,4 +99,4 @@ export function enrichGas(world: World) {
         if (ejected > 0 && give(position, velocity, ejected, metals)) mass.value -= ejected;
       });
   });
-}
+});

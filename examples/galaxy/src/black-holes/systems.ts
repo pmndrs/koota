@@ -1,4 +1,4 @@
-import { type Entity, R, Self, type World } from 'koota';
+import { type Entity, R, Self, type World, system } from 'koota';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { coolingActions } from '../cooling/actions';
 import { gasActions } from '../gas/actions';
@@ -16,7 +16,7 @@ import { BlackHole, Outbursts } from './traits';
  * Cosmological simulations seed a black hole in the densest gas of each halo heavier than 10^10/h
  * solar masses that has none, Schaye et al. 2015. This halo is far heavier, so it gets one at once.
  */
-export function seedBlackHoles(world: World) {
+export const seedBlackHoles = system((world) => {
   if (world.queryFirst(BlackHole)) return;
   let densest: Entity | undefined;
   let most = 0;
@@ -26,10 +26,10 @@ export function seedBlackHoles(world: World) {
     densest = entity;
   });
   if (densest) blackHoleActions(world).seed(densest);
-}
+});
 
 /** Pin only a lone seed without a bound stellar population. */
-export function sinkBlackHoles(world: World) {
+export const sinkBlackHoles = system((world) => {
   const hole = world.queryFirst(BlackHole)?.get(BlackHole);
   if (!hole) return;
   if (!shouldReposition(hole, world.query(BlackHole).length)) {
@@ -51,7 +51,7 @@ export function sinkBlackHoles(world: World) {
       velocity.y = moving.y;
       velocity.z = moving.z;
     });
-}
+});
 
 /**
  * Springel, Di Matteo & Hernquist (2005) distinguish the accreting hole's mass from
@@ -60,15 +60,15 @@ export function sinkBlackHoles(world: World) {
  * transfers fractional cloud mass and momentum instead of swallowing whole particles
  * stochastically. A manually placed hole starts with no gas reserve.
  */
-export function feedBlackHoles(world: World) {
+export const feedBlackHoles = system((world) => {
   sampleFeeding(world, world.get(Time)!.delta);
-}
+});
 
 /** Remeasure the available gas after an edit without advancing the flow or transferring mass. */
-export function refreshFeeding(world: World) {
+export const refreshFeeding = system((world) => {
   gasActions(world).refreshTree(true);
   sampleFeeding(world);
-}
+});
 
 function sampleFeeding(world: World, delta?: number) {
   const bodies = world.query(Mass, R(Velocity));
@@ -117,7 +117,7 @@ function sampleFeeding(world: World, delta?: number) {
  * Save enough energy to heat a whole particle. Hot gas can escape the center and slow the
  * inflow feeding the black hole before it radiates that energy, Booth & Schaye 2009.
  */
-export function heatAroundBlackHoles(world: World) {
+export const heatAroundBlackHoles = system((world) => {
   const outbursts = world.get(Outbursts)!;
   outbursts.length = 0;
   const gas = gasActions(world);
@@ -140,4 +140,4 @@ export function heatAroundBlackHoles(world: World) {
     }
     if (heated) outbursts.push(at);
   });
-}
+});

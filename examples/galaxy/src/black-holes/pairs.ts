@@ -1,4 +1,4 @@
-import { type Entity, Or, R, type World } from 'koota';
+import { type Entity, Or, R, system } from 'koota';
 import { bodyActions } from '../bodies/actions';
 import { Mass, Position, Velocity } from '../bodies/traits';
 import { gasActions } from '../gas/actions';
@@ -122,7 +122,7 @@ function kick(bodies: Body[], half: number) {
 }
 
 /** Substep close encounters with equal and opposite impulses, including the gas reaction on each hole. */
-export function resolveBlackHolePairs(world: World) {
+export const resolveBlackHolePairs = system((world) => {
   const holes = world.query(BlackHole, Mass, Position, Velocity);
   let remaining = world.get(Time)!.delta;
   const count = holes.length;
@@ -183,4 +183,4 @@ export function resolveBlackHolePairs(world: World) {
     if (smoothing) gasActions(world).shortenStep(entity, limit);
     else bodyActions(world).shortenStep(entity, limit);
   }
-}
+});

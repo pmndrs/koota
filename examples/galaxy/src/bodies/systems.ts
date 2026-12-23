@@ -1,4 +1,4 @@
-import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
+import { type Cursor, Global, R, type ReadonlyCursor, system } from 'koota';
 import { TICK } from '../time/steps';
 import { Active, Clock, Time } from '../time/traits';
 import { Acceleration, Position, Velocity } from './traits';
@@ -13,9 +13,9 @@ import { Acceleration, Position, Velocity } from './traits';
  * after the forces, to finish the steps that ended, and once after new steps are assigned, to
  * start them.
  */
-export function kickBodies(world: World) {
+export const kickBodies = system((world) => {
   world.query(Active, Velocity, R(Acceleration, Clock)).each(kick);
-}
+});
 
 // A walk's callback is created once and reads only what it is passed and imports, which lets the
 // walk run it nearly as fast as a loop over the columns
@@ -31,9 +31,9 @@ function kick(
 }
 
 /** Moves every body along its velocity for the time that just passed. */
-export function moveBodies(world: World) {
+export const moveBodies = system((world) => {
   world.query(Position, R(Velocity, Global(Time))).each(drift);
-}
+});
 
 function drift(
   position: Cursor<typeof Position>,

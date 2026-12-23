@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { primaryHole } from '../black-holes/actions';
 import { Acceleration, Mass, Position, Velocity } from '../bodies/traits';
 import { Gas } from '../gas/traits';
@@ -11,7 +11,7 @@ import { Measurements } from './traits';
  * Measures the galaxy about its black hole, which sinks to the bottom of the potential. The sums
  * walk every body and the galaxy changes slowly, so they are taken twice per megayear.
  */
-export function measureGalaxy(world: World, force = false) {
+export const measureGalaxy = system((world, force = false) => {
   const { elapsed } = world.get(Time)!;
   if (!force && elapsed < world.get(Measurements)!.due) return;
   const hole = primaryHole(world);
@@ -103,4 +103,4 @@ export function measureGalaxy(world: World, force = false) {
     formationRate: elapsed ? totals.formed / Math.min(10, elapsed) : 0,
     due: elapsed + 0.5,
   });
-}
+});

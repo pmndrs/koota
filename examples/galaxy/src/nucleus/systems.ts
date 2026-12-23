@@ -1,4 +1,4 @@
-import { R, Self, type World } from 'koota';
+import { R, Self, system } from 'koota';
 import { PAIR_SOFTENING } from '../black-holes/config';
 import { BlackHole } from '../black-holes/traits';
 import { Mass, Position, Velocity } from '../bodies/traits';
@@ -19,7 +19,7 @@ import { NUCLEAR_RADIUS, NuclearMember } from './traits';
  * Here the potential uses softened gravity and the hole's dynamical mass. Assign overlaps
  * to the strongest binding so each star contributes its current mass once.
  */
-export function measureNuclei(world: World) {
+export const measureNuclei = system((world) => {
   const hosts = world
     .query(BlackHole, Position, Velocity, Mass)
     .toArray()
@@ -61,4 +61,4 @@ export function measureNuclei(world: World) {
       else if (member.host !== owner.id) star.set(NuclearMember, { host: owner.id });
     });
   for (const { entity, nuclearMass } of hosts) entity.set(BlackHole, { nuclearMass });
-}
+});

@@ -1,3 +1,4 @@
+import { system } from 'koota';
 import type { World } from 'koota';
 import { updateTime } from '../../time/systems';
 import { Pace } from '../../time/traits';
@@ -6,11 +7,11 @@ import { draw } from './renderer';
 import { OrbitCamera, Playback, WebGPURenderer } from './traits';
 
 /** Starts a frame at a time in milliseconds. A long gap between frames counts as a tenth of a second. */
-export function updateFrame(world: World, now: number) {
+export const updateFrame = system((world, now: number) => {
   updateTime(world, now, 0.1);
-}
+});
 
-export function interpolateSprites(world: World) {
+export const interpolateSprites = system((world) => {
   const { seconds, speed } = world.get(Pace)!;
   const renderer = world.get(WebGPURenderer)!;
   renderer.elapsed = world.get(Playback)!.advance(
@@ -24,27 +25,27 @@ export function interpolateSprites(world: World) {
     renderer.uploadVolume,
     world.get(OrbitCamera)!.target
   );
-}
+});
 
-export function moveCamera(world: World) {
+export const moveCamera = system((world) => {
   const { canvas } = world.get(WebGPURenderer)!;
   updateCamera(world.get(OrbitCamera)!, world.get(Pace)!.seconds, canvas.width / canvas.height);
-}
+});
 
 // Hold the opening exposure while the halo cools. Once stars form, allow
 // a third of a stop less light in bright galaxies and adapt over about a second.
-export function adaptExposure(world: World) {
+export const adaptExposure = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const { brightness } = renderer;
   const target = renderer.layers.stars.count > 0 && brightness > 0 ? 0.0027 / brightness : 1 / 0.6;
   const exposure = Math.min(Math.max(target, 1 / 0.75), 400);
   renderer.exposure *= (exposure / renderer.exposure) ** (1 - Math.exp(-world.get(Pace)!.seconds));
-}
+});
 
-export function render(world: World) {
+export const render = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
   const { speed, seconds } = world.get(Pace)!;
   // Stellar glints run in viewing seconds at every playback speed.
   if (speed > 0) renderer.viewTime += seconds;
   draw(renderer, world.get(OrbitCamera)!);
-}
+});

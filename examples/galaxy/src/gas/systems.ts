@@ -1,4 +1,4 @@
-import { type Cursor, R, type ReadonlyCursor, type World } from 'koota';
+import { type Cursor, R, type ReadonlyCursor, system } from 'koota';
 import { timeActions } from '../time/actions';
 import { TICK } from '../time/steps';
 import { Active, Clock } from '../time/traits';
@@ -11,7 +11,7 @@ import { refreshReach } from './tree/build';
 import { gasSources } from './tree/search';
 
 /** Solve density before pairs so each particle sees its neighbors' new kernel radii. */
-export function updateGas(world: World) {
+export const updateGas = system((world) => {
   const bodies = world.query(gasBodies);
   const full = timeActions(world).allActive(bodies);
   const gas = gasActions(world);
@@ -25,12 +25,12 @@ export function updateGas(world: World) {
     run(pool, { kind: 'pairs', sources, particles, active, count, forces }, solveGas);
     return limitSteps(view, count, forces, steps);
   });
-}
+});
 
 /** Applies half a step of heating from compression and shocks, alongside the half kicks. */
-export function heatGas(world: World) {
+export const heatGas = system((world) => {
   world.query(Active, Gas, R(Clock)).each(heat);
-}
+});
 
 function heat(gas: Cursor<typeof Gas>, { start, end }: ReadonlyCursor<typeof Clock>) {
   const half = ((end - start) * TICK) / 2;

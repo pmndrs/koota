@@ -1,4 +1,4 @@
-import { type Cursor, Global, R, type ReadonlyCursor, type World } from 'koota';
+import { type Cursor, Global, R, type ReadonlyCursor, system } from 'koota';
 import { Acceleration } from '../bodies/traits';
 import { timeActions } from '../time/actions';
 import { Active, Clock } from '../time/traits';
@@ -7,7 +7,7 @@ import { ACCURACY, SOFTENING } from './config';
 import { Drift } from './traits';
 
 /** Every body contributes mass. Only bodies whose step ends now receive a new acceleration. */
-export function updateGravity(world: World) {
+export const updateGravity = system((world) => {
   const bodies = world.query(gravityBodies);
   const gravity = gravityActions(world);
   const full = timeActions(world).allActive(bodies);
@@ -22,7 +22,7 @@ export function updateGravity(world: World) {
     .query(Active, ...gravityBodies.parameters)
     .select(Acceleration, Clock, R(Global(Drift)))
     .each(settle);
-}
+});
 
 // Takes the drift out of a new acceleration and limits the next step by how fast the body falls
 function settle(

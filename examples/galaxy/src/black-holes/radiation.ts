@@ -1,4 +1,4 @@
-import { R, type World } from 'koota';
+import { R, system } from 'koota';
 import { Position } from '../bodies/traits';
 import { Gas } from '../gas/traits';
 import { ENERGY, G, KILOPARSEC, LIGHT_SPEED, MEGAYEAR, SOLAR_MASS } from '../units';
@@ -14,7 +14,7 @@ export function innerPeriod(mass: number) {
 /** Instantaneous emission and unattenuated incident flux. The thermal feedback
  * budget is spent separately by heatAroundBlackHoles. Sampling light adds no heat.
  */
-export function updateRadiation(world: World) {
+export const updateRadiation = system((world) => {
   // Stefan-Boltzmann constant in solar masses per Myr³ per K⁴.
   const sigma = (5.670374419e-8 * MEGAYEAR ** 3) / SOLAR_MASS;
   world.query(BlackHole).each((hole) => {
@@ -106,4 +106,4 @@ export function updateRadiation(world: World) {
     incident.$2 = z;
     incident.$3 = total;
   });
-}
+});
