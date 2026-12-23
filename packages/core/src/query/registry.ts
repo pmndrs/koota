@@ -39,7 +39,7 @@ import { compileQueryTerms } from './terms';
 import {
   consumeTrackingBatch,
   createTrackingReader,
-  endStamps,
+  endUnreadStamps,
   matchesTrackingQuery,
 } from './tracking';
 import type {
@@ -490,7 +490,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
-    endStamps(instance);
+    endUnreadStamps(instance);
     syncTraitQuiet(instance);
   }
   const filters = query.filters?.pairs ?? [];

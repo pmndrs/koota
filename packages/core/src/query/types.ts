@@ -174,25 +174,19 @@ export type TrackingReader = {
   candidates: QueryInstance | null;
   /**
    * The stamps of the first required trait. Every match has one here that the reader has not
-   * reported, so a run needs only the blocks that are new or marked. Null for the general matcher.
+   * reported, so a run after the first needs only the marked entities. Null for the general
+   * matcher.
    */
   first: Float64Array[] | null;
   /**
-   * Blocks to look at again, one bit for each sixteen entities. Each has an entity whose event
-   * waited for another term of the query, which has changed since.
+   * The entities to test on the next run, one bit for each id. Each had an event that was not
+   * reported when it was marked.
    */
   marks: Uint32Array;
+  /** How many entities are marked. */
   marked: number;
-  /** Further required additions and scratch space for delivering matches in table order. */
-  additional: {
-    stamps: Float64Array[][];
-    rows: Uint32Array;
-    /** Ids heard of since the last run. Only the first count entries are current. */
-    touched: number[];
-    count: number;
-    /** Negative when collection is disabled. A count above the cap means some ids were dropped. */
-    cap: number;
-  } | null;
+  /** The stamps of the other required additions. */
+  additional: Float64Array[][] | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;

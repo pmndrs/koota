@@ -257,18 +257,17 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
   return page === undefined ? 0 : page[eid & 1023];
 }
 
-/** Whether an entity has a stamp in a block with nothing later than a count. */
-export /* @inline @pure */ function isBlockSettled(
+/**
+ * Marks each entity with a stamp later than a count, one bit for each id. Returns how many it
+ * marked that were not marked before, and stops at the end of the block that reaches a limit. The
+ * marks need 32 words for each page.
+ */
+export function markNewStamps(
   pages: Float64Array[],
-  eid: number,
-  since: number
-) {
-  const page = pages[eid >>> 10];
-  return page !== undefined && page[1024 + ((eid & 1023) >> 4)] <= since;
-}
-
-/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
-export function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
+  since: number,
+  marks: Uint32Array,
+  limit: number
+): number {
   let count = 0;
   for (let p = 0; p < pages.length; p++) {
     const page = pages[p];
@@ -276,18 +275,31 @@ export function countNewBlocks(pages: Float64Array[], since: number, limit: numb
     for (let group = 0; group < 8; group++) {
       if (page[1088 + group] <= since) continue;
       for (let block = group << 3, end = block + 8; block < end; block++) {
-        if (page[1024 + block] > since && ++count === limit) return count;
+        if (page[1024 + block] <= since) continue;
+        const word = (p << 5) | (block >> 1);
+        let bits = marks[word] | 0;
+        for (let i = block << 4, last = i + 16; i < last; i++) {
+          const bit = 1 << (i & 31);
+          if (page[i] <= since || (bits & bit) !== 0) continue;
+          bits |= bit;
+          count++;
+        }
+        marks[word] = bits;
+        if (count >= limit) return count;
       }
     }
   }
   return count;
 }
 
-/** Records an event in the tables the trait keeps. A gain also counts as a write, a loss as neither. */
+/**
+ * Records an event in the tables the trait keeps. A gain also counts as a write, a loss as neither.
+ * Readers are told of each gain, so only the table of writes keeps its blocks.
+ */
 export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: number, type: EventType) {
   if (type === 'remove') return;
   const { addedStamps, changedStamps } = instance;
-  if (type === 'add' && addedStamps !== null) writeStamp(addedStamps, eid, ctx.reads);
+  if (type === 'add' && addedStamps !== null) setStamp(addedStamps, eid, ctx.reads);
   if (changedStamps !== null) writeStamp(changedStamps, eid, ctx.reads);
 }
 
@@ -302,9 +314,15 @@ export function startStamps(ctx: WorldContext, instance: TraitInstance, type: 'a
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
-    if (holdsTrait(ctx, eid, instance)) writeStamp(stamps, eid, ctx.reads);
+    if (holdsTrait(ctx, eid, instance)) setStamp(stamps, eid, ctx.reads);
   }
   if (type === 'change') watchWrites(ctx, instance);
+}
+
+/** Ends a table no query reads any more. syncTraitQuiet stops the watching of writes after it. */
+export function endStamps(instance: TraitInstance, type: 'add' | 'change') {
+  if (type === 'add') instance.addedStamps = null;
+  else instance.changedStamps = null;
 }
 
 /**
