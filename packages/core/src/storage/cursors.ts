@@ -521,6 +521,9 @@ function ensureTupleClass(
     `array: { get: function () { return ${column}; } },`,
     `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
     `at: { value: function (i) { ${check} return ${column}[${index('i')}]; } },`,
+    // Code compiled with an index it has shown to be inside the tuple reads and writes with no
+    // check, as a named element does.
+    `$at: { value: function (i) { return ${column}[${index('i')}]; } },`,
     // The copy into a new array is a method of its own. Inside read it would more than double the
     // code a walk takes in with every read into an array of the caller's, and V8 then stops
     // moving the walk's checks out of its loop.
@@ -538,6 +541,7 @@ function ensureTupleClass(
   if (kind !== 'read') {
     members.push(
       `set: { value: function (i, v) { ${check} ${put('i')} } },`,
+      `$set: { value: function (i, v) { ${put('i')} } },`,
       `write: { value: function (v) {
       ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
@@ -608,7 +612,7 @@ function ensureLongTupleClass(
     `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
     `at: { value: function (i) { ${check} return ${column}[${index}]; } },`,
     // Code compiled with an index it has shown to be inside the tuple reads and writes with no
-    // check, as a named element does. A short tuple has its named elements for that.
+    // check, as a named element does.
     `$at: { value: function (i) { return ${column}[${index}]; } },`,
     `read: { value: function (out) {
       ${locals};
