@@ -50,7 +50,7 @@ import type {
  * A reader of required traits marks the entities to test on its next run. A match needs an event
  * the reader has not reported and every other term to pass. So it marks an entity whenever it is
  * told of one of its terms while such an event waits. It is not told of plain writes. A Changed
- * reader finds those in the stamps when it runs.
+ * reader checks the stamps when the trait revision says a write was possible.
  */
 
 /**
@@ -73,6 +73,8 @@ export function createTrackingReader(
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     first: null,
+    changed: null,
+    revision: 0,
     marks: [],
     marked: 0,
     additional: null,
@@ -167,19 +169,20 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
   for (let m = 0; m < masks.length; m += 4) {
     if (((bitmasks[masks[m]] ?? 0) & masks[m + 2]) !== 0) return;
   }
-  let first: Float64Array[] | null = null;
+  let first: TraitInstance | null = null;
   for (let g = 0; g < bitmasks.length; g++) {
     for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
       const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-      const stamps = (type === 'add' ? instance.addedStamps : instance.changedStamps)!;
-      if (first === null) first = stamps;
+      if (first === null) first = instance;
       else {
         if (type !== 'add') return;
-        (reader.additional ??= []).push(stamps);
+        (reader.additional ??= []).push(instance.addedStamps!);
       }
     }
   }
-  reader.first = first;
+  if (first === null) return;
+  if (type === 'change') reader.changed = first;
+  reader.first = type === 'add' ? first.addedStamps : first.changedStamps;
 }
 
 function remainingAdded(stamps: Float64Array[][], eid: number, since: number) {
@@ -340,16 +343,18 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     }
     const nodes = candidates.nodes;
     const first = reader.first;
+    const revision = reader.changed?.version ?? 0;
+    const checkWrites = revision !== reader.revision;
+    if (checkWrites) reader.revision = revision;
     let limit = 0;
     if (first !== null && reader.last !== 0) {
-      // A gain is marked when it happens. Only writes are left to look for.
-      const written = query.trackingGroups[0].type === 'change';
-      if (!written && reader.marked === 0) return;
+      // A filter change can make an earlier write eligible without a new write.
+      if (!checkWrites && reader.marked === 0) return;
       const byRow = candidates.rowFilter !== null;
       const count = byRow ? countMarkedRows(candidates) : countArchetypeRows(nodes!);
       // The search reads at least eight stamps a page. A shorter list is tested whole.
-      if (!written || count > first.length << 3) limit = (count >> 1) + 1;
-      if (written && reader.marked < limit) {
+      if (!checkWrites || count > first.length << 3) limit = (count >> 1) + 1;
+      if (checkWrites && reader.marked < limit) {
         reader.marked += markNewStamps(first, reader.last, reader.marks, limit);
         if (reader.marked === 0) return;
       }
