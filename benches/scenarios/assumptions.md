@@ -155,7 +155,7 @@ A scenario on its own says that something got slower. Two of its groups that dif
 
 Unit lookup is expected to stay at 1.0x with 12 kinds, since a lookup by entity does not notice fragmentation. One link and many are not compared with each other, only each with its control.
 
-Crowd, tweens and the static flags of dungeon depend on the storage Koota picks by itself. Crowd and tweens carry pinned controls that show whether the pick is good. The scenario should stay level with the faster pin, which is entity ids in both. If both pins move with it, the pick is not the cause. At 512 entities crowd is level and tweens takes 1.1 times as long as the faster pin, while tables take about 4.5 and 1.7 times. At 16,384 tweens takes 1.3 to 1.7 times as long as the faster pin, which is open.
+Crowd, tweens and the static flags of dungeon depend on the storage Koota picks by itself. Their warm up ends before Koota has picked, at both sizes, so the pick itself is part of what is measured. A `frame` bench makes the move within its first hundred frames and runs in the new layout from then on. A part that only walks, such as `draw all`, changes no trait and stays in the layout the warm up left. Crowd and tweens carry pinned controls that show whether the pick is good. The scenario should stay level with the faster pin, which is entity ids in both. If both pins move with it, the pick is not the cause. At 512 entities crowd is level and tweens takes 1.1 times as long as the faster pin, while tables take about 4.5 and 1.7 times. At 16,384 tweens takes 1.3 to 1.7 times as long as the faster pin, which is open.
 
 Subscribing is loaded by card table alone and change tracking by scene graph alone, so a change to either shows in one place.
 
