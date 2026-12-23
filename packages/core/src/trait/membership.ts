@@ -243,10 +243,7 @@ export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value
   (pages[eid >>> 10] ??= new Float64Array(1096))[eid & 1023] = value;
 }
 
-/**
- * Marks the block of an entity as new without a stamp. A reader then looks at the entity again,
- * which it must after the entity comes to pass the reader's other terms.
- */
+/** Marks the block of stamps that setStamp wrote. */
 export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number, value: number) {
   const page = pages[eid >>> 10];
   if (page === undefined) return;
@@ -258,6 +255,16 @@ export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number
 export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number): number {
   const page = pages[eid >>> 10];
   return page === undefined ? 0 : page[eid & 1023];
+}
+
+/** Whether an entity has a stamp in a block with nothing later than a count. */
+export /* @inline @pure */ function isBlockSettled(
+  pages: Float64Array[],
+  eid: number,
+  since: number
+) {
+  const page = pages[eid >>> 10];
+  return page !== undefined && page[1024 + ((eid & 1023) >> 4)] <= since;
 }
 
 /** How many blocks of a page table have a stamp later than a count, counted up to a limit. */

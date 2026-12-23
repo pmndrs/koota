@@ -172,8 +172,17 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** Every potential match touches the first required table. Null for the general matcher. */
+  /**
+   * The stamps of the first required trait. Every match has one here that the reader has not
+   * reported, so a run needs only the blocks that are new or marked. Null for the general matcher.
+   */
   first: Float64Array[] | null;
+  /**
+   * Blocks to look at again, one bit for each sixteen entities. Each has an entity whose event
+   * waited for another term of the query, which has changed since.
+   */
+  marks: Uint32Array;
+  marked: number;
   /** Further required additions and scratch space for delivering matches in table order. */
   additional: {
     stamps: Float64Array[][];
