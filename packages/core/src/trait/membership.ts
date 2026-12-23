@@ -260,6 +260,22 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
   return page === undefined ? 0 : page[eid & 1023];
 }
 
+/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
+export function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
+  let count = 0;
+  for (let p = 0; p < pages.length; p++) {
+    const page = pages[p];
+    if (page === undefined) continue;
+    for (let group = 0; group < 8; group++) {
+      if (page[1088 + group] <= since) continue;
+      for (let block = group << 3, end = block + 8; block < end; block++) {
+        if (page[1024 + block] > since && ++count === limit) return count;
+      }
+    }
+  }
+  return count;
+}
+
 /** Records an event in the tables the trait keeps. A gain also counts as a write, a loss as neither. */
 export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: number, type: EventType) {
   if (type === 'remove') return;

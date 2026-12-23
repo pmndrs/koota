@@ -274,7 +274,6 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     }
   }
 
-  // A tracking query exposes one set while it collects the next batch in the other.
   query.exposed = query.isTracking ? new SparseSet() : query.entities;
 
   // Spawn resets tracking queries and adds entities that satisfy a query without traits.

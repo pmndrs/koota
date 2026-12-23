@@ -164,7 +164,7 @@ export type ResolvedRelationFilter = RelationPair & {
  */
 export type TrackingReader = {
   born: number;
-  /** The count of its last run. Zero before the first. */
+  /** The count at the last scan. Zero until the first scan. */
   last: number;
   seen: Float64Array[];
   /**
@@ -172,7 +172,7 @@ export type TrackingReader = {
    * when the tracking terms give none, and a run then tests every entity.
    */
   candidates: QueryInstance | null;
-  /** First required stamp table, or null when the reader needs the general matcher. */
+  /** Every potential match touches the first required table. Null for the general matcher. */
   first: Float64Array[] | null;
   /** Further required additions and scratch space for delivering matches in table order. */
   additional: {
@@ -181,7 +181,7 @@ export type TrackingReader = {
     /** Ids heard of since the last run. Only the first count entries are current. */
     touched: number[];
     count: number;
-    /** How many ids are worth checking one by one. A count above it means some were dropped. */
+    /** Negative when collection is disabled. A count above the cap means some ids were dropped. */
     cap: number;
   } | null;
 };
@@ -317,11 +317,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Unified tracking groups with explicit AND/OR logic */
   trackingGroups: TrackingGroup[];
   /**
-   * The entities of a query that keeps a list. A tracking query accumulates its next batch here.
-   * Empty for a query that keeps none.
+   * A plain query's matches when it keeps a list. A tracking query keeps pending matches
+   * here for its subscribers.
    */
   entities: SparseSet;
-  /** The set results read. Aliases entities for plain queries, swaps with it for tracking ones. */
+  /** The set live views read. Plain queries share entities. Tracking queries refill this set on each run. */
   exposed: SparseSet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;

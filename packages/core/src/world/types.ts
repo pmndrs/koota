@@ -107,8 +107,8 @@ export type WorldContext = {
    */
   trackingRevision: number;
   /**
-   * How many times a tracking query has run or been created. A stamped trait records this count
-   * at each event, so a reader can tell what happened since it last looked.
+   * Creating a tracking reader or scanning its candidates advances this count. Events record
+   * the current count so each reader can tell what happened since its last scan.
    */
   reads: number;
   /** Queries indexed by target entity page and offset. */

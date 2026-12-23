@@ -7,6 +7,66 @@ const Position = trait({ x: 0, y: 0, z: 0 });
 
 /** A system reads what was added or changed since it last ran. */
 group(`tracking queries ${COUNT} @query @tracking`, () => {
+  const Active = trait();
+  const Team = trait();
+  for (const [name, track, tables] of [
+    ['Changed', () => createChanged()(Position), 1],
+    ['Added with two traits', () => createAdded()(Position, Active), 1],
+    ['Added with two traits in two tables', () => createAdded()(Position, Active), 2],
+  ] as const) {
+    bench(`${name}, no writes`, function* () {
+      const world = createWorld();
+      for (let i = 0; i < COUNT; i++) {
+        const entity = world.spawn(Position, Active);
+        if (i % tables !== 0) entity.add(Team);
+      }
+      const tracked = track();
+      world.query(tracked);
+
+      const result = yield () => world.queryFirst(tracked) !== undefined;
+
+      world.destroy();
+      assert.equal(result, false);
+      return result;
+    });
+  }
+
+  bench('Changed, a write outside the active set', function* () {
+    const world = createWorld();
+    world.spawn(Position, Active);
+    for (let i = 1; i < COUNT - 1; i++) world.spawn(Position);
+    const inactive = world.spawn(Position);
+    const changed = createChanged()(Position);
+    world.query(changed, Active);
+
+    const result = yield () => {
+      inactive.changed(Position);
+      return world.queryFirst(changed, Active) !== undefined;
+    };
+
+    world.destroy();
+    assert.equal(result, false);
+    return result;
+  });
+
+  // Every query runs through the same functions, so a reader can slow down the plain ones.
+  bench('plain query in an app with a reader', function* () {
+    const world = createWorld();
+    for (let i = 0; i < COUNT; i++) world.spawn(Position);
+    world.spawn(Active);
+    const changed = createChanged()(Position);
+    for (let i = 0; i < 20_000; i++) {
+      world.query(changed);
+      world.query(Active);
+    }
+
+    const result = yield () => world.query(Active).length;
+
+    world.destroy();
+    assert.equal(result, 1);
+    return result;
+  });
+
   for (const written of [COUNT / 16, COUNT]) {
     bench(`Changed, ${written === COUNT ? 'all' : '1 in 16'} written`, function* () {
       const Changed = createChanged();

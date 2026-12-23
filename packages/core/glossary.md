@@ -20,7 +20,7 @@ In Koota, a **world** owns **entities** and their data. For example, each car in
 
 **[Machine](src/machine/)**. A finite state machine, an explicit set of states and the transitions allowed between them. Each state is a trait, and an entity using the machine has exactly one at a time. A **transition** moves it to another state, and a query can match a state like any other trait. A machine hook reports each transition.
 
-**[Query](src/query/)**. A set of conditions for selecting entities, such as having both `Position` and `Velocity`. Running a query in a world returns a view of the matching entities without guaranteeing their order. A domain that writes tells the query domain what changed, and only the query domain updates which entities match.
+**[Query](src/query/)**. A set of conditions for selecting entities, such as having both `Position` and `Velocity`. Running a query in a world returns a view of the matching entities without guaranteeing their order. A domain that writes tells the query domain what changed, and only the query domain updates which entities match. A query can also report only what was added or written since it last ran. The query domain remembers what each such query has reported.
 
 **[View](src/view/)**. A sequence of entities that can be walked. A query returns a view of its matches. An ordered relation maintains a view of related entities, such as a parent’s children. You can sort a view and choose which trait records to access as you walk it.
 

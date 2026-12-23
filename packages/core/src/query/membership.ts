@@ -1,4 +1,3 @@
-import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import { notifyQuerySubscribers } from './updates';
 import type { QueryInstance } from './types';
@@ -75,17 +74,4 @@ function enterQuery(query: QueryInstance, entity: Entity) {
   const held = entities.length;
   entities.add(entity);
   return entities.length !== held || query.isTracking;
-}
-
-/** Points every live view of a tracking query at the batch it now exposes. */
-export function exposeQuerySet(query: QueryInstance, set: SparseSet) {
-  // Batch sets are reused, so array identity cannot identify their contents.
-  query.layoutCache = null;
-  query.version++;
-  query.exposed = set;
-  const bindings = query.viewBindings;
-  for (let i = 0; i < bindings.length; i++) {
-    const view = bindings[i].view;
-    if (view !== null) view.source = set;
-  }
 }

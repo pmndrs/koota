@@ -80,6 +80,46 @@ describe('queryFirst', () => {
     expect(world.queryFirst(ChildOf('*'))).toBeUndefined();
   });
 
+  it('updates a live tracking view without changing an open iterator', () => {
+    const Item = trait();
+    const added = createAdded()(Item);
+    const first = world.spawn(Item);
+    const view = world.query(added);
+    const iterator = view[Symbol.iterator]();
+
+    const second = world.spawn(Item);
+    expect(world.queryFirst(added)).toBe(second);
+    expect(view.toArray()).toEqual([second]);
+    expect(Array.from(iterator)).toEqual([first]);
+  });
+
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('keeps %s events pending for independent readers across idle polls', (_, create) => {
+    const Item = trait();
+    const Hidden = trait();
+    const visible = createQuery(create()(Item), Not(Hidden));
+    const all = create()(Item);
+    const entity = world.spawn(Hidden);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(world.queryFirst(all)).toBeUndefined();
+
+    entity.add(Item);
+    const view = world.query(visible);
+    expect(view).toHaveLength(0);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(world.queryFirst(all)).toBe(entity);
+    expect(world.queryFirst(all)).toBeUndefined();
+
+    entity.remove(Hidden);
+    expect(world.queryFirst(visible)).toBe(entity);
+    expect(view.toArray()).toEqual([entity]);
+    expect(world.queryFirst(visible)).toBeUndefined();
+    expect(view).toHaveLength(0);
+    expect(world.queryFirst(all)).toBeUndefined();
+  });
+
   it.each([
     ['added', createAdded],
     ['changed', createChanged],

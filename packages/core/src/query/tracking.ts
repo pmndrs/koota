@@ -3,7 +3,14 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { readStamp, setStamp, startStamps, touchStampBlock, writeStamp } from '../trait/membership';
+import {
+  countNewBlocks,
+  readStamp,
+  setStamp,
+  startStamps,
+  touchStampBlock,
+  writeStamp,
+} from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { queueQueryRecheck, recheckQuery } from './updates';
@@ -16,7 +23,7 @@ import {
   matchesStaticMasks,
   matchesTrackingGroup,
 } from './matching';
-import { detachWalkedSet, exposeQuerySet } from './membership';
+import { detachWalkedSet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
@@ -260,22 +267,6 @@ function testCandidates(
   }
 }
 
-/** How many blocks of a page table have a stamp later than a count, counted up to a limit. */
-function countNewBlocks(pages: Float64Array[], since: number, limit: number): number {
-  let count = 0;
-  for (let p = 0; p < pages.length; p++) {
-    const page = pages[p];
-    if (page === undefined) continue;
-    for (let group = 0; group < 8; group++) {
-      if (page[1088 + group] <= since) continue;
-      for (let block = group << 3, end = block + 8; block < end; block++) {
-        if (page[1024 + block] > since && ++count === limit) return count;
-      }
-    }
-  }
-  return count;
-}
-
 /**
  * Scan only blocks touched since the last read. The first stamp rules out unchanged entities
  * before checking the other required additions. For a single term, reuse the candidate test
@@ -431,9 +422,16 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       limit = (limit >> 6) + 1;
     }
     const extra = reader.additional;
-    if (limit !== 0 && extra !== null && extra.count <= extra.cap) {
+    const useTouched = limit !== 0 && extra !== null && extra.count <= extra.cap;
+    let blocks = 0;
+    if (first !== null) {
+      // When the scan must follow candidate order, one changed block is enough to require it.
+      if (!useTouched) blocks = countNewBlocks(first, reader.last, limit || 1);
+      if ((useTouched ? extra.count : blocks) === 0) return;
+    }
+    if (useTouched) {
       scanTouched(ctx, reader, first!, candidates, into);
-    } else if (limit !== 0 && countNewBlocks(first!, reader.last, limit) < limit) {
+    } else if (blocks < limit) {
       scanStamps(ctx, reader, first!, candidates, into);
     } else if (nodes !== null && dense) {
       for (let n = 0; n < nodes.length; n++) {
@@ -459,19 +457,15 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   ctx.reads = now + 1;
 }
 
-/**
- * Exposes the batch of a run in the set the previous run exposed, and starts collecting for the
- * subscribers again. A run nested inside a walk of the batch keeps it as it is.
- */
+/** Live views always read the same set. Open iterators keep the array they started with. */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
-  if (query.readers !== 0) detachWalkedSet(query);
-  const exposed = query.entities;
-  const next = query.exposed;
-  next.clear();
-  query.entities = next;
-  exposeQuerySet(query, exposed);
+  const exposed = query.exposed;
   exposed.clear();
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.entities.clear();
+  query.layoutCache = null;
+  query.version++;
   readTrackingBatch(query.ctx, query, exposed);
 }
 

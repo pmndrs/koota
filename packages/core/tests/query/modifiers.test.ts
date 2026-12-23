@@ -201,6 +201,31 @@ describe('Query modifiers', () => {
     expect(read()).toHaveLength(0);
   });
 
+  it('reports a burst of additions once after an idle read', () => {
+    const added = createAdded()(Foo, Bar);
+    const first = world.spawn(Foo, Bar);
+    expect(world.query(added).toArray()).toEqual([first]);
+    expect(world.query(added)).toHaveLength(0);
+    expect(world.query(added)).toHaveLength(0);
+
+    const players = Array.from({ length: 32 }, () => world.spawn(Foo, Bar));
+    expect(members(world.query(added))).toEqual(members(players));
+    expect(world.query(added)).toHaveLength(0);
+  });
+
+  it('finds new additions across tables after empty reads', () => {
+    const Added = createAdded();
+    const read = () => world.query(Added(Foo, Bar));
+    world.spawn(Foo, Bar);
+    world.spawn(Foo, Bar, IsActive);
+    expect(read()).toHaveLength(2);
+    expect(read()).toHaveLength(0);
+    expect(read()).toHaveLength(0);
+
+    const player = world.spawn(Foo, Bar, IsActive);
+    expect(read().toArray()).toEqual([player]);
+  });
+
   it('should seed Added queries from the world history when created after the trait is added', () => {
     const Added = createAdded();
 
