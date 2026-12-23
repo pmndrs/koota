@@ -80,6 +80,19 @@ describe('queryFirst', () => {
     expect(world.queryFirst(ChildOf('*'))).toBeUndefined();
   });
 
+  it('updates a live tracking view without changing an open iterator', () => {
+    const Item = trait();
+    const added = createAdded()(Item);
+    const first = world.spawn(Item);
+    const view = world.query(added);
+    const iterator = view[Symbol.iterator]();
+
+    const second = world.spawn(Item);
+    expect(world.queryFirst(added)).toBe(second);
+    expect(view.toArray()).toEqual([second]);
+    expect(Array.from(iterator)).toEqual([first]);
+  });
+
   it.each([
     ['Added', createAdded],
     ['Changed', createChanged],

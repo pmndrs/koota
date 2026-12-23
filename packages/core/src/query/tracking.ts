@@ -23,7 +23,7 @@ import {
   matchesStaticMasks,
   matchesTrackingGroup,
 } from './matching';
-import { detachWalkedSet, exposeQuerySet } from './membership';
+import { detachWalkedSet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
@@ -392,22 +392,16 @@ function addMarkedRows(
   }
 }
 
-/** A nested run keeps its batch. A nonempty batch always gives way to the next one. */
-export function consumeTrackingBatch(query: QueryInstance) {
-  if (query.iterating !== 0) return;
-  const empty = query.exposed.length === 0 && query.entities.length === 0;
-  readTrackingBatch(query.ctx, query, empty ? null : startTrackingBatch(query));
-}
-
 /**
- * A null destination lets the reader reuse its empty batch if its candidate source rules out
- * new matches. Only a scan advances the reader, and only reported entities advance in seen.
+ * Reads the reader's batch into a set. It tests the entities of a plain query made from the
+ * terms every match passes, in the lists that query's archetypes already keep, or every live
+ * entity when there are no such terms. Scan stamps when the blocks with something new hold
+ * fewer entities than a quarter of those lists. Reporting advances each entity's read count.
  */
-function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet | null) {
+function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
   const reader = query.reader!;
   let candidates = reader.candidates;
   if (candidates === null) {
-    into ??= startTrackingBatch(query);
     testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
   } else {
     // A query that names a target is dropped when the target dies, and made again on demand.
@@ -425,20 +419,16 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       (reader.additional === null || (dense && nodes.length === 1))
     ) {
       for (let n = 0; n < nodes.length; n++) limit += nodes[n].entities.length;
-      // Scan blocks when they cover at most a quarter of the candidate rows.
       limit = (limit >> 6) + 1;
     }
     const extra = reader.additional;
     const useTouched = limit !== 0 && extra !== null && extra.count <= extra.cap;
     let blocks = 0;
     if (first !== null) {
-      if (!useTouched && (limit !== 0 || into === null)) {
-        // When the scan must follow candidate order, one changed block is enough to require it.
-        blocks = countNewBlocks(first, reader.last, limit || 1);
-      }
-      if (into === null && (useTouched ? extra.count : blocks) === 0) return;
+      // When the scan must follow candidate order, one changed block is enough to require it.
+      if (!useTouched) blocks = countNewBlocks(first, reader.last, limit || 1);
+      if ((useTouched ? extra.count : blocks) === 0) return;
     }
-    into ??= startTrackingBatch(query);
     if (useTouched) {
       scanTouched(ctx, reader, first!, candidates, into);
     } else if (blocks < limit) {
@@ -467,16 +457,16 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   ctx.reads = now + 1;
 }
 
-/** Expose a fresh batch and start collecting for subscribers again. */
-function startTrackingBatch(query: QueryInstance) {
-  if (query.readers !== 0) detachWalkedSet(query);
-  const exposed = query.entities;
-  const next = query.exposed;
-  next.clear();
-  query.entities = next;
-  exposeQuerySet(query, exposed);
+/** Live views always read the same set. Open iterators keep the array they started with. */
+export function consumeTrackingBatch(query: QueryInstance) {
+  if (query.iterating !== 0) return;
+  const exposed = query.exposed;
   exposed.clear();
-  return exposed;
+  if (query.readers !== 0) detachWalkedSet(query);
+  query.entities.clear();
+  query.layoutCache = null;
+  query.version++;
+  readTrackingBatch(query.ctx, query, exposed);
 }
 
 /**

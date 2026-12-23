@@ -317,11 +317,11 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Unified tracking groups with explicit AND/OR logic */
   trackingGroups: TrackingGroup[];
   /**
-   * The entities of a query that keeps a list. A tracking query accumulates its next batch here.
-   * Empty for a query that keeps none.
+   * A plain query's matches when it keeps a list. A tracking query keeps pending matches
+   * here for its subscribers.
    */
   entities: SparseSet;
-  /** The set results read. Aliases entities for plain queries, swaps with it for tracking ones. */
+  /** The set live views read. Plain queries share entities. Tracking queries refill this set on each run. */
   exposed: SparseSet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;
