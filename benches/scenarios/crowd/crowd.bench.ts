@@ -9,19 +9,23 @@
  * tires the fleeing ones and makes the alert ones more aware, each result written to a trait of
  * the agent. A walk marks the traits it only reads.
  *
- * The tags are independent, so the agents end up spread over 384 sets of traits, most of them
+ * The tags are independent, so the agents end up spread over up to 384 sets of traits, most of them
  * holding one or two agents, with neighbours rarely in the same one. Five of the tags pick no
  * walk. They are only asked about by entity. This is the shape that favours storing a tag by
  * entity id: it changes often, on entities that carry data, and nothing walks by it.
  *
- * The first group declares no storage, as an app would write it. Every flag change then moves a
- * row of six values and every walk goes through hundreds of archetypes. The second group stores
- * the tags by entity id. The agents then share one archetype, a flag change moves nothing and a
- * walk picked by a flag tests each agent as it goes. The benches split the frame into its flag
- * changes and its walks.
+ * The first group is the scenario. Koota sees the tags split the agents and stores them by entity
+ * id. The agents then share one archetype, a flag change moves nothing and a walk picked by a flag
+ * visits the rows marked for it.
+ *
+ * The other groups are controls for that choice and pin the tags. In tables, every flag change
+ * moves a row of six values and every walk goes through hundreds of archetypes. The scenario
+ * should stay level with the faster pin. The benches split the frame into its flag changes and its
+ * walks.
  */
-import { assert, bench, group } from '@pmndrs/labs';
+import { assert, bench } from '@pmndrs/labs';
 import { createWorld, Not, R, trait, type Entity } from 'koota';
+import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -31,8 +35,8 @@ const MASK = COUNT - 1;
 
 type Vector = { x: number; y: number };
 
-function createCrowd(tagsByEntity: boolean) {
-  const tag = () => (tagsByEntity ? trait().setStorage('sparse') : trait());
+function createCrowd(pinned?: 'table' | 'sparse') {
+  const tag = () => (pinned ? trait().setStorage(pinned) : trait());
   const IsIdle = tag();
   const IsAlert = tag();
   const IsFleeing = tag();
@@ -235,9 +239,10 @@ function createCrowd(tagsByEntity: boolean) {
   return { world, frame, changeFlags, moveAll, walkFlagged, check };
 }
 
-for (const [title, tagsByEntity] of [
-  [`crowd ${COUNT} @crowd @fragmented`, false],
-  [`crowd ${COUNT}, tags by entity id @crowd @declared`, true],
+for (const [title, pinned] of [
+  [`crowd ${COUNT} @crowd @fragmented`, undefined],
+  [`crowd ${COUNT}, tags pinned to tables @crowd @control @pinned`, 'table'],
+  [`crowd ${COUNT}, tags pinned to entity ids @crowd @control @pinned`, 'sparse'],
 ] as const) {
   group(title, () => {
     for (const [name, part] of [
@@ -249,7 +254,7 @@ for (const [title, tagsByEntity] of [
       bench(name, function* () {
         warmWalks();
         warmTraits();
-        const crowd = createCrowd(tagsByEntity);
+        const crowd = createCrowd(pinned);
         // Enough frames for every agent to have changed each of its flags at least once.
         for (let i = 0; i < 96; i++) crowd.frame();
 

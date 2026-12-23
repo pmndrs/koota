@@ -11,8 +11,9 @@
  *
  * The control keeps the neighbors in a list that each boid holds as a trait.
  */
-import { assert, bench, group } from '@pmndrs/labs';
+import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, type Entity } from 'koota';
+import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';

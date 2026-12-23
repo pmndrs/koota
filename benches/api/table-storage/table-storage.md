@@ -235,7 +235,7 @@ For interleaved comparisons, create a checkout of the preceding prototype and gi
 
 ```sh
 git worktree add --detach ../table-storage-shared-indices eb26c3ad
-cp benches/scenarios/table-storage/object-iteration.bench.ts ../table-storage-shared-indices/benches/scenarios/table-storage/
+cp benches/api/table-storage/object-iteration.bench.ts ../table-storage-shared-indices/benches/scenarios/table-storage/
 pnpm bench --against ../table-storage-shared-indices '@table-objects @query-accessor' -n storage-walker-control
 pnpm bench --against ../table-storage-shared-indices '@table-motion @table-split @movement' -n native-pages-control
 ```
@@ -253,7 +253,7 @@ For the named callback comparison, run from the current experiment branch. Copy 
 git worktree add --detach ../each-named-base fc6e2d8b
 cp benches/warm-walks.ts ../each-named-base/benches/
 cp benches/api/query/query-walk.bench.ts ../each-named-base/benches/api/query/
-cp benches/scenarios/table-storage/*.bench.ts ../each-named-base/benches/scenarios/table-storage/
+cp benches/api/table-storage/*.bench.ts ../each-named-base/benches/scenarios/table-storage/
 pnpm bench --against ../each-named-base '@each-throughput @table-motion @table-split' -n named-iteration-final
 pnpm bench --against ../each-named-base '@table-selection @table-objects' -n named-iteration-controls
 pnpm bench --against ../each-named-base '@movement @table-motion @table-split' -n motion-named-frame
@@ -264,6 +264,6 @@ For the change to packed range invalidation, compare against the preceding imple
 ```sh
 git worktree add --detach ../motion-cache-base 79c282f3
 cp benches/api/query/query-walk.bench.ts ../motion-cache-base/benches/api/query/
-cp benches/scenarios/table-storage/each-throughput.bench.ts ../motion-cache-base/benches/scenarios/table-storage/
+cp benches/api/table-storage/each-throughput.bench.ts ../motion-cache-base/benches/scenarios/table-storage/
 pnpm bench --against ../motion-cache-base '@unrelated-motion @movement @motion-passes' --blocks 8 -n scoped-motion-cache
 ```

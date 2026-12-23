@@ -56,7 +56,15 @@ So the numbers are a floor on app size. Assumption 5 is set above the survey's m
 
 ## How the scenarios follow them
 
-Each scenario has the size of the common app, except one that breaks the assumptions on purpose. Every scenario runs as an app would write it, with no storage declared, as assumption 10 says. Four of them have a second group that declares storage for the traits that come and go, to show what the declaration buys or fails to buy. Those groups carry the `@declared` tag.
+Each scenario has the size of the common app, except one that breaks the assumptions on purpose. Every scenario runs as an app would write it, with no storage declared, as assumption 10 says. No scenario pins storage.
+
+Some scenarios carry controls, which run the same work another way and are tagged `@control`. One kind writes a link as a plain field or list. The other, tagged `@pinned`, pins the storage of the traits that come and go. A control explains a scenario and is not a regression test itself.
+
+```sh
+pnpm bench scenarios/ --no-controls   # the scenarios alone
+pnpm bench scenarios/ '@control'      # the controls alone
+pnpm bench scenarios/crowd            # a scenario beside its controls
+```
 
 | Scenario     | Size               | What a frame does                                                                              |
 | ------------ | ------------------ | ---------------------------------------------------------------------------------------------- |
@@ -96,7 +104,7 @@ An app is a simulation, which walks its world every frame, and often a front end
 | **Links**      | None, one parent or many, by links per node | Fixed or rewired                                              |
 | **Projection** | Headless, polled or reactive                | A polled front end walks the world and a reactive one is told |
 
-Fragmentation is not a dimension. It is what an engine makes of varied traits and links, so the benches measure it. Storage is not one either. A link can be a relation or a plain field, and the plain field is the control.
+Fragmentation is not a dimension. It is what an engine makes of varied traits and links, so the benches measure it. The storage of a trait is not one either. Koota picks it from how the traits behave, so a scenario sets the behavior and never the storage. How a link is written is not one either. It can be a relation or a plain field, and the plain field is the control.
 
 This is a profile to describe an app with and not a grid to fill. These are the example apps, read from source. An entity counts as heavy above 10 fields.
 
@@ -147,7 +155,7 @@ A scenario on its own says that something got slower. Two of its groups that dif
 
 Unit lookup is expected to stay at 1.0x with 12 kinds, since a lookup by entity does not notice fragmentation. One link and many are not compared with each other, only each with its control.
 
-Crowd, tweens and the static flags of dungeon guard the storage Koota picks by itself. With that turned off they take 5 to 8, 2 and 1.5 times as long. The groups of agent states and particles that store tags or heat by entity id show no clear difference to the plain ones.
+Crowd, tweens and the static flags of dungeon depend on the storage Koota picks by itself. Crowd and tweens carry pinned controls that show whether the pick is good. The scenario should stay level with the faster pin, which is entity ids in both. If both pins move with it, the pick is not the cause. At 512 entities crowd is level and tweens takes 1.1 times as long as the faster pin, while tables take about 4.5 and 1.7 times. At 16,384 tweens takes 1.3 to 1.7 times as long as the faster pin, which is open.
 
 Subscribing is loaded by card table alone and change tracking by scene graph alone, so a change to either shows in one place.
 
@@ -187,7 +195,7 @@ pnpm bench compare after
 
 ## What each storage is expected to do
 
-A trait is stored in a table unless it is declared otherwise. The two storages make opposite trades, and each scenario is here to hold one of the expectations below to a number.
+A trait starts in a table. Koota moves it to entity ids when it keeps coming and going or splits the entities into many small tables. The two storages make opposite trades, and each scenario is here to hold one of the expectations below to a number.
 
 | A trait that is               | In a table                                                             | By entity id                                                        |
 | ----------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -201,15 +209,15 @@ What follows from the trades:
 
 1. **Steady data belongs in tables.** N-body, the walks of every scenario and unit lookup hold this.
 2. **A query costs nothing until somebody reads it.** A change tells only the queries a hook watches. The transitions bench holds this: adding a tag costs the same with nine queries over it as with none.
-3. **A tag on an entity without data is cheap either way.** Its row has nothing to copy. Agent states holds this: declaring gains nothing and costs nothing.
-4. **A trait that comes and goes on an entity with data should be declared.** Each change otherwise copies the entity's values. Particles holds this for one trait and crowd for ten.
-5. **Many independent flags on entities with data must be declared.** Undeclared, crowd is the slow case by design: it pays a row move per flag and a walk across 384 archetypes.
-6. **A walk picked by a declared flag visits only the rows that hold it.** Each archetype marks those rows, one bit each, and the walk reads the set bits. Crowd's flagged walks hold this. Keeping the marks adds about 5 ns to a flag change.
-7. **Data that comes and goes on a few entities should be declared.** Tweens is built for this: short lived data, held by one element in eight, on elements that carry eleven other values. A walk over a declared trait and the table trait it drives visits the marked rows and finds the declared value by entity.
+3. **A tag on an entity without data is cheap either way.** Its row has nothing to copy. Agent states has the shape.
+4. **A trait that comes and goes on an entity with data belongs by entity id.** In a table each change copies the entity's values. Koota moves it there by itself. Particles holds this for one trait and crowd for ten.
+5. **Many independent flags on entities with data must not stay in tables.** There, crowd would pay a row move per flag and a walk across hundreds of archetypes. Koota moves them by itself, and crowd guards that.
+6. **A walk picked by a flag stored by entity id visits only the rows that hold it.** Each archetype marks those rows, one bit each, and the walk reads the set bits. Crowd's flagged walks hold this. Keeping the marks adds about 5 ns to a flag change.
+7. **Data that comes and goes on a few entities belongs by entity id.** Tweens is built for this: short lived data, held by one element in eight, on elements that carry eleven other values. A walk over a tween and the table trait it drives visits the marked rows and finds the tween by entity.
 
 ## Results
 
-These were measured before Koota moved traits that come and go to sparse storage by itself. The undeclared rows of crowd and tweens no longer describe it.
+These were measured before Koota moved traits that come and go to sparse storage by itself. The undeclared rows of crowd and tweens no longer describe it, and the groups behind the declared rows are gone.
 
 Measured on 2026-11-30 against canary, which stores every trait by entity id and keeps a list per query. Times are per frame, and the ratio is this tree over canary.
 

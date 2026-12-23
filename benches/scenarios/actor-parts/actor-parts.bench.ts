@@ -13,8 +13,9 @@
  * The same workload is written for Flecs and Bevy in benches/native. All of them must reach the
  * same checksum, so a change to the work here has to be made there too.
  */
-import { assert, bench, group } from '@pmndrs/labs';
+import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, type Entity } from 'koota';
+import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 import { Bounds, Local, materials, Part, PartOf, Place, shapes, Velocity, World } from './traits';

@@ -11,14 +11,18 @@
  * the shape that favours storing data by entity id: the data is short lived, few entities hold
  * it at a time and the entities that do carry eleven other values.
  *
- * The first group declares no storage, as an app would write it. Every start and every finish
- * then moves a row of eleven values and the draw goes through sixteen archetypes. The second
- * group stores the tweens by entity id. The elements then share one archetype, a start or a
- * finish moves nothing and a walk over a tween and the trait it drives finds the tween by entity.
- * The benches split the frame into its tweens and its draw.
+ * The first group is the scenario. Koota sees the tweens come and go and stores them by entity id.
+ * The elements then share one archetype, a start or a finish moves nothing and a walk over a tween
+ * and the trait it drives finds the tween by entity.
+ *
+ * The other groups are controls for that choice and pin the tweens. In tables, every start and
+ * every finish moves a row of eleven values and the draw goes through sixteen archetypes. The
+ * scenario should stay level with the faster pin. The benches split the frame into its tweens and
+ * its draw.
  */
-import { assert, bench, group } from '@pmndrs/labs';
+import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, Self, trait, type Entity } from 'koota';
+import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -33,7 +37,7 @@ const STRIDES = [1171, 1877, 2583, 3289];
 type Vector = { x: number; y: number };
 type Extent = { w: number; h: number };
 
-function createTweens(tweensByEntity: boolean) {
+function createTweens(pinned?: 'table' | 'sparse') {
   const Position = trait({ x: 0, y: 0 });
   const Size = trait({ w: 8, h: 4 });
   const Opacity = trait({ value: 1 });
@@ -41,12 +45,12 @@ function createTweens(tweensByEntity: boolean) {
   const Color = trait({ r: 1, g: 1, b: 1 });
   const Depth = trait({ z: 0 });
 
-  const stored = <T extends { setStorage(storage: 'sparse'): T }>(tween: T) =>
-    tweensByEntity ? tween.setStorage('sparse') : tween;
-  const Slide = stored(trait({ dx: 0, dy: 0, left: 0 }));
-  const Fade = stored(trait({ step: 0, left: 0 }));
-  const Grow = stored(trait({ dw: 0, dh: 0, left: 0 }));
-  const Spin = stored(trait({ step: 0, left: 0 }));
+  const tween = <T extends { setStorage(storage: 'table' | 'sparse'): T }>(kind: T) =>
+    pinned ? kind.setStorage(pinned) : kind;
+  const Slide = tween(trait({ dx: 0, dy: 0, left: 0 }));
+  const Fade = tween(trait({ step: 0, left: 0 }));
+  const Grow = tween(trait({ dw: 0, dh: 0, left: 0 }));
+  const Spin = tween(trait({ step: 0, left: 0 }));
   const kinds = [Slide, Fade, Grow, Spin];
 
   const world = createWorld();
@@ -181,9 +185,10 @@ function createTweens(tweensByEntity: boolean) {
   return { world, frame, tweens, drawAll, check };
 }
 
-for (const [title, tweensByEntity] of [
-  [`tweens ${COUNT} @tweens @dynamic`, false],
-  [`tweens ${COUNT}, tweens by entity id @tweens @declared`, true],
+for (const [title, pinned] of [
+  [`tweens ${COUNT} @tweens @dynamic`, undefined],
+  [`tweens ${COUNT}, tweens pinned to tables @tweens @control @pinned`, 'table'],
+  [`tweens ${COUNT}, tweens pinned to entity ids @tweens @control @pinned`, 'sparse'],
 ] as const) {
   group(title, () => {
     for (const [name, part] of [
@@ -194,7 +199,7 @@ for (const [title, tweensByEntity] of [
       bench(name, function* () {
         warmWalks();
         warmTraits();
-        const scene = createTweens(tweensByEntity);
+        const scene = createTweens(pinned);
         // Enough frames for every element to have run each kind of tween at least once.
         for (let i = 0; i < 96; i++) scene.frame();
 

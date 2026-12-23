@@ -5,10 +5,8 @@
  * through a relation. At the app size there are 512 agents. A frame moves 32 to their next state,
  * selects 8, retargets 16 and then reads who is in which state. No field is written, so a change has no value to move.
  *
- * The first group declares no storage. The second stores the tags by entity id. An agent carries
- * no data, so a row has nothing to move and declaring is expected to gain nothing here. The third
- * gives each agent two traits it keeps for life that spread the agents over 12 kinds, so its
- * difference to the first is the cost of fragmentation.
+ * The second group gives each agent two traits it keeps for life that spread the agents over 12
+ * kinds, so its difference to the first is the cost of fragmentation.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait } from 'koota';
@@ -20,16 +18,14 @@ import { warmWalks } from '../../warm-walks';
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-/** The frame with the tags as an app writes them, or stored by entity id. */
-function benchAgents(tagsByEntity: boolean, isSplit = false) {
+function benchAgents(isSplit = false) {
   bench('frame', function* () {
     warmWalks();
     warmTraits();
-    const tag = () => (tagsByEntity ? trait().setStorage('sparse') : trait());
-    const IsIdle = tag();
-    const IsAlert = tag();
-    const IsFleeing = tag();
-    const IsSelected = tag();
+    const IsIdle = trait();
+    const IsAlert = trait();
+    const IsFleeing = trait();
+    const IsSelected = trait();
     const Targeting = relation({ exclusive: true });
     const states = [IsIdle, IsAlert, IsFleeing];
     const world = createWorld();
@@ -110,6 +106,5 @@ function benchAgents(tagsByEntity: boolean, isSplit = false) {
   });
 }
 
-group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => benchAgents(false));
-group(`agent states ${COUNT}, tags by entity id @agent-states @declared`, () => benchAgents(true));
-group(`agent states ${COUNT}, 12 kinds @agent-states @kinds`, () => benchAgents(false, true));
+group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => benchAgents());
+group(`agent states ${COUNT}, 12 kinds @agent-states @kinds`, () => benchAgents(true));

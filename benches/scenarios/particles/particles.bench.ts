@@ -6,8 +6,7 @@
  * sixteen frames. At the app size 240 are alive, and a frame spawns 16, destroys 16 and sets 8 of
  * the newborn alight.
  *
- * The first group declares no storage and the second stores the heat by entity id. Every other
- * group changes one thing, so its difference has one cause.
+ * Every group after the first changes one thing, so its difference has one cause.
  *
  * - Steady against the first group: nothing is born, dies or changes traits. The walks visit about
  *   as many rows, so the rest is the cost of structural change.
@@ -24,7 +23,7 @@ import { warmWalks } from '../../warm-walks';
 
 type Vector = { x: number; y: number };
 
-type Variant = 'plain' | 'heat by entity id' | 'steady' | 'heavy' | 'one kind' | '12 kinds';
+type Variant = 'plain' | 'steady' | 'heavy' | 'one kind' | '12 kinds';
 
 function createParticles(world: World, born: number, variant: Variant) {
   const Position = trait({ x: 0, y: 0 });
@@ -34,7 +33,6 @@ function createParticles(world: World, born: number, variant: Variant) {
   const Age = trait({ frames: 0 });
   // Heat comes and goes on a live particle.
   const Heat = trait({ value: 0 });
-  if (variant === 'heat by entity id') Heat.setStorage('sparse');
   const isSteady = variant === 'steady';
 
   const Size = trait({ value: 1 });
@@ -123,7 +121,6 @@ function benchParticles(variant: Variant) {
 
 const title = `particles ${(COUNT / 32) * 15}`;
 group(`${title} @particles @hot @dynamic`, () => benchParticles('plain'));
-group(`${title}, heat by entity id @particles @declared`, () => benchParticles('heat by entity id'));
 group(`${title}, steady @particles @hot @steady`, () => benchParticles('steady'));
 group(`${title}, heavy @particles @heavy`, () => benchParticles('heavy'));
 group(`${title}, one kind @particles @kinds`, () => benchParticles('one kind'));
