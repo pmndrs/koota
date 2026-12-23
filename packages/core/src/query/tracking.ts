@@ -392,19 +392,22 @@ function addMarkedRows(
   }
 }
 
-/**
- * A run nested inside a walk keeps its batch. Otherwise test the entities that pass the
- * required terms, or every live entity when no term is required. A reader can reuse an
- * empty batch when its candidate source rules out new matches.
- */
+/** A nested run keeps its batch. A nonempty batch always gives way to the next one. */
 export function consumeTrackingBatch(query: QueryInstance) {
   if (query.iterating !== 0) return;
-  const ctx = query.ctx;
+  const empty = query.exposed.length === 0 && query.entities.length === 0;
+  readTrackingBatch(query.ctx, query, empty ? null : startTrackingBatch(query));
+}
+
+/**
+ * A null destination lets the reader reuse its empty batch if its candidate source rules out
+ * new matches. Only a scan advances the reader, and only reported entities advance in seen.
+ */
+function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet | null) {
   const reader = query.reader!;
-  let into: SparseSet;
   let candidates = reader.candidates;
   if (candidates === null) {
-    into = startTrackingBatch(query);
+    into ??= startTrackingBatch(query);
     testCandidates(ctx, query, ctx.entityIndex.dense, ctx.entityIndex.aliveCount, into);
   } else {
     // A query that names a target is dropped when the target dies, and made again on demand.
@@ -427,17 +430,15 @@ export function consumeTrackingBatch(query: QueryInstance) {
     }
     const extra = reader.additional;
     const useTouched = limit !== 0 && extra !== null && extra.count <= extra.cap;
-    const empty = query.exposed.length === 0 && query.entities.length === 0;
     let blocks = 0;
-    if (useTouched) {
-      if (empty && extra.count === 0) return;
-    } else if (first !== null && (limit !== 0 || empty)) {
-      // When the scan must follow candidate order, one changed block is enough to require it.
-      blocks = countNewBlocks(first, reader.last, limit || 1);
-      if (empty && blocks === 0) return;
+    if (first !== null) {
+      if (!useTouched && (limit !== 0 || into === null)) {
+        // When the scan must follow candidate order, one changed block is enough to require it.
+        blocks = countNewBlocks(first, reader.last, limit || 1);
+      }
+      if (into === null && (useTouched ? extra.count : blocks) === 0) return;
     }
-
-    into = startTrackingBatch(query);
+    into ??= startTrackingBatch(query);
     if (useTouched) {
       scanTouched(ctx, reader, first!, candidates, into);
     } else if (blocks < limit) {
