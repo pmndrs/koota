@@ -61,7 +61,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   const data: TraitInstance = {
     version: 0,
     removes: 0,
-    reviewAt: 64,
+    reviewAt: 1,
+    held: 0,
     removesWindow: ctx.round >> 6,
     removesMark: 0,
     addedStamps: null,

@@ -70,8 +70,9 @@ export type WorldContext = {
   /** The innermost system running on this world. */
   system: SystemScope | null;
   /**
-   * How many rounds of the app's schedule have ended, and the round each system last changed rows
-   * in, by the system's id. A round ends when a system that changed rows in it does so again.
+   * How many rounds of the app's schedule have ended, and the round each system of the schedule
+   * last ran in, by the system's id. A system that has not changed rows here holds -1. A walk
+   * that may write keeps its round on its binding.
    */
   round: number;
   systemRounds: number[];

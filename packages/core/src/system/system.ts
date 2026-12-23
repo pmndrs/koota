@@ -1,11 +1,14 @@
 import { $internal } from '../internal';
+import type { WorldContext } from '../world/types';
 import type { System, SystemScope } from './types';
 
 /**
  * Gives queries on this world their own views for the synchronous part of each call.
  *
- * The world also counts the rounds of the app's schedule from its systems. A round ends when a
- * system that changed rows in it changes rows again. A system that only reads never ends one.
+ * The world also counts the rounds of the app's schedule. A system joins the schedule of a world
+ * when it first changes rows there. From then on each of its calls is a step of the schedule,
+ * whether it changes rows or not, and so is each walk that may write. A round ends when a step
+ * comes round again. A system or a walk that only reads is no step, so it never ends one.
  */
 export function system<A extends unknown[], R>(run: System<A, R>): System<A, R> {
   return bindSystem({ run });
@@ -28,12 +31,18 @@ export function bindSystem<A extends unknown[], R>(work: {
       return run(world, ...args);
     } finally {
       ctx.system = outer;
-      if (outer === null && ctx.archetypes.revision !== revision) {
-        // The world keeps the round each system last changed rows in, by the system's id.
+      if (outer === null) {
+        // The world keeps the round each system of its schedule last ran in, by the system's id.
         const rounds = ctx.systemRounds;
-        if (id >= rounds.length) growRounds(rounds, id);
-        if (rounds[id] === ctx.round) ctx.round++;
-        rounds[id] = ctx.round;
+        const last = id < rounds.length ? rounds[id] : -1;
+        if (last !== -1) {
+          // One store of the round for each case. V8 compiles this to less than an increment
+          // followed by a read of it.
+          if (last === ctx.round) rounds[id] = ++ctx.round;
+          else rounds[id] = ctx.round;
+        } else if (ctx.archetypes.revision !== revision) {
+          joinSchedule(ctx, id);
+        }
       }
     }
   };
@@ -41,6 +50,9 @@ export function bindSystem<A extends unknown[], R>(work: {
 
 let systemCount = 0;
 
-function growRounds(rounds: number[], id: number) {
+/** Kept out of line, since a system joins once. The list stays packed so its reads stay fast. */
+function joinSchedule(ctx: WorldContext, id: number) {
+  const rounds = ctx.systemRounds;
   for (let i = rounds.length; i <= id; i++) rounds[i] = -1;
+  rounds[id] = ctx.round;
 }

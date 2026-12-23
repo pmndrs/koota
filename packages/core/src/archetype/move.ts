@@ -139,7 +139,7 @@ export function moveArchetypeEntities(
     }
     if (reviews) {
       reviews.sort((a, b) => a.reviewAt - a.removes - (b.reviewAt - b.removes));
-      for (const instance of reviews) requestReview(ctx, instance);
+      for (const instance of reviews) requestReview(ctx, instance, count);
     }
   }
 }
