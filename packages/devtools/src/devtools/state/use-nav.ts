@@ -1,32 +1,34 @@
 import type { Trait, World } from '@koota/core';
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useReducer } from 'react';
+import { onTick } from './clock';
 import { INITIAL_NAV, transition } from './nav';
 
 /**
- * Runs the navigation machine and feeds it the world events it reacts to, so
- * a screen never outlives its subject.
+ * Runs the navigation machine and tells it when the subject of a detail screen is gone, so a
+ * screen never outlives its subject.
  */
-export function useNav(world: World, traits: Trait[]) {
+export function useNav(world: World, worlds: World[], traits: Trait[]) {
   const [nav, send] = useReducer(transition, INITIAL_NAV);
 
-  // Destroys arrive per entity, so only the one the detail screen is showing is sent on.
-  const navRef = useRef(nav);
-  navRef.current = nav;
-
   useEffect(() => {
-    return world.onEntityDestroy((entity) => {
-      const current = navRef.current;
-      if (current.screen === 'entity-detail' && current.entity === entity) {
-        send({ type: 'entity-destroyed', entity });
-      }
+    if (nav.screen !== 'entity-detail') return;
+    const { entity } = nav;
+    return onTick(() => {
+      if (!world.has(entity)) send({ type: 'entity-destroyed', entity });
     });
-  }, [world]);
+  }, [nav, world]);
 
   useEffect(() => {
     if (nav.screen === 'trait-detail' && !traits.includes(nav.trait)) {
       send({ type: 'trait-unregistered', trait: nav.trait });
     }
   }, [nav, traits]);
+
+  useEffect(() => {
+    if (nav.screen === 'world-detail' && !worlds.includes(nav.world)) {
+      send({ type: 'world-destroyed', world: nav.world });
+    }
+  }, [nav, worlds]);
 
   return { nav, send };
 }

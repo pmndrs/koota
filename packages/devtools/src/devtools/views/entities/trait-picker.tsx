@@ -1,12 +1,12 @@
-import type { Entity, Relation, Trait } from '@koota/core';
+import { $internal, type ConfigurableTrait, type Entity, type Trait } from '@koota/core';
 import { useEffect, useMemo, useState } from 'react';
+import { parseKey } from '../../model/entity-data';
 import { getEntityInfo, matchesEntityFilter } from '../../model/entity-info';
 import {
   compareTraitNames,
-  getTraitId,
   getTraitName,
-  getTraitRelation,
   getTraitType,
+  isTraitRequired,
   matchesTraitFilter,
 } from '../../model/trait-info';
 import { useEntityHover } from '../../state/use-highlight';
@@ -16,19 +16,16 @@ import { Sheet } from '../../ui/sheet';
 import { TraitTypeBadge } from '../traits/trait-type-badge';
 import { EntityGlyph } from './entity-glyph';
 
-export type TraitPickerResult =
-  { type: 'trait'; trait: Trait } | { type: 'relation'; relation: Relation<Trait>; target: Entity };
-
 /**
- * Picking a plain trait finishes in one step. Picking a relation moves to a
- * second step that asks for its target, and Escape or back returns.
+ * Picking a plain trait finishes in one step. A relation moves to a second step that asks for its
+ * target and an identifier to one that asks for its key. Escape or back returns.
  */
-type PickerStep = { step: 'trait' } | { step: 'target'; trait: Trait; relation: Relation<Trait> };
+type PickerStep = { step: 'trait' } | { step: 'target' | 'key'; trait: Trait };
 
 interface TraitPickerProps {
   entity: Entity;
   currentTraits: Trait[];
-  onSelect: (result: TraitPickerResult) => void;
+  onSelect: (config: ConfigurableTrait) => void;
   onClose: () => void;
 }
 
@@ -56,24 +53,24 @@ export function TraitPicker({ entity, currentTraits, onSelect, onClose }: TraitP
     setFilter('');
   };
 
+  const finish = (config: ConfigurableTrait) => {
+    onSelect(config);
+    onClose();
+  };
+
   const pickTrait = (trait: Trait) => {
-    const relation = getTraitRelation(trait);
-    if (relation) {
-      setStep({ step: 'target', trait, relation });
+    const type = getTraitType(trait);
+    if (type === 'rel' || type === 'id') {
+      setStep({ step: type === 'rel' ? 'target' : 'key', trait });
       setFilter('');
       return;
     }
-    onSelect({ type: 'trait', trait });
-    onClose();
-  };
-
-  const pickTarget = (relation: Relation<Trait>, target: Entity) => {
-    onSelect({ type: 'relation', relation, target });
-    onClose();
+    // Traits that need a value are disabled in the list.
+    finish(trait as ConfigurableTrait);
   };
 
   useEffect(() => {
-    if (step.step !== 'target') return;
+    if (step.step === 'trait') return;
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
@@ -84,7 +81,8 @@ export function TraitPicker({ entity, currentTraits, onSelect, onClose }: TraitP
   }, [step.step]);
 
   if (step.step === 'target') {
-    const { relation, trait } = step;
+    const { trait } = step;
+    const relation = trait[$internal].relation!;
     return (
       <Sheet onClose={onClose}>
         <Sheet.Header onBack={goToTraits}>
@@ -99,7 +97,7 @@ export function TraitPicker({ entity, currentTraits, onSelect, onClose }: TraitP
                 key={candidate}
                 icon={<EntityGlyph isWorld={info.isWorld} />}
                 hint={candidate === entity ? 'self' : undefined}
-                onClick={() => pickTarget(relation, candidate)}
+                onClick={() => finish(relation(candidate))}
                 onMouseEnter={() => hover.hover(candidate)}
                 onMouseLeave={() => hover.unhover(candidate)}
               >
@@ -112,19 +110,47 @@ export function TraitPicker({ entity, currentTraits, onSelect, onClose }: TraitP
     );
   }
 
+  if (step.step === 'key') {
+    const { trait } = step;
+    const identifier = trait[$internal].identifier!;
+    return (
+      <Sheet onClose={onClose}>
+        <Sheet.Header onBack={goToTraits}>
+          Enter key for <strong>{getTraitName(trait)}</strong>
+        </Sheet.Header>
+        <Sheet.Search value={filter} onChange={setFilter} placeholder="Key..." />
+        <Sheet.List emptyMessage="Type a key">
+          {filter === ''
+            ? []
+            : [
+                <Sheet.Item
+                  key="key"
+                  icon={<TraitTypeBadge type="id" />}
+                  onClick={() => finish(identifier(parseKey(world, trait, filter)))}
+                >
+                  {filter}
+                </Sheet.Item>,
+              ]}
+        </Sheet.List>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet onClose={onClose}>
       <Sheet.Search value={filter} onChange={setFilter} placeholder="Search traits..." />
       <Sheet.List emptyMessage="No traits match filter">
         {traits.map((trait) => {
           const type = getTraitType(trait);
-          // Relations can be added again with another target, plain traits cannot
-          const disabled = type !== 'rel' && currentTraits.includes(trait);
+          const isTerm = type === 'rel' || type === 'id';
+          const isRequired = isTraitRequired(trait);
+          // Relations and identifiers can be added again with another term, other traits cannot
+          const disabled = isRequired || (!isTerm && currentTraits.includes(trait));
           return (
             <Sheet.Item
-              key={getTraitId(trait)}
+              key={trait.id}
               icon={<TraitTypeBadge type={type} />}
-              hint={type === 'rel' ? '→' : undefined}
+              hint={isRequired ? 'needs a value' : isTerm ? '→' : undefined}
               disabled={disabled}
               onClick={() => pickTrait(trait)}
             >

@@ -1,1 +1,1 @@
-export { Devtools, type DevtoolsProps } from './react/react-entry';
+export * from './react/react-entry';

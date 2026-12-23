@@ -1,10 +1,10 @@
 import type { Entity, Trait } from '@koota/core';
 import { useState } from 'react';
 import { formatSourceTitle } from '../../model/debug-source';
+import { readLinkedEntities, readTerm } from '../../model/entity-data';
 import { getEntityInfo } from '../../model/entity-info';
 import {
   getTraitName,
-  getTraitRelation,
   getTraitSource,
   getTraitType,
   hasInspectableData,
@@ -13,7 +13,7 @@ import { useEntityHover } from '../../state/use-highlight';
 import { useWorld } from '../../state/use-world';
 import { IconButton } from '../../ui/button';
 import { Chevron } from '../../ui/icons';
-import { Row, RowActions, RowName } from '../../ui/row';
+import { Row, RowActions, RowMeta, RowName } from '../../ui/row';
 import { TraitTypeBadge } from '../traits/trait-type-badge';
 import styles from './entity-detail.module.css';
 import { EntityGlyph } from './entity-glyph';
@@ -30,8 +30,9 @@ interface EntityTraitRowProps {
 }
 
 /**
- * One trait on an entity. Data traits expand to their values; relation traits expand to
- * their targets, collapsed by default since a relation can point at many entities.
+ * One trait on an entity. Data traits expand to their values; relations and ordered views
+ * expand to their entities, collapsed by default since there can be many. Identifiers and
+ * machines have one term to show, so it sits on the row.
  */
 export function EntityTraitRow({
   entity,
@@ -44,8 +45,8 @@ export function EntityTraitRow({
 }: EntityTraitRowProps) {
   const world = useWorld();
   const hover = useEntityHover();
-  const relation = getTraitRelation(trait);
-  const targets = relation ? entity.targetsFor(relation) : [];
+  const targets = readLinkedEntities(world, entity, trait);
+  const term = readTerm(world, entity, trait);
   const source = getTraitSource(trait);
   const [showTargets, setShowTargets] = useState(false);
   const canExpandValues = hasInspectableData(trait);
@@ -66,6 +67,7 @@ export function EntityTraitRow({
           {getTraitName(trait)}
           {canExpandTargets && <span className={styles.targetCount}> ({targets.length})</span>}
         </RowName>
+        {term !== undefined && <RowMeta>{term}</RowMeta>}
         {canExpand && <Chevron open={isOpen} />}
         <RowActions>
           <IconButton

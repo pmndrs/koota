@@ -17,7 +17,9 @@
 .mint,
 .gold,
 .lavender,
-.pink {
+.pink,
+.sky,
+.coral {
   color: var(--bg-panel);
 }
 
@@ -35,4 +37,12 @@
 
 .pink {
   background: var(--tone-pink);
+}
+
+.sky {
+  background: var(--tone-sky);
+}
+
+.coral {
+  background: var(--tone-coral);
 }

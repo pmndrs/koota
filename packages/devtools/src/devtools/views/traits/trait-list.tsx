@@ -2,7 +2,6 @@ import type { Trait } from '@koota/core';
 import { useMemo, useState } from 'react';
 import {
   compareTraitNames,
-  getTraitId,
   getTraitType,
   matchesTraitFilter,
   type TraitType,
@@ -16,7 +15,7 @@ import { TextInput } from '../../ui/text-input';
 import styles from './trait-list.module.css';
 import { TraitRow } from './trait-row';
 
-const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel'];
+const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
 
 interface TraitListProps {
   traits: Trait[];
@@ -87,12 +86,7 @@ export function TraitList({ traits, onSelect }: TraitListProps) {
       )}
 
       {visibleTraits.map((trait) => (
-        <TraitRow
-          key={getTraitId(trait)}
-          trait={trait}
-          count={counts.get(trait) ?? 0}
-          onSelect={onSelect}
-        />
+        <TraitRow key={trait.id} trait={trait} count={counts.get(trait) ?? 0} onSelect={onSelect} />
       ))}
     </>
   );

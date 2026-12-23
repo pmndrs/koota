@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import styles from './badge.module.css';
 
-export type BadgeTone = 'mint' | 'gold' | 'lavender' | 'pink';
+export type BadgeTone = 'mint' | 'gold' | 'lavender' | 'pink' | 'sky' | 'coral';
 
 interface BadgeProps {
   children: ReactNode;

@@ -1,32 +1,52 @@
 # @koota/devtools
 
-A floating panel for inspecting a koota world: its entities, traits and relations.
+A floating panel for inspecting koota worlds: their entities, traits, relations and storage. It is published as part of `koota`.
+
+```tsx
+import { Devtools } from 'koota/devtools/react'
+
+;<Devtools world={world} />
+```
+
+```ts
+import { createDevtools } from 'koota/devtools'
+
+const devtools = createDevtools(world)
+devtools.unmount()
+```
+
+`koota/devtools/react` renders with the app's own React. `koota/devtools` bundles Preact, so it works in an app without React. Use one or the other, since each entry has its own highlight tags.
+
+Koota keeps no list of its worlds, so `world` takes one world or an array to pick from. The React component follows the prop, and `devtools.update(worlds)` does the same outside of React.
+
+Traits, relations and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait to its source. Without the plugin they are listed by id.
 
 ## Layout
 
 The UI is split into layers that only depend downward.
 
-| Layer                   | Knows about  | Purpose                                                                             |
-| ----------------------- | ------------ | ----------------------------------------------------------------------------------- |
-| `devtools/ui`           | React        | Presentational primitives. Panel, sheet, rows, buttons, badges, page sections.      |
-| `devtools/model`        | koota        | Pure helpers that read trait and entity metadata. No React, no side effects.        |
-| `devtools/state`        | koota, React | Hooks that subscribe to the world, the navigation machine, and highlight tags.      |
-| `devtools/views`        | all of above | The screens: entity list and detail, trait list and detail, relation graph, header. |
-| `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.     |
+| Layer                   | Knows about  | Purpose                                                                                            |
+| ----------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
+| `devtools/ui`           | React        | Presentational primitives. Panel, sheet, rows, buttons, badges, page sections.                     |
+| `devtools/model`        | koota        | Plain functions that read a world and describe its traits and entities. No React.                  |
+| `devtools/state`        | koota, React | Hooks that follow the world, the navigation machine, and highlight tags.                           |
+| `devtools/views`        | all of above | The screens: world list and detail, entity list and detail, trait list and detail, relation graph. |
+| `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.                    |
 
 `ui/theme.module.css` is the only place colors, sizes and radii are defined. Components reference tokens, never raw values.
 
 ## Navigation
 
-`state/nav.ts` is a finite state machine. The five screens and the events that move between them are listed in a transition table next to `transition()`, and `tests/nav.test.ts` walks every cell of that table. Screens never decide where to go; they send an event and the machine answers.
+`state/nav.ts` is a finite state machine. The screens and the events that move between them are listed in a transition table next to `transition()`, and `tests/nav.test.ts` walks every cell of that table. Screens never decide where to go. They send an event and the machine answers.
 
 ## Highlighting
 
-`state/use-highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
+`state/highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
 
 ## Staying out of the app's way
 
-The panel sits next to a real-time loop, so its subscriptions follow two rules.
+The panel sits next to a real-time loop, so it follows three rules.
 
-- Never read membership through `world.query`. A query the devtools create is registered in the world for good, joins the set checked on every spawn, and copies its entity list on every run. `model/trait-membership.ts` reads the bitmasks instead, which costs nothing between reads.
-- Subscription callbacks only schedule. Koota fires events per entity and per trait, thousands of times a frame in a busy app, so every hook in `state/` collapses them through `state/throttle.ts` into at most one read and one render per interval. The work happens in the read, never in the callback.
+- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
+- Never read membership through `world.query`. A query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
+- Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.

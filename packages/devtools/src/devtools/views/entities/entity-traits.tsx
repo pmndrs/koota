@@ -1,12 +1,13 @@
 import type { Entity, Trait } from '@koota/core';
 import { useMemo, useState } from 'react';
-import { compareTraitNames, getTraitId } from '../../model/trait-info';
+import { removeTrait } from '../../model/entity-data';
+import { compareTraitNames } from '../../model/trait-info';
 import { useEntityTraits } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Empty } from '../../ui/empty';
 import { Section } from '../../ui/page';
 import { EntityTraitRow } from './entity-trait-row';
-import { TraitPicker, type TraitPickerResult } from './trait-picker';
+import { TraitPicker } from './trait-picker';
 
 interface EntityTraitsProps {
   entity: Entity;
@@ -30,32 +31,24 @@ export function EntityTraits({
   const sortedTraits = useMemo(() => [...traits].sort(compareTraitNames), [traits]);
   const [expandedTraitId, setExpandedTraitId] = useState<number | null>(null);
 
-  const addTrait = (result: TraitPickerResult) => {
-    if (result.type === 'trait') entity.add(result.trait);
-    else entity.add(result.relation(result.target));
-  };
-
   return (
     <>
       <Section label="Traits" count={sortedTraits.length}>
         {sortedTraits.length === 0 ? (
           <Empty inline>No traits on entity</Empty>
         ) : (
-          sortedTraits.map((trait) => {
-            const id = getTraitId(trait);
-            return (
-              <EntityTraitRow
-                key={id}
-                entity={entity}
-                trait={trait}
-                expanded={expandedTraitId === id}
-                onToggle={() => setExpandedTraitId(expandedTraitId === id ? null : id)}
-                onRemove={() => entity.remove(trait)}
-                onInspect={() => onSelectTrait(trait)}
-                onSelectEntity={onSelectEntity}
-              />
-            );
-          })
+          sortedTraits.map((trait) => (
+            <EntityTraitRow
+              key={trait.id}
+              entity={entity}
+              trait={trait}
+              expanded={expandedTraitId === trait.id}
+              onToggle={() => setExpandedTraitId(expandedTraitId === trait.id ? null : trait.id)}
+              onRemove={() => removeTrait(world, entity, trait)}
+              onInspect={() => onSelectTrait(trait)}
+              onSelectEntity={onSelectEntity}
+            />
+          ))
         )}
       </Section>
 
@@ -63,7 +56,7 @@ export function EntityTraits({
         <TraitPicker
           entity={entity}
           currentTraits={traits}
-          onSelect={addTrait}
+          onSelect={(config) => world.has(entity) && world.add(entity, config)}
           onClose={onClosePicker}
         />
       )}

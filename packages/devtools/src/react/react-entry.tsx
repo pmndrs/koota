@@ -1,43 +1,45 @@
-import type { World } from '@koota/core';
 import { useEffect, useRef } from 'react';
-import type { Editor } from '../types';
+import type { createDevtools } from '../create-devtools';
+import type { DevtoolsProps } from '../devtools/devtools';
 
-export interface DevtoolsProps {
-  world: World;
-  defaultPosition?: { x: number; y: number };
-  defaultOpen?: boolean;
-  editor?: Editor;
-}
+export type { DevtoolsProps };
+export {
+  IsDevtoolsHighlighting,
+  IsDevtoolsHovered,
+  IsDevtoolsHovering,
+  IsDevtoolsSelected,
+  IsDevtoolsSelecting,
+} from '../traits';
 
 /**
  * Mounts the devtools panel next to a React app. The panel renders into its
  * own root so it never shares a tree with the host and is loaded lazily to
- * keep it out of the app's initial bundle.
+ * keep it out of the app's initial bundle. It follows the world prop, and reads
+ * the other props once.
  */
 export function Devtools(props: DevtoolsProps) {
-  const cleanupRef = useRef<(() => void) | null>(null);
+  const propsRef = useRef(props);
+  const instanceRef = useRef<ReturnType<typeof createDevtools> | null>(null);
+
+  useEffect(() => {
+    propsRef.current = props;
+    instanceRef.current?.update(props.world);
+  });
 
   useEffect(() => {
     let isMounted = true;
 
-    import('../create-devtools').then(({ createDevtools }) => {
+    void import('../create-devtools').then(({ createDevtools }) => {
       if (!isMounted) return;
-
-      const instance = createDevtools(props.world, {
-        defaultPosition: props.defaultPosition,
-        defaultOpen: props.defaultOpen,
-        editor: props.editor,
-      });
-      cleanupRef.current = instance.unmount;
+      const { world, ...options } = propsRef.current;
+      instanceRef.current = createDevtools(world, options);
     });
 
     return () => {
       isMounted = false;
-      cleanupRef.current?.();
-      cleanupRef.current = null;
+      instanceRef.current?.unmount();
+      instanceRef.current = null;
     };
-    // Only run on mount and unmount, prop changes are ignored
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return null;

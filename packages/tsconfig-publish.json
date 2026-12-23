@@ -5,7 +5,6 @@
     "collections/src",
     "core/src",
     "devtools/src",
-    "devtools/plugin",
     "devtools/css-modules.d.ts",
     "publish/src",
     "react/src"

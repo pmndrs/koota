@@ -1,29 +1,41 @@
-import { trait } from '@koota/core';
+import { trait, type Trait } from '@koota/core';
+
+// Hovering and selecting only flip these tags. Sparse storage keeps that from moving the
+// entity to another archetype, so the panel never disturbs the app's tables.
 
 /**
  * Tag trait added to entities when they are hovered in the devtools UI.
  * Apps can query this to show visual feedback.
  */
-export const IsDevtoolsHovered = trait();
+export const IsDevtoolsHovered = trait().setStorage('sparse');
 
 /**
  * Tag trait added to entities when they are selected in the devtools UI.
  * Apps can query this to show visual feedback.
  */
-export const IsDevtoolsSelected = trait();
+export const IsDevtoolsSelected = trait().setStorage('sparse');
 
 /**
  * Tag trait added to the world when any entity is being hovered in the devtools UI.
  */
-export const IsDevtoolsHovering = trait();
+export const IsDevtoolsHovering = trait().setStorage('sparse');
 
 /**
  * Tag trait added to the world when any entity is selected in the devtools UI.
  */
-export const IsDevtoolsSelecting = trait();
+export const IsDevtoolsSelecting = trait().setStorage('sparse');
 
 /**
  * Tag trait added to the world when any entity is hovered or selected in the devtools UI.
  * Combines IsDevtoolsHovering and IsDevtoolsSelecting for convenience.
  */
-export const IsDevtoolsHighlighting = trait();
+export const IsDevtoolsHighlighting = trait().setStorage('sparse');
+
+/** The panel leaves its own tags out of what it shows and of what makes it refresh. */
+export const devtoolsTraits: ReadonlySet<Trait> = new Set<Trait>([
+  IsDevtoolsHovered,
+  IsDevtoolsSelected,
+  IsDevtoolsHovering,
+  IsDevtoolsSelecting,
+  IsDevtoolsHighlighting,
+]);
