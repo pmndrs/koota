@@ -258,14 +258,14 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
 }
 
 /**
- * Marks each entity with a stamp later than a count, one bit for each id. Returns how many it
- * marked that were not marked before, and stops at the end of the block that reaches a limit. The
- * marks need 32 words for each page.
+ * Marks each entity with a stamp later than a count, in the pages of marks a tracking reader keeps.
+ * Returns how many it marked that were not marked before, and stops at the end of the block that
+ * reaches a limit.
  */
 export function markNewStamps(
   pages: Float64Array[],
   since: number,
-  marks: Uint32Array,
+  marks: Uint32Array[],
   limit: number
 ): number {
   let count = 0;
@@ -276,15 +276,17 @@ export function markNewStamps(
       if (page[1088 + group] <= since) continue;
       for (let block = group << 3, end = block + 8; block < end; block++) {
         if (page[1024 + block] <= since) continue;
-        const word = (p << 5) | (block >> 1);
-        let bits = marks[word] | 0;
+        const marked = (marks[p] ??= new Uint32Array(33));
+        const word = block >> 1;
+        let bits = marked[word] | 0;
         for (let i = block << 4, last = i + 16; i < last; i++) {
           const bit = 1 << (i & 31);
           if (page[i] <= since || (bits & bit) !== 0) continue;
           bits |= bit;
           count++;
         }
-        marks[word] = bits;
+        marked[word] = bits;
+        marked[32] |= 1 << word;
         if (count >= limit) return count;
       }
     }

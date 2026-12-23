@@ -179,10 +179,11 @@ export type TrackingReader = {
    */
   first: Float64Array[] | null;
   /**
-   * The entities to test on the next run, one bit for each id. Each had an event that was not
-   * reported when it was marked.
+   * The entities to test on the next run. Each had an event that was not reported when it was
+   * marked. A page has a bit for each of its 1024 ids in 32 words. A last word has a bit for each
+   * of those in use, so a run passes over the rest.
    */
-  marks: Uint32Array;
+  marks: Uint32Array[];
   /** How many entities are marked. */
   marked: number;
   /** The stamps of the other required additions. */

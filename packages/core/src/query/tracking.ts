@@ -66,7 +66,7 @@ export function createTrackingReader(
     seen,
     candidates: plain === null ? null : ensureInlineQuery(ctx, plain),
     first: null,
-    marks: new Uint32Array(0),
+    marks: [],
     marked: 0,
     additional: null,
   };
@@ -277,32 +277,35 @@ function testMarked(
   let tested = -1;
   let passes = false;
   let entities: Entity[] = byId[0].entities;
-  for (let word = 0; word < marks.length; word++) {
-    let bits = marks[word] | 0;
-    if (bits === 0) continue;
-    marks[word] = 0;
-    const pageId = word >>> 5;
+  for (let pageId = 0; pageId < marks.length; pageId++) {
+    const marked = marks[pageId];
+    if (marked === undefined) continue;
     const page = first[pageId];
     const seenPage = seen[pageId];
     const rowPage = rows[pageId];
-    for (; bits !== 0; bits &= bits - 1) {
-      const eid = (word << 5) | (31 - Math.clz32(bits & -bits));
-      const slot = eid & 1023;
-      const reported = seenPage === undefined ? 0 : seenPage[slot];
-      const since = reported !== 0 ? reported : born;
-      if (page[slot] <= since) continue;
-      // A destroyed entity has no row and reads as the archetype of none.
-      const archetype = rowPage[slot << 1];
-      if (archetype === 0 || eid === leavingId) continue;
-      if (additional !== null && !remainingAdded(additional, eid, since)) continue;
-      const row = rowPage[(slot << 1) + 1];
-      if (archetype !== tested || byRow) {
-        tested = archetype;
-        entities = byId[archetype].entities;
-        passes = matchesQuery(ctx, candidates, entities[row]);
+    for (let words = marked[32] | 0; words !== 0; words &= words - 1) {
+      const word = 31 - Math.clz32(words & -words);
+      for (let bits = marked[word] | 0; bits !== 0; bits &= bits - 1) {
+        const slot = (word << 5) | (31 - Math.clz32(bits & -bits));
+        const eid = (pageId << 10) | slot;
+        const reported = seenPage === undefined ? 0 : seenPage[slot];
+        const since = reported !== 0 ? reported : born;
+        if (page[slot] <= since) continue;
+        // A destroyed entity has no row and reads as the archetype of none.
+        const archetype = rowPage[slot << 1];
+        if (archetype === 0 || eid === leavingId) continue;
+        if (additional !== null && !remainingAdded(additional, eid, since)) continue;
+        const row = rowPage[(slot << 1) + 1];
+        if (archetype !== tested || byRow) {
+          tested = archetype;
+          entities = byId[archetype].entities;
+          passes = matchesQuery(ctx, candidates, entities[row]);
+        }
+        if (passes) into.add(entities[row]);
       }
-      if (passes) into.add(entities[row]);
+      marked[word] = 0;
     }
+    marked[32] = 0;
   }
 }
 
@@ -334,7 +337,6 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       // The search reads at least eight stamps a page. A shorter list is tested whole.
       if (!written || count > first.length << 3) limit = (count >> 1) + 1;
       if (written && reader.marked < limit) {
-        reserveMarks(reader, first.length << 5);
         reader.marked += markNewStamps(first, reader.last, reader.marks, limit);
         if (reader.marked === 0) return;
       }
@@ -342,7 +344,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     if (reader.marked < limit) {
       testMarked(ctx, reader, first!, candidates, into);
     } else {
-      if (reader.marked !== 0) reader.marks.fill(0);
+      if (reader.marked !== 0) for (let p = 0; p < reader.marks.length; p++) reader.marks[p]?.fill(0);
       if (nodes !== null && candidates.rowFilter === null && ctx.archetypes.leaving === undefined) {
         for (let n = 0; n < nodes.length; n++) {
           const entities = nodes[n].entities;
@@ -375,13 +377,6 @@ export function consumeTrackingBatch(query: QueryInstance) {
   readTrackingBatch(query.ctx, query, exposed);
 }
 
-function reserveMarks(reader: TrackingReader, words: number) {
-  if (words <= reader.marks.length) return;
-  const marks = new Uint32Array(Math.max(reader.marks.length * 2, words));
-  marks.set(reader.marks);
-  reader.marks = marks;
-}
-
 /**
  * Marks an entity that has an event the reader has not reported. It may pass every term now,
  * whichever of them the news was about.
@@ -389,11 +384,12 @@ function reserveMarks(reader: TrackingReader, words: number) {
 function markUnreported(reader: TrackingReader, first: Float64Array[], eid: number) {
   const stamp = readStamp(first, eid);
   if (stamp <= reader.last && stamp <= (readStamp(reader.seen, eid) || reader.born)) return;
-  const word = eid >>> 5;
-  if (word >= reader.marks.length) reserveMarks(reader, word + 1);
+  const page = (reader.marks[eid >>> 10] ??= new Uint32Array(33));
+  const word = (eid & 1023) >> 5;
   const bit = 1 << (eid & 31);
-  if ((reader.marks[word] & bit) !== 0) return;
-  reader.marks[word] |= bit;
+  if ((page[word] & bit) !== 0) return;
+  page[word] |= bit;
+  page[32] |= 1 << word;
   reader.marked++;
 }
 
