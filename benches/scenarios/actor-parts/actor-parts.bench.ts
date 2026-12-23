@@ -16,7 +16,7 @@
  * control. It has no list of parts, so the bounds are fitted in one walk over every part.
  */
 import { assert, bench } from '@pmndrs/labs';
-import { createWorld, R, type Entity } from 'koota';
+import { createWorld, R, system, type Entity } from 'koota';
 import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
@@ -24,7 +24,68 @@ import { Bounds, Local, materials, Part, PartOf, Place, shapes, Velocity, World 
 
 const ACTORS = COUNT / 8;
 
-type Vec2 = { x: number; y: number };
+type State = ReturnType<typeof createActors>;
+
+const move = system((world) => {
+  world.query(Place, Velocity).each((place, velocity) => {
+    velocity.x -= place.x * 0.0625;
+    velocity.y -= place.y * 0.0625;
+    place.x += velocity.x;
+    place.y += velocity.y;
+  });
+});
+
+const follow = system((world, state: State) => {
+  if (state.byRelation) {
+    world.query(R(Local), World, PartOf('*')).each((local, part, actor) => {
+      const place = state.places.get(actor);
+      part.x = place.x + local.x * place.scale;
+      part.y = place.y + local.y * place.scale;
+    });
+  } else {
+    world.query(R(Local), World, R(Part)).each((local, part, link) => {
+      const place = state.places.get(link.actor as Entity);
+      part.x = place.x + local.x * place.scale;
+      part.y = place.y + local.y * place.scale;
+    });
+  }
+});
+
+/** The bounds are the largest corner of the parts, which is the same in whatever order. */
+const fit = system((world, state: State) => {
+  if (state.byRelation) {
+    const { actors, places, bounds, corner } = state;
+    const fitPart = (part: Readonly<{ x: number; y: number }>) => {
+      if (part.x > state.corner.x) state.corner.x = part.x;
+      if (part.y > state.corner.y) state.corner.y = part.y;
+    };
+    for (const actor of actors) {
+      const place = places.get(actor);
+      corner.x = place.x;
+      corner.y = place.y;
+      world.query(PartOf(actor), R(World)).each(fitPart);
+      const box = bounds.get(actor);
+      box.x = corner.x;
+      box.y = corner.y;
+    }
+  } else {
+    world.query(R(Place), Bounds).each((place, box) => {
+      box.x = place.x;
+      box.y = place.y;
+    });
+    world.query(R(World), R(Part)).each((part, link) => {
+      const box = state.bounds.get(link.actor as Entity);
+      if (part.x > box.x) box.x = part.x;
+      if (part.y > box.y) box.y = part.y;
+    });
+  }
+});
+
+const frame = system((world, state: State) => {
+  move(world);
+  follow(world, state);
+  fit(world, state);
+});
 
 function createActors(kinds: 1 | 12, membership: 'relation' | 'field') {
   const byRelation = membership === 'relation';
@@ -48,88 +109,34 @@ function createActors(kinds: 1 | 12, membership: 'relation' | 'field') {
       byRelation ? PartOf(actor) : Part({ actor })
     );
   });
-
-  const move = () => {
-    world.query(Place, Velocity).each((place, velocity) => {
-      velocity.x -= place.x * 0.0625;
-      velocity.y -= place.y * 0.0625;
-      place.x += velocity.x;
-      place.y += velocity.y;
-    });
+  return {
+    world,
+    actors,
+    parts,
+    byRelation,
+    places: world.query(R(Place)),
+    bounds: world.query(Bounds),
+    corner: { x: 0.5, y: 0.5 },
   };
+}
 
-  const places = world.query(R(Place));
-  function followActor(local: Readonly<Vec2>, part: Vec2, actor: Entity) {
-    const place = places.get(actor);
-    part.x = place.x + local.x * place.scale;
-    part.y = place.y + local.y * place.scale;
+/** Sums in spawn order, so every engine and layout adds the same numbers alike. */
+function checksum({ actors, parts }: State) {
+  let sum = 0;
+  for (const actor of actors) {
+    const bounds = actor.get(Bounds)!;
+    sum += bounds.x + bounds.y * 2;
   }
-  function followField(local: Readonly<Vec2>, part: Vec2, link: Readonly<{ actor: number }>) {
-    followActor(local, part, link.actor as Entity);
+  for (const part of parts) {
+    const place = part.get(World)!;
+    sum += place.x * 3 + place.y * 4;
   }
-  const follow = byRelation
-    ? () => world.query(R(Local), World, PartOf('*')).each(followActor)
-    : () => world.query(R(Local), World, R(Part)).each(followField);
+  return sum;
+}
 
-  // The bounds are the largest corner of the parts, which is the same in whatever order.
-  const allBounds = world.query(Bounds);
-  const corner = { x: 0.5, y: 0.5 };
-  function fitPart(part: Readonly<Vec2>) {
-    if (part.x > corner.x) corner.x = part.x;
-    if (part.y > corner.y) corner.y = part.y;
-  }
-  function resetBounds(place: Readonly<Vec2>, bounds: Vec2) {
-    bounds.x = place.x;
-    bounds.y = place.y;
-  }
-  function fitByField(part: Readonly<Vec2>, link: Readonly<{ actor: number }>) {
-    const bounds = allBounds.get(link.actor as Entity);
-    if (part.x > bounds.x) bounds.x = part.x;
-    if (part.y > bounds.y) bounds.y = part.y;
-  }
-  const fit = byRelation
-    ? () => {
-        for (let i = 0; i < actors.length; i++) {
-          const place = places.get(actors[i]);
-          corner.x = place.x;
-          corner.y = place.y;
-          world.query(PartOf(actors[i]), R(World)).each(fitPart);
-          const bounds = allBounds.get(actors[i]);
-          bounds.x = corner.x;
-          bounds.y = corner.y;
-        }
-      }
-    : () => {
-        world.query(R(Place), Bounds).each(resetBounds);
-        world.query(R(World), R(Part)).each(fitByField);
-      };
-
-  const frame = () => {
-    move();
-    follow();
-    fit();
-  };
-
-  /** Sums in spawn order, so every engine and layout adds the same numbers alike. */
-  const checksum = () => {
-    let sum = 0;
-    for (const actor of actors) {
-      const bounds = actor.get(Bounds)!;
-      sum += bounds.x + bounds.y * 2;
-    }
-    for (const part of parts) {
-      const place = part.get(World)!;
-      sum += place.x * 3 + place.y * 4;
-    }
-    return sum;
-  };
-
-  const check = () => {
-    assert.equal(Number.isFinite(checksum()), true);
-    return COUNT;
-  };
-
-  return { world, frame, move, follow, fit, checksum, check };
+function check(state: State) {
+  assert.equal(Number.isFinite(checksum(state)), true);
+  return COUNT;
 }
 
 for (const kinds of [1, 12] as const) {
@@ -137,20 +144,21 @@ for (const kinds of [1, 12] as const) {
     const title = `actor parts ${COUNT}, ${kinds === 1 ? 'one kind' : '12 kinds'}, actor by ${membership}`;
     const tags = membership === 'relation' ? '@relation @hot @steady' : '@control';
     group(`${title} @actor-parts ${tags}`, () => {
-      for (const [name, part] of [
-        ['frame', 'frame'],
-        ['move actors', 'move'],
-        ['follow the actor', 'follow'],
-        ['fit bounds', 'fit'],
-      ] as const) {
+      for (const [name, run] of Object.entries({
+        frame,
+        'move actors': move,
+        'follow the actor': follow,
+        'fit bounds': fit,
+      })) {
         bench(name, function* () {
           warmWalks();
-          const actors = createActors(kinds, membership);
-          for (let i = 0; i < 96; i++) actors.frame();
+          const state = createActors(kinds, membership);
+          const { world } = state;
+          for (let i = 0; i < 96; i++) frame(world, state);
           // The checksum after 96 frames, which pins the work a frame does
-          assert.equal(actors.checksum(), COUNT === 512 ? 30263.307649013368 : 27375451.153441653);
-          yield { bench: actors[part], snapshot: actors.check };
-          actors.world.destroy();
+          assert.equal(checksum(state), COUNT === 512 ? 30263.307649013368 : 27375451.153441653);
+          yield { bench: () => run(world, state), snapshot: () => check(state) };
+          world.destroy();
         });
       }
     });

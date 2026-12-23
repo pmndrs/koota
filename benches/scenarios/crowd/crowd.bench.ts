@@ -19,48 +19,137 @@
  * walk. They are only asked about by entity. This is the shape that favours storing a tag by
  * entity id: it changes often, on entities that carry data, and nothing walks by it.
  *
- * The first group is the scenario. Koota sees the tags split the agents and stores them by entity
- * id. The agents then share one archetype, a flag change moves nothing and a walk picked by a flag
- * visits the rows marked for it.
+ * The first group is the scenario. Koota sees the tags split the agents and stores most of them by
+ * entity id. The three states stay in tables, because removals count for less as the rounds of the
+ * systems pass and theirs never add up. A state change moves a row and a walk goes through a table
+ * for each state.
  *
  * The other groups are controls for that choice and pin the tags. In tables, every flag change
- * moves a row of six values and every walk goes through hundreds of archetypes. The scenario
- * should stay level with the faster pin. The benches split the frame into its flag changes and its
+ * moves a row of six values and every walk goes through hundreds of archetypes. By entity id, a
+ * flag change moves nothing. The scenario should stay level with the faster pin, and the gap
+ * between them is what the choice costs. The benches split the frame into its flag changes and its
  * walks.
  */
 import { assert, bench } from '@pmndrs/labs';
-import { createWorld, Not, R, trait, type Entity } from 'koota';
+import { createWorld, Not, R, system, type Entity } from 'koota';
 import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
+import {
+  Awareness,
+  effects,
+  Fatigue,
+  flags,
+  Health,
+  IsAlert,
+  IsFleeing,
+  IsGrounded,
+  IsSelected,
+  IsVisible,
+  Position,
+  Stamina,
+  states,
+  Velocity,
+} from './traits';
 
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-type Vector = { x: number; y: number };
+type State = ReturnType<typeof createCrowd>;
+
+// Odd strides visit every agent, in an order unlike the order they were spawned in. The frame
+// number wraps so every index stays a small integer.
+const changeFlags = system((_, state: State) => {
+  const { agents, stateOf, selected, grounded, visible, afflicted } = state;
+  const f = state.frames;
+  state.frames = (f + 1) & MASK;
+  for (let i = 0; i < COUNT / 32; i++) {
+    const index = ((((f * (COUNT / 32)) & MASK) + i) * 2731) & MASK;
+    const current = stateOf[index];
+    const next = current === 2 ? 0 : current + 1;
+    agents[index].remove(states[current]);
+    agents[index].add(states[next]);
+    stateOf[index] = next;
+    if (current === 2) state.fleeing--;
+    else if (next === 2) state.fleeing++;
+    if (selected[index] === 0) {
+      if (current === 1) state.watchful--;
+      else if (next === 1) state.watchful++;
+    }
+  }
+  for (let i = 0; i < COUNT / 64; i++) {
+    const leaving = (((((f - 1) * (COUNT / 64)) & MASK) + i) * 1365) & MASK;
+    const entering = ((((f * (COUNT / 64)) & MASK) + i) * 1365) & MASK;
+    agents[leaving].remove(IsSelected);
+    selected[leaving] = 0;
+    if (stateOf[leaving] === 1) state.watchful++;
+    agents[entering].add(IsSelected);
+    selected[entering] = 1;
+    if (stateOf[entering] === 1) state.watchful--;
+  }
+  for (let i = 0; i < COUNT / 64; i++) {
+    const index = ((((f * (COUNT / 64)) & MASK) + i) * 3277) & MASK;
+    if (grounded[index] === 1) agents[index].remove(IsGrounded);
+    else agents[index].add(IsGrounded);
+    grounded[index] ^= 1;
+  }
+  // Each effect goes its own way through the agents, so they combine freely.
+  for (let k = 0; k < 4; k++) {
+    for (let i = 0; i < COUNT / 64; i++) {
+      const index = ((((f * (COUNT / 64)) & MASK) + i) * (1171 + 706 * k)) & MASK;
+      if ((afflicted[index] >>> k) & 1) agents[index].remove(effects[k]);
+      else agents[index].add(effects[k]);
+      afflicted[index] ^= 1 << k;
+    }
+  }
+  // An agent stays visible for 48 frames, so three in four are visible at any time.
+  for (let i = 0; i < COUNT / 64; i++) {
+    const leaving = (((((f - 48) * (COUNT / 64)) & MASK) + i) * 683) & MASK;
+    const entering = ((((f * (COUNT / 64)) & MASK) + i) * 683) & MASK;
+    agents[leaving].remove(IsVisible);
+    visible[leaving] = 0;
+    agents[entering].add(IsVisible);
+    visible[entering] = 1;
+  }
+});
+
+const moveAll = system((world, state: State) => {
+  world.query(Position, R(Velocity)).each((position, velocity) => {
+    position.x += velocity.x;
+    position.y += velocity.y;
+  });
+  state.moves++;
+});
+
+const walkFlagged = system((world, state: State) => {
+  // The visible agents go to a buffer, as they would on their way to a renderer.
+  state.drawnCount = 0;
+  world.query(R(Position), IsVisible).each((position) => {
+    state.drawn[state.drawnCount++] = position.x;
+    state.drawn[state.drawnCount++] = position.y;
+  });
+  // The other two walks write what they work out to a trait of the agent, as a system does.
+  world.query(R(Velocity), Fatigue, IsFleeing).each((velocity, fatigue) => {
+    fatigue.value += velocity.x + velocity.y;
+  });
+  world.query(Awareness, IsAlert, Not(IsSelected)).each((awareness) => {
+    awareness.level++;
+  });
+  state.expected[0] += state.fleeing;
+  state.expected[1] += state.watchful;
+});
+
+const frame = system((world, state: State) => {
+  changeFlags(world, state);
+  moveAll(world, state);
+  walkFlagged(world, state);
+});
 
 function createCrowd(pinned?: 'table' | 'sparse') {
-  const tag = () => (pinned ? trait().setStorage(pinned) : trait());
-  const IsIdle = tag();
-  const IsAlert = tag();
-  const IsFleeing = tag();
-  const IsSelected = tag();
-  const IsGrounded = tag();
-  const IsVisible = tag();
-  const states = [IsIdle, IsAlert, IsFleeing];
-  // Status effects come and go on their own and no walk is picked by one.
-  const effects = [tag(), tag(), tag(), tag()];
-
-  const Position = trait({ x: 0, y: 0 });
-  const Velocity = trait({ x: 0, y: 0 });
-  const Fatigue = trait({ value: 0 });
-  const Awareness = trait({ level: 0 });
-  const Health = trait({ value: 100 });
-  const Stamina = trait({ value: 1 });
-
+  if (pinned) for (const flag of flags) flag.setStorage(pinned);
   const world = createWorld();
-  const state = new Uint8Array(COUNT);
+  const stateOf = new Uint8Array(COUNT);
   const selected = new Uint8Array(COUNT);
   const grounded = new Uint8Array(COUNT);
   const visible = new Uint8Array(COUNT);
@@ -70,7 +159,7 @@ function createCrowd(pinned?: 'table' | 'sparse') {
   // Halves and quarters add without rounding, so the checks are exact in any walk order.
   for (let i = 0; i < COUNT; i++) {
     const mix = Math.imul(i + 1, 0x9e3779b1) >>> 0;
-    state[i] = (mix >>> 8) % 3;
+    stateOf[i] = (mix >>> 8) % 3;
     grounded[i] = (mix >>> 20) & 1;
     const agent = world.spawn(
       Position({ x: i + 0.5, y: 0.25 }),
@@ -79,7 +168,7 @@ function createCrowd(pinned?: 'table' | 'sparse') {
       Awareness,
       Health,
       Stamina,
-      states[state[i]]
+      states[stateOf[i]]
     );
     if (grounded[i] === 1) agent.add(IsGrounded);
     afflicted[i] = (mix >>> 21) & 15;
@@ -103,145 +192,63 @@ function createCrowd(pinned?: 'table' | 'sparse') {
   let fleeing = 0;
   let watchful = 0;
   for (let i = 0; i < COUNT; i++) {
-    if (state[i] === 2) fleeing++;
-    if (state[i] === 1 && selected[i] === 0) watchful++;
+    if (stateOf[i] === 2) fleeing++;
+    if (stateOf[i] === 1 && selected[i] === 0) watchful++;
   }
-  const expected = new Float64Array(2);
-
-  let frames = 0;
-  // Odd strides visit every agent, in an order unlike the order they were spawned in. The frame
-  // number wraps so every index stays a small integer.
-  const changeFlags = () => {
-    const f = frames;
-    frames = (frames + 1) & MASK;
-    for (let i = 0; i < COUNT / 32; i++) {
-      const index = ((((f * (COUNT / 32)) & MASK) + i) * 2731) & MASK;
-      const current = state[index];
-      const next = current === 2 ? 0 : current + 1;
-      agents[index].remove(states[current]);
-      agents[index].add(states[next]);
-      state[index] = next;
-      if (current === 2) fleeing--;
-      else if (next === 2) fleeing++;
-      if (selected[index] === 0) {
-        if (current === 1) watchful--;
-        else if (next === 1) watchful++;
-      }
-    }
-    for (let i = 0; i < COUNT / 64; i++) {
-      const leaving = (((((f - 1) * (COUNT / 64)) & MASK) + i) * 1365) & MASK;
-      const entering = ((((f * (COUNT / 64)) & MASK) + i) * 1365) & MASK;
-      agents[leaving].remove(IsSelected);
-      selected[leaving] = 0;
-      if (state[leaving] === 1) watchful++;
-      agents[entering].add(IsSelected);
-      selected[entering] = 1;
-      if (state[entering] === 1) watchful--;
-    }
-    for (let i = 0; i < COUNT / 64; i++) {
-      const index = ((((f * (COUNT / 64)) & MASK) + i) * 3277) & MASK;
-      if (grounded[index] === 1) agents[index].remove(IsGrounded);
-      else agents[index].add(IsGrounded);
-      grounded[index] ^= 1;
-    }
-    // Each effect goes its own way through the agents, so they combine freely.
-    for (let k = 0; k < 4; k++) {
-      for (let i = 0; i < COUNT / 64; i++) {
-        const index = ((((f * (COUNT / 64)) & MASK) + i) * (1171 + 706 * k)) & MASK;
-        if ((afflicted[index] >>> k) & 1) agents[index].remove(effects[k]);
-        else agents[index].add(effects[k]);
-        afflicted[index] ^= 1 << k;
-      }
-    }
-    // An agent stays visible for 48 frames, so three in four are visible at any time.
-    for (let i = 0; i < COUNT / 64; i++) {
-      const leaving = (((((f - 48) * (COUNT / 64)) & MASK) + i) * 683) & MASK;
-      const entering = ((((f * (COUNT / 64)) & MASK) + i) * 683) & MASK;
-      agents[leaving].remove(IsVisible);
-      visible[leaving] = 0;
-      agents[entering].add(IsVisible);
-      visible[entering] = 1;
-    }
+  return {
+    world,
+    agents,
+    stateOf,
+    selected,
+    grounded,
+    visible,
+    afflicted,
+    fleeing,
+    watchful,
+    expected: new Float64Array(2),
+    frames: 0,
+    moves: 0,
+    drawn: new Float64Array(COUNT * 2),
+    drawnCount: 0,
   };
+}
 
-  let moves = 0;
-  function move(position: Vector, velocity: Readonly<Vector>) {
-    position.x += velocity.x;
-    position.y += velocity.y;
+/** Compares the world and one fresh pass of the flagged walks with the flags kept on the side. */
+function check(state: State) {
+  walkFlagged(state.world, state);
+  const { agents, stateOf, selected, grounded, visible, afflicted, expected, drawn, moves } = state;
+  const travelled = moves * 0.5;
+  let expectedDrawn = 0;
+  let visibleCount = 0;
+  let fatigue = 0;
+  let awareness = 0;
+  for (let i = 0; i < COUNT; i++) {
+    const agent = agents[i];
+    const x = i + 0.5 + travelled;
+    assert.equal(agent.get(Position)!.x, x);
+    assert.equal(agent.has(states[stateOf[i]]), true);
+    assert.equal(agent.has(IsSelected), selected[i] === 1);
+    assert.equal(agent.has(IsGrounded), grounded[i] === 1);
+    assert.equal(agent.has(IsVisible), visible[i] === 1);
+    for (let k = 0; k < 4; k++) assert.equal(agent.has(effects[k]), ((afflicted[i] >>> k) & 1) === 1);
+    assert.equal(agent.get(Health)!.value, 100);
+    assert.equal(agent.get(Stamina)!.value, 1);
+    if (visible[i] === 1) {
+      visibleCount++;
+      expectedDrawn += x + 0.25 + moves * 0.25;
+    }
+    fatigue += agent.get(Fatigue)!.value;
+    awareness += agent.get(Awareness)!.level;
   }
-  const moveAll = () => {
-    world.query(Position, R(Velocity)).each(move);
-    moves++;
-  };
-
-  // The visible agents go to a buffer, as they would on their way to a renderer.
-  const drawn = new Float64Array(COUNT * 2);
-  let drawnCount = 0;
-  function draw(position: Readonly<Vector>) {
-    drawn[drawnCount++] = position.x;
-    drawn[drawnCount++] = position.y;
-  }
-  // The other two walks write what they work out to a trait of the agent, as a system does.
-  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
-    fatigue.value += velocity.x + velocity.y;
-  }
-  function notice(awareness: { level: number }) {
-    awareness.level++;
-  }
-  const walkFlagged = () => {
-    drawnCount = 0;
-    world.query(R(Position), IsVisible).each(draw);
-    world.query(R(Velocity), Fatigue, IsFleeing).each(tire);
-    world.query(Awareness, IsAlert, Not(IsSelected)).each(notice);
-    expected[0] += fleeing;
-    expected[1] += watchful;
-  };
-
-  const frame = () => {
-    changeFlags();
-    moveAll();
-    walkFlagged();
-  };
-
-  /** Compares the world and one fresh pass of the flagged walks with the flags kept on the side. */
-  const check = () => {
-    walkFlagged();
-    const travelled = moves * 0.5;
-    let expectedDrawn = 0;
-    let visibleCount = 0;
-    let fatigue = 0;
-    let awareness = 0;
-    for (let i = 0; i < COUNT; i++) {
-      const agent = agents[i];
-      const x = i + 0.5 + travelled;
-      assert.equal(agent.get(Position)!.x, x);
-      assert.equal(agent.has(states[state[i]]), true);
-      assert.equal(agent.has(IsSelected), selected[i] === 1);
-      assert.equal(agent.has(IsGrounded), grounded[i] === 1);
-      assert.equal(agent.has(IsVisible), visible[i] === 1);
-      for (let k = 0; k < 4; k++)
-        assert.equal(agent.has(effects[k]), ((afflicted[i] >>> k) & 1) === 1);
-      assert.equal(agent.get(Health)!.value, 100);
-      assert.equal(agent.get(Stamina)!.value, 1);
-      if (visible[i] === 1) {
-        visibleCount++;
-        expectedDrawn += x + 0.25 + moves * 0.25;
-      }
-      fatigue += agent.get(Fatigue)!.value;
-      awareness += agent.get(Awareness)!.level;
-    }
-    let drawnSum = 0;
-    for (let i = 0; i < drawnCount; i++) drawnSum += drawn[i];
-    assert.equal(visibleCount, (COUNT * 3) / 4);
-    assert.equal(drawnCount, 2 * visibleCount);
-    assert.equal(drawnSum, expectedDrawn);
-    // Each walk adds three quarters to every fleeing agent and one to every watchful one.
-    assert.equal(fatigue, expected[0] * 0.75);
-    assert.equal(awareness, expected[1]);
-    return COUNT;
-  };
-
-  return { world, frame, changeFlags, moveAll, walkFlagged, check };
+  let drawnSum = 0;
+  for (let i = 0; i < state.drawnCount; i++) drawnSum += drawn[i];
+  assert.equal(visibleCount, (COUNT * 3) / 4);
+  assert.equal(state.drawnCount, 2 * visibleCount);
+  assert.equal(drawnSum, expectedDrawn);
+  // Each walk adds three quarters to every fleeing agent and one to every watchful one.
+  assert.equal(fatigue, expected[0] * 0.75);
+  assert.equal(awareness, expected[1]);
+  return COUNT;
 }
 
 for (const [title, pinned] of [
@@ -250,21 +257,22 @@ for (const [title, pinned] of [
   [`crowd ${COUNT}, tags pinned to entity ids @crowd @control @pinned`, 'sparse'],
 ] as const) {
   group(title, () => {
-    for (const [name, part] of [
-      ['frame', 'frame'],
-      ['flag changes', 'changeFlags'],
-      ['walk all', 'moveAll'],
-      ['walk flagged', 'walkFlagged'],
-    ] as const) {
+    for (const [name, run] of Object.entries({
+      frame,
+      'flag changes': changeFlags,
+      'walk all': moveAll,
+      'walk flagged': walkFlagged,
+    })) {
       bench(name, function* () {
         warmWalks();
         warmTraits();
-        const crowd = createCrowd(pinned);
+        const state = createCrowd(pinned);
+        const { world } = state;
         // Enough frames for every agent to have changed each of its flags at least once.
-        for (let i = 0; i < 96; i++) crowd.frame();
+        for (let i = 0; i < 96; i++) frame(world, state);
 
-        yield { bench: crowd[part], snapshot: crowd.check };
-        crowd.world.destroy();
+        yield { bench: () => run(world, state), snapshot: () => check(state) };
+        world.destroy();
       });
     }
   });

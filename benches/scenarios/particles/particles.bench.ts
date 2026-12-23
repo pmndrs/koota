@@ -20,106 +20,106 @@
  * - 12 kinds against one kind: the same data spread over 12 times the archetypes.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, Self, trait, type Entity, type World } from 'koota';
+import { createWorld, R, Self, system, type Entity } from 'koota';
 import { kindTraits } from '../../kinds';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
+import { Age, Color, Flutter, Heat, Position, Shimmer, Size, Velocity } from './traits';
 
-type Vector = { x: number; y: number };
+// The particles born each frame, which sets how many are alive.
+const BORN = COUNT / 32;
 
 type Variant = 'plain' | 'steady' | 'heavy' | 'one kind' | '12 kinds';
+type State = ReturnType<typeof createParticles>;
 
-function createParticles(world: World, born: number, variant: Variant) {
-  const Position = trait({ x: 0, y: 0 });
-  // Steps are a half and a quarter so the columns hold floats, as an app's do. They add without
-  // rounding in any walk order.
-  const Velocity = trait({ x: 0.5, y: 0.25 });
-  const Age = trait({ frames: 0 });
-  // Heat comes and goes on a live particle.
-  const Heat = trait({ value: 0 });
-  const isSteady = variant === 'steady';
+function extrasOf(variant: Variant, index: number) {
+  if (variant === 'heavy') return [Size, Color, Flutter, Shimmer];
+  if (variant === 'one kind') return kindTraits(index, 1);
+  if (variant === '12 kinds') return kindTraits(index, 12);
+  return [];
+}
 
-  const Size = trait({ value: 1 });
-  const Color = trait({ r: 1, g: 1, b: 1, a: 1 });
-  const Flutter = trait({ phase: 0, sway: 0, drag: 0 });
-  const Shimmer = trait({ phase: 0, speed: 0, base: 1, r: 1, g: 1, b: 1 });
-  const extrasOf = (index: number) => {
-    if (variant === 'heavy') return [Size, Color, Flutter, Shimmer];
-    if (variant === 'one kind') return kindTraits(index, 1);
-    if (variant === '12 kinds') return kindTraits(index, 12);
-    return [];
-  };
+const emit = system((world, state: State) => {
+  const { newborn, variant } = state;
+  // Last frame's newborns are alive, so setting them alight changes a live entity.
+  for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
+  for (let i = 0; i < BORN; i++) {
+    newborn[i] = world.spawn(
+      Position({ x: i + 0.5 }),
+      Velocity,
+      Age,
+      ...extrasOf(variant, state.spawned)
+    );
+    state.spawned = (state.spawned + 1) & (COUNT - 1);
+  }
+});
 
-  function move(position: Vector, velocity: Readonly<Vector>) {
+const move = system((world) => {
+  world.query(Position, R(Velocity)).each((position, velocity) => {
     position.x += velocity.x;
     position.y += velocity.y;
-  }
+  });
+});
 
-  function cool(heat: { value: number }, entity: Entity) {
+const cool = system((world, state: State) => {
+  world.query(Heat, Self).each((heat, entity) => {
     if (--heat.value !== 0) return;
-    if (isSteady) heat.value = 4;
+    if (state.isSteady) heat.value = 4;
     else entity.remove(Heat);
-  }
+  });
+});
 
-  function age(age: { frames: number }, entity: Entity) {
+const age = system((world, state: State) => {
+  world.query(Age, Self).each((age, entity) => {
     if (++age.frames !== 16) return;
-    if (isSteady) age.frames = 0;
+    if (state.isSteady) age.frames = 0;
     else entity.destroy();
-  }
+  });
+});
 
-  const newborn: Entity[] = [];
-  let spawned = 0;
-  const emit = () => {
-    // Last frame's newborns are alive, so setting them alight changes a live entity.
-    for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
-    for (let i = 0; i < born; i++) {
-      newborn[i] = world.spawn(Position({ x: i + 0.5 }), Velocity, Age, ...extrasOf(spawned));
-      spawned = (spawned + 1) & (COUNT - 1);
-    }
-  };
+const frame = system((world, state: State) => {
+  if (!state.isSteady) emit(world, state);
+  move(world);
+  cool(world, state);
+  age(world, state);
+});
+
+function createParticles(variant: Variant) {
+  const world = createWorld();
+  const isSteady = variant === 'steady';
   if (isSteady) {
     // After emission the walks see sixteen ages and four groups of hot particles.
-    for (let i = 0; i < 16 * born; i++) {
+    for (let i = 0; i < 16 * BORN; i++) {
       const particle = world.spawn(Position({ x: i + 0.5 }), Velocity, Age({ frames: i % 16 }));
-      if (i < 4 * (born / 2)) particle.add(Heat({ value: 1 + (i % 4) }));
+      if (i < 4 * (BORN / 2)) particle.add(Heat({ value: 1 + (i % 4) }));
     }
   }
-  const frame = () => {
-    if (!isSteady) emit();
-    world.query(Position, R(Velocity)).each(move);
-    world.query(Heat, Self).each(cool);
-    world.query(Age, Self).each(age);
-  };
-  return { frame, Position, Velocity, Heat };
+  return { world, variant, isSteady, newborn: [] as Entity[], spawned: 0 };
+}
+
+function check({ world, isSteady }: State) {
+  // Only the dynamic groups lose the oldest particles and the last frame of heat.
+  assert.equal(world.query(Position, Velocity).length, (isSteady ? 16 : 15) * BORN);
+  assert.equal(world.query(Heat).length, (isSteady ? 4 : 3) * (BORN / 2));
+  let y = 0;
+  world.query(R(Position)).each((position) => {
+    y += position.y;
+  });
+  // The surviving ages 1 to 15 sum to 120. A steady particle keeps moving across resets.
+  if (!isSteady) assert.equal(y, 0.25 * BORN * 120);
+  return y;
 }
 
 function benchParticles(variant: Variant) {
   bench('frame', function* () {
     warmWalks();
     warmTraits();
-    // The particles born each frame, which sets how many are alive.
-    const born = COUNT / 32;
-    const world = createWorld();
-    const { frame, Position, Velocity, Heat } = createParticles(world, born, variant);
+    const state = createParticles(variant);
+    const { world } = state;
     // Sixteen frames fill every age, and from then on each frame leaves the same population.
-    for (let i = 0; i < 32; i++) frame();
-
-    yield {
-      bench: frame,
-      snapshot: () => {
-        // Only the dynamic groups lose the oldest particles and the last frame of heat.
-        assert.equal(world.query(Position, Velocity).length, (variant === 'steady' ? 16 : 15) * born);
-        assert.equal(world.query(Heat).length, (variant === 'steady' ? 4 : 3) * (born / 2));
-        let y = 0;
-        world.query(R(Position)).each((position) => {
-          y += position.y;
-        });
-        // The surviving ages 1 to 15 sum to 120. A steady particle keeps moving across resets.
-        if (variant !== 'steady') assert.equal(y, 0.25 * born * 120);
-        return y;
-      },
-    };
+    for (let i = 0; i < 32; i++) frame(world, state);
+    yield { bench: () => frame(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 }

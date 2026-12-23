@@ -16,7 +16,7 @@
  * control. It has no list of items, so listing what an owner holds takes a walk over every item.
  */
 import { assert, bench } from '@pmndrs/labs';
-import { createWorld, R, Self, type Entity } from 'koota';
+import { createWorld, R, Self, system, type Entity } from 'koota';
 import { group } from '../../group';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
@@ -37,17 +37,71 @@ import {
 const MASK = COUNT - 1;
 const OWNERS = COUNT / 16;
 
+type State = ReturnType<typeof createOwnership>;
+
+const ownerOfItem = (item: Entity, byRelation: boolean) =>
+  (byRelation ? item.targetFor(OwnedBy)! : item.get(Owned)!.owner) as Entity;
+
+const edit = system((_, state: State) => {
+  const f = state.edits;
+  state.edits = (f + 1) & MASK;
+  for (let i = 0; i < COUNT / 256; i++) {
+    const index = ((((f * (COUNT / 256)) & MASK) + i) * 1365) & MASK;
+    state.items[index].set(Durability, { value: (f % 64) + 0.5 });
+  }
+});
+
+const lookUpOwners = system((_, state: State) => {
+  const { items, byRelation } = state;
+  const base = (state.lookups * (COUNT / 4)) & MASK;
+  state.lookups = (state.lookups + 1) & MASK;
+  let sum = 0;
+  for (let i = 0; i < COUNT / 4; i++) {
+    const item = items[((base + i) * 2731) & MASK];
+    sum += item.get(Price)!.value * ownerOfItem(item, byRelation).get(Owner)!.discount;
+  }
+  state.total += sum;
+});
+
+const listItems = system((world, state: State) => {
+  const base = state.listings * (COUNT / 128);
+  state.listings = (state.listings + 1) & MASK;
+  const addItem = (item: Entity) => {
+    state.total += item.get(Price)!.value;
+  };
+  const addOwnItem = (owned: Readonly<{ owner: number }>, item: Entity) => {
+    if (owned.owner === state.wanted) state.total += item.get(Price)!.value;
+  };
+  for (let i = 0; i < COUNT / 128; i++) {
+    const owner = state.owners[(base + i) % OWNERS];
+    if (state.byRelation) {
+      world.query(OwnedBy(owner)).forEach(addItem);
+    } else {
+      state.wanted = owner;
+      world.query(R(Owned), Self).each(addOwnItem);
+    }
+  }
+});
+
+const frame = system((world, state: State) => {
+  edit(world, state);
+  lookUpOwners(world, state);
+  listItems(world, state);
+});
+
+// Owners and kinds are mixed, so items of one owner are neither neighbors nor alike.
+const ownerAt = (owners: Entity[], i: number) =>
+  owners[(Math.imul(i + 1, 0x9e3779b1) >>> 8) % OWNERS];
+
 function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
   const byRelation = ownership === 'relation';
   const world = createWorld();
   const owners = Array.from({ length: OWNERS }, (_, index) =>
     world.spawn(Owner({ index, discount: 1 - (index % 4) * 0.125 }))
   );
-  // Owners and kinds are mixed, so items of one owner are neither neighbors nor alike.
-  const ownerAt = (i: number) => owners[(Math.imul(i + 1, 0x9e3779b1) >>> 8) % OWNERS];
   const items = Array.from({ length: COUNT }, (_, i) => {
     const kind = (Math.imul(i + 1, 0x85ebca6b) >>> 8) % kinds;
-    const owner = ownerAt(i);
+    const owner = ownerAt(owners, i);
     return world.spawn(
       Price({ value: (i % 64) + 0.5 }),
       Stack({ count: (i % 8) + 1 }),
@@ -58,78 +112,35 @@ function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
       byRelation ? OwnedBy(owner) : Owned({ owner })
     );
   });
-
-  let edits = 0;
-  const edit = () => {
-    const f = edits;
-    edits = (edits + 1) & MASK;
-    for (let i = 0; i < COUNT / 256; i++) {
-      const index = ((((f * (COUNT / 256)) & MASK) + i) * 1365) & MASK;
-      items[index].set(Durability, { value: (f % 64) + 0.5 });
-    }
+  return {
+    world,
+    owners,
+    items,
+    byRelation,
+    edits: 0,
+    lookups: 0,
+    listings: 0,
+    // Every value is a multiple of a sixteenth, so the sum is exact in whatever order it is added.
+    total: 0.5,
+    wanted: 0,
   };
+}
 
-  const ownerOfItem = (item: Entity) =>
-    (byRelation ? item.targetFor(OwnedBy)! : item.get(Owned)!.owner) as Entity;
-
-  // Every value is a multiple of a sixteenth, so the sum is exact in whatever order it is added.
-  const total = { value: 0.5 };
-  let lookups = 0;
-  const lookUpOwners = () => {
-    const base = (lookups * (COUNT / 4)) & MASK;
-    lookups = (lookups + 1) & MASK;
-    let sum = 0;
-    for (let i = 0; i < COUNT / 4; i++) {
-      const item = items[((base + i) * 2731) & MASK];
-      sum += item.get(Price)!.value * ownerOfItem(item).get(Owner)!.discount;
-    }
-    total.value += sum;
-  };
-
-  const wanted = { owner: 0 };
-  function addItem(item: Entity) {
-    total.value += item.get(Price)!.value;
+/** What was added up so far, who owns each item and its durability. */
+function checksum({ items, byRelation, total }: State) {
+  let sum = total;
+  for (const item of items) {
+    sum += item.get(Price)!.value * (ownerOfItem(item, byRelation).get(Owner)!.index + 1);
+    sum += item.get(Durability)!.value;
   }
-  function addOwnItem(owned: Readonly<{ owner: number }>, item: Entity) {
-    if (owned.owner === wanted.owner) total.value += item.get(Price)!.value;
+  return sum;
+}
+
+function check({ items, owners, byRelation }: State) {
+  for (let i = 0; i < COUNT; i++) {
+    assert.equal(ownerOfItem(items[i], byRelation), ownerAt(owners, i));
   }
-  let listings = 0;
-  const listItems = () => {
-    const base = listings * (COUNT / 128);
-    listings = (listings + 1) & MASK;
-    for (let i = 0; i < COUNT / 128; i++) {
-      const owner = owners[(base + i) % OWNERS];
-      if (byRelation) {
-        world.query(OwnedBy(owner)).forEach(addItem);
-      } else {
-        wanted.owner = owner;
-        world.query(R(Owned), Self).each(addOwnItem);
-      }
-    }
-  };
-
-  const frame = () => {
-    edit();
-    lookUpOwners();
-    listItems();
-  };
-
-  /** What was added up so far, who owns each item and its durability. */
-  const checksum = () => {
-    let sum = total.value;
-    for (const item of items) {
-      sum += item.get(Price)!.value * (ownerOfItem(item).get(Owner)!.index + 1);
-      sum += item.get(Durability)!.value;
-    }
-    return sum;
-  };
-
-  const check = () => {
-    for (let i = 0; i < COUNT; i++) assert.equal(ownerOfItem(items[i]), ownerAt(i));
-    return COUNT;
-  };
-
-  return { world, frame, lookUpOwners, listItems, checksum, check };
+  return COUNT;
 }
 
 for (const kinds of [1, 12] as const) {
@@ -137,20 +148,21 @@ for (const kinds of [1, 12] as const) {
     const title = `ownership ${COUNT}, ${kinds === 1 ? 'one kind' : '12 kinds'}, owner by ${ownership}`;
     const tags = ownership === 'relation' ? '@relation @cold @steady' : '@control';
     group(`${title} @ownership ${tags}`, () => {
-      for (const [name, part] of [
-        ['frame', 'frame'],
-        ['owner of an item', 'lookUpOwners'],
-        ['items of an owner', 'listItems'],
-      ] as const) {
+      for (const [name, run] of Object.entries({
+        frame,
+        'owner of an item': lookUpOwners,
+        'items of an owner': listItems,
+      })) {
         bench(name, function* () {
           warmWalks();
           warmTraits();
-          const items = createOwnership(kinds, ownership);
-          for (let i = 0; i < 96; i++) items.frame();
+          const state = createOwnership(kinds, ownership);
+          const { world } = state;
+          for (let i = 0; i < 96; i++) frame(world, state);
           // The checksum after 96 frames, which pins the work a frame does
-          assert.equal(items.checksum(), COUNT === 512 ? 820202.5 : 286641376.5);
-          yield { bench: items[part], snapshot: items.check };
-          items.world.destroy();
+          assert.equal(checksum(state), COUNT === 512 ? 820202.5 : 286641376.5);
+          yield { bench: () => run(world, state), snapshot: () => check(state) };
+          world.destroy();
         });
       }
     });

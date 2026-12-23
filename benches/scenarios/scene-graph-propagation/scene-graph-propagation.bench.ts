@@ -1,6 +1,6 @@
 import { bench, group } from '@pmndrs/labs';
 import { COUNT } from '../../size.ts';
-import { createSceneGraphContext } from './create-scene-graph-bench.ts';
+import { checkTotals, createSceneGraph } from './create-scene-graph.ts';
 import { createSchedule } from './systems/schedule.ts';
 
 /**
@@ -20,15 +20,13 @@ for (const [title, dirtyFraction] of [
 ] as const) {
   group(`${title} @scene @graph @relation @steady`, () => {
     bench('frame', function* () {
-      const ctx = createSceneGraphContext(dirtyFraction);
-      const schedule = createSchedule(ctx);
+      const graph = createSceneGraph(dirtyFraction);
+      const { world } = graph;
+      const schedule = createSchedule();
 
-      yield {
-        bench: () => schedule.run({ world: ctx.world }),
-        snapshot: ctx.snapshot,
-      };
+      yield { bench: () => schedule.run(graph), snapshot: () => checkTotals(world) };
 
-      ctx.world.destroy();
+      world.destroy();
     });
   });
 }

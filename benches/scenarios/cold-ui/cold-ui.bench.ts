@@ -21,7 +21,7 @@
  * No framework runs here. A view is a plain object, so this is the part Koota pays for.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, whenSettled } from 'koota';
+import { createWorld, system, whenSettled } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -30,14 +30,51 @@ import { File, IsSelected, IsSyncing, Progress } from './traits';
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
+type State = ReturnType<typeof createList>;
+
+// Odd strides spread each kind of change over the list
+const edit = system((_, state: State) => {
+  const { files, frames } = state;
+  for (let i = 0; i < COUNT / 128; i++) {
+    const file = files[(frames * 7 + i * 131) & MASK];
+    file.set(File, { size: file.get(File)!.size + 1 });
+  }
+});
+
+const select = system((_, state: State) => {
+  const { files, frames } = state;
+  for (let i = 0; i < COUNT / 256; i++) {
+    files[((frames - 1) * 5 + i * 257) & MASK].remove(IsSelected);
+    files[(frames * 5 + i * 257) & MASK].add(IsSelected);
+  }
+});
+
+const sync = system((world, state: State) => {
+  const { files, frames } = state;
+  // Steps are eighths, which add without rounding
+  world.query(Progress, IsSyncing).each((progress) => {
+    progress.value += 0.125;
+  });
+  files[frames & MASK].remove(IsSyncing);
+  const next = files[(frames + COUNT / 32) & MASK];
+  next.set(Progress, { value: 0 });
+  next.add(IsSyncing);
+});
+
+const frame = system((world, state: State) => {
+  edit(world, state);
+  select(world, state);
+  sync(world, state);
+  state.frames = (state.frames + 1) & 0xffff;
+});
+
 function createList(frontEnd: 'headless' | 'reactive') {
   const world = createWorld();
   const files = Array.from({ length: COUNT }, (_, i) =>
     world.spawn(File({ name: 'file', size: i }), Progress)
   );
   const views = files.map((_, i) => ({ size: i, progress: 0, isSelected: false, isSyncing: false }));
-  let selectedCount = 0;
-  let frames = 0;
+  const state = { world, frontEnd, files, views, selectedCount: 0, frames: 0 };
 
   if (frontEnd === 'reactive') {
     files.forEach((file, i) => {
@@ -63,73 +100,39 @@ function createList(frontEnd: 'headless' | 'reactive') {
       file.onAdd(IsSyncing, refreshSyncing);
       file.onRemove(IsSyncing, refreshSyncing);
     });
-    world.onEnter([IsSelected], () => selectedCount++);
-    world.onExit([IsSelected], () => selectedCount--);
+    world.onEnter([IsSelected], () => state.selectedCount++);
+    world.onExit([IsSelected], () => state.selectedCount--);
   }
 
   // The files that sync are a window that slides one file a frame.
   for (let i = 0; i < COUNT / 32; i++) files[i].add(IsSyncing);
+  return state;
+}
 
-  // Odd strides spread each kind of change over the list
-  const edit = () => {
-    for (let i = 0; i < COUNT / 128; i++) {
-      const file = files[(frames * 7 + i * 131) & MASK];
-      file.set(File, { size: file.get(File)!.size + 1 });
-    }
-  };
+function checksum({ files }: State) {
+  let sum = 0;
+  files.forEach((file, i) => {
+    sum += file.get(File)!.size + file.get(Progress)!.value * (i + 1);
+    if (file.has(IsSelected)) sum += i;
+  });
+  return sum;
+}
 
-  const select = () => {
-    for (let i = 0; i < COUNT / 256; i++) {
-      files[((frames - 1) * 5 + i * 257) & MASK].remove(IsSelected);
-      files[(frames * 5 + i * 257) & MASK].add(IsSelected);
-    }
-  };
-
-  const sync = () => {
-    // Steps are eighths, which add without rounding
-    world.query(Progress, IsSyncing).each((progress) => {
-      progress.value += 0.125;
+/** Everything on screen must match the world. */
+function check({ world, frontEnd, files, views, selectedCount }: State) {
+  assert.equal(world.query(IsSyncing).length, COUNT / 32);
+  assert.equal(world.query(IsSelected).length, COUNT / 256);
+  if (frontEnd === 'headless') return COUNT;
+  assert.equal(selectedCount, COUNT / 256);
+  files.forEach((file, i) => {
+    assert.equal(views[i], {
+      size: file.get(File)!.size,
+      progress: file.get(Progress)!.value,
+      isSelected: file.has(IsSelected),
+      isSyncing: file.has(IsSyncing),
     });
-    files[frames & MASK].remove(IsSyncing);
-    const next = files[(frames + COUNT / 32) & MASK];
-    next.set(Progress, { value: 0 });
-    next.add(IsSyncing);
-  };
-
-  const frame = () => {
-    edit();
-    select();
-    sync();
-    frames = (frames + 1) & 0xffff;
-  };
-
-  const checksum = () => {
-    let sum = 0;
-    files.forEach((file, i) => {
-      sum += file.get(File)!.size + file.get(Progress)!.value * (i + 1);
-      if (file.has(IsSelected)) sum += i;
-    });
-    return sum;
-  };
-
-  /** Everything on screen must match the world. */
-  const check = () => {
-    assert.equal(world.query(IsSyncing).length, COUNT / 32);
-    assert.equal(world.query(IsSelected).length, COUNT / 256);
-    if (frontEnd === 'headless') return COUNT;
-    assert.equal(selectedCount, COUNT / 256);
-    files.forEach((file, i) => {
-      assert.equal(views[i], {
-        size: file.get(File)!.size,
-        progress: file.get(Progress)!.value,
-        isSelected: file.has(IsSelected),
-        isSyncing: file.has(IsSyncing),
-      });
-    });
-    return COUNT;
-  };
-
-  return { world, frame, checksum, check };
+  });
+  return COUNT;
 }
 
 group(`cold ui ${COUNT} @cold-ui @projection @cold`, () => {
@@ -137,11 +140,12 @@ group(`cold ui ${COUNT} @cold-ui @projection @cold`, () => {
     bench(frontEnd, function* () {
       warmWalks();
       warmTraits();
-      const list = createList(frontEnd);
-      for (let i = 0; i < 96; i++) list.frame();
-      assert.equal(list.checksum(), COUNT === 512 ? 142647 : 136605344);
-      yield { bench: list.frame, snapshot: list.check };
-      list.world.destroy();
+      const state = createList(frontEnd);
+      const { world } = state;
+      for (let i = 0; i < 96; i++) frame(world, state);
+      assert.equal(checksum(state), COUNT === 512 ? 142647 : 136605344);
+      yield { bench: () => frame(world, state), snapshot: () => check(state) };
+      world.destroy();
     }).baseline(frontEnd === 'headless');
   }
 });

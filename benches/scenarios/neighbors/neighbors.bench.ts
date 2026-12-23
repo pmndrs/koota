@@ -23,7 +23,7 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Index, Read, record, Self, type Entity, type World } from 'koota';
+import { createWorld, Index, Read, record, Self, system, type Entity } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -62,7 +62,7 @@ function placeParticle(position: { x: number; y: number; z: number }, entity: En
 }
 
 /** Groups the particles by cell with a counting sort, since positions move between frames. */
-function groupByCell(world: World) {
+const groupByCell = system((world) => {
   const { start, next, order, walked, buckets } = grid;
   start.fill(0);
   world.query(Position, Self, Index).each(placeParticle);
@@ -74,7 +74,7 @@ function groupByCell(world: World) {
   }
   next.set(start);
   for (let i = 0; i < COUNT; i++) order[next[buckets[i]]++] = walked[i];
-}
+});
 
 // What a particle writes, reused so a write allocates nothing
 const gasOut = { density: 0, heat: 0 };
@@ -115,7 +115,7 @@ const other = record(Position);
 const otherVelocity = record(Velocity);
 const gas = record(Gas);
 
-function frameEntityGet(world: World, particles: Entity[]) {
+const frameEntityGet = system((world, particles: Entity[]) => {
   groupByCell(world);
   const { start, order, visited } = grid;
 
@@ -189,9 +189,9 @@ function frameEntityGet(world: World, particles: Entity[]) {
     if (gas.density > 3) stars++;
   }
   return stars;
-}
+});
 
-function frameWorldGet(world: World, particles: Entity[]) {
+const frameWorldGet = system((world, particles: Entity[]) => {
   groupByCell(world);
   const { start, order, visited } = grid;
 
@@ -263,13 +263,13 @@ function frameWorldGet(world: World, particles: Entity[]) {
     if (gas.density > 3) stars++;
   }
   return stars;
-}
+});
 
 /**
  * A cursor stays on its entity until the next get on the same selection, so the particle's own
  * position is copied out before its neighbors are found.
  */
-function frameViewGet(world: World, particles: Entity[]) {
+const frameViewGet = system((world, particles: Entity[]) => {
   groupByCell(world);
   const { start, order, visited } = grid;
   const bodies = world.query(Position, Velocity, Acceleration, Gas);
@@ -346,7 +346,7 @@ function frameViewGet(world: World, particles: Entity[]) {
     if (gases.get(particles[p]).density > 3) stars++;
   }
   return stars;
-}
+});
 
 const runs = [
   { name: 'entity.get', frame: frameEntityGet },

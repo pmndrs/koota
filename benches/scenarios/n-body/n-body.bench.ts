@@ -19,7 +19,7 @@
  * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, type Entity, type World } from 'koota';
+import { createWorld, R, system, type Entity } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
@@ -28,9 +28,51 @@ import { Acceleration, Position } from './traits';
 
 const BODIES = Math.min(COUNT, 2048);
 
+const each = system((world) => {
+  const sources = world.query(R(Position));
+  // The pull adds up in the trait itself, as a system would write it. Positions are only read.
+  world.query(R(Position), Acceleration).each((position, acceleration) => {
+    acceleration.x = 0;
+    acceleration.y = 0;
+    sources.each((other) => {
+      const dx = other.x - position.x;
+      const dy = other.y - position.y;
+      // In two dimensions the pull falls off with distance, so a pair costs one division.
+      const force = 1 / (dx * dx + dy * dy + 1);
+      acceleration.x += dx * force;
+      acceleration.y += dy * force;
+    });
+  });
+});
+
+/** Every body against every body, over the columns of the tables as they are stored. */
+const tables = system((world) => {
+  const all = world.query(R(Position), Acceleration).tables();
+  for (const [position, acceleration, { count }] of all) {
+    for (let row = 0; row < count; row++) {
+      const x = position.x[row];
+      const y = position.y[row];
+      let ax = 0;
+      let ay = 0;
+      for (const [other, , sources] of all) {
+        for (let j = 0; j < sources.count; j++) {
+          const dx = other.x[j] - x;
+          const dy = other.y[j] - y;
+          // In two dimensions the pull falls off with distance, so a pair costs one division.
+          const force = 1 / (dx * dx + dy * dy + 1);
+          ax += dx * force;
+          ay += dy * force;
+        }
+      }
+      acceleration.x[row] = ax;
+      acceleration.y[row] = ay;
+    }
+  }
+});
+
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
-  for (const run of [each, tables]) {
-    bench(run.name, function* () {
+  for (const [name, run] of Object.entries({ each, tables })) {
+    bench(name, function* () {
       warmWalks();
       const world = createWorld();
       const random = mulberry32.create(42);
@@ -80,45 +122,3 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
     }).baseline(run === each);
   }
 });
-
-function each(world: World) {
-  const sources = world.query(R(Position));
-  // The pull adds up in the trait itself, as a system would write it. Positions are only read.
-  world.query(R(Position), Acceleration).each((position, acceleration) => {
-    acceleration.x = 0;
-    acceleration.y = 0;
-    sources.each((other) => {
-      const dx = other.x - position.x;
-      const dy = other.y - position.y;
-      // In two dimensions the pull falls off with distance, so a pair costs one division.
-      const force = 1 / (dx * dx + dy * dy + 1);
-      acceleration.x += dx * force;
-      acceleration.y += dy * force;
-    });
-  });
-}
-
-/** Every body against every body, over the columns of the tables as they are stored. */
-function tables(world: World) {
-  const all = world.query(R(Position), Acceleration).tables();
-  for (const [position, acceleration, { count }] of all) {
-    for (let row = 0; row < count; row++) {
-      const x = position.x[row];
-      const y = position.y[row];
-      let ax = 0;
-      let ay = 0;
-      for (const [other, , sources] of all) {
-        for (let j = 0; j < sources.count; j++) {
-          const dx = other.x[j] - x;
-          const dy = other.y[j] - y;
-          // In two dimensions the pull falls off with distance, so a pair costs one division.
-          const force = 1 / (dx * dx + dy * dy + 1);
-          ax += dx * force;
-          ay += dy * force;
-        }
-      }
-      acceleration.x[row] = ax;
-      acceleration.y[row] = ay;
-    }
-  }
-}

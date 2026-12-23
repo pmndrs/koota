@@ -15,6 +15,10 @@ Each benchmark header states the assumption it protects and which axes it varies
 
 One kind and 12 kinds carry equal data per row to expose fragmentation. Compare relations with their own field or list controls. Those controls can change how the app finds entities.
 
+## Writing a scenario
+
+Write each step of a frame as a module-level `system()` that takes the scenario's state, and call the steps from a `frame` system. Systems give the world its rounds, which storage choices read. Read the state off the argument inside a walk, since a `const` captured by an inline callback is slower for every row.
+
 ## Investigating a regression
 
 Start with the frame, then check the parts. Each runs in its own warmed world, so their times may not add up.

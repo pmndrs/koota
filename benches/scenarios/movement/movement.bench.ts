@@ -17,13 +17,39 @@
  * fixed cost of a walk.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R } from 'koota';
+import { createWorld, R, system, type Entity } from 'koota';
 import { kindTraits } from '../../kinds';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 import { Position, Transform, Velocity } from './traits';
 
-type Vec2 = { x: number; y: number };
+const accelerate = system((world) => {
+  world.query(R(Position), Velocity).each((position, velocity) => {
+    velocity.x -= position.x * 0.0625;
+    velocity.y -= position.y * 0.0625;
+  });
+});
+
+const move = system((world) => {
+  world.query(Position, R(Velocity)).each((position, velocity) => {
+    position.x += velocity.x;
+    position.y += velocity.y;
+  });
+});
+
+const sync = system((world) => {
+  const moving = world.query(Velocity, Position, Transform);
+  moving.select(R(Position), Transform).each((position, transform) => {
+    transform.x = position.x * transform.scale;
+    transform.y = position.y * transform.scale;
+  });
+});
+
+const frame = system((world) => {
+  accelerate(world);
+  move(world);
+  sync(world);
+});
 
 function createMovement(kinds: 1 | 12, step: 1 | 16) {
   const world = createWorld();
@@ -32,52 +58,23 @@ function createMovement(kinds: 1 | 12, step: 1 | 16) {
     if (i % step === 0) traits.push(Velocity({ x: 0.5, y: 0.5 }));
     return world.spawn(...traits);
   });
+  return { world, entities };
+}
 
-  const accelerate = () => {
-    world.query(R(Position), Velocity).each((position, velocity) => {
-      velocity.x -= position.x * 0.0625;
-      velocity.y -= position.y * 0.0625;
-    });
-  };
+/** Sums the entities in spawn order, so every engine adds the same numbers alike. */
+function checksum(entities: Entity[]) {
+  let sum = 0;
+  for (const entity of entities) {
+    const position = entity.get(Position)!;
+    const transform = entity.get(Transform)!;
+    sum += position.x + position.y * 2 + transform.x * 3 + transform.y * 4;
+  }
+  return sum;
+}
 
-  const move = () => {
-    world.query(Position, R(Velocity)).each((position, velocity) => {
-      position.x += velocity.x;
-      position.y += velocity.y;
-    });
-  };
-
-  const sync = () => {
-    const moving = world.query(Velocity, Position, Transform);
-    moving.select(R(Position), Transform).each((position: Readonly<Vec2>, transform) => {
-      transform.x = position.x * transform.scale;
-      transform.y = position.y * transform.scale;
-    });
-  };
-
-  const frame = () => {
-    accelerate();
-    move();
-    sync();
-  };
-
-  /** Sums the entities in spawn order, so every engine adds the same numbers alike. */
-  const checksum = () => {
-    let sum = 0;
-    for (const entity of entities) {
-      const position = entity.get(Position)!;
-      const transform = entity.get(Transform)!;
-      sum += position.x + position.y * 2 + transform.x * 3 + transform.y * 4;
-    }
-    return sum;
-  };
-
-  const check = () => {
-    assert.equal(Number.isFinite(checksum()), true);
-    return COUNT;
-  };
-
-  return { world, frame, accelerate, move, sync, checksum, check };
+function check(entities: Entity[]) {
+  assert.equal(Number.isFinite(checksum(entities)), true);
+  return COUNT;
 }
 
 for (const [title, kinds, step, tags] of [
@@ -86,17 +83,17 @@ for (const [title, kinds, step, tags] of [
   ['1 in 16 moves', 1, 16, '@cold @steady'],
 ] as const) {
   group(`movement ${COUNT}, ${title} @move-and-sync ${tags}`, () => {
-    for (const part of ['frame', 'accelerate', 'move', 'sync'] as const) {
-      bench(part, function* () {
+    for (const [name, run] of Object.entries({ frame, accelerate, move, sync })) {
+      bench(name, function* () {
         warmWalks();
-        const movement = createMovement(kinds, step);
-        for (let i = 0; i < 96; i++) movement.frame();
+        const { world, entities } = createMovement(kinds, step);
+        for (let i = 0; i < 96; i++) frame(world);
         // The checksum after 96 frames, which pins the work a frame does
         const hot = COUNT === 512 ? 414293.99783409096 : 435760068.8694624;
         const cold = COUNT === 512 ? 150153.51047169397 : 153108288.64376745;
-        assert.equal(movement.checksum(), step === 1 ? hot : cold);
-        yield { bench: movement[part], snapshot: movement.check };
-        movement.world.destroy();
+        assert.equal(checksum(entities), step === 1 ? hot : cold);
+        yield { bench: () => run(world), snapshot: () => check(entities) };
+        world.destroy();
       });
     }
   });
