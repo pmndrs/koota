@@ -539,45 +539,58 @@ describe('Trait', () => {
       expect(body.get(Body)).toEqual({ position: [11, 22, 3], rotation: [0, 1, 0, 0] });
     });
 
-    it('declares a tuple by a length the code works out', () => {
+    it('takes a numeric tuple of any length and names the elements of a short one', () => {
       const SLOTS = 64;
-      const Links = trait({ near: i32.tuple(2 * SLOTS - 1, -1), weight: f32.shared.tuple(SLOTS) });
+      const Links = trait({
+        near: i32(Array<number>(2 * SLOTS - 1).fill(-1)),
+        weight: f32.shared(Array<number>(SLOTS).fill(0)),
+        matrix: f32([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+        wide: f32([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]),
+      });
       const changed = vi.fn();
       world.onChange(Links, changed);
       const plain = world.spawn(Links);
       const given = world.spawn(Links({ near: Array(127).fill(5) }));
       changed.mockClear();
 
+      // A length the type does not know makes the field an array of numbers.
       expectTypeOf(plain.get(Links)!.near).toEqualTypeOf<number[]>();
       expect(plain.get(Links)!.near).toEqual(Array(127).fill(-1));
       expect(plain.get(Links)!.weight).toEqual(Array(64).fill(0));
       expect(given.get(Links)!.near).toEqual(Array(127).fill(5));
 
-      world.query(Links, Self).each(({ near, weight }, entity) => {
+      world.query(Links, Self).each(({ near, weight, matrix, wide }, entity) => {
         if (entity !== plain) return;
         expectTypeOf(near.at(3)).toEqualTypeOf<number>();
         expectTypeOf(near.read()).toEqualTypeOf<number[]>();
-        // An element is reached by its index as a value, whatever the length.
+        // A long tuple is reached by an index as a value.
         for (let i = 0; i < 127; i++) near.set(i, near.at(i) + i);
         weight.write(Array(64).fill(0.5));
         expect(near.array[near.offset + 126]).toBe(125);
         expect(near.read().length).toBe(127);
-        // @ts-expect-error A tuple declared by length names no element.
-        expect(near.$0).toBeUndefined();
         expect(() => near.at(127)).toThrow('[TUPLE_INDEX]');
         // @ts-expect-error A tuple cursor is not an array.
         expect(() => near[0]).toThrow('[TUPLE_CURSOR]');
+
+        // Up to sixteen elements have a name each. A longer tuple has none.
+        matrix.$15 += 1;
+        // @ts-expect-error A tuple of a length the type does not know names no element.
+        expect(near.$0).toBeUndefined();
+        // @ts-expect-error Nor does a tuple of more than sixteen.
+        expect(wide.$16).toBeUndefined();
+        expect(wide.at(16)).toBe(7);
       });
 
       expect(plain.get(Links)!.near[126]).toBe(125);
       expect(plain.get(Links)!.weight).toEqual(Array(64).fill(0.5));
+      expect(plain.get(Links)!.matrix[15]).toBe(2);
       expect(changed.mock.calls).toEqual([[plain]]);
       // One typed column holds every entity's tuple.
       for (const [links, table] of world.query(Links).tables()) {
         expect(links.near).toBeInstanceOf(Int32Array);
         expect(links.near.length).toBeGreaterThanOrEqual(table.count * 127);
       }
-      expect(() => i32.tuple(0)).toThrow(RangeError);
+      expect(() => i32([])).toThrow(TypeError);
     });
 
     it('writes tuple elements in each and detects changes per element', () => {
@@ -673,7 +686,7 @@ describe('Trait', () => {
       trait({ values });
       // @ts-expect-error A rest element leaves the stride open.
       trait({ value: open });
-      // @ts-expect-error Numeric columns need a fixed stride too.
+      // A numeric column is always a tuple, so it takes an array of any length.
       f32(open);
       // @ts-expect-error A relation also copies one fixed tuple per pair.
       relation({ store: { offset: open } });

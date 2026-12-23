@@ -61,8 +61,7 @@ function compatible(a: unknown, b: unknown): boolean {
     if (
       !(a instanceof NumericField && b instanceof NumericField) ||
       a.array !== b.array ||
-      a.shared !== b.shared ||
-      a.sized !== b.sized
+      a.shared !== b.shared
     )
       return false;
   }

@@ -1772,6 +1772,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > [!NOTE]
 >
 > - `read()` without an argument returns a new array. In a walk, pass one you keep.
+> - Each element has a property of its own, `$0` and so on, in a tuple of up to 16 elements. A longer tuple, or one of a length the type does not know, is reached with `at` and `set`.
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
@@ -1826,11 +1827,11 @@ body.get(Body) // { position: [1, 0], opacity: 128 }
 
 Use the arrays right away, since a later structural change can replace them.
 
-For a tuple too long to write out, give its length and what each element starts at, as in `i32.tuple(127)` or `f32.shared.tuple(count, 1)`. The length is fixed like any tuple's and can be a number the code works out. Such a tuple is typed as `number[]`, and its cursor has `at`, `set`, `read`, `write`, `array` and `offset` but no property for each element.
+A numeric tuple can be any length, written out or made by code, as in `i32(Array(127).fill(-1))`. The length is fixed once the trait is defined. A tuple of a length the type does not know is typed as `number[]`.
 
 ```js
 const NEIGHBORS = 64
-const Links = trait({ near: i32.tuple(2 * NEIGHBORS - 1, -1) })
+const Links = trait({ near: i32(Array(2 * NEIGHBORS - 1).fill(-1)) })
 
 world.query(Links).each(({ near }) => {
   for (let i = 0; i < near.at(0); i++) near.set(i + 1, -1)

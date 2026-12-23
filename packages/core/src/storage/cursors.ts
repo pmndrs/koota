@@ -8,7 +8,7 @@ import { $pages, createPage } from './stores';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
 /** What a cursor needs to know of a field's column. The array names the kind of array it is. */
-type CursorColumn = { growing: boolean; narrows: boolean; array: string; named: boolean };
+type CursorColumn = { growing: boolean; narrows: boolean; array: string };
 
 /**
  * What each source compiled to, by its text. Traits whose cursors come to the same source share
@@ -92,8 +92,6 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       growing: table && numeric,
       narrows: numeric && field.array !== Float64Array,
       array: numeric ? field.array.name : 'Array',
-      // A tuple declared by its length has too many elements to name each one.
-      named: !(numeric && field.sized),
     };
   });
   // No schema field can shadow an internal slot, including fields that begin with dollars.
@@ -144,12 +142,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       return { init: init.join(' '), seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
     },
     createCopy() {
-      Copy ??= compileCopyClass(
-        keys,
-        strides,
-        columns.map((column) => column.named),
-        prefix
-      );
+      Copy ??= compileCopyClass(keys, strides, prefix);
       return new Copy();
     },
     readCopy(ctx, index, store, copy) {
@@ -337,12 +330,7 @@ function compileCursorSetClass(
  * The values sit past the fifth slot, clear of the slots a walk writes on its row cursors for
  * every entity. V8 would otherwise load a value there again for each one.
  */
-function compileCopyClass(
-  keys: string[],
-  strides: number[],
-  named: boolean[],
-  prefix: string
-): new () => object {
+function compileCopyClass(keys: string[], strides: number[], prefix: string): new () => object {
   const bound = new Map<string, unknown>();
   const slots = [0, 1, 2, 3, 4].map((pad) => hidden(`${prefix}pad${pad}`, '0'));
   strides.forEach((stride, k) =>
@@ -355,7 +343,6 @@ function compileCopyClass(
         bound,
         'Array',
         strides[k],
-        named[k],
         `this.${prefix}a`,
         '',
         prefix,
@@ -422,7 +409,6 @@ function compileLookupClass(
         bound,
         kind === 'write' ? owner : columns[k].array,
         stride,
-        columns[k].named,
         `this.${prefix}a[this.${prefix}p]`,
         `this.${prefix}b`,
         prefix,
@@ -500,7 +486,6 @@ function ensureTupleClass(
   bound: Map<string, unknown>,
   separate: string,
   stride: number,
-  named: boolean,
   column: string,
   base: string,
   prefix: string,
@@ -508,8 +493,9 @@ function ensureTupleClass(
   narrows = false,
   then = ''
 ) {
-  if (!named)
-    return ensureSizedTupleClass(bound, separate, stride, column, base, prefix, kind, narrows, then);
+  // Sixteen elements hold a matrix of four by four. A longer tuple is reached by index alone.
+  if (stride > 16)
+    return ensureLongTupleClass(bound, separate, stride, column, base, prefix, kind, narrows, then);
   const elements = Array.from({ length: stride }, (_, e) => e);
   const index = (e: number | string) => (base === '' ? `${e}` : e === 0 ? base : `${base} + ${e}`);
   const put = (e: number | string) =>
@@ -586,12 +572,13 @@ function ensureTupleClass(
 }
 
 /**
- * The tuple cursor of a tuple declared by its length. It has the methods of any tuple cursor and
- * no accessor for each element, so a tuple of any length gives it the same few properties. Its
- * copies loop over the elements, since writing each one out would make a function too large for
- * V8 to inline.
+ * The tuple cursor of a long tuple. It has the methods of any tuple cursor and no accessor for
+ * each element, so a tuple of any length gives it the same few properties. A cursor with an
+ * accessor for each of hundreds of elements leaves the fast properties V8 keeps for a small
+ * object. Its copies loop over the elements, since writing each one out would make a function too
+ * large for V8 to inline.
  */
-function ensureSizedTupleClass(
+function ensureLongTupleClass(
   bound: Map<string, unknown>,
   separate: string,
   stride: number,
@@ -688,7 +675,6 @@ function createCursorClassSource(
         bound,
         kind === 'write' ? owner : columns[k].array,
         strides[k],
-        columns[k].named,
         `this.${prefix}a`,
         `this.${prefix}b`,
         prefix,

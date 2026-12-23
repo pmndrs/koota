@@ -1,5 +1,3 @@
-import type { CheckTuple } from './types';
-
 // Consumers with older TypeScript libraries can still use the other numeric fields.
 type HalfArray = typeof globalThis extends { Float16Array: infer A } ? A : never;
 export type NumericArray =
@@ -13,9 +11,14 @@ export type NumericArray =
   | Float32ArrayConstructor
   | Float64ArrayConstructor;
 type NumericDefault = number | readonly number[];
+/** A tuple whose length the type does not know, such as Array(n).fill(0), is number[]. */
 type NumericValue<T extends NumericDefault> = T extends number
   ? number
-  : { -readonly [I in keyof T]: number };
+  : T extends readonly unknown[]
+    ? number extends T['length']
+      ? number[]
+      : { -readonly [I in keyof T]: number }
+    : never;
 
 declare const numericField: unique symbol;
 
@@ -32,10 +35,8 @@ export class NumericField {
   readonly value: number | number[];
   readonly array: NumericArray;
   readonly shared: boolean;
-  /** Whether the tuple was declared by its length. Its cursor then names no element. */
-  readonly sized: boolean;
 
-  constructor(value: NumericDefault, array: NumericArray, shared: boolean, sized = false) {
+  constructor(value: NumericDefault, array: NumericArray, shared: boolean) {
     const values = typeof value === 'number' ? [value] : value;
     if (!Array.isArray(values) || !values.length || values.some((n) => typeof n !== 'number')) {
       throw new TypeError('Koota: A numeric field needs a number or a nonempty tuple of numbers.');
@@ -44,7 +45,6 @@ export class NumericField {
     this.value = typeof value === 'number' ? defaults[0] : Array.from(defaults);
     this.array = array;
     this.shared = shared;
-    this.sized = sized;
   }
 }
 
@@ -92,38 +92,21 @@ export function decodeScalar(value: number) {
 }
 
 type NumericFactory<A extends NumericArray> = {
-  <const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, false>;
-  /**
-   * A tuple of a length the code works out, with every element starting at fill. Its length is
-   * fixed like any tuple's. The type does not know it, so the tuple is typed as number[] and its
-   * cursor reaches an element with at and set.
-   */
-  tuple(length: number, fill?: number): NumericDescriptor<number[], A, false>;
+  // A numeric field is one number or one tuple, so an array of any length is its tuple.
+  <const T extends NumericDefault>(value: T): NumericDescriptor<T, A, false>;
   /** Use a SharedArrayBuffer when available, otherwise an ArrayBuffer. */
-  shared: {
-    <const T extends NumericDefault>(value: T & CheckTuple<T>): NumericDescriptor<T, A, true>;
-    tuple(length: number, fill?: number): NumericDescriptor<number[], A, true>;
-  };
+  shared<const T extends NumericDefault>(value: T): NumericDescriptor<T, A, true>;
 };
-
-function sized(length: number, fill: number, array: NumericArray, shared: boolean) {
-  if (!Number.isInteger(length) || length < 1) {
-    throw new RangeError(`Koota: A tuple needs a length of one or more. Received ${length}.`);
-  }
-  return new NumericField(Array<number>(length).fill(fill), array, shared, true);
-}
 
 function numeric<A extends NumericArray>(getArray: () => A): NumericFactory<A> {
   return Object.assign(
     <const T extends NumericDefault>(value: T) => descriptor(value, getArray(), false),
     {
-      tuple: (length: number, fill = 0) => sized(length, fill, getArray(), false),
-      shared: Object.assign(
-        <const T extends NumericDefault>(value: T) => descriptor(value, getArray(), true),
-        { tuple: (length: number, fill = 0) => sized(length, fill, getArray(), true) }
-      ),
+      shared<const T extends NumericDefault>(value: T) {
+        return descriptor(value, getArray(), true);
+      },
     }
-  ) as unknown as NumericFactory<A>;
+  );
 }
 
 /** Store a number or tuple in an Int8Array. */
