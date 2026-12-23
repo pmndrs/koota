@@ -1,12 +1,19 @@
 /**
- * Cold and steady: few mutations and few structural changes. It is read by entity, now and then.
+ * Reading a unit by entity should cost about the same whether the units occupy one
+ * kind of row or 12.
  *
- * At the app size there are 512 units. They carry stats that never change and a few carry a shield. A frame
- * resolves 128 hits by looking up the attacker and the target, writes the health of 2 units and
- * gives or takes a shield from 1.
+ * Dimensions: light and cold data, uniform and steady traits, no links, headless.
+ * Axes tested: traits from uniform to varied (12 kinds), which a read by entity is expected not
+ * to notice.
+ *
+ * At the app size there are 512 units. They carry stats that never change and a few carry a
+ * shield. A frame resolves 128 hits by looking up the attacker and the target, writes the health
+ * of 2 units and gives or takes a shield from 1. Two permanent traits form one kind or 12
+ * kinds. A lookup by entity should cost the same in both groups.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld } from 'koota';
+import { kindTraits } from '../../kinds';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { Health, Shield, Stats } from './traits';
@@ -14,12 +21,12 @@ import { Health, Shield, Stats } from './traits';
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => {
+function benchUnits(kinds: 1 | 12) {
   bench('frame', function* () {
     warmTraits();
     const world = createWorld();
     const units = Array.from({ length: COUNT }, (_, i) =>
-      world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health)
+      world.spawn(Stats({ attack: 5 + (i & 7), defense: i & 3 }), Health, ...kindTraits(i, kinds))
     );
     const shielded = new Uint8Array(COUNT);
     const health = new Int32Array(COUNT).fill(100);
@@ -81,4 +88,7 @@ group(`unit lookup ${COUNT} @unit-lookup @cold @steady`, () => {
     };
     world.destroy();
   });
-});
+}
+
+group(`unit lookup ${COUNT}, one kind @unit-lookup @cold @steady @kinds`, () => benchUnits(1));
+group(`unit lookup ${COUNT}, 12 kinds @unit-lookup @cold @steady @kinds`, () => benchUnits(12));

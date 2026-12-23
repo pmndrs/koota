@@ -8,6 +8,7 @@ const benchDir = join(repoDir, 'benches/');
 const args: string[] = [];
 let asserts = 'off';
 let size = 'app';
+let controls = true;
 
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -24,13 +25,15 @@ for (let i = 2; i < process.argv.length; i++) {
       console.error('Expected --size app or --size large.');
       process.exit(1);
     }
+  } else if (arg === '--no-controls') {
+    controls = false;
   } else {
     args.push(arg);
   }
 }
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`Usage: pnpm bench [--asserts on|off] [--size app|large] [Labs arguments]
+  console.log(`Usage: pnpm bench [--asserts on|off] [--size app|large] [--no-controls] [Labs arguments]
 
 Assertions default to off. Benchmark runs compile Koota with the selected mode.
 
@@ -38,6 +41,13 @@ Worlds default to the size of the common app, 512 entities. A large run builds 1
 groups carry that count in their names, so results of the two sizes never compare.
 
   pnpm bench --size large '@query-walk'
+
+Some scenarios carry controls, which run the same work another way, such as with a plain field in
+place of a relation or with storage pinned. They are tagged @control.
+
+  pnpm bench scenarios/ --no-controls    the scenarios alone, for regressions
+  pnpm bench scenarios/ '@control'       the controls alone
+  pnpm bench scenarios/crowd             a scenario beside its controls
 
   pnpm bench --asserts off '@accessor' -n accessors-off
   pnpm bench --asserts on '@accessor' -n accessors-on
@@ -154,5 +164,6 @@ if (['baseline', 'compare', 'list', 'clear', 'delete', 'prune'].includes(args[0]
     ...process.env,
     KOOTA_BENCH_BUILD: join('.labs', 'build', `asserts-${asserts}`),
     KOOTA_BENCH_SIZE: size,
+    KOOTA_BENCH_CONTROLS: controls ? 'on' : 'off',
   });
 }

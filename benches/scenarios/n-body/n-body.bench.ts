@@ -1,5 +1,10 @@
 /**
- * Hot and steady: many mutations and few structural changes.
+ * For steady numeric data, the cost per pair with `each` should stay close to direct
+ * column access with `tables()`, even after entity ids have been recycled.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, no links, headless.
+ * Axes tested: none on its own. It shows the cost of a row at scale, and its rows compare `each`
+ * with `tables()`.
  *
  * Every body reads every other body's position and writes its own acceleration. Nothing is
  * spawned, destroyed, added or removed while it is measured.

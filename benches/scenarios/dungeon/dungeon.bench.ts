@@ -1,5 +1,10 @@
 /**
- * Dungeon level: a steady world of distinct entity kinds that stay in tables.
+ * A level with mixed data layouts should stay fast when permanent flags split it into
+ * many small tables, even if the flags never change.
+ *
+ * Dimensions: light and hot data, varied and steady traits, no links, headless.
+ * Axes tested: none on its own. The second group checks the storage Koota picks for flags that
+ * never change.
  *
  * Entities belong to 20 permanent archetypes formed from 5 role traits (Health, Damage, Armor,
  * Mana, Loot) and 4 behavior traits (Patrol, Guard, Hazard, Prop). Every entity carries a scalar

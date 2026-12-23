@@ -1,3 +1,4 @@
+import { assert } from '@pmndrs/labs';
 import { createChanged, createWorld, relation, trait, type Entity, type World } from 'koota';
 import { CONFIG } from './config.ts';
 
@@ -107,8 +108,8 @@ function buildGraph(world: World, traits: Traits) {
   return allEntities;
 }
 
-function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits) {
-  const dirtyCount = Math.max(1, Math.floor(allEntities.length * CONFIG.dirtyFraction));
+function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits, dirtyFraction: number) {
+  const dirtyCount = Math.max(1, Math.floor(allEntities.length * dirtyFraction));
   const candidatesByEntity = new Map(allEntities.map((entity) => [entity, { entity, cost: 1 }]));
 
   // Each ancestor step adds an upward visit here and a descendant visit at the ancestor.
@@ -150,12 +151,11 @@ function createDirtySystem(allEntities: Entity[], { ChildOf, Value }: Traits) {
     lightest.cost += candidate.cost;
   }
 
-  // Fill short batches with cheap nodes so every frame dirties the same count.
-  let fillerIndex = candidates.length - 1;
+  // Changed reports a node only once, so fill short batches with distinct cheap nodes.
   for (const batch of batches) {
-    while (batch.entities.length < dirtyCount) {
-      batch.entities.push(candidates[fillerIndex].entity);
-      fillerIndex = fillerIndex > 0 ? fillerIndex - 1 : candidates.length - 1;
+    for (let i = candidates.length - 1; batch.entities.length < dirtyCount; i--) {
+      const entity = candidates[i].entity;
+      if (!batch.entities.includes(entity)) batch.entities.push(entity);
     }
   }
   const dirtyBatches = batches.map((batch) => batch.entities);
@@ -208,12 +208,14 @@ function createPropagateSystem({ ChildOf, Value, TotalValue }: Traits) {
   };
 }
 
-export function createSceneGraphContext(): SceneGraphContext {
+export function createSceneGraphContext(dirtyFraction: number): SceneGraphContext {
   const world = createWorld();
   const traits = createTraits();
   const allEntities = buildGraph(world, traits);
-  const dirty = createDirtySystem(allEntities, traits);
+  const dirty = createDirtySystem(allEntities, traits, dirtyFraction);
   const propagate = createPropagateSystem(traits);
+  // The initial Changed batch contains every spawned node. Start with their totals up to date.
+  propagate({ world });
 
   return {
     world,
@@ -221,8 +223,19 @@ export function createSceneGraphContext(): SceneGraphContext {
     propagate,
     snapshot: () => {
       let sum = 0;
-      for (const entity of world.query(traits.TotalValue))
-        sum += entity.get(traits.TotalValue)!.value;
+      for (const entity of world.query(traits.TotalValue)) {
+        let expected = entity.get(traits.Value)!.value;
+        for (
+          let parent = entity.targetFor(traits.ChildOf);
+          parent;
+          parent = parent.targetFor(traits.ChildOf)
+        ) {
+          expected += parent.get(traits.Value)!.value;
+        }
+        const total = entity.get(traits.TotalValue)!.value;
+        assert.equal(total, expected);
+        sum += total;
+      }
       return sum;
     },
   };
