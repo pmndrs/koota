@@ -17,6 +17,7 @@ import {
 import { $internal } from '../internal';
 import {
   reconcileBatch,
+  reconcileBatchedPair,
   reconcileDyingTraitQueries,
   reconcileRelationMove,
 } from '../query/reconciliation';
@@ -433,7 +434,7 @@ function reconcilePair(
       instance.relationQueryIdentifiers !== undefined ||
       (previous !== undefined && instance.anchorRelations.length !== 0)
     ) {
-      holdReconcile(batch, reconcileRelationMove, instance, previous, target, true);
+      holdReconcile(batch, reconcileBatchedPair, instance, previous, target);
     }
     return;
   }

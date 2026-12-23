@@ -4,9 +4,10 @@ import type { WorldContext } from '../world/types';
 import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
 import { isQuery } from './query';
-import { ensureInlineQuery, ensureQueryInstance, watchQuery } from './registry';
+import { ensureInlineQuery, ensureQueryInstance, joinList, watchQuery } from './registry';
 import type {
   Query,
+  QueryHash,
   QueryInstance,
   QueryParameter,
   QuerySubscriber,
@@ -119,14 +120,16 @@ export function subscribeExit(
  */
 export function subscribeTargetQuery(
   query: QueryInstance,
+  hash: QueryHash,
   callback: (entity: Entity) => void,
   added: boolean
 ): () => void {
   const subscriptions = ensureQuerySubscriptions(query, added);
   const dependents = (subscriptions.dependents ??= []);
-  dependents.push(callback);
+  const dependent = { hash, callback };
+  joinList(dependents, dependent);
   return () => {
-    const i = dependents.indexOf(callback);
+    const i = dependents.indexOf(dependent);
     if (i !== -1) dependents.splice(i, 1);
     releaseSubscriptions(query, added, subscriptions);
   };

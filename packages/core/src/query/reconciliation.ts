@@ -547,20 +547,26 @@ function reconcileAnchoredQueries(
     const targets = relations[r].relationTargets?.[eid >>> 10]?.[eid & 1023];
     if (targets === undefined) continue;
     if (typeof targets === 'number') {
-      reconcileTargetQueries(ctx, entity, targets as Entity, dying, seen);
+      reconcileTargetQueries(ctx, entity, targets as Entity, relations[r], instance, dying, seen);
     } else {
       for (let i = 0; i < targets.length; i++) {
-        reconcileTargetQueries(ctx, entity, targets[i], dying, seen);
+        reconcileTargetQueries(ctx, entity, targets[i], relations[r], instance, dying, seen);
       }
     }
   }
 }
 
-/** Re-evaluate an entity against the anchored queries that name a target. */
+/**
+ * Re-evaluate an entity against the queries anchored to a pair that read the trait an event
+ * concerns. A query hears of no other trait, so when it is told never follows from what other
+ * queries read.
+ */
 function reconcileTargetQueries(
   ctx: WorldContext,
   entity: Entity,
   target: Entity,
+  relation: TraitInstance,
+  instance: TraitInstance,
   dying: boolean,
   seen: number
 ) {
@@ -569,7 +575,8 @@ function reconcileTargetQueries(
   if (queries === undefined) return;
   for (let i = queries.length - 1; i >= 0; i--) {
     const query = queries[i];
-    if (!query.anchored) continue;
+    if (query.anchor !== relation) continue;
+    if ((query.anchorReads[instance.generationId] & instance.bitflag) === 0) continue;
     if (seen !== 0) {
       if (query.seenAt === seen) continue;
       query.seenAt = seen;
@@ -608,11 +615,15 @@ export function reconcilePairQueries(
   entity: Entity,
   target: Entity,
   eventType: EventType,
-  trackingOnly: boolean
+  trackingOnly: boolean,
+  batched = false
 ): void {
-  if (!trackingOnly && instance.anchorRelations.length !== 0) {
+  // In a batch the trait is matched with the others and its anchored queries with it.
+  if (!trackingOnly && !batched && instance.anchorRelations.length !== 0) {
     // The entity no longer lists a target it lost, so the queries of that target are named here.
-    if (eventType === 'remove') reconcileTargetQueries(ctx, entity, target, false, 0);
+    if (eventType === 'remove') {
+      reconcileTargetQueries(ctx, entity, target, instance, instance, false, 0);
+    }
     reconcileAnchoredQueries(ctx, entity, instance, false, 0);
   }
   const queries = instance.relationQueries;
@@ -922,6 +933,26 @@ export function reconcileRelationMove(
   if (kept && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');
   }
+}
+
+/**
+ * The same for a pair whose relation the entity gained or lost in a batch. The trait is matched
+ * with the others of the batch, and its anchored queries with it whatever else reads the pair.
+ * Only the queries that read the pair itself are matched here, and the anchored queries of a
+ * target the entity no longer lists.
+ */
+export function reconcileBatchedPair(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined
+): void {
+  if (previous !== undefined)
+    reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  if (target === undefined) return;
+  reconcilePairQueries(ctx, instance, entity, target, 'add', false, true);
+  if (instance.trackingQueries.length !== 0) reconcileTrackingQueries(ctx, entity, instance, 'add');
 }
 
 /**
