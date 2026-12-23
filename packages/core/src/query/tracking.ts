@@ -221,10 +221,16 @@ function matchesTerms(
 
 /** Whether the query would report the entity now. */
 export function matchesTrackingQuery(ctx: WorldContext, query: QueryInstance, entity: Entity) {
-  const reader = query.reader!;
+  const { seen, born, first, additional, candidates } = query.reader!;
   const eid = getEntityId(entity);
-  const reported = readStamp(reader.seen, eid);
-  return matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : reader.born);
+  const since = readStamp(seen, eid) || born;
+  if (first === null) return matchesTerms(ctx, query, entity, eid, since);
+  // The candidate masks test the tracked traits and the plain terms together.
+  return (
+    readStamp(first, eid) > since &&
+    (additional === null || remainingAdded(additional, eid, since)) &&
+    matchesQuery(ctx, candidates!, entity)
+  );
 }
 
 /**
@@ -400,7 +406,10 @@ function reserveMarks(reader: TrackingReader, words: number) {
  * Marks an entity that has an event the reader has not reported. It may pass every term now,
  * whichever of them the news was about.
  */
-function markUnreported(reader: TrackingReader, first: Float64Array[], eid: number) {
+export function markTrackingReader(query: QueryInstance, eid: number) {
+  const reader = query.reader!;
+  const first = reader.first;
+  if (first === null) return;
   const stamp = readStamp(first, eid);
   if (stamp <= reader.last && stamp <= (readStamp(reader.seen, eid) || reader.born)) return;
   const word = eid >>> 5;
@@ -411,20 +420,20 @@ function markUnreported(reader: TrackingReader, first: Float64Array[], eid: numb
   reader.marked++;
 }
 
-/**
- * Tells a query of an event that concerns one entity, after the event has been stamped. A reader
- * hears of every gain and of every change to its other terms. A plain write is only stamped. A
- * watched query updates its set and tells subscribers about entries, exits and repeated events on
- * tracked terms.
- */
-export function refreshTrackingQuery(
+/** Readers find writes in the stamp blocks. Only subscribers need the event now. */
+export function refreshTrackingWrite(ctx: WorldContext, entity: Entity, data: TraitInstance) {
+  const watchers = data.changeWatchers;
+  for (let i = 0; i < watchers.length; i++) queueQueryRecheck(ctx, watchers[i].inputs!, entity, true);
+}
+
+/** A gain or a filter change can make an unreported event ready for the next read. */
+function refreshTrackingQuery(
   ctx: WorldContext,
   query: QueryInstance,
   entity: Entity,
   tracked: boolean
 ) {
-  const reader = query.reader!;
-  if (reader.first !== null) markUnreported(reader, reader.first, getEntityId(entity));
+  markTrackingReader(query, getEntityId(entity));
   if (query.watched) queueQueryRecheck(ctx, query.inputs!, entity, tracked);
 }
 

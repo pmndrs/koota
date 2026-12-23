@@ -23,8 +23,8 @@ import { addEntityToQuery, removeEntityFromQuery } from './membership';
 import {
   refreshTrackingMembership,
   refreshTrackingPair,
-  refreshTrackingQuery,
   refreshTrackingTarget,
+  refreshTrackingWrite,
 } from './tracking';
 import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
 
@@ -323,7 +323,7 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
   for (let i = 0; i < notQueries.length; i++) {
     const query = notQueries[i];
     if (query.filters?.keepStaticMatches) {
-      refreshTrackingQuery(ctx, query, entity, false);
+      refreshTrackingMembership(ctx, query, entity);
     } else if (!query.listed) {
       // A new entity was in no query before.
       if (matchesQuery(ctx, query, entity)) notifyTransition(query, entity, true);
@@ -351,7 +351,7 @@ export function reconcileKeyQueries(
 /** Replacement changes key-filtered tracking queries while presence stays the same. */
 export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
   for (const query of data.trackingQueries) {
-    if (query.identifierFilters !== undefined) refreshTrackingQuery(ctx, query, entity, false);
+    if (query.identifierFilters !== undefined) refreshTrackingMembership(ctx, query, entity);
   }
 }
 
@@ -386,8 +386,7 @@ export function reconcileChangedTracking(
   data: TraitInstance,
   target?: Entity
 ) {
-  const watchers = data.changeWatchers;
-  for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity, true);
+  refreshTrackingWrite(ctx, entity, data);
   if (data.valueQueries !== null) updateValueQueries(ctx, entity, data);
   if (target !== undefined && data.trackingQueries.length !== 0) {
     reconcileRelationQueries(ctx, data, entity, target, 'change', true);
@@ -406,7 +405,7 @@ function updateValueQueries(ctx: WorldContext, entity: Entity, data: TraitInstan
     const reconcile = query.filters!.reconcileWrite;
     if (reconcile !== null) reconcile(entity);
     else if (!query.isTracking) reconcileStaticQuery(ctx, entity, query);
-    else if (!watchers.includes(query)) refreshTrackingQuery(ctx, query, entity, false);
+    else if (!watchers.includes(query)) refreshTrackingMembership(ctx, query, entity);
   }
 }
 
@@ -946,8 +945,7 @@ export function reconcileIdentifierAssignment(
     // Membership already recorded a first assignment for Changed queries. A replacement is a write.
     data.version++;
     stampTrait(ctx, data, getEntityId(entity), 'change');
-    const watchers = data.changeWatchers;
-    for (let i = 0; i < watchers.length; i++) refreshTrackingQuery(ctx, watchers[i], entity, true);
+    refreshTrackingWrite(ctx, entity, data);
   }
 }
 

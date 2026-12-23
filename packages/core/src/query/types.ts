@@ -46,7 +46,8 @@ export type QueryInputs = {
   depth: number;
   query: QueryInstance;
   subjects: SparseSet | undefined;
-  tracked: SparseSet | undefined;
+  /** One flag per dense subject, set if any input was a new tracking event. */
+  tracked: boolean[] | undefined;
 };
 
 /** A queued event keeps this record, so unsubscribing cancels the delivery. */

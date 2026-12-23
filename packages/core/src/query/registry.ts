@@ -159,6 +159,7 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
       for (let g = 0; g < bitmasks.length; g++) {
         for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
           const watchers = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].changeWatchers;
+          if (watchers.includes(query)) continue;
           watchers.push(query);
           cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
         }
@@ -208,7 +209,12 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
 
 /** Collect a batch when several inputs can report the same entity. */
 function ensureQueryInputs(query: QueryInstance) {
-  query.inputs ??= { depth: 0, query, subjects: undefined, tracked: undefined };
+  query.inputs ??= {
+    depth: 0,
+    query,
+    subjects: undefined,
+    tracked: query.isTracking ? [] : undefined,
+  };
 }
 
 /** Subscribe to the inputs that can change this result and find the narrowest source of candidates. */

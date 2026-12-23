@@ -8,7 +8,9 @@ import {
   machine,
   Or,
   relation,
+  Self,
   trait,
+  Where,
   type Entity,
 } from '../../src';
 
@@ -54,6 +56,35 @@ describe('query settlement', () => {
     first.set(Position, { x: 1 });
     first.set(Position, { x: 2 });
     expect(entered.mock.calls).toEqual([[first], [first]]);
+  });
+
+  it('repeats entries only for the rows whose tracked value changed in this walk', () => {
+    const Position = trait({ x: 0 });
+    const Health = trait({ hp: 10 });
+    const Changed = createChanged();
+    const query = createQuery(
+      Changed(Position),
+      Where(Health, (h) => h.hp > 0)
+    );
+    const first = world.spawn(Health, Position);
+    const second = world.spawn(Health, Position);
+    const entered = vi.fn();
+    world.onEnter(query, entered);
+
+    const units = world.query(Health, Position, Self);
+    units.each((health, position) => {
+      health.hp--;
+      position.x++;
+    });
+    expect(entered.mock.calls).toEqual([[first], [second]]);
+
+    entered.mockClear();
+    units.each((health, position, entity) => {
+      health.hp--;
+      if (entity === second) position.x++;
+    });
+    expect(entered).toHaveBeenCalledExactlyOnceWith(second);
+    expect(world.query(query).toArray()).toEqual([first, second]);
   });
 
   it('keeps an Or match through a read while its plain branch holds', () => {
