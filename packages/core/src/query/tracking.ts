@@ -7,7 +7,7 @@ import { endStamps, markNewStamps, readStamp, setStamp, startStamps } from '../t
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { countArchetypeRows } from './archetypes';
-import { queueQueryRecheck, recheckQuery } from './updates';
+import { queueQueryRecheck } from './updates';
 import {
   hasFilterPair,
   matchesIdentifiers,
@@ -22,7 +22,14 @@ import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
 import { countMarkedRows, readQueryEntities } from './sources';
-import type { EventType, OrGroup, QueryInstance, QueryParameter, TrackingReader } from './types';
+import type {
+  EventType,
+  OrGroup,
+  QueryInstance,
+  QueryParameter,
+  ResolvedRelationFilter,
+  TrackingReader,
+} from './types';
 
 /**
  * A tracking query is a reader of stamps. Each of its tracking terms is a test of one entity
@@ -373,6 +380,13 @@ export function consumeTrackingBatch(query: QueryInstance) {
   query.layoutCache = null;
   query.version++;
   readTrackingBatch(query.ctx, query, exposed);
+  // Reading consumes the tracked branches of an Or. A plain branch can still hold membership.
+  if (query.watched && query.filters?.keepStaticMatches) {
+    for (let i = 0; i < exposed.length; i++) {
+      const entity = exposed.dense[i] as Entity;
+      if (matchesTrackingQuery(query.ctx, query, entity)) query.entities.add(entity);
+    }
+  }
 }
 
 function reserveMarks(reader: TrackingReader, words: number) {
@@ -411,24 +425,37 @@ export function refreshTrackingQuery(
 ) {
   const reader = query.reader!;
   if (reader.first !== null) markUnreported(reader, reader.first, getEntityId(entity));
-  if (!query.watched) return;
-  if (query.inputs !== null) queueQueryRecheck(ctx, query.inputs, entity, tracked);
-  else recheckQuery(query, entity, tracked);
+  if (query.watched) queueQueryRecheck(ctx, query.inputs!, entity, tracked);
+}
+
+/** A gain counts for both Added and Changed. A plain filter only affects membership. */
+export function refreshTrackingMembership(
+  ctx: WorldContext,
+  query: QueryInstance,
+  entity: Entity,
+  gained?: TraitInstance,
+  alsoGained?: TraitInstance
+) {
+  const tracked =
+    query.watched &&
+    gained !== undefined &&
+    (tracksTrait(query, gained) || (alsoGained !== undefined && tracksTrait(query, alsoGained)));
+  refreshTrackingQuery(ctx, query, entity, tracked);
 }
 
 /**
- * Stamps a pair event on the tracked pairs of a query that read it. A pair with a target query
- * is concerned when the target is one of its matches.
+ * Every pair can affect membership. Only an event that stamps a tracked pair can repeat an entry.
  */
-export function stampTrackedPairs(
+export function refreshTrackingPair(
   ctx: WorldContext,
   query: QueryInstance,
-  eid: number,
+  entity: Entity,
   traitId: number,
   target: Entity,
   type: EventType
 ) {
-  if (type === 'remove') return;
+  if (type === 'remove') return refreshTrackingQuery(ctx, query, entity, false);
+  let tracked = false;
   const groups = query.trackingGroups;
   for (let i = 0; i < groups.length; i++) {
     const { pairs, type: read } = groups[i];
@@ -439,10 +466,25 @@ export function stampTrackedPairs(
       if (pair.relation[$internal].trait.id !== traitId) continue;
       const matches = pair.targetQueryMatches;
       if (matches !== undefined ? matches.has(target) : pair.target === target) {
-        setStamp(pair.stamps!, eid, ctx.reads);
+        setStamp(pair.stamps!, getEntityId(entity), ctx.reads);
+        tracked = true;
       }
     }
   }
+  refreshTrackingQuery(ctx, query, entity, tracked);
+}
+
+/** A target entering its filter counts as a gain of the filtered pair. */
+export function refreshTrackingTarget(
+  ctx: WorldContext,
+  query: QueryInstance,
+  source: Entity,
+  pair: ResolvedRelationFilter,
+  type: 'add' | 'remove'
+) {
+  const tracked = pair.term === 4 && type === 'add';
+  if (tracked) setStamp(pair.stamps!, getEntityId(source), ctx.reads);
+  refreshTrackingQuery(ctx, query, source, tracked);
 }
 
 /** Ends the tables of a trait that no tracking query reads any more. */
@@ -455,8 +497,7 @@ function isTracked(instance: TraitInstance, type: EventType) {
   return instance.trackingQueries.some((query) => tracksTrait(query, instance, type));
 }
 
-/** A gain counts for both Added and Changed. A plain filter only affects membership. */
-export function tracksTrait(query: QueryInstance, instance: TraitInstance, type?: EventType) {
+function tracksTrait(query: QueryInstance, instance: TraitInstance, type?: EventType) {
   const groups = query.trackingGroups;
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i];

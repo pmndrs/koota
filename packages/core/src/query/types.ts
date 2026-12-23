@@ -41,7 +41,7 @@ export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
   Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
 export type QuerySubscriber = (entity: Entity) => void;
-/** A relation filter runs after every query it reads has finished updating. */
+/** Collect each subject once per mutation. Relation filters wait for their target queries. */
 export type QueryInputs = {
   depth: number;
   query: QueryInstance;
@@ -357,7 +357,7 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Position in each trait list the query joined, trait lists first, then one per relation filter. */
   listSlots: number[];
   cleanup: QueryUnsubscriber[] | null;
-  /** Pending changes to relation-filter inputs, ordered from targets to sources. */
+  /** Pending changes to watched trackers and relation filters, ordered from targets to sources. */
   inputs: QueryInputs | null;
   addSubscriptions: QuerySubscriptions | null;
   removeSubscriptions: QuerySubscriptions | null;

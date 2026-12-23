@@ -898,6 +898,8 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 Entities enter a query when they start matching and exit when they stop matching. Use `world.onEnter` and `world.onExit` with a query or an array of query parameters. Both return unsubscribe functions and report future events without replaying existing matches.
 
+Each `onEnter` listener runs at most once per entity for a single mutation. For example, spawning with both `Position` and `Active` triggers one entry for `[Changed(Position), Active]` in either order. While the entity stays active, each separate write to `Position` triggers another entry.
+
 ```js
 const moving = createQuery(Position, Velocity)
 const stopEnter = world.onEnter(moving, (entity) => startMoving(entity))

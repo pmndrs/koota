@@ -145,6 +145,7 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
   if (query.isTracking) {
     // A tracking query starts to keep what it would report now, so an exit can be told too.
     query.watched = true;
+    ensureQueryInputs(query);
     const { dense, aliveCount } = ctx.entityIndex;
     for (let i = 0; i < aliveCount; i++) {
       if (matchesTrackingQuery(ctx, query, dense[i])) query.entities.add(dense[i]);
@@ -203,6 +204,11 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
   const rest = list.filter((other) => other !== query);
   if (rest.length === 0) queries!.delete(pair.target);
   else queries!.set(pair.target, rest);
+}
+
+/** Collect a batch when several inputs can report the same entity. */
+function ensureQueryInputs(query: QueryInstance) {
+  query.inputs ??= { depth: 0, query, subjects: undefined, tracked: undefined };
 }
 
 /** Subscribe to the inputs that can change this result and find the narrowest source of candidates. */
@@ -286,14 +292,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
   // Entities already related to a concrete target are the only candidates such a query can match.
   let targetCandidates: readonly Entity[] | undefined;
 
-  if (relationFilters.length) {
-    query.inputs = {
-      depth: 0,
-      query,
-      subjects: undefined,
-      tracked: undefined,
-    };
-  }
+  if (relationFilters.length) ensureQueryInputs(query);
   for (let k = 0; k < relationFilters.length; k++) {
     const pair = relationFilters[k];
     const relationTrait = pair.relation[$internal].trait;
