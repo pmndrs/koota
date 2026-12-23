@@ -25,7 +25,12 @@ import {
   readHeld,
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import { matchesTrackingQuery, refreshTrackingQuery, stampTrackedPairs } from './tracking';
+import {
+  matchesTrackingQuery,
+  refreshTrackingQuery,
+  stampTrackedPairs,
+  tracksTrait,
+} from './tracking';
 import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
 
 /**
@@ -796,7 +801,9 @@ export function reconcileTrackingQueries(
   stampTrait(ctx, instance, getEntityId(entity), eventType);
   const trackingQueries = instance.trackingQueries;
   for (let i = 0; i < trackingQueries.length; i++) {
-    refreshTrackingQuery(ctx, trackingQueries[i], entity, true);
+    const query = trackingQueries[i];
+    const tracked = query.watched && eventType === 'add' && tracksTrait(query, instance);
+    refreshTrackingQuery(ctx, query, entity, tracked);
   }
 }
 

@@ -532,10 +532,17 @@ export function endStamps(instance: TraitInstance) {
   if (!isTracked(instance, 'change')) instance.changedStamps = null;
 }
 
-function isTracked({ trackingQueries, generationId, bitflag }: TraitInstance, type: EventType) {
-  return trackingQueries.some((query) =>
-    query.trackingGroups.some(
-      (group) => group.type === type && ((group.bitmasks[generationId] ?? 0) & bitflag) !== 0
-    )
-  );
+function isTracked(instance: TraitInstance, type: EventType) {
+  return instance.trackingQueries.some((query) => tracksTrait(query, instance, type));
+}
+
+/** A gain counts for both Added and Changed. A plain filter only affects membership. */
+export function tracksTrait(query: QueryInstance, instance: TraitInstance, type?: EventType) {
+  const groups = query.trackingGroups;
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (type !== undefined && group.type !== type) continue;
+    if (((group.bitmasks[instance.generationId] ?? 0) & instance.bitflag) !== 0) return true;
+  }
+  return false;
 }

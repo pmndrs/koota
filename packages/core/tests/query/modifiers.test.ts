@@ -339,6 +339,25 @@ describe('Query modifiers', () => {
     expect(world.query(Tracked(Position), IsActive).length).toBe(0);
   });
 
+  it.each([
+    ['Added', createAdded],
+    ['Changed', createChanged],
+  ] as const)('reports one %s entry when a batch also adds the filter', (_, createTracker) => {
+    const Tracked = createTracker();
+    const entered = vi.fn();
+    world.onEnter([Tracked(Position), IsActive], entered);
+
+    const first = world.spawn(Position, IsActive);
+    const second = world.spawn(IsActive, Position);
+    const third = world.spawn();
+    third.add(Position, IsActive);
+
+    expect(entered.mock.calls).toEqual([[first], [second], [third]]);
+    expect(members(world.query(Tracked(Position), IsActive))).toEqual(
+      members([first, second, third])
+    );
+  });
+
   it('drops destroyed entities from a live Added result', () => {
     const Added = createAdded();
     const first = world.spawn(Position);
