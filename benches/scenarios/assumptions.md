@@ -81,31 +81,53 @@ Neighbors is the gas of a particle simulation. Each particle reads about 50 othe
 
 A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
 
-## The quadrants
+## App profiles
 
-Four axes place a scenario. Two describe the work and two describe the memory it runs on.
+An app is a simulation, which walks its world every frame, and often a front end that projects it. Four dimensions describe one. The first three each ask how much there is and how often it changes.
 
-- **Hot or cold.** How many entities have a value written each frame.
-- **Steady or dynamic.** How many are spawned, destroyed or have a trait or relation added or removed.
-- **Own traits or a relation.** A relation keeps its targets by entity id, outside the tables that hold traits. Work that needs both crosses from one to the other.
-- **Whole or split.** Split entities are spread over about 12 times the archetypes by traits they keep for life and no walk asks about. Only the layout changes, so the difference is the cost of fragmentation.
+| Dimension      | How much                                    | How it changes                                                |
+| -------------- | ------------------------------------------- | ------------------------------------------------------------- |
+| **Data**       | Light or heavy, by the fields of an entity  | Cold or hot, by the share of entities written each frame      |
+| **Traits**     | Uniform or varied, by the sets of traits    | Steady or dynamic, by spawns, destroys, adds and removes      |
+| **Links**      | None, one parent or many, by links per node | Fixed or rewired                                              |
+| **Projection** | Headless, polled or reactive                | A polled front end walks the world and a reactive one is told |
 
-Each kind of work has one scenario on own traits and one through a relation, and every one runs whole and split. The counts are per frame at the app size, taken from the running benches.
+Fragmentation is not a dimension. It is what an engine makes of varied traits and links, so the benches measure it. Storage is not one either. A link can be a relation or a plain field, and the plain field is the control.
 
-| Work          | Scenario     | Memory     | Written | Changed | What only it loads                                             |
-| ------------- | ------------ | ---------- | ------- | ------- | -------------------------------------------------------------- |
-| Hot, steady   | Movement     | Own traits | 100%    | 0%      | Three walks over every row, one of them into objects           |
-| Hot, steady   | Actor parts  | Relation   | 100%    | 0%      | 448 reads of a target and 64 queries of 7 sources each         |
-| Hot, dynamic  | Particles    | Own traits | 100%    | 20%     | 16 spawns, 16 destroys and a data trait on and off 8 live rows |
-| Hot, dynamic  | Squads       | Relation   | 100%    | 3%      | 16 targets change under 32 queries that are read every frame   |
-| Cold, dynamic | Agent states | Own traits | 0%      | 16%     | 80 tags and 32 targets change, then walks pick by them         |
-| Cold, dynamic | Inventory    | Relation   | 0%      | 10%     | 16 targets change, 8 items respawn and a target takes 16 along |
-| Cold, steady  | Unit lookup  | Own traits | 0.4%    | 0.2%    | 406 reads by entity and no walk                                |
-| Cold, steady  | Ownership    | Relation   | 0.4%    | 0.2%    | 128 lookups of a target and 4 lists of sources                 |
+This is a profile to describe an app with and not a grid to fill. These are the example apps, read from source. An entity counts as heavy above 10 fields.
 
-The relation scenarios also have a control that keeps the target in a plain field. [`benches/native`](../native/README.md) runs movement and the relation scenarios in Flecs and Bevy.
+| App             | Data        | Traits           | Links                               | Projection |
+| --------------- | ----------- | ---------------- | ----------------------------------- | ---------- |
+| N-body          | Light, hot  | Uniform, steady  | None                                | Polled     |
+| Boids           | Light, hot  | Uniform, steady  | Up to 7 each, rewired a few a frame | Polled     |
+| Party particles | Heavy, hot  | Uniform, dynamic | None                                | Polled     |
+| React 120       | Heavy, hot  | Uniform, steady  | None                                | Reactive   |
+| Cards           | Heavy, hot  | Uniform, steady  | One parent in order, mostly fixed   | Reactive   |
+| Revade          | Heavy, hot  | Varied, dynamic  | One target, rewired by spawns       | Reactive   |
+| Minecraft-like  | Heavy, cold | Varied, dynamic  | Several kinds of one, mostly fixed  | Reactive   |
 
-The rest stand outside the quadrants, each for one property:
+Every example also runs headless. The reactive ones use hooks for what exists and what it is, and still copy positions with a walk each frame.
+
+## What each scenario covers
+
+The counts are per frame at the app size, taken from the running benches.
+
+| Scenario     | Data        | Traits  | Links                | What it loads                                                      |
+| ------------ | ----------- | ------- | -------------------- | ------------------------------------------------------------------ |
+| Movement     | Light, hot  | Steady  | None                 | Three walks over every row, one of them into objects               |
+| Particles    | Light, hot  | Dynamic | None                 | 16 spawns, 16 destroys and a data trait on and off 8 live rows     |
+| Agent states | Light, cold | Dynamic | One target, rewired  | 80 tags and 32 targets change, then walks pick by them             |
+| Unit lookup  | Light, cold | Steady  | None                 | 406 reads by entity and no walk                                    |
+| Actor parts  | Light, hot  | Steady  | One parent, fixed    | 448 reads of a target and 64 queries of 7 sources each             |
+| Squads       | Light, hot  | Steady  | One parent, rewired  | 16 targets change under 32 queries that are read every frame       |
+| Inventory    | Light, cold | Dynamic | One parent, rewired  | 16 targets change, 8 items respawn and a target takes 16 along     |
+| Ownership    | Light, cold | Steady  | One parent, fixed    | 128 lookups of a target and 4 lists of sources                     |
+| Flock        | Light, hot  | Steady  | 6 each, rewired      | 3,072 links compared, 8 or 32 of them changed and all read 3 times |
+| Card table   | Heavy, hot  | Dynamic | One parent, in order | The same app headless, polled and reactive                         |
+
+The first eight run with uniform and with varied traits. Varied entities are spread over 12 kinds by two traits they keep for life and no walk asks about, so the difference is the cost of fragmentation. The relation scenarios and flock have a control that keeps the link in a plain field or list. [`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
+
+The rest are kept for one property each:
 
 - **Scene graph:** sparse updates through a deep tree. It writes 5% of its nodes, finds them by change tracking and follows a relation through several levels.
 - **N-body:** bulk numeric data.
@@ -114,7 +136,7 @@ The rest stand outside the quadrants, each for one property:
 - **Tweens:** short lived data.
 - **Neighbors:** scattered reads by entity.
 
-The quadrants leave out hooks and subscriptions, which most surveyed apps use. The benches in `integrations` cover those.
+Two things are not covered. No scenario puts heavy, varied and dynamic entities together, as Revade does. The card table stands in for a framework with plain objects, and `integrations` measures React itself.
 
 ## What each storage is expected to do
 

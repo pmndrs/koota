@@ -1,0 +1,217 @@
+/**
+ * One app behind three front ends: headless, polled and reactive.
+ *
+ * This is the cards example with a table full of hands. Hands hold 8 cards each in order. A frame
+ * picks up 1 card in 64 and moves it to another slot of its hand, changes the cost of another 1
+ * in 64, discards 1 in 128 and draws as many, then moves every card toward its slot.
+ *
+ * The simulation is the same in every row, so the difference to the headless row is the cost of a
+ * front end. Both front ends copy the position of every card with a walk, as the examples do. The
+ * polled one also walks the cards and hands each frame to copy the rest. The reactive one mounts
+ * a card when it enters a query and subscribes to it the way the framework hooks do, so it only
+ * hears of the cards that changed.
+ *
+ * No framework runs here. A view is an object on the card, so this is the part Koota pays for.
+ */
+import { assert, bench, group } from '@pmndrs/labs';
+import { createWorld, Index, Not, R, whenSettled, type Entity } from 'koota';
+import { COUNT } from '../../size';
+import { warmTraits } from '../../warm-traits';
+import { warmWalks } from '../../warm-walks';
+import {
+  Card,
+  CardView,
+  Dragging,
+  Hand,
+  HandView,
+  HeldBy,
+  OrderedCards,
+  Position,
+  Rotation,
+  Scale,
+  Velocity,
+} from './traits';
+
+type FrontEnd = 'headless' | 'polled' | 'reactive';
+
+function createTable(frontEnd: FrontEnd) {
+  const world = createWorld();
+  const handCount = COUNT / 8;
+  const mounted = new Map<Entity, (() => void)[]>();
+  let drawn = 0;
+  let frames = 0;
+  let held: Entity[] = [];
+
+  /** Follows one card as useTrait(card, Card) and useHas(card, Dragging) do. */
+  const mountCard = (card: Entity) => {
+    const view = { cost: card.get(Card)!.cost, isDragging: card.has(Dragging), x: 0, y: 0 };
+    card.add(CardView(view));
+    const refreshCard = whenSettled(() => {
+      if (world.has(card)) view.cost = card.get(Card)!.cost;
+    });
+    const refreshDragging = whenSettled(() => {
+      view.isDragging = world.has(card) && card.has(Dragging);
+    });
+    mounted.set(card, [
+      card.onChange(Card, refreshCard),
+      card.onRemove(Card, refreshCard),
+      card.onAdd(Dragging, refreshDragging),
+      card.onRemove(Dragging, refreshDragging),
+    ]);
+  };
+  if (frontEnd === 'reactive') {
+    world.onEnter([Card], mountCard);
+    world.onExit([Card], (card) => {
+      for (const stop of mounted.get(card)!) stop();
+      mounted.delete(card);
+    });
+  }
+
+  const draw = (hand: Entity) => {
+    const i = drawn++;
+    const card = world.spawn(
+      Card({ name: 'card', cost: i % 10, description: 'A card' }),
+      Position({ x: 0, y: 100, z: 0 }),
+      Rotation,
+      Scale,
+      Velocity
+    );
+    hand.get(OrderedCards)!.add(card);
+  };
+  const hands = Array.from({ length: handCount }, () => {
+    const hand = world.spawn(Hand, OrderedCards);
+    for (let i = 0; i < 8; i++) draw(hand);
+    if (frontEnd !== 'headless') {
+      const view = { cards: hand.get(OrderedCards)!.toArray() as readonly Entity[] };
+      hand.add(HandView(view));
+      if (frontEnd === 'reactive') {
+        const refresh = whenSettled(() => {
+          if (world.has(hand)) view.cards = hand.get(OrderedCards)!.toArray();
+        });
+        hand.onChange(OrderedCards, refresh);
+      }
+    }
+    return hand;
+  });
+  // Every kind of change takes other hands, spread over the table
+  const handAt = (i: number, offset: number) => {
+    return hands[(frames * 5 + i * 7 + offset) & (handCount - 1)];
+  };
+
+  const drag = () => {
+    for (const card of held) if (world.has(card)) card.remove(Dragging);
+    held = [];
+    for (let i = 0; i < COUNT / 64; i++) {
+      const cards = handAt(i, 0).get(OrderedCards)!;
+      const card = cards.at(frames & 7)!;
+      card.add(Dragging({ offsetX: 4, offsetY: 2 }));
+      cards.moveTo(card, (frames + 3) & 7);
+      held.push(card);
+    }
+  };
+
+  const play = () => {
+    for (let i = 0; i < COUNT / 64; i++) {
+      const card = handAt(i, 1)
+        .get(OrderedCards)!
+        .at(frames & 7)!;
+      card.set(Card, { cost: (card.get(Card)!.cost + 1) % 10 });
+    }
+    for (let i = 0; i < COUNT / 128; i++) {
+      const hand = handAt(i, 2);
+      hand
+        .get(OrderedCards)!
+        .at(frames & 7)!
+        .destroy();
+      draw(hand);
+    }
+  };
+
+  const layout = () => {
+    world.query(R(Hand, OrderedCards)).each(({ spread, radius }, cards) => {
+      cards
+        .select(Position, Rotation, Velocity, Index)
+        .each((position, rotation, velocity, index) => {
+          const angle = ((index - 3.5) / 8) * spread * (Math.PI / 180);
+          velocity.x = velocity.x * 0.5 + (angle * radius - position.x) * 0.125;
+          velocity.y = velocity.y * 0.5 + (angle * angle * radius * 0.5 - position.y) * 0.125;
+          position.x += velocity.x;
+          position.y += velocity.y;
+          rotation.z = angle;
+        });
+    });
+  };
+
+  const syncPositions = () => {
+    world.query(CardView, R(Position)).each((view, position) => {
+      view.x = position.x;
+      view.y = position.y;
+    });
+  };
+
+  const poll = () => {
+    for (const card of world.query(Card, Not(CardView)).toArray()) card.add(CardView);
+    world.query(CardView, R(Card)).each((view, card) => {
+      view.cost = card.cost;
+      view.isDragging = false;
+    });
+    world.query(CardView, Dragging).each((view) => {
+      view.isDragging = true;
+    });
+    world.query(HandView, R(OrderedCards)).each((view, cards) => {
+      view.cards = cards.toArray();
+    });
+  };
+
+  const frame = () => {
+    drag();
+    play();
+    layout();
+    if (frontEnd === 'polled') poll();
+    if (frontEnd !== 'headless') syncPositions();
+    frames = (frames + 1) & 0xffff;
+  };
+
+  const checksum = () => {
+    let sum = 0;
+    for (const hand of hands) {
+      hand.get(OrderedCards)!.forEach((card, i) => {
+        const position = card.get(Position)!;
+        sum += position.x * (i + 1) + position.y + card.get(Card)!.cost * 3;
+      });
+    }
+    return sum;
+  };
+
+  /** Everything on screen must match the world. */
+  const check = () => {
+    assert.equal(world.query(Card, HeldBy('*')).length, COUNT);
+    assert.equal(world.query(CardView).length, frontEnd === 'headless' ? 0 : COUNT);
+    if (frontEnd === 'headless') return COUNT;
+    for (const hand of hands) {
+      assert.equal(hand.get(HandView)!.cards, hand.get(OrderedCards)!.toArray());
+    }
+    for (const card of world.query(Card)) {
+      const { x, y } = card.get(Position)!;
+      const { cost } = card.get(Card)!;
+      assert.equal({ ...card.get(CardView)! }, { cost, isDragging: card.has(Dragging), x, y });
+    }
+    return COUNT;
+  };
+
+  return { world, frame, checksum, check };
+}
+
+group(`card table ${COUNT} @card-table @projection @relation`, () => {
+  for (const frontEnd of ['headless', 'polled', 'reactive'] as const) {
+    bench(frontEnd, function* () {
+      warmWalks();
+      warmTraits();
+      const table = createTable(frontEnd);
+      for (let i = 0; i < 96; i++) table.frame();
+      assert.equal(table.checksum(), COUNT === 512 ? 251387.75746124974 : 8043304.785024428);
+      yield { bench: table.frame, snapshot: table.check };
+      table.world.destroy();
+    }).baseline(frontEnd === 'headless');
+  }
+});
