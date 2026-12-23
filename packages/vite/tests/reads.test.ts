@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { compileWith } from './compile';
 
-// The output reads columns directly only where development checks are off, so each mode loads a
-// copy of its own.
+// Development checks are fixed when the core loads, so each mode loads a copy of its own.
 it.each(['production', 'development'])('reads fields of any entity in %s', async (mode) => {
   vi.stubEnv('NODE_ENV', mode);
   vi.resetModules();

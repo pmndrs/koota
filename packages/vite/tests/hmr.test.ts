@@ -939,4 +939,22 @@ describe('optimized reads', () => {
     expect(read(entity)).toEqual({ x: 1, y: 2 });
     world.destroy();
   });
+
+  it('spawns the fields a hot edit gave a trait', () => {
+    const module = moduleScope();
+    const load = (schema: Record<string, number>) => {
+      const update = module.load();
+      const Position = update.wrap('Position', 'trait', trait)(schema);
+      update.commit();
+      return Position;
+    };
+    const Position = load({ x: 1 });
+    const world = createWorld();
+    // What the plugin puts in place of world.spawn(Position({ x })), made before the edit.
+    const spawn = Position[$internal].createSpawner([Position, 'x']);
+    for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x });
+    load({ x: 1, y: 2 });
+    for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x, y: 2 });
+    world.destroy();
+  });
 });

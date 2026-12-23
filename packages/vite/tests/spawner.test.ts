@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { compileWith } from './compile';
 
-// The output writes columns directly only where development checks are off, so each mode loads a
-// copy of its own.
+// Development checks are fixed when the core loads, so each mode loads a copy of its own.
 it.each(['production', 'development'])('spawns the same entities in %s', async (mode) => {
   vi.stubEnv('NODE_ENV', mode);
   vi.resetModules();
@@ -75,38 +74,41 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
   expect(results[1]).toEqual(results[0]);
 });
 
-it('runs hooks and leaves no entity behind when a value throws', async () => {
-  vi.stubEnv('NODE_ENV', 'production');
-  vi.resetModules();
-  const core = await import('@koota/core');
-  const { app, code } = await compileWith(core)(`
+it.each(['production', 'development'])(
+  'runs hooks and leaves no entity behind when a value throws in %s',
+  async (mode) => {
+    vi.stubEnv('NODE_ENV', mode);
+    vi.resetModules();
+    const core = await import('@koota/core');
+    const { app, code } = await compileWith(core)(`
     import {createActions, trait} from 'koota'
     export const Health=trait({value:5}), Mana=trait({value:1})
     export const actions=createActions((world)=>({ spawn: (health)=>world.spawn(Health(health), Mana({ value: 2 })) }))
   `);
-  expect(code).toContain('createSpawner(');
-  const world = core.createWorld();
-  const { spawn } = app.actions(world);
-  spawn({ value: 1 });
-  const added: unknown[] = [];
-  const unsub = world.onAdd(app.Health, (entity) => {
-    added.push([entity.get(app.Health), entity.get(app.Mana)]);
-    entity.remove(app.Mana);
-  });
-  const entity = spawn({ value: 3 });
-  expect(added).toEqual([[{ value: 3 }, { value: 2 }]]);
-  expect(entity.has(app.Mana)).toBe(false);
-  unsub();
-  const broken = {
-    get value() {
-      throw new Error('no value');
-    },
-  };
-  expect(() => spawn(broken)).toThrow('no value');
-  expect(world.query(app.Health).length).toBe(2);
-  expect(spawn({ value: 4 }).get(app.Health)).toEqual({ value: 4 });
-  world.destroy();
-});
+    expect(code).toContain('createSpawner(');
+    const world = core.createWorld();
+    const { spawn } = app.actions(world);
+    spawn({ value: 1 });
+    const added: unknown[] = [];
+    const unsub = world.onAdd(app.Health, (entity) => {
+      added.push([entity.get(app.Health), entity.get(app.Mana)]);
+      entity.remove(app.Mana);
+    });
+    const entity = spawn({ value: 3 });
+    expect(added).toEqual([[{ value: 3 }, { value: 2 }]]);
+    expect(entity.has(app.Mana)).toBe(false);
+    unsub();
+    const broken = {
+      get value() {
+        throw new Error('no value');
+      },
+    };
+    expect(() => spawn(broken)).toThrow('no value');
+    expect(world.query(app.Health).length).toBe(2);
+    expect(spawn({ value: 4 }).get(app.Health)).toEqual({ value: 4 });
+    world.destroy();
+  }
+);
 
 it('follows traits to a module that imports packages but not the app', async () => {
   const core = await import('@koota/core');
@@ -129,4 +131,23 @@ it('follows traits to a module that imports packages but not the app', async () 
     expect(app.actions(world).spawn()).toEqual(['function']);
     world.destroy();
   }
+});
+
+it('rejects a required value left out in development', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const { app } = await compileWith(core)(`
+    import {createActions, required, trait} from 'koota'
+    export const Owner=trait({name:required(), level:1}), Tag=trait()
+    export const actions=createActions((world)=>({ spawn: (owner)=>world.spawn(Owner(owner), Tag) }))
+  `);
+  const world = core.createWorld();
+  const { spawn } = app.actions(world);
+  // The first spawn goes through world.spawn and the ones after it through the compiled spawner.
+  for (let i = 0; i < 3; i++)
+    expect(spawn({ name: 'a' }).get(app.Owner)).toEqual({ name: 'a', level: 1 });
+  expect(() => spawn({ level: 2 })).toThrow('REQUIRED_VALUE');
+  expect(world.query(app.Owner).length).toBe(3);
+  world.destroy();
 });

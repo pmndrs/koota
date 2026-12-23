@@ -1,4 +1,3 @@
-import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import type { Trait } from './types';
@@ -24,8 +23,8 @@ let siteId = 0;
  * unpack. It is no public API.
  *
  * World.spawn itself runs the first spawn in each world, which registers the traits. It also
- * takes a spawn that has to wait for a walk or a hook, one that places a trait stored by entity
- * id, and every spawn of a development build, which checks its input there.
+ * takes a spawn that has to wait for a walk or a hook and one that places a trait stored by
+ * entity id. Every build spawns this way, so development runs the code production does.
  */
 export function createSpawner(...terms: SpawnTerm[]) {
   const traits = terms.map((term) => (Array.isArray(term) ? term[0] : term));
@@ -47,9 +46,7 @@ export function createSpawner(...terms: SpawnTerm[]) {
     'internal',
     'traits',
     'site',
-    assertsEnabled
-      ? `return function (world${params}) { return ${spawn}; };`
-      : `return function (world${params}) {
+    `return function (world${params}) {
       var ctx = world[internal], compiled = ctx.spawnPlans.spawners[${site.id}];
       if (compiled && ctx.deferDepth === 0) return compiled(ctx${params});
       var entity = ${spawn};

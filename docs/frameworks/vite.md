@@ -256,7 +256,7 @@ A cursor passed to a helper, assigned to an alias or written through stays writa
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
 
-Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems. A development build reads the same way after it has checked that the entity exists, as `get` does.
+Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems. Development and production builds run the same optimized code for these reads, queries by target and spawns. Development assertions still apply to them, so a read of a destroyed entity or a spawn that leaves out a required value throws as it does in the code as written.
 
 ```ts
 entity.get(Stats)!.attack // reads one number and creates no record
@@ -271,9 +271,9 @@ A record that is returned, stored, passed on or written to is copied whole, as i
 
 A read stays as written where it could run before the module that holds it has. That is a `function` declaration which is exported, or called by another `function` declaration, in a module that imports a file with imports of its own. Another module in an import cycle can call such a function early. The same holds for a query by target, described next.
 
-A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target in production. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.
+A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.
 
-Spawning a fixed list of traits writes the values straight to storage in production, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written. A spawn that has to wait for a walk or a hook, or that places a sparse trait, still runs the regular way.
+Spawning a fixed list of traits writes the values straight to storage, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written. A spawn that has to wait for a walk or a hook, or that places a sparse trait, still runs the regular way.
 
 A standalone `forEach` can use `each` with read-only cursors, `Self` and an optional `Index` when it reads scalar fields from every record in a simple query and at least one record declares `.setStorage('table')`. This avoids changing iteration order when sparse records span multiple pages. It keeps explicit `entity.set()` calls so observers receive the same notifications at the same time.
 

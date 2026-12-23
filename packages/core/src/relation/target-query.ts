@@ -1,4 +1,3 @@
-import { assertsEnabled } from '../build-flags';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { TargetTerms } from '../query/types';
@@ -13,8 +12,8 @@ import type { Relation } from './types';
  * API.
  *
  * The terms are what the code names, in order. The object that had the query method takes them
- * itself when it is no world or the target is no entity, and in a development build, where the
- * world checks its input.
+ * itself when it is no world or the target is no entity. Every build looks a query up this way,
+ * so development runs the code production does.
  */
 export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Relation<Trait>) {
   return first
@@ -31,5 +30,5 @@ export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Re
 }
 
 function findContext(world: World, target: unknown): WorldContext | undefined {
-  return assertsEnabled || typeof target !== 'number' ? undefined : world[$internal];
+  return typeof target !== 'number' ? undefined : world[$internal];
 }

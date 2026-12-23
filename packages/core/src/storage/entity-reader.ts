@@ -22,8 +22,8 @@ type Reader = (entity: Entity) => unknown;
  * It answers only for what it finds. Anything else goes to the code as it was written, which then
  * throws or answers as it would without the plugin: a receiver that is no entity, a trait no world
  * uses yet and an entity that lacks the trait. When the code takes undefined for an entity that
- * lacks the trait, that is common enough to answer here. A development build reads the same way
- * after it has checked the entity, so both builds run the same code.
+ * lacks the trait, that is common enough to answer here. Every build reads this way, and
+ * assertions add the check of the entity that get makes.
  *
  * The stores are read from the trait on each call, since the reader is made before any world
  * registers the trait and a world can move the trait later. Each reader is a function of its own,
@@ -61,12 +61,13 @@ export function createEntityReader(
   // larger copy is written once, so the function stays small enough to inline.
   const single = !result.includes(',');
   const use = (store: string) => (single ? copy(store) : `store = ${store};`);
-  // A development build checks the handle as get does. A hot edit can give the trait other fields
-  // than the ones read here, and the code as written reads those.
-  const checks = assertsEnabled
-    ? `if (context.schemaId !== ${context.schemaId}) return written(entity);
-      alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);`
-    : '';
+  // A hot edit can give a trait that takes them other fields than the ones read here, and the code
+  // as written reads those. With assertions on, the handle is checked as get checks it.
+  const edited =
+    context.schemaId === undefined
+      ? ''
+      : `if (context.schemaId !== ${context.schemaId}) return written(entity);`;
+  const alive = assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : '';
   return compileFunction(
     'context',
     'mask',
@@ -77,7 +78,8 @@ export function createEntityReader(
     `// ${trait.id} ${names.join()} ${element ?? ''}
     return function (entity) {
       if (typeof entity !== 'number') return written(entity);
-      ${checks}
+      ${edited}
+      ${alive}
       var p = (entity << 8) >>> 18, o = entity & 1023;
       var sparse = context.sharedStore, tables = context.tableStore, store;
       if (sparse !== undefined && (mask.table[p][o << 2] & mask.bit) !== 0) {
