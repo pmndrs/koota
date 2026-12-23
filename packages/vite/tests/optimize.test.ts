@@ -507,3 +507,35 @@ it('keeps mutable cursors writable across aliases, function calls and returned v
   expect(e.get(app.P)).toEqual({ x: 4, xy: [3, 0] });
   world.destroy();
 });
+
+it('optimizes a function typed to take a World as it does a system', async () => {
+  const source = `
+    import {type World, createWorld, trait} from 'koota'
+    export const P=trait({x:1}), V=trait({x:2})
+    export const world=createWorld()
+    world.spawn(P, V)
+    // A function declaration can run before the statements ahead of it.
+    export const early=move(world)
+    export function move(world: World) {
+      let total=0
+      world.query(P, V).each((p, v)=>{ p.x+=v.x; total+=p.x })
+      return total
+    }
+    export const twice=(world: World)=>{ world.query(P, V).each((p, v)=>{ p.x+=v.x*2 }) }
+    export function untyped(game: { query: World['query'] }) { return game.query(P, V).length }
+  `;
+  const results = [];
+  for (const optimize of [false, true]) {
+    const { app, code } = await compile(source, undefined, optimize);
+    // Each typed function makes its query once. The other function is left as written.
+    expect(code.match(/\.createQuery\b/g) ?? []).toHaveLength(optimize ? 2 : 0);
+    expect(code).toContain('game.query(P, V)');
+    const changes: number[] = [];
+    app.world.onChange(app.V, () => changes.push(1));
+    app.twice(app.world);
+    results.push([app.early, app.move(app.world), app.untyped(app.world), changes.length]);
+    app.world.destroy();
+  }
+  expect(results[0]).toEqual([3, 9, 1, 0]);
+  expect(results[1]).toEqual(results[0]);
+});

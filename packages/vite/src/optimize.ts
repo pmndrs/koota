@@ -4,7 +4,13 @@ import { walk } from 'estree-walker';
 import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
-import { definition, importedDefinitions, importsLeaves, namedFunctions } from './definitions.ts';
+import {
+  definition,
+  importedDefinitions,
+  importsLeaves,
+  namedFunctions,
+  worldFunctions,
+} from './definitions.ts';
 import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from './imports.ts';
 import { inspectGet } from './reads.ts';
@@ -192,13 +198,23 @@ export async function optimizeSystems(
 
   const analysis = { known, handed, variables, parents, projected };
 
+  /**
+   * Whether the function being read is a declaration. One can be called before the statements
+   * ahead of it have run, so what it lifts is made by its first use and not ahead of it.
+   */
+  let hoisted = false;
+
   /** Makes a value once, ahead of the statement at start, and returns its name. */
   function liftTo(start: number, value: string) {
-    let name = keys.get(value);
+    const key = hoisted ? `${start} ${value}` : value;
+    let name = keys.get(key);
     if (!name) {
       name = prefix + sequence++;
-      output.appendLeft(start, `\nconst ${name} = ${value};\n`);
-      keys.set(value, name);
+      if (hoisted) {
+        output.appendLeft(start, `\nvar ${name};\n`);
+        name = `(${name} ??= ${value})`;
+      } else output.appendLeft(start, `\nconst ${name} = ${value};\n`);
+      keys.set(key, name);
     }
     return name;
   }
@@ -460,6 +476,13 @@ export async function optimizeSystems(
       )
         return;
       const name = prefix + sequence++;
+      if (hoisted) {
+        // The callback stays where it is and is made by the first call.
+        output.appendLeft(start, `\nvar ${name};\n`);
+        output.appendLeft(callback.start, `(${name} ??= `);
+        output.appendRight(callback.end, ')');
+        return;
+      }
       output.appendLeft(callback.start, name);
       output.prependRight(callback.start, `const ${name} = `);
       output.appendLeft(callback.end, ';\n');
@@ -599,6 +622,11 @@ export async function optimizeSystems(
     if (factory !== 'system' && factory !== 'createActions') return;
     const run = value.arguments[0];
     if (run?.type !== 'ArrowFunctionExpression' && run?.type !== 'FunctionExpression') return;
+    optimize(run, factory === 'system', start);
+  }
+
+  /** Optimizes a function that is given a world: a system, a set of actions or a plain function. */
+  function optimize(run: Run, isSystem: boolean, start: number) {
     const world = worldOf(run);
     // Direct eval cannot be proven safe by identifier resolution.
     if (!world || /\beval\b/.test(text(run))) return;
@@ -611,7 +639,7 @@ export async function optimizeSystems(
       },
     });
     // Neither can lexical receiver state, once a callback moves out of the system.
-    if (factory === 'system' && !/\b(this|super|arguments)\b|new\s*\.\s*target/.test(text(run)))
+    if (isSystem && !/\b(this|super|arguments)\b|new\s*\.\s*target/.test(text(run)))
       system(run, world, start);
   }
 
@@ -640,7 +668,17 @@ export async function optimizeSystems(
   }
 
   const functions = namedFunctions(program);
+  // A function typed to take a World is read as a system is, with no system() around it.
+  const plain = await worldFunctions(id);
+  const takesWorld = (run: Run | FunctionDeclaration, name: string) =>
+    plain.has(name) && !run.async && !run.generator;
   for (const statement of program.body) {
+    const declaration = declared(statement as unknown as Node);
+    if (declaration?.id && takesWorld(declaration, declaration.id.name)) {
+      hoisted = true;
+      optimize(declaration as unknown as Run, true, statement.start);
+      hoisted = false;
+    }
     if (
       statement.type === 'ExportDefaultDeclaration' &&
       statement.declaration.type === 'CallExpression'
@@ -648,8 +686,12 @@ export async function optimizeSystems(
       candidate(statement.declaration, statement.start);
     const node = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
     if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
-    for (const { id, init } of node.declarations)
-      if (init && id.type === 'Identifier') candidate(init, statement.start);
+    for (const { id, init } of node.declarations) {
+      if (!init || id.type !== 'Identifier') continue;
+      const run = init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression';
+      if (run && takesWorld(init, id.name)) optimize(init, true, statement.start);
+      else candidate(init, statement.start);
+    }
     node.declarations.forEach(({ id, init }, index) => {
       if (!init || id.type !== 'Identifier') return;
       const value = definition(init, imports, functions);

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { ESTree, Rolldown } from 'vite';
+import { parseSync, type ESTree, type Rolldown } from 'vite';
 import { kootaImports } from './imports.ts';
 
 export type Definition = {
@@ -295,4 +295,63 @@ export async function importedDefinitions(
     })
   );
   return result;
+}
+
+/**
+ * The functions at the top of a TypeScript file whose first parameter is typed as Koota's World.
+ * The type is gone from the code a plugin is given, so the file is read as it is written. A file
+ * in JavaScript names none.
+ */
+export async function worldFunctions(id: string) {
+  const names = new Set<string>();
+  const file = id.split('?')[0];
+  if (!/\.[cm]?tsx?$/.test(file)) return names;
+  const source = await readFile(file, 'utf8').catch(() => '');
+  if (!source.includes('World')) return names;
+  let program: ESTree.Program;
+  try {
+    program = parseSync(file, source).program;
+  } catch {
+    return names;
+  }
+  const types = new Set<string>();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || node.source.value !== 'koota') continue;
+    for (const spec of node.specifiers)
+      if (
+        spec.type === 'ImportSpecifier' &&
+        spec.imported.type === 'Identifier' &&
+        spec.imported.name === 'World'
+      )
+        types.add(spec.local.name);
+  }
+  if (!types.size) return names;
+  const takesWorld = (node: ESTree.Node | null | undefined) => {
+    if (
+      node?.type !== 'FunctionDeclaration' &&
+      node?.type !== 'ArrowFunctionExpression' &&
+      node?.type !== 'FunctionExpression'
+    )
+      return false;
+    const type = node.params[0]?.type === 'Identifier' && node.params[0].typeAnnotation;
+    if (!type) return false;
+    const reference = type.typeAnnotation;
+    return (
+      reference.type === 'TSTypeReference' &&
+      !reference.typeArguments &&
+      reference.typeName.type === 'Identifier' &&
+      types.has(reference.typeName.name)
+    );
+  };
+  for (const statement of program.body) {
+    const node =
+      statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
+        ? statement.declaration
+        : statement;
+    if (node?.type === 'FunctionDeclaration' && node.id && takesWorld(node)) names.add(node.id.name);
+    if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
+    for (const { id, init } of node.declarations)
+      if (id.type === 'Identifier' && init && takesWorld(written(init))) names.add(id.name);
+  }
+  return names;
 }
