@@ -564,3 +564,44 @@ it('reads an element of a long tuple with at', async () => {
     world.destroy();
   }
 });
+
+it('reads and writes a tuple element by a written index with no index check', async () => {
+  const source = `
+    import {system,trait,f32,createChanged} from 'koota'
+    export const P=trait({xy:f32([1,2]),wide:f32([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19])})
+    export const V=trait({xy:[3,4]})
+    const Changed=createChanged()
+    export const step=system(world=>{
+      world.query(Changed(P)).length
+      const results=[]
+      world.query(P,V).each((p,{xy:v})=>{
+        const a=p.xy, {wide}=p
+        a.set(0,a.at(0)+v.at(1))
+        p.xy.set(1, p.xy.at(1) * 2)
+        wide.set(19,wide.at(18)+p.wide.at(0))
+        results.push(a.at(0),a.at(1),wide.at(19),a.set(1,a.at(1)))
+        for(let i=0;i<2;i++) a.set(i,a.at(i)+1)
+        try{a.at(2)}catch{results.push('outside')}
+      })
+      results.push(world.query(Changed(P)).length)
+      return results
+    })
+  `;
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) {
+      expect(code).toContain('a.$0 = a.$0 + v.$1');
+      expect(code).toContain('p.xy.$1 = p.xy.$1 * 2');
+      expect(code).toContain('wide.$set(19, wide.$at(18) + p.wide.$at(0))');
+      // A result that is used, an index that varies and an index outside the tuple stay.
+      expect(code).toContain('a.set(1, a.$1)');
+      expect(code).toContain('a.set(i, a.at(i) + 1)');
+      expect(code).toContain('a.at(2)');
+    }
+    const world = core.createWorld();
+    const entity = world.spawn(app.P, app.V);
+    expect(app.step(world)).toEqual([5, 4, 18, undefined, 'outside', 1]);
+    expect(entity.get(app.P).xy).toEqual([6, 5]);
+    world.destroy();
+  }
+});

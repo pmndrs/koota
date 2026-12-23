@@ -256,6 +256,8 @@ A cursor passed to a helper, assigned to an alias or written through stays writa
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
 
+In an `each` callback, `position.xy.at(0)` and `position.xy.set(0, x)` with an index written out compile to `position.xy.$0`, so development skips the index check as production does. Writes still report changes. An index that varies, or one outside the tuple, stays as written.
+
 Reading a trait from any other entity copies only what the code around it uses. This applies in every function, not only in systems. Development and production builds run the same optimized code for these reads, queries by target and spawns. Development assertions still apply to them, so a read of a destroyed entity or a spawn that leaves out a required value throws as it does in the code as written.
 
 ```ts

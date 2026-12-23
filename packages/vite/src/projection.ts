@@ -3,6 +3,7 @@ import type { Node } from 'estree';
 import type MagicString from 'magic-string';
 import type { ESTree } from 'vite';
 import type { Definition } from './definitions.ts';
+import { leanElements } from './elements.ts';
 
 type Parents = WeakMap<Node, Node>;
 
@@ -298,8 +299,11 @@ export function projectReads(
     prefix,
     inputs,
     shared,
+    elements,
   }: {
     prefix?: string;
+    /** Rewrite at and set with a written index to the form with no index check. */
+    elements?: boolean;
     /** Gets each term the callback only reads, with what that takes its fields for. */
     inputs?: Map<ESTree.Argument, Needs>;
     /** The callback has a name, so other code may call it and its body stays as written. */
@@ -335,6 +339,7 @@ export function projectReads(
     position += places;
   }
 
+  if (elements) leanElements(output, callback, slots, parents, variables);
   const table = [...slots.keys()].some((info) => info.table);
   const owner = entity?.type === 'Identifier' ? variables.get(entity) : undefined;
   const replacements = new Map<Node, string>();

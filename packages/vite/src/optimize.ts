@@ -452,6 +452,7 @@ export async function optimizeSystems(
         projectReads(output, callback, projection(source.arguments), analysis, {
           inputs: owned ? inputs : undefined,
           shared: !direct,
+          elements: true,
         });
       if (
         direct &&
