@@ -165,7 +165,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A packed tuple has one fixed length and holds at least one number, bigint, string or boolean. Neither the tuple nor its elements can be `null` or `undefined`. In TypeScript, use a type such as `[number, number]` for a pair. For a variable-length array, use a factory such as `trait({ points: (): number[] => [] })`.
+Tuples are nonempty, fixed-length lists of numbers, bigints, strings or booleans. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
 
 > [!NOTE]
 > A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Every number written to a mixed tuple allocates, which is fine for data read and set through entities but slow in tight loops. Development builds [warn](../advanced/asserts.md#warnings) about it. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.
