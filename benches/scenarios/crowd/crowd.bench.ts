@@ -1,5 +1,9 @@
 /**
- * Fragmentation: hot and steady traits on entities scattered over many trait sets.
+ * Many independent flags that change on entities with data.
+ *
+ * Dimensions: light and hot data, varied and dynamic traits, no links, headless.
+ * Axes tested: none of the profile. The pinned controls check the storage Koota picks for the
+ * flags.
  *
  * Every agent holds six data traits for life and is moved every frame. Each agent also holds one
  * of three states and may be selected, grounded, visible and under any of four status effects,

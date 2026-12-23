@@ -1,5 +1,9 @@
 /**
- * Hot and steady: many reads by entity and no structural changes.
+ * Many scattered reads by entity.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, no links, headless.
+ * Axes tested: none on its own. It shows the cost of a read by entity at scale, and its rows
+ * compare the ways to read.
  *
  * A gas system as a particle simulation writes it. Particles are grouped by the cell they sit in,
  * then each reads the position of every particle in the 27 cells around it and the velocity of

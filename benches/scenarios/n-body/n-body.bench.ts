@@ -1,5 +1,9 @@
 /**
- * Hot and steady: many mutations and few structural changes.
+ * Bulk numeric data that is steady and written in columns.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, no links, headless.
+ * Axes tested: none on its own. It shows the cost of a row at scale, and its rows compare `each`
+ * with `tables()`.
  *
  * Every body reads every other body's position and writes its own acceleration. Nothing is
  * spawned, destroyed, added or removed while it is measured.

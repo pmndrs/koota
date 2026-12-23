@@ -1,9 +1,14 @@
 /**
- * Cold and dynamic: few mutations and many structural changes. Presence is the data.
+ * State kept as tags and targets. Presence is the data.
+ *
+ * Dimensions: light and cold data, uniform and dynamic traits, one target that is rewired,
+ * headless.
+ * Axes tested: traits from uniform to varied (12 kinds).
  *
  * Agents hold one of three states as a tag, some are selected, and some target another agent
- * through a relation. At the app size there are 512 agents. A frame moves 32 to their next state,
- * selects 8, retargets 16 and then reads who is in which state. No field is written, so a change has no value to move.
+ * through a relation. At the app size there are 512 agents. A frame moves 32 to their next
+ * state, selects 8, retargets 16 and then reads who is in which state. No field is written, so a
+ * change has no value to move.
  *
  * The second group gives each agent two traits it keeps for life that spread the agents over 12
  * kinds, so its difference to the first is the cost of fragmentation.

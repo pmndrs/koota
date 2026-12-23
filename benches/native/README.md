@@ -1,6 +1,6 @@
 # Native comparison
 
-The scenarios [movement](../scenarios/movement/movement.bench.ts), [actor parts](../scenarios/actor-parts/actor-parts.bench.ts), [squads](../scenarios/squads/squads.bench.ts), [inventory](../scenarios/inventory/inventory.bench.ts) and [ownership](../scenarios/ownership/ownership.bench.ts) written for Flecs 4.2.0 and Bevy ECS 0.20.1, to compare what relations and fragmentation cost each engine. See [what each scenario covers](../scenarios/assumptions.md#what-each-scenario-covers) for what each one is for.
+The scenarios [movement](../scenarios/movement/movement.bench.ts), [actor parts](../scenarios/actor-parts/actor-parts.bench.ts), [squads](../scenarios/squads/squads.bench.ts), [inventory](../scenarios/inventory/inventory.bench.ts) and [ownership](../scenarios/ownership/ownership.bench.ts) written for Flecs 4.2.0 and Bevy ECS 0.20.1, to compare what relations and fragmentation cost each engine. See [the scenarios](../scenarios/assumptions.md#the-scenarios) for what each one is for.
 
 ```sh
 cd benches/native

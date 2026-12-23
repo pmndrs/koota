@@ -1,6 +1,9 @@
 /**
  * A cold world behind a mounted list: many subscriptions that are held and few that fire.
  *
+ * Dimensions: light and cold data, uniform and steady traits, no links, headless and reactive.
+ * Axes tested: projection, from headless to reactive, with subscriptions that stay.
+ *
  * This is the plain app with Koota as its state. A list shows every file, and each row follows
  * its file the way the framework hooks do, with useTrait for the file and its progress and useHas
  * for its two flags. A footer counts the selection with a query. At the app size there are 512

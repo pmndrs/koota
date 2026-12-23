@@ -1,6 +1,10 @@
 /**
- * Cold and steady, through a relation: few mutations and few structural changes. It is read by
- * entity, now and then, as an interface or an event handler does.
+ * Items and owners that are looked up from each other, as an interface or an event handler does.
+ *
+ * Dimensions: light and cold data, uniform and steady traits, one parent that is fixed,
+ * headless.
+ * Axes tested: links from none to one parent (the field control) and traits from uniform to
+ * varied (12 kinds).
  *
  * Items belong to an owner. At the app size there are 512 items and 32 owners. A frame looks up
  * the owner of 128 items and reads a value from both, lists the items of 4 owners and reads each

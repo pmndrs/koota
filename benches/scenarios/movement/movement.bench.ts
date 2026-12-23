@@ -1,5 +1,9 @@
 /**
- * Hot and steady, on an entity's own traits: many mutations and no structural changes.
+ * Every entity moves every frame.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, no links, headless.
+ * Axes tested: data from cold to hot (1 in 16 moves) and traits from uniform to varied (12
+ * kinds).
  *
  * Every entity swings on a spring and is drawn. A frame pulls each velocity toward the origin,
  * moves each position by it and copies the position to a transform, which is an object as the mesh

@@ -1,11 +1,15 @@
 /**
- * Dynamic data on steady entities: values that come and go on entities that live on.
+ * Short lived data that comes and goes on entities that live on.
+ *
+ * Dimensions: heavy and hot data, uniform and dynamic traits, no links, headless.
+ * Axes tested: none of the profile. The pinned controls check the storage Koota picks for the
+ * tweens.
  *
  * Every element holds six data traits for life and is drawn every frame. An interaction starts a
  * tween on an element: a slide, a fade, a grow or a spin. Each is a data trait that holds its
- * step and the frames it has left. A tween runs for eight frames and is then removed. At the
- * app size there are 512 elements. A frame starts 8 tweens of each kind, advances the 64 of each kind that are
- * running, removes the 8 of each that finish and draws every element.
+ * step and the frames it has left. A tween runs for eight frames and is then removed. At the app
+ * size there are 512 elements. A frame starts 8 tweens of each kind, advances the 64 of each
+ * kind that are running, removes the 8 of each that finish and draws every element.
  *
  * The kinds are independent, so an element passes through any of sixteen sets of traits. This is
  * the shape that favours storing data by entity id: the data is short lived, few entities hold

@@ -1,5 +1,10 @@
 /**
- * A graph with many links per entity that keeps being rewired, projected by nothing.
+ * A graph with many links per entity that keeps being rewired.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, 6 links each that are rewired,
+ * headless.
+ * Axes tested: links from none to many (the list control) and links from fixed to rewired
+ * (settled and scattered).
  *
  * This is the boids example without its spatial search. Every boid links to 6 others. A frame
  * hands every boid its new neighbors and changes the links that differ, then three walks steer

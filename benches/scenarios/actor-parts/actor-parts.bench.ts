@@ -1,5 +1,9 @@
 /**
- * Hot and steady, through a relation: many mutations and no structural changes.
+ * Parts that follow the actor they belong to.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, one parent that is fixed, headless.
+ * Axes tested: links from none to one parent (the field control) and traits from uniform to
+ * varied (12 kinds).
  *
  * Every actor is a small family of 7 parts, as a character with attachments is. At the app size
  * there are 64 actors and 448 parts. A frame moves every actor, places every part from the actor

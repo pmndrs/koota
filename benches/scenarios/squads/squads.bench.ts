@@ -1,5 +1,10 @@
 /**
- * Hot and dynamic, through a relation: many mutations and many structural changes.
+ * Units that steer by their squad and change squad now and then.
+ *
+ * Dimensions: light and hot data, uniform and steady traits, one parent that is rewired,
+ * headless.
+ * Axes tested: links from none to one parent (the field control) and traits from uniform to
+ * varied (12 kinds).
  *
  * Every unit belongs to a squad. A frame moves 1 unit in 32 to another squad, advances the rally
  * point of every squad, steers every unit toward the rally point of its own squad, moves every

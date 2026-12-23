@@ -1,5 +1,9 @@
 /**
- * Hot and dynamic: many mutations and many structural changes.
+ * Entities that are born and die while all of them move.
+ *
+ * Dimensions: light and hot data, uniform and dynamic traits, no links, headless.
+ * Axes tested: traits from steady to dynamic (steady), data from light to heavy (heavy) and
+ * traits from uniform to varied (12 kinds).
  *
  * Particles are born and die every frame while every live one moves. Some are set alight for a
  * few frames, which adds a data trait to a live entity and removes it again. A particle lives for

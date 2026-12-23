@@ -1,5 +1,10 @@
 /**
- * One app behind three front ends: headless, polled and reactive.
+ * One app behind three front ends.
+ *
+ * Dimensions: heavy and hot data, uniform and dynamic traits, one parent in order, every
+ * projection.
+ * Axes tested: projection, from headless to polled and to reactive, with subscriptions that come
+ * and go.
  *
  * This is the cards example with a table full of hands. Hands hold 8 cards each in order. A frame
  * picks up 1 card in 64 and moves it to another slot of its hand, changes the cost of another 1

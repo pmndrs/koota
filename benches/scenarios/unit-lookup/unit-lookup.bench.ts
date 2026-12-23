@@ -1,10 +1,14 @@
 /**
- * Cold and steady: few mutations and few structural changes. It is read by entity, now and then.
+ * Entities that are read one at a time, now and then, and never walked.
  *
- * At the app size there are 512 units. They carry stats that never change and a few carry a shield. A frame
- * resolves 128 hits by looking up the attacker and the target, writes the health of 2 units and
- * gives or takes a shield from 1. The second group spreads the units over 12 kinds. A lookup by
- * entity should not notice, so the two are expected to stay equal.
+ * Dimensions: light and cold data, uniform and steady traits, no links, headless.
+ * Axes tested: traits from uniform to varied (12 kinds), which a read by entity is expected not
+ * to notice.
+ *
+ * At the app size there are 512 units. They carry stats that never change and a few carry a
+ * shield. A frame resolves 128 hits by looking up the attacker and the target, writes the health
+ * of 2 units and gives or takes a shield from 1. The second group spreads the units over 12
+ * kinds. A lookup by entity should not notice, so the two are expected to stay equal.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld } from 'koota';

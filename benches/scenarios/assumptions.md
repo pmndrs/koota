@@ -54,49 +54,9 @@ Limits of the survey:
 
 So the numbers are a floor on app size. Assumption 5 is set above the survey's median for that reason.
 
-## How the scenarios follow them
-
-Each scenario has the size of the common app, except one that breaks the assumptions on purpose. Every scenario runs as an app would write it, with no storage declared, as assumption 10 says. No scenario pins storage.
-
-Some scenarios carry controls, which run the same work another way and are tagged `@control`. One kind writes a link as a plain field or list. The other, tagged `@pinned`, pins the storage of the traits that come and go. A control explains a scenario and is not a regression test itself.
-
-```sh
-pnpm bench scenarios/ --no-controls   # the scenarios alone
-pnpm bench scenarios/ '@control'      # the controls alone
-pnpm bench scenarios/crowd            # a scenario beside its controls
-```
-
-| Scenario     | Size               | What a frame does                                                                              |
-| ------------ | ------------------ | ---------------------------------------------------------------------------------------------- |
-| Movement     | 512 entities       | Every entity gets a new velocity, position and transform                                       |
-| Actor parts  | 64 actors          | Every actor moves, its 7 parts follow it and its bounds are fitted around them                 |
-| Crowd        | 512 agents         | Flags change on a few agents, every agent moves, three walks pick agents by a flag             |
-| Agent states | 512 agents         | State tags, a selection tag and a relation change, then walks count who is in which state      |
-| Particles    | 240 alive          | 16 born, 16 destroyed, a data trait comes and goes on 8, every particle moves                  |
-| Tweens       | 512 elements       | 32 data traits start and 32 finish, four walks advance the 256 running, every element is drawn |
-| Unit lookup  | 512 units          | 128 hits looked up by entity, 2 writes, 1 trait added or removed                               |
-| Scene graph  | 512 nodes          | A few nodes change and their totals pass down a hierarchy                                      |
-| Squads       | 512 units          | 16 units change squad, every unit steers by its squad and each squad resupplies its members    |
-| Inventory    | 512 items          | 16 items change owner, 8 are replaced, a chest of 16 is replaced and 8 owners are listed       |
-| Ownership    | 512 items          | The owner of 128 items and the items of 4 owners looked up, 2 writes, 1 item changes owner     |
-| Flock        | 512 boids          | Every boid gets its neighbors, 8 or 32 links change, three walks read them and one moves       |
-| Card table   | 512 cards          | Cards are dragged, reordered, changed and replaced, every hand lays out its 8 cards            |
-| Skirmish     | About 410 entities | Enemies chase and avoid, players shoot, 8 entities spawn and 8 are destroyed                   |
-| Sandbox      | 512 entities       | 36 characters move among 459 blocks, 4 blocks are replaced, a player changes items             |
-| Cold UI      | 512 files          | 4 files are edited, the selection moves, 16 files sync and a list of rows listens to all of it |
-| N-body       | 2,000 bodies       | Every body reads every other body, four million pairs, in a world churned beforehand           |
-| Dungeon      | 512 entities       | 20 kinds move, sync and draw, a tag changes on 16, 1 is replaced and 32 are read by entity     |
-| Neighbors    | 512 particles      | Particles are grouped by cell and each reads about 50 neighbors by entity                      |
-
-N-body is the large one. It is bulk numeric data of the kind an app usually keeps out of the world, and it is here to show what each design does when one does not. Its group carries the `@large` tag. Read its result as the case where layout matters, and do not take it as the common one. Its world is churned before the bodies are spawned: 6,000 entities are spawned and 4,000 of them destroyed in no order. A steady scenario should be steady after the app has run for a while. Spawned in id order and measured at once, every design reads its data front to back and the layouts cannot be told apart.
-
-Neighbors is the gas of a particle simulation. Each particle reads about 50 others by entity, scattered by id but close in time, and writes its own state. Its rows compare `entity.get` and `world.get` with a reused record against `view.get`.
-
-A scenario imports its traits from its own `traits.ts`, as an app does. V8 treats a trait declared at the top of the file that reads it as a constant and inlines reads through it, which an imported trait never gets.
-
 ## App profiles
 
-An app is a simulation, which walks its world every frame, and often a front end that projects it. Four dimensions describe one. The first three each ask how much there is and how often it changes.
+An app is a simulation, which changes its world every frame, and often a front end that projects it. Four dimensions describe one. The first three each ask how much there is and how often it changes.
 
 | Dimension      | How much                                    | How it changes                                                |
 | -------------- | ------------------------------------------- | ------------------------------------------------------------- |
@@ -105,98 +65,126 @@ An app is a simulation, which walks its world every frame, and often a front end
 | **Links**      | None, one parent or many, by links per node | Fixed or rewired                                              |
 | **Projection** | Headless, polled or reactive                | A polled front end walks the world and a reactive one is told |
 
-Fragmentation is not a dimension. It is what an engine makes of varied traits and links, so the benches measure it. The storage of a trait is not one either. Koota picks it from how the traits behave, so a scenario sets the behavior and never the storage. How a link is written is not one either. It can be a relation or a plain field, and the plain field is the control.
+Three things are not dimensions:
 
-This is a profile to describe an app with and not a grid to fill. These are the example apps, read from source. An entity counts as heavy above 10 fields.
+- **Fragmentation** is what an engine makes of varied traits and links, so the benches measure it.
+- **Storage** is picked by Koota from how the traits behave. A scenario sets the behavior and never the storage.
+- **How a link is written**, as a relation or a plain field. The plain field is the control.
 
-| App             | Data        | Traits           | Links                               | Projection |
-| --------------- | ----------- | ---------------- | ----------------------------------- | ---------- |
-| N-body          | Light, hot  | Uniform, steady  | None                                | Polled     |
-| Boids           | Light, hot  | Uniform, steady  | Up to 7 each, rewired a few a frame | Polled     |
-| Party particles | Heavy, hot  | Uniform, dynamic | None                                | Polled     |
-| React 120       | Heavy, hot  | Uniform, steady  | None                                | Reactive   |
-| Cards           | Heavy, hot  | Uniform, steady  | One parent in order, mostly fixed   | Reactive   |
-| Revade          | Heavy, hot  | Varied, dynamic  | One target, rewired by spawns       | Reactive   |
-| Minecraft-like  | Heavy, cold | Varied, dynamic  | Several kinds of one, mostly fixed  | Reactive   |
+A profile describes an app and is not a grid to fill. These are the example apps, read from source. An entity counts as heavy above 10 fields.
 
-Every example also runs headless. The reactive ones use hooks for what exists and what it is, and still copy positions with a walk each frame.
+| App             | Data        | Traits           | Links                               | Projection | Scenario   |
+| --------------- | ----------- | ---------------- | ----------------------------------- | ---------- | ---------- |
+| N-body          | Light, hot  | Uniform, steady  | None                                | Polled     | N-body     |
+| Boids           | Light, hot  | Uniform, steady  | Up to 7 each, rewired a few a frame | Polled     | Flock      |
+| Party particles | Heavy, hot  | Uniform, dynamic | None                                | Polled     | Particles  |
+| React 120       | Heavy, hot  | Uniform, steady  | None                                | Reactive   | Card table |
+| Cards           | Heavy, hot  | Uniform, steady  | One parent in order, mostly fixed   | Reactive   | Card table |
+| Revade          | Heavy, hot  | Varied, dynamic  | One target, rewired by spawns       | Reactive   | Skirmish   |
+| Minecraft-like  | Heavy, cold | Varied, dynamic  | Several kinds of one, mostly fixed  | Reactive   | Sandbox    |
 
-## What each scenario covers
+The plain app with Koota as its state is cold and reactive, which is the shape of cold UI. Flock and skirmish leave out the search for neighbors, and skirmish and sandbox leave out the front ends of their apps.
 
-The counts are per frame at the app size, taken from the running benches.
+## The scenarios
 
-| Scenario     | Data        | Traits          | Links                | What it loads                                                             |
-| ------------ | ----------- | --------------- | -------------------- | ------------------------------------------------------------------------- |
-| Movement     | Light, hot  | Steady          | None                 | Three walks over every row, one of them into objects                      |
-| Particles    | Light, hot  | Dynamic         | None                 | 16 spawns, 16 destroys and a data trait on and off 8 live rows            |
-| Agent states | Light, cold | Dynamic         | One target, rewired  | 80 tags and 32 targets change, then walks pick by them                    |
-| Unit lookup  | Light, cold | Steady          | None                 | 406 reads by entity and no walk                                           |
-| Actor parts  | Light, hot  | Steady          | One parent, fixed    | 448 reads of a target and 64 queries of 7 sources each                    |
-| Squads       | Light, hot  | Steady          | One parent, rewired  | 16 targets change under 32 queries that are read every frame              |
-| Inventory    | Light, cold | Dynamic         | One parent, rewired  | 16 targets change, 8 items respawn and a target takes 16 along            |
-| Ownership    | Light, cold | Steady          | One parent, fixed    | 128 lookups of a target and 4 lists of sources                            |
-| Flock        | Light, hot  | Steady          | 6 each, rewired      | 3,072 links compared, 8 or 32 of them changed and all read 3 times        |
-| Card table   | Heavy, hot  | Dynamic         | One parent, in order | The same app headless, polled and reactive                                |
-| Skirmish     | Heavy, hot  | Varied, dynamic | One target, rewired  | 8 spawned, 8 destroyed and 6 links under 9 walks that also read by entity |
-| Sandbox      | Heavy, cold | Varied, dynamic | Five kinds of one    | 500 reads by entity, a state machine, small queries, 4 blocks replaced    |
-| Cold UI      | Light, cold | Steady          | None                 | 4,096 listeners held, of which 27 hear of a change                        |
+A scenario is written as an app would write it. It has the size of the common app, declares no storage and imports its traits from its own `traits.ts`. Every count below is per frame at 512 entities. The head of each bench file names its dimensions and the axes it tests.
 
-### What each difference means
+**One profile each.** Each sits in one place on the dimensions and carries the groups that isolate an axis.
 
-A scenario on its own says that something got slower. Two of its groups that differ in one thing say what. Every row here changes one thing, except that a plain field also changes how the frame finds its entities, so a link is compared with what an app would write without it.
+| Scenario     | Data        | Traits  | Links               | A frame                                                                   |
+| ------------ | ----------- | ------- | ------------------- | ------------------------------------------------------------------------- |
+| Movement     | Light, hot  | Steady  | None                | Three walks write every entity                                            |
+| Particles    | Light, hot  | Dynamic | None                | 16 spawn, 16 are destroyed, a trait comes and goes on 8, all move         |
+| Agent states | Light, cold | Dynamic | One target, rewired | 80 tags and 32 targets change, then walks count who is in which state     |
+| Unit lookup  | Light, cold | Steady  | None                | 128 hits are looked up by entity, 2 writes, no walk                       |
+| Actor parts  | Light, hot  | Steady  | One parent, fixed   | 448 parts follow their actor and 64 actors fit their bounds around them   |
+| Squads       | Light, hot  | Steady  | One parent, rewired | 16 units change squad, every unit steers by its squad, 32 squads resupply |
+| Inventory    | Light, cold | Dynamic | One parent, rewired | 16 items change owner, 8 are replaced, a chest takes its 16 items along   |
+| Ownership    | Light, cold | Steady  | One parent, fixed   | The owner of 128 items and the items of 4 owners are looked up            |
+| Flock        | Light, hot  | Steady  | 6 each, rewired     | Every boid compares its links, 8 or 32 change, three walks read them      |
 
-| Axis                       | Compare                                                                         | Frame time, 512 entities |
-| -------------------------- | ------------------------------------------------------------------------------- | ------------------------ |
-| Data, light to heavy       | Particles heavy with particles                                                  | 1.2x                     |
-| Data, cold to hot          | Movement one kind with 1 in 16 moves                                            | 6x                       |
-| Traits, uniform to varied  | 12 kinds with one kind, or with the plain group of agent states and unit lookup | 1.0x to 1.4x             |
-| Traits, steady to dynamic  | Particles with particles steady                                                 | 5x                       |
-| Links, none to one or many | Relation with field, or with list in flock                                      | 0.7x to 2.5x             |
-| Links, fixed to rewired    | Flock scattered with flock settled                                              | 1.3x                     |
-| Projection, hot            | Polled and reactive with headless in card table                                 | 1.5x and 4x              |
-| Projection, cold           | Reactive with headless in cold UI                                               | 8x                       |
+**Projection.** The same simulation with and without a front end. A front end is plain objects and no framework, and `integrations` measures React itself.
 
-Unit lookup is expected to stay at 1.0x with 12 kinds, since a lookup by entity does not notice fragmentation. One link and many are not compared with each other, only each with its control.
+| Scenario   | Data        | Front ends                 | A frame                                                                           |
+| ---------- | ----------- | -------------------------- | --------------------------------------------------------------------------------- |
+| Card table | Heavy, hot  | Headless, polled, reactive | Cards are dragged, changed and replaced, so 16 subscriptions are made and 48 fire |
+| Cold UI    | Light, cold | Headless, reactive         | 4,096 subscriptions are held and 27 fire. None is made or dropped                 |
 
-Crowd, tweens and the static flags of dungeon depend on the storage Koota picks by itself. Their warm up ends before Koota has picked, at both sizes, so the pick itself is part of what is measured. A `frame` bench makes the move within its first hundred frames and runs in the new layout from then on. A part that only walks, such as `draw all`, changes no trait and stays in the layout the warm up left. Crowd and tweens carry pinned controls that show whether the pick is good. The scenario should stay level with the faster pin, which is entity ids in both. If both pins move with it, the pick is not the cause. At 512 entities crowd is level and tweens takes 1.1 times as long as the faster pin, while tables take about 4.5 and 1.7 times. At 16,384 tweens takes 1.3 to 1.7 times as long as the faster pin, which is open.
+**Whole apps.** Skirmish and sandbox mix every dimension, as Revade and the Minecraft-like example do. They show that a change reached an app of that shape and not which axis did it.
 
-Projection has two scenarios with one job each. Card table mounts and unmounts while the world is hot, so it loads subscribing. Cold UI holds its subscriptions and changes little, so it loads telling the few that hear. Skirmish and sandbox run headless. Change tracking is loaded by scene graph alone.
+**One property each.**
 
-At 16,384 files cold UI takes 33 times as long reactive as headless. A listener that hears of a change costs about 150 ns at 512 files and about 440 ns at 16,384, which is open.
+- **N-body:** the cost of a row at scale. 512 bodies read each other in 262,656 pairs, and four million at the large size. It is bulk numeric data of the kind an app usually keeps out of the world.
+- **Neighbors:** the cost of a read by entity at scale. Each particle reads about 50 others.
+- **Scene graph:** sparse updates through a deep tree, found by change tracking.
+- **Dungeon:** a level of about 20 archetypes that mixes plain fields, tuples and objects.
+- **Crowd:** many flags that change on entities with data.
+- **Tweens:** short lived data on entities that live on.
 
-[`benches/native`](../native/README.md) runs movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
+N-body and neighbors churn their world before they spawn. Spawned in id order and measured at once, every layout reads front to back and none can be told apart.
 
-The rest are kept for one property each:
+### Reading an axis
 
-- **Scene graph:** sparse updates through a deep tree. It writes 5% of its nodes, finds them by change tracking and follows a relation through several levels.
-- **N-body:** bulk numeric data.
-- **Crowd:** many flags on entities with data. Koota moves such flags to sparse storage by itself, so its agents share one archetype.
-- **Dungeon:** a realistic level of about 20 archetypes, mixing plain fields, tuples and objects.
-- **Tweens:** short lived data.
-- **Neighbors:** scattered reads by entity.
+A scenario on its own says that something got slower. Two of its groups that differ in one thing say what.
 
-Each example app has a scenario of its shape:
+| Axis                       | Compare                                                 | Frame time   |
+| -------------------------- | ------------------------------------------------------- | ------------ |
+| Data, light to heavy       | Particles heavy with particles                          | 1.2x         |
+| Data, cold to hot          | Movement one kind with 1 in 16 moves                    | 6x           |
+| Traits, uniform to varied  | 12 kinds with one kind, or with the group without kinds | 1.0x to 1.4x |
+| Traits, steady to dynamic  | Particles with particles steady                         | 5x           |
+| Links, none to one or many | Relation with field, or with list in flock              | 0.7x to 2.5x |
+| Links, fixed to rewired    | Flock scattered with flock settled                      | 1.3x         |
+| Projection, hot            | Polled and reactive with headless in card table         | 1.5x and 4x  |
+| Projection, cold           | Reactive with headless in cold UI                       | 8x           |
 
-| App             | Scenario   | What differs                                             |
-| --------------- | ---------- | -------------------------------------------------------- |
-| N-body          | N-body     |                                                          |
-| Boids           | Flock      | The search for neighbors is left out                     |
-| Party particles | Particles  | Light entities, where the app's hold more than 10 fields |
-| React 120       | Card table | Comparing every pair of balls is the work of N-body      |
-| Cards           | Card table | A table of hands where the app has one                   |
-| Revade          | Skirmish   | More enemies, and the search for neighbors is left out   |
-| Minecraft-like  | Sandbox    | More players and pigs                                    |
+- Unit lookup is expected to stay at 1.0x with 12 kinds. A lookup by entity does not notice fragmentation.
+- A plain field also changes how the frame finds its entities. A link is compared with what an app would write without it.
+- One link and many are not compared with each other, only each with its control.
+- Dynamic covers spawning and adding a trait together.
 
-Skirmish and sandbox leave out the reactive front ends of their apps. A plain app with Koota as its state, which is cold and reactive, is the shape of cold UI.
+### Controls
 
-The reactive front ends stand in for a framework with plain objects. `integrations` measures React itself. Relations that store data and `Or`, `Added` and `Removed` queries are only in the benches of `api`, which make one call at a time. No bench covers `defer`.
+A control runs the work of a scenario another way and is tagged `@control`. It explains a scenario and is not a regression test.
+
+- **Field or list:** a link written without a relation. Actor parts, squads, inventory, ownership and flock carry one.
+- **Pinned storage**, also tagged `@pinned`: the traits that come and go, held in tables or by entity id. Crowd and tweens carry both.
+
+```sh
+pnpm bench scenarios/ --no-controls   # the scenarios alone
+pnpm bench scenarios/ '@control'      # the controls alone
+pnpm bench scenarios/crowd            # a scenario beside its controls
+```
+
+### The storage Koota picks
+
+Crowd, tweens and the second group of dungeon depend on the storage Koota picks.
+
+- **The pick is part of what is measured.** Their warm up ends before Koota has picked. A `frame` bench makes the move within its first hundred frames. A part that only walks, such as `draw all`, stays in the layout the warm up left.
+- **The scenario should stay level with the faster pin**, which is entity ids in both. If both pins move with the scenario, the pick is not the cause.
+- **At 512 entities** crowd is level with it and tweens takes 1.1 times as long. Pinned to tables they take 4.5 and 1.7 times as long.
+- **At 16,384 entities** tweens takes about 1.5 times as long as the faster pin. This is open.
+
+### What a subscription costs
+
+- **Card table** mounts and unmounts while the world is hot, so it loads subscribing.
+- **Cold UI** holds its subscriptions and changes little, so it loads telling the few that hear.
+- **At 16,384 files** cold UI takes 33 times as long reactive as headless. A listener that hears of a change costs about 150 ns at 512 files and about 440 ns at 16,384. This is open.
+
+### Not covered
+
+- `defer` is in no bench.
+- Relations that store data and `Or`, `Added` and `Removed` queries are only in the benches of `api`, which make one call at a time.
+- [`benches/native`](../native/README.md) runs only movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
+
+### Before and after
 
 To see what a change to Koota affects, name a run of every scenario before it and compare after it.
 
 ```sh
-pnpm bench scenarios/ -n before
+pnpm bench scenarios/ --no-controls -n before
 pnpm bench baseline before
-pnpm bench scenarios/ -n after
+pnpm bench scenarios/ --no-controls -n after
 pnpm bench compare after
 ```
 

@@ -1,5 +1,10 @@
 /**
- * Cold and dynamic, through a relation: few mutations and many structural changes.
+ * Items that change owner, get used up and go down with their chest.
+ *
+ * Dimensions: light and cold data, uniform and dynamic traits, one parent that is rewired,
+ * headless.
+ * Axes tested: links from none to one parent (the field control) and traits from uniform to
+ * varied (12 kinds).
  *
  * Items belong to an owner and no value of an item is ever written. At the app size there are 512
  * items and 32 owners. A frame hands 16 items to another owner, uses up 8 items and picks up 8,

@@ -1,5 +1,10 @@
 /**
- * Heavy, varied and dynamic entities that link to a target.
+ * A whole app of heavy and varied entities that keep changing.
+ *
+ * Dimensions: heavy and hot data, varied and dynamic traits, one target that is rewired,
+ * headless.
+ * Axes tested: none on its own. It shows that a change reached an app of this shape and not
+ * which axis did it.
  *
  * This is the Revade example with its enemy cap raised. Enemies chase a player and avoid each
  * other while players shoot them. A frame fires 1 bullet for every 128 entities the world is

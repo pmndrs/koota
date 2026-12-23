@@ -1,6 +1,9 @@
 /**
- * A large world that mostly rests, with a few busy characters that hold many traits and several
- * kinds of relation.
+ * A whole app that mostly rests, with a few busy characters and several kinds of relation.
+ *
+ * Dimensions: heavy and cold data, varied and dynamic traits, five kinds of one link, headless.
+ * Axes tested: none on its own. It shows that a change reached an app of this shape and not
+ * which axis did it.
  *
  * This is the Minecraft-like example with more players and pigs. Nine entities in ten are blocks
  * that nothing writes. Characters wander, fall, land on blocks and change state. Players carry
