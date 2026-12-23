@@ -1,5 +1,6 @@
 /**
- * Items and owners that are looked up from each other, as an interface or an event handler does.
+ * With fixed ownership, looking up an owner and listing its items by relation should
+ * cost about the same at one kind and at 12. The field control scans every item.
  *
  * Dimensions: light and cold data, uniform and steady traits, one parent that is fixed,
  * headless.

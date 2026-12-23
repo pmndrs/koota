@@ -1,5 +1,6 @@
 /**
- * Entities that are read one at a time, now and then, and never walked.
+ * Reading a unit by entity should cost about the same whether the units occupy one
+ * kind of row or 12.
  *
  * Dimensions: light and cold data, uniform and steady traits, no links, headless.
  * Axes tested: traits from uniform to varied (12 kinds), which a read by entity is expected not

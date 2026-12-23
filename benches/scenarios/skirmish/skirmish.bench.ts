@@ -1,5 +1,6 @@
 /**
- * A whole app of heavy and varied entities that keep changing.
+ * Movement and targeting should stay fast while enemies, bullets and explosions
+ * come and go in the same frame.
  *
  * Dimensions: heavy and hot data, varied and dynamic traits, one target that is rewired,
  * headless.

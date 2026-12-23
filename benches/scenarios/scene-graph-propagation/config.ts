@@ -9,6 +9,4 @@ export const CONFIG = {
   groupChildrenCycle: [2, 5, 8, 13, 24],
   // sprinkle in leaves throughout the structure, not only at the bottom
   objectChildrenCycle: [0, 1, 0, 0, 3, 0, 0, 1],
-  // % of entities that will get their "Value" every frame, causing everything below to have to be updated
-  dirtyFraction: 0.01,
 };

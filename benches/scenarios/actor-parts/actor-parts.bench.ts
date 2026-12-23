@@ -1,5 +1,6 @@
 /**
- * Parts that follow the actor they belong to.
+ * With fixed parents, following an actor and finding its parts should both stay cheap
+ * even when the parts occupy different tables.
  *
  * Dimensions: light and hot data, uniform and steady traits, one parent that is fixed, headless.
  * Axes tested: links from none to one parent (the field control) and traits from uniform to

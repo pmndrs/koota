@@ -1,5 +1,6 @@
 /**
- * A cold world behind a mounted list: many subscriptions that are held and few that fire.
+ * With a mounted list, the cost of an edit should follow how many listeners it wakes.
+ * Thousands of idle listeners should add little work.
  *
  * Dimensions: light and cold data, uniform and steady traits, no links, headless and reactive.
  * Axes tested: projection, from headless to reactive, with subscriptions that stay.

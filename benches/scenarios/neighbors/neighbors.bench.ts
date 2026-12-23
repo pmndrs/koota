@@ -1,5 +1,6 @@
 /**
- * Many scattered reads by entity.
+ * Repeated reads by entity should stay fast when nearby particles have scattered ids.
+ * Compare the three ways to read the same neighbors.
  *
  * Dimensions: light and hot data, uniform and steady traits, no links, headless.
  * Axes tested: none on its own. It shows the cost of a read by entity at scale, and its rows

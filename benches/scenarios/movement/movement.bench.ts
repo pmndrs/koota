@@ -1,5 +1,6 @@
 /**
- * Every entity moves every frame.
+ * Moving a few entities should pay little to start the walks. Moving every entity
+ * should add work mostly in proportion to the rows visited.
  *
  * Dimensions: light and hot data, uniform and steady traits, no links, headless.
  * Axes tested: data from cold to hot (1 in 16 moves) and traits from uniform to varied (12

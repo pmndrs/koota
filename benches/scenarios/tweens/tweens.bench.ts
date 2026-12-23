@@ -1,5 +1,6 @@
 /**
- * Short lived data that comes and goes on entities that live on.
+ * Starting and finishing a tween should leave the permanent data of an element in
+ * place and keep drawing all the elements fast.
  *
  * Dimensions: heavy and hot data, uniform and dynamic traits, no links, headless.
  * Axes tested: none of the profile. The pinned controls check the storage Koota picks for the

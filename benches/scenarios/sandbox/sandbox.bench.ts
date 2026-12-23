@@ -1,5 +1,6 @@
 /**
- * A whole app that mostly rests, with a few busy characters and several kinds of relation.
+ * When most of a world sits still, the cost of a frame should follow the few active
+ * characters and the blocks they touch.
  *
  * Dimensions: heavy and cold data, varied and dynamic traits, five kinds of one link, headless.
  * Axes tested: none on its own. It shows that a change reached an app of this shape and not

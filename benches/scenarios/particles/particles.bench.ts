@@ -1,5 +1,6 @@
 /**
- * Entities that are born and die while all of them move.
+ * The cost of replacing particles should depend on how much data comes and goes.
+ * Extra fields that no walk reads should add little to the walks themselves.
  *
  * Dimensions: light and hot data, uniform and dynamic traits, no links, headless.
  * Axes tested: traits from steady to dynamic (steady), data from light to heavy (heavy) and

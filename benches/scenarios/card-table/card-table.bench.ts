@@ -1,5 +1,6 @@
 /**
- * One app behind three front ends.
+ * A busy simulation should leave room for a front end. Polling pays for extra walks,
+ * while a reactive view pays to mount cards and hear about changes.
  *
  * Dimensions: heavy and hot data, uniform and dynamic traits, one parent in order, every
  * projection.

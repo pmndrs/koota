@@ -1,5 +1,6 @@
 /**
- * Items that change owner, get used up and go down with their chest.
+ * Trading an item should update the two owners without scanning the inventory.
+ * The cost of destroying a chest should follow how many items it holds.
  *
  * Dimensions: light and cold data, uniform and dynamic traits, one parent that is rewired,
  * headless.

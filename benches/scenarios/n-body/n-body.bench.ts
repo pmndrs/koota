@@ -1,5 +1,6 @@
 /**
- * Bulk numeric data that is steady and written in columns.
+ * For steady numeric data, the cost per pair with `each` should stay close to direct
+ * column access with `tables()`, even after entity ids have been recycled.
  *
  * Dimensions: light and hot data, uniform and steady traits, no links, headless.
  * Axes tested: none on its own. It shows the cost of a row at scale, and its rows compare `each`

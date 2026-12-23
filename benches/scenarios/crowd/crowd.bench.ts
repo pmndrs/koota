@@ -1,5 +1,6 @@
 /**
- * Many independent flags that change on entities with data.
+ * Changing independent flags should leave the permanent data together so that walks
+ * over the whole crowd stay fast.
  *
  * Dimensions: light and hot data, varied and dynamic traits, no links, headless.
  * Axes tested: none of the profile. The pinned controls check the storage Koota picks for the

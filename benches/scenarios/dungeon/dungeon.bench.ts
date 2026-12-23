@@ -1,5 +1,6 @@
 /**
- * A level of 20 kinds of entity that stay as they are.
+ * A level with mixed data layouts should stay fast when permanent flags split it into
+ * many small tables, even if the flags never change.
  *
  * Dimensions: light and hot data, varied and steady traits, no links, headless.
  * Axes tested: none on its own. The second group checks the storage Koota picks for flags that

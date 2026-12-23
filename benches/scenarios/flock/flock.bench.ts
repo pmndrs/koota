@@ -1,5 +1,6 @@
 /**
- * A flock where each boid steers by six neighbors.
+ * Keeping six links per boid should make small changes cheap. A settled flock should
+ * spend little more on its links than one with fixed neighbors.
  *
  * Dimensions: light and hot data, uniform and steady traits, 6 fixed or rewired links each,
  * headless.

@@ -1,5 +1,6 @@
 /**
- * Units that steer by their squad and change squad now and then.
+ * Transferring a few units should keep both directions of the squad relation cheap
+ * to walk on the same frame.
  *
  * Dimensions: light and hot data, uniform and steady traits, one parent that is rewired,
  * headless.

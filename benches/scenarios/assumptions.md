@@ -87,7 +87,9 @@ The plain app with Koota as its state is cold and reactive, which is the shape o
 
 ## The scenarios
 
-A scenario is written as an app would write it. It has the size of the common app, declares no storage and imports its traits from its own `traits.ts`. Every count below is per frame at 512 entities. The head of each bench file names its dimensions and the axes it tests.
+Each scenario protects a performance assumption. Its bench file opens with that assumption, the dimensions of the app and the axes the groups vary. Two scenarios can exercise the same operation for different reasons. Movement asks what three ordinary walks cost. N-body amplifies the cost of a single row.
+
+The scenarios use the common app size and let Koota choose storage. Every count below is per frame at 512 entities.
 
 **One profile each.** Each sits in one place on the dimensions and carries the groups that isolate an axis.
 
@@ -114,35 +116,63 @@ A scenario is written as an app would write it. It has the size of the common ap
 
 **One property each.**
 
-- **N-body:** the cost of a row at scale. 512 bodies read each other in 262,656 pairs, and four million at the large size. It is bulk numeric data of the kind an app usually keeps out of the world.
+- **N-body** measures the cost of a row at scale. The 512 bodies make 262,144 pair comparisons plus 512 outer visits. The large size stops at 2,048 bodies, about four million pairs.
 - **Neighbors:** the cost of a read by entity at scale. Each particle reads about 50 others.
-- **Scene graph:** sparse updates through a deep tree, found by change tracking.
+- **Scene graph** uses change tracking to find edits to 1% or 10% of the same tree and propagates them to descendants.
 - **Dungeon:** a level of about 20 archetypes that mixes plain fields, tuples and objects.
 - **Crowd:** many flags that change on entities with data.
 - **Tweens:** short lived data on entities that live on.
 
-N-body and neighbors churn their world before they spawn. Spawned in id order and measured at once, every layout reads front to back and none can be told apart.
+N-body and neighbors churn their world before they spawn. This scatters the ids so a walk by id cannot rely on spawn order. The timed work is steady.
+
+### Investigating a regression
+
+Start with the frame. Compare how much time the same change added to each group, then use the parts to locate the cost. Each part runs in its own world after warmup, so the individual timings may not add up to the frame time.
+
+| Scenario     | Where to look first                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Movement     | A similar increase with 96 and 1,536 row visits points to starting the walks. A larger increase at 12 kinds points to switching tables.                |
+| Particles    | Compare steady with dynamic for births, deaths and heat changes. A further increase in heavy points to handling the extra fields.                      |
+| Agent states | `change states` times edits and query maintenance. `count states` repeats the three filtered walks on the same settled world.                          |
+| Unit lookup  | Both groups read by entity. If only the 12-kind group slows down, check how a read finds the row.                                                      |
+| Actor parts  | `follow the actor` reads the parent from each part. `fit bounds` finds the parts from each parent. Neither changes a link.                             |
+| Squads       | Compare `transfer` with `steer` and `resupply` for the two directions of traversal. The `move` walk uses tables alone.                                 |
+| Inventory    | Check `trade` for changing owners, `replace a chest` for cascading destruction and `open` for listing items.                                           |
+| Ownership    | Compare `owner of an item` with `items of an owner`. Both relation lookups should stay level across kinds. Only the field control scans all the items. |
+| Flock        | Compare `relink` across swap rates. If fixed also slows down, check target enumeration and the three walks in `steer`.                                 |
+| Card table   | Compare each front end with headless. Check extra walks in polled and mounting, subscription and delivery in reactive.                                 |
+| Cold UI      | A wider gap to headless points to delivering changes to a few listeners among many. No subscriptions are made or dropped.                              |
+| Skirmish     | Check movement, particles and unit lookup. If those hold steady, profile the frame where targeting, movement and replacement run together.             |
+| Sandbox      | Check individual reads, first-match queries and the events that maintain the block grid.                                                               |
+| N-body       | If the gap to `tables()` widens, check the inner `each` loop. If both slow down, check the shared layout and numeric work.                             |
+| Neighbors    | Compare `entity.get`, `world.get` and `view.get` on the same particles to separate a reader from the storage they share.                               |
+| Scene graph  | Check `Changed` for a cost shared by both groups. A larger increase with more edits suggests ancestor reads or repeated subtree walks.                 |
+| Dungeon      | If only the static flags group slows down, check how Koota detects small tables at spawn. Otherwise check the mixed layouts and the outline tag.       |
+| Crowd        | Compare automatic storage with both pins. Use `flag changes`, `walk all` and `walk flagged` to distinguish moving data from finding matches.           |
+| Tweens       | Compare automatic storage with both pins. Check `start and advance tweens` for short-lived data and `draw all` for the permanent data.                 |
 
 ### Reading an axis
 
 A scenario on its own says that something got slower. Compare frame times within one run, keeping the size and link representation the same unless that is what the comparison tests.
 
-| Axis                       | Reference group        | Compare with                  |
-| -------------------------- | ---------------------- | ----------------------------- |
-| Data, light to heavy       | Particles              | Particles heavy               |
-| Data, cold to hot          | Movement 1 in 16 moves | Movement one kind             |
-| Traits, uniform to varied  | One kind               | 12 kinds with the same fields |
-| Traits, steady to dynamic  | Particles steady       | Particles                     |
-| Links, none to one or many | Field or list control  | Relation in the same scenario |
-| Links, fixed to rewired    | Flock fixed            | Flock settled or scattered    |
-| Projection, hot            | Card table headless    | Card table polled or reactive |
-| Projection, cold           | Cold UI headless       | Cold UI reactive              |
+| Axis                        | Reference group        | Compare with                  |
+| --------------------------- | ---------------------- | ----------------------------- |
+| Data, light to heavy        | Particles              | Particles heavy               |
+| Data, cold to hot           | Movement 1 in 16 moves | Movement one kind             |
+| Data, share of nodes edited | Scene graph (1% dirty) | Scene graph 10% dirty         |
+| Traits, uniform to varied   | One kind               | 12 kinds with the same fields |
+| Traits, steady to dynamic   | Particles steady       | Particles                     |
+| Links, none to one or many  | Field or list control  | Relation in the same scenario |
+| Links, fixed to rewired     | Flock fixed            | Flock settled or scattered    |
+| Projection, hot             | Card table headless    | Card table polled or reactive |
+| Projection, cold            | Cold UI headless       | Cold UI reactive              |
 
 - Unit lookup is expected to stay at 1.0x with 12 kinds. A lookup by entity does not notice fragmentation.
 - A plain field also changes how the frame finds its entities. A link is compared with what an app would write without it.
 - One link and many are not compared with each other, only each with its control.
 - Every particle group moves and ages 256 particles and cools 32. The dynamic groups spawn and destroy particles and add and remove heat. The steady group resets the timers in place.
 - Flock compares all six neighbors of each boid in every group. At the app size, the fixed group swaps no neighbors, the settled group swaps four per frame and the scattered group swaps sixteen.
+- Scene graph edits 5 distinct nodes per frame in the default group and 51 in `10% dirty`. The percentages describe direct edits after the initial propagation. A group edit also visits its descendants, and two edits can reach the same subtree.
 
 ### Controls
 
