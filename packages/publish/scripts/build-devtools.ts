@@ -1,11 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'tsdown';
 import { inlineCssModules } from './inline-css-modules.ts';
 
-const require = createRequire(import.meta.url);
+const resolveModule = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(currentDir, '..');
 const OUT_DIR = join(ROOT, 'dist');
@@ -31,11 +30,10 @@ async function bundleDevtools() {
     clean: false,
     platform: 'browser',
     alias: {
-      'react/jsx-runtime': require.resolve('preact/jsx-runtime'),
-      'react-dom/client': require.resolve('preact/compat/client'),
-      'react-dom/test-utils': require.resolve('preact/test-utils'),
-      'react-dom': require.resolve('preact/compat'),
-      react: require.resolve('preact/compat'),
+      'react/jsx-runtime': resolveModule('preact/jsx-runtime'),
+      'react-dom/client': resolveModule('preact/compat/client'),
+      'react-dom': resolveModule('preact/compat'),
+      react: resolveModule('preact/compat'),
     },
     deps: { alwaysBundle: [/^react(-dom)?(\/|$)/, /^preact(\/|$)/], neverBundle: [CORE_SPECIFIER] },
     dts: { eager: true },

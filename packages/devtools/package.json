@@ -15,9 +15,9 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^1.1.4",
+    "@dagrejs/dagre": "^3.1.5",
     "@koota/core": "workspace:*",
-    "@tanstack/react-virtual": "^3.11.2"
+    "@tanstack/react-virtual": "^3.15.4"
   },
   "devDependencies": {
     "@config/oxlint": "workspace:*",

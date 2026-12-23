@@ -513,13 +513,13 @@ importers:
   packages/devtools:
     dependencies:
       '@dagrejs/dagre':
-        specifier: ^1.1.4
-        version: 1.1.8
+        specifier: ^3.1.5
+        version: 3.1.5
       '@koota/core':
         specifier: workspace:*
         version: link:../core
       '@tanstack/react-virtual':
-        specifier: ^3.11.2
+        specifier: ^3.15.4
         version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@config/oxlint':
@@ -584,14 +584,14 @@ importers:
         specifier: 'catalog:'
         version: 5.4.2(svelte@5.63.0(@typescript-eslint/types@8.58.0))(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16))(vitest@5.1.2(@types/node@24.19.5)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)))
       postcss:
-        specifier: ^8.5.6
+        specifier: ^8.5.35
         version: 8.5.35
       postcss-modules:
-        specifier: ^6.0.1
-        version: 6.0.1(postcss@8.5.35)
+        specifier: ^9.1.4
+        version: 9.1.4(postcss@8.5.35)
       preact:
-        specifier: ^10.28.0
-        version: 10.29.8
+        specifier: ^11.3.0
+        version: 11.3.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -786,12 +786,11 @@ packages:
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
 
-  '@dagrejs/dagre@1.1.8':
-    resolution: {integrity: sha512-5SEDlndt4W/LaVzPYJW+bSmSEZc9EzTf8rJ20WCKvjS5EAZAN0b+x0Yww7VMT4R3Wootkg+X9bUfUxazYw6Blw==}
+  '@dagrejs/dagre@3.1.5':
+    resolution: {integrity: sha512-KPbJ8C3/hnevW2itK2B9+xXd8lL6Z6zYqQiMWQ1syhSPSpjP//JOAGPz+jK2aJpfdc6JFAF8gAXIZEohacVJrw==}
 
-  '@dagrejs/graphlib@2.2.4':
-    resolution: {integrity: sha512-mepCf/e9+SKYy1d02/UkvSy6+6MoyXhVxP8lLDfA7BPE1X1d4dR0sZznmbM8/XVJ1GPM+Svnx7Xj6ZweByWUkw==}
-    engines: {node: '>17.0.0'}
+  '@dagrejs/graphlib@4.1.0':
+    resolution: {integrity: sha512-7oFU4fumrAOl2Rb2Gj9IjxYPyhZNqBd5upBVy/uYjQ3dRaPBccjmgvEeaWTAcFBemhFzUkv6EvPUhCiYrpZIpg==}
 
   '@dimforge/rapier3d-compat@0.21.0':
     resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
@@ -2268,8 +2267,9 @@ packages:
     peerDependencies:
       postcss: ^8.1.0
 
-  postcss-modules@6.0.1:
-    resolution: {integrity: sha512-zyo2sAkVvuZFFy0gc2+4O+xar5dYlaVy/ebO24KT0ftk/iJevSNyPyQellsBLlnccwh7f6V6Y4GvuKRYToNgpQ==}
+  postcss-modules@9.1.4:
+    resolution: {integrity: sha512-4zGagIiZalRxlwObUbUIaOH/8Uwx9/q59BPonpI1of0vyBGXS70ODpg6xuoG+rB+AoLZPWE8EE5zuBnFu0KgYw==}
+    engines: {node: '>=20.6'}
     peerDependencies:
       postcss: ^8.0.0
 
@@ -2287,10 +2287,10 @@ packages:
   potpack@1.0.2:
     resolution: {integrity: sha512-choctRBIV9EMT9WGAZHn3V7t0Z2pMQyl0EZE6pFc/6ml3ssw7Dlf/oAOvFwjm1HVsqfQN8GfeFyJ+d8tRzqueQ==}
 
-  preact@10.29.8:
-    resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
+  preact@11.3.0:
+    resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
     peerDependencies:
-      preact-render-to-string: '>=5'
+      preact-render-to-string: '>=6.7.0'
     peerDependenciesMeta:
       preact-render-to-string:
         optional: true
@@ -2915,11 +2915,11 @@ snapshots:
       fast-wrap-ansi: 0.2.4
       sisteransi: 2.0.1
 
-  '@dagrejs/dagre@1.1.8':
+  '@dagrejs/dagre@3.1.5':
     dependencies:
-      '@dagrejs/graphlib': 2.2.4
+      '@dagrejs/graphlib': 4.1.0
 
-  '@dagrejs/graphlib@2.2.4': {}
+  '@dagrejs/graphlib@4.1.0': {}
 
   '@dimforge/rapier3d-compat@0.21.0': {}
 
@@ -4030,7 +4030,7 @@ snapshots:
       icss-utils: 5.1.0(postcss@8.5.35)
       postcss: 8.5.35
 
-  postcss-modules@6.0.1(postcss@8.5.35):
+  postcss-modules@9.1.4(postcss@8.5.35):
     dependencies:
       generic-names: 4.0.0
       icss-utils: 5.1.0(postcss@8.5.35)
@@ -4056,7 +4056,7 @@ snapshots:
 
   potpack@1.0.2: {}
 
-  preact@10.29.8: {}
+  preact@11.3.0: {}
 
   prettier@3.10.3: {}
 

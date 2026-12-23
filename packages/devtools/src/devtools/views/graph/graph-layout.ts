@@ -1,4 +1,4 @@
-import dagre from '@dagrejs/dagre';
+import { Graph, layout } from '@dagrejs/dagre';
 
 export interface LayoutNodeInput {
   id: string;
@@ -47,7 +47,7 @@ export function layoutSignature(nodes: LayoutNodeInput[], edges: LayoutEdgeInput
 export function layoutGraph(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[]): LayoutResult {
   if (nodes.length === 0) return EMPTY_LAYOUT;
 
-  const g = new dagre.graphlib.Graph({ multigraph: true });
+  const g = new Graph({ multigraph: true });
   g.setGraph({ rankdir: 'TB', nodesep: 12, ranksep: 40, edgesep: 10, marginx: 8, marginy: 8 });
   g.setDefaultEdgeLabel(() => ({}));
 
@@ -65,7 +65,7 @@ export function layoutGraph(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[]):
     );
   }
 
-  dagre.layout(g);
+  layout(g);
 
   const positions = new Map<string, NodeBox>();
   for (const node of sortedNodes) {
