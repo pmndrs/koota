@@ -1,17 +1,22 @@
 import { createRoot } from 'react-dom/client';
-import type { World } from '@koota/core';
 import { Devtools, type DevtoolsProps } from './devtools/devtools';
 
 export type CreateDevtoolsOptions = Omit<DevtoolsProps, 'world'>;
 
-export function createDevtools(world: World, options?: CreateDevtoolsOptions) {
+/** Mounts the panel for one world or for a list of them. */
+export function createDevtools(world: DevtoolsProps['world'], options?: CreateDevtoolsOptions) {
   const container = document.createElement('div');
   document.body.appendChild(container);
 
   const root = createRoot(container);
-  root.render(<Devtools world={world} {...options} />);
+  const update = (next: DevtoolsProps['world']) => {
+    root.render(<Devtools {...options} world={next} />);
+  };
+  update(world);
 
   return {
+    /** Changes the worlds the panel can inspect. */
+    update,
     unmount: () => {
       root.unmount();
       container.remove();

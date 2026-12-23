@@ -1,49 +1,47 @@
 import { $internal, type World } from '@koota/core';
+import { devtoolsTraits } from '../../traits';
+import { readEntityCount } from './membership';
 
 export interface WorldStorage {
-  entitiesAlive: number;
+  entities: number;
   entityPages: number;
   entityCapacity: number;
-  entityDensity: number;
-  entityMaskPages: number;
-  trackingMaskPages: number;
-  trackers: number;
-  trackedTraits: number;
+  archetypes: number;
+  emptyArchetypes: number;
+  rowCapacity: number;
+  tableTraits: number;
+  sparseTraits: number;
+  queries: number;
+  trackingQueries: number;
 }
 
 /**
- * Mask pages are lazily materialized; untouched ones all point at one shared zero page.
- * The last page slot is never leased in practice, so its reference is that sentinel.
+ * The storage signals that are useful at a glance. Many archetypes with few entities each, or
+ * room for many more rows than are used, mean that the world is fragmented.
  */
-function countMaskPages(generations: Uint32Array[][]): number {
-  let pages = 0;
-  for (const gen of generations) {
-    const sentinel = gen[gen.length - 1];
-    for (const page of gen) if (page !== sentinel) pages++;
-  }
-  return pages;
-}
-
-/** The small set of storage signals useful when inspecting a world. */
 export function readWorldStorage(world: World): WorldStorage {
-  const ctx = world[$internal];
-  const index = ctx.entityIndex;
-  const entityPages = index?.ownedPages.length ?? 0;
-  const entitiesAlive = index?.aliveCount ?? 0;
-  const entityCapacity = entityPages * (ctx.entityMasks[0]?.[0]?.length ?? 0);
-  let trackingMaskPages = 0;
-  for (const masks of ctx.dirtyMasks.values()) trackingMaskPages += countMaskPages(masks);
-  for (const masks of ctx.trackingSnapshots.values()) trackingMaskPages += countMaskPages(masks);
-  for (const masks of ctx.changedMasks.values()) trackingMaskPages += countMaskPages(masks);
+  const { archetypes, entityIndex, traitInstances, queriesHashMap } = world[$internal];
+  const { nodes } = archetypes;
+  const entityPages = entityIndex.ownedPages.length;
+
+  let tableTraits = 0;
+  let sparseTraits = 0;
+  for (const trait of world.traits) {
+    if (devtoolsTraits.has(trait)) continue;
+    if (traitInstances[trait.id]!.splits) tableTraits++;
+    else sparseTraits++;
+  }
 
   return {
-    entitiesAlive,
+    entities: readEntityCount(world),
     entityPages,
-    entityCapacity,
-    entityDensity: entityCapacity === 0 ? 0 : Math.round((entitiesAlive / entityCapacity) * 100),
-    entityMaskPages: countMaskPages(ctx.entityMasks),
-    trackingMaskPages,
-    trackers: ctx.trackingSnapshots.size,
-    trackedTraits: ctx.trackedTraits.size,
+    entityCapacity: entityPages * 1024,
+    archetypes: nodes.length,
+    emptyArchetypes: nodes.filter((node) => node.entities.length === 0).length,
+    rowCapacity: nodes.reduce((sum, node) => sum + node.capacity, 0),
+    tableTraits,
+    sparseTraits,
+    queries: queriesHashMap.size,
+    trackingQueries: [...queriesHashMap.values()].filter((query) => query.isTracking).length,
   };
 }

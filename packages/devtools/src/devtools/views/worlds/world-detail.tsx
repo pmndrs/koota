@@ -1,16 +1,15 @@
 import type { Entity, Trait, World } from '@koota/core';
-import { $internal, unpackEntity } from '@koota/core';
 import { useState } from 'react';
+import { getEntityInfo, getWorldEntity, getWorldName } from '../../model/entity-info';
 import { getTraitType } from '../../model/trait-info';
-import { useEntityCount, useWorldTraits } from '../../state/use-world-data';
-import { useWorldStorage } from '../../state/use-world-storage';
+import { useEntityCount, useWorldStorage, useWorldTraits } from '../../state/use-world-data';
 import { WorldProvider } from '../../state/use-world';
 import { Button } from '../../ui/button';
 import { Empty } from '../../ui/empty';
 import { Page, PropertyList, Section } from '../../ui/page';
 import { EntityGlyph } from '../entities/entity-glyph';
 import { EntityTraits } from '../entities/entity-traits';
-import { StorageView } from './storage-view';
+import { formatCount, formatFill, StorageView } from './storage-view';
 
 interface WorldDetailProps {
   world: World;
@@ -24,7 +23,8 @@ export function WorldDetail({ world, onSelectTrait, onSelectEntity }: WorldDetai
   const entityCount = useEntityCount(world);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const relationCount = traits.filter((trait) => getTraitType(trait) === 'rel').length;
-  const worldEntity = world.isRegistered ? world[$internal].worldEntity : null;
+  const worldEntity = getWorldEntity(world);
+  const worldEntityInfo = worldEntity === null ? null : getEntityInfo(world, worldEntity);
   const storage = useWorldStorage(world);
 
   return (
@@ -33,7 +33,7 @@ export function WorldDetail({ world, onSelectTrait, onSelectEntity }: WorldDetai
         title={
           <>
             <EntityGlyph isWorld size={14} />
-            World {world.id}
+            {getWorldName(world)}
           </>
         }
         actions={
@@ -50,10 +50,9 @@ export function WorldDetail({ world, onSelectTrait, onSelectEntity }: WorldDetai
               { label: 'ID', value: world.id },
               {
                 label: 'World entity',
-                value:
-                  worldEntity === null
-                    ? '—'
-                    : `${unpackEntity(worldEntity).entityId} gen:${unpackEntity(worldEntity).generation}`,
+                value: worldEntityInfo
+                  ? `${worldEntityInfo.id} gen:${worldEntityInfo.generation}`
+                  : '—',
               },
               { label: 'Entities', value: entityCount },
               { label: 'Traits', value: traits.length },
@@ -64,17 +63,13 @@ export function WorldDetail({ world, onSelectTrait, onSelectEntity }: WorldDetai
 
         <Section
           label="Storage"
-          summary={
-            storage.entityPages === 0
-              ? 'No pages leased'
-              : `${storage.entityPages} leased · ${storage.entityDensity}% dense`
-          }
+          summary={`${formatCount(storage.archetypes, 'archetype')} · ${formatFill(storage.entities, storage.rowCapacity)} full`}
         >
           <StorageView storage={storage} />
         </Section>
 
         {worldEntity === null ? (
-          <Empty inline>Not used yet; the world registers on its first spawn</Empty>
+          <Empty inline>This world was destroyed</Empty>
         ) : (
           <EntityTraits
             entity={worldEntity}

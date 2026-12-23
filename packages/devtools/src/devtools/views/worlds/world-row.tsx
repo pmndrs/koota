@@ -1,4 +1,6 @@
 import type { World } from '@koota/core';
+import { getWorldName } from '../../model/entity-info';
+import { readEntityCount } from '../../model/membership';
 import { Row, RowCount, RowMeta, RowName } from '../../ui/row';
 import { EntityGlyph } from '../entities/entity-glyph';
 import styles from './world-row.module.css';
@@ -14,10 +16,10 @@ export function WorldRow({ world, active, onSelect }: WorldRowProps) {
     <Row onClick={() => onSelect(world)}>
       <EntityGlyph isWorld />
       <span className={styles.label}>
-        <RowName>World {world.id}</RowName>
+        <RowName>{getWorldName(world)}</RowName>
         {active && <RowMeta>inspecting</RowMeta>}
       </span>
-      <RowCount>{world.entities.length}</RowCount>
+      <RowCount>{readEntityCount(world)}</RowCount>
     </Row>
   );
 }

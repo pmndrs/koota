@@ -25,11 +25,13 @@
   --accent: #519aba;
   --danger: #ff6b6b;
 
-  /* Poimandres tag mint and pink, Cursor Dark number gold and property lavender */
+  /* Poimandres mint, pink and light blue, Cursor Dark number gold, property lavender and string coral */
   --tone-mint: #5de4c7;
   --tone-gold: #ebc88d;
   --tone-lavender: #aaa0fa;
   --tone-pink: #f087bd;
+  --tone-sky: #89ddff;
+  --tone-coral: #e394a0;
 
   --radius-sm: 3px;
   --radius-md: 4px;

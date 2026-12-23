@@ -1,71 +1,88 @@
-import { $internal, type Relation, type Trait } from '@koota/core';
-import type { SourceInfo } from '../../types';
+import {
+  $internal,
+  IsExcluded,
+  type Machine,
+  type Relation,
+  type StoreType,
+  type Trait,
+  type TraitStorage,
+  type World,
+} from '@koota/core';
+import type { Source } from './debug-source';
 
-export type TraitType = 'tag' | 'soa' | 'aos' | 'rel';
-
-interface DebugCarrier {
-  debugName?: unknown;
-  debugSource?: unknown;
-}
-
-export function getTraitId(trait: Trait): number {
-  return trait[$internal].id;
-}
+/** What a trait is to the reader. Plain traits go by the layout of their data. */
+export type TraitType = StoreType | 'rel' | 'id' | 'fsm';
 
 export function getTraitRelation(trait: Trait): Relation<Trait> | null {
   return trait[$internal].relation;
 }
 
+/** Whether the trait is one of the states of a machine, not the machine itself. */
+export function isMachineState(trait: Trait): boolean {
+  const { machine } = trait[$internal];
+  return machine !== undefined && machine.trait !== trait;
+}
+
 export function getTraitType(trait: Trait): TraitType {
-  const ctx = trait[$internal];
-  return ctx.relation !== null ? 'rel' : ctx.type;
+  const { kind, type } = trait[$internal];
+  if (kind === 'relation') return 'rel';
+  if (kind === 'identifier') return 'id';
+  if (kind === 'machine' && !isMachineState(trait)) return 'fsm';
+  return type;
 }
 
-/**
- * The bundler plugin attaches debug metadata to the trait it sees in source.
- * For relations that is the relation itself, not the trait koota derives from it.
- */
-function getDebugCarrier(trait: Trait): DebugCarrier {
-  return (trait[$internal].relation ?? trait) as unknown as DebugCarrier;
+/** The key a machine declares a state under. */
+export function getStateName(trait: Trait): string {
+  const { states } = trait[$internal].machine!.trait as unknown as Machine;
+  return Object.keys(states).find((key) => states[key] === trait) ?? `State#${trait.id}`;
 }
 
+/** The koota Vite plugin names each declaration. States are often declared inside their machine. */
 export function getTraitName(trait: Trait): string {
-  const { debugName } = getDebugCarrier(trait);
-  if (typeof debugName === 'string') return debugName;
+  if (trait.meta) return trait.meta.name;
+  if (trait === IsExcluded) return 'IsExcluded';
+  if (isMachineState(trait)) {
+    const machine = trait[$internal].machine!.trait;
+    return `${getTraitName(machine)}.${getStateName(trait)}`;
+  }
 
-  const ctx = trait[$internal];
-  return ctx.relation !== null ? `Relation#${ctx.id}` : `Trait#${ctx.id}`;
+  const prefix = {
+    trait: 'Trait',
+    relation: 'Relation',
+    identifier: 'Identifier',
+    machine: 'Machine',
+  };
+  return `${prefix[trait[$internal].kind]}#${trait.id}`;
 }
 
-export function getTraitSource(trait: Trait): SourceInfo | undefined {
-  const { debugSource } = getDebugCarrier(trait);
-  return isSourceInfo(debugSource) ? debugSource : undefined;
+export function getTraitSource(trait: Trait): Source | undefined {
+  return trait.meta?.source;
 }
 
-export function isSourceInfo(value: unknown): value is SourceInfo {
-  if (typeof value !== 'object' || value === null) return false;
-  const source = value as Record<string, unknown>;
-  return (
-    typeof source.file === 'string' &&
-    typeof source.line === 'number' &&
-    typeof source.column === 'number'
-  );
+/** Each world chooses where it keeps a trait that declares no storage. */
+export function getTraitStorage(world: World, trait: Trait): TraitStorage {
+  const instance = world[$internal].traitInstances[trait.id];
+  if (instance === undefined) return trait.storage;
+  return instance.splits ? 'table' : 'sparse';
+}
+
+/** A required field has no default, so the trait cannot be added without a value for it. */
+export function isTraitRequired(trait: Trait): boolean {
+  return trait[$internal].required;
 }
 
 export function getSchemaKeys(trait: Trait): string[] {
-  if (trait[$internal].type === 'tag') return [];
-  return Object.keys(trait.schema ?? {});
+  if (trait[$internal].type !== 'soa') return [];
+  return Object.keys(trait.schema);
 }
 
 /**
- * Tags carry no data and an empty SoA schema has nothing to show. AoS values
- * are opaque objects that can always be inspected.
+ * Tags carry no data, and links and terms are shown by what they lead to. AoS values are opaque
+ * objects that can always be inspected.
  */
 export function hasInspectableData(trait: Trait): boolean {
-  const type = trait[$internal].type;
-  if (type === 'tag') return false;
-  if (type === 'aos') return true;
-  return getSchemaKeys(trait).length > 0;
+  const { kind, type } = trait[$internal];
+  return kind !== 'relation' && kind !== 'identifier' && type !== 'tag';
 }
 
 export function compareTraitNames(a: Trait, b: Trait): number {

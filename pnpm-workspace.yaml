@@ -36,6 +36,7 @@ catalogs:
   peers:
     '@types/react': '>=18.0.0'
     react: '>=18.0.0'
+    react-dom: '>=18.0.0'
     svelte: '>=5.0.0'
 
 pmOnFail: download

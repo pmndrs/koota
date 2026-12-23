@@ -1,33 +1,40 @@
 import type { WorldStorage } from '../../model/world-storage';
 import { PropertyList } from '../../ui/page';
 
-function formatCount(count: number, unit: string) {
+export function formatCount(count: number, unit: string) {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+export function formatFill(used: number, capacity: number) {
+  return capacity === 0 ? '0%' : `${Math.round((used / capacity) * 100)}%`;
 }
 
 /** The storage pressure and bookkeeping signals that are useful at a glance. */
 export function StorageView({ storage }: { storage: WorldStorage }) {
+  const { entities, entityPages, entityCapacity, rowCapacity } = storage;
+
   return (
     <PropertyList
       items={[
         {
-          label: 'Pages leased',
-          value: storage.entityPages,
+          label: 'Archetypes',
+          value: `${storage.archetypes} · ${storage.emptyArchetypes} empty`,
         },
         {
-          label: 'Density',
-          value:
-            storage.entityCapacity === 0
-              ? '—'
-              : `${storage.entityDensity}% · ${storage.entitiesAlive}/${storage.entityCapacity}`,
+          label: 'Rows',
+          value: `${formatFill(entities, rowCapacity)} · ${entities}/${rowCapacity}`,
         },
         {
-          label: 'Mask pages',
-          value: `${storage.entityMaskPages} entity · ${storage.trackingMaskPages} tracking`,
+          label: 'Entity pages',
+          value: `${entityPages} · ${formatFill(entities, entityCapacity)} full`,
         },
         {
-          label: 'Tracking',
-          value: `${formatCount(storage.trackers, 'tracker')} · ${formatCount(storage.trackedTraits, 'trait')}`,
+          label: 'Traits',
+          value: `${storage.tableTraits} table · ${storage.sparseTraits} sparse`,
+        },
+        {
+          label: 'Queries',
+          value: `${storage.queries} · ${storage.trackingQueries} tracking`,
         },
       ]}
     />

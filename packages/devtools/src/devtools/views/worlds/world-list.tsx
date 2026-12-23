@@ -8,7 +8,7 @@ interface WorldListProps {
   onSelect: (world: World) => void;
 }
 
-/** Every registered world; there can be thousands, so rows are virtualized. */
+/** Every world the app handed over; there can be thousands, so rows are virtualized. */
 export function WorldList({ worlds, activeWorld, onSelect }: WorldListProps) {
   return (
     <VirtualList

@@ -1,9 +1,11 @@
 import type { Entity, Trait } from '@koota/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
-import { getTraitId, getTraitName } from '../../model/trait-info';
+import { membershipRevision } from '../../model/revision';
+import { getTraitName } from '../../model/trait-info';
 import { useEntityHover } from '../../state/use-highlight';
 import { useWorld } from '../../state/use-world';
+import { useWorldVersion } from '../../state/use-world-data';
 import { Button, IconButton } from '../../ui/button';
 import { Empty } from '../../ui/empty';
 import { FilterIcon, FitIcon } from '../../ui/icons';
@@ -20,7 +22,6 @@ import {
 import { GraphEntitiesSheet } from './graph-entities-sheet';
 import styles from './relation-graph.module.css';
 import { RelationTree } from './relation-tree';
-import { useGraphVersion } from './use-graph-version';
 
 interface RelationGraphProps {
   relationTraits: Trait[];
@@ -49,15 +50,15 @@ const NO_FILTER = new Set<string>();
 function toCanvas(graph: EntityGraph, labelFor: (entity: Entity) => string): Canvas {
   return {
     nodes: graph.nodes.map((node): CanvasNode => {
-      const { archetype, entities } = node;
+      const { shape, entities } = node;
       if (node.entity !== null) {
         const label = labelFor(node.entity);
         return {
           id: node.id,
           variant: 'single',
-          label: label.startsWith('World') ? 'W' : label.replace('Entity ', ''),
+          label: label.startsWith('Entity ') ? label.replace('Entity ', '') : 'W',
           title: label,
-          detail: archetype.fullLabel,
+          detail: shape.fullLabel,
           entity: node.entity,
           pinned: node.pinned,
         };
@@ -67,8 +68,8 @@ function toCanvas(graph: EntityGraph, labelFor: (entity: Entity) => string): Can
         variant: 'group',
         label: String(entities.length),
         count: entities.length,
-        title: archetype.label,
-        detail: archetype.fullLabel,
+        title: shape.label,
+        detail: shape.fullLabel,
       };
     }),
     edges: graph.edges.map((edge) => ({
@@ -88,7 +89,7 @@ function toCanvas(graph: EntityGraph, labelFor: (entity: Entity) => string): Can
  */
 export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphProps) {
   const world = useWorld();
-  const version = useGraphVersion(world);
+  const version = useWorldVersion(world, membershipRevision);
   const hover = useEntityHover();
   const hoveredRef = useRef<Entity | null>(null);
 
@@ -121,7 +122,7 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
   const allRelations = useMemo(() => resolveRelations(relationTraits, NO_FILTER), [relationTraits]);
 
   const treeRelation =
-    allRelations.find((r) => String(getTraitId(r.trait)) === treeRelationId) ??
+    allRelations.find((r) => String(r.trait.id) === treeRelationId) ??
     defaultTreeRelation(allRelations);
 
   // Forget pins on entities that no longer exist.
@@ -152,7 +153,7 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
     const node = graph.nodes.find((n) => n.id === sheetNodeId);
     if (!node) return null;
     return {
-      title: node.archetype.fullLabel,
+      title: node.shape.fullLabel,
       entities: node.entities,
       // A lone entity has nothing to pin out of; picking it opens the inspector instead.
       onSelect: node.entity !== null ? onSelectEntity : pin,
@@ -213,11 +214,11 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
           ) : (
             treeRelation && (
               <Select
-                value={String(getTraitId(treeRelation.trait))}
+                value={String(treeRelation.trait.id)}
                 onChange={setTreeRelationId}
                 title={treeRelation.exclusive ? 'Exclusive relation' : 'Non-exclusive relation'}
                 options={allRelations.map((r) => ({
-                  value: String(getTraitId(r.trait)),
+                  value: String(r.trait.id),
                   label: r.exclusive ? r.name : `${r.name} (multi)`,
                 }))}
               />
@@ -264,7 +265,7 @@ export function RelationGraph({ relationTraits, onSelectEntity }: RelationGraphP
         </GraphCanvas>
       ) : treeRelation ? (
         <RelationTree
-          key={getTraitId(treeRelation.trait)}
+          key={treeRelation.trait.id}
           relation={treeRelation}
           version={version}
           onSelectEntity={onSelectEntity}

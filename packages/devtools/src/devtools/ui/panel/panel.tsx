@@ -125,7 +125,7 @@ function ScrollArea({ children, scrollKey, locked = false }: PanelContentProps) 
   const scrollbar = useCustomScrollbar(scrollRef);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [scrollRef, scrollKey]);
 
   return (

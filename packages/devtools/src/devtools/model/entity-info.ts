@@ -1,4 +1,4 @@
-import { $internal, type Entity, type Trait, type World, unpackEntity } from '@koota/core';
+import { $internal, type Entity, type World, unpackEntity } from '@koota/core';
 
 export interface EntityInfo {
   id: number;
@@ -8,25 +8,31 @@ export interface EntityInfo {
   label: string;
 }
 
+/** The entity that carries the world's own traits, or null once the world is destroyed. */
+export function getWorldEntity(world: World): Entity | null {
+  return world[$internal].worldEntity;
+}
+
+export function isWorldDestroyed(world: World): boolean {
+  return world[$internal].destroyed;
+}
+
+/** The name the world was declared with, when the koota Vite plugin supplied one. */
+export function getWorldName(world: World): string {
+  return world.meta?.name ?? `World ${world.id}`;
+}
+
 export function getEntityInfo(world: World, entity: Entity): EntityInfo {
   const { entityId, generation } = unpackEntity(entity);
-  const isWorld = entity === world[$internal].worldEntity;
+  const isWorld = entity === getWorldEntity(world);
 
   return {
     id: entityId,
     generation,
     worldId: world.id,
     isWorld,
-    label: isWorld ? `World ${world.id}` : `Entity ${entityId}`,
+    label: isWorld ? getWorldName(world) : `Entity ${entityId}`,
   };
-}
-
-export function getEntityTraits(world: World, entity: Entity): Trait[] {
-  return [...(world[$internal].entityTraits.get(entity) ?? [])];
-}
-
-export function getEntityTraitCount(world: World, entity: Entity): number {
-  return world[$internal].entityTraits.get(entity)?.size ?? 0;
 }
 
 export function matchesEntityFilter(info: EntityInfo, filter: string): boolean {

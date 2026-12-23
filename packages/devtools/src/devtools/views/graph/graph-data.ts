@@ -1,27 +1,15 @@
 import type { Entity, Relation, Trait, World } from '@koota/core';
 import { $internal, IsExcluded } from '@koota/core';
+import { readLinkedEntities } from '../../model/entity-data';
+import { getWorldEntity } from '../../model/entity-info';
+import { readEntityTraits, readTraitEntities } from '../../model/membership';
 import {
-  IsDevtoolsHighlighting,
-  IsDevtoolsHovered,
-  IsDevtoolsHovering,
-  IsDevtoolsSelected,
-  IsDevtoolsSelecting,
-} from '../../../traits';
-import { getTraitId, getTraitName, getTraitRelation } from '../../model/trait-info';
-import { readTraitEntities } from '../../model/trait-membership';
-
-/**
- * Traits that never contribute to an entity's archetype. Devtools tags flip on hover and
- * select and would otherwise move entities between groups while the user interacts.
- */
-const IGNORED_TRAITS = new Set<Trait>([
-  IsDevtoolsHovered,
-  IsDevtoolsSelected,
-  IsDevtoolsHovering,
-  IsDevtoolsSelecting,
-  IsDevtoolsHighlighting,
-  IsExcluded,
-]);
+  compareTraitNames,
+  getTraitName,
+  getTraitRelation,
+  getTraitType,
+  isMachineState,
+} from '../../model/trait-info';
 
 /** Longest node label that still fits comfortably in the panel. */
 const MAX_LABEL_LENGTH = 14;
@@ -44,14 +32,18 @@ export function resolveRelations(relationTraits: Trait[], selectedNames: Set<str
     records.push({ trait, relation, name, exclusive: relation[$internal].exclusive });
   }
   // A fixed order keeps layouts stable across rebuilds.
-  records.sort((a, b) => getTraitId(a.trait) - getTraitId(b.trait));
+  records.sort((a, b) => a.trait.id - b.trait.id);
   return records;
 }
 
-/* Archetypes --------------------------------------------------------------------------------- */
+/* Shapes: what kind of thing an entity is ----------------------------------------------------- */
 
-export interface Archetype {
-  /** Stable identity: sorted ids of the data traits on the entity. */
+/**
+ * The traits that say what an entity is. It is finer than an archetype, which leaves out sparse
+ * traits, and coarser too, since relations and machine states do not count.
+ */
+export interface Shape {
+  /** Stable identity: sorted ids of the traits. */
   key: string;
   traits: Trait[];
   /** Title for a node: the leading trait name, e.g. "Bullet". */
@@ -62,35 +54,34 @@ export interface Archetype {
   fullLabel: string;
 }
 
-const archetypeCache = new WeakMap<World, Map<string, Archetype>>();
+const shapeCache = new WeakMap<World, Map<string, Shape>>();
 
-function isDataTrait(trait: Trait): boolean {
-  return !IGNORED_TRAITS.has(trait) && getTraitRelation(trait) === null;
+/** Relations are the edges of the graph, and a state comes and goes while the entity stays what it is. */
+function isShapeTrait(trait: Trait): boolean {
+  return trait !== IsExcluded && getTraitRelation(trait) === null && !isMachineState(trait);
 }
 
-/** Group entities by the data traits they carry. Relation traits are the edges, not the type. */
-export function getArchetype(world: World, entity: Entity): Archetype {
-  const ctx = world[$internal];
-  const isWorld = entity === ctx.worldEntity;
-  const traits = [...(ctx.entityTraits.get(entity) ?? [])].filter(isDataTrait);
-  traits.sort((a, b) => getTraitId(a) - getTraitId(b));
-  const key = isWorld ? 'world' : traits.map(getTraitId).join(',');
+/** Group entities by the traits they carry. */
+export function getShape(world: World, entity: Entity): Shape {
+  const isWorld = entity === getWorldEntity(world);
+  const traits = readEntityTraits(world, entity).filter(isShapeTrait);
+  const key = isWorld ? 'world' : traits.map((trait) => trait.id).join(',');
 
-  let cache = archetypeCache.get(world);
+  let cache = shapeCache.get(world);
   if (!cache) {
     cache = new Map();
-    archetypeCache.set(world, cache);
+    shapeCache.set(world, cache);
   }
   const cached = cache.get(key);
   if (cached) return cached;
 
-  const archetype = buildArchetype(key, traits, isWorld);
-  cache.set(key, archetype);
-  return archetype;
+  const shape = buildShape(key, traits, isWorld);
+  cache.set(key, shape);
+  return shape;
 }
 
 /**
- * One name only: the panel is narrow and two archetypes must sit side by side at full size.
+ * One name only: the panel is narrow and two shapes must sit side by side at full size.
  * The rest is spelled out on the node's second line and in full in the tooltip and sheet.
  */
 function shortLabel(names: string[]): { label: string; shown: number } {
@@ -99,7 +90,7 @@ function shortLabel(names: string[]): { label: string; shown: number } {
   return { label, shown: 1 };
 }
 
-function buildArchetype(key: string, traits: Trait[], isWorld: boolean): Archetype {
+function buildShape(key: string, traits: Trait[], isWorld: boolean): Shape {
   if (isWorld) return { key, traits, label: 'World', hiddenTraits: 0, fullLabel: 'World entity' };
   if (traits.length === 0) {
     return { key, traits, label: 'untyped', hiddenTraits: 0, fullLabel: 'No data traits' };
@@ -107,10 +98,9 @@ function buildArchetype(key: string, traits: Trait[], isWorld: boolean): Archety
 
   // Tags read like type names ("Player", "Bullet"), so they lead the label.
   const named = [...traits].sort((a, b) => {
-    const aTag = a[$internal].type === 'tag' ? 0 : 1;
-    const bTag = b[$internal].type === 'tag' ? 0 : 1;
-    if (aTag !== bTag) return aTag - bTag;
-    return getTraitName(a).localeCompare(getTraitName(b));
+    const aTag = getTraitType(a) === 'tag' ? 0 : 1;
+    const bTag = getTraitType(b) === 'tag' ? 0 : 1;
+    return aTag - bTag || compareTraitNames(a, b);
   });
   const names = named.map(getTraitName);
   const { label, shown } = shortLabel(names);
@@ -127,7 +117,7 @@ function buildArchetype(key: string, traits: Trait[], isWorld: boolean): Archety
 
 export interface EntityGroup {
   id: string;
-  archetype: Archetype;
+  shape: Shape;
   /** Members, sorted. */
   entities: Entity[];
   /** The member, when the group is a single entity. */
@@ -184,7 +174,7 @@ export function buildEntityGraph(
 
   for (const rel of relations) {
     for (const source of readTraitEntities(world, rel.trait)) {
-      for (const target of source.targetsFor(rel.relation)) {
+      for (const target of readLinkedEntities(world, source, rel.trait)) {
         if (!world.has(target)) continue;
         pairs.push({ source, relation: rel, target });
         entities.add(source);
@@ -193,20 +183,17 @@ export function buildEntityGraph(
     }
   }
 
-  // Color refinement: start from the archetype, then fold in the neighbors' colors.
+  // Color refinement: start from the shape, then fold in the neighbors' colors.
   let color = new Map<Entity, string>();
   for (const entity of entities) {
-    color.set(
-      entity,
-      pinned.has(entity) ? `pin:${entity}` : `arch:${getArchetype(world, entity).key}`
-    );
+    color.set(entity, pinned.has(entity) ? `pin:${entity}` : `shape:${getShape(world, entity).key}`);
   }
 
   for (let round = 0; round < REFINEMENT_ROUNDS; round++) {
     const outgoing = new Map<Entity, Set<string>>();
     const incoming = new Map<Entity, Set<string>>();
     for (const { source, relation, target } of pairs) {
-      const relId = getTraitId(relation.trait);
+      const relId = relation.trait.id;
       let out = outgoing.get(source);
       if (!out) outgoing.set(source, (out = new Set()));
       out.add(`${relId}>${color.get(target)}`);
@@ -240,13 +227,13 @@ export function buildEntityGraph(
   // Node ids must survive changes elsewhere in the graph, or lingering shows stale ghosts
   // and React remounts circles. A lone entity is its own identity: its traits may change
   // under it (a blinking tag, a temporary state) without it becoming a different node. A
-  // group is defined by what its members share, so it is keyed by archetype; only when one
-  // archetype splits into several groups does the refined signature tell them apart.
-  const groupsPerArchetype = new Map<string, number>();
+  // group is defined by what its members share, so it is keyed by shape; only when one
+  // shape splits into several groups does the refined signature tell them apart.
+  const groupsPerShape = new Map<string, number>();
   for (const [key, members] of groups) {
     if (key.startsWith('pin:') || members.length === 1) continue;
-    const arch = getArchetype(world, members[0]).key;
-    groupsPerArchetype.set(arch, (groupsPerArchetype.get(arch) ?? 0) + 1);
+    const { key: shapeKey } = getShape(world, members[0]);
+    groupsPerShape.set(shapeKey, (groupsPerShape.get(shapeKey) ?? 0) + 1);
   }
 
   const nodeIdOf = new Map<Entity, string>();
@@ -254,17 +241,17 @@ export function buildEntityGraph(
   for (const [key, members] of groups) {
     members.sort((a, b) => a - b);
     const isPinned = key.startsWith('pin:');
-    const archetype = getArchetype(world, members[0]);
+    const shape = getShape(world, members[0]);
     const id =
       members.length === 1
         ? `ent:${members[0]}`
-        : (groupsPerArchetype.get(archetype.key) ?? 1) > 1
-          ? `grp:${archetype.key}:${key}`
-          : `grp:${archetype.key}`;
+        : (groupsPerShape.get(shape.key) ?? 1) > 1
+          ? `grp:${shape.key}:${key}`
+          : `grp:${shape.key}`;
     for (const entity of members) nodeIdOf.set(entity, id);
     nodes.push({
       id,
-      archetype,
+      shape,
       entities: members,
       entity: members.length === 1 ? members[0] : null,
       pinned: isPinned,
@@ -275,7 +262,7 @@ export function buildEntityGraph(
   for (const { source, relation, target } of pairs) {
     const sourceId = nodeIdOf.get(source)!;
     const targetId = nodeIdOf.get(target)!;
-    const id = `${sourceId}|${getTraitId(relation.trait)}|${targetId}`;
+    const id = `${sourceId}|${relation.trait.id}|${targetId}`;
     const edge = edges.get(id);
     if (edge) edge.count++;
     else edges.set(id, { id, source: sourceId, target: targetId, relation, count: 1 });
@@ -313,7 +300,7 @@ export function buildTree(world: World, relation: RelationRecord): TreeData {
   const dangling: Entity[] = [];
 
   for (const entity of readTraitEntities(world, relation.trait)) {
-    const targets = entity.targetsFor(relation.relation).filter((t) => world.has(t));
+    const targets = readLinkedEntities(world, entity, relation.trait).filter((t) => world.has(t));
     if (targets.length === 0) {
       dangling.push(entity);
       continue;

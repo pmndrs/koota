@@ -1,36 +1,25 @@
 import type { World } from '@koota/core';
-import { universe } from '@koota/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { isWorldDestroyed } from '../model/entity-info';
+import { onTick } from './clock';
 
-const POLL_MS = 500;
-
-/** Every world the universe knows about. A world registers itself on first use. */
-function readWorlds(): World[] {
-  const worlds: World[] = [];
-  for (const ctx of universe.worlds) if (ctx) worlds.push(ctx.world);
-  return worlds;
-}
-
-function sameWorlds(a: World[], b: World[]): boolean {
-  return a.length === b.length && a.every((world, i) => world === b[i]);
+function countLive(worlds: readonly World[]): number {
+  return worlds.filter((world) => !isWorldDestroyed(world)).length;
 }
 
 /**
- * The live list of worlds. The universe has no subscriptions, so this polls it and only
- * hands out a new array when the set of worlds actually changed.
+ * The worlds that can be inspected. Koota keeps no list of its worlds, so the app names them. A
+ * destroyed world can never come back, so it is dropped unless it is all there is to show.
  */
-export function useWorlds(): World[] {
-  const [worlds, setWorlds] = useState(readWorlds);
+export function useWorlds(input: World | readonly World[]): World[] {
+  const all = Array.isArray(input) ? (input as readonly World[]) : [input as World];
+  const [, setLiveCount] = useState(() => countLive(all));
 
-  useEffect(() => {
-    const tick = () => {
-      const next = readWorlds();
-      setWorlds((prev) => (sameWorlds(prev, next) ? prev : next));
-    };
-    tick();
-    const interval = setInterval(tick, POLL_MS);
-    return () => clearInterval(interval);
-  }, []);
+  useEffect(() => onTick(() => setLiveCount(countLive(all))));
 
-  return worlds;
+  const live = all.filter((world) => !isWorldDestroyed(world));
+  const worlds = live.length === 0 ? all.slice(0, 1) : live;
+  // An app may pass a new array on every render, so the list only changes with its worlds.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => worlds, [worlds.map((world) => world.id).join()]);
 }
