@@ -116,7 +116,7 @@ The library must expose both input and output descriptions for JSON Schema Draft
 
 - Required inputs become [required fields](#required-fields). Give the value on add, even when a schema annotation suggests a default. A required array is stored by reference. Give a tuple a default to store its elements in a column.
 - Koota reads defaults only from the output schema. A field that is optional on input and required on output needs an explicit output default. Input defaults may still need a transformation, as with Zod prefaults. Some libraries, including ArkType, can report defaults only on input.
-- Defaults can be primitives or nonempty tuples of primitives. The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
+- Defaults can be primitives or [tuples](#tuples). The output schema must fix both the minimum and maximum tuple length. With Valibot, use a strict tuple to supply both bounds.
 - Use field names that are valid JavaScript identifiers and do not shadow `Object.prototype`. For nested object defaults or variable-length arrays, define the field with a factory in an ordinary trait.
 
 ## Tuples
@@ -165,7 +165,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
+A packed tuple has one fixed length and holds at least one number, bigint, string or boolean. Neither the tuple nor its elements can be `null` or `undefined`. In TypeScript, use a type such as `[number, number]` for a pair. For a variable-length array, use a factory such as `trait({ points: (): number[] => [] })`.
 
 > [!NOTE]
 > A tuple can mix numbers with other values, such as an Euler with its rotation order, `[0, 0, 0, 'xyz']`. Every number written to a mixed tuple allocates, which is fine for data read and set through entities but slow in tight loops. Development builds [warn](../advanced/asserts.md#warnings) about it. To keep it fast, move the other values to their own field, like `{ rotation: [0, 0, 0], order: 'xyz' }`.

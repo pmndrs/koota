@@ -3,7 +3,13 @@ import type { Identifier } from '../identifier/types';
 import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { Query, QueryParameter } from '../query/types';
-import type { AoSFactory, RequiredField, Schema, RelationSchema } from '../storage/types';
+import type {
+  AoSFactory,
+  CheckTuples,
+  RequiredField,
+  Schema,
+  RelationSchema,
+} from '../storage/types';
 import type { Trait, TraitInit } from '../trait/types';
 import type { MutableOrderedView } from '../view/types';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
@@ -124,7 +130,7 @@ export type RelationDefinition<S extends RelationSchema> = {
   autoDestroy?: 'orphan' | 'source' | 'target';
   /** @deprecated Use `autoDestroy: 'orphan'` instead */
   autoRemoveTarget?: boolean;
-  store?: S;
+  store?: S & CheckTuples<S>;
 };
 
 /** The sources of one target, tagged with the handle of that target. */

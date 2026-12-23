@@ -31,6 +31,15 @@ export function getStride(schema: Schema, key: string): number {
   return Array.isArray(field) ? field.length : 0;
 }
 
+export function isTupleElement(value: unknown) {
+  return (
+    typeof value === 'number' ||
+    typeof value === 'bigint' ||
+    typeof value === 'string' ||
+    typeof value === 'boolean'
+  );
+}
+
 export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S {
   if (typeof schema === 'function') return schema;
   // A declaration supplies constants. Reading getters or tuple elements while writing a row
@@ -55,19 +64,16 @@ export function resolveSchema<S extends Schema>(schema: S, relation: boolean): S
     if (Array.isArray(value)) {
       const tuple = Array.from(value);
       fields[key] = tuple;
-      // A tuple needs a fixed stride, so it holds at least one value and only primitives.
       let isTuple = tuple.length > 0;
       let isNumeric = true;
       for (let i = 0; i < tuple.length; i++) {
         const element = tuple[i];
-        if ((element !== null && typeof element === 'object') || typeof element === 'function') {
-          isTuple = false;
-        }
+        if (!isTupleElement(element)) isTuple = false;
         if (typeof element !== 'number') isNumeric = false;
       }
       if (!isTuple) {
         throw new Error(
-          `Koota: ${key} is not a valid tuple. Tuples need at least one value and cannot contain objects, arrays or functions. Use a factory to store other arrays per entity.`
+          `Koota: ${key} is not a valid tuple. Use a nonempty tuple of numbers, bigints, strings or booleans. Use a factory for other arrays.`
         );
       }
       if (warningsEnabled && !isNumeric) {

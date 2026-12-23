@@ -99,10 +99,30 @@ export type TraitStorage = 'sparse' | 'table';
  */
 export type Schema = SoASchema<NumericDescriptor> | AoSFactory | Record<string, never>;
 
-type Primitive = number | bigint | string | boolean | null | undefined;
+type TupleElement = number | bigint | string | boolean;
+type Primitive = TupleElement | null | undefined;
 
 type SoASchema<Extra = never> = {
   [key: string]: Primitive | Tuple | (() => unknown) | Extra;
+};
+
+/** Check each possible length against the whole field. Only one fixed stride can pass. */
+type FixedTuple<
+  Field,
+  Size = Field extends readonly unknown[] ? Field['length'] : never,
+> = Size extends number
+  ? number extends Size
+    ? never
+    : [Field] extends [Tuple & { length: Size }]
+      ? unknown
+      : never
+  : never;
+
+/** Primitive arrays in a record describe packed tuples. Factories own their return values. */
+export type CheckTuple<T> = Extract<T, readonly Primitive[]> extends never ? unknown : FixedTuple<T>;
+
+export type CheckTuples<S> = {
+  [K in keyof S]: CheckTuple<S[K]>;
 };
 
 /** A tuple literal creates a packed column. A factory creates an array per entity. */
@@ -132,7 +152,7 @@ export type RequiredField<T = unknown> = (() => T) & { readonly required: true }
  * A fixed-length list of primitives, such as a vector, quaternion, matrix or Euler.
  * Its length is the stride of the column that stores it.
  */
-export type Tuple = readonly [Primitive, ...Primitive[]];
+export type Tuple = readonly [TupleElement, ...TupleElement[]];
 
 /** Widens boolean defaults, and number and string literals in readonly tuples. */
 type WidenTuple<T extends Tuple> = {
@@ -320,7 +340,7 @@ export type TupleCursor<T extends readonly unknown[], C = T[number][]> = {
   read(): { -readonly [I in keyof T]: T[I] };
   read<O extends { [index: number]: T[number] }>(out: O): O;
   /** Stores every element of the tuple from an array. */
-  write(value: ArrayLike<T[number]>): void;
+  write(value: Readonly<T>): void;
   /**
    * The column that stores the tuple and the index of its first element there. A write made
    * through the column is not detected as a change.

@@ -1775,7 +1775,7 @@ world.query(Transform, Velocity).each(({ position, matrix }, velocity) => {
 > - `position[0]` does not work on a tuple cursor. Development builds throw.
 > - `array` and `offset` say where the tuple is stored, as `array[offset + i]`. A write through `array` is not detected as a change.
 
-A tuple holds at least one value and only primitives. Use a callback initializer for anything else, such as a list that grows.
+A packed tuple has one fixed length and holds at least one number, bigint, string or boolean. Neither the tuple nor its elements can be `null` or `undefined`. In TypeScript, use a type such as `[number, number]` for a pair. For a variable-length array, use a factory such as `trait({ points: (): number[] => [] })`.
 
 #### Structure of Arrays (SoA) - Schema-based traits
 

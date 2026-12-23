@@ -90,6 +90,20 @@ describe('Trait', () => {
     });
   });
 
+  it('requires one non-null tuple size in an explicit record', () => {
+    type Range = [number, number];
+    // @ts-expect-error A null default has no tuple storage for the cursor to read.
+    trait<{ range: Range; offset: Range | null }>({ range: [0, 0], offset: null });
+    // @ts-expect-error A packed tuple cannot later be set to null.
+    trait<{ range: Range | null }>({ range: [0, 0] });
+    // @ts-expect-error An array type leaves the stride open.
+    trait<{ range: number[] }>({ range: [0, 0] });
+    // @ts-expect-error A nullable array of numbers has no fixed stride either.
+    trait<{ range: number[] | null }>({ range: null });
+    // @ts-expect-error Both alternatives must have the same stride.
+    trait<{ range: Range | Vec3 }>({ range: [0, 0] });
+  });
+
   it('should add and remove traits to an entity', () => {
     const entity = world.spawn();
 
@@ -579,7 +593,7 @@ describe('Trait', () => {
 
     it('stores tuples that mix numbers with other values and warns about their cost', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const euler: [x: number, y: number, z: number, order?: 'xyz' | 'zyx'] = [0, 0, 0, 'xyz'];
+      const euler: [x: number, y: number, z: number, order: 'xyz' | 'zyx'] = [0, 0, 0, 'xyz'];
       const Rotation = trait({ value: euler, flags: [true, false] });
       expect(warn).toHaveBeenCalledTimes(2);
       expect(warn.mock.calls[0][0]).toMatch(/value is a tuple that mixes numbers/);
@@ -610,7 +624,32 @@ describe('Trait', () => {
       expect(entity.get(State)!.value).toEqual([1, 'world', false]);
     });
 
+    it('requires the declared tuple length for defaults and writes', () => {
+      const values: number[] = [0, 0];
+      const open: [number, ...number[]] = [0, 0];
+      // @ts-expect-error A variable-length array needs a factory.
+      trait({ values });
+      // @ts-expect-error A rest element leaves the stride open.
+      trait({ value: open });
+      // @ts-expect-error Numeric columns need a fixed stride too.
+      f32(open);
+      // @ts-expect-error A relation also copies one fixed tuple per pair.
+      relation({ store: { offset: open } });
+
+      const Path = trait({ start: [0, 0], points: () => values.slice() });
+      const entity = world.spawn(Path);
+      world.query(Path).each(({ start, points }) => {
+        points.push(3);
+        // @ts-expect-error A tuple write must match the declared size.
+        start.write(values);
+        start.write([1, 2]);
+      });
+      expect(entity.get(Path)).toEqual({ start: [1, 2], points: [0, 0, 3] });
+    });
+
     it('rejects arrays that are not tuples', () => {
+      // @ts-expect-error A tuple cannot contain null.
+      expect(() => trait({ value: [0, null] })).toThrow(/not a valid tuple/);
       // @ts-expect-error - a tuple needs a fixed stride
       expect(() => trait({ value: [] })).toThrow(/not a valid tuple/);
       // @ts-expect-error - tuples cannot nest
