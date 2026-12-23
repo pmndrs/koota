@@ -27,13 +27,23 @@ The UI is split into layers that only depend downward.
 
 | Layer                   | Knows about  | Purpose                                                                                            |
 | ----------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
-| `devtools/ui`           | React        | Presentational primitives. Panel, sheet, rows, buttons, badges, page sections.                     |
+| `devtools/ui`           | React        | Primitives. Panel, sheet, scroll area, toolbar, page, row, button, input.                          |
 | `devtools/model`        | koota        | Plain functions that read a world and describe its traits and entities. No React.                  |
 | `devtools/state`        | koota, React | Hooks that follow the world, the navigation machine, and highlight tags.                           |
 | `devtools/views`        | all of above | The screens: world list and detail, entity list and detail, trait list and detail, relation graph. |
 | `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.                    |
 
-`ui/theme.module.css` is the only place colors, sizes and radii are defined. Components reference tokens, never raw values.
+## Look
+
+The panel is small, dark and quiet. Every screen is composed from the primitives in `ui`, and a view only has styles of its own for what no other view shows.
+
+- Every line is a `Row`. Rows share one height and one left edge, so lists, properties and values line up on every screen.
+- Color carries meaning. The accent is an entity, a badge is the type of a trait, and everything secondary is grey.
+- Space and a few hairlines separate things. There are no boxes and no bullets.
+- There is one `Button` for tabs, toggles, filters and actions. It has no background until it is hovered or active.
+- Filters narrow a list. When none is active everything shows.
+
+`ui/theme.module.css` is the only place colors, sizes and radii are defined.
 
 ## Navigation
 

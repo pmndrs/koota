@@ -1,123 +1,77 @@
 import type { Entity, Trait } from '@koota/core';
 import { useState } from 'react';
 import { formatSourceTitle } from '../../model/debug-source';
-import { readLinkedEntities, readTerm } from '../../model/entity-data';
-import { getEntityInfo } from '../../model/entity-info';
+import { readLinkedEntities, readTerm, removeTrait } from '../../model/entity-data';
 import {
   getTraitName,
   getTraitSource,
   getTraitType,
   hasInspectableData,
 } from '../../model/trait-info';
-import { useEntityHover } from '../../state/use-highlight';
 import { useWorld } from '../../state/use-world';
-import { IconButton } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { Chevron } from '../../ui/icons';
-import { Row, RowActions, RowMeta, RowName } from '../../ui/row';
+import { Row, RowActions, RowChildren, RowMeta, RowName } from '../../ui/row';
 import { TraitTypeBadge } from '../traits/trait-type-badge';
-import styles from './entity-detail.module.css';
-import { EntityGlyph } from './entity-glyph';
-import { TraitValueEditor } from './trait-value-editor';
+import { EntityList } from './entity-list';
+import { TraitValue } from './trait-value';
 
 interface EntityTraitRowProps {
   entity: Entity;
   trait: Trait;
-  expanded: boolean;
-  onToggle: () => void;
-  onRemove: () => void;
-  onInspect: () => void;
+  onSelectTrait: (trait: Trait) => void;
   onSelectEntity: (entity: Entity) => void;
 }
 
 /**
- * One trait on an entity. Data traits expand to their values; relations and ordered views
- * expand to their entities, collapsed by default since there can be many. Identifiers and
- * machines have one term to show, so it sits on the row.
+ * One trait on an entity. Data opens to its values, and a relation or an ordered view to its
+ * entities. Identifiers and machines have a single term to show, so it sits on the row.
  */
 export function EntityTraitRow({
   entity,
   trait,
-  expanded,
-  onToggle,
-  onRemove,
-  onInspect,
+  onSelectTrait,
   onSelectEntity,
 }: EntityTraitRowProps) {
   const world = useWorld();
-  const hover = useEntityHover();
-  const targets = readLinkedEntities(world, entity, trait);
+  const [isOpen, setIsOpen] = useState(false);
+  const linked = readLinkedEntities(world, entity, trait);
   const term = readTerm(world, entity, trait);
   const source = getTraitSource(trait);
-  const [showTargets, setShowTargets] = useState(false);
-  const canExpandValues = hasInspectableData(trait);
-  const canExpandTargets = targets.length > 0;
-  const canExpand = canExpandValues || canExpandTargets;
-  const isOpen = canExpandTargets ? showTargets : expanded;
-
-  const toggle = () => {
-    if (canExpandTargets) setShowTargets((prev) => !prev);
-    else onToggle();
-  };
+  const hasData = hasInspectableData(trait);
+  const canOpen = hasData || linked.length > 0;
 
   return (
-    <div>
-      <Row flat onClick={canExpand ? toggle : undefined} title={source && formatSourceTitle(source)}>
+    <>
+      <Row
+        flat
+        onClick={canOpen ? () => setIsOpen(!isOpen) : undefined}
+        title={source && formatSourceTitle(source)}
+      >
         <TraitTypeBadge type={getTraitType(trait)} />
-        <RowName>
-          {getTraitName(trait)}
-          {canExpandTargets && <span className={styles.targetCount}> ({targets.length})</span>}
-        </RowName>
+        <RowName>{getTraitName(trait)}</RowName>
+        {canOpen && <Chevron open={isOpen} />}
+        {linked.length > 0 && <RowMeta>{linked.length}</RowMeta>}
         {term !== undefined && <RowMeta>{term}</RowMeta>}
-        {canExpand && <Chevron open={isOpen} />}
         <RowActions>
-          <IconButton
-            size="sm"
-            danger
-            title="Remove trait"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-          >
+          <Button icon danger title="Remove trait" onClick={() => removeTrait(world, entity, trait)}>
             ×
-          </IconButton>
-          <IconButton
-            size="sm"
-            title="View trait details"
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect();
-            }}
-          >
+          </Button>
+          <Button icon title="View trait details" onClick={() => onSelectTrait(trait)}>
             ⓘ
-          </IconButton>
+          </Button>
         </RowActions>
       </Row>
 
-      {expanded && canExpandValues && !canExpandTargets && (
-        <TraitValueEditor entity={entity} trait={trait} />
+      {isOpen && canOpen && (
+        <RowChildren>
+          {hasData ? (
+            <TraitValue entity={entity} trait={trait} />
+          ) : (
+            <EntityList entities={linked} onSelect={onSelectEntity} />
+          )}
+        </RowChildren>
       )}
-
-      {showTargets && canExpandTargets && (
-        <div className={styles.targets}>
-          {targets.map((target) => {
-            const info = getEntityInfo(world, target);
-            return (
-              <Row
-                key={target}
-                onClick={() => onSelectEntity(target)}
-                onMouseEnter={() => hover.hover(target)}
-                onMouseLeave={() => hover.unhover(target)}
-                title="Go to entity"
-              >
-                <span className={styles.targetArrow}>→</span>
-                <EntityGlyph isWorld={info.isWorld} size={14} />
-                <RowName>{info.label}</RowName>
-              </Row>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    </>
   );
 }

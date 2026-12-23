@@ -1,0 +1,74 @@
+import type { PointerEvent, ReactNode, RefObject } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import styles from './scroll-area.module.css';
+
+const ScrollContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+/** The viewport of the nearest scroll area. */
+export function useScrollRef() {
+  const ref = useContext(ScrollContext);
+  if (!ref) throw new Error('useScrollRef must be used within a <ScrollArea>');
+  return ref;
+}
+
+/** Scrolls its content under a slim thumb that shows on hover and takes no space. */
+export function ScrollArea({ children }: { children: ReactNode }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const grab = useRef({ y: 0, scrollTop: 0 });
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current!;
+    const thumb = thumbRef.current!;
+
+    const update = () => {
+      const { scrollTop, scrollHeight, clientHeight } = viewport;
+      const height = Math.max(clientHeight ** 2 / scrollHeight, 18);
+      const progress = scrollTop / (scrollHeight - clientHeight);
+      thumb.hidden = scrollHeight <= clientHeight;
+      thumb.style.height = `${height}px`;
+      thumb.style.transform = `translateY(${progress * (clientHeight - height)}px)`;
+    };
+
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    observer.observe(contentRef.current!);
+    viewport.addEventListener('scroll', update, { passive: true });
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    grab.current = { y: e.clientY, scrollTop: viewportRef.current!.scrollTop };
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const viewport = viewportRef.current!;
+    const track = viewport.clientHeight - e.currentTarget.offsetHeight;
+    const scrollable = viewport.scrollHeight - viewport.clientHeight;
+    const moved = e.clientY - grab.current.y;
+    viewport.scrollTop = grab.current.scrollTop + (moved / track) * scrollable;
+  };
+
+  return (
+    <ScrollContext.Provider value={viewportRef}>
+      <div className={styles.root}>
+        <div ref={viewportRef} className={styles.viewport}>
+          <div ref={contentRef}>{children}</div>
+        </div>
+        <div
+          ref={thumbRef}
+          className={styles.thumb}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+        />
+      </div>
+    </ScrollContext.Provider>
+  );
+}

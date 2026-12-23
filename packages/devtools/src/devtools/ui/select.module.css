@@ -1,18 +1,34 @@
-.select {
-  all: unset;
-  max-width: 120px;
-  padding: 3px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  color: var(--text);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  appearance: auto;
+/* The arrow sits over the end of the select, so the whole control opens it */
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
-.select:hover {
+.select {
+  all: unset;
+  field-sizing: content;
+  max-width: 130px;
+  padding: 3px 18px 3px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.select:hover,
+.select:focus-visible {
   background: var(--surface-2);
+  color: var(--text);
+}
+
+.arrow {
+  position: absolute;
+  right: 6px;
+  display: flex;
+  pointer-events: none;
 }

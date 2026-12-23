@@ -6,25 +6,21 @@ import { EntityRow } from './entity-row';
 
 interface EntityListProps {
   entities: Entity[];
-  onSelect?: (entity: Entity) => void;
-  emptyMessage?: string;
+  onSelect: (entity: Entity) => void;
 }
 
-/** A virtualized list of entity rows. */
-export function EntityList({ entities, onSelect, emptyMessage = 'No entities' }: EntityListProps) {
+export function EntityList({ entities, onSelect }: EntityListProps) {
   return (
     <VirtualList
       items={entities}
       keyOf={(entity) => entity}
       renderRow={(entity) => <EntityRow entity={entity} onSelect={onSelect} />}
-      emptyMessage={emptyMessage}
+      emptyMessage="No entities"
     />
   );
 }
 
 /** Every entity in the world, kept in sync with spawns and destroys. */
 export function WorldEntityList({ onSelect }: { onSelect: (entity: Entity) => void }) {
-  const world = useWorld();
-  const entities = useWorldEntities(world);
-  return <EntityList entities={entities} onSelect={onSelect} />;
+  return <EntityList entities={useWorldEntities(useWorld())} onSelect={onSelect} />;
 }

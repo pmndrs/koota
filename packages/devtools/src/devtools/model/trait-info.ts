@@ -1,6 +1,7 @@
 import {
   $internal,
   IsExcluded,
+  isOrderedTrait,
   type Machine,
   type Relation,
   type StoreType,
@@ -82,7 +83,7 @@ export function getSchemaKeys(trait: Trait): string[] {
  */
 export function hasInspectableData(trait: Trait): boolean {
   const { kind, type } = trait[$internal];
-  return kind !== 'relation' && kind !== 'identifier' && type !== 'tag';
+  return kind !== 'relation' && kind !== 'identifier' && type !== 'tag' && !isOrderedTrait(trait);
 }
 
 export function compareTraitNames(a: Trait, b: Trait): number {

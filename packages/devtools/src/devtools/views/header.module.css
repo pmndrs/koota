@@ -1,11 +1,8 @@
-.spacer {
-  width: 20px;
-  flex-shrink: 0;
-}
-
+/* The padding makes up for the collapse button, so the tabs sit in the true center */
 .tabs {
   display: flex;
   justify-content: center;
   gap: 2px;
   flex: 1;
+  padding-left: 20px;
 }

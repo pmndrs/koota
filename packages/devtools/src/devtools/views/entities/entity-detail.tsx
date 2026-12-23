@@ -1,11 +1,10 @@
 import type { Entity, Trait } from '@koota/core';
-import { useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { useWorld } from '../../state/use-world';
-import { Button } from '../../ui/button';
-import { Page, PropertyList, Section } from '../../ui/page';
+import { Page, Property, Section } from '../../ui/page';
 import { EntityGlyph } from './entity-glyph';
 import { EntityTraits } from './entity-traits';
+import { AddTrait } from './trait-picker';
 
 interface EntityDetailProps {
   entity: Entity;
@@ -14,42 +13,22 @@ interface EntityDetailProps {
 }
 
 export function EntityDetail({ entity, onSelectTrait, onSelectEntity }: EntityDetailProps) {
-  const world = useWorld();
-  const info = getEntityInfo(world, entity);
-  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const info = getEntityInfo(useWorld(), entity);
 
   return (
     <Page
-      title={
-        <>
-          <EntityGlyph isWorld={info.isWorld} size={14} />
-          {info.label}
-        </>
-      }
-      actions={
-        <Button onClick={() => setIsPickerOpen((prev) => !prev)} title="Add trait to entity">
-          + Add
-        </Button>
-      }
+      icon={<EntityGlyph isWorld={info.isWorld} />}
+      title={info.label}
+      action={<AddTrait entity={entity} />}
     >
       <Section label="Metadata" summary={`id:${info.id} gen:${info.generation}`}>
-        <PropertyList
-          items={[
-            { label: 'ID', value: info.id },
-            { label: 'Generation', value: info.generation },
-            { label: 'World', value: info.worldId },
-            { label: 'Raw', value: String(entity) },
-          ]}
-        />
+        <Property label="ID">{info.id}</Property>
+        <Property label="Generation">{info.generation}</Property>
+        <Property label="World">{info.worldId}</Property>
+        <Property label="Raw">{entity}</Property>
       </Section>
 
-      <EntityTraits
-        entity={entity}
-        onSelectTrait={onSelectTrait}
-        onSelectEntity={onSelectEntity}
-        pickerOpen={isPickerOpen}
-        onClosePicker={() => setIsPickerOpen(false)}
-      />
+      <EntityTraits entity={entity} onSelectTrait={onSelectTrait} onSelectEntity={onSelectEntity} />
     </Page>
   );
 }

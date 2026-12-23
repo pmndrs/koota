@@ -1,0 +1,38 @@
+/* The panel is laid out the same in every app, whether or not the app resets this */
+:where(.root, .root *) {
+  box-sizing: border-box;
+}
+
+.root {
+  position: fixed;
+  z-index: 99999;
+  font-family: var(--font);
+  font-size: var(--text-base);
+  color: var(--text);
+  user-select: none;
+  transform-origin: top left;
+}
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-width);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  height: var(--header-height);
+  padding: 0 var(--edge);
+  cursor: grab;
+  touch-action: none;
+}
+
+.header:active {
+  cursor: grabbing;
+}
