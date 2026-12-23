@@ -493,6 +493,9 @@ function ensureTupleClass(
   narrows = false,
   then = ''
 ) {
+  // Sixteen elements hold a matrix of four by four. A longer tuple is reached by index alone.
+  if (stride > 16)
+    return ensureLongTupleClass(bound, separate, stride, column, base, prefix, kind, narrows, then);
   const elements = Array.from({ length: stride }, (_, e) => e);
   const index = (e: number | string) => (base === '' ? `${e}` : e === 0 ? base : `${base} + ${e}`);
   const put = (e: number | string) =>
@@ -502,6 +505,10 @@ function ensureTupleClass(
   // Development builds reject an index outside the tuple, which would reach another row.
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
+    : '';
+  // A value of another length would leave elements unset or be cut short.
+  const length = assertsEnabled
+    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
     : '';
   // The copies read the column and the base once and name each element from them.
   const locals = `var p = ${column}${base === '' ? '' : `, b = ${base}`}`;
@@ -532,6 +539,7 @@ function ensureTupleClass(
     members.push(
       `set: { value: function (i, v) { ${check} ${put('i')} } },`,
       `write: { value: function (v) {
+      ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
       ${elements.map((e) => (kind === 'write' ? tracked(e) : `${local(e)} = v[${e}];`)).join(' ')}
       ${kind === 'write' ? `if (d) { ${then} }` : ''}
@@ -550,6 +558,86 @@ function ensureTupleClass(
   }
   // The base is written for every row, so it sits past the first three slots, clear of the
   // offsets V8 uses for array length and typed array buffers. A lookup also stores the page.
+  const slots = [
+    hidden(`${prefix}a`, 'a'),
+    hidden(`${prefix}c`, 'c'),
+    hidden(`${prefix}pad`, '0'),
+    hidden(`${prefix}b`, '0'),
+    hidden(`${prefix}p`, '0'),
+  ];
+  const source = `${JSON.stringify(separate)};
+    function Tuple(c, a) { ${slots.join(' ')} Object.preventExtensions(this); }
+    Object.defineProperties(Tuple.prototype, { ${members.join('\n      ')} });
+    return Tuple;`;
+  const Tuple = compileOnce(source);
+  let name = tupleNames.get(Tuple);
+  if (name === undefined) tupleNames.set(Tuple, (name = `T${tupleNames.size}`));
+  bound.set(name, Tuple);
+  return name;
+}
+
+/**
+ * The tuple cursor of a long tuple. It has the methods of any tuple cursor and no accessor for
+ * each element, so a tuple of any length gives it the same few properties. A cursor with an
+ * accessor for each of hundreds of elements leaves the fast properties V8 keeps for a small
+ * object. Its copies loop over the elements, since writing each one out would make a function too
+ * large for V8 to inline.
+ */
+function ensureLongTupleClass(
+  bound: Map<string, unknown>,
+  separate: string,
+  stride: number,
+  column: string,
+  base: string,
+  prefix: string,
+  kind: CursorKind | 'read',
+  narrows: boolean,
+  then: string
+) {
+  const index = base === '' ? 'i' : `${base} + i`;
+  const check = assertsEnabled
+    ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
+    : '';
+  // A value of another length would leave elements unset or be cut short.
+  const length = assertsEnabled
+    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
+    : '';
+  const locals = `var p = ${column}, b = ${base === '' ? '0' : base}`;
+  const members = [
+    `array: { get: function () { return ${column}; } },`,
+    `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
+    `at: { value: function (i) { ${check} return ${column}[${index}]; } },`,
+    `read: { value: function (out) {
+      ${locals};
+      if (out === undefined) out = new Array(${stride});
+      for (var e = 0; e < ${stride}; e++) out[e] = p[b + e];
+      return out;
+    } },`,
+  ];
+  if (kind !== 'read') {
+    const put =
+      kind === 'write'
+        ? `var p = ${column}, n = ${index}; ${trackedWrite('p[n]', 'v', then, narrows)}`
+        : `${column}[${index}] = v;`;
+    const store =
+      kind === 'write'
+        ? `n = b + e; x = v[e]; ${trackedWrite('p[n]', 'x', 'd = true;', narrows)}`
+        : 'p[b + e] = v[e];';
+    members.push(
+      `set: { value: function (i, v) { ${check} ${put} } },`,
+      `write: { value: function (v) {
+      ${length}
+      ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
+      for (var e = 0; e < ${stride}; e++) { ${store} }
+      ${kind === 'write' ? `if (d) { ${then} }` : ''}
+    } },`
+    );
+  }
+  // The first index stands for them all, so the mistake is named without a member for each.
+  if (assertsEnabled) {
+    const misuse = `function () { throw new TypeError('Koota: [TUPLE_CURSOR] A tuple field hands out a cursor, not an array. Use at(index) and set(index, value), or copy the tuple with read().'); }`;
+    members.push(`0: { get: ${misuse}, set: ${misuse} },`);
+  }
   const slots = [
     hidden(`${prefix}a`, 'a'),
     hidden(`${prefix}c`, 'c'),
