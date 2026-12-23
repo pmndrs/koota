@@ -6,7 +6,7 @@ import type { Entity } from '../entity/types';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
-import { holdsTrait, stampTrait, writeStamp } from '../trait/membership';
+import { holdsTrait, setStamp, stampTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
@@ -1024,7 +1024,7 @@ export function bindTargetFilter(
         else removeEntityFromQuery(query, source);
       } else {
         if (tracked && eventType === 'add') {
-          writeStamp(pair.stamps!, getEntityId(source), ctx.reads);
+          setStamp(pair.stamps!, getEntityId(source), ctx.reads);
         }
         refreshTrackingQuery(ctx, query, source, tracked);
       }

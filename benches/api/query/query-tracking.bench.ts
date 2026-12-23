@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createAdded, createChanged, createWorld, trait } from 'koota';
+import { createAdded, createChanged, createWorld, Not, trait } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -46,6 +46,31 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, false);
+    return result;
+  });
+
+  // Culling flips a trait on entities that do not move, while two systems wait for a move.
+  bench('Changed, 1 in 16 hidden or shown but not written', function* () {
+    const world = createWorld();
+    const Hidden = trait();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
+    const changed = createChanged()(Position);
+    const visible = createChanged()(Position);
+    world.query(changed);
+    world.query(visible, Not(Hidden));
+    let hide = false;
+
+    const result = yield () => {
+      hide = !hide;
+      for (let i = 0; i < COUNT; i += 16) {
+        if (hide) entities[i].add(Hidden);
+        else entities[i].remove(Hidden);
+      }
+      return world.query(changed).length + world.query(visible, Not(Hidden)).length;
+    };
+
+    world.destroy();
+    assert.equal(result, 0);
     return result;
   });
 

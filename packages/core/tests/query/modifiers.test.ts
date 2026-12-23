@@ -651,6 +651,25 @@ describe('Query modifiers', () => {
     }
   );
 
+  it('reports the few entities written or replaced in a large world', () => {
+    const Added = createAdded();
+    const Changed = createChanged();
+    const entities = Array.from({ length: 3000 }, () => world.spawn(Position));
+    world.query(Added(Position));
+    world.query(Changed(Position));
+
+    const written = [entities[7], entities[1500], entities[2999]];
+    for (const entity of written) entity.set(Position, { x: 1 });
+    expect(members(world.query(Changed(Position)))).toEqual(members(written));
+    expect(world.query(Changed(Position)).length).toBe(0);
+    expect(world.query(Added(Position)).length).toBe(0);
+
+    entities[1500].destroy();
+    const replacement = world.spawn(Position);
+    expect(members(world.query(Added(Position)))).toEqual([replacement]);
+    expect(members(world.query(Changed(Position)))).toEqual([replacement]);
+  });
+
   it('should track Changed on a relation', () => {
     const ChildOf = relation({ store: { order: 0 } });
     const Changed = createChanged();
