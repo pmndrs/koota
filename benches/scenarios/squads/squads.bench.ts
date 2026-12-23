@@ -17,9 +17,6 @@
  * The groups vary two things apart from each other. Units share one set of traits or are spread
  * over 12, and the squad is held by a relation or by a plain field in the table. The field is the
  * control with no crossing. It has no list of members, so it resupplies in one walk over units.
- *
- * The same workload is written for Flecs and Bevy in benches/native. All of them must reach the
- * same checksum, so a change to the work here has to be made there too.
  */
 import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, type Entity } from 'koota';
@@ -155,7 +152,7 @@ for (const kinds of [1, 12] as const) {
           warmTraits();
           const squads = createSquads(kinds, membership);
           for (let i = 0; i < 96; i++) squads.frame();
-          // The checksum that benches/native prints after the same 96 frames
+          // The checksum after 96 frames, which pins the work a frame does
           assert.equal(squads.checksum(), COUNT === 512 ? 156832.98416872844 : 70033854.1201963);
           yield { bench: squads[part], snapshot: squads.check };
           squads.world.destroy();

@@ -175,7 +175,6 @@ Crowd, tweens and the second group of dungeon depend on the storage Koota picks.
 
 - `defer` is in no bench.
 - Relations that store data and `Or`, `Added` and `Removed` queries are only in the benches of `api`, which make one call at a time.
-- [`benches/native`](../native/README.md) runs only movement, actor parts, squads, inventory and ownership in Flecs and Bevy.
 
 ### Before and after
 

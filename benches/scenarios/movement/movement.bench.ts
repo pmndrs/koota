@@ -14,9 +14,6 @@
  * traits that no walk asks about, which leaves the cost of fragmentation. Or only 1 in 16 holds a
  * velocity, which makes the world cold. The walks stay and the rows go, so what is left is the
  * fixed cost of a walk.
- *
- * The first two are written for Flecs and Bevy in benches/native. All of them must reach the
- * same checksum, so a change to the work here has to be made there too.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, R } from 'koota';
@@ -93,7 +90,7 @@ for (const [title, kinds, step, tags] of [
         warmWalks();
         const movement = createMovement(kinds, step);
         for (let i = 0; i < 96; i++) movement.frame();
-        // The checksum that benches/native reaches after the same 96 frames
+        // The checksum after 96 frames, which pins the work a frame does
         const hot = COUNT === 512 ? 414293.99783409096 : 435760068.8694624;
         const cold = COUNT === 512 ? 150153.51047169397 : 153108288.64376745;
         assert.equal(movement.checksum(), step === 1 ? hot : cold);

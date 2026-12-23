@@ -15,9 +15,6 @@
  * over 12, and the owner is held by a relation or by a plain field in the table. The field is the
  * control. It is cheap to change but has no list of items, so finding what an owner holds takes a
  * walk over every item.
- *
- * The same workload is written for Flecs and Bevy in benches/native. All of them must reach the
- * same checksum, so a change to the work here has to be made there too.
  */
 import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, Self, type Entity } from 'koota';
@@ -191,7 +188,7 @@ for (const kinds of [1, 12] as const) {
           warmTraits();
           const inventory = createInventory(kinds, ownership);
           for (let i = 0; i < 96; i++) inventory.frame();
-          // The checksum that benches/native reaches after the same 96 frames
+          // The checksum after 96 frames, which pins the work a frame does
           assert.equal(inventory.checksum(), COUNT === 512 ? 3110240.5 : 1312182727);
           yield { bench: inventory[part], snapshot: inventory.check };
           inventory.world.destroy();

@@ -13,9 +13,6 @@
  * The groups vary two things apart from each other. Parts share one set of traits or are spread
  * over 12, and the actor is held by a relation or by a plain field in the table. The field is the
  * control. It has no list of parts, so the bounds are fitted in one walk over every part.
- *
- * The same workload is written for Flecs and Bevy in benches/native. All of them must reach the
- * same checksum, so a change to the work here has to be made there too.
  */
 import { assert, bench } from '@pmndrs/labs';
 import { createWorld, R, type Entity } from 'koota';
@@ -149,7 +146,7 @@ for (const kinds of [1, 12] as const) {
           warmWalks();
           const actors = createActors(kinds, membership);
           for (let i = 0; i < 96; i++) actors.frame();
-          // The checksum that benches/native reaches after the same 96 frames
+          // The checksum after 96 frames, which pins the work a frame does
           assert.equal(actors.checksum(), COUNT === 512 ? 30263.307649013368 : 27375451.153441653);
           yield { bench: actors[part], snapshot: actors.check };
           actors.world.destroy();
