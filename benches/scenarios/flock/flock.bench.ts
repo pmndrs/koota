@@ -1,10 +1,10 @@
 /**
- * A graph with many links per entity that keeps being rewired.
+ * A flock where each boid steers by six neighbors.
  *
- * Dimensions: light and hot data, uniform and steady traits, 6 links each that are rewired,
+ * Dimensions: light and hot data, uniform and steady traits, 6 fixed or rewired links each,
  * headless.
  * Axes tested: links from none to many (the list control) and links from fixed to rewired
- * (settled and scattered).
+ * (fixed, settled and scattered).
  *
  * This is the boids example without its spatial search. Every boid links to 6 others. A frame
  * hands every boid its new neighbors and changes the links that differ, then three walks steer
@@ -12,7 +12,8 @@
  *
  * The rates come from the example, which changes 10 to 18 links per 1,000 boids each frame once
  * the flock has settled and up to 68 right after it starts. Settled and scattered stand for the
- * two. Most of the graph stays as it is, so a frame mostly compares links and reads through them.
+ * two. Each swap removes one link and adds one. The fixed group makes the same comparisons
+ * with zero swaps.
  *
  * The control keeps the neighbors in a list that each boid holds as a trait.
  */
@@ -169,6 +170,7 @@ function createFlock(swaps: number, links: 'relation' | 'list') {
 }
 
 for (const [state, swaps, expected] of [
+  ['fixed', 0, COUNT === 512 ? '16118.4000' : '8642557.6000'],
   ['settled', COUNT / 128, COUNT === 512 ? '16069.0039' : '8640558.9386'],
   ['scattered', COUNT / 32, COUNT === 512 ? '16109.3245' : '8641970.4875'],
 ] as const) {

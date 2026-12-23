@@ -7,13 +7,13 @@
  *
  * Particles are born and die every frame while every live one moves. Some are set alight for a
  * few frames, which adds a data trait to a live entity and removes it again. A particle lives for
- * sixteen frames. At the app size 240 are alive, and a frame spawns 16, destroys 16 and sets 8 of
- * the newborn alight.
+ * sixteen frames. At the app size a frame starts with 240 particles, sets 8 of last frame's
+ * newborns alight, spawns 16, moves 256, cools 32 and destroys the oldest 16.
  *
  * Every group after the first changes one thing, so its difference has one cause.
  *
- * - Steady against the first group: nothing is born, dies or changes traits. The walks visit about
- *   as many rows, so the rest is the cost of structural change.
+ * - Steady keeps every particle and resets its age and heat. Each walk visits the same number
+ *   of rows as in the first group.
  * - Heavy against the first group: a particle carries 14 more fields that no walk reads, as many
  *   as the party particles example gives one.
  * - 12 kinds against one kind: the same data spread over 12 times the archetypes.
@@ -63,7 +63,7 @@ function createParticles(world: World, born: number, variant: Variant) {
 
   function age(age: { frames: number }, entity: Entity) {
     if (++age.frames !== 16) return;
-    if (isSteady) age.frames = 1;
+    if (isSteady) age.frames = 0;
     else entity.destroy();
   }
 
@@ -78,10 +78,10 @@ function createParticles(world: World, born: number, variant: Variant) {
     }
   };
   if (isSteady) {
-    // The population that births and deaths would leave after a frame
-    for (let i = 0; i < 15 * born; i++) {
-      const particle = world.spawn(Position({ x: i + 0.5 }), Velocity, Age({ frames: 1 + (i % 15) }));
-      if (i < (3 * born) / 2) particle.add(Heat({ value: 1 + (i % 3) }));
+    // After emission the walks see sixteen ages and four groups of hot particles.
+    for (let i = 0; i < 16 * born; i++) {
+      const particle = world.spawn(Position({ x: i + 0.5 }), Velocity, Age({ frames: i % 16 }));
+      if (i < 4 * (born / 2)) particle.add(Heat({ value: 1 + (i % 4) }));
     }
   }
   const frame = () => {
@@ -107,14 +107,14 @@ function benchParticles(variant: Variant) {
     yield {
       bench: frame,
       snapshot: () => {
-        // Ages 1 to 15 are alive after a frame. A particle of age a sits at y = a / 4.
-        assert.equal(world.query(Position, Velocity).length, 15 * born);
-        assert.equal(world.query(Heat).length, 3 * (born / 2));
+        // Only the dynamic groups lose the oldest particles and the last frame of heat.
+        assert.equal(world.query(Position, Velocity).length, (variant === 'steady' ? 16 : 15) * born);
+        assert.equal(world.query(Heat).length, (variant === 'steady' ? 4 : 3) * (born / 2));
         let y = 0;
         world.query(R(Position)).each((position) => {
           y += position.y;
         });
-        // A steady particle keeps moving, so only its count is fixed
+        // The surviving ages 1 to 15 sum to 120. A steady particle keeps moving across resets.
         if (variant !== 'steady') assert.equal(y, 0.25 * born * 120);
         return y;
       },
@@ -123,7 +123,7 @@ function benchParticles(variant: Variant) {
   });
 }
 
-const title = `particles ${(COUNT / 32) * 15}`;
+const title = `particles ${COUNT / 2}`;
 group(`${title} @particles @hot @dynamic`, () => benchParticles('plain'));
 group(`${title}, steady @particles @hot @steady`, () => benchParticles('steady'));
 group(`${title}, heavy @particles @heavy`, () => benchParticles('heavy'));

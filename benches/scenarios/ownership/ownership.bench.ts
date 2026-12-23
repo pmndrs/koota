@@ -8,7 +8,7 @@
  *
  * Items belong to an owner. At the app size there are 512 items and 32 owners. A frame looks up
  * the owner of 128 items and reads a value from both, lists the items of 4 owners and reads each
- * of them, writes the durability of 2 items and hands 1 item to another owner.
+ * of them and writes the durability of 2 items. Each item keeps its owner for life.
  *
  * The groups vary two things apart from each other. Items share one set of traits or are spread
  * over 12, and the owner is held by a relation or by a plain field in the table. The field is the
@@ -43,12 +43,10 @@ function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
     world.spawn(Owner({ index, discount: 1 - (index % 4) * 0.125 }))
   );
   // Owners and kinds are mixed, so items of one owner are neither neighbors nor alike.
-  const ownerOf = Uint16Array.from({ length: COUNT }, (_, i) => {
-    return (Math.imul(i + 1, 0x9e3779b1) >>> 8) % OWNERS;
-  });
+  const ownerAt = (i: number) => owners[(Math.imul(i + 1, 0x9e3779b1) >>> 8) % OWNERS];
   const items = Array.from({ length: COUNT }, (_, i) => {
     const kind = (Math.imul(i + 1, 0x85ebca6b) >>> 8) % kinds;
-    const owner = owners[ownerOf[i]];
+    const owner = ownerAt(i);
     return world.spawn(
       Price({ value: (i % 64) + 0.5 }),
       Stack({ count: (i % 8) + 1 }),
@@ -64,13 +62,6 @@ function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
   const edit = () => {
     const f = edits;
     edits = (edits + 1) & MASK;
-    for (let i = 0; i < COUNT / 512; i++) {
-      const index = ((((f * (COUNT / 512)) & MASK) + i) * 3277) & MASK;
-      const next = (ownerOf[index] + 5) % OWNERS;
-      ownerOf[index] = next;
-      if (byRelation) items[index].add(OwnedBy(owners[next]));
-      else items[index].set(Owned, { owner: owners[next] });
-    }
     for (let i = 0; i < COUNT / 256; i++) {
       const index = ((((f * (COUNT / 256)) & MASK) + i) * 1365) & MASK;
       items[index].set(Durability, { value: (f % 64) + 0.5 });
@@ -122,7 +113,7 @@ function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
     listItems();
   };
 
-  /** What was added up so far, who owns what now and the durability of every item. */
+  /** What was added up so far, who owns each item and its durability. */
   const checksum = () => {
     let sum = total.value;
     for (const item of items) {
@@ -133,7 +124,7 @@ function createOwnership(kinds: 1 | 12, ownership: 'relation' | 'field') {
   };
 
   const check = () => {
-    for (let i = 0; i < COUNT; i++) assert.equal(ownerOfItem(items[i]), owners[ownerOf[i]]);
+    for (let i = 0; i < COUNT; i++) assert.equal(ownerOfItem(items[i]), ownerAt(i));
     return COUNT;
   };
 
@@ -156,7 +147,7 @@ for (const kinds of [1, 12] as const) {
           const items = createOwnership(kinds, ownership);
           for (let i = 0; i < 96; i++) items.frame();
           // The checksum after 96 frames, which pins the work a frame does
-          assert.equal(items.checksum(), COUNT === 512 ? 820379.1875 : 286574598.5625);
+          assert.equal(items.checksum(), COUNT === 512 ? 820202.5 : 286641376.5);
           yield { bench: items[part], snapshot: items.check };
           items.world.destroy();
         });

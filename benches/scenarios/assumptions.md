@@ -94,14 +94,14 @@ A scenario is written as an app would write it. It has the size of the common ap
 | Scenario     | Data        | Traits  | Links               | A frame                                                                   |
 | ------------ | ----------- | ------- | ------------------- | ------------------------------------------------------------------------- |
 | Movement     | Light, hot  | Steady  | None                | Three walks write every entity                                            |
-| Particles    | Light, hot  | Dynamic | None                | 16 spawn, 16 are destroyed, a trait comes and goes on 8, all move         |
+| Particles    | Light, hot  | Dynamic | None                | 16 spawn, 256 move and age, 32 cool and 16 are destroyed                  |
 | Agent states | Light, cold | Dynamic | One target, rewired | 80 tags and 32 targets change, then walks count who is in which state     |
 | Unit lookup  | Light, cold | Steady  | None                | 128 hits are looked up by entity, 2 writes, no walk                       |
 | Actor parts  | Light, hot  | Steady  | One parent, fixed   | 448 parts follow their actor and 64 actors fit their bounds around them   |
 | Squads       | Light, hot  | Steady  | One parent, rewired | 16 units change squad, every unit steers by its squad, 32 squads resupply |
 | Inventory    | Light, cold | Dynamic | One parent, rewired | 16 items change owner, 8 are replaced, a chest takes its 16 items along   |
-| Ownership    | Light, cold | Steady  | One parent, fixed   | The owner of 128 items and the items of 4 owners are looked up            |
-| Flock        | Light, hot  | Steady  | 6 each, rewired     | Every boid compares its links, 8 or 32 change, three walks read them      |
+| Ownership    | Light, cold | Steady  | One parent, fixed   | Look up owners of 128 items, list 4 owners' items and update 2 items      |
+| Flock        | Light, hot  | Steady  | 6, fixed or rewired | Every boid compares its links before three walks read them                |
 
 **Projection.** The same simulation with and without a front end. A front end is plain objects and no framework, and `integrations` measures React itself.
 
@@ -125,23 +125,24 @@ N-body and neighbors churn their world before they spawn. Spawned in id order an
 
 ### Reading an axis
 
-A scenario on its own says that something got slower. Two of its groups that differ in one thing say what.
+A scenario on its own says that something got slower. Compare frame times within one run, keeping the size and link representation the same unless that is what the comparison tests.
 
-| Axis                       | Compare                                                 | Frame time   |
-| -------------------------- | ------------------------------------------------------- | ------------ |
-| Data, light to heavy       | Particles heavy with particles                          | 1.2x         |
-| Data, cold to hot          | Movement one kind with 1 in 16 moves                    | 6x           |
-| Traits, uniform to varied  | 12 kinds with one kind, or with the group without kinds | 1.0x to 1.4x |
-| Traits, steady to dynamic  | Particles with particles steady                         | 5x           |
-| Links, none to one or many | Relation with field, or with list in flock              | 0.7x to 2.5x |
-| Links, fixed to rewired    | Flock scattered with flock settled                      | 1.3x         |
-| Projection, hot            | Polled and reactive with headless in card table         | 1.5x and 4x  |
-| Projection, cold           | Reactive with headless in cold UI                       | 8x           |
+| Axis                       | Reference group        | Compare with                  |
+| -------------------------- | ---------------------- | ----------------------------- |
+| Data, light to heavy       | Particles              | Particles heavy               |
+| Data, cold to hot          | Movement 1 in 16 moves | Movement one kind             |
+| Traits, uniform to varied  | One kind               | 12 kinds with the same fields |
+| Traits, steady to dynamic  | Particles steady       | Particles                     |
+| Links, none to one or many | Field or list control  | Relation in the same scenario |
+| Links, fixed to rewired    | Flock fixed            | Flock settled or scattered    |
+| Projection, hot            | Card table headless    | Card table polled or reactive |
+| Projection, cold           | Cold UI headless       | Cold UI reactive              |
 
 - Unit lookup is expected to stay at 1.0x with 12 kinds. A lookup by entity does not notice fragmentation.
 - A plain field also changes how the frame finds its entities. A link is compared with what an app would write without it.
 - One link and many are not compared with each other, only each with its control.
-- Dynamic covers spawning and adding a trait together.
+- Every particle group moves and ages 256 particles and cools 32. The dynamic groups spawn and destroy particles and add and remove heat. The steady group resets the timers in place.
+- Flock compares all six neighbors of each boid in every group. At the app size, the fixed group swaps no neighbors, the settled group swaps four per frame and the scattered group swaps sixteen.
 
 ### Controls
 

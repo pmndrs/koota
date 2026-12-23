@@ -7,11 +7,10 @@
  *
  * Agents hold one of three states as a tag, some are selected, and some target another agent
  * through a relation. At the app size there are 512 agents. A frame moves 32 to their next
- * state, selects 8, retargets 16 and then reads who is in which state. No field is written, so a
- * change has no value to move.
+ * state, selects 8, retargets 16 and then reads who is in which state. No field is written.
  *
- * The second group gives each agent two traits it keeps for life that spread the agents over 12
- * kinds, so its difference to the first is the cost of fragmentation.
+ * Every agent keeps two data traits for life. They form one kind in the first group and 12 in
+ * the second, so a row carries the same amount of data in both groups.
  */
 import { assert, bench, group } from '@pmndrs/labs';
 import { createWorld, Not, relation, trait } from 'koota';
@@ -23,7 +22,7 @@ import { warmWalks } from '../../warm-walks';
 // Every count below is a share of the bench size.
 const MASK = COUNT - 1;
 
-function benchAgents(isSplit = false) {
+function benchAgents(kinds: 1 | 12) {
   bench('frame', function* () {
     warmWalks();
     warmTraits();
@@ -40,7 +39,7 @@ function benchAgents(isSplit = false) {
       (_, i) => (Math.imul(i + 1, 0x9e3779b1) >>> 8) % 3
     );
     const agents = Array.from({ length: COUNT }, (_, i) =>
-      isSplit ? world.spawn(states[state[i]], ...kindTraits(i, 12)) : world.spawn(states[state[i]])
+      world.spawn(states[state[i]], ...kindTraits(i, kinds))
     );
     const selected = new Uint8Array(COUNT);
     let frames = 0;
@@ -111,5 +110,5 @@ function benchAgents(isSplit = false) {
   });
 }
 
-group(`agent states ${COUNT} @agent-states @cold @dynamic`, () => benchAgents());
-group(`agent states ${COUNT}, 12 kinds @agent-states @kinds`, () => benchAgents(true));
+group(`agent states ${COUNT}, one kind @agent-states @cold @dynamic @kinds`, () => benchAgents(1));
+group(`agent states ${COUNT}, 12 kinds @agent-states @cold @dynamic @kinds`, () => benchAgents(12));
