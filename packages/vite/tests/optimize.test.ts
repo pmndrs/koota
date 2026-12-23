@@ -407,6 +407,61 @@ it('keeps a record writable when its object or its view can be written elsewhere
   world.destroy();
 });
 
+it('lets the trait confirm what a field holds when its default is not written out', async () => {
+  const { app, code } = await compile(`
+    import {system,trait,f32} from 'koota'
+    const origin=()=>[3,4],two=()=>2
+    export const T=trait({at:origin(),speed:two(),mass:f32(two()),scale:1/2}),Sum=trait({value:0})
+    export const read=system(world=>{
+      world.query(T,Sum).each((t,sum)=>{sum.value+=t.at.$0+t.at.read()[1]+t.speed+t.mass+t.scale})
+    })
+    export const both=system(world=>{
+      const all=world.query(T)
+      world.query(Sum).each(sum=>{
+        all.each(t=>{sum.value+=t.speed})
+        all.each(({at})=>{sum.value+=at.$1})
+      })
+    })
+  `);
+  expect(code).toMatch(
+    /readsCopies\(T, \["at"\], \[\s*"speed",\s*"mass",\s*"scale"\s*\]\) \? .*Read.*\(T\) : T/
+  );
+  expect(code).toMatch(/readsCopies\(T, \["at"\], \["speed"\]\) \? .*Read.*\(T\) : T/);
+  const world = core.createWorld();
+  const entity = world.spawn(app.T, app.Sum);
+  app.read(world);
+  expect(entity.get(app.Sum).value).toBe(11.5);
+  app.both(world);
+  expect(entity.get(app.Sum).value).toBe(17.5);
+  world.destroy();
+});
+
+it('keeps a record writable when a field turns out to hold a cursor or an object', async () => {
+  const { app, code } = await compile(`
+    import {system,trait} from 'koota'
+    const origin=()=>[0,0],maker=()=>()=>({n:0,read(){return ++this.n}})
+    export const T=trait({at:origin(),box:maker(),late:null})
+    const poke=at=>{at.set(0,7)}
+    export const move=system(world=>{
+      world.query(T).each(t=>{poke(t.at)})
+      world.query(T).each(t=>{t.box.read()})
+      world.query(T).each(t=>{t.late.n++})
+      world.query(T).each(({at})=>{at.set(1,5)})
+      world.query(T).each(t=>{t.at.$1+=t.at.$0})
+    })
+  `);
+  expect(code).toMatch(/readsCopies\(T, \[\], \["at"\]\)/);
+  expect(code).toMatch(/readsCopies\(T, \["box"\], \[\]\)/);
+  expect(code.match(/readsCopies/g)).toHaveLength(2);
+  const world = core.createWorld();
+  const entity = world.spawn(app.T({ late: { n: 1 } }));
+  app.move(world);
+  expect(entity.get(app.T).at).toEqual([7, 12]);
+  expect(entity.get(app.T).box.n).toBe(1);
+  expect(entity.get(app.T).late.n).toBe(2);
+  world.destroy();
+});
+
 it('keeps a record writable when a write can reach it by another road', async () => {
   const { app, code } = await compile(`
     import {system,trait,f32} from 'koota'

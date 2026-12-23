@@ -246,6 +246,8 @@ In this example the callback only reads `velocity.x`, so the plugin can infer `R
 
 A record or a field made by a function counts when the function only writes out an object of numbers, as in `trait(() => ({ x: 0, y: 0 }))` or `{ size: () => ({ w: 1, h: 1 }) }`. Reading those numbers is a read.
 
+A field whose default is not written out as a literal, such as `position: vec3.create()` or `delta: 1 / 60`, is settled once, when the query is made. The trait knows by then what the field holds. Its reads count when that is a value or a tuple, and the input stays writable when a function fills the field with an object.
+
 Inference covers a walk written out with its query or its selection, such as `world.query(A, B).each(...)` or `view.select(A).each(...)`. It also covers a view kept in a `const` when the code only walks it with `each` or reads its `length` or `first`. A term is then an input when every walk only reads it.
 
 A cursor passed to a helper, assigned to an alias or written through stays writable. So does a record that is an object of your own, such as a `Vector3` or an element, since the plugin cannot see what a method does to it. Write `R` yourself in those cases, and for views you read with `tables` or `get`. An inferred `R` acts like one you write, so a walk of sparse records may visit them a page at a time.

@@ -11,6 +11,8 @@ export type Definition = {
   tuples?: Map<string, number>;
   /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
   typed?: Set<string>;
+  /** Other fields whose default is not written out. The trait knows what each holds once made. */
+  open?: Set<string>;
   /** Fields that hold an object the schema writes out, each with the members that are numbers. */
   objects?: Map<string, Set<string>>;
   /** The members that are numbers, when the record is an object the schema writes out. */
@@ -129,19 +131,21 @@ export function definition(
   if (kind !== 'trait') return { kind };
   if (!input.arguments[0]) return { kind, tag: true };
   const schema = written(input.arguments[0]);
+  // What is known to be a function, which fills a record or a field with an object, or a
+  // required value, which can be given one.
+  const fills = (node: ESTree.Node) =>
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'FunctionExpression' ||
+    (node.type === 'Identifier' && !!functions?.has(node.name)) ||
+    (node.type === 'CallExpression' && imports.name(node.callee) === 'required');
   // A function makes a record for each entity, so the trait holds data whatever it returns.
-  if (
-    schema.type === 'ArrowFunctionExpression' ||
-    schema.type === 'FunctionExpression' ||
-    (schema.type === 'Identifier' && functions?.has(schema.name)) ||
-    (schema.type === 'CallExpression' && imports.name(schema.callee) === 'required')
-  )
-    return { kind, tag: false, members: made(schema, functions) };
+  if (fills(schema)) return { kind, tag: false, members: made(schema, functions) };
   if (schema.type !== 'ObjectExpression') return { kind };
   const keys = new Set<string>();
   const fields = new Set<string>();
   const tuples = new Map<string, number>();
   const typed = new Set<string>();
+  const open = new Set<string>();
   const objects = new Map<string, Set<string>>();
   for (const property of schema.properties) {
     if (
@@ -163,17 +167,21 @@ export function definition(
     fields.delete(name);
     tuples.delete(name);
     typed.delete(name);
+    open.delete(name);
     objects.delete(name);
     if (scalar(value)) fields.add(name);
     else if (value.type === 'ArrayExpression' && value.elements.every((item) => item && scalar(item)))
       tuples.set(name, value.elements.length);
     else if (wrapped) typed.add(name);
-    else {
+    else if (fills(value)) {
       const members = made(value, functions);
       if (members) objects.set(name, members);
     }
+    // A null can stand for an object that comes later, so only a default left to run is open.
+    else if (value.type !== 'Literal') open.add(name);
   }
-  return { kind, keys, fields, tuples, typed, objects, tag: schema.properties.length === 0 };
+  const tag = schema.properties.length === 0;
+  return { kind, keys, fields, tuples, typed, open, objects, tag };
 }
 
 /**

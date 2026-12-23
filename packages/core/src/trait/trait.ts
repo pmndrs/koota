@@ -7,7 +7,7 @@ import {
   type StandardJSONSchema,
 } from '../storage/from-standard-schema';
 import { createEntityReader } from '../storage/entity-reader';
-import { isRequired, resolveSchema } from '../storage/schema';
+import { isRequired, readsCopies, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type {
@@ -85,6 +85,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     tableStore: undefined,
     createEntityReader,
     createSpawner,
+    readsCopies,
     createStore: createStoreFactory(schema),
     add,
     set,

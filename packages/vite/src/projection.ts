@@ -108,7 +108,40 @@ function inspectRead(node: Node, info: Definition, parents: Parents) {
   return { node: component, suffix: `.${name}.$${key.value}` };
 }
 
-type Reads = { parents: Parents; variables: WeakMap<object, Variable> };
+/**
+ * The fields a mark takes for something the plugin could not read from their defaults: a tuple
+ * or a value for the first names and a value alone for the rest. The trait confirms them when
+ * the query is made.
+ */
+export type Needs = { tuples: Set<string>; values: Set<string> };
+
+type Reads = { parents: Parents; variables: WeakMap<object, Variable>; needs: Needs };
+
+/** Notes what a mark takes a field for. */
+function assume(reads: Reads, kind: keyof Needs, name: string) {
+  reads.needs[kind].add(name);
+  return true;
+}
+
+/** Whether the code takes something out of what is at this node, as out of a cursor or an object. */
+function opened(node: Node, { parents }: Reads) {
+  const parent = parents.get(node);
+  return parent?.type === 'MemberExpression' && parent.object === node;
+}
+
+/**
+ * Whether the code could have a plain value at this node. It has a cursor or an object in mind
+ * when it takes something out of what is here, or out of a name it keeps that under.
+ */
+function plain(node: Node, reads: Reads) {
+  if (opened(node, reads)) return false;
+  const parent = reads.parents.get(node);
+  return (
+    parent?.type !== 'VariableDeclarator' ||
+    parent.id.type !== 'Identifier' ||
+    everyUse(parent.id, reads, (use) => !opened(use, reads))
+  );
+}
 
 /** Whether every use of a name passes the test. The declaration that gives it its value is no use. */
 function everyUse(name: Node, { variables }: Reads, test: (use: Node) => boolean) {
@@ -198,7 +231,15 @@ function takesFields(pattern: Node, info: Definition, reads: Reads) {
     const members = info.objects?.get(key);
     if (members) return everyUse(name, reads, (use) => readsObject(use, members, reads));
     const size = tupleSize(info, key);
-    return !!size && everyUse(name, reads, (use) => readsTuple(use, size, reads));
+    const unread = info.open?.has(key) || info.typed?.has(key);
+    if (!size && !unread) return false;
+    // Read as a tuple, the name is a cursor that is only read. Otherwise the name has to hold a
+    // value, which the pattern took a copy of.
+    if (everyUse(name, reads, (use) => readsTuple(use, size ?? Infinity, reads)))
+      return !!size || assume(reads, 'tuples', key);
+    return (
+      !!unread && everyUse(name, reads, (use) => plain(use, reads)) && assume(reads, 'values', key)
+    );
   });
 }
 
@@ -223,7 +264,15 @@ function readsRecord(node: Node, info: Definition, reads: Reads): boolean {
   const members = info.objects?.get(name);
   if (members) return readsObject(parent, members, reads);
   const size = tupleSize(info, name);
-  return !!size && readsTuple(parent, size, reads);
+  const unread = info.open?.has(name) || info.typed?.has(name);
+  if (!size && !unread) return false;
+  if (readsTuple(parent, size ?? Infinity, reads)) return !!size || assume(reads, 'tuples', name);
+  return (
+    !!unread &&
+    readPosition(parent, reads.parents) &&
+    plain(parent, reads) &&
+    assume(reads, 'values', name)
+  );
 }
 
 type Analysis = {
@@ -247,7 +296,8 @@ export function projectReads(
     shared,
   }: {
     prefix?: string;
-    inputs?: Set<ESTree.Argument>;
+    /** Gets each term the callback only reads, with what that takes its fields for. */
+    inputs?: Map<ESTree.Argument, Needs>;
     /** The callback has a name, so other code may call it and its body stays as written. */
     shared?: boolean;
   }
@@ -355,9 +405,13 @@ export function projectReads(
     (callback.type !== 'ArrowFunctionExpression' &&
       /\barguments\b/.test(output.original.slice(callback.body.start, callback.body.end)));
   if (inputs && !listed) {
-    const reads = { parents, variables };
     for (const [info, { term, index }] of slots) {
       const param = callback.params[index] as Node | undefined;
+      const reads = {
+        parents,
+        variables,
+        needs: { tuples: new Set<string>(), values: new Set<string>() },
+      };
       if (
         param === undefined ||
         info.kind === 'ordered' ||
@@ -365,7 +419,7 @@ export function projectReads(
           ? everyUse(param, reads, (use) => readsRecord(use, info, reads))
           : takesFields(param, info, reads))
       )
-        inputs.add(term);
+        inputs.set(term, reads.needs);
     }
   }
   return replacements.size > 0;

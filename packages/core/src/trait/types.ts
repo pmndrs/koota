@@ -20,6 +20,7 @@ import type {
   RelationSources,
 } from '../relation/types';
 import type { createEntityReader } from '../storage/entity-reader';
+import type { readsCopies } from '../storage/schema';
 import type {
   AoSFactory,
   CursorCompiler,
@@ -135,6 +136,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly createEntityReader: typeof createEntityReader;
   /** Makes the spawn of a fixed list of traits that the Vite plugin's output calls. */
   readonly createSpawner: typeof createSpawner;
+  /** Tells the Vite plugin's output whether reads of some fields hand out copies alone. */
+  readonly readsCopies: typeof readsCopies;
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */

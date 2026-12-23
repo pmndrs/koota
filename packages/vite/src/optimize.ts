@@ -5,7 +5,7 @@ import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
 import { definition, importedDefinitions, namedFunctions } from './definitions.ts';
-import { projectReads, readPosition } from './projection.ts';
+import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from './imports.ts';
 import { inspectGet } from './reads.ts';
 import { literalFields } from './spawns.ts';
@@ -47,7 +47,8 @@ export async function optimizeSystems(
   let sequence = 0;
   const helpers = new Set<string>();
   const convertedForEach = new WeakMap<ESTree.CallExpression, boolean>();
-  const inputs = new Set<ESTree.Argument>();
+  /** The terms whose walks only read them, each with what that takes its fields for. */
+  const inputs = new Map<ESTree.Argument, Needs>();
   const positional = new WeakSet<object>();
   const parents = new WeakMap<Node, Node>();
   walk(ast, {
@@ -66,6 +67,21 @@ export async function optimizeSystems(
   function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
     helpers.add(name);
     return prefix + name;
+  }
+
+  /**
+   * A term as the query gets it, marked as an input when its walks only read it. Where that
+   * rests on what a field holds, the trait says so once it is made, which is when this runs.
+   */
+  function input(term: ESTree.Argument) {
+    const needs = inputs.get(term);
+    if (!needs) return text(term);
+    const trait = text(term);
+    const read = `${helper('Read')}(${trait})`;
+    if (!needs.tuples.size && !needs.values.size) return read;
+    const fields = [needs.tuples, needs.values].map((names) => JSON.stringify([...names]));
+    const holds = `${trait}[${helper('$internal')}].readsCopies(${trait}, ${fields.join(', ')})`;
+    return `(${holds} ? ${read} : ${trait})`;
   }
 
   function known(node: ESTree.Node | Node) {
@@ -278,7 +294,7 @@ export async function optimizeSystems(
       const variable = declarator?.type === 'VariableDeclarator' && variables.get(declarator.id);
       if (!variable) return;
       const terms = projection(call.arguments);
-      let read: ESTree.Argument[] | undefined;
+      let read: Map<ESTree.Argument, Needs> | undefined;
       for (const ref of variable.references) {
         if (ref.init) continue;
         const member = parents.get(ref.identifier as Node) as ESTree.Node | undefined;
@@ -306,11 +322,19 @@ export async function optimizeSystems(
             ? callback
             : namedFunction(callback);
         if (!fn) return;
-        const found = new Set<ESTree.Argument>();
+        const found = new Map<ESTree.Argument, Needs>();
         projectReads(output, fn, terms, analysis, { inputs: found, shared: true });
-        read = (read ?? terms).filter((term) => found.has(term));
+        // A term stays when this walk reads it too, with what every walk takes its fields for.
+        for (const [term, needs] of read ?? []) {
+          const more = found.get(term);
+          if (!more) read!.delete(term);
+          else
+            for (const kind of ['tuples', 'values'] as const)
+              for (const name of more[kind]) needs[kind].add(name);
+        }
+        read ??= found;
       }
-      for (const term of read ?? []) inputs.add(term);
+      for (const [term, needs] of read ?? []) inputs.set(term, needs);
     }
 
     function visit(call: ESTree.CallExpression, parent: Node | null) {
@@ -319,9 +343,7 @@ export async function optimizeSystems(
       if (query(call)) {
         if (!args.every(constant)) return;
         if (method(callee) === 'query') keptReads(call, parent);
-        const terms = args
-          .map((term) => (inputs.has(term) ? `${helper('Read')}(${text(term)})` : text(term)))
-          .join(', ');
+        const terms = args.map(input).join(', ');
         const indexed = convertedForEach.get(call);
         const parameters =
           indexed === undefined
@@ -344,8 +366,7 @@ export async function optimizeSystems(
       if (operation === 'select') {
         if (args.every(constant)) keptReads(call, parent);
         for (const term of args) {
-          if (inputs.has(term))
-            output.overwrite(term.start, term.end, lift(`${helper('Read')}(${text(term)})`));
+          if (inputs.has(term)) output.overwrite(term.start, term.end, lift(input(term)));
           else if (term.type === 'CallExpression' && constant(term))
             output.overwrite(term.start, term.end, lift(text(term)));
         }
