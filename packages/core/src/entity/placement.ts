@@ -27,7 +27,12 @@ import type { Entity } from './types';
  * Initialize table records in borrowed lists and sparse records in the reserved slot.
  * No masks, rows, keys or reverse edges point to that slot until all initializers succeed.
  */
-export function placeMixedTraits(ctx: WorldContext, entity: Entity, configs: ConfigurableTrait[]) {
+export function placeMixedTraits(
+  ctx: WorldContext,
+  entity: Entity,
+  configs: ConfigurableTrait[],
+  into?: Archetype
+) {
   const batch = ctx.writeBatch;
   const instances = batch.lentTraits ?? [];
   const values = batch.lentValues ?? [];
@@ -36,7 +41,7 @@ export function placeMixedTraits(ctx: WorldContext, entity: Entity, configs: Con
   values.pop();
   let archetype: Archetype;
   try {
-    archetype = prepareTraits(ctx, entity, configs, instances, values);
+    archetype = prepareTraits(ctx, entity, configs, instances, values, into);
   } catch (error) {
     discardRecords(getEntityId(entity), instances);
     returnLists(batch, instances, values);
@@ -51,11 +56,13 @@ function prepareTraits(
   entity: Entity,
   configs: ConfigurableTrait[],
   instances: TraitInstance[],
-  values: unknown[]
+  values: unknown[],
+  into?: Archetype
 ) {
   const eid = getEntityId(entity);
   const graph = ctx.archetypes;
-  let archetype = graph.root;
+  // A load names the table. A spawn reaches it one trait at a time and makes the tables on the way.
+  let archetype = into ?? graph.root;
   let hasKeys = false;
   for (let i = 0; i < configs.length; i++) {
     const config = configs[i];
@@ -79,7 +86,7 @@ function prepareTraits(
     if (instances.includes(instance)) continue;
     const context = instance.context;
     if (instance.splits) {
-      archetype = stepArchetype(graph, archetype, instance);
+      if (into === undefined) archetype = stepArchetype(graph, archetype, instance);
       if (value !== undefined || !context.direct) value = context.rowAccessors!.init(value);
     } else context.add(ctx, eid, instance.store, value);
     instances.push(instance);

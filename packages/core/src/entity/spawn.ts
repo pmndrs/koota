@@ -1,5 +1,6 @@
 import { holdPlacedTrait, placeWithOneTrait, placeWithTraits } from '../archetype/move';
 import { placeRow } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { publishBatch } from '../command/batch';
 import { deferCommand, runRootCommand } from '../command/buffer';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
@@ -55,6 +56,35 @@ export function spawnWorldEntity(ctx: WorldContext): Entity {
   const entity = reserveEntity(ctx.entityIndex);
   applyOne(ctx, entity, IsExcluded);
   return entity;
+}
+
+/**
+ * Places an entity that a load has written into the index as live, in the table it had and with
+ * everything it held. Every loaded entity is live before the first is placed, so a pair can name
+ * one placed later. The saved world may never have had the tables a spawn makes on its way, so
+ * the entity goes straight to its own.
+ */
+export function placeLoadedEntity(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: ConfigurableTrait[],
+  table: Archetype
+) {
+  runRootCommand(ctx, applyLoaded, entity, traits, table);
+}
+
+function applyLoaded(
+  ctx: WorldContext,
+  entity: Entity,
+  traits: ConfigurableTrait[],
+  table: Archetype
+) {
+  if (traits.length === 0) placeRow(ctx.archetypes, table, entity, getEntityId(entity));
+  else placeMixedTraits(ctx, entity, traits, table);
+  const batch = ctx.writeBatch;
+  if (ctx.notQueries.length || batch.traitCount || batch.updateCount || batch.hookCount) {
+    publishSpawn(ctx, entity);
+  }
 }
 
 function applyOne(ctx: WorldContext, entity: Entity, config?: ConfigurableTrait) {

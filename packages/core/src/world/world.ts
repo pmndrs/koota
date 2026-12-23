@@ -522,11 +522,16 @@ function releaseIsolatedStores(ctx: WorldContext) {
   }
 }
 
+/** Empties a world for a load, which spawns the world entity itself where the saved world held it. */
+export function emptyWorld(ctx: WorldContext) {
+  clearWorld(ctx, true, false);
+}
+
 /**
  * Destroys every entity, then drops every trait instance, query and hook. Reset then starts over
  * with a new world entity, as a world that was just created.
  */
-function clearWorld(ctx: WorldContext, recreate: boolean) {
+function clearWorld(ctx: WorldContext, recreate: boolean, populate = true) {
   beginDefer(ctx);
   try {
     ctx.pendingGraphReview = undefined;
@@ -648,7 +653,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.traitRegisteredSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
-    ctx.worldEntity = recreate ? spawnWorldEntity(ctx) : null;
+    ctx.worldEntity = recreate && populate ? spawnWorldEntity(ctx) : null;
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);

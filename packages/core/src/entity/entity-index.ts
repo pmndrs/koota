@@ -1,6 +1,6 @@
 import type { WorldContext } from '../world/types';
 import { GENERATION_MASK, getEntityGeneration, getEntityId } from './handle';
-import { leasePage, releasePage } from './page-allocator';
+import { leasePage, leasePageAt, releasePage } from './page-allocator';
 import type { Entity, EntityIndex, PageAllocator } from './types';
 
 export const createEntityIndex = (
@@ -106,6 +106,33 @@ function recycleEntity(index: EntityIndex, entity: Entity, free: number) {
   index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
   index.sparse[entityId] = free;
   index.dense[free] = ((nextGen << 24) | entityId) as Entity;
+}
+
+/**
+ * Writes the index from a saved one: every handle it held, the live ones first and then the next
+ * handle of each freed id, and the generation of every id of its pages. The first `alive` handles
+ * are live. The index holds no page when it is written, and leases the pages the save held.
+ */
+export function writeEntityIndex(
+  index: EntityIndex,
+  handles: readonly Entity[],
+  alive: number,
+  pages: readonly number[],
+  generations: readonly ArrayLike<number>[]
+) {
+  for (let i = 0; i < pages.length; i++) {
+    leasePageAt(index.allocator, index.owner, pages[i]);
+    index.initPage(index.owner, pages[i]);
+    index.ownedPages.push(pages[i]);
+    index.allocator.generations[pages[i]].set(generations[i]);
+  }
+  const dense = index.dense;
+  dense.length = 0;
+  for (let i = 0; i < handles.length; i++) {
+    dense.push(handles[i]);
+    index.sparse[getEntityId(handles[i])] = i;
+  }
+  index.aliveCount = index.allocatedCount = alive;
 }
 
 export const isEntityAlive = /* @inline @pure */ (index: EntityIndex, entity: Entity): boolean => {
