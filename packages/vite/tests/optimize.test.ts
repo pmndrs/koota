@@ -75,7 +75,7 @@ it('reuses a static selection while predicates and added readers run each tick',
     })
   `);
   expect(code).not.toContain('.createQuery');
-  expect(code).toMatch(/\.select\(__koota\d+\)/);
+  expect(code).toMatch(/\.selectOwn\(world\.query\(Added\(Score\)\), __koota\d+\)/);
   const world = core.createWorld();
   world.spawn(app.Score);
   expect(app.default(world, 1)).toEqual([1, 1]);
@@ -364,7 +364,9 @@ it('infers read-only inputs for records a function writes out, lists, selections
   expect(code).toMatch(/create\w*Query.*\(Sum, .*Read.*\(Box\)\)/);
   expect(code).toMatch(/create\w*Query.*\(Sum, .*Read.*\(Children\)\)/);
   expect(code).toMatch(/create\w*Query\)?\(\(?[^P]*Read.*\(V\)\)/);
-  expect(code).toMatch(/(\w+) = .*Read\)?\(V\);[^]*\.select\(\1, Sum\)/);
+  expect(code).toMatch(
+    /(\w+) = .*createOwnParameters\(.*Read\)?\(V\), Sum\);[^]*\.selectOwn\(.*, \1\)/
+  );
   const world = core.createWorld();
   const parent = world.spawn(app.P, app.V, app.Box, app.Sum, app.Children);
   world.spawn(app.ChildOf(parent));
@@ -656,6 +658,79 @@ function countKernels() {
   return count;
 }
 
+it('gives each selection used where it is written a list of its own', async () => {
+  const source = `
+    import {system,trait,relation,Row,R,Global} from 'koota'
+    export const P=trait({x:1}), V=trait({x:2}), Far=trait().setStorage('sparse')
+    export const Time=trait({delta:2}), Near=relation({exclusive:true})
+    export const read=system((world,list,T)=>{
+      const moving=world.query(P)
+      const rows=moving.select(Row)
+      const found=[]
+      for(const entity of list){
+        const row=rows.get(entity)
+        found.push(row.index,row.table.entities[row.index]===entity)
+        found.push(moving.select(V).get(entity).x)
+        found.push(world.query(P,V).select(P,R(V)).get(entity).length)
+        found.push(moving.select(T).get(entity).x)
+      }
+      return found
+    })
+    export const write=system((world,list)=>{
+      for(const entity of list) world.query(P).select(P).get(entity).x+=10
+      const totals=[]
+      world.query(P,V).select(V,Global(Time)).each((v,{delta})=>{totals.push(v.x*delta)})
+      world.query(P,V).select(V).each(v=>{v.x++})
+      world.query(P,V).select(V).each(v=>{v.x*=2})
+      world.query(Near('*'),P).select(Near('*'),P).each((target,p)=>{totals.push(list.indexOf(target),p.x)})
+      const walked=world.query(P).select(P).each(p=>{p.x--})
+      return [totals,world.query(P).select(V).length,world.query(P).select(P)===walked,world.query(P).select(P)===world.query(P).select(P)]
+    })
+  `;
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) {
+      const lists = code.match(/(?<=\.selectOwn\(world\.query\(__koota\d+\), )__koota\d+/g);
+      expect(new Set(lists).size).toBe(7);
+      expect(code.match(/\.selectOwn\(/g)).toHaveLength(8);
+      // A view that is kept or compared is the one any other code gets. A trait given as an
+      // argument is no fixed term.
+      expect(code.match(/\.select\(/g)).toHaveLength(6);
+    }
+    const found: unknown[] = [];
+    for (const world of [core.createWorld(), core.createWorld()]) {
+      world.add(app.Time);
+      const list = Array.from({ length: 5 }, (_, i) =>
+        world.spawn(app.P({ x: i }), app.V({ x: i * 2 }))
+      );
+      const step = () => {
+        found.push(
+          app.read(world, list, app.V),
+          app.write(world, list),
+          app.read(world, list, app.P)
+        );
+        found.push(list.map((entity) => [entity.get(app.P), entity.get(app.V)]));
+      };
+      step();
+      // The rows move to other tables, and a table that was empty fills.
+      list[1].add(app.Near(list[0]), app.Far);
+      list[3].add(core.trait({ y: 1 }));
+      step();
+      const [gone] = list.splice(0, 1);
+      gone.destroy();
+      step();
+      world.reset();
+      world.add(app.Time);
+      list.splice(0, 5, world.spawn(app.V, app.P));
+      step();
+      world.destroy();
+    }
+    results.push(found);
+  }
+  expect(results[1]).toEqual(results[0]);
+});
+
 it('runs a walk of whole columns as a loop over them', async () => {
   const source = `
     import {system,trait,f32,Global,R} from 'koota'
@@ -906,6 +981,7 @@ it('turns single optimizations off by name', async () => {
       world.query(P,V).each((p,v)=>{ p.x+=v.x; p.xy.set(0,p.xy.at(1)+1); sum+=p.x })
       world.query(P,V).forEach(entity=>{ sum+=entity.get(V).x })
       world.query(V).each(v=>{ v.x+=0 })
+      sum+=world.query(P).select(V).length
       sum+=other.get(P).x+world.query(Likes(other)).length+world.lookupAll(Name('a')).length
       world.spawn(P({x:1}),V)
       return sum
@@ -913,7 +989,7 @@ it('turns single optimizations off by name', async () => {
   `;
   // What each optimization leaves in the code, which is gone once it is off.
   const marks = {
-    queries: /createOwnQuery/,
+    queries: /createOwnQuery|selectOwn/,
     reads: /Read\)?\(V\)/,
     callbacks: /const \w+ = \(?v\)? =>/,
     entities: /createEntityReader/,

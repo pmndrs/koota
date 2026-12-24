@@ -11,7 +11,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
+import { bindKeptParameters, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import {
   endEach,
@@ -180,6 +180,16 @@ function eachLists(
   const count = layoutWalk(query, binding, buffers);
   beginDefer(ctx);
   walkLists(ctx, binding, count, callback, buffers);
+}
+
+/** The selection of a view by a list from createOwnParameters, which inherits scope as select does. */
+export function selectOwn(view: View, parameters: QueryParameter[]): QueryView<any> {
+  const { ctx, query, binding } = view;
+  return ensureLiveView(
+    ctx,
+    query,
+    bindKeptParameters(ctx, binding.scope!, parameters, binding.system)
+  );
 }
 
 /**
@@ -403,7 +413,7 @@ function runQueryInstance<T extends QueryParameter[]>(
   params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
-  return ensureLiveView(ctx, query, bindQueryView(ctx, query, params));
+  return ensureLiveView(ctx, query, bindKeptParameters(ctx, query, params, ctx.system));
 }
 
 function runQueryFirst(query: QueryInstance): Entity | undefined {

@@ -1,6 +1,6 @@
-import { createOwnQuery } from './query/query';
+import { createOwnParameters, createOwnQuery } from './query/query';
 import { createOwnersReader } from './identifier/owners-reader';
-import { eachColumns, eachMarked } from './query/view';
+import { eachColumns, eachMarked, selectOwn } from './query/view';
 import { createTargetQuery } from './relation/target-query';
 import { createEntityReader } from './storage/entity-reader';
 import { columnLength, readsCopies } from './storage/schema';
@@ -13,6 +13,7 @@ import { createSpawner } from './trait/spawner';
 export const $compiler = {
   columnLength,
   createEntityReader,
+  createOwnParameters,
   createOwnQuery,
   createOwnersReader,
   createSpawner,
@@ -20,4 +21,5 @@ export const $compiler = {
   eachColumns,
   eachMarked,
   readsCopies,
+  selectOwn,
 };

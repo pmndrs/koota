@@ -435,6 +435,18 @@ export async function optimizeSystems(
       for (const [term, needs] of read ?? []) inputs.set(term, needs);
     }
 
+    /**
+     * Whether a view is only used by the member read off it, so nothing can tell which view it was.
+     * A walk returns its view, which has to go nowhere.
+     */
+    function staysInPlace(call: ESTree.CallExpression, member: Node | null) {
+      if (member?.type !== 'MemberExpression' || (member.object as unknown) !== call) return false;
+      const name = method(member as unknown as ESTree.Expression);
+      if (name !== 'each') return ['get', 'tables', 'length', 'first'].includes(name!);
+      const walk = parents.get(member);
+      return walk?.type === 'CallExpression' && parents.get(walk)?.type === 'ExpressionStatement';
+    }
+
     function visit(call: ESTree.CallExpression, parent: Node | null) {
       const { callee, arguments: args } = call;
       if (call.optional || callee.type !== 'MemberExpression' || !args.length) return;
@@ -476,7 +488,23 @@ export async function optimizeSystems(
       if (!source) return;
       if (operation === 'select') {
         if (!on.queries) return;
-        if (args.every(constant)) keptReads(call, parent);
+        if (args.every(constant)) {
+          keptReads(call, parent);
+          // A selection used where it is written gets a list of its own. It is found by that list
+          // instead of by what the list holds, and its lookup and walk are seen by no other place.
+          const from = callee.object.end;
+          if (
+            staysInPlace(call, parent) &&
+            /^\s*\.\s*select\s*\(/.test(output.original.slice(from, args[0].start))
+          ) {
+            const compiler = helper('$compiler');
+            const terms = args.map(input).join(', ');
+            const list = lift(`${compiler}.createOwnParameters(${terms})`, call.start);
+            output.appendLeft(call.start, `${compiler}.selectOwn(`);
+            output.overwrite(from, call.end, `, ${list})`);
+            return;
+          }
+        }
         for (const term of args) {
           if (on.reads && inputs.has(term)) output.overwrite(term.start, term.end, lift(input(term)));
           else if (term.type === 'CallExpression' && constant(term))
