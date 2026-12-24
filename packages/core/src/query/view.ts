@@ -189,21 +189,34 @@ function eachLists(
  * field turned out to hold something else than the code takes it for.
  */
 export function eachColumns(view: View, callback: Callback, kernel: Callback | undefined) {
+  return walkKernel(view, callback, kernel, 'columns');
+}
+
+/**
+ * The same for a query that filters its rows, such as by the state of a machine. Its kernel takes
+ * the rows that pass as words of marks.
+ */
+export function eachMarked(view: View, callback: Callback, kernel: Callback | undefined) {
+  return walkKernel(view, callback, kernel, 'marked');
+}
+
+function walkKernel(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  rows: 'columns' | 'marked'
+) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);
-    const iterators = buffers.iterators!;
-    if (
-      iterators.bindColumns !== undefined &&
-      layout.packed &&
-      !observesWalk(ctx, binding, buffers)
-    ) {
+    const bind = buffers.iterators![rows];
+    if (bind !== undefined && layout.packed && !observesWalk(ctx, binding, buffers)) {
       if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
       beginDefer(ctx);
       const runs = layout.runs;
       if (runs !== null) {
-        const walk = (buffers.columns ??= iterators.bindColumns(buffers, binding.stores));
+        const walk = (buffers[rows] ??= bind(buffers, binding.stores));
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);

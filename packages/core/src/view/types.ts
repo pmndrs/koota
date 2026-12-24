@@ -376,7 +376,9 @@ export type ViewIterators = {
    * Makes the walk that hands a kernel the columns of each run. Undefined unless every selected
    * trait is a schema trait the query requires in its tables.
    */
-  bindColumns: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
+  columns: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
+  /** The same for a kernel that takes the rows which pass a test of marks, 32 at a time. */
+  marked: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
 };
 
 export type IteratorCache = {
@@ -398,6 +400,10 @@ export type IterationBuffers = {
   paged: PagedWalk | undefined;
   /** The walk that hands a kernel the columns of each run, bound like the counted walkers. */
   columns: DenseWalk<void> | undefined;
+  /** The same walk for a kernel that takes its rows as words of marks. */
+  marked: DenseWalk<void> | undefined;
+  /** The rows a kernel is given as words of marks, each after the first row it stands for. */
+  words: Int32Array;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

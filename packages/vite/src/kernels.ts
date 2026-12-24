@@ -33,6 +33,8 @@ export type Kernel = {
   edits: { node: ESTree.Node; text: string }[];
   /** The running totals the body adds to, each of which the kernel keeps in a local of its own. */
   totals: Map<Variable, string>;
+  /** Whether the query filters its rows, which the kernel then takes as words of marks. */
+  marked: boolean;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /** The source that asks a trait for the length of a field, which the trait knows once made. */
@@ -61,6 +63,9 @@ type Scope = {
  *
  * Self is the entity at the row, which the kernel takes from the entities of the table. A value
  * the callback reads by entity.get from a trait of the walk is the same value in its column.
+ *
+ * A tag, a state or a machine among the terms only filters. Which rows pass is then for the engine
+ * to say, which hands the kernel their marks.
  */
 export function readKernel(
   callback: ESTree.Node,
@@ -68,6 +73,8 @@ export function readKernel(
   known: (term: ESTree.Node) => Definition | undefined,
   /** How many arguments a trait of the world takes, and nothing for any other term. */
   world: (term: ESTree.Argument) => number | undefined,
+  /** Whether a term of the query filters its rows. */
+  marked: boolean,
   scope: Scope
 ): Kernel | undefined {
   if (callback.type !== 'ArrowFunctionExpression' || callback.async) return;
@@ -82,6 +89,7 @@ export function readKernel(
       if (count === undefined) return;
       for (let i = 0; i < count; i++) places.push(undefined);
     } else if (info.kind === 'Self') places.push('self');
+    else if (info.kind === 'machine') continue;
     else if (info.kind !== 'trait') return;
     else if (info.tag === false && info.keys) {
       if (held.has(info)) return;
@@ -99,6 +107,7 @@ export function readKernel(
     taken: [],
     edits: [],
     totals: new Map(),
+    marked,
   };
   const row = `${prefix}row`;
   /** The ways to read the record in a place as its columns. */
@@ -469,16 +478,36 @@ export function writeKernels(
         ? take
         : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
     );
-    const loop = `${prefix}rows: for (let ${row} = ${prefix}from; ${row} < ${prefix}to; ${row}++) ${
-      taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step
-    }`;
+    const each = taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step;
+    const p = prefix;
+    const short = `throw new RangeError('koota: short column');`;
+    // A row found by its mark is held against the shortest column in the loop as well, which tells
+    // V8 the same. That test never fails. It leaves the loop with a break, since V8 repeats every
+    // check and load on each row of a loop that holds a throw.
+    const loop = kernel.marked
+      ? `for (let ${p}w = 0; ${p}w < ${p}n; ${p}w += 2) {
+    const ${p}base = ${p}words[${p}w];
+    let ${p}word = ${p}words[${p}w + 1];
+    ${p}rows: while (${p}word !== 0) {
+      const ${row} = ${p}base + 31 - Math.clz32(${p}word & -${p}word);
+      ${p}word &= ${p}word - 1;
+      ${reach.length ? `if (${row} >= ${p}top) break;` : ''}
+      ${each}
+    }
+  }`
+      : `${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${each}`;
+    const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
+    const last = kernel.marked
+      ? `${p}words[${p}n - 2] + 32 - Math.clz32(${p}words[${p}n - 1])`
+      : `${p}to`;
+    const top = `Math.min(${reach.join(', ')})`;
     // A total is written back however the loop ends, as a callback leaves it when it throws.
     const kept = [...kernel.totals].map(
       ([variable, local]) => [local, `${variable.name}.${totals.get(variable)}`] as const
     );
-    const value = `(${[...takes, `${prefix}from`, `${prefix}to`].join(', ')}) => {
+    const value = `(${[...takes, ...rows.map((name) => p + name)].join(', ')}) => {
   ${hoists.length ? `const ${hoists.join(', ')};` : ''}
-  ${reach.length ? `if (${prefix}to > Math.min(${reach.join(', ')})) throw new RangeError('koota: short column');` : ''}
+  ${reach.length ? `const ${p}top = ${top};\n  if (${last} > ${p}top) ${short}` : ''}
   ${
     kept.length
       ? `let ${kept.map(([local, field]) => `${local} = ${field}`).join(', ')};

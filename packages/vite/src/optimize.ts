@@ -362,6 +362,17 @@ export async function optimizeSystems(
       return result;
     }
 
+    /** Whether a view leaves rows of its tables out, by a tag, a state or a term it must lack. */
+    function filters(call: ESTree.CallExpression): boolean {
+      if (method(call.callee) === 'select')
+        return filters(view((call.callee as ESTree.MemberExpression).object as ESTree.Expression)!);
+      return call.arguments.some((term) => {
+        const info = known(term);
+        if (info) return !!info.tag || info.kind === 'machine';
+        return term.type === 'CallExpression' && imports.name(term.callee) === 'Not';
+      });
+    }
+
     /**
      * A view kept under a name serves every walk of it. A term is an input when each walk only
      * reads the term and nothing else is done with the name but to read the size of the view or
@@ -507,13 +518,17 @@ export async function optimizeSystems(
                 term.type === 'CallExpression' && imports.name(term.callee) === 'Global'
                   ? handed(term)
                   : undefined,
+              filters(source),
               { parents, variables, prefix, projected }
             )
           : undefined;
       if (kernel) {
         kernel.length = (term, field) =>
           lift(`${helper('$compiler')}.columnLength(${text(term)}, ${JSON.stringify(field)})`);
-        output.appendLeft(call.start, `${helper('$compiler')}.eachColumns(`);
+        output.appendLeft(
+          call.start,
+          `${helper('$compiler')}.each${kernel.marked ? 'Marked' : 'Columns'}(`
+        );
         output.overwrite(callee.object.end, callback.start, ', ');
         kernels.push(kernel);
       }

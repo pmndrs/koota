@@ -418,7 +418,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   // rests on V8 inlining a callback into the walk.
   const columnar =
     rowed &&
-    marks === null &&
     requiredTables &&
     cursored &&
     traits.length > 0 &&
@@ -441,21 +440,45 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const k = column++;
     return `kp${k}[pg] ?? getArchetypeColumns(held[${k}], pg)`;
   });
-  const columns = `function bind_columns(buffers, stores) {
+  const columns = (
+    name: string,
+    rows: string,
+    given: string
+  ) => `function bind_${name}(buffers, stores) {
     var walked = buffers.binding.written, held = buffers.binding.instances;
     ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
-    return function columns(ctx, kernel, runs) {
+    return function ${name}(ctx, kernel, runs) {
       ${begin('plain', '')}
       var first = 0;
       for (var r = 0; r < runs.length; r += 3) {
-        var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
-        kernel(${kernelArgs.filter(Boolean).join(', ')}, start, start + end - first);
+        var pg = runs[r], start = runs[r + 1], end = runs[r + 2], limit = start + end - first;
         first = end;
+        ${rows}
+        kernel(${kernelArgs.filter(Boolean).join(', ')}, ${given});
       }
       ${finish}
       ${written}
     }
   }`;
+  // A kernel of a query that filters its rows takes them as words of marks. Each word stands for
+  // 32 rows and comes with the first of them, and a word with no row in the walk is left out.
+  // Going through bits costs the same however the rows lie, where a loop over each stretch of
+  // rows would be left at every gap. A table whose rows all pass gives full words.
+  const word = 'words[n] = w << 5; words[n + 1] = word; n = (n + 2) | 0;';
+  const passing = `var words = buffers.words, n = 0;
+        if (words.length < (limit >>> 4) + 2) words = buffers.words = new Int32Array((limit >>> 3) + 2);
+        ${
+          marks === null
+            ? `for (var w = start >>> 5, w1 = (limit - 1) >>> 5; w <= w1; w = (w + 1) | 0) {
+          var word = -1;
+          if (w === start >>> 5) word &= -1 << (start & 31);
+          if (w === w1) word &= -1 >>> (31 - ((limit - 1) & 31));
+          ${word}
+        }`
+            : `${marks.bind}
+        ${marks.words(`if (word !== 0) { ${word} }`)}
+        if (n === 0) continue;`
+        }`;
   const bound = (kind: CursorKind) =>
     `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
   // A callback that throws ends the walk, and so does a subscriber told of a world trait.
@@ -525,7 +548,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed ? dense('plain') + dense('write') : ''}
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
-  ${columnar ? columns : ''}
+  ${columnar && marks === null ? columns('columns', '', 'start, limit') : ''}
+  ${columnar ? columns('marked', passing, 'words, n') : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -534,7 +558,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     bind: ${rowed ? 'bind_plain' : 'undefined'},
     ranged: ${rowed},
     bindPages: ${byPage ? 'bind_pages' : 'undefined'},
-    bindColumns: ${columnar ? 'bind_columns' : 'undefined'},
+    columns: ${columnar && marks === null ? 'bind_columns' : 'undefined'},
+    marked: ${columnar ? 'bind_marked' : 'undefined'},
   };`
   )(
     accessors,
@@ -852,6 +877,8 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     denseTracked: undefined,
     paged: undefined,
     columns: undefined,
+    marked: undefined,
+    words: new Int32Array(0),
     cursors: [],
     targetSnapshots: [],
     globals: [],
@@ -910,6 +937,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
   buffers.columns = undefined;
+  buffers.marked = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {

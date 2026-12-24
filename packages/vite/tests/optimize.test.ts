@@ -24,7 +24,7 @@ it('shares keys but runs each query on the current world, with stable callbacks'
   `
   );
   expect(code.match(/\.createQuery\b/g)).toHaveLength(1);
-  expect(code).toMatch(/eachColumns\(view, __koota\d+, /);
+  expect(code).toMatch(/eachMarked\(view, __koota\d+, /);
   const a = core.createWorld(),
     b = core.createWorld();
   const first = a.spawn(app.P, app.Velocity);
@@ -640,6 +640,22 @@ it('gives each walk written out with its query a query of its own', async () => 
   }
 });
 
+/** Counts the tables handed to kernels until it is told to restore the ways into them. */
+function countKernels() {
+  const { eachColumns, eachMarked } = core.$compiler;
+  const count = {
+    tables: 0,
+    restore: () => Object.assign(core.$compiler, { eachColumns, eachMarked }),
+  };
+  const counted =
+    (each: typeof eachColumns): typeof eachColumns =>
+    (view, callback, kernel) =>
+      each(view, callback, (...columns: unknown[]) => (count.tables++, kernel!(...columns)));
+  core.$compiler.eachColumns = counted(eachColumns);
+  core.$compiler.eachMarked = counted(eachMarked);
+  return count;
+}
+
 it('runs a walk of whole columns as a loop over them', async () => {
   const source = `
     import {system,trait,f32,Global,R} from 'koota'
@@ -666,15 +682,11 @@ it('runs a walk of whole columns as a loop over them', async () => {
       return world.get(Total).moved
     })
   `;
-  // Counts the tables handed to kernels.
-  const { eachColumns } = core.$compiler;
-  let tables = 0;
-  core.$compiler.eachColumns = (view, callback, kernel) =>
-    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel!(...columns)));
+  const kernels = countKernels();
   const results = [];
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
-    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(4);
+    if (enabled) expect(code.match(/\.each(Columns|Marked)\(/g)).toHaveLength(4);
     const world = core.createWorld();
     world.add(app.Time, app.Total);
     const entities = [];
@@ -684,18 +696,74 @@ it('runs a walk of whole columns as a loop over them', async () => {
     }
     const counts = [app.step(world), app.step(world)];
     // Each step walks two tables, one twice and two.
-    expect(tables).toBe(enabled ? 12 : 0);
+    expect(kernels.tables).toBe(enabled ? 12 : 0);
     // A walk someone observes runs the callback, which reports each write. One that only reads
     // has nothing to report and keeps its kernel.
     let changes = 0;
     world.onChange(app.P, () => changes++);
     counts.push(app.step(world));
-    expect(tables).toBe(enabled ? 13 : 0);
+    expect(kernels.tables).toBe(enabled ? 13 : 0);
     results.push([counts, changes, entities.map((entity) => entity.get(app.P))]);
     world.destroy();
   }
-  core.$compiler.eachColumns = eachColumns;
+  kernels.restore();
   expect(results[0][1]).toBe(14);
+  expect(results[1]).toEqual(results[0]);
+});
+
+it('runs a kernel over the entities in a state', async () => {
+  const source = `
+    import {system,trait,machine,Not,Self,R} from 'koota'
+    export const P=trait({x:0}), V=trait({x:1}), Far=trait()
+    export const Idle=trait(), Walking=trait(), Crossing=trait()
+    export const Locomotion=machine({states:{Idle,Walking,Crossing},initial:Idle})
+    export const step=system(world=>{
+      let walked=0
+      world.query(Walking,P,R(V),Self).each((p,v,entity)=>{
+        if(v.x===3) return
+        p.x+=v.x
+        walked++
+        if(p.x>200) Locomotion.enter(entity,Crossing)
+      })
+      world.query(P,Not(Walking)).each(p=>{p.x-=1})
+      world.query(Locomotion,P,Far).each(p=>{p.x+=0.5})
+      const crossing=world.query(Crossing,P)
+      crossing.each(p=>{p.x+=0.25})
+      crossing.select(P).each(p=>{p.x+=0.125})
+      return walked
+    })
+  `;
+  const kernels = countKernels();
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) expect(code.match(/\.eachMarked\(/g)).toHaveLength(5);
+    const { Idle, Walking, Crossing, Locomotion } = app;
+    const world = core.createWorld();
+    const entities: core.Entity[] = [];
+    // Every way a word of 32 rows can be filled: none of them, all of them, some, and cut short.
+    for (let i = 0; i < 150; i++) {
+      const inState = i < 32 ? Idle : i < 96 ? Walking : [Idle, Walking, Crossing][i % 3];
+      const traits = [app.P({ x: i }), app.V({ x: i % 5 }), inState];
+      entities.push(world.spawn(...traits, ...(i % 7 ? [] : [app.Far])));
+    }
+    world.spawn(app.P);
+    const walked = [];
+    for (let n = 0; n < 4; n++) {
+      walked.push(app.step(world));
+      // The next step finds other rows in each state, some of them moved by the row that left.
+      entities[10 * n + 3].destroy();
+      Locomotion.enter(entities[n + 5], Walking);
+      Locomotion.enter(entities[40 + n], Crossing);
+    }
+    expect(kernels.tables > 0).toBe(enabled);
+    const left = entities.filter((entity) => entity.isAlive());
+    const states = ['Idle', 'Walking', 'Crossing'];
+    const stateOf = (entity: core.Entity) => states.find((name) => entity.has(app[name]));
+    results.push([walked, left.map((entity) => [entity.get(app.P), stateOf(entity)])]);
+    world.destroy();
+  }
+  kernels.restore();
   expect(results[1]).toEqual(results[0]);
 });
 
@@ -719,10 +787,7 @@ it('runs a kernel with the entity, off a kept view and with a running total', as
       return [sum,rows,same!==moving]
     })
   `;
-  const { eachColumns } = core.$compiler;
-  let tables = 0;
-  core.$compiler.eachColumns = (view, callback, kernel) =>
-    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel!(...columns)));
+  const kernels = countKernels();
   const results = [];
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
@@ -736,11 +801,11 @@ it('runs a kernel with the entity, off a kept view and with a running total', as
     for (let i = 0; i < 6; i++) entities.push(world.spawn(app.P, app.V({ x: i, y: i })));
     const steps = [];
     for (let n = 0; n < 6; n++) steps.push(app.step(world));
-    expect(tables > 0).toBe(enabled);
+    expect(kernels.tables > 0).toBe(enabled);
     results.push([steps, entities.map((entity) => [entity.get(app.P), entity.has(app.Far)])]);
     world.destroy();
   }
-  core.$compiler.eachColumns = eachColumns;
+  kernels.restore();
   expect(results[1]).toEqual(results[0]);
 });
 
