@@ -26,6 +26,7 @@ import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { addMachineTrait } from '../machine/transitions';
 import { reconcileBatch } from '../query/reconciliation';
+import { addPairToArchetypes, canBatchAddPair } from '../relation/pair-batch';
 import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
 import { hasRelationToTarget } from '../relation/targets';
@@ -104,8 +105,13 @@ export function addTraitsToArchetypes(
   const batch = ctx.writeBatch;
   let added: TraitInstance[] | undefined;
   let quiet = true;
+  let paired = false;
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
+    if (isRelationPair(trait) && canBatchAddPair(ctx, trait)) {
+      paired = true;
+      continue;
+    }
     if (
       typeof trait !== 'function' ||
       trait[$internal].kind !== 'trait' ||
@@ -132,7 +138,14 @@ export function addTraitsToArchetypes(
       batch.lentTraits = undefined;
     } else if (!added.includes(instance)) added.push(instance);
   }
+  if (quiet && paired) {
+    for (let i = 0; i < traits.length; i++) {
+      const pair = traits[i];
+      if (isRelationPair(pair)) addPairToArchetypes(ctx, archetypes, pair);
+    }
+  }
   if (added === undefined) return quiet;
+  // Rows leave the archetypes with their traits, so everything else is written first.
   if (quiet) moveArchetypeEntities(ctx, archetypes, added, NONE);
   returnTraitList(batch, added);
   return quiet;

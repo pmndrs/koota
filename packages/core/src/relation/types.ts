@@ -141,6 +141,8 @@ export type RelationDefinition<S extends RelationSchema> = {
  * has one record per source and no use for the index.
  */
 export interface PairRecordAccessors {
+  /** The defaults are constants, so a record of them runs no user code. */
+  readonly direct: boolean;
   /** Write the record of a new pair. A default that throws leaves the store as it was. */
   init(store: any, eid: number, index: number, value: Record<string, unknown> | undefined): void;
   /** Write the fields a value has. A store factory's record is replaced. */

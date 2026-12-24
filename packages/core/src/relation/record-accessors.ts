@@ -1,5 +1,5 @@
 import { compileFunction } from '../compile-function';
-import { createInitializerReads, tupleLengthCheck } from '../storage/accessors';
+import { createInitializerReads, storesDirectly, tupleLengthCheck } from '../storage/accessors';
 import { getStride, isRequired } from '../storage/schema';
 import type { AoSFactory, Schema, StoreType } from '../storage/types';
 import type { PairRecordAccessors } from './types';
@@ -60,6 +60,7 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
   );
 
   return {
+    direct: storesDirectly(schema, 'soa'),
     init: compileFunction(
       'schema',
       `return function (store, eid, index, value) { ${reads}\n${locate} ${writes} };`
@@ -144,6 +145,7 @@ function createObjectAccessors(schema: AoSFactory, exclusive: boolean): PairReco
   };
 
   return {
+    direct: false,
     init: (store, eid, index, value) => write(store, eid, index, create(value)),
     set: write,
     get,

@@ -398,7 +398,7 @@ function finishPairRemoval(
   }
 }
 
-function hasRelationQueries(instance: TraitInstance): boolean {
+export function hasRelationQueries(instance: TraitInstance): boolean {
   return (
     instance.queries.length !== 0 ||
     instance.trackingQueries.length !== 0 ||
@@ -575,7 +575,7 @@ function commitScopedRelationTarget(
  * Take one pair out of both indexes. Returns how many targets remain on the entity, or -1 when
  * the pair was not present.
  */
-function removeRelationTarget(
+export function removeRelationTarget(
   data: TraitInstance,
   relation: Relation<Trait>,
   entity: Entity,
@@ -610,8 +610,7 @@ function clearExclusiveTarget(data: TraitInstance, entity: Entity, eid: number, 
  * Drops the target at an index of an entity's list. The last target moves into the gap, along
  * with its pair data and the slot an indexed relation recorded for it.
  */
-/* @inline */
-function removeTargetAt(
+export /* @inline */ function removeTargetAt(
   data: TraitInstance,
   entity: Entity,
   eid: number,
