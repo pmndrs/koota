@@ -76,6 +76,11 @@ export function isTraitRequired(trait: Trait): boolean {
   return trait[$internal].required;
 }
 
+/** What the trait stores for an entity, by column. A tag stores nothing and an object is stored whole. */
+export function getTraitColumns(trait: Trait): string[] {
+  return trait[$internal].type === 'aos' ? ['object'] : getSchemaKeys(trait);
+}
+
 export function getSchemaKeys(trait: Trait): string[] {
   if (trait[$internal].type !== 'soa') return [];
   return Object.keys(trait.schema);

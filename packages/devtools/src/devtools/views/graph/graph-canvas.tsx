@@ -48,6 +48,8 @@ interface GraphCanvasProps {
   edges: CanvasEdge[];
   /** Bump to re-fit the viewport, e.g. from a toolbar button. */
   fitSignal?: number;
+  /** The node to show as hovered while the mouse is on none. */
+  pointedId?: string;
   onNodeClick?: (node: CanvasNode) => void;
   onNodeHover?: (node: CanvasNode | null) => void;
   /** Shown when there are no nodes. */
@@ -416,6 +418,7 @@ export function GraphCanvas({
   nodes: liveNodes,
   edges: liveEdges,
   fitSignal = 0,
+  pointedId,
   onNodeClick,
   onNodeHover,
   children,
@@ -551,7 +554,8 @@ export function GraphCanvas({
   }, []);
 
   // Hover dims everything that does not touch the hovered node and shows its card.
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [mouseId, setMouseId] = useState<string | null>(null);
+  const hoveredId = mouseId ?? pointedId ?? null;
   const connected = useMemo(() => {
     if (hoveredId === null) return null;
     const set = new Set<string>([hoveredId]);
@@ -564,7 +568,7 @@ export function GraphCanvas({
 
   const hoverNode = useCallback(
     (node: CanvasNode | null) => {
-      setHoveredId(node ? node.id : null);
+      setMouseId(node ? node.id : null);
       onNodeHover?.(node);
     },
     [onNodeHover]

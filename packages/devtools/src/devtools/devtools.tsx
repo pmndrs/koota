@@ -79,7 +79,7 @@ function Inspector({
   const traits = useWorldTraits(world);
   const counts = useWorldCounts(world);
   const { nav, send } = useNav(world, worlds, traits);
-  const highlight = useHighlight(world, nav.screen === 'entity-detail' ? nav.entity : null);
+  const highlight = useHighlight(world, nav.screen === 'entity-detail' ? nav.entity : null, send);
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   const relationTraits = useMemo(

@@ -2,9 +2,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { getTab, isTabHome, type NavState, type Tab } from '../state/nav';
 import { useSend } from '../state/use-nav';
 import { Button } from '../ui/button';
+import { formatCount } from '../ui/format-count';
 import { ArchetypeIcon, EntityIcon, GraphIcon, QueryIcon, TraitIcon, WorldIcon } from '../ui/icons';
 import { Menu } from '../ui/menu';
 import { Row, RowCount, RowIcon, RowName } from '../ui/row';
+import { useTooltips } from '../ui/use-tooltips';
 import styles from './header.module.css';
 
 const TABS = [
@@ -15,12 +17,6 @@ const TABS = [
   { tab: 'queries', title: 'Queries', Icon: QueryIcon },
   { tab: 'graph', title: 'Relations', Icon: GraphIcon },
 ] as const;
-
-/** Shortens a count to three digits at most, as in 9.2k, 12k and 1.2m. */
-function formatCount(count: number) {
-  if (count < 1000) return String(count);
-  return count.toLocaleString('en', { notation: 'compact' }).toLowerCase();
-}
 
 /**
  * Which tabs fit in the row. When some do not, the more button gets its room first and the tab
@@ -46,6 +42,7 @@ interface HeaderProps {
 export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
   const send = useSend();
   const row = useRef<HTMLDivElement>(null);
+  const tooltips = useTooltips();
   const [size, setSize] = useState({ room: 0, widths: TABS.map(() => 0) });
 
   const active = TABS.findIndex(({ tab }) => tab === getTab(nav));
@@ -76,7 +73,7 @@ export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
   };
 
   return (
-    <div ref={row} className={styles.tabs}>
+    <div ref={row} className={styles.tabs} {...tooltips}>
       {TABS.map(({ tab, title, Icon }, i) => (
         <Button
           key={tab}

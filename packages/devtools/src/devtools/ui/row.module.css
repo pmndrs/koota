@@ -19,6 +19,10 @@
   background: var(--surface-1);
 }
 
+.active {
+  background: var(--surface-2);
+}
+
 .flat:hover {
   background: none;
 }
@@ -52,7 +56,9 @@
   color: var(--text-secondary);
 }
 
+/* A long value is cut before the name in front of it */
 .value {
+  flex-shrink: 1000;
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
@@ -60,6 +66,20 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   user-select: text;
+}
+
+.cell {
+  flex-shrink: 0;
+  width: 78px;
+  font-size: var(--text-sm);
+  text-align: right;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cell:nth-last-child(2) {
+  width: 42px;
+  margin-left: auto;
 }
 
 .count {

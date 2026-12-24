@@ -31,6 +31,8 @@ export type NavEvent =
   | { type: 'world-destroyed'; world: World }
   /** The world destroyed an entity. */
   | { type: 'entity-destroyed'; entity: Entity }
+  /** The app took the selected tag off an entity. */
+  | { type: 'entity-deselected'; entity: Entity }
   /** The world dropped an archetype, as when one of its traits left the tables. */
   | { type: 'archetype-dropped'; archetype: Archetype }
   /** The world no longer has a trait registered, which happens on reset. */
@@ -63,6 +65,7 @@ const TAB_HOME: Record<Tab, NavState> = {
  *   open-query         | query-detail
  *   world-destroyed    | world-list *
  *   entity-destroyed   | entity-list *
+ *   entity-deselected  | entity-list *
  *   archetype-dropped  | archetype-list *
  *   trait-unregistered | trait-list *
  *   query-dropped      | query-list *
@@ -90,6 +93,7 @@ export function transition(state: NavState, event: NavEvent): NavState {
     case 'world-destroyed':
       return state.screen === 'world-detail' && state.world === event.world ? TAB_HOME.worlds : state;
     case 'entity-destroyed':
+    case 'entity-deselected':
       return state.screen === 'entity-detail' && state.entity === event.entity
         ? TAB_HOME.entities
         : state;

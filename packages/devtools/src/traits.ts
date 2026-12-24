@@ -5,13 +5,14 @@ import { trait, type Trait } from '@koota/core';
 
 /**
  * Tag trait added to entities when they are hovered in the devtools UI.
- * Apps can query this to show visual feedback.
+ * Apps can query this to show visual feedback, and add it to point the devtools at an entity.
  */
 export const IsDevtoolsHovered = trait().setStorage('sparse');
 
 /**
  * Tag trait added to entities when they are selected in the devtools UI.
- * Apps can query this to show visual feedback.
+ * Apps can query this to show visual feedback, and add it to open an entity in the devtools.
+ * Only one entity has it at a time. Adding it to another takes it from the one before.
  */
 export const IsDevtoolsSelected = trait().setStorage('sparse');
 

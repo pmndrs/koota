@@ -1,27 +1,40 @@
 import type { Entity, World } from '@koota/core';
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { onTick } from './clock';
 import { createHighlight, type Highlight } from './highlight';
+import type { NavEvent } from './nav';
 
 const HighlightContext = createContext<Highlight | null>(null);
 
 export const HighlightProvider = HighlightContext.Provider;
 
 /** Keeps the highlight tags on a world while the panel is mounted. */
-export function useHighlight(world: World, selected: Entity | null): Highlight {
-  const highlight = useMemo(() => createHighlight(world), [world]);
+export function useHighlight(
+  world: World,
+  selected: Entity | null,
+  send: (event: NavEvent) => void
+): Highlight {
+  const highlight = useMemo(() => createHighlight(world, send), [world, send]);
+
+  // Runs before connecting, which may find an entity the app has already selected.
+  useEffect(() => highlight.select(selected), [highlight, selected]);
 
   useEffect(() => {
+    const disconnect = highlight.connect();
     const stop = onTick(highlight.sync);
     return () => {
       stop();
-      highlight.clear();
+      disconnect();
     };
   }, [highlight]);
 
-  useEffect(() => highlight.select(selected), [highlight, selected]);
-
   return highlight;
+}
+
+/** The entity the app points at, or null. */
+export function usePointed(): Entity | null {
+  const { subscribe, getPointed } = useEntityHover();
+  return useSyncExternalStore(subscribe, getPointed);
 }
 
 export function useEntityHover(): Highlight {

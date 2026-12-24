@@ -34,7 +34,7 @@
   position: relative;
 }
 
-.tooltip:hover::after,
+[data-tooltips='true'] .tooltip:hover::after,
 .tooltip:focus-visible::after {
   content: attr(aria-label);
   position: absolute;

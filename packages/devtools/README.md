@@ -50,12 +50,13 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 The pages follow how koota stores a world, and every row opens what it stands for.
 
 - An entity is in one archetype. An archetype is a set of table traits with the entities that hold them. A query is a set of terms that finds its entities in some of the archetypes.
-- The world page is the overview. It counts everything and holds the traits of the world itself.
+- The world page is the world as storage. A bar shows how the rows in use are split between archetypes and how many are free. Below it is the memory layout. An archetype that has held an entity has a table with a row for each entity and a column for each field. A sparse trait has columns of its own in which the row is the entity id.
+- The entity list spawns an empty entity and opens its page, where it takes traits and can be destroyed.
 - An archetype has no name, so it goes by its leading tag and the number of its other traits, as in `IsEnemy +5`.
 - A sparse trait is not part of the archetype and is marked as sparse. A trait page says "moved to sparse" when the world took it out of the tables on its own.
 - A query is listed once the app has run it, by the terms it was written with.
 
-Hovering a tab names it. A tab shortens a large count, as in 9.2k, and the world page has the exact one. A more button joins the end of the row when the tabs do not all fit. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+Hovering a tab names it. A tab shortens a large count, as in 9.2k. A more button joins the end of the row when the tabs do not all fit. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
 ## Navigation
 
@@ -65,11 +66,22 @@ Hovering a tab names it. A tab shortens a large count, as in 9.2k, and the world
 
 `state/highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
 
+It works the other way as well, so an app can point the panel at what is under the mouse.
+
+```ts
+entity.add(IsDevtoolsHovered) // Lights up its row and brings it into view
+entity.remove(IsDevtoolsHovered)
+
+entity.add(IsDevtoolsSelected) // Opens its page
+```
+
+Only one entity is hovered and one selected at a time. While the panel is mounted, a hook takes the tag from the entity that had it as soon as it is added to another. Removing `IsDevtoolsSelected` goes back to the entity list.
+
 ## Staying out of the app's way
 
 The panel sits next to a real-time loop, so it follows four rules.
 
-- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
+- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
 - Never read membership through `world.query`. A query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `model/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.

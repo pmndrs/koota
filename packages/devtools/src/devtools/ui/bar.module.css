@@ -1,0 +1,26 @@
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 2px var(--edge) 6px;
+}
+
+.part {
+  all: unset;
+  flex: 1 1 0;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.part:hover,
+.part:focus-visible {
+  filter: brightness(1.35);
+}
+
+.free {
+  flex: 1 1 0;
+  border-radius: 2px;
+  background: var(--surface-1);
+}

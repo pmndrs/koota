@@ -13,7 +13,7 @@ interface PageProps {
   tooltip?: string;
   /** A quiet detail after the title. */
   detail?: ReactNode;
-  /** The one thing to do here, on the right of the title. */
+  /** What there is to do here, on the right of the title. */
   action?: ReactNode;
   children: ReactNode;
 }
@@ -40,12 +40,14 @@ interface SectionProps {
   /** Left out where the title of the page says enough. */
   label?: string;
   count?: number;
+  /** What sits at the right edge of the label while the section is open. */
+  end?: ReactNode;
   /** When set the section starts collapsed and shows this in place of its rows. */
   summary?: string;
   children: ReactNode;
 }
 
-export function Section({ label, count, summary, children }: SectionProps) {
+export function Section({ label, count, end, summary, children }: SectionProps) {
   const isCollapsible = summary !== undefined;
   const [isOpen, setIsOpen] = useState(!isCollapsible);
 
@@ -56,7 +58,8 @@ export function Section({ label, count, summary, children }: SectionProps) {
           <span className={styles.label}>{label}</span>
           {isCollapsible && <Chevron open={isOpen} />}
           {count !== undefined && <RowMeta>{count}</RowMeta>}
-          {!isOpen && <RowMeta>{summary}</RowMeta>}
+          {!isOpen && summary && <RowMeta>{summary}</RowMeta>}
+          {isOpen && end}
         </Row>
       )}
       {isOpen && children}
