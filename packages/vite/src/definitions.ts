@@ -19,6 +19,8 @@ export type Definition = {
   members?: Set<string>;
   tag?: boolean;
   table?: boolean;
+  /** What a relation stores with each pair, as the definition of a trait with that schema. */
+  store?: Definition;
 };
 
 type Imports = ReturnType<typeof kootaImports>;
@@ -128,9 +130,43 @@ export function definition(
   }
   const kind = imports.name(callee);
   if (!kind || !['trait', 'machine', 'ordered', 'identifier', 'relation'].includes(kind)) return;
+  if (kind === 'relation') return { kind, store: pairStore(input.arguments[0], imports, functions) };
   if (kind !== 'trait') return { kind };
-  if (!input.arguments[0]) return { kind, tag: true };
-  const schema = written(input.arguments[0]);
+  return stored(input.arguments[0], imports, functions);
+}
+
+/** The store of a relation, which is a tag when its options are written out without one. */
+function pairStore(
+  input: ESTree.Argument | undefined,
+  imports: Imports,
+  functions?: Functions
+): Definition {
+  if (!input) return stored(undefined, imports, functions);
+  const options = written(input);
+  if (options.type !== 'ObjectExpression') return { kind: 'trait' };
+  let store: ESTree.Expression | undefined;
+  for (const property of options.properties) {
+    if (
+      property.type !== 'Property' ||
+      property.computed ||
+      property.key.type !== 'Identifier' ||
+      property.kind !== 'init'
+    )
+      return { kind: 'trait' };
+    if (property.key.name === 'store') store = property.value as ESTree.Expression;
+  }
+  return stored(store, imports, functions);
+}
+
+/** What is known of a trait from its schema, which can be the store of a relation. */
+function stored(
+  input: ESTree.Argument | undefined,
+  imports: Imports,
+  functions?: Functions
+): Definition {
+  const kind = 'trait';
+  if (!input) return { kind, tag: true };
+  const schema = written(input);
   // What is known to be a function, which fills a record or a field with an object, or a
   // required value, which can be given one.
   const fills = (node: ESTree.Node) =>
