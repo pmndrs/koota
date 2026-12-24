@@ -12,7 +12,7 @@ import { Controls } from '../../input/traits';
 import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
 import { ExplosionParticles } from './explosion-particles';
-import { Highlight, useHighlightOpacity } from './highlight';
+import { Highlight, pointAt, useHighlightOpacity } from './highlight';
 import { attachKeyboard } from '../keyboard';
 import { renderFrame } from '../schedule';
 import { SceneObject } from '../traits';
@@ -108,7 +108,11 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
     },
     [entity]
   );
-  return <group ref={attach}>{children}</group>;
+  return (
+    <group ref={attach} {...pointAt(entity)}>
+      {children}
+    </group>
+  );
 }
 
 function Player({ entity }: { entity: Entity }) {
