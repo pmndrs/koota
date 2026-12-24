@@ -2,15 +2,17 @@ import type { World } from '@koota/core';
 import { useMemo, useState } from 'react';
 import type { Editor } from '../types';
 import { getWorldEntity } from './model/entity-info';
+import { nameRevision } from './model/revision';
 import { getTraitType } from './model/trait-info';
-import type { NavEvent, NavState } from './state/nav';
+import { isInspecting, type NavEvent, type NavState } from './state/nav';
 import { HighlightProvider, useHighlight } from './state/use-highlight';
 import { SendProvider, useNav } from './state/use-nav';
-import { useWorldCounts, useWorldTraits } from './state/use-world-data';
+import { useWorldCounts, useWorldTraits, useWorldVersion } from './state/use-world-data';
 import { useWorlds } from './state/use-worlds';
 import { WorldProvider } from './state/use-world';
 import { Panel } from './ui/panel';
 import { ScrollArea } from './ui/scroll-area';
+import { useHotkeys } from './ui/use-hotkeys';
 import { ArchetypeDetail } from './views/archetypes/archetype-detail';
 import { WorldArchetypeList } from './views/archetypes/archetype-list';
 import { EntityDetail } from './views/entities/entity-detail';
@@ -78,9 +80,30 @@ function Inspector({
 
   const traits = useWorldTraits(world);
   const counts = useWorldCounts(world);
+  // Any screen can show the name of an entity.
+  useWorldVersion(world, nameRevision);
   const { nav, send } = useNav(world, worlds, traits);
-  const highlight = useHighlight(world, nav.screen === 'entity-detail' ? nav.entity : null, send);
+  const highlight = useHighlight(
+    world,
+    nav.screen === 'entity-detail' ? nav.entity : null,
+    isInspecting(nav),
+    send
+  );
   const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  const toggleInspect = () => {
+    setIsOpen(true);
+    send({ type: 'toggle-inspect' });
+  };
+  const toggleOpen = () => {
+    if (isInspecting(nav)) send({ type: 'toggle-inspect' });
+    setIsOpen(!isOpen);
+  };
+  useHotkeys({
+    'Alt+KeyI': toggleInspect,
+    'Alt+KeyM': toggleOpen,
+    ...(isInspecting(nav) && { Escape: toggleInspect }),
+  });
 
   const relationTraits = useMemo(
     () => traits.filter((trait) => getTraitType(trait) === 'rel'),
@@ -101,7 +124,7 @@ function Inspector({
       case 'world-detail':
         return <WorldDetail world={nav.world} />;
       case 'entity-list':
-        return <WorldEntityList />;
+        return <WorldEntityList isInspecting={isInspecting(nav)} />;
       case 'entity-detail':
         // The world entity is the world, and both tabs land on the same page for it.
         if (nav.entity === getWorldEntity(world)) return <WorldDetail world={world} />;
@@ -138,7 +161,7 @@ function Inspector({
                   graph: relationTraits.length,
                 }}
                 isOpen={isOpen}
-                onToggle={() => setIsOpen(!isOpen)}
+                onToggle={toggleOpen}
               />
             }
           >

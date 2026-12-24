@@ -3,6 +3,7 @@ import {
   IsDevtoolsHighlighting,
   IsDevtoolsHovered,
   IsDevtoolsHovering,
+  IsDevtoolsInspecting,
   IsDevtoolsSelected,
   IsDevtoolsSelecting,
 } from '../../traits';
@@ -15,6 +16,8 @@ export interface Highlight {
   hover: (entity: Entity) => void;
   unhover: (entity: Entity) => void;
   select: (entity: Entity | null) => void;
+  /** Tells the app whether to point at and select what is under the mouse. */
+  inspect: (on: boolean) => void;
   /** The entity the app points at, by tagging it as hovered itself. */
   getPointed: () => Entity | null;
   /** Calls back when the app points at another entity. */
@@ -35,6 +38,7 @@ export interface Highlight {
  */
 export function createHighlight(world: World, send: (event: NavEvent) => void): Highlight {
   let pointed: Entity | null = null;
+  let isInspecting = false;
   let stops: (() => void)[] = [];
   const listeners = new Set<() => void>();
   const hasReset = trackRevision(world, () => 0);
@@ -57,6 +61,7 @@ export function createHighlight(world: World, send: (event: NavEvent) => void): 
     const isHovering = hovered.get() !== null;
     const isSelecting = selected.get() !== null;
     const tags = [
+      [IsDevtoolsInspecting, isInspecting],
       [IsDevtoolsHovering, isHovering],
       [IsDevtoolsSelecting, isSelecting],
       [IsDevtoolsHighlighting, isHovering || isSelecting],
@@ -76,11 +81,21 @@ export function createHighlight(world: World, send: (event: NavEvent) => void): 
     if (entity === hovered.get() && entity !== pointed) hovered.set(null);
   };
 
+  const inspect = (on: boolean) => {
+    if (on === isInspecting) return;
+    isInspecting = on;
+    // The mouse may still be over the entity the app points at.
+    if (!on && pointed !== null) hovered.set(null);
+    tagWorld();
+  };
+
   const sync = () => {
     hovered.sync();
     selected.sync();
-    // A reset drops every hook of the world.
-    if (hasReset() && stops.length > 0) listen();
+    if (!hasReset() || stops.length === 0) return;
+    // A reset drops every hook of the world and every tag on it.
+    listen();
+    tagWorld();
   };
 
   return {
@@ -90,6 +105,7 @@ export function createHighlight(world: World, send: (event: NavEvent) => void): 
       if (entity !== null) unhover(entity);
       selected.set(entity);
     },
+    inspect,
     getPointed: () => pointed,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -100,6 +116,7 @@ export function createHighlight(world: World, send: (event: NavEvent) => void): 
       return () => {
         for (const stop of stops) stop();
         stops = [];
+        inspect(false);
         hovered.set(null);
         selected.set(null);
       };

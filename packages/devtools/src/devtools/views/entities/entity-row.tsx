@@ -32,7 +32,9 @@ export function EntityRow({ entity, onSelect }: EntityRowProps) {
     >
       <EntityGlyph isWorld={info.isWorld} />
       <RowName>{info.label}</RowName>
-      <RowMeta>gen:{info.generation}</RowMeta>
+      <RowMeta>
+        {info.name !== undefined && `id:${info.id} `}gen:{info.generation}
+      </RowMeta>
       <RowCount>{readEntityTraits(world, entity).length}</RowCount>
     </Row>
   );

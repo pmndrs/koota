@@ -7,6 +7,7 @@ export {
   IsDevtoolsHighlighting,
   IsDevtoolsHovered,
   IsDevtoolsHovering,
+  IsDevtoolsInspecting,
   IsDevtoolsSelected,
   IsDevtoolsSelecting,
 } from '../traits';

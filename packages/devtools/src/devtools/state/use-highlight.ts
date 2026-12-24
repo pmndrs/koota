@@ -12,12 +12,15 @@ export const HighlightProvider = HighlightContext.Provider;
 export function useHighlight(
   world: World,
   selected: Entity | null,
+  isInspecting: boolean,
   send: (event: NavEvent) => void
 ): Highlight {
   const highlight = useMemo(() => createHighlight(world, send), [world, send]);
 
   // Runs before connecting, which may find an entity the app has already selected.
   useEffect(() => highlight.select(selected), [highlight, selected]);
+
+  useEffect(() => highlight.inspect(isInspecting), [highlight, isInspecting]);
 
   useEffect(() => {
     const disconnect = highlight.connect();

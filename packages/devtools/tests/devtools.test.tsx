@@ -1,16 +1,20 @@
-import { createWorld, type Entity, getEntityId, trait } from '@koota/core';
+import { createWorld, type Entity, getEntityId, identifier, trait } from '@koota/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IsDevtoolsSelected } from '../src';
+import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
 import { Devtools } from '../src/devtools/devtools';
 import { getTraitName } from '../src/devtools/model/trait-info';
 
 const Health = trait({ amount: 100, max: 100 });
 const IsPlayer = trait();
+const Name = identifier();
+const WireId = identifier<number>();
 
 const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
 const openTab = (tab: string) => fireEvent.click(screen.getByLabelText(tab));
+
+const pressAlt = (code: string) => fireEvent.keyDown(window, { code, altKey: true });
 
 /** Lets the panel catch up with the world. */
 const refresh = () => {
@@ -102,7 +106,7 @@ describe('Devtools', () => {
 
     world.spawn();
     refresh();
-    const pill = screen.getByTitle('Show Entities');
+    const pill = screen.getByTitle(/^Show Entities/);
     expect(Number(pill.textContent)).toBe(world.entities.length);
 
     fireEvent.click(pill);
@@ -127,6 +131,72 @@ describe('Devtools', () => {
     second.remove(IsDevtoolsSelected);
     refresh();
     expect(getTitle(second)).toBeNull();
+    expect(screen.getByText('+ Add')).toBeTruthy();
+  });
+
+  it('names an entity by its identifier and finds it by name or id', () => {
+    const world = createWorld();
+    const kris = world.spawn(WireId(123), Name('kris'));
+    const { container } = render(<Devtools world={world} />);
+
+    const search = (text: string) =>
+      fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
+    search('nobody');
+    expect(screen.getByText('No entities')).toBeTruthy();
+    for (const text of ['KRIS', `entity ${getEntityId(kris)}`]) {
+      search(text);
+      expect(screen.queryByText('No entities')).toBeNull();
+    }
+
+    act(() => kris.add(IsDevtoolsSelected));
+    expect(screen.getByText('kris', { selector: 'h2, [class*=title]' })).toBeTruthy();
+    kris.add(Name('sam'));
+    refresh();
+    expect(container.textContent).not.toContain('kris');
+    expect(container.textContent).toContain('sam');
+  });
+
+  it('keeps what is typed in the panel from the app', () => {
+    render(<Devtools world={createWorld()} />);
+    const onKeyDown = vi.fn();
+    window.addEventListener('keydown', onKeyDown);
+
+    fireEvent.keyDown(screen.getByPlaceholderText(/^Search/), { key: 'w' });
+    expect(onKeyDown).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', onKeyDown);
+  });
+
+  it('inspects with a hotkey until an entity is picked in the app', () => {
+    const world = createWorld();
+    const entity = world.spawn();
+    render(<Devtools world={world} defaultOpen={false} />);
+
+    pressAlt('KeyI');
+    expect(world.has(IsDevtoolsInspecting)).toBe(true);
+    expect(screen.getByPlaceholderText('Click one, Esc to stop')).toBeTruthy();
+
+    act(() => entity.add(IsDevtoolsHovered));
+    fireEvent.keyDown(window, { code: 'Escape' });
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+    expect(screen.getByPlaceholderText('Search or Alt+I to inspect')).toBeTruthy();
+    expect(entity.has(IsDevtoolsHovered)).toBe(false);
+
+    pressAlt('KeyI');
+    act(() => entity.add(IsDevtoolsSelected));
+    expect(screen.getByText(`Entity ${getEntityId(entity)}`)).toBeTruthy();
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+  });
+
+  it('minimizes with a hotkey, which ends inspecting', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+
+    pressAlt('KeyI');
+    pressAlt('KeyM');
+    expect(screen.queryByText('+ Add')).toBeNull();
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+
+    pressAlt('KeyM');
     expect(screen.getByText('+ Add')).toBeTruthy();
   });
 

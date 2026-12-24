@@ -8,7 +8,8 @@ export type Tab = 'worlds' | 'entities' | 'archetypes' | 'traits' | 'queries' | 
 export type NavState =
   | { screen: 'world-list' }
   | { screen: 'world-detail'; world: World }
-  | { screen: 'entity-list' }
+  /** While inspecting, the next entity picked in the app opens. */
+  | { screen: 'entity-list'; isInspecting?: boolean }
   | { screen: 'entity-detail'; entity: Entity }
   | { screen: 'archetype-list' }
   | { screen: 'archetype-detail'; archetype: Archetype }
@@ -21,6 +22,8 @@ export type NavState =
 export type NavEvent =
   /** A header tab was picked. */
   | { type: 'show-tab'; tab: Tab }
+  /** Inspecting was turned on or off. */
+  | { type: 'toggle-inspect' }
   /** Something was picked anywhere: a list row, a graph node, a sheet item. */
   | { type: 'open-world'; world: World }
   | { type: 'open-entity'; entity: Entity }
@@ -58,6 +61,7 @@ const TAB_HOME: Record<Tab, NavState> = {
  *   event              | next screen
  *   -------------------|----------------------------------
  *   show-tab           | tab's home
+ *   toggle-inspect     | entity-list, inspecting unless it was
  *   open-world         | world-detail
  *   open-entity        | entity-detail
  *   open-archetype     | archetype-detail
@@ -73,13 +77,16 @@ const TAB_HOME: Record<Tab, NavState> = {
  *   * only when the event names the subject on screen, and the same screen otherwise
  *
  * Picking a tab always lands on that tab's home, so it doubles as the way
- * back out of a detail screen. The world list stands in for the world
+ * back out of a detail screen. Inspecting belongs to the entity list, so
+ * going anywhere ends it. The world list stands in for the world
  * detail when there is only one world; the view decides that, not the machine.
  */
 export function transition(state: NavState, event: NavEvent): NavState {
   switch (event.type) {
     case 'show-tab':
       return TAB_HOME[event.tab];
+    case 'toggle-inspect':
+      return isInspecting(state) ? TAB_HOME.entities : { screen: 'entity-list', isInspecting: true };
     case 'open-world':
       return { screen: 'world-detail', world: event.world };
     case 'open-entity':
@@ -108,6 +115,10 @@ export function transition(state: NavState, event: NavEvent): NavState {
         ? TAB_HOME.queries
         : state;
   }
+}
+
+export function isInspecting(state: NavState): boolean {
+  return state.screen === 'entity-list' && state.isInspecting === true;
 }
 
 export function getTab(state: NavState): Tab {

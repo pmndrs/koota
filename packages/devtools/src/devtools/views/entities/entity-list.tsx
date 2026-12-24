@@ -1,11 +1,14 @@
 import type { Entity } from '@koota/core';
-import { getWorldEntity } from '../../model/entity-info';
+import { useEffect, useState } from 'react';
+import { getWorldEntity, searchEntities } from '../../model/entity-info';
 import { usePointed } from '../../state/use-highlight';
 import { useSend } from '../../state/use-nav';
 import { useWorldEntities } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
-import { Spacer, Toolbar } from '../../ui/toolbar';
+import { TextInput } from '../../ui/text-input';
+import { Toolbar } from '../../ui/toolbar';
+import { formatAltKey } from '../../ui/use-hotkeys';
 import { VirtualList } from '../../ui/virtual-list';
 import { EntityRow } from './entity-row';
 
@@ -29,26 +32,39 @@ export function EntityList({ entities, onSelect, active }: EntityListProps) {
 }
 
 /** Every entity in the world. It keeps the one the app points at in view. */
-export function WorldEntityList() {
+export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
   const world = useWorld();
   const send = useSend();
   const entities = useWorldEntities(world);
   const pointed = usePointed();
+  const [text, setText] = useState('');
+
+  // Whatever the mouse can point at has to be in the list.
+  useEffect(() => {
+    if (isInspecting) setText('');
+  }, [isInspecting]);
 
   return (
     <>
-      {getWorldEntity(world) !== null && (
-        <Toolbar>
-          <Spacer />
+      <Toolbar>
+        <TextInput
+          value={text}
+          onChange={setText}
+          active={isInspecting}
+          placeholder={
+            isInspecting ? 'Click one, Esc to stop' : `Search or ${formatAltKey('I')} to inspect`
+          }
+        />
+        {getWorldEntity(world) !== null && (
           <Button
             title="Spawn an entity"
             onClick={() => send({ type: 'open-entity', entity: world.spawn() })}
           >
             + Add
           </Button>
-        </Toolbar>
-      )}
-      <EntityList entities={entities} active={pointed} />
+        )}
+      </Toolbar>
+      <EntityList entities={searchEntities(world, entities, text)} active={pointed} />
     </>
   );
 }

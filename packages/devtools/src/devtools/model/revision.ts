@@ -30,6 +30,16 @@ export const membershipRevision = (world: World): number => {
   return revision;
 };
 
+/** Moves when an entity gains, changes or loses the key of an identifier. */
+export const nameRevision: Revision = (world) => {
+  let revision = 0;
+  for (const trait of world.traits) {
+    if (trait[$internal].identifier === undefined) continue;
+    revision += world[$internal].traitInstances[trait.id]!.version;
+  }
+  return revision;
+};
+
 /** Moves when the number of entities, archetypes or queries may have changed. */
 export const countRevision: Revision = (world) =>
   `${rowRevision(world)}/${world[$internal].queriesHashMap.size}`;

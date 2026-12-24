@@ -7,6 +7,8 @@ interface ButtonProps extends HTMLAttributes<HTMLElement> {
   danger?: boolean;
   /** Names a button that is only an icon, once the mouse rests on it. Needs `useTooltips` around it. */
   tooltip?: string;
+  /** The keys that do the same, shown after the tooltip. */
+  hotkey?: string;
   /** Makes the button square, for a single glyph. */
   icon?: boolean;
   /** Makes the button a link. */
@@ -14,7 +16,7 @@ interface ButtonProps extends HTMLAttributes<HTMLElement> {
 }
 
 /** The one quiet control. Tabs, toggles, filters and actions all use it. */
-export function Button({ active, danger, tooltip, icon, href, ...props }: ButtonProps) {
+export function Button({ active, danger, tooltip, hotkey, icon, href, ...props }: ButtonProps) {
   const className = cx(
     styles.button,
     active && styles.active,
@@ -25,5 +27,5 @@ export function Button({ active, danger, tooltip, icon, href, ...props }: Button
 
   if (tooltip) props['aria-label'] = tooltip;
   if (href) return <a {...props} href={href} className={className} />;
-  return <button {...props} className={className} />;
+  return <button {...props} data-hotkey={hotkey} className={className} />;
 }

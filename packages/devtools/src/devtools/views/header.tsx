@@ -6,6 +6,7 @@ import { formatCount } from '../ui/format-count';
 import { ArchetypeIcon, EntityIcon, GraphIcon, QueryIcon, TraitIcon, WorldIcon } from '../ui/icons';
 import { Menu } from '../ui/menu';
 import { Row, RowCount, RowIcon, RowName } from '../ui/row';
+import { formatAltKey } from '../ui/use-hotkeys';
 import { useTooltips } from '../ui/use-tooltips';
 import styles from './header.module.css';
 
@@ -59,7 +60,7 @@ export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
   if (!isOpen) {
     const { title, Icon } = TABS[active];
     return (
-      <Button title={`Show ${title}`} onClick={onToggle}>
+      <Button title={`Show ${title} (${formatAltKey('M')})`} onClick={onToggle}>
         <Icon />
         <span>{labels[active]}</span>
       </Button>
@@ -79,6 +80,7 @@ export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
           key={tab}
           active={i === active}
           tooltip={title}
+          hotkey={isTabHome(nav, tab) ? formatAltKey('M') : undefined}
           hidden={!fits[i]}
           onClick={() => pick(tab)}
         >

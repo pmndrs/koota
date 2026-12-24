@@ -2,7 +2,6 @@ import {
   $internal,
   createChanged,
   createWorld,
-  getEntityId,
   identifier,
   Not,
   Or,
@@ -92,7 +91,8 @@ describe('queries', () => {
     const query = readQueries(world)[0];
 
     const childOf = getTraitName(ChildOf[$internal].trait);
-    const target = `Entity ${getEntityId(parent)}`;
+    // The parent goes by its identifier.
+    const target = 'root';
     expect(getQueryName(world, query)).toBe(
       `Changed(${position}), Not(${player}), ${childOf}(${target})`
     );

@@ -4,6 +4,7 @@ import {
   IsDevtoolsHighlighting,
   IsDevtoolsHovered,
   IsDevtoolsHovering,
+  IsDevtoolsInspecting,
   IsDevtoolsSelected,
   IsDevtoolsSelecting,
 } from '../src';
@@ -103,6 +104,19 @@ describe('highlight', () => {
     entity.destroy();
     highlight.sync();
     expect(world.has(IsDevtoolsHovering)).toBe(false);
+  });
+
+  it('tells the app that it inspects, also after a reset', () => {
+    const world = createWorld();
+    const { highlight, disconnect } = connectHighlight(world);
+
+    highlight.inspect(true);
+    world.reset();
+    highlight.sync();
+    expect(world.has(IsDevtoolsInspecting)).toBe(true);
+
+    disconnect();
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
   });
 
   it('keeps following the app after a reset without tagging a reused handle', () => {
