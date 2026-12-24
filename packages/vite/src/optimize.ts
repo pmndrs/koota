@@ -700,7 +700,9 @@ export async function optimizeSystems(
     const pick = [use.pick, use.element].flatMap((part) =>
       part === undefined ? [] : [', ' + JSON.stringify(part)]
     );
-    // The reader falls back to the code as it is written here.
+    // The reader falls back to the code as it is written here. Its parameters carry the prefix,
+    // so they hide no trait or relation of the module.
+    const [entity, target] = [`${prefix}Entity`, `${prefix}Target`];
     const [before, after] = pair
       ? [
           output.original.slice(callee.object.end, pair.target.start),
@@ -708,8 +710,8 @@ export async function optimizeSystems(
         ]
       : [output.original.slice(callee.object.end, node.end), ''];
     const written = pair
-      ? `(entity, target) => entity${before}target${after}`
-      : `(entity) => entity${before}`;
+      ? `(${entity}, ${target}) => ${entity}${before}${target}${after}`
+      : `(${entity}) => ${entity}${before}`;
     const reader = liftTo(
       readyAt.get(trait) ?? start,
       `${helper('$compiler')}.${pair ? 'createPairReader' : 'createEntityReader'}(${trait}, ${written}, ${use.optional}${pick.join('')})`
@@ -747,7 +749,9 @@ export async function optimizeSystems(
     if (/^(SpreadElement|SequenceExpression|Literal)$/.test(target.type)) return;
     const relation = pair.callee.name;
     if (runsEarly(call as unknown as Node)) return;
-    const terms = args.map((term) => (term === pair ? `${relation}(target)` : text(term)));
+    // The parameter carries the prefix, so it hides no trait or relation of the module.
+    const held = `${prefix}Target`;
+    const terms = args.map((term) => (term === pair ? `${relation}(${held})` : text(term)));
     // It is made where the last thing it names is ready.
     let ready = readyAt.get(relation) ?? start;
     let waits = late.has(relation);
@@ -764,7 +768,7 @@ export async function optimizeSystems(
     if (waits) return;
     const site = liftTo(
       ready,
-      `${helper('$compiler')}.createTargetQuery((target) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
+      `${helper('$compiler')}.createTargetQuery((${held}) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
     );
     output.overwrite(call.start, target.start, `${site}(${callee.object.name}, `);
     output.overwrite(target.end, call.end, ')');

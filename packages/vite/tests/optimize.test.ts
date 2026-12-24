@@ -470,10 +470,12 @@ it('keeps a record writable when a write can reach it by another road', async ()
     export const P=trait({x:1,xy:f32([0,0])})
     const bump=p=>{p.x++}
     function first(){arguments[0].x++}
+    function late(p,to=arguments[0].x++){}
     const poke=xy=>{xy.set(0,xy.$0+1)}
     export const move=system(world=>{
       world.query(P).each(bump)
       world.query(P).each(first)
+      world.query(P).each(late)
       world.query(P).each((...all)=>{all[0].x++})
       world.query(P).each(p=>{[0].forEach(()=>{p.x++})})
       world.query(P).each(({xy})=>{xy.set(1,5)})
@@ -484,7 +486,7 @@ it('keeps a record writable when a write can reach it by another road', async ()
   const world = core.createWorld();
   const entity = world.spawn(app.P);
   app.move(world);
-  expect(entity.get(app.P)).toEqual({ x: 5, xy: [1, 5] });
+  expect(entity.get(app.P)).toEqual({ x: 6, xy: [1, 5] });
   world.destroy();
 });
 

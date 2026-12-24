@@ -128,8 +128,16 @@ function tested(node: Node, user: Node | undefined) {
       return user.test === node;
     case 'LogicalExpression':
       return user.operator === '&&' && user.left === node;
-    case 'BinaryExpression':
-      return /^[!=]==?$/.test(user.operator);
+    case 'BinaryExpression': {
+      if (/^[!=]==$/.test(user.operator)) return true;
+      // A loose comparison asks the record for a value unless the other side is null or undefined.
+      const other = user.left === node ? user.right : user.left;
+      const nothing =
+        other.type === 'Literal'
+          ? other.value === null
+          : other.type === 'Identifier' && other.name === 'undefined';
+      return nothing && /^[!=]=$/.test(user.operator);
+    }
   }
   return false;
 }

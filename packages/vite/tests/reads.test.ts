@@ -208,6 +208,27 @@ it('reads the state of a machine', async () => {
   }
 });
 
+it('keeps a trait named entity and a relation named target in reach', async () => {
+  const core = await import('@koota/core');
+  const source = `
+    import {relation, trait} from 'koota'
+    export const entity=trait({x:7}), target=relation({store: {cost:2}})
+    export const read=(e)=>e.get(entity).x
+    export const cost=(e,owner)=>e.get(target(owner))?.cost
+    export const find=(world,owner)=>world.query(target(owner)).length
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const owner = world.spawn();
+    const child = world.spawn(app.entity, app.target(owner));
+    expect([app.read(child), app.cost(child, owner), app.find(world, owner)]).toEqual([7, 2, 1]);
+    // A map has a get of its own, which goes to the code as written.
+    expect(app.read(new Map([[app.entity, { x: 3 }]]))).toBe(3);
+    world.destroy();
+  }
+});
+
 it('leaves a read as written where it can run before its reader is made', async () => {
   const core = await import('@koota/core');
   const files = {

@@ -412,7 +412,7 @@ export function projectReads(
   const listed =
     callback.params.some((param) => param.type === 'RestElement') ||
     (callback.type !== 'ArrowFunctionExpression' &&
-      /\barguments\b/.test(output.original.slice(callback.body.start, callback.body.end)));
+      /\barguments\b/.test(output.original.slice(callback.start, callback.end)));
   if (inputs && !listed) {
     for (const [info, { term, index }] of slots) {
       const param = callback.params[index] as Node | undefined;
