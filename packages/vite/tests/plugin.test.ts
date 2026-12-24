@@ -130,8 +130,10 @@ describe('Vite transforms', () => {
        import { P } from './stats'
        export const tally = system(world => world.query(P).length)`
     );
+    // Only the module asked for is transformed, so each answer is quick on a slow machine.
     const server = await createServer({
       ...config,
+      dev: { preTransformRequests: false },
       server: { middlewareMode: true, hmr: false, ws: false },
     });
     try {
@@ -140,7 +142,7 @@ describe('Vite transforms', () => {
       const edit = async (file: string, code: string, compiled: boolean) => {
         writeFileSync(join(root, file), code);
         server.watcher.emit('change', join(root, file));
-        await expect.poll(once).toBe(compiled);
+        await expect.poll(once, { timeout: 10_000 }).toBe(compiled);
       };
       expect(await once()).toBe(true);
       // A query made when the module loads could run before its trait once the trait's file, or a
