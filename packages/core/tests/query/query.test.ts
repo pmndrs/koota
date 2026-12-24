@@ -401,6 +401,22 @@ describe('Query', () => {
     expect(members(world.query(Changed(Both)))).toEqual(members([rows[0], rows[1], rows[2]]));
   });
 
+  it('each tells nobody of a write to a trait the entity does not hold', () => {
+    const heard = vi.fn();
+    world.onChange(Position, heard);
+    const holder = world.spawn(IsActive, Position);
+    world.spawn(IsActive);
+    heard.mockClear();
+
+    world
+      .query(IsActive)
+      .select(Position)
+      .each((position) => {
+        position.x++;
+      });
+    expect(heard).toHaveBeenCalledExactlyOnceWith(holder);
+  });
+
   it('each detects changes for observers added after an untracked walk', () => {
     const Changed = createChanged();
     const entity = world.spawn(Position);

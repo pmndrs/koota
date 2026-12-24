@@ -239,9 +239,10 @@ export /* @inline */ function readStampPage(pages: Float64Array[], eid: number):
 
 /** Writes one stamp into its page, for a caller that stamps many entities of one page. */
 export /* @inline */ function writePageStamp(page: Float64Array, eid: number, value: number) {
-  page[eid & 1023] = value;
-  page[1024 + ((eid & 1023) >> 4)] = value;
-  page[1088 + ((eid & 1023) >> 7)] = value;
+  const slot = eid & 1023;
+  page[slot] = value;
+  page[1024 + (slot >> 4)] = value;
+  page[1088 + (slot >> 7)] = value;
 }
 
 /** Writes one stamp and leaves its block as it is, for a table nobody reads by block. */
