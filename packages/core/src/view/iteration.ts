@@ -787,6 +787,17 @@ function trackLists(
 }
 
 /**
+ * Says whether anyone observes a trait the walk writes. A walk that finds none records the
+ * world's tracking revision, so later walks skip the check until an observer is added.
+ */
+export function observesWalk(ctx: WorldContext, binding: ViewBinding, buffers: IterationBuffers) {
+  if (binding.untracked === ctx.trackingRevision) return false;
+  if (trackTraits(binding.written, buffers.tracked)) return true;
+  binding.untracked = ctx.trackingRevision;
+  return false;
+}
+
+/**
  * Ends an each walk and returns its buffers to their pool. The untracked walk calls it when a
  * callback throws, and whoever started that walk calls it when it returns. Changes are reported
  * before the deferred structural changes apply.

@@ -13,7 +13,14 @@ import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
 import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { endEach, endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import {
+  endEach,
+  endRowWalk,
+  guardWalk,
+  observesWalk,
+  takeIterationBuffers,
+  walkLists,
+} from '../view/iteration';
 import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
@@ -190,7 +197,7 @@ export function eachColumns(view: View, callback: Callback, kernel: Callback | u
     if (
       iterators.bindColumns !== undefined &&
       layout.packed &&
-      binding.untracked === ctx.trackingRevision
+      !observesWalk(ctx, binding, buffers)
     ) {
       if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
       beginDefer(ctx);

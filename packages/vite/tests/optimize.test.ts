@@ -683,13 +683,14 @@ it('runs a walk of whole columns as a loop over them', async () => {
       entities.push(i % 2 ? world.spawn(app.P, velocity) : world.spawn(app.P, app.Tag, velocity));
     }
     const counts = [app.step(world), app.step(world)];
-    // The first walk of a view goes by its callback. The next walks two tables, one twice and two.
-    expect(tables).toBe(enabled ? 6 : 0);
-    // A walk someone observes runs the callback, which reports each write.
+    // Each step walks two tables, one twice and two.
+    expect(tables).toBe(enabled ? 12 : 0);
+    // A walk someone observes runs the callback, which reports each write. One that only reads
+    // has nothing to report and keeps its kernel.
     let changes = 0;
     world.onChange(app.P, () => changes++);
     counts.push(app.step(world));
-    expect(tables).toBe(enabled ? 6 : 0);
+    expect(tables).toBe(enabled ? 13 : 0);
     results.push([counts, changes, entities.map((entity) => entity.get(app.P))]);
     world.destroy();
   }
