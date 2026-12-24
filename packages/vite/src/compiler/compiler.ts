@@ -4,13 +4,19 @@ import { walk } from 'estree-walker';
 import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
-import { definition, importedDefinitions, namedFunctions, worldFunctions } from './definitions.ts';
+import {
+  definition,
+  importedDefinitions,
+  namedFunctions,
+  warnUnfollowed,
+  worldFunctions,
+} from './definitions.ts';
 import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from '../imports.ts';
 import { readKernel, writeKernels, type Kernel } from './kernels.ts';
 import { inspectGet } from './reads.ts';
 import { onlyReadsList } from './lists.ts';
-import { importsLeaves, leadsOf, type ReadSource } from './sources.ts';
+import { leadsOf, wayBack, type ReadSource } from './sources.ts';
 import { literalFields } from './spawns.ts';
 
 export { readSource } from './sources.ts';
@@ -79,7 +85,7 @@ export async function optimizeSystems(
       for (const ref of variable.references) variables.set(ref.identifier, variable);
     }
   }
-  const definitions = await importedDefinitions(context, id, program, read);
+  const { definitions, unfollowed } = await importedDefinitions(context, id, program, read);
   const moduleBinding = (node: object) => variables.get(node)?.scope.type === 'module';
   const text = (node: ESTree.Node) => output.original.slice(node.start, node.end);
   const keys = new Map<string, string>();
@@ -172,7 +178,10 @@ export async function optimizeSystems(
     if (!moduleBinding(node.type === 'Identifier' ? node : node.object)) return;
     const kind = imports.name(node as ESTree.Expression);
     if (kind === 'Self' || kind === 'Index' || kind === 'Row') return { kind };
-    if (node.type === 'Identifier') return definitions.get(node.name);
+    if (node.type !== 'Identifier') return;
+    const lost = unfollowed.get(node.name);
+    if (lost) warnUnfollowed(context, lost);
+    return definitions.get(node.name);
   }
 
   // A call with arbitrary arguments can carry an entity, a user predicate or a tracking reader.
@@ -919,7 +928,7 @@ export async function optimizeSystems(
   // Neither of these has to know the world, so every function in the module can use them. What
   // they call is made where its traits are ready. A use that can run before that is left as written.
   if (!/\beval\b/.test(output.original)) {
-    cycles = early.size > 0 && !(await importsLeaves(await leadsOf(context, id, program), read));
+    cycles = early.size > 0 && !!(await wayBack(await leadsOf(context, id, program), read));
     walk(ast, {
       enter(node) {
         if (node.type !== 'CallExpression') return;
