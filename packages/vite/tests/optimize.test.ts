@@ -756,7 +756,7 @@ it('turns single optimizations off by name', async () => {
     entities: /createEntityReader/,
     spawns: /createSpawner/,
     targets: /createTargetQuery/,
-    elements: /\.\$0 = /,
+    tuples: /\.\$0 = /,
     columns: /eachColumns/,
   };
   const run = async (optimize: Parameters<typeof compile>[2]) => {

@@ -227,7 +227,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
 | `spawns`        | Spawns a fixed list of traits without creating configs                             |
 | `targets`       | Looks up a relation query by its target                                            |
-| `elements`      | Compiles `at` and `set` with an index inside the tuple to the element itself       |
+| `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
 
 The plugin defines the constant `__KOOTA_OPTIMIZED__` as `true` or `false` for client code, so code can tell at runtime whether it was optimized. The constant is undefined in a build without the plugin, which includes a build with `optimize: false`, so test it with `typeof` first.

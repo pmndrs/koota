@@ -53,7 +53,7 @@ export function koota({
     entities: true,
     spawns: true,
     targets: true,
-    elements: true,
+    tuples: true,
     columns: true,
     ...rest,
     queries: queries !== false,

@@ -44,7 +44,7 @@ export type Optimizations = {
   /** Query the sources of a relation's target through a function made for the terms. */
   targets: boolean;
   /** Compile at and set with an index shown to be inside the tuple to the element itself. */
-  elements: boolean;
+  tuples: boolean;
   /** Run a walk of whole columns as a loop over them. */
   columns: boolean;
 };
@@ -510,7 +510,7 @@ export async function optimizeSystems(
         projectReads(output, callback, projection(source.arguments), analysis, {
           inputs: owned ? inputs : undefined,
           shared: !direct || !on.entities,
-          elements: on.elements,
+          elements: on.tuples,
         });
       if (
         on.queries &&
