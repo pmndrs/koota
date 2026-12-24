@@ -14,6 +14,9 @@ declare const $systemScope: unique symbol;
 export type SystemScope = {
   readonly [$systemScope]: true;
   readonly id: number;
-  /** Replaceable systems track compiled walks without keeping their worlds alive. */
+  /**
+   * Replaceable systems track their compiled walks, and their bindings of lists that belong to
+   * one place in the code, without keeping their worlds alive.
+   */
   readonly walks?: { add(binding: ViewBinding): void };
 };

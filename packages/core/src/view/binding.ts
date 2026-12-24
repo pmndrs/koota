@@ -125,17 +125,19 @@ function ensureViewBinding(
     return entityBinding;
   }
   const cache = scope?.viewBindings;
-  // A list that belongs to one place in the code shares its binding with no other list.
-  if (cache && !own) {
+  if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (
-        binding.system === system &&
-        !binding.own &&
-        matchesViewBinding(ctx, scope, params, binding)
-      ) {
-        return binding;
+      if (binding.system !== system || binding.own !== own) continue;
+      // A list that belongs to one place in the code shares its binding with no other list. It
+      // only takes over the binding of a list that went with the code of a replaced system.
+      if (own && ownParameters.has(binding.params)) continue;
+      if (!matchesViewBinding(ctx, scope, params, binding)) continue;
+      if (own) {
+        binding.params = params;
+        system?.walks?.add(binding);
       }
+      return binding;
     }
   }
   const binding: ViewBinding = {
@@ -164,6 +166,7 @@ function ensureViewBinding(
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
+  if (own) system?.walks?.add(binding);
   return binding;
 }
 
