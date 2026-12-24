@@ -1,6 +1,6 @@
 import type { Node } from 'estree';
 import type { ESTree } from 'vite';
-import type { Compilation, Definition, Host, Kernel } from './types.ts';
+import type { Compilation, Definition, Host, Kernel, Module } from './types.ts';
 import { destructuresScalars, readPosition } from './uses.ts';
 import { filters, recordTerms } from './views.ts';
 
@@ -15,6 +15,12 @@ import { filters, recordTerms } from './views.ts';
  * taken out into names of their own. A record the callback hands on, keeps under another name or
  * reads inside a nested function has no column to stand in for it, and the walk is then left as
  * written. A trait of the world is handed to the kernel as it is to the callback.
+ *
+ * A tuple can also be copied whole, by read and by write. The engine makes each copy for the
+ * length of the tuple, and the kernel calls it with the column and the row. A read that is given
+ * nothing makes an array, and asking at each row costs more than the kernel saves. So what a read
+ * is given has to be a name that holds one value for the whole walk, and the kernel is handed over
+ * only when that value is not undefined.
  *
  * Self is the entity at the row, which the kernel takes from the entities of the table. A value
  * the callback reads by entity.get from a trait of the walk is the same value in its column. When
@@ -37,6 +43,7 @@ function readKernel(
   if (callback.body.type !== 'BlockStatement') return;
   const { known, parents, variables } = module;
   const { prefix } = emit;
+  const { original } = emit.output;
   // A trait of the world takes a number of arguments, and any other term the plugin cannot read
   // takes none that it knows of.
   const world = (term: ESTree.Argument) =>
@@ -68,6 +75,8 @@ function readKernel(
     takes: [],
     columns: new Map(),
     lengths: new Map(),
+    copies: new Map(),
+    given: new Set(),
     taken: [],
     edits: [],
     totals: new Map(),
@@ -109,6 +118,25 @@ function readKernel(
     const tuple = (node: Node, field: string): boolean => {
       const found = element(node, tupled(field), parents);
       if (!found) return false;
+      if ('whole' in found) {
+        const { call, whole, given } = found;
+        if (whole === 'read' && !settled(module, given as Node, callback as unknown as Node))
+          return false;
+        // The copy takes the place of the call up to its argument, which stays as it is written.
+        if (given && !/^\s*\(\s*$/.test(original.slice(call.callee.end, given.start))) return false;
+        const size = info.tuples?.get(field) ?? settle(field, 0);
+        if (size === undefined) return false;
+        const name = `${prefix}${whole}${place}_${field}`;
+        kernel.copies.set(name, { term, field, kind: whole });
+        if (whole === 'read') kernel.given.add((given as ESTree.IdentifierReference).name);
+        const text = `${name}(${column(field, size)}, ${row}`;
+        kernel.edits.push(
+          given
+            ? { node: { start: call.start, end: given.start }, text: `${text}, ` }
+            : { node: call, text: `${text})` }
+        );
+        return true;
+      }
       if ('index' in found) {
         const text = item(field, found.index);
         if (text) kernel.edits.push({ node: found.node, text });
@@ -323,9 +351,31 @@ function plain(field: ESTree.Node, parents: WeakMap<Node, Node>) {
 }
 
 /**
+ * Whether a name holds one value from before a function is made until the function is done with.
+ * That is a const declared ahead of the function, in a block around it. A function written as a
+ * declaration can be called before the code ahead of it has run, so none may sit in between.
+ */
+function settled({ variables, parents }: Module, name: Node, fn: Node) {
+  const variable = name.type === 'Identifier' ? variables.get(name) : undefined;
+  const [declared] = variable?.defs ?? [];
+  if (variable?.defs.length !== 1 || declared.type !== 'Variable' || declared.parent.kind !== 'const')
+    return false;
+  // A case of a switch can be entered past the declaration.
+  if (variable.scope.type === 'switch') return false;
+  let from = fn;
+  let node = parents.get(fn);
+  for (; node && node !== variable.scope.block; node = parents.get(node)) {
+    if (node.type === 'FunctionDeclaration') return false;
+    if (node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') from = node;
+  }
+  return !!node && declared.parent.range![1] <= from.range![0];
+}
+
+/**
  * What the code does with a tuple at this node. It reads or writes one element, by $0 or by at
- * with a written index. It takes elements out into names of their own. Or it keeps the tuple
- * under a name in a const, whose uses are then read the same way.
+ * with a written index. It copies the whole tuple, by read or by write. It takes elements out
+ * into names of their own. Or it keeps the tuple under a name in a const, whose uses are then
+ * read the same way.
  */
 function element(
   tuple: Node,
@@ -333,6 +383,7 @@ function element(
   parents: WeakMap<Node, Node>
 ):
   | { node: ESTree.Node; index: number }
+  | { call: ESTree.CallExpression; whole: 'read' | 'copy' | 'write'; given?: ESTree.Node }
   | { node: ESTree.Node; names: [string, number][] }
   | { name: Node }
   | undefined {
@@ -369,24 +420,22 @@ function element(
   const index = position(user.property.name, size);
   if (index !== undefined) return plain(user, parents) ? { node: user, index } : undefined;
   const call = parents.get(user as unknown as Node) as ESTree.Node | undefined;
+  if (call?.type !== 'CallExpression' || (call.callee as unknown) !== user || call.optional) return;
+  const { name } = user.property;
+  const [given] = call.arguments;
+  if (name === 'read' && !given) return { call, whole: 'copy' };
+  if (call.arguments.length !== 1 || given.type === 'SpreadElement') return;
+  if (name === 'read' || name === 'write') return { call, whole: name, given };
   if (
-    user.property.name !== 'at' ||
-    call?.type !== 'CallExpression' ||
-    (call.callee as unknown) !== user ||
-    call.optional ||
-    call.arguments.length !== 1
+    name !== 'at' ||
+    given.type !== 'Literal' ||
+    typeof given.value !== 'number' ||
+    !Number.isInteger(given.value) ||
+    given.value < 0 ||
+    given.value >= size
   )
     return;
-  const [at] = call.arguments;
-  if (
-    at.type !== 'Literal' ||
-    typeof at.value !== 'number' ||
-    !Number.isInteger(at.value) ||
-    at.value < 0 ||
-    at.value >= size
-  )
-    return;
-  return { node: call as ESTree.Node, index: at.value };
+  return { node: call as ESTree.Node, index: given.value };
 }
 
 /**
@@ -422,8 +471,10 @@ export function walkColumns(
   const kernel = readKernel(c, callback, terms, filters(c, host, source));
   if (!kernel) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
-  kernel.length = (term, field) =>
-    lift(`${emit.helper('$compiler')}.columnLength(${emit.text(term)}, ${JSON.stringify(field)})`);
+  kernel.ask = (question, term, ...rest) => {
+    const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
+    return lift(`${emit.helper('$compiler')}.${question}(${given.join(', ')})`);
+  };
   emit.output.appendLeft(
     call.start,
     `${emit.helper('$compiler')}.each${kernel.marked ? 'Marked' : 'Columns'}(`
@@ -480,10 +531,13 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     // A tuple has to reach the last element read, and a value has length zero.
     const holds: string[] = [];
     for (const [name, { term, field, last }] of kernel.lengths) {
-      const source = kernel.length!(term, field);
+      const source = kernel.ask!('columnLength', term, field);
       if (last >= 0) hoists.push(`${name} = ${source}`);
       holds.push(last < 0 ? `${source} === 0` : `${source} > ${last}`);
     }
+    for (const [name, { term, field, kind }] of kernel.copies)
+      hoists.push(`${name} = ${kernel.ask!('createTupleCopy', term, field, kind)}`);
+    for (const name of kernel.given) holds.push(`${name} !== void 0`);
     const step = copy.slice(body.start, body.end);
     const row = `${prefix}row`;
     const taken = kernel.taken.map((take) =>

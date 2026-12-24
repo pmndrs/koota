@@ -654,7 +654,12 @@ function countKernels() {
   const counted =
     (each: typeof eachColumns): typeof eachColumns =>
     (view, callback, kernel, tests) =>
-      each(view, callback, (...columns: unknown[]) => (count.tables++, kernel!(...columns)), tests);
+      each(
+        view,
+        callback,
+        kernel && ((...columns: unknown[]) => (count.tables++, kernel(...columns))),
+        tests
+      );
   core.$compiler.eachColumns = counted(eachColumns);
   core.$compiler.eachMarked = counted(eachMarked);
   return count;
@@ -785,6 +790,57 @@ it('runs a walk of whole columns as a loop over them', async () => {
   }
   kernels.restore();
   expect(results[0][1]).toBe(14);
+  expect(results[1]).toEqual(results[0]);
+});
+
+it('copies whole tuples in a kernel as their cursors do', async () => {
+  const source = `
+    import {system,trait,f32} from 'koota'
+    import {zero} from 'vectors'
+    export const P=trait({at:[1,2,3],to:zero(),typed:f32([0,0,0])}), V=trait({by:[1,1,1]})
+    const pair=[0,0]
+    const scale=(out,from,by)=>{for(let i=0;i<out.length;i++) out[i]=from[i]*by; return out}
+    export const step=system((world,given)=>{
+      const out=[0,0,0], by=[0,0,0], into=given, kept=[]
+      let loose=[0,0,0]
+      world.query(P,V).each(({at,to,typed},v)=>{
+        at.read(out)
+        v.by.read(by)
+        at.write(scale(out,out,by[0]+1))
+        typed.write(at.read())
+        to.write(scale(pair,to.read(pair),2))
+        to.$0+=1
+        kept.push(typed.read(),to.read())
+      })
+      world.query(P).each(p=>{kept.push(p.at.read(into))})
+      world.query(P).each(p=>{loose=p.at.read(loose).slice()})
+      return [kept,out,by,pair,loose]
+    })
+    export const short=system(world=>{
+      world.query(P).each(p=>{p.at.write([1,2])})
+    })
+  `;
+  const kernels = countKernels();
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    // The last walk of a step reads into a name that holds another array by the next row.
+    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(3);
+    const world = core.createWorld();
+    const entities = [1, 2, 3].map((i) =>
+      world.spawn(app.P({ to: [i, i] }), app.V({ by: [i, 0, 0] }))
+    );
+    const steps = [app.step(world, [0, 0, 0])];
+    expect(kernels.tables).toBe(enabled ? 2 : 0);
+    // A read that is given no array makes one for each row, which is left to the callback.
+    steps.push(app.step(world, undefined));
+    expect(kernels.tables).toBe(enabled ? 3 : 0);
+    expect(() => app.short(world)).toThrow('[TUPLE_LENGTH]');
+    results.push([steps, entities.map((entity) => entity.get(app.P))]);
+    world.destroy();
+    kernels.tables = 0;
+  }
+  kernels.restore();
   expect(results[1]).toEqual(results[0]);
 });
 

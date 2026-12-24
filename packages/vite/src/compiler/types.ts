@@ -188,12 +188,22 @@ export type Kernel = {
    */
   lengths: Map<string, { term: ESTree.Node; field: string; last: number }>;
   /**
+   * The copies of whole tuples, by name: a read into an array, a copy into a new one or a write
+   * from one. The engine makes each for the length of its field.
+   */
+  copies: Map<string, { term: ESTree.Node; field: string; kind: 'read' | 'copy' | 'write' }>;
+  /**
+   * The names tuples are read into. A read that is given nothing makes an array, so the kernel
+   * stands only when none of them is undefined.
+   */
+  given: Set<string>;
+  /**
    * What a callback takes out in its parameters, read at the top of each row as the callback
    * reads it at each call: a value of a record, the entity, or the fields of a trait of the world.
    */
   taken: (string | { pattern: ESTree.Node; from: string })[];
-  /** What stands in the body where a column takes its place. */
-  edits: { node: ESTree.Node; text: string }[];
+  /** What stands in the body where a column takes its place, for a node or a stretch of text. */
+  edits: { node: { start: number; end: number }; text: string }[];
   /** The running totals the body adds to, each of which the kernel keeps in a local of its own. */
   totals: Map<Variable, string>;
   /** Whether the query filters its rows, which the kernel then takes as words of marks. */
@@ -202,8 +212,11 @@ export type Kernel = {
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
-  /** The source that asks a trait for the length of a field, which the trait knows once made. */
-  length?: (term: ESTree.Node, field: string) => string;
+  /**
+   * The source that asks the engine about a field of a trait, which the trait knows once made:
+   * its length, or a copy of its tuple.
+   */
+  ask?: (question: string, term: ESTree.Node, ...rest: string[]) => string;
 };
 
 /**

@@ -3,6 +3,7 @@ import { createOwnersReader } from './identifier/owners-reader';
 import { eachColumns, eachMarked, selectOwn } from './query/view';
 import { createPairReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
+import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
 import { columnLength, readsCopies } from './storage/schema';
 import { createSpawner } from './trait/spawner';
@@ -20,6 +21,7 @@ export const $compiler = {
   createPairReader,
   createSpawner,
   createTargetQuery,
+  createTupleCopy,
   eachColumns,
   eachMarked,
   readsCopies,
