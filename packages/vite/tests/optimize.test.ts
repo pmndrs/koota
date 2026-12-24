@@ -616,3 +616,26 @@ it('reads and writes a tuple element by a written index with no index check', as
     world.destroy();
   }
 });
+
+it('gives each walk written out with its query a query of its own', async () => {
+  const source = `
+    import {system,trait} from 'koota'
+    export const P=trait({x:1}), V=trait({x:2})
+    export const step=system(world=>{
+      world.query(P,V).each((p,v)=>{p.x+=v.x})
+      world.query(P,V).each((p,v)=>{p.x*=v.x})
+      return world.queryFirst(P,V)
+    })
+  `;
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    // Two walks of the same terms would share one compiled walk, which then sees two callbacks.
+    if (enabled) expect(code.match(/createQuery\)?\.own\(/g)).toHaveLength(2);
+    const world = core.createWorld();
+    const entity = world.spawn(app.P, app.V);
+    expect(app.step(world)).toBe(entity);
+    expect(app.step(world)).toBe(entity);
+    expect(entity.get(app.P)).toEqual({ x: 16 });
+    world.destroy();
+  }
+});

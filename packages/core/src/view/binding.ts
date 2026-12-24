@@ -6,6 +6,7 @@ import {
   forbiddenWorldTraits,
   isModifier,
   isSelectionModifier,
+  ownParameters,
   resolveTargetQuery,
   sameParams,
 } from '../query/query';
@@ -121,7 +122,13 @@ function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (binding.system === system && matchesViewBinding(ctx, scope, params, binding)) {
+      // A list that belongs to one place in the code shares its binding with no other list.
+      if (
+        binding.system === system &&
+        (binding.params === params ||
+          !(ownParameters.has(params) || ownParameters.has(binding.params))) &&
+        matchesViewBinding(ctx, scope, params, binding)
+      ) {
         return binding;
       }
     }

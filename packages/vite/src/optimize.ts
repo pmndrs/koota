@@ -205,8 +205,9 @@ export async function optimizeSystems(
   let hoisted = false;
 
   /** Makes a value once, ahead of the statement at start, and returns its name. */
-  function liftTo(start: number, value: string) {
-    const key = hoisted ? `${start} ${value}` : value;
+  function liftTo(start: number, value: string, site?: number) {
+    // A value made for one place in the code is shared with no other place.
+    const key = `${hoisted ? start : ''} ${site ?? ''} ${value}`;
     let name = keys.get(key);
     if (!name) {
       name = prefix + sequence++;
@@ -279,7 +280,7 @@ export async function optimizeSystems(
 
   function system(run: Run, world: Variable, start: number) {
     if (!run.body) return;
-    const lift = (value: string) => liftTo(start, value);
+    const lift = (value: string, site?: number) => liftTo(start, value, site);
     const walks = new WeakSet<Node>();
 
     const query = (node: ESTree.CallExpression) => {
@@ -401,7 +402,20 @@ export async function optimizeSystems(
           indexed === undefined
             ? terms
             : `${helper('Read')}(${terms}), ${helper('Self')}${indexed ? ', ' + helper('Index') : ''}`;
-        const key = lift(`${helper('createQuery')}(${parameters})`);
+        // A query walked where it is written gets a query of its own, and so a walk of its own.
+        // Two walks of the same terms would share one otherwise, and V8 inlines a callback into
+        // a walk only while the walk has seen no other.
+        const walked =
+          parent?.type === 'MemberExpression' &&
+          (parent.object as unknown) === call &&
+          !parent.computed &&
+          !parent.optional &&
+          parent.property.type === 'Identifier' &&
+          parent.property.name === 'each' &&
+          parents.get(parent)?.type === 'CallExpression';
+        const key = walked
+          ? lift(`${helper('createQuery')}.own(${parameters})`, call.start)
+          : lift(`${helper('createQuery')}(${parameters})`);
         output.overwrite(call.start, call.end, `${text(callee)}(${key})`);
         return;
       }
