@@ -140,12 +140,26 @@ function emitEach(subscribers: Set<Subscriber<any>>, entity: Entity) {
   for (const sub of subscribers) sub(entity);
 }
 
-function emitOthers(subscribers: Set<Subscriber<any>>, called: Subscriber<any>, entity: Entity) {
-  for (const sub of subscribers) if (sub !== called) sub(entity);
+/** The world subscribers but the one already called, with the arguments it was called with. */
+function emitOthers(
+  subscribers: Set<Subscriber<any>>,
+  called: Subscriber<any>,
+  entity: Entity,
+  target?: string | number
+) {
+  for (const sub of subscribers) {
+    if (sub === called) continue;
+    if (target === undefined) sub(entity);
+    else sub(entity, target);
+  }
 }
 
 function emitTargetSubscribers(hook: Hook, entity: Entity, target: string | number) {
-  if (hook.all.size !== 0) for (const sub of hook.all) sub(entity, target);
+  const only = hook.only;
+  if (only !== null) {
+    only(entity, target);
+    if (hook.only !== only) emitOthers(hook.all, only, entity, target);
+  } else if (hook.all.size !== 0) for (const sub of hook.all) sub(entity, target);
   const slot = getSlot(hook, entity);
   if (slot === undefined) return;
   if (typeof slot === 'function') slot(entity, target);
