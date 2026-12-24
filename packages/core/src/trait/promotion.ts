@@ -10,11 +10,11 @@
  * 3. One signal. A move ends with signalStorage, which advances the storage epoch and gives the
  *    world's trait a new storage key. Whatever is compiled or bound against a storage keeps one
  *    of the two. The queries of the world are told where its rows went.
- * 4. A storage choice reads the world's removals of the trait, the rounds of its systems, the
+ * 4. A storage choice reads the world's removals of the trait, the rounds of its schedule, the
  *    fragmentation of its tables and its queries that took whole tables. A query that takes
- *    whole tables keeps its traits in tables for as long as it lives. A walk, a count, a
- *    listener, a system that only reads or another world leaves nothing a storage choice reads,
- *    so none of them can change row order.
+ *    whole tables keeps its traits in tables for as long as it lives. A walk or a system that
+ *    only reads, a count, a listener or another world leaves nothing a storage choice reads, so
+ *    none of them can change row order.
  * 5. A trait in doubt stays in tables. Leaving them is for good unless a query asks for whole
  *    tables, and an app that knows better declares the trait sparse.
  *
@@ -40,24 +40,50 @@ import type { Trait, TraitInstance } from './types';
  * A trait starts in tables, on the assumption that an entity holds it for life. A live removal
  * proves otherwise, and each removal is counted. The trait's storage is reviewed each time the
  * count doubles.
+ *
+ * The count is weighed against how many entities hold the trait. The removals themselves take
+ * holders away, so the most that held it is noted here, with those that the removal that led
+ * here took, and first of all at the first removal counted.
  */
-export function requestReview(ctx: WorldContext, instance: TraitInstance) {
+export function requestReview(ctx: WorldContext, instance: TraitInstance, lost = 1) {
   expireRemovals(ctx, instance);
+  if (!isMovable(instance.context)) {
+    while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
+    return;
+  }
+  const held = countHolders(ctx.archetypes.nodes, instance) + lost;
+  if (held > instance.held) instance.held = held;
+  // The first removal only notes the holders. A review waits for the least evidence.
+  if (instance.reviewAt === 1 && instance.removes < 64) {
+    instance.reviewAt = 64;
+    return;
+  }
   while (instance.reviewAt <= instance.removes) instance.reviewAt *= 2;
-  if (isMovable(instance.context)) runAtRest(ctx, automaticReview(instance));
+  runAtRest(ctx, automaticReview(instance));
+}
+
+function countHolders(nodes: Archetype[], { generationId, bitflag }: TraitInstance) {
+  let held = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    if ((nodes[i].words[generationId] & bitflag) !== 0) held += nodes[i].entities.length;
+  }
+  return held;
 }
 
 /**
  * Removals count for less as the app's schedule goes round, so a trait leaves the tables for
  * removals that keep coming and not for the sum of a long run. The count halves for each window
  * of 64 rounds that has passed since it was last brought up to date, which a review and a
- * command over many entities do. A world that runs no systems has no rounds and keeps its count.
+ * command over many entities do. The holders noted with the count fade the same way. A world
+ * whose schedule has no step has no rounds and keeps both.
  */
 function expireRemovals(ctx: WorldContext, instance: TraitInstance) {
   const window = ctx.round >> 6;
   if (window === instance.removesWindow) return;
   // A shift reads its count modulo 32.
-  instance.removes >>= Math.min(window - instance.removesWindow, 31);
+  const shift = Math.min(window - instance.removesWindow, 31);
+  instance.removes >>= shift;
+  instance.held >>= shift;
   instance.removesWindow = window;
 }
 
@@ -119,9 +145,9 @@ export function requestTable(ctx: WorldContext, instance: TraitInstance) {
  * stays there otherwise.
  *
  * A trait leaves the tables only on a minimum of evidence, so setup that adds and removes it
- * moves nothing: removals that come to twice the rows of the tables it splits and to no less
- * than 64, or for a tag at least 8 archetypes that it splits into pairs of under 32 rows on
- * average.
+ * moves nothing: removals that come to twice the entities that held it while they were counted
+ * and to no less than 64, or for a tag at least 8 archetypes that it splits into pairs of under
+ * 32 rows on average.
  */
 function chooseStorage(ctx: WorldContext, instance: TraitInstance): TraitStorage {
   const context = instance.context;
@@ -131,7 +157,7 @@ function chooseStorage(ctx: WorldContext, instance: TraitInstance): TraitStorage
   const { generationId, bitflag, edge, removes } = instance;
   const graph = ctx.archetypes;
   const nodes = graph.nodes;
-  let rows = 0;
+  let held = 0;
   let merged = 0;
   let mergedRows = 0;
   for (let i = 0; i < nodes.length; i++) {
@@ -144,9 +170,9 @@ function chooseStorage(ctx: WorldContext, instance: TraitInstance): TraitStorage
       merged++;
       mergedRows += length + withoutLength;
     }
-    rows += length + withoutLength;
+    held += length;
   }
-  const floor = Math.max(2 * rows, 64);
+  const floor = Math.max(2 * Math.max(held, instance.held), 64);
   const fragments = context.type === 'tag' && merged >= 8 && mergedRows < merged * 32;
   if (removes >= floor || fragments) return 'sparse';
   // The next review comes when the removals reach the minimum, where a doubled count may pass it.

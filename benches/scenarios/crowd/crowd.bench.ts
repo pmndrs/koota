@@ -19,10 +19,8 @@
  * walk. They are only asked about by entity. This is the shape that favours storing a tag by
  * entity id: it changes often, on entities that carry data, and nothing walks by it.
  *
- * The first group is the scenario. Koota sees the tags split the agents and stores most of them by
- * entity id. The three states stay in tables, because removals count for less as the rounds of the
- * systems pass and theirs never add up. A state change moves a row and a walk goes through a table
- * for each state.
+ * The first group is the scenario. Koota sees the tags split the agents and change every round, and
+ * stores all of them by entity id within the warmup.
  *
  * The other groups are controls for that choice and pin the tags. In tables, every flag change
  * moves a row of six values and every walk goes through hundreds of archetypes. By entity id, a
@@ -268,8 +266,9 @@ for (const [title, pinned] of [
         warmTraits();
         const state = createCrowd(pinned);
         const { world } = state;
-        // Enough frames for every agent to have changed each of its flags at least once.
-        for (let i = 0; i < 96; i++) frame(world, state);
+        // Enough frames for every agent to have changed each of its flags and for Koota to have
+        // chosen their storage.
+        for (let i = 0; i < 256; i++) frame(world, state);
 
         yield { bench: () => run(world, state), snapshot: () => check(state) };
         world.destroy();

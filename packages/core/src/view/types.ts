@@ -215,6 +215,8 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
+  /** The round of the world's schedule in which a walk of this binding last took a step, else -1. */
+  round: number;
   /** The scope walks several lists in turn, taking runs of rows from its buffers. */
   chained: boolean;
   /** The scope's row filter, which its walk of rows is compiled with. */
@@ -422,8 +424,15 @@ export type IterationBuffers = {
   /** Whether each written trait has a change observer for this walk. */
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
-  changedEntities: Entity[];
-  changedTraits: Trait[];
+  /** An empty list for a walk that reads no entity from one. */
+  noEntities: Entity[];
+  /**
+   * The writes a tracked walk found, as the entity and the place of its trait in the binding.
+   * Both are long enough for every row of the walk before it starts, so noting one is two
+   * stores into typed memory.
+   */
+  changes: Int32Array;
+  changeTraits: Uint16Array;
   /** The pool the buffers were created for and return to. */
   pool: IterationBufferPool;
   /** The sequence guard of the walk in progress. */

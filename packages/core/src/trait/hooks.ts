@@ -28,14 +28,7 @@ import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
-import {
-  holdsTrait,
-  setStamp,
-  stampTrait,
-  touchStampBlock,
-  watchWrites,
-  writeStamp,
-} from './membership';
+import { holdsTrait, readStampPage, watchWrites, writePageStamp, writeStamp } from './membership';
 import { ensureTraitInstance, getTraitInstance, hasTraitInstance, registerTrait } from './registry';
 import { resolveTrait } from './trait';
 import type { RelationFilterHooks, Stamps, Trait, TraitHookInput, TraitInstance } from './types';
@@ -86,100 +79,113 @@ function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
 }
 
 /**
- * Tells of the writes a walk made, given as entities and the trait each of them wrote. A walk
- * writes the same few traits over and over, so a trait's instance is found again only when the
- * trait differs from the one before. A write nobody hears of at once is only stamped. Every
- * write is stamped before anyone hears of the first, so a listener finds all of them.
+ * Tells of the writes a walk noted, given as entities and the place in the walk's traits of the
+ * one each of them wrote. A write can owe three things, and each is a pass of its own that runs
+ * only when some trait of the walk asks for it. A write somebody hears of is dropped unless its
+ * entity holds the trait, which a walk whose entities are known to hold what they wrote has no
+ * need of. A trait that keeps stamps has its writes stamped. Then whoever hears of a write is
+ * told. Every write is stamped before anyone hears of the first, so a listener finds all of them.
  */
 export function notifyWalkChanges(
   ctx: WorldContext,
-  entities: Entity[],
-  traits: Trait[],
+  entities: Int32Array,
+  traits: Uint16Array,
+  instances: TraitInstance[],
+  written: TraitInstance[],
+  count: number,
+  held: boolean
+) {
+  let stamped = false;
+  let hears = false;
+  let watchers = false;
+  for (let i = 0; i < written.length; i++) {
+    const data = written[i];
+    data.version++;
+    if (data.changedStamps !== null) stamped = true;
+    if (data.changeWatchers.length !== 0 || data.valueQueries !== null) watchers = true;
+    if (hearsWrites(data)) hears = true;
+  }
+  if (hears && !held) count = dropUnheldChanges(ctx, entities, traits, instances, count);
+  if (stamped) stampWalkChanges(ctx, entities, traits, instances, count);
+  if (!hears || count === 0) return;
+  beginDefer(ctx);
+  try {
+    // The Changed queries with listeners reconcile on every write before a change subscriber runs.
+    if (watchers) {
+      batchQueryUpdates(ctx, null, refreshWalkWatchers, entities, traits, instances, count);
+    }
+    for (let i = 0; i < count; i++) emit(instances[traits[i]].changeHook, entities[i] as Entity);
+  } finally {
+    endDefer(ctx);
+  }
+}
+
+/**
+ * Drops the writes somebody would hear of whose entity does not hold the trait, by moving the
+ * others to the front of the two lists. Returns how many are left.
+ */
+function dropUnheldChanges(
+  ctx: WorldContext,
+  entities: Int32Array,
+  traits: Uint16Array,
+  instances: TraitInstance[],
+  count: number
+) {
+  let kept = 0;
+  for (let i = 0; i < count; i++) {
+    const entity = entities[i];
+    const trait = traits[i];
+    const data = instances[trait];
+    if (hearsWrites(data) && !holdsTrait(ctx, getEntityId(entity as Entity), data)) continue;
+    entities[kept] = entity;
+    traits[kept++] = trait;
+  }
+  return kept;
+}
+
+/**
+ * Stamps the writes a walk noted. A walk writes the same few traits over and over and goes
+ * through entities page by page, so a trait's stamps and their page are found again only when
+ * they differ from the ones before.
+ */
+function stampWalkChanges(
+  ctx: WorldContext,
+  entities: Int32Array,
+  traits: Uint16Array,
+  instances: TraitInstance[],
   count: number
 ) {
   const now = ctx.reads;
-  let trait: Trait | undefined;
-  let data: TraitInstance | undefined;
+  let trait = -1;
   let stamps: Stamps | null = null;
-  let hears = false;
-  let watchers = false;
-  let anyWatchers = false;
-  let block = -1;
-  let heard = 0;
+  let page: Float64Array | undefined;
+  let pageId = -1;
   for (let i = 0; i < count; i++) {
     if (traits[i] !== trait) {
       trait = traits[i];
-      data = getTraitInstance(ctx.traitInstances, trait);
-      if (data !== undefined) {
-        watchers = data.changeWatchers.length !== 0 || data.valueQueries !== null;
-        hears = hasSubscribers(data.changeHook) || watchers;
-        stamps = hears ? null : data.changedStamps;
-      } else {
-        watchers = false;
-        hears = false;
-        stamps = null;
-      }
-      block = -1;
+      stamps = instances[trait].changedStamps;
+      pageId = -1;
     }
-    if (data === undefined) continue;
-    const entity = entities[i];
-    const eid = getEntityId(entity);
-    if (stamps !== null) {
-      data.version++;
-      setStamp(stamps, eid, now);
-      // A walk goes through entities in runs of one block, which is touched once for the run.
-      if (eid >> 4 !== block) {
-        block = eid >> 4;
-        touchStampBlock(stamps, eid, now);
-      }
-    } else if (holdsTrait(ctx, eid, data)) {
-      data.version++;
-      stampTrait(ctx, data, eid, 'change');
-      if (hears) {
-        if (watchers) anyWatchers = true;
-        // The writes somebody hears of move to the front of the two lists.
-        entities[heard] = entity;
-        traits[heard++] = trait;
-      }
+    if (stamps === null) continue;
+    const eid = getEntityId(entities[i] as Entity);
+    if (eid >>> 10 !== pageId) {
+      pageId = eid >>> 10;
+      page = readStampPage(stamps, eid);
     }
-  }
-  if (heard !== 0) publishWalkChanges(ctx, entities, traits, heard, anyWatchers);
-}
-
-/** The Changed queries with listeners reconcile on every write before a change subscriber runs. */
-function publishWalkChanges(
-  ctx: WorldContext,
-  entities: Entity[],
-  traits: Trait[],
-  count: number,
-  hasWatchers: boolean
-) {
-  beginDefer(ctx);
-  try {
-    if (hasWatchers) batchQueryUpdates(ctx, null, refreshWalkWatchers, entities, traits, count);
-    let trait: Trait | undefined;
-    let data: TraitInstance | undefined;
-    for (let i = 0; i < count; i++) {
-      if (traits[i] !== trait) {
-        trait = traits[i];
-        data = getTraitInstance(ctx.traitInstances, trait);
-      }
-      emit(data!.changeHook, entities[i]);
-    }
-  } finally {
-    endDefer(ctx);
+    writePageStamp(page!, eid, now);
   }
 }
 
 function refreshWalkWatchers(
   ctx: WorldContext,
   _root: null,
-  entities: Entity[],
-  traits: Trait[],
+  entities: Int32Array,
+  traits: Uint16Array,
+  instances: TraitInstance[],
   count: number
 ) {
   for (let i = 0; i < count; i++) {
-    reconcileChangedTracking(ctx, entities[i], getTraitInstance(ctx.traitInstances, traits[i])!);
+    reconcileChangedTracking(ctx, entities[i] as Entity, instances[traits[i]]);
   }
 }
 

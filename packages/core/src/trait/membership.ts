@@ -229,26 +229,25 @@ export /* @inline @pure */ function hasTraitMembership(
  * over the groups and blocks nothing has happened in.
  */
 export /* @inline */ function writeStamp(pages: Float64Array[], eid: number, value: number) {
-  const page = (pages[eid >>> 10] ??= new Float64Array(1096));
-  page[eid & 1023] = value;
-  page[1024 + ((eid & 1023) >> 4)] = value;
-  page[1088 + ((eid & 1023) >> 7)] = value;
+  writePageStamp(readStampPage(pages, eid), eid, value);
 }
 
-/**
- * Writes one stamp and leaves its block as it is. For a table nobody reads by block, and for a
- * caller that touches the block itself once for several entities.
- */
+/** The page of an entity's stamp, made when it is not there. */
+export /* @inline */ function readStampPage(pages: Float64Array[], eid: number): Float64Array {
+  return (pages[eid >>> 10] ??= new Float64Array(1096));
+}
+
+/** Writes one stamp into its page, for a caller that stamps many entities of one page. */
+export /* @inline */ function writePageStamp(page: Float64Array, eid: number, value: number) {
+  const slot = eid & 1023;
+  page[slot] = value;
+  page[1024 + (slot >> 4)] = value;
+  page[1088 + (slot >> 7)] = value;
+}
+
+/** Writes one stamp and leaves its block as it is, for a table nobody reads by block. */
 export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value: number) {
   (pages[eid >>> 10] ??= new Float64Array(1096))[eid & 1023] = value;
-}
-
-/** Marks the block of stamps that setStamp wrote. */
-export /* @inline */ function touchStampBlock(pages: Float64Array[], eid: number, value: number) {
-  const page = pages[eid >>> 10];
-  if (page === undefined) return;
-  page[1024 + ((eid & 1023) >> 4)] = value;
-  page[1088 + ((eid & 1023) >> 7)] = value;
 }
 
 /** Zero for an entity nothing was recorded for. */

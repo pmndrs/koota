@@ -113,8 +113,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     // The trait's place among the written traits, or -1 for a read trait.
     const w = reads[j] ? -1 : writes++;
     const record = (entity: string) =>
-      `{ changedEntities[changed] = ${entity}; changedTraits[changed++] = T${j}; }`;
-    bind.push(`var T${j} = traits[${j}];`);
+      `{ changedEntities[changed] = ${entity}; changedTraits[changed++] = ${j}; }`;
     hoist.push(`var s${j} = stores[${j}];`);
     if (w !== -1) tracked.push(`var observed${j} = buffers.tracked[${w}];`);
 
@@ -327,16 +326,23 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   const plain = step('plain', rowOfEntity);
   const observed = step('write', rowOfEntity);
   const tracking = `${tracked.join(' ')}
-    var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changedEntities;
-    var changedTraits = buffers.changedTraits, changed = 0;`;
+    var snapshots = buffers.atomicSnapshots, changedEntities = buffers.changes;
+    var changedTraits = buffers.changeTraits, changed = 0;`;
   // A scope with rows is walked row by row. A table trait is read from its column in the row's
   // archetype and a trait stored by entity id from the row's entity. Marks limit the walk to the
   // rows the scope's test of traits held by entity id asks for. Any other sequence is walked by
   // entity, with the loop above.
   const marks = chained && binding.filter !== null ? compileMarkedRows(binding.filter) : null;
   // The plain walk of rows marks its traits as possibly written when it is done, so whoever
-  // started it has only the scope to close.
-  const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
+  // started it has only the scope to close. A walk that may write also takes its step of the
+  // world's schedule here, as endEach does for every other walk.
+  const round = `if (ctx.deferDepth === 1) {
+        var stepped = buffers.binding;
+        if (stepped.round === ctx.round) ctx.round++;
+        stepped.round = ctx.round;
+      }`;
+  const written = `for (var w = 0; w < walked.length; w++) walked[w].version++;
+      ${binding.written.length > 0 ? round : ''}`;
   // A walk of rows whose entities lie scattered over pages of ids changes page at nearly every
   // row, and a trait stored by entity id then has its columns stored into its cursor each time.
   // The pooled walk keeps a cursor for each page instead and only takes the page's cursor. With
@@ -528,7 +534,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
 
   return compileFunction(
     'a',
-    'traits',
     'instances',
     'snapshotAtomic',
     'atomicChanged',
@@ -566,7 +571,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   };`
   )(
     accessors,
-    traits.slice(),
     // Relation and world trait instances by projection position, so the hoists read storage
     // with one load.
     projection.map((part) => ('instance' in part ? part.instance : undefined)),
@@ -767,10 +771,11 @@ export function walkDetecting(
     return;
   }
   try {
-    const changedCount = iterators.track(ctx, entities, length, callback, buffers, stores);
+    reserveChanges(buffers, length * written.length);
+    const changed = iterators.track(ctx, entities, length, callback, buffers, stores);
     // The loop has read its last row, so a row that leaves now can edit the list in place.
     releaseWalkReader(buffers);
-    notifyWalkChanges(ctx, buffers.changedEntities, buffers.changedTraits, changedCount);
+    reportChanges(ctx, binding, buffers, changed);
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers);
@@ -807,12 +812,49 @@ function trackLists(
   buffers: IterationBuffers
 ) {
   try {
+    let rows = 0;
+    for (let n = 0; n < count; n++) rows += buffers.lengths[n];
+    reserveChanges(buffers, rows * binding.written.length);
     const changed = buffers.iterators!.tracks!(ctx, count, callback, buffers, binding.stores);
-    notifyWalkChanges(ctx, buffers.changedEntities, buffers.changedTraits, changed);
+    reportChanges(ctx, binding, buffers, changed);
   } finally {
     clearAtomicSnapshots(buffers.atomicSnapshots);
     endEach(ctx, buffers);
   }
+}
+
+/** Makes room to note a write of every written trait at every row of a walk. */
+function reserveChanges(buffers: IterationBuffers, count: number) {
+  if (buffers.changes.length >= count) return;
+  let capacity = 64;
+  while (capacity < count) capacity *= 2;
+  buffers.changes = new Int32Array(capacity);
+  buffers.changeTraits = new Uint16Array(capacity);
+}
+
+/**
+ * Tells of the writes a walk noted. The walk's defer scope has kept every trait where it was, so
+ * an entity of a scope that requires each written trait still holds the one it wrote.
+ */
+function reportChanges(
+  ctx: WorldContext,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  changed: number
+) {
+  if (changed === 0) return;
+  const { scope, written } = binding;
+  let held = scope !== null && !scope.isTracking;
+  for (let i = 0; held && i < written.length; i++) held = requiresTrait(scope!.masks, written[i]);
+  notifyWalkChanges(
+    ctx,
+    buffers.changes,
+    buffers.changeTraits,
+    binding.instances,
+    written,
+    changed,
+    held
+  );
 }
 
 /**
@@ -838,7 +880,14 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
     releaseWalkReader(buffers);
     buffers.guard = null;
   }
-  bumpVersions(buffers.binding!.written);
+  const binding = buffers.binding!;
+  bumpVersions(binding.written);
+  // A walk that may write is a step of the world's schedule, and a round ends when a step comes
+  // round again. A walk inside another walk, a hook or a defer scope is part of that one's step.
+  if (binding.written.length !== 0 && ctx.deferDepth === 1) {
+    if (binding.round === ctx.round) ctx.round++;
+    binding.round = ctx.round;
+  }
   pool.walkDepth--;
   endDefer(ctx);
 }
@@ -891,8 +940,9 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     iterators: undefined,
     tracked: [],
     atomicSnapshots: [],
-    changedEntities: [],
-    changedTraits: [],
+    noEntities: [],
+    changes: new Int32Array(0),
+    changeTraits: new Uint16Array(0),
     pool,
     guard: null,
     source: null,
