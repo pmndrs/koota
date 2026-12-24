@@ -40,8 +40,8 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
   const results = [];
   for (const optimize of [false, true]) {
     const { app, code } = await compile(source, undefined, optimize);
-    // Each list has one spawner, and the spawn with a relation keeps the call as written.
-    expect(code.match(/createSpawner\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
+    // Each list has one spawner.
+    expect(code.match(/createSpawner\(/g)?.length ?? 0).toBe(optimize ? 8 : 0);
     const world = core.createWorld();
     const actions = app.actions(world);
     const seen: unknown[] = [];
@@ -109,6 +109,140 @@ it.each(['production', 'development'])(
     world.destroy();
   }
 );
+
+const parts = `
+  import {system, trait, relation, identifier, machine, createAdded} from 'koota'
+  export const Position=trait({x:0}), Extra=trait({at:()=>[]}), Slot=trait({id:0}).setStorage('sparse')
+  export const Idle=trait(), Walking=trait({speed:1}), Requested=trait({again:false}), Following=trait()
+  export const Locomotion=machine({states:{Idle, Walking}, initial:Idle})
+  export const Navigation=machine({states:{Requested, Following}, initial:Requested})
+  export const PartOf=relation({exclusive:true, store:{order:1, note:()=>'new'}}), Likes=relation({store:{much:1}}), Near=relation()
+  export const Id=identifier(), Team=identifier({exclusive:false}), Seat=identifier({scope:PartOf})
+  export const log=[]
+  const note=(value)=>(log.push(value), value)
+  export const bare=system((world, x)=>world.spawn(Position({x}), Locomotion, Navigation))
+  export const state=system((world, speed)=>world.spawn(Walking({speed}), Position, Requested({again:true})))
+  export const given=system((world, value)=>world.spawn(Walking(value), Following))
+  export const member=system((world, x, parent)=>world.spawn(PartOf(parent, {order:note(x)}), Position({x:note(x+1)}), Extra))
+  export const fans=system((world, x, liked, near)=>world.spawn(Likes(liked), Position({x}), Near(near)))
+  export const named=system((world, x, id)=>world.spawn(Position({x}), Id(id), Team('red')))
+  export const seat=system((world, x, parent)=>world.spawn(Seat('front'), Position({x}), PartOf(parent)))
+  export const slot=system((world, id, parent)=>world.spawn(Slot({id}), PartOf(parent)))
+  export const only=system((world, parent)=>world.spawn(Near(parent)))
+  export const added=system((world)=>world.query(Added(Idle)).length)
+  const Added=createAdded()
+`;
+
+it.each(['production', 'development'])('spawns states, pairs and keys in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const compile = compileWith(core);
+  const play = async (optimize: boolean) => {
+    const { app, code } = await compile(parts, undefined, optimize);
+    expect(code.match(/createSpawner\(/g)?.length ?? 0).toBe(optimize ? 9 : 0);
+    const world = core.createWorld();
+    const seen: unknown[] = [];
+    const spawned: unknown[] = [];
+    // The runs take different ids, so an entity is logged by when it was spawned.
+    const label = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(label);
+      return spawned.includes(value) ? `entity ${spawned.indexOf(value)}` : value;
+    };
+    const plain = ['Position', 'Extra', 'Slot', 'Idle', 'Walking', 'Requested', 'Following'];
+    const marks = [...plain, 'Locomotion', 'Navigation'];
+    const read = (entity: any) => [
+      marks.map((name) =>
+        entity.has(app[name]) ? structuredClone(entity.get(app[name]) ?? true) : null
+      ),
+      app.Locomotion[core.$internal].machine.revision(world, entity),
+      ['PartOf', 'Likes', 'Near', 'Id', 'Team', 'Seat'].map((name) => [
+        label(entity.targetsFor(app[name])),
+        name === 'PartOf' || name === 'Likes'
+          ? entity.targetsFor(app[name]).map((target: any) => entity.get(app[name](target)))
+          : [],
+      ]),
+    ];
+    const attempt = (name: string, ...args: unknown[]) => {
+      const alive = world.entities.length;
+      try {
+        const entity = app[name](world, ...args);
+        spawned.push(entity);
+        seen.push(name, read(entity));
+        return entity;
+      } catch (error) {
+        // Nothing is left of a spawn that throws.
+        seen.push(name, (error as Error).message.replace(/\d+/g, 'n'), world.entities.length - alive);
+      }
+    };
+    const round = (base: number) => {
+      const parent = attempt('bare', base);
+      attempt('state', base);
+      attempt('given', { speed: base });
+      attempt('given', undefined);
+      attempt('member', base, parent);
+      attempt('fans', base, parent, parent);
+      attempt('named', base, `id ${base}`);
+      attempt('seat', base, parent);
+      attempt('slot', base, parent);
+      attempt('only', parent);
+      // Keys that are taken and targets that are gone or no entity at all.
+      attempt('named', base, `id ${base}`);
+      attempt('named', base, Number.NaN);
+      attempt('seat', base, parent);
+      const gone = world.spawn();
+      gone.destroy();
+      for (const target of [gone, undefined, '*']) {
+        attempt('member', base, target);
+        attempt('fans', base, target, parent);
+        attempt('seat', base, target);
+      }
+      attempt('given', {
+        get speed() {
+          throw new Error('no speed');
+        },
+      });
+      seen.push(
+        label(world.lookup(app.Id(`id ${base}`))),
+        label([...world.query(app.PartOf(parent))]),
+        label([...world.query(app.Idle, app.Position)]),
+        world.query(core.Not(app.Position)).length,
+        app.added(world)
+      );
+      return parent;
+    };
+    for (let i = 0; i < 4; i++) round(i);
+    // From here on somebody listens to the plain traits, the states, the pairs and the keys.
+    const events: unknown[] = [];
+    const heard = ['Position', 'Extra', 'Idle', 'Locomotion', 'Requested', 'PartOf', 'Likes', 'Id'];
+    const unsubs = heard.map((name) =>
+      world.onAdd(app[name], (entity: any, target: unknown) => {
+        events.push(
+          name,
+          marks.map((mark) => entity.has(app[mark])),
+          label(target)
+        );
+      })
+    );
+    unsubs.push(
+      world.onEnter([app.Idle, app.Position], () => events.push('enter')),
+      world.onEnter([core.Not(app.Position)], () => events.push('without')),
+      world.onTransition(app.Navigation, (_entity, from, to) => {
+        events.push('transition', from, to === app.Requested);
+      })
+    );
+    for (let i = 4; i < 7; i++) round(i);
+    for (const unsub of unsubs) unsub();
+    for (let i = 7; i < 9; i++) round(i);
+    // A reset forgets the compiled spawns.
+    world.reset();
+    spawned.length = 0;
+    for (let i = 0; i < 3; i++) round(i);
+    world.destroy();
+    return [seen, events, app.log];
+  };
+  expect(await play(true)).toEqual(await play(false));
+});
 
 it('follows traits to a module that imports packages but not the app', async () => {
   const core = await import('@koota/core');
