@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { subscribeHook } from '../hook/hook';
+import { listeners, subscribeHook } from '../hook/hook';
 import { assertEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { registerTrait } from '../trait/registry';
@@ -25,9 +25,11 @@ export function subscribeTransition(
   return subscribeHook(ctx, callback, (listener) => {
     const version = subscriptions.get(listener) ?? ++data.subscriptionVersion;
     subscriptions.set(listener, version);
+    listeners.revision++;
     return () => {
       if (subscriptions.get(listener) !== version) return;
       subscriptions.delete(listener);
+      listeners.revision++;
       if (
         entity !== undefined &&
         subscriptions.size === 0 &&

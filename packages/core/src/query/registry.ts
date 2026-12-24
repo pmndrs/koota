@@ -196,6 +196,7 @@ function joinKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifie
   const list = queries.get(pair.target);
   if (list === undefined) queries.set(pair.target, [query]);
   else if (!list.includes(query)) list.push(query);
+  listeners.revision++;
 }
 
 function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: IdentifierPair) {

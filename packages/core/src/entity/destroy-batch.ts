@@ -3,8 +3,9 @@ import { releaseRows } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { needsNotification } from '../command/settled';
 import type { QuerySubscriptions } from '../query/types';
-import { dropQuietMembership, holdsQuietMembership, joinRemovalWords } from '../trait/membership';
+import { holdsQuietMembership, joinRemovalWords } from '../trait/membership';
 import type { WorldContext } from '../world/types';
+import { dropQuietMembership } from './destroy';
 import { freeEntity } from './entity-index';
 import { getEntityId } from './handle';
 

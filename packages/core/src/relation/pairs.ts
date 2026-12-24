@@ -656,6 +656,13 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 
+/** The writes of removeDyingPairs alone, for an entity that no query, view or subscriber follows. */
+export function releaseDyingPairs(instance: TraitInstance, entity: Entity, exclusive: boolean) {
+  const eid = getEntityId(entity);
+  detachRelationTargets(instance, entity, getStoredRelationTargets(instance, entity));
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+}
+
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
   view.changed();
 }

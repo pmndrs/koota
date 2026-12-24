@@ -166,7 +166,7 @@ export function addSharedIdentifierOwner(
 }
 
 /** Release the mapping in both directions and return the key the entity held. */
-function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
+export function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
   const eid = getEntityId(entity);
   const index = data.identifier!;
   const page = index.targets[eid >>> 10];
