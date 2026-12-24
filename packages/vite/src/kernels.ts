@@ -17,8 +17,11 @@ export type Kernel = {
    * the last element read, or a value where the code reads one.
    */
   lengths: Map<string, { term: ESTree.Node; field: string; last: number }>;
-  /** The values a callback takes out of a record in its parameters, read at the top of each row. */
-  taken: string[];
+  /**
+   * What a callback takes out in its parameters, read at the top of each row as the callback
+   * reads it at each call: a value of a record, or the fields of a trait of the world.
+   */
+  taken: (string | { pattern: ESTree.Node; from: string })[];
   /** What stands in the body where a column takes its place. */
   edits: { node: ESTree.Node; text: string }[];
   /** Makes the kernel once, where the callback itself is made once. */
@@ -83,7 +86,11 @@ export function readKernel(
     if (!held) {
       // Nothing can follow a parameter that gathers the rest, so it never meets a kernel.
       if (param?.type === 'RestElement') return;
-      kernel.takes.push(param ?? `${prefix}p${place}`);
+      if (param?.type === 'Identifier') kernel.takes.push(param);
+      else {
+        kernel.takes.push(`${prefix}p${place}`);
+        if (param) kernel.taken.push({ pattern: param, from: `${prefix}p${place}` });
+      }
       continue;
     }
     kernel.takes.push(`${prefix}p${place}`);
@@ -327,10 +334,15 @@ export function writeKernels(output: MagicString, kernels: Kernel[], prefix: str
     const work = copy.slice(body.start, body.end);
     const step = body.type === 'BlockStatement' ? work : `{ (${work}); }`;
     const row = `${prefix}row`;
+    const taken = kernel.taken.map((take) =>
+      typeof take === 'string'
+        ? take
+        : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
+    );
     const value = `(${[...takes, `${prefix}from`, `${prefix}to`].join(', ')}) => {
   ${hoists.length ? `const ${hoists.join(', ')};` : ''}
   ${prefix}rows: for (let ${row} = ${prefix}from; ${row} < ${prefix}to; ${row}++) ${
-    kernel.taken.length ? `{ let ${kernel.taken.join(', ')}; ${step} }` : step
+    taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step
   }
 }`;
     const made = kernel.lift ? kernel.lift(value) : value;
