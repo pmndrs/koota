@@ -4,6 +4,28 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
 
+export const $identifier = Symbol('identifier');
+export const $identifierPair = Symbol('identifierPair');
+
+/**
+ * An identifier called with a key, which code does for every lookup. The mark of a pair is on the
+ * prototype for the reason TargetPair gives.
+ */
+class KeyPair<K extends IdentifierKey> {
+  declare readonly [$identifierPair]: true;
+  declare readonly identifier: Identifier<K>;
+  declare readonly target: K;
+
+  constructor(identifier: Identifier<K>, target: K) {
+    this.identifier = identifier;
+    this.target = target;
+  }
+
+  static {
+    Object.defineProperty(this.prototype, $identifierPair, { value: true });
+  }
+}
+
 export function identifier<K extends IdentifierKey = string>(
   options?: IdentifierOptions
 ): Identifier<K> {
@@ -25,7 +47,7 @@ export function defineIdentifier<K extends IdentifierKey>(
       if (typeof target !== 'string' && (typeof target !== 'number' || !Number.isFinite(target))) {
         throw new Error('Koota: Identifier keys must be strings or finite numbers.');
       }
-      return { [$identifierPair]: true, identifier: Identifier, target };
+      return new KeyPair(Identifier, target);
     },
     {
       [$internal]: {
@@ -70,6 +92,3 @@ function registerIdentifier(_ctx: WorldContext, instance: TraitInstance) {
     queries: new Map(),
   };
 }
-
-export const $identifier = Symbol('identifier');
-export const $identifierPair = Symbol('identifierPair');
