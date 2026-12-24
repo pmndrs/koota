@@ -6,8 +6,7 @@ import {
   type StandardFields,
   type StandardJSONSchema,
 } from '../storage/from-standard-schema';
-import { createEntityReader } from '../storage/entity-reader';
-import { isRequired, readsCopies, resolveSchema } from '../storage/schema';
+import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type {
@@ -20,7 +19,6 @@ import type {
   Tuple,
 } from '../storage/types';
 import { sharedEmptyMaskTable } from './mask-table';
-import { createSpawner } from './spawner';
 import type {
   RequiresInit,
   TagTrait,
@@ -83,9 +81,6 @@ export function createTraitDefinition<S extends TraitSchema>(
     sharedMask: { slot: -1, users: 0, tables: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
     tableStore: undefined,
-    createEntityReader,
-    createSpawner,
-    readsCopies,
     createStore: createStoreFactory(schema),
     add,
     set,

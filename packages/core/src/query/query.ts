@@ -43,19 +43,14 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
 export const ownParameters = new WeakSet<QueryParameter[]>();
 
 /**
- * A query of the terms createQuery takes, with a parameter list of its own. It is no public API,
- * so it is kept off the type of createQuery. The Vite plugin makes one for each walk it finds
- * written out with its query.
+ * A query of the terms createQuery takes, with a parameter list of its own. The Vite plugin makes
+ * one for each walk it finds written out with its query.
  */
-Object.defineProperty(createQuery, $internal, {
-  value: {
-    own<T extends QueryParameter[]>(...parameters: T): Query<T> {
-      const { id, hash } = createQuery(...parameters);
-      ownParameters.add(parameters);
-      return Object.freeze({ id, [$query]: true, [$stable]: true, hash, parameters }) as Query<T>;
-    },
-  },
-});
+export function createOwnQuery<T extends QueryParameter[]>(...parameters: T): Query<T> {
+  const { id, hash } = createQuery(...parameters);
+  ownParameters.add(parameters);
+  return Object.freeze({ id, [$query]: true, [$stable]: true, hash, parameters }) as Query<T>;
+}
 
 export const $modifier = Symbol('modifier');
 export const $parameters = Symbol.for('parameters');

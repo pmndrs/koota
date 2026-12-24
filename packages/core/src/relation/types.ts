@@ -13,7 +13,6 @@ import type {
 import type { Trait, TraitInit } from '../trait/types';
 import type { MutableOrderedView } from '../view/types';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
-import type { createTargetQuery } from './target-query';
 
 export type RelationTarget = Entity | '*';
 export type RelationTargetPages = ((Entity | Entity[] | undefined)[] | undefined)[];
@@ -115,8 +114,6 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
     sharedTargetPageCount: number;
     autoDestroy: 'source' | 'target' | false;
     scopedIdentifiers: Identifier[] | undefined;
-    /** Makes the query by a target that the Vite plugin's output calls. */
-    readonly createTargetQuery: typeof createTargetQuery;
   };
 } & RelationCall<T, Exclusive>;
 

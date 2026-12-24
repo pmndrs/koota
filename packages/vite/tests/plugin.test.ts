@@ -109,10 +109,10 @@ describe('Vite transforms', () => {
     });
     try {
       const client = await server.transformRequest('/move.ts');
-      expect(client!.code).toContain('createQuery');
+      expect(client!.code).toMatch(/create\w*Query/);
       expect(client!.code).not.toContain('koota-vite-client');
       const ssr = await server.environments.ssr.transformRequest('/move.ts');
-      expect(ssr!.code).not.toContain('createQuery');
+      expect(ssr!.code).not.toMatch(/create\w*Query/);
     } finally {
       await server.close();
     }

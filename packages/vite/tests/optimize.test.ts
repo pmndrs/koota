@@ -255,7 +255,7 @@ it('infers read-only inputs while preserving writes, change tracking and sorted 
       world.query(P,V).each((p,v)=>{p.x+=v.x})
     })
   `);
-  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(P, .*Read.*\(V\)\)/);
   const world = core.createWorld();
   const first = world.spawn(app.P, app.V);
   const second = world.spawn(app.P, app.V({ x: 2 }));
@@ -290,8 +290,8 @@ it('infers read-only inputs beside captures, relation targets and world traits',
       world.query(P,Mesh,ChildOf('*')).each((p,mesh,parent)=>{mesh.x=p.x;seen.push(parent)})
     })
   `);
-  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\), .*Global.*\(Time\)\)/);
-  expect(code).toMatch(/createQuery.*Read.*\(P\), Mesh, ChildOf\(/);
+  expect(code).toMatch(/create\w*Query.*\(P, .*Read.*\(V\), .*Global.*\(Time\)\)/);
+  expect(code).toMatch(/create\w*Query.*Read.*\(P\), Mesh, ChildOf\(/);
   const world = core.createWorld();
   world.add(app.Time);
   const parent = world.spawn();
@@ -327,9 +327,9 @@ it('infers read-only inputs for named callbacks, unnamed records, nested reads a
       })
     })
   `);
-  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\)\)/);
-  expect(code).toMatch(/createQuery.*\(Motion, P, .*Read.*\(V\), .*Read.*\(Box\)\)/);
-  expect(code).toMatch(/createQuery.*Read.*\(P\), .*Read.*\(V\), .*Read.*\(Mass\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(P, .*Read.*\(V\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(Motion, P, .*Read.*\(V\), .*Read.*\(Box\)\)/);
+  expect(code).toMatch(/create\w*Query.*Read.*\(P\), .*Read.*\(V\), .*Read.*\(Mass\)\)/);
   const world = core.createWorld();
   const entity = world.spawn(app.P, app.V, app.Mass, app.Box, app.Motion);
   app.move(world);
@@ -360,10 +360,10 @@ it('infers read-only inputs for records a function writes out, lists, selections
       world.query(P,V,Sum).select(V,Sum).each((v,sum)=>{sum.value+=v.y})
     })
   `);
-  expect(code).toMatch(/createQuery.*\(P, .*Read.*\(V\)\)/);
-  expect(code).toMatch(/createQuery.*\(Sum, .*Read.*\(Box\)\)/);
-  expect(code).toMatch(/createQuery.*\(Sum, .*Read.*\(Children\)\)/);
-  expect(code).toMatch(/createQuery\)?\(\(?[^P]*Read.*\(V\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(P, .*Read.*\(V\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(Sum, .*Read.*\(Box\)\)/);
+  expect(code).toMatch(/create\w*Query.*\(Sum, .*Read.*\(Children\)\)/);
+  expect(code).toMatch(/create\w*Query\)?\(\(?[^P]*Read.*\(V\)\)/);
   expect(code).toMatch(/(\w+) = .*Read\)?\(V\);[^]*\.select\(\1, Sum\)/);
   const world = core.createWorld();
   const parent = world.spawn(app.P, app.V, app.Box, app.Sum, app.Children);
@@ -528,7 +528,7 @@ it('optimizes a function typed to take a World as it does a system', async () =>
   for (const optimize of [false, true]) {
     const { app, code } = await compile(source, undefined, optimize);
     // Each typed function makes its query once. The other function is left as written.
-    expect(code.match(/\.createQuery\b/g) ?? []).toHaveLength(optimize ? 2 : 0);
+    expect(code.match(/\.create\w*Query\b/g) ?? []).toHaveLength(optimize ? 2 : 0);
     expect(code).toContain('game.query(P, V)');
     const changes: number[] = [];
     app.world.onChange(app.V, () => changes.push(1));
@@ -630,7 +630,7 @@ it('gives each walk written out with its query a query of its own', async () => 
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
     // Two walks of the same terms would share one compiled walk, which then sees two callbacks.
-    if (enabled) expect(code.match(/\]\.own\(/g)).toHaveLength(2);
+    if (enabled) expect(code.match(/\.createOwnQuery\(/g)).toHaveLength(2);
     const world = core.createWorld();
     const entity = world.spawn(app.P, app.V);
     expect(app.step(world)).toBe(entity);

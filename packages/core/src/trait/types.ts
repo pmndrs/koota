@@ -19,8 +19,6 @@ import type {
   RelationPair,
   RelationSources,
 } from '../relation/types';
-import type { createEntityReader } from '../storage/entity-reader';
-import type { readsCopies } from '../storage/schema';
 import type {
   AoSFactory,
   CursorCompiler,
@@ -37,7 +35,6 @@ import type {
 } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
-import type { createSpawner } from './spawner';
 
 // Backwards-compatible alias (the trait "type" is the storage layout).
 export type TraitType = StoreType;
@@ -132,12 +129,6 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   readonly sharedStore: Store<S> | undefined;
   /** The columns every world that shares entity ids uses while it keeps the trait in tables. */
   readonly tableStore: Store<S> | undefined;
-  /** Makes the read of a record by entity that the Vite plugin's output calls. */
-  readonly createEntityReader: typeof createEntityReader;
-  /** Makes the spawn of a fixed list of traits that the Vite plugin's output calls. */
-  readonly createSpawner: typeof createSpawner;
-  /** Tells the Vite plugin's output whether reads of some fields hand out copies alone. */
-  readonly readsCopies: typeof readsCopies;
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */

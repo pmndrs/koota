@@ -5,7 +5,6 @@ import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { createTargetQuery } from './target-query';
 import type { Relation, RelationDefinition, RelationPair } from './types';
 
 function createRelation<S extends RelationSchema = Record<string, never>>(
@@ -46,7 +45,6 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
     sharedTargetPageCount: 0,
     autoDestroy,
     scopedIdentifiers: undefined,
-    createTargetQuery,
   };
 
   // A wildcard pair holds nothing of its own, so every call returns this one. It has four

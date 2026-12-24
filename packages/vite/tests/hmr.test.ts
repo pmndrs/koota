@@ -1,5 +1,5 @@
 import {
-  $internal,
+  $compiler,
   createActions,
   createAdded,
   createChanged,
@@ -929,11 +929,7 @@ describe('optimized reads', () => {
     const world = createWorld();
     const entity = world.spawn(Position);
     // What the plugin puts in place of entity.get(Position), made before the edit.
-    const read = Position[$internal].createEntityReader(
-      Position,
-      (e: Entity) => e.get(Position),
-      true
-    );
+    const read = $compiler.createEntityReader(Position, (e: Entity) => e.get(Position), true);
     expect(read(entity)).toEqual({ x: 1 });
     load({ x: 1, y: 2 });
     expect(read(entity)).toEqual({ x: 1, y: 2 });
@@ -951,7 +947,7 @@ describe('optimized reads', () => {
     const Position = load({ x: 1 });
     const world = createWorld();
     // What the plugin puts in place of world.spawn(Position({ x })), made before the edit.
-    const spawn = Position[$internal].createSpawner([Position, 'x']);
+    const spawn = $compiler.createSpawner([Position, 'x']);
     for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x });
     load({ x: 1, y: 2 });
     for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x, y: 2 });

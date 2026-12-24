@@ -106,7 +106,7 @@ export async function optimizeSystems(
   /** Whether the code at a node can run before the values made at the top of the module exist. */
   const runsEarly = (node: Node) => cycles && early.has(declared(topLevel(node)) ?? node);
 
-  function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$internal') {
+  function helper(name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$compiler') {
     helpers.add(name);
     return prefix + name;
   }
@@ -122,7 +122,7 @@ export async function optimizeSystems(
     const read = `${helper('Read')}(${trait})`;
     if (!needs.tuples.size && !needs.values.size) return read;
     const fields = [needs.tuples, needs.values].map((names) => JSON.stringify([...names]));
-    const holds = `${trait}[${helper('$internal')}].readsCopies(${trait}, ${fields.join(', ')})`;
+    const holds = `${helper('$compiler')}.readsCopies(${trait}, ${fields.join(', ')})`;
     return `(${holds} ? ${read} : ${trait})`;
   }
 
@@ -256,7 +256,7 @@ export async function optimizeSystems(
       terms.push(`[${[trait.name, ...names].join(', ')}]`);
     }
     const [first] = traits;
-    const key = `${first}[${helper('$internal')}].createSpawner(${terms.join(', ')})`;
+    const key = `${helper('$compiler')}.createSpawner(${terms.join(', ')})`;
     let from = call.start;
     let code = `${liftTo(start, key)}(${text(callee.object)}`;
     for (const value of values) {
@@ -414,7 +414,7 @@ export async function optimizeSystems(
           parent.property.name === 'each' &&
           parents.get(parent)?.type === 'CallExpression';
         const key = walked
-          ? lift(`${helper('createQuery')}[${helper('$internal')}].own(${parameters})`, call.start)
+          ? lift(`${helper('$compiler')}.createOwnQuery(${parameters})`, call.start)
           : lift(`${helper('createQuery')}(${parameters})`);
         output.overwrite(call.start, call.end, `${text(callee)}(${key})`);
         return;
@@ -565,7 +565,7 @@ export async function optimizeSystems(
     const written = `(entity) => entity${output.original.slice(callee.object.end, node.end)}`;
     const reader = liftTo(
       readyAt.get(trait) ?? start,
-      `${trait}[${helper('$internal')}].createEntityReader(${trait}, ${written}, ${use.optional}${pick.join('')})`
+      `${helper('$compiler')}.createEntityReader(${trait}, ${written}, ${use.optional}${pick.join('')})`
     );
     output.appendLeft(call.start, reader + '(');
     output.overwrite(callee.object.end, node.end, ')');
@@ -614,7 +614,7 @@ export async function optimizeSystems(
     if (waits) return;
     const site = liftTo(
       ready,
-      `${relation}[${helper('$internal')}].createTargetQuery((target) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
+      `${helper('$compiler')}.createTargetQuery((target) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
     );
     output.overwrite(call.start, target.start, `${site}(${callee.object.name}, `);
     output.overwrite(target.end, call.end, ')');
