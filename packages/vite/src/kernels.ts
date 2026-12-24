@@ -13,8 +13,11 @@ export type Kernel = {
    * the callback takes.
    */
   takes: (string | ESTree.Node)[];
-  /** The columns read or written, by name, each with the place of its record and its field. */
-  columns: Map<string, { place: number; field: string }>;
+  /**
+   * The columns read or written, by name, each with the place of its record, its field and how
+   * many elements a row has in it.
+   */
+  columns: Map<string, { place: number; field: string; size: number | string }>;
   /**
    * The fields whose default is not written out, by the name their length goes by. The trait
    * knows the length once it is made. The kernel stands only while each is a tuple that reaches
@@ -100,9 +103,9 @@ export function readKernel(
   const row = `${prefix}row`;
   /** The ways to read the record in a place as its columns. */
   const record = (place: number, { info, term }: { info: Definition; term: ESTree.Node }) => {
-    const column = (field: string) => {
+    const column = (field: string, size: number | string = 1) => {
       const name = `${prefix}c${place}_${field}`;
-      kernel.columns.set(name, { place, field });
+      kernel.columns.set(name, { place, field, size });
       return name;
     };
     /** Notes a use of a field the plugin could not read: an element of it, or -1 for a value. */
@@ -126,7 +129,7 @@ export function readKernel(
     const item = (field: string, index: number) => {
       const size = info.tuples?.get(field) ?? settle(field, index);
       if (size === undefined) return;
-      return `${column(field)}[${index ? `${row} * ${size} + ${index}` : `${row} * ${size}`}]`;
+      return `${column(field, size)}[${index ? `${row} * ${size} + ${index}` : `${row} * ${size}`}]`;
     };
     // Every use of a tuple, under the name the callback keeps it by or as the field itself.
     const tuple = (node: Node, field: string): boolean => {
@@ -446,6 +449,11 @@ export function writeKernels(
     const hoists = [...kernel.columns].map(
       ([name, { place, field }]) => `${name} = ${takes[place]}.${field}`
     );
+    // Every column of a table reaches its last row. Saying so before the loop lets V8 read and
+    // write a row without checking each time that the column holds it.
+    const reach = [...kernel.columns].map(([name, { size }]) =>
+      size === 1 ? `${name}.length` : `${name}.length / ${size}`
+    );
     // A tuple has to reach the last element read, and a value has length zero.
     const holds: string[] = [];
     for (const [name, { term, field, last }] of kernel.lengths) {
@@ -470,6 +478,7 @@ export function writeKernels(
     );
     const value = `(${[...takes, `${prefix}from`, `${prefix}to`].join(', ')}) => {
   ${hoists.length ? `const ${hoists.join(', ')};` : ''}
+  ${reach.length ? `if (${prefix}to > Math.min(${reach.join(', ')})) throw new RangeError('koota: short column');` : ''}
   ${
     kept.length
       ? `let ${kept.map(([local, field]) => `${local} = ${field}`).join(', ')};
