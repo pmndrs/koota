@@ -15,6 +15,7 @@ import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from './imports.ts';
 import { readKernel, writeKernels, type Kernel } from './kernels.ts';
 import { inspectGet } from './reads.ts';
+import { onlyReadsList } from './lists.ts';
 import { literalFields } from './spawns.ts';
 
 type Run = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -43,6 +44,8 @@ export type Optimizations = {
   spawns: boolean;
   /** Query the sources of a relation's target through a function made for the terms. */
   targets: boolean;
+  /** Look up the owners of a key through a function made for the identifier. */
+  lookups: boolean;
   /** Compile at and set with an index shown to be inside the tuple to the element itself. */
   tuples: boolean;
   /** Run a walk of whole columns as a loop over them. */
@@ -695,6 +698,39 @@ export async function optimizeSystems(
     output.overwrite(target.end, call.end, ')');
   }
 
+  /**
+   * Looks up the owners of a key through a function made for the identifier, which takes the
+   * world and the key and can hand out one list for many lookups. That holds only where the code
+   * reads the list and does nothing else with it.
+   */
+  function lookupOwners(call: ESTree.CallExpression) {
+    const { callee, arguments: args } = call;
+    if (call.optional || callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier')
+      return;
+    const [pair] = args;
+    if (
+      method(callee) !== 'lookupAll' ||
+      args.length !== 1 ||
+      pair.type !== 'CallExpression' ||
+      pair.optional ||
+      pair.callee.type !== 'Identifier' ||
+      known(pair.callee)?.kind !== 'identifier' ||
+      pair.arguments.length !== 1
+    )
+      return;
+    const [key] = pair.arguments;
+    const identifier = pair.callee.name;
+    if (/^(SpreadElement|SequenceExpression)$/.test(key.type) || late.has(identifier)) return;
+    const node = call as unknown as Node;
+    if (runsEarly(node) || !onlyReadsList(node, parents, variables)) return;
+    const reader = liftTo(
+      readyAt.get(identifier) ?? start,
+      `${helper('$compiler')}.createOwnersReader(${identifier})`
+    );
+    output.overwrite(call.start, key.start, `${reader}(${callee.object.name}, `);
+    output.overwrite(key.end, call.end, ')');
+  }
+
   /** Reads of a world have a way of their own, so a reader would only be in between. */
   function isWorld(node: ESTree.Expression) {
     const variable = variables.get(node);
@@ -802,6 +838,7 @@ export async function optimizeSystems(
         if (node.type !== 'CallExpression') return;
         if (on.entities) read(node as unknown as ESTree.CallExpression);
         if (on.targets) queryByTarget(node as unknown as ESTree.CallExpression);
+        if (on.lookups) lookupOwners(node as unknown as ESTree.CallExpression);
       },
     });
   }

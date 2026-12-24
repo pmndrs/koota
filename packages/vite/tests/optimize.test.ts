@@ -899,14 +899,14 @@ it('keeps a kernel on the stored columns while its body spawns, removes and dest
 
 it('turns single optimizations off by name', async () => {
   const source = `
-    import {system,trait,relation} from 'koota'
-    export const P=trait({x:0,xy:[0,0]}), V=trait({x:1}), Likes=relation()
+    import {system,trait,relation,identifier} from 'koota'
+    export const P=trait({x:0,xy:[0,0]}), V=trait({x:1}), Likes=relation(), Name=identifier()
     export const step=system((world,other)=>{
       let sum=0
       world.query(P,V).each((p,v)=>{ p.x+=v.x; p.xy.set(0,p.xy.at(1)+1); sum+=p.x })
       world.query(P,V).forEach(entity=>{ sum+=entity.get(V).x })
       world.query(V).each(v=>{ v.x+=0 })
-      sum+=other.get(P).x+world.query(Likes(other)).length
+      sum+=other.get(P).x+world.query(Likes(other)).length+world.lookupAll(Name('a')).length
       world.spawn(P({x:1}),V)
       return sum
     })
@@ -919,6 +919,7 @@ it('turns single optimizations off by name', async () => {
     entities: /createEntityReader/,
     spawns: /createSpawner/,
     targets: /createTargetQuery/,
+    lookups: /createOwnersReader/,
     tuples: /\.\$0 = /,
     columns: /eachColumns/,
   };

@@ -227,6 +227,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
 | `spawns`        | Spawns a fixed list of traits without creating configs                             |
 | `targets`       | Looks up a relation query by its target                                            |
+| `lookups`       | Looks up the owners of a key without a new array each time                         |
 | `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
 
@@ -291,9 +292,11 @@ return stats.attack - stats.defense
 
 A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin.
 
-A read stays as written where it could run before the module that holds it has. That is a `function` declaration which is exported, or called by another `function` declaration, in a module that imports a file with imports of its own. Another module in an import cycle can call such a function early. The same holds for a query by target, described next.
+A read stays as written where it could run before the module that holds it has. That is a `function` declaration which is exported, or called by another `function` declaration, in a module that imports a file with imports of its own. Another module in an import cycle can call such a function early. The same holds for a query by target and a lookup by key, described next.
 
 A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.
+
+`world.lookupAll(Team(key))` returns a new array each time. Where the code only reads that array, lookups of the same key share one until an owner of the key comes or goes, and the array you hold stays as it was. Reading means a `for...of` loop, `length`, an element, a spread into another array, or a method such as `includes`, `indexOf`, `map` or `some` with the callback written out. An array that is returned, passed on, sorted or written to is your own, as it is without the plugin. So is one from a lookup in a scope.
 
 Spawning a fixed list of traits writes the values straight to storage, without an object for each config. This applies to `world.spawn(Position({ x }), Velocity)` on the world passed to a top-level `system()` or `createActions()`, or to a top-level function typed to take a `World`, including in the functions inside it. Every argument has to be a plain trait, bare or called with one value. A spawn with a relation, a machine, an ordered relation or a spread is left as written. A spawn that has to wait for a walk or a hook, or that places a sparse trait, still runs the regular way.
 

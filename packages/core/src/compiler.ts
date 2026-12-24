@@ -1,4 +1,5 @@
 import { createOwnQuery } from './query/query';
+import { createOwnersReader } from './identifier/owners-reader';
 import { eachColumns, eachMarked } from './query/view';
 import { createTargetQuery } from './relation/target-query';
 import { createEntityReader } from './storage/entity-reader';
@@ -13,6 +14,7 @@ export const $compiler = {
   columnLength,
   createEntityReader,
   createOwnQuery,
+  createOwnersReader,
   createSpawner,
   createTargetQuery,
   eachColumns,

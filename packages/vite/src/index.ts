@@ -53,6 +53,7 @@ export function koota({
     entities: true,
     spawns: true,
     targets: true,
+    lookups: true,
     tuples: true,
     columns: true,
     ...rest,
@@ -112,7 +113,7 @@ export function koota({
       // An edit can remove the last subscription from a module.
       const active = activeModules.has(id);
       // A function can use the traits and relations of another module without naming koota.
-      const uses = optimize && /\.(?:get|query|queryFirst)\(/.test(code);
+      const uses = optimize && /\.(?:get|query|queryFirst|lookupAll)\(/.test(code);
       if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
 
       const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
