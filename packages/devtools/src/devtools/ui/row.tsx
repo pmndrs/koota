@@ -5,6 +5,8 @@ import styles from './row.module.css';
 interface RowProps extends HTMLAttributes<HTMLDivElement> {
   /** How many levels the row is indented in a tree. */
   depth?: number;
+  /** Lights the row up without the mouse on it. */
+  active?: boolean;
   /** Skips the hover background, for rows that hold their own controls. */
   flat?: boolean;
   disabled?: boolean;
@@ -15,7 +17,7 @@ function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** One line of the panel. Every list, property and value is a row made of the parts below. */
-export function Row({ depth = 0, flat, disabled, onClick, ...props }: RowProps) {
+export function Row({ depth = 0, active, flat, disabled, onClick, ...props }: RowProps) {
   const isClickable = onClick !== undefined && !disabled;
 
   return (
@@ -25,6 +27,7 @@ export function Row({ depth = 0, flat, disabled, onClick, ...props }: RowProps) 
       className={cx(
         styles.row,
         isClickable && styles.clickable,
+        active && styles.active,
         flat && styles.flat,
         disabled && styles.disabled
       )}
@@ -60,6 +63,11 @@ export function RowKey(props: PartProps) {
 /** A value at the right edge. */
 export function RowValue(props: PartProps) {
   return <span {...props} className={styles.value} />;
+}
+
+/** One of two figures at the right edge that line up from row to row. */
+export function RowCell(props: PartProps) {
+  return <span {...props} className={styles.cell} />;
 }
 
 /** How many of something there are, at the right edge. */

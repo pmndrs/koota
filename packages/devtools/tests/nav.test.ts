@@ -102,6 +102,15 @@ describe('navigation machine', () => {
     }
   });
 
+  it('leaves entity detail only when the entity on screen is deselected', () => {
+    expect(transition(entityDetail, { type: 'entity-deselected', entity: entityA })).toEqual(
+      entityList
+    );
+    for (const state of everyScreen) {
+      expect(transition(state, { type: 'entity-deselected', entity: entityB })).toBe(state);
+    }
+  });
+
   it('leaves trait detail when its trait is unregistered', () => {
     expect(transition(traitDetail, { type: 'trait-unregistered', trait: TraitA })).toEqual(traitList);
   });

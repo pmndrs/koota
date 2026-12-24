@@ -2,7 +2,7 @@ import type { Entity } from '@koota/core';
 import { useEffect } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { readEntityTraits } from '../../model/membership';
-import { useEntityHover } from '../../state/use-highlight';
+import { useEntityHover, usePointed } from '../../state/use-highlight';
 import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { Row, RowCount, RowMeta, RowName } from '../../ui/row';
@@ -17,6 +17,7 @@ interface EntityRowProps {
 export function EntityRow({ entity, onSelect }: EntityRowProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const isPointed = usePointed() === entity;
   const send = useSend();
   const info = getEntityInfo(world, entity);
 
@@ -24,6 +25,7 @@ export function EntityRow({ entity, onSelect }: EntityRowProps) {
 
   return (
     <Row
+      active={isPointed}
       onClick={() => (onSelect ? onSelect(entity) : send({ type: 'open-entity', entity }))}
       onMouseEnter={() => hover.hover(entity)}
       onMouseLeave={() => hover.unhover(entity)}

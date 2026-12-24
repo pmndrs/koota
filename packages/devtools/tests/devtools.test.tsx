@@ -1,10 +1,12 @@
-import { createWorld, trait } from '@koota/core';
+import { createWorld, type Entity, getEntityId, trait } from '@koota/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IsDevtoolsSelected } from '../src';
 import { Devtools } from '../src/devtools/devtools';
 import { getTraitName } from '../src/devtools/model/trait-info';
 
-const Health = trait({ amount: 100 });
+const Health = trait({ amount: 100, max: 100 });
 const IsPlayer = trait();
 
 const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
@@ -105,6 +107,70 @@ describe('Devtools', () => {
 
     fireEvent.click(pill);
     expect(screen.getByLabelText('Traits')).toBeTruthy();
+  });
+
+  it('shows the entity the app selects', () => {
+    const world = createWorld();
+    const [first, second] = [world.spawn(IsDevtoolsSelected), world.spawn()];
+    const getTitle = (entity: Entity) => screen.queryByText(`Entity ${getEntityId(entity)}`);
+
+    // Selected before the panel was there.
+    render(<Devtools world={world} />, { wrapper: StrictMode });
+    expect(getTitle(first)).toBeTruthy();
+
+    openTab('Traits');
+    refresh();
+    act(() => second.add(IsDevtoolsSelected));
+    expect(getTitle(second)).toBeTruthy();
+    expect([...world.query(IsDevtoolsSelected)]).toEqual([second]);
+
+    second.remove(IsDevtoolsSelected);
+    refresh();
+    expect(getTitle(second)).toBeNull();
+    expect(screen.getByText('+ Add')).toBeTruthy();
+  });
+
+  it('spawns an entity from the list and destroys it from its page', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+    const before = [...world.entities];
+
+    fireEvent.click(screen.getByText('+ Add'));
+    const [spawned] = world.entities.filter((entity) => !before.includes(entity));
+    expect(screen.getByText(`Entity ${getEntityId(spawned)}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Destroy'));
+    expect(world.has(spawned)).toBe(false);
+    expect(screen.queryByText('Destroy')).toBeNull();
+    refresh();
+    expect(getCount('Entities')).toBe(before.length);
+  });
+
+  it('shows how the rows of a world are split between its archetypes', () => {
+    const world = createWorld();
+    for (let i = 0; i < 5; i++) world.spawn(Health);
+    render(<Devtools world={world} />);
+
+    openTab('World');
+    expect(screen.getByText(/^\d+ of \d+ rows$/)).toBeTruthy();
+    const part = screen.getByLabelText(getTraitName(Health));
+    fireEvent.mouseEnter(part);
+    expect(screen.getByText(`${getTraitName(Health)}, 5 rows`)).toBeTruthy();
+
+    fireEvent.click(part);
+    expect(screen.getByText('amount, max')).toBeTruthy();
+    expect(screen.queryByText('Storage')).toBeNull();
+  });
+
+  it('shows what a sparse trait has made room for', () => {
+    const world = createWorld();
+    const Selected = trait({ since: 0 }).setStorage('sparse');
+    world.spawn(Selected);
+    render(<Devtools world={world} />);
+
+    openTab('World');
+    fireEvent.click(screen.getByText('Sparse'));
+    expect(screen.getByText('1 of 64').parentElement!.textContent).toContain(getTraitName(Selected));
   });
 
   it('shortens a large count in its tab', () => {

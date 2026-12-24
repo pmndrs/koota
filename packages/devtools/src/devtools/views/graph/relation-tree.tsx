@@ -2,7 +2,7 @@ import type { Entity } from '@koota/core';
 import { useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { membershipRevision } from '../../model/revision';
-import { useEntityHover } from '../../state/use-highlight';
+import { useEntityHover, usePointed } from '../../state/use-highlight';
 import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
@@ -27,6 +27,7 @@ interface RelationTreeProps {
 export function RelationTree({ relation }: RelationTreeProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const pointed = usePointed();
   const send = useSend();
   const [collapsed, setCollapsed] = useState<ReadonlySet<Entity>>(new Set());
   useWorldVersion(world, membershipRevision);
@@ -47,6 +48,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
     return (
       <Row
         depth={depth}
+        active={entity === pointed}
         onClick={() => send({ type: 'open-entity', entity })}
         onMouseEnter={() => hover.hover(entity)}
         onMouseLeave={() => hover.unhover(entity)}

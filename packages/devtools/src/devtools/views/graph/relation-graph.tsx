@@ -2,7 +2,7 @@ import type { Entity, Trait } from '@koota/core';
 import { useRef, useState } from 'react';
 import { getEntityInfo } from '../../model/entity-info';
 import { membershipRevision } from '../../model/revision';
-import { useEntityHover } from '../../state/use-highlight';
+import { useEntityHover, usePointed } from '../../state/use-highlight';
 import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
@@ -30,6 +30,7 @@ interface RelationGraphProps {
 export function RelationGraph({ relationTraits }: RelationGraphProps) {
   const world = useWorld();
   const hover = useEntityHover();
+  const pointed = usePointed();
   const send = useSend();
   const hovered = useRef<Entity | undefined>(undefined);
   useWorldVersion(world, membershipRevision);
@@ -156,6 +157,9 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
           nodes={nodes}
           edges={edges}
           fitSignal={fitSignal}
+          pointedId={
+            pointed !== null ? graph.nodes.find((n) => n.entities.includes(pointed))?.id : undefined
+          }
           onNodeClick={(node) => setOpenNodeId(node.id)}
           onNodeHover={hoverNode}
         >

@@ -1,10 +1,11 @@
 import { type Archetype, getArchetypeName, getArchetypeTraits } from '../../model/archetypes';
 import { readQueryArchetypes } from '../../model/queries';
+import { getTraitColumns } from '../../model/trait-info';
 import { useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { ArchetypeIcon } from '../../ui/icons';
 import { Page, Property, Section } from '../../ui/page';
-import { Empty, RowIcon, RowMeta } from '../../ui/row';
+import { Empty, RowIcon, RowMeta, RowValue } from '../../ui/row';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
 import { TraitRow } from '../traits/trait-row';
@@ -38,7 +39,9 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
       <Section label="Traits" count={traits.length}>
         {traits.length === 0 && <Empty>No table traits</Empty>}
         {traits.map((trait) => (
-          <TraitRow key={trait.id} trait={trait} />
+          <TraitRow key={trait.id} trait={trait}>
+            <RowValue>{getTraitColumns(trait).join(', ')}</RowValue>
+          </TraitRow>
         ))}
       </Section>
       <Section label="Queries" count={queries.length}>
