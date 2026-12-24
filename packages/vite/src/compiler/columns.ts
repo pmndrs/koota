@@ -29,6 +29,9 @@ import { filters, recordTerms } from './views.ts';
  *
  * A tag, a state or a machine among the terms only filters. Which rows pass is then for the engine
  * to say, which hands the kernel their marks.
+ *
+ * A record under R or Read cannot be written. A callback that writes one is left as written, since
+ * a column takes the write that the record refuses.
  */
 function readKernel(
   { module, emit, projected }: Compilation,
@@ -86,6 +89,11 @@ function readKernel(
   const row = `${prefix}row`;
   /** The ways to read the record in a place as its columns. */
   const record = (place: number, { info, term }: { info: Definition; term: ESTree.Node }) => {
+    const wrap = parents.get(term as unknown as Node) as ESTree.Node | undefined;
+    /** Whether the query only reads the record. */
+    const only =
+      wrap?.type === 'CallExpression' &&
+      ['R', 'Read'].includes(module.imports.name(wrap.callee) ?? '');
     const column = (field: string, size: number | string = 1) => {
       const name = `${prefix}c${place}_${field}`;
       kernel.columns.set(name, { place, field, size });
@@ -120,6 +128,7 @@ function readKernel(
       if (!found) return false;
       if ('whole' in found) {
         const { call, whole, given } = found;
+        if (whole === 'write' && only) return false;
         if (whole === 'read' && !settled(module, given as Node, callback as unknown as Node))
           return false;
         // The copy takes the place of the call up to its argument, which stays as it is written.
@@ -138,6 +147,7 @@ function readKernel(
         return true;
       }
       if ('index' in found) {
+        if (only && written(found.node, parents)) return false;
         const text = item(field, found.index);
         if (text) kernel.edits.push({ node: found.node, text });
         return !!text;
@@ -211,7 +221,7 @@ function readKernel(
       kernel.edits.push({ node: index, text: item(name, index.property.value)! });
       return true;
     };
-    return { value, tupled, tuple, named, got };
+    return { value, tupled, tuple, named, got, only };
   };
 
   for (let place = 0; place < places.length; place++) {
@@ -275,7 +285,7 @@ function readKernel(
       continue;
     }
     const { info } = at;
-    const { value, tupled, tuple, named } = record(place, at);
+    const { value, tupled, tuple, named, only } = record(place, at);
 
     if (param.type === 'ObjectPattern') {
       for (const property of param.properties) {
@@ -313,6 +323,7 @@ function readKernel(
       const name = field.property.name;
       if (tupled(name) && tuple(field as unknown as Node, name)) continue;
       if (info.tuples?.has(name) || !plain(field, parents)) return;
+      if (only && written(field, parents)) return;
       const text = value(name);
       if (!text) return;
       kernel.edits.push({ node: field, text });
@@ -348,6 +359,25 @@ function plain(field: ESTree.Node, parents: WeakMap<Node, Node>) {
   if (user?.type === 'CallExpression' && (user.callee as unknown) === field) return false;
   if (user?.type === 'UnaryExpression' && user.operator === 'delete') return false;
   return user?.type !== 'TaggedTemplateExpression';
+}
+
+/** Whether the code writes the value at a node, by itself or as one of the values of a pattern. */
+function written(node: ESTree.Node, parents: WeakMap<Node, Node>) {
+  const user = parents.get(node as unknown as Node) as ESTree.Node | undefined;
+  switch (user?.type) {
+    case 'UpdateExpression':
+    case 'ArrayPattern':
+    case 'RestElement':
+      return true;
+    case 'AssignmentExpression':
+    case 'AssignmentPattern':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return (user.left as unknown) === node;
+    case 'Property':
+      return parents.get(user as unknown as Node)?.type === 'ObjectPattern';
+  }
+  return false;
 }
 
 /**

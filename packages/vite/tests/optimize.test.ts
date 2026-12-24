@@ -844,6 +844,38 @@ it('copies whole tuples in a kernel as their cursors do', async () => {
   expect(results[1]).toEqual(results[0]);
 });
 
+it('leaves a walk that writes a record its query only reads to the callback', async () => {
+  const source = `
+    import {system,trait,R} from 'koota'
+    export const P=trait({x:0,at:[0,0]})
+    export const value=system(world=>{world.query(R(P)).each(p=>{p.x=1})})
+    export const element=system(world=>{world.query(R(P)).each(p=>{p.at.$0+=1})})
+    export const whole=system(world=>{world.query(R(P)).each(p=>{p.at.write([1,1])})})
+    export const read=system(world=>{let sum=0; world.query(R(P)).each(p=>{sum+=p.x+p.at.$1}); return sum})
+  `;
+  const kernels = countKernels();
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app } = await compile(source, undefined, enabled);
+    const world = core.createWorld();
+    const entity = world.spawn(app.P({ x: 2, at: [3, 4] }));
+    const outcomes = ['value', 'element', 'whole', 'read'].map((name) => {
+      try {
+        return app[name](world);
+      } catch (error) {
+        return (error as Error).name;
+      }
+    });
+    expect(kernels.tables).toBe(enabled ? 1 : 0);
+    results.push([outcomes, entity.get(app.P)]);
+    world.destroy();
+    kernels.tables = 0;
+  }
+  kernels.restore();
+  expect(results[0][1]).toEqual({ x: 2, at: [3, 4] });
+  expect(results[1]).toEqual(results[0]);
+});
+
 it('runs a kernel over the entities in a state', async () => {
   const source = `
     import {system,trait,machine,Not,Self,R} from 'koota'
