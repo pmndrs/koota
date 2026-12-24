@@ -291,6 +291,13 @@ return stats.attack - stats.defense
 
 A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin.
 
+The data of a relation is read the same way, without making the pair. The target has to be a variable or a field.
+
+```ts
+inventory.get(Contains(gold))!.amount // reads one number
+inventory.get(Contains(gold))?.amount // the same, or undefined without the pair
+```
+
 A read stays as written where it could run before the module that holds it has. That is a `function` declaration which is exported, or called by another `function` declaration, in a module that imports a file with imports of its own. Another module in an import cycle can call such a function early. The same holds for a query by target, described next.
 
 A query for the entities that point at a target, such as `world.query(ChildOf(parent))` or `world.queryFirst(Holds(item), Not(Broken))`, is looked up by its target. The call no longer builds the pair and its key each time. The target has to be a variable or a field, and every other term has to be fixed.

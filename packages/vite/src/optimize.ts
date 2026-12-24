@@ -37,7 +37,7 @@ export type Optimizations = {
   reads: boolean;
   /** Make a walk's callback once, and keep a sum it adds to in a field. */
   callbacks: boolean;
-  /** Read a record of an entity through the walk's cursor or a reader made for the trait. */
+  /** Read a record of an entity through the walk's cursor or a reader made for the trait or relation. */
   entities: boolean;
   /** Spawn a fixed list of traits through a function made for them. */
   spawns: boolean;
@@ -585,9 +585,32 @@ export async function optimizeSystems(
   }
 
   /**
-   * Reads a record of any entity through a function made for the trait and for what the code uses
-   * of the record. The receiver can be anything with a get, which that function finds out when
-   * it runs.
+   * A relation and its one target, where the target is a name or a field. Such a target runs no
+   * code of its own, so a function can be handed it ahead of what the pair is for.
+   */
+  function pairOf(node: ESTree.Argument) {
+    if (
+      node.type !== 'CallExpression' ||
+      node.optional ||
+      node.callee.type !== 'Identifier' ||
+      known(node.callee)?.kind !== 'relation' ||
+      node.arguments.length !== 1
+    )
+      return;
+    const [target] = node.arguments;
+    if (reference(target)) return { relation: node.callee, target };
+  }
+
+  function reference(node: ESTree.Node): boolean {
+    if (node.type === 'MemberExpression')
+      return !node.computed && !node.optional && reference(node.object);
+    return node.type === 'Identifier' || node.type === 'ThisExpression';
+  }
+
+  /**
+   * Reads a record of any entity through a function made for the trait or the relation and for what
+   * the code uses of the record. The receiver can be anything with a get, which that function finds
+   * out when it runs.
    */
   function read(call: ESTree.CallExpression) {
     const { callee, arguments: args } = call;
@@ -606,25 +629,39 @@ export async function optimizeSystems(
       chained(callee.object)
     )
       return;
-    const info = known(args[0]);
-    if (info?.kind !== 'trait' || info.tag || late.has(text(args[0]))) return;
+    const pair = pairOf(args[0]);
+    const trait = text(pair?.relation ?? args[0]);
+    const info = pair ? known(pair.relation)?.store : known(args[0]);
+    if (info?.kind !== 'trait' || info.tag || late.has(trait)) return;
+    // A ?. that skips the call skips the target too, and reading a field of nothing would throw.
+    if (pair && callee.optional && pair.target.type === 'MemberExpression') return;
     if (runsEarly(call as unknown as Node)) return;
     const use = inspectGet(call as unknown as Node, info, parents, variables);
     const node = use?.node as unknown as ESTree.Node | undefined;
     // A parenthesized part starts later than the read around it.
     if (!use || !node || node.start !== call.start || callee.object.start !== call.start) return;
-    const trait = text(args[0]);
     const pick = [use.pick, use.element].flatMap((part) =>
       part === undefined ? [] : [', ' + JSON.stringify(part)]
     );
     // The reader falls back to the code as it is written here.
-    const written = `(entity) => entity${output.original.slice(callee.object.end, node.end)}`;
+    const [before, after] = pair
+      ? [
+          output.original.slice(callee.object.end, pair.target.start),
+          output.original.slice(pair.target.end, node.end),
+        ]
+      : [output.original.slice(callee.object.end, node.end), ''];
+    const written = pair
+      ? `(entity, target) => entity${before}target${after}`
+      : `(entity) => entity${before}`;
     const reader = liftTo(
       readyAt.get(trait) ?? start,
-      `${helper('$compiler')}.createEntityReader(${trait}, ${written}, ${use.optional}${pick.join('')})`
+      `${helper('$compiler')}.${pair ? 'createPairReader' : 'createEntityReader'}(${trait}, ${written}, ${use.optional}${pick.join('')})`
     );
     output.appendLeft(call.start, reader + '(');
-    output.overwrite(callee.object.end, node.end, ')');
+    if (pair) {
+      output.overwrite(callee.object.end, pair.target.start, ', ');
+      output.overwrite(pair.target.end, node.end, ')');
+    } else output.overwrite(callee.object.end, node.end, ')');
   }
 
   /**
