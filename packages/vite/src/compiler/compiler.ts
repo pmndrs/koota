@@ -4,19 +4,16 @@ import { walk } from 'estree-walker';
 import type MagicString from 'magic-string';
 import type { ESTree, Rolldown } from 'vite';
 import { optimizeAccumulator } from './accumulators.ts';
-import {
-  definition,
-  importedDefinitions,
-  importsLeaves,
-  namedFunctions,
-  worldFunctions,
-} from './definitions.ts';
+import { definition, importedDefinitions, namedFunctions, worldFunctions } from './definitions.ts';
 import { projectReads, readPosition, type Needs } from './projection.ts';
-import type { kootaImports } from './imports.ts';
+import type { kootaImports } from '../imports.ts';
 import { readKernel, writeKernels, type Kernel } from './kernels.ts';
 import { inspectGet } from './reads.ts';
 import { onlyReadsList } from './lists.ts';
+import { importsLeaves, leadsOf, type ReadSource } from './sources.ts';
 import { literalFields } from './spawns.ts';
+
+export { readSource } from './sources.ts';
 
 type Run = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -52,6 +49,16 @@ export type Optimizations = {
   columns: boolean;
 };
 
+/**
+ * Compiles one module in place. A call is rewritten only where the code shows the result is the
+ * same, and anything else stays as written. What it writes calls core through $compiler alone.
+ *
+ * The module is read from the top, so a system uses the definitions made above it and the ones
+ * it imports. In a function, spawns come first. Queries and walks follow from the outside in,
+ * so a walk settles what its query is given before the query is written. Reads by entity,
+ * queries by target and lookups of owners wait until every definition is known. Kernels are
+ * written last, from the code as every other rewrite left it.
+ */
 export async function optimizeSystems(
   context: Rolldown.PluginContext,
   id: string,
@@ -60,7 +67,7 @@ export async function optimizeSystems(
   prefix: string,
   imports: ReturnType<typeof kootaImports>,
   on: Optimizations,
-  watch: (file: string) => void
+  read: ReadSource
 ) {
   // Vite parses JS after the TS transform. The scope analyzer uses the same nodes with ranges.
   const ast = program as unknown as Program;
@@ -72,7 +79,7 @@ export async function optimizeSystems(
       for (const ref of variable.references) variables.set(ref.identifier, variable);
     }
   }
-  const definitions = await importedDefinitions(context, id, program, watch);
+  const definitions = await importedDefinitions(context, id, program, read);
   const moduleBinding = (node: object) => variables.get(node)?.scope.type === 'module';
   const text = (node: ESTree.Node) => output.original.slice(node.start, node.end);
   const keys = new Map<string, string>();
@@ -83,6 +90,11 @@ export async function optimizeSystems(
   const inputs = new Map<ESTree.Argument, Needs>();
   const positional = new WeakSet<object>();
   const kernels: Kernel[] = [];
+  /**
+   * Moves each callback out of its walk. They run last, since a rewrite that writes over the end
+   * of a callback would take what a move puts there with it.
+   */
+  const moves: (() => void)[] = [];
   /** The running totals kept in a field, which a kernel can keep in a local while it runs. */
   const totals = new Map<Variable, string>();
   const parents = new WeakMap<Node, Node>();
@@ -228,19 +240,17 @@ export async function optimizeSystems(
   const analysis = { known, handed, variables, parents, projected };
 
   /**
-   * Whether the function being read is a declaration. One can be called before the statements
-   * ahead of it have run, so what it lifts is made by its first use and not ahead of it.
+   * Makes a value once, ahead of the statement at start, and returns its name. A function
+   * declaration can be called before the statements ahead of it have run, so what it lifts is
+   * lazy: made by its first use and not ahead of it.
    */
-  let hoisted = false;
-
-  /** Makes a value once, ahead of the statement at start, and returns its name. */
-  function liftTo(start: number, value: string, site?: number) {
+  function liftTo(start: number, value: string, site?: number, lazy = false) {
     // A value made for one place in the code is shared with no other place.
-    const key = `${hoisted ? start : ''} ${site ?? ''} ${value}`;
+    const key = `${lazy ? start : ''} ${site ?? ''} ${value}`;
     let name = keys.get(key);
     if (!name) {
       name = prefix + sequence++;
-      if (hoisted) {
+      if (lazy) {
         output.appendLeft(start, `\nvar ${name};\n`);
         name = `(${name} ??= ${value})`;
       } else output.appendLeft(start, `\nconst ${name} = ${value};\n`);
@@ -254,7 +264,7 @@ export async function optimizeSystems(
    * by position. The values stay where they are, so they run in the same order and can hold
    * code that is optimized in turn.
    */
-  function spawn(call: ESTree.CallExpression, world: Variable, start: number) {
+  function spawn(call: ESTree.CallExpression, world: Variable, start: number, lazy: boolean) {
     const { callee, arguments: args } = call;
     if (
       call.optional ||
@@ -293,7 +303,7 @@ export async function optimizeSystems(
     }
     const key = `${helper('$compiler')}.createSpawner(${terms.join(', ')})`;
     let from = call.start;
-    let code = `${liftTo(start, key)}(${text(callee.object)}`;
+    let code = `${liftTo(start, key, undefined, lazy)}(${text(callee.object)}`;
     for (const value of values) {
       positional.add(value);
       // The range of a value leaves out its parentheses, which only a sequence needs here.
@@ -313,9 +323,9 @@ export async function optimizeSystems(
     if (world && !world.references.some((ref) => ref.isWrite())) return world;
   }
 
-  function system(run: Run, world: Variable, start: number) {
+  function system(run: Run, world: Variable, start: number, lazy: boolean) {
     if (!run.body) return;
-    const lift = (value: string, site?: number) => liftTo(start, value, site);
+    const lift = (value: string, site?: number) => liftTo(start, value, site, lazy);
     const walks = new WeakSet<Node>();
 
     const query = (node: ESTree.CallExpression) => {
@@ -602,17 +612,19 @@ export async function optimizeSystems(
       if (!on.callbacks) return;
       if (kernel) kernel.lift = (value) => lift(value, call.start);
       const name = prefix + sequence++;
-      if (hoisted) {
+      if (lazy) {
         // The callback stays where it is and is made by the first call.
         output.appendLeft(start, `\nvar ${name};\n`);
         output.appendLeft(callback.start, `(${name} ??= `);
         output.appendRight(callback.end, ')');
         return;
       }
-      output.appendLeft(callback.start, name);
-      output.prependRight(callback.start, `const ${name} = `);
-      output.appendLeft(callback.end, ';\n');
-      output.move(callback.start, callback.end, start);
+      moves.push(() => {
+        output.appendLeft(callback.start, name);
+        output.prependRight(callback.start, `const ${name} = `);
+        output.appendLeft(callback.end, ';\n');
+        output.move(callback.start, callback.end, start);
+      });
     }
 
     // Nested functions have their own lifetime. A query in one should stay there.
@@ -670,7 +682,7 @@ export async function optimizeSystems(
    * the code uses of the record. The receiver can be anything with a get, which that function finds
    * out when it runs.
    */
-  function read(call: ESTree.CallExpression) {
+  function readEntity(call: ESTree.CallExpression) {
     const { callee, arguments: args } = call;
     if (
       projected.has(call as unknown as Node) ||
@@ -829,7 +841,7 @@ export async function optimizeSystems(
   }
 
   /** Optimizes a function that is given a world: a system, a set of actions or a plain function. */
-  function optimize(run: Run, isSystem: boolean, start: number) {
+  function optimize(run: Run, isSystem: boolean, start: number, lazy = false) {
     const world = worldOf(run);
     // Direct eval cannot be proven safe by identifier resolution.
     if (!world || /\beval\b/.test(text(run))) return;
@@ -838,12 +850,12 @@ export async function optimizeSystems(
     walk(run.body as unknown as Node, {
       enter(node) {
         if (on.spawns && node.type === 'CallExpression')
-          spawn(node as unknown as ESTree.CallExpression, world, start);
+          spawn(node as unknown as ESTree.CallExpression, world, start, lazy);
       },
     });
     // Neither can lexical receiver state, once a callback moves out of the system.
     if (isSystem && !/\b(this|super|arguments)\b|new\s*\.\s*target/.test(text(run)))
-      system(run, world, start);
+      system(run, world, start, lazy);
   }
 
   /**
@@ -878,9 +890,7 @@ export async function optimizeSystems(
   for (const statement of program.body) {
     const declaration = declared(statement as unknown as Node);
     if (declaration?.id && takesWorld(declaration, declaration.id.name)) {
-      hoisted = true;
-      optimize(declaration as unknown as Run, true, statement.start);
-      hoisted = false;
+      optimize(declaration as unknown as Run, true, statement.start, true);
     }
     if (
       statement.type === 'ExportDefaultDeclaration' &&
@@ -909,17 +919,18 @@ export async function optimizeSystems(
   // Neither of these has to know the world, so every function in the module can use them. What
   // they call is made where its traits are ready. A use that can run before that is left as written.
   if (!/\beval\b/.test(output.original)) {
-    cycles = early.size > 0 && !(await importsLeaves(context, id, program, watch));
+    cycles = early.size > 0 && !(await importsLeaves(await leadsOf(context, id, program), read));
     walk(ast, {
       enter(node) {
         if (node.type !== 'CallExpression') return;
-        if (on.entities) read(node as unknown as ESTree.CallExpression);
+        if (on.entities) readEntity(node as unknown as ESTree.CallExpression);
         if (on.targets) queryByTarget(node as unknown as ESTree.CallExpression);
         if (on.lookups) lookupOwners(node as unknown as ESTree.CallExpression);
       },
     });
   }
   writeKernels(output, kernels, prefix, totals, parents);
+  for (const move of moves) move();
   if (helpers.size) {
     const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
     output.prepend(`import { ${names.join(', ')} } from "koota";\n`);

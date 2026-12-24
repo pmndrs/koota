@@ -5,9 +5,10 @@ import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
-import { parseSync, type ESTree, type Plugin } from 'vite';
+import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
 import { kootaImports } from './imports.ts';
-import type { Optimizations } from './optimize.ts';
+import type { Optimizations } from './compiler/compiler.ts';
+import type { Source } from './compiler/sources.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -64,6 +65,10 @@ export function koota({
   const activeModules = new Map<string, 'startup' | 'live'>();
   // The other files each module's compiled code was read from, in the dev server.
   const readFrom = new Map<string, Set<string>>();
+  // That code as it was last written for each of those modules.
+  const written = new WeakMap<EnvironmentModuleNode, string>();
+  // Each of those files as it was read, kept until the file changes.
+  const sources = new Map<string, Promise<Source | undefined>>();
   return {
     name: 'koota',
     apply: optimize ? undefined : 'serve',
@@ -97,7 +102,13 @@ export function koota({
         return createRequire(import.meta.url).resolve('#koota-vite-client');
     },
     watchChange(id, { event }) {
-      if (event === 'delete') activeModules.delete(id);
+      if (event === 'delete') {
+        activeModules.delete(id);
+        readFrom.delete(id);
+      }
+      // A file that comes or goes can change where an import of another file leads.
+      if (event === 'update') sources.delete(id);
+      else sources.clear();
       // A module is compiled again when a file its code was read from changes. The dev server
       // would only patch the old code when the module imports that file.
       if (this.environment.mode !== 'dev') return;
@@ -107,23 +118,43 @@ export function koota({
         if (mod) graph.invalidateModule(mod);
       }
     },
-    // A self-accepted module runs before Vite calls its accept handler. Stop startup
-    // edits here so only clients running this module can decide when to restart.
-    hotUpdate({ modules }) {
-      const startup = modules.filter((mod) => mod.id && activeModules.get(mod.id) === 'startup');
-      if (!startup.length) return;
-      for (const mod of startup)
+    async hotUpdate({ file, modules }) {
+      // A module whose code was read from the changed file is compiled again here. It goes to
+      // the page when the code came out different, as if it had been saved itself. The page
+      // would otherwise keep running code compiled for what the file used to say.
+      const graph = this.environment.moduleGraph;
+      const readers: EnvironmentModuleNode[] = [];
+      for (const [reader, files] of readFrom) {
+        const mod = files.has(file) && graph.getModuleById(reader);
+        if (mod) readers.push(mod);
+      }
+      const differs = await Promise.all(
+        readers.map(async (mod) => {
+          const before = written.get(mod);
+          await this.environment.transformRequest(mod.url).catch(() => {});
+          return written.get(mod) !== before;
+        })
+      );
+      const all = new Set([...modules, ...readers.filter((_, index) => differs[index])]);
+      // A self-accepted module runs before Vite calls its accept handler. Stop startup
+      // edits here so only clients running this module can decide when to restart.
+      for (const mod of all) {
+        if (!mod.id || activeModules.get(mod.id) !== 'startup') continue;
         this.environment.hot.send({ type: 'custom', event: `koota:world:${mod.id}` });
-      return modules.filter((mod) => !startup.includes(mod));
+        all.delete(mod);
+      }
+      return [...all];
     },
     async transform(code, id, options) {
       const file = id.split('?')[0];
       if (options?.ssr || file.includes('/node_modules/') || !/\.[cm]?[jt]sx?$/.test(file)) return;
+      // An edit can leave the module with nothing to compile.
+      readFrom.delete(id);
       const hmr = this.environment.mode === 'dev' && this.environment.config.server.hmr !== false;
       // An edit can remove the last subscription from a module.
       const active = activeModules.has(id);
       // A function can use the traits and relations of another module without naming koota.
-      const uses = optimize && /\.(?:get|query|queryFirst|lookupAll)\(/.test(code);
+      const uses = optimize && /\.(?:get|query|queryFirst|lookupAll|spawn)\(/.test(code);
       if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
 
       const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
@@ -132,17 +163,20 @@ export function koota({
       let scope = '__koota';
       while (code.includes(scope)) scope += '_';
       if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
-        const { optimizeSystems } = await import('./optimize.ts');
+        const { optimizeSystems, readSource } = await import('./compiler/compiler.ts');
         // The dev server takes a watched file for an import and would send its edits here as if
         // this module imported it, so there the files are kept for watchChange.
         const files = new Set<string>();
         const serve = this.environment.mode === 'dev';
         if (serve) readFrom.set(id, files);
-        const watch = (file: string) => {
+        const read = (file: string) => {
           if (serve) files.add(file);
           else this.addWatchFile(file);
+          let source = sources.get(file);
+          if (!source) sources.set(file, (source = readSource(this, file)));
+          return source;
         };
-        await optimizeSystems(this, id, program, output, scope, imports, on, watch);
+        await optimizeSystems(this, id, program, output, scope, imports, on, read);
       }
       if (hmr) {
         // TypeScript and framework transforms may have moved the call before this plugin runs.
@@ -184,8 +218,12 @@ export function koota({
         );
         if (kind) activeModules.set(id, kind);
       }
-      if (output.hasChanged())
-        return { code: output.toString(), map: output.generateMap({ hires: true }) };
+      const text = output.toString();
+      if (this.environment.mode === 'dev' && readFrom.has(id)) {
+        const mod = this.environment.moduleGraph.getModuleById(id);
+        if (mod) written.set(mod, text);
+      }
+      if (output.hasChanged()) return { code: text, map: output.generateMap({ hires: 'boundary' }) };
     },
   };
 }

@@ -81,7 +81,10 @@ export function readKernel(
   marked: boolean,
   scope: Scope
 ): Kernel | undefined {
+  // A body that is one expression ends where other rewrites write, so it has no text of its own
+  // to copy. It is left to the callback.
   if (callback.type !== 'ArrowFunctionExpression' || callback.async) return;
+  if (callback.body.type !== 'BlockStatement') return;
   const { parents, variables, prefix, projected } = scope;
   const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
   /** The place of each trait of the walk, which a read by entity looks its trait up in. */
@@ -492,8 +495,7 @@ export function writeKernels(
       if (last >= 0) hoists.push(`${name} = ${source}`);
       holds.push(last < 0 ? `${source} === 0` : `${source} > ${last}`);
     }
-    const work = copy.slice(body.start, body.end);
-    const step = body.type === 'BlockStatement' ? work : `{ (${work}); }`;
+    const step = copy.slice(body.start, body.end);
     const row = `${prefix}row`;
     const taken = kernel.taken.map((take) =>
       typeof take === 'string'

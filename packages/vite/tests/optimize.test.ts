@@ -974,6 +974,36 @@ it('keeps a kernel on the stored columns while its body spawns, removes and dest
   expect(results[1]).toEqual(results[0]);
 });
 
+it('walks with a callback that is one expression', async () => {
+  const { app } = await compile(
+    `
+    import {system, type Entity} from 'koota'
+    import {Position, Velocity} from './traits'
+    export {Position, Velocity}
+    let leader: Entity
+    export const step = system((world) => {
+      world.query(Position, Velocity).each((p, v) => p.x += v.x)
+    })
+    export const follow = system((world, entity: Entity) => {
+      leader = entity
+      world.query(Position).each((p) => p.x = leader.get(Velocity)!.x)
+    })
+  `,
+    `
+    import {trait} from 'koota'
+    export const Position = trait({x: 0})
+    export const Velocity = trait({x: 2})
+  `
+  );
+  const world = core.createWorld();
+  const entity = world.spawn(app.Position, app.Velocity);
+  app.step(world);
+  expect(entity.get(app.Position)).toEqual({ x: 2 });
+  app.follow(world, world.spawn(app.Velocity({ x: 5 })));
+  expect(entity.get(app.Position)).toEqual({ x: 5 });
+  world.destroy();
+});
+
 it('turns single optimizations off by name', async () => {
   const source = `
     import {system,trait,relation,identifier} from 'koota'

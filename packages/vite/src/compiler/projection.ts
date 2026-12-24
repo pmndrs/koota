@@ -7,6 +7,7 @@ import { leanElements } from './elements.ts';
 
 type Parents = WeakMap<Node, Node>;
 
+/** Whether the code only takes the value at a node, so a copy serves it as well as the field. */
 export function readPosition(node: Node, parents: Parents) {
   const parent = parents.get(node);
   switch (parent?.type) {
@@ -51,6 +52,7 @@ function visible(variable: Variable, at: Reference) {
   return false;
 }
 
+/** Whether a pattern takes plain values out of a record, each under a name of its own. */
 export function destructuresScalars(node: Node, info: Definition) {
   return (
     node.type === 'ObjectPattern' &&
@@ -290,6 +292,11 @@ type Analysis = {
   projected: WeakSet<Node>;
 };
 
+/**
+ * Reads a walk's callback against the terms of its query, which say what each parameter holds.
+ * A read by entity of a trait of the walk becomes a read of the callback's own record, and a
+ * term the callback only reads is noted as an input. Says whether the body changed.
+ */
 export function projectReads(
   output: MagicString,
   callback: ESTree.ArrowFunctionExpression | ESTree.Function,

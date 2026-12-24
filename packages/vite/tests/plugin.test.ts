@@ -156,6 +156,49 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('sends a system to the page again when a change to its traits reaches its code', async () => {
+    const body = (schema: string) =>
+      `import { trait } from 'koota'\nexport const P = trait(${schema})`;
+    writeFileSync(join(root, 'body.ts'), body('{ x: 0, y: 0 }'));
+    writeFileSync(
+      join(root, 'drift.ts'),
+      `import { system } from 'koota'
+       import { P } from './body'
+       export const drift = system(world => {
+         world.query(P).each((p) => { p.x += p.y })
+       })`
+    );
+    // The test reports each change itself, so one change is one update.
+    const server = await createServer({
+      ...config,
+      dev: { preTransformRequests: false },
+      server: { middlewareMode: true, ws: false, watch: null },
+    });
+    try {
+      const file = (await server.pluginContainer.resolveId('/body.ts'))!.id;
+      const sent: string[][] = [];
+      server.environments.client.hot.send = (payload: unknown) => {
+        const { type, updates } = payload as { type: string; updates?: { path: string }[] };
+        if (type === 'update') sent.push(updates!.map((update) => update.path));
+      };
+      await server.transformRequest('/body.ts');
+      await server.transformRequest('/drift.ts');
+      const edit = async (schema: string) => {
+        const before = sent.length;
+        writeFileSync(file, body(schema));
+        server.watcher.emit('change', file);
+        await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(before + 1);
+        return sent[before];
+      };
+      // Another default leaves the system's code as it is, so only the trait goes to the page.
+      expect(await edit('{ x: 1, y: 0 }')).toEqual(['/body.ts']);
+      // The system was compiled to read y from a column, which is gone.
+      expect(await edit('{ x: 1 }')).toEqual(['/body.ts', '/drift.ts']);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('keeps a top-level const in an optimized build', async () => {
     for (const optimize of [false, true]) {
       const result = await build({

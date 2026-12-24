@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseSync, type ESTree, type Rolldown } from 'vite';
-import { kootaImports } from './imports.ts';
+import { kootaImports } from '../imports.ts';
+import { importsLeaves, lead, type ReadSource } from './sources.ts';
 
 export type Definition = {
   kind: string;
@@ -220,66 +221,16 @@ function stored(
   return { kind, keys, fields, tuples, typed, open, objects, tag };
 }
 
-/** Whether a module imports only packages and passes nothing on from another file. */
-async function importsPackages(context: Rolldown.PluginContext, id: string, program: ESTree.Program) {
-  const leaf = await Promise.all(
-    program.body.map(async (item) => {
-      if (item.type === 'ExportAllDeclaration') return false;
-      if (item.type === 'ExportNamedDeclaration') return !item.source;
-      if (item.type !== 'ImportDeclaration' || item.importKind === 'type') return true;
-      if (item.source.value === 'koota') return true;
-      const dependency = await context.resolve(item.source.value, id);
-      return !!dependency && (!!dependency.external || dependency.id.includes('/node_modules/'));
-    })
-  );
-  return !leaf.includes(false);
-}
-
-/**
- * Whether nothing a module imports can import it back, since each import is a package or a file
- * that imports only packages. Such a module has run before any module that imports it.
- */
-export async function importsLeaves(
-  context: Rolldown.PluginContext,
-  id: string,
-  program: ESTree.Program,
-  watch: (file: string) => void
-) {
-  const leaves = await Promise.all(
-    program.body.map(async (node) => {
-      if (!('source' in node) || !node.source) return true;
-      // A file read as it is written can import a type, which is gone before it runs.
-      if (node.type === 'ImportDeclaration' && node.importKind === 'type') return true;
-      const source = node.source.value;
-      if (source === 'koota' || source.startsWith('koota/')) return true;
-      const resolved = await context.resolve(source, id);
-      if (!resolved) return false;
-      if (resolved.external || resolved.id.includes('/node_modules/')) return true;
-      if (!/\.[cm]?[jt]sx?$/.test(resolved.id)) return false;
-      watch(resolved.id);
-      try {
-        const code = await readFile(resolved.id, 'utf8');
-        const lang = resolved.id.endsWith('x') ? 'tsx' : 'ts';
-        return await importsPackages(context, resolved.id, context.parse(code, { lang }));
-      } catch {
-        return false;
-      }
-    })
-  );
-  return !leaves.includes(false);
-}
-
 /**
  * Follow a direct relative import to its declaration. Restrict this to modules that nothing they
  * import can import back, so lifting a reference never reads through a cycle. A re-export or a
- * mutable binding stays dynamic. Each file read is passed to watch, since what is found there
- * holds until the file changes.
+ * mutable binding stays dynamic.
  */
 export async function importedDefinitions(
   context: Rolldown.PluginContext,
   id: string,
   program: ESTree.Program,
-  watch: (file: string) => void
+  read: ReadSource
 ) {
   const result = new Map<string, Definition>();
   await Promise.all(
@@ -290,25 +241,11 @@ export async function importedDefinitions(
         !node.specifiers.some((spec) => spec.type === 'ImportSpecifier')
       )
         return;
-      const resolved = await context.resolve(node.source.value, id);
-      if (
-        !resolved ||
-        resolved.external ||
-        !/\.[cm]?[jt]sx?$/.test(resolved.id) ||
-        resolved.id.includes('/node_modules/')
-      )
-        return;
-      let source: ESTree.Program;
-      watch(resolved.id);
-      try {
-        const code = await readFile(resolved.id, 'utf8');
-        if (!code.includes('koota')) return;
-        source = context.parse(code, { lang: resolved.id.endsWith('x') ? 'tsx' : 'ts' });
-      } catch {
-        // Virtual modules and custom source formats have no plain declaration to inspect.
-        return;
-      }
-      if (!(await importsLeaves(context, resolved.id, source, watch))) return;
+      const file = await lead(context, id, node.source.value);
+      if (typeof file !== 'string') return;
+      const found = await read(file);
+      if (!found?.code.includes('koota') || !(await importsLeaves(found.leads, read))) return;
+      const source = found.program;
       const imports = kootaImports(source);
       const functions = namedFunctions(source);
       for (const item of source.body) {

@@ -34,10 +34,11 @@ export function leanElements(
   }
 }
 
-/** The uses of a name that is never given another value. */
+/** The uses of a name that is given one value and never another. A var can be declared twice. */
 function uses(name: Node, { variables }: Scope) {
   const variable = variables.get(name);
-  if (!variable || variable.references.some((ref) => ref.isWrite() && !ref.init)) return [];
+  if (variable?.defs.length !== 1 || variable.references.some((ref) => ref.isWrite() && !ref.init))
+    return [];
   return variable.references.filter((ref) => !ref.isWrite()).map((ref) => ref.identifier as Node);
 }
 
