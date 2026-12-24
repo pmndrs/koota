@@ -1,4 +1,5 @@
 import { createOwnQuery } from './query/query';
+import { eachColumns } from './query/view';
 import { createTargetQuery } from './relation/target-query';
 import { createEntityReader } from './storage/entity-reader';
 import { readsCopies } from './storage/schema';
@@ -13,5 +14,6 @@ export const $compiler = {
   createOwnQuery,
   createSpawner,
   createTargetQuery,
+  eachColumns,
   readsCopies,
 };

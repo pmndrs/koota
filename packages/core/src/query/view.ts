@@ -176,6 +176,37 @@ function eachLists(
 }
 
 /**
+ * Walks a view with a kernel when its selection is whole columns nobody observes, and with the
+ * callback otherwise. The two do the same work. The kernel is the callback written as a loop over
+ * the rows of one run, against the columns tables() hands out.
+ */
+export function eachColumns(view: View, callback: Callback, kernel: Callback) {
+  if (view instanceof RowView) {
+    const { ctx, binding, pool, query } = view;
+    const buffers = takeIterationBuffers(pool, binding);
+    const layout = ensureSelectionLayout(query, binding);
+    const iterators = buffers.iterators!;
+    if (
+      iterators.bindColumns !== undefined &&
+      layout.packed &&
+      binding.untracked === ctx.trackingRevision
+    ) {
+      if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
+      beginDefer(ctx);
+      const runs = layout.runs;
+      if (runs !== null) {
+        const walk = (buffers.columns ??= iterators.bindColumns(buffers, binding.stores));
+        guardWalk(walk, ctx, kernel, runs, buffers);
+      }
+      endRowWalk(ctx, buffers);
+      return view;
+    }
+    pool.walkDepth--;
+  }
+  return view.each(callback);
+}
+
+/**
  * The view of a query that keeps no list. Its matches are rows of its archetypes. A reader that
  * needs a sequence, such as for...of or toArray, reads the query's sequence view, which is an
  * ordered view with nothing to sort by.

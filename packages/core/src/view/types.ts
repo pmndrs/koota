@@ -372,6 +372,11 @@ export type ViewIterators = {
    * trait is stored by entity id.
    */
   bindPages: ((buffers: IterationBuffers, stores: unknown[]) => PagedWalk) | undefined;
+  /**
+   * Makes the walk that hands a kernel the columns of each run. Undefined unless every selected
+   * trait is a schema trait the query requires in its tables.
+   */
+  bindColumns: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
 };
 
 export type IteratorCache = {
@@ -391,6 +396,8 @@ export type IterationBuffers = {
   denseTracked: DenseWalk<number> | undefined;
   /** The walk by page of entity ids, bound like the counted walkers. */
   paged: PagedWalk | undefined;
+  /** The walk that hands a kernel the columns of each run, bound like the counted walkers. */
+  columns: DenseWalk<void> | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

@@ -13,6 +13,7 @@ import {
 } from './definitions.ts';
 import { projectReads, readPosition, type Needs } from './projection.ts';
 import type { kootaImports } from './imports.ts';
+import { readKernel, writeKernels, type Kernel } from './kernels.ts';
 import { inspectGet } from './reads.ts';
 import { literalFields } from './spawns.ts';
 
@@ -56,6 +57,7 @@ export async function optimizeSystems(
   /** The terms whose walks only read them, each with what that takes its fields for. */
   const inputs = new Map<ESTree.Argument, Needs>();
   const positional = new WeakSet<object>();
+  const kernels: Kernel[] = [];
   const parents = new WeakMap<Node, Node>();
   walk(ast, {
     enter(node, parent) {
@@ -255,7 +257,6 @@ export async function optimizeSystems(
       const names = [...(fields?.keys() ?? [])].map((name) => JSON.stringify(name));
       terms.push(`[${[trait.name, ...names].join(', ')}]`);
     }
-    const [first] = traits;
     const key = `${helper('$compiler')}.createSpawner(${terms.join(', ')})`;
     let from = call.start;
     let code = `${liftTo(start, key)}(${text(callee.object)}`;
@@ -461,6 +462,16 @@ export async function optimizeSystems(
       const scope = scopes.acquire(callback as unknown as Node);
       if (!scope) return;
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
+      // A walk written out with its query can also run as a loop over columns.
+      const kernel =
+        operation === 'each' && direct && owned
+          ? readKernel(callback, projection(source.arguments), known, parents, variables, prefix)
+          : undefined;
+      if (kernel) {
+        output.appendLeft(call.start, `${helper('$compiler')}.eachColumns(`);
+        output.overwrite(source.end, callback.start, ', ');
+        kernels.push(kernel);
+      }
       // Only a walk of a query has its body changed. A selection is read for its inputs alone.
       if (operation === 'each' && (direct || owned))
         projectReads(output, callback, projection(source.arguments), analysis, {
@@ -490,6 +501,7 @@ export async function optimizeSystems(
         )
       )
         return;
+      if (kernel) kernel.lift = (value) => lift(value, call.start);
       const name = prefix + sequence++;
       if (hoisted) {
         // The callback stays where it is and is made by the first call.
@@ -730,6 +742,7 @@ export async function optimizeSystems(
       },
     });
   }
+  writeKernels(output, kernels, prefix);
   if (helpers.size) {
     const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
     output.prepend(`import { ${names.join(', ')} } from "koota";\n`);

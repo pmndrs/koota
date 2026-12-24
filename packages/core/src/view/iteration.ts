@@ -2,6 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/row-pages';
+import { getArchetypeColumns } from '../archetype/rows';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
@@ -97,6 +98,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let tabled = false;
   let paged = false;
   let givesRow = false;
+  // Whether every walked trait is read and written through a cursor.
+  let cursored = true;
 
   // Whether each walked trait is only read, in trait order.
   const reads: boolean[] = [];
@@ -156,6 +159,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
 
     // The callback holds the stored value itself and cannot replace it, so there is nothing to
     // write back. A value mutated in place is the same reference, so its snapshot is compared.
+    cursored = false;
     if (packed) {
       table.push(packed.column);
       read.push(packed.read);
@@ -409,6 +413,32 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       ${written}
     }
   }`;
+  // A selection of whole columns can also be handed to a kernel, which is the loop over the rows
+  // of one run written against the columns themselves. It is called once for a run, so nothing
+  // rests on V8 inlining a callback into the walk.
+  const columnar =
+    rowed &&
+    marks === null &&
+    requiredTables &&
+    cursored &&
+    traits.length > 0 &&
+    table.length === traits.length &&
+    projection.every(
+      (part) => typeof part === 'function' || part.type === 'read' || part.type === 'self'
+    );
+  const columns = `function bind_columns(buffers, stores) {
+    var walked = buffers.binding.written, held = buffers.binding.instances;
+    ${traits.map((_, j) => `var p${j} = stores[${j}][$pages];`).join(' ')}
+    return function columns(ctx, kernel, runs) {
+      var first = 0, tables = ctx.archetypes.byId;
+      for (var r = 0; r < runs.length; r += 3) {
+        var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
+        kernel(${traits.map((_, j) => `p${j}[pg] ?? getArchetypeColumns(held[${j}], pg)`).join(', ')}, start, start + end - first, tables[pg].entities);
+        first = end;
+      }
+      ${written}
+    }
+  }`;
   const bound = (kind: CursorKind) =>
     `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
   // A callback that throws ends the walk, and so does a subscriber told of a world trait.
@@ -471,12 +501,14 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'commitAtomicGlobal',
     '$pages',
     'createPage',
+    'getArchetypeColumns',
     `
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   ${rowed ? dense('plain') + dense('write') : ''}
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
+  ${columnar ? columns : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -485,6 +517,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     bind: ${rowed ? 'bind_plain' : 'undefined'},
     ranged: ${rowed},
     bindPages: ${byPage ? 'bind_pages' : 'undefined'},
+    bindColumns: ${columnar ? 'bind_columns' : 'undefined'},
   };`
   )(
     accessors,
@@ -504,7 +537,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     commitGlobal,
     commitAtomicGlobal,
     $pages,
-    createPage
+    createPage,
+    getArchetypeColumns
   ) as ViewIterators;
 }
 
@@ -789,6 +823,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     dense: undefined,
     denseTracked: undefined,
     paged: undefined,
+    columns: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],
@@ -846,6 +881,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   buffers.dense = undefined;
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
+  buffers.columns = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {

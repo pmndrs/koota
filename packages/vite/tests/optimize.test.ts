@@ -639,3 +639,89 @@ it('gives each walk written out with its query a query of its own', async () => 
     world.destroy();
   }
 });
+
+it('runs a walk of whole columns as a loop over them', async () => {
+  const source = `
+    import {system,trait,f32} from 'koota'
+    export const P=trait({x:0,y:0,xy:f32([0,0])}), V=trait({x:1,y:2}), Tag=trait()
+    export const step=system((world,delta)=>{
+      let moved=0
+      world.query(P,V).each((p,v)=>{
+        if(v.x>4) return
+        p.x+=v.x*delta
+        p.y=p.x+v.y
+        p.xy.$1+=p.xy.at(0)+1
+        p.xy.$0=v.x
+        moved++
+      })
+      world.query(P,Tag,V).each(p=>{p.y-=1})
+      return moved
+    })
+  `;
+  // Counts the tables handed to kernels.
+  const { eachColumns } = core.$compiler;
+  let tables = 0;
+  core.$compiler.eachColumns = (view, callback, kernel) =>
+    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel(...columns)));
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(2);
+    const world = core.createWorld();
+    const entities = [];
+    for (let i = 0; i < 6; i++) {
+      const velocity = app.V({ x: i, y: i });
+      entities.push(i % 2 ? world.spawn(app.P, velocity) : world.spawn(app.P, app.Tag, velocity));
+    }
+    const counts = [app.step(world, 2), app.step(world, 2)];
+    // The first walk of a view goes by its callback. The next walks two tables and then one.
+    expect(tables).toBe(enabled ? 3 : 0);
+    // A walk someone observes runs the callback, which reports each write.
+    let changes = 0;
+    world.onChange(app.P, () => changes++);
+    counts.push(app.step(world, 2));
+    expect(tables).toBe(enabled ? 3 : 0);
+    results.push([counts, changes, entities.map((entity) => entity.get(app.P))]);
+    world.destroy();
+  }
+  core.$compiler.eachColumns = eachColumns;
+  expect(results[0][0]).toEqual([5, 5, 5]);
+  expect(results[0][1]).toBe(8);
+  expect(results[1]).toEqual(results[0]);
+});
+
+it('keeps a kernel on the stored columns while its body spawns, removes and destroys', async () => {
+  const source = `
+    import {system,trait,f32} from 'koota'
+    export const P=trait({x:f32(0),y:0}), V=trait({x:1}), Tag=trait()
+    const grow=(world,n)=>{for(let i=0;i<n;i++) world.spawn(P({x:100}),V)}
+    export const step=system((world,doomed)=>{
+      let sum=0
+      world.query(P,V).each((p,v)=>{
+        p.x+=v.x
+        if(p.x===3) grow(world,5000)
+        if(p.x===4) { doomed.destroy(); world.query(Tag).remove(Tag) }
+        p.y+=p.x
+        sum+=p.x
+      })
+      return sum
+    })
+  `;
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) expect(code).toContain('.eachColumns(');
+    const world = core.createWorld();
+    const entities: core.Entity[] = [];
+    for (let i = 0; i < 40; i++) {
+      const position = app.P({ x: i % 5 });
+      entities.push(i % 2 ? world.spawn(position, app.V) : world.spawn(position, app.V, app.Tag));
+    }
+    const sums = [7, 8, 9].map((doomed) => app.step(world, entities[doomed]));
+    const records = entities.map((entity) => entity.isAlive() && entity.get(app.P));
+    results.push([sums, world.query(app.P).length, records]);
+    world.destroy();
+  }
+  expect(results[0][1]).toBeGreaterThan(5000);
+  expect(results[1]).toEqual(results[0]);
+});
