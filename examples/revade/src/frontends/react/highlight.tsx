@@ -1,7 +1,9 @@
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { Entity } from 'koota';
 import { IsDevtoolsHovered, IsDevtoolsHovering, IsDevtoolsSelected } from 'koota/devtools/react';
 import { useTag, useWorld } from 'koota/react';
-import { DoubleSide } from 'three';
+import { useRef } from 'react';
+import { DoubleSide, type Group } from 'three';
 
 /** Fades an entity back while another one is hovered in the devtools. */
 export function useHighlightOpacity(entity: Entity) {
@@ -11,20 +13,49 @@ export function useHighlightOpacity(entity: Entity) {
   return isHovering && !isHovered && !isSelected ? 0.15 : 1;
 }
 
-/**
- * Flat ring around an entity that is hovered or selected in the devtools. It lies in the play
- * plane facing the camera, and a selected entity also gets a translucent disc so it stays obvious
- * while the mouse moves on.
- */
+/** Points the devtools at the entity under the mouse, and opens it there when it is clicked. */
+export function pointAt(entity: Entity) {
+  return {
+    onPointerOver: (event: ThreeEvent<PointerEvent>) => {
+      // Only the nearest of the entities under the mouse is meant.
+      event.stopPropagation();
+      if (entity.isAlive()) entity.add(IsDevtoolsHovered);
+    },
+    onPointerOut: () => {
+      if (entity.isAlive()) entity.remove(IsDevtoolsHovered);
+    },
+    // Enemies move, so by the time the mouse is released it may be over another one.
+    onPointerDown: (event: ThreeEvent<PointerEvent>) => {
+      event.stopPropagation();
+      if (entity.isAlive()) entity.add(IsDevtoolsSelected);
+    },
+  };
+}
+
+/** Marks an entity that is hovered or selected in the devtools. */
 export function Highlight({ entity, radius }: { entity: Entity; radius: number }) {
   const isHovered = useTag(entity, IsDevtoolsHovered);
   const isSelected = useTag(entity, IsDevtoolsSelected);
   if (!isHovered && !isSelected) return null;
+  return <Ring radius={radius} isSelected={isSelected} />;
+}
+
+/**
+ * Flat ring in the play plane that faces the camera. A selected entity also gets a translucent
+ * disc so it stays obvious while the mouse moves on.
+ */
+function Ring({ radius, isSelected }: { radius: number; isSelected: boolean }) {
+  const group = useRef<Group>(null);
+
+  // The entity's group turns with it, so the ring turns back by as much to stay still.
+  useFrame(() => {
+    if (group.current) group.current.quaternion.copy(group.current.parent!.quaternion).invert();
+  });
 
   // Cyan and magenta sit far from the white, orange and red wireframes of the scene.
   const color = isSelected ? '#ff00ff' : '#00ffff';
   return (
-    <group scale={radius}>
+    <group ref={group} scale={radius}>
       <mesh>
         <ringGeometry args={[1.35, 1.55, 48]} />
         <meshBasicMaterial color={color} side={DoubleSide} toneMapped={false} />
