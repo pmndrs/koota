@@ -184,6 +184,30 @@ it.each(['production', 'development'])('reads what the code uses in %s', async (
   written.world.destroy();
 });
 
+it('reads the state of a machine', async () => {
+  const core = await import('@koota/core');
+  const source = `
+    import {machine, trait} from 'koota'
+    export const Idle=trait(), Moving=trait({speed:2, to:[1, 2]})
+    export const Motion=machine({states: {Idle, Moving}, initial: Idle})
+    export const speed=(e)=>e.get(Moving)?.speed
+    export const target=(e)=>{ const {to} = e.get(Moving); return to }
+    export const state=(e)=>e.get(Moving)
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const entity = world.spawn(app.Motion);
+    expect(app.speed(entity)).toBe(undefined);
+    expect(app.state(entity)).toBe(undefined);
+    app.Motion.enter(entity, app.Moving({ speed: 3 }));
+    expect(app.speed(entity)).toBe(3);
+    expect(app.target(entity)).toEqual([1, 2]);
+    expect(app.state(entity)).toEqual({ speed: 3, to: [1, 2] });
+    world.destroy();
+  }
+});
+
 it('leaves a read as written where it can run before its reader is made', async () => {
   const core = await import('@koota/core');
   const files = {

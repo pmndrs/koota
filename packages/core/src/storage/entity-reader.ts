@@ -23,7 +23,8 @@ type Reader = (entity: Entity) => unknown;
  * throws or answers as it would without the plugin: a receiver that is no entity, a trait no world
  * uses yet and an entity that lacks the trait. When the code takes undefined for an entity that
  * lacks the trait, that is common enough to answer here. Every build reads this way, and
- * assertions add the check of the entity that get makes.
+ * assertions add the check of the entity that get makes. A state of a machine has a store in each
+ * world and none on the trait, so it is always read as written.
  *
  * The stores are read from the trait on each call, since the reader is made before any world
  * registers the trait and a world can move the trait later. Each reader is a function of its own,
@@ -94,7 +95,7 @@ export function createEntityReader(
         }
       }
       ${single ? '' : `if (store !== undefined) { ${copy('store')} }`}
-      ${optional ? 'if (mask.users !== 0) return undefined;' : ''}
+      ${optional ? 'if (mask.users !== 0 && (sparse !== undefined || tables !== undefined)) return undefined;' : ''}
       return written(entity);
     };`
   )(
