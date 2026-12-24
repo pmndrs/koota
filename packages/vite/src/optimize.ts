@@ -79,6 +79,8 @@ export async function optimizeSystems(
   const inputs = new Map<ESTree.Argument, Needs>();
   const positional = new WeakSet<object>();
   const kernels: Kernel[] = [];
+  /** The running totals kept in a field, which a kernel can keep in a local while it runs. */
+  const totals = new Map<Variable, string>();
   const parents = new WeakMap<Node, Node>();
   walk(ast, {
     enter(node, parent) {
@@ -484,9 +486,19 @@ export async function optimizeSystems(
       const scope = scopes.acquire(callback as unknown as Node);
       if (!scope) return;
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
-      // A walk written out with its query can also run as a loop over columns.
+      // Only a walk of a query has its body changed. A selection is read for its inputs alone.
+      if (operation === 'each' && (direct || owned))
+        projectReads(output, callback, projection(source.arguments), analysis, {
+          inputs: owned ? inputs : undefined,
+          shared: !direct || !on.entities,
+          elements: on.tuples,
+        });
+      // A walk can also run as a loop over columns, off a view kept under a name as well. This
+      // comes after the reads by entity are settled, which a kernel takes over.
       const kernel =
-        on.columns && operation === 'each' && direct && owned
+        on.columns &&
+        operation === 'each' &&
+        /^\s*\.\s*each\s*\(\s*$/.test(output.original.slice(callee.object.end, callback.start))
           ? readKernel(
               callback,
               projection(source.arguments),
@@ -495,23 +507,16 @@ export async function optimizeSystems(
                 term.type === 'CallExpression' && imports.name(term.callee) === 'Global'
                   ? handed(term)
                   : undefined,
-              { parents, variables, prefix }
+              { parents, variables, prefix, projected }
             )
           : undefined;
       if (kernel) {
         kernel.length = (term, field) =>
           lift(`${helper('$compiler')}.columnLength(${text(term)}, ${JSON.stringify(field)})`);
         output.appendLeft(call.start, `${helper('$compiler')}.eachColumns(`);
-        output.overwrite(source.end, callback.start, ', ');
+        output.overwrite(callee.object.end, callback.start, ', ');
         kernels.push(kernel);
       }
-      // Only a walk of a query has its body changed. A selection is read for its inputs alone.
-      if (operation === 'each' && (direct || owned))
-        projectReads(output, callback, projection(source.arguments), analysis, {
-          inputs: owned ? inputs : undefined,
-          shared: !direct || !on.entities,
-          elements: on.tuples,
-        });
       if (
         on.queries &&
         on.entities &&
@@ -570,8 +575,11 @@ export async function optimizeSystems(
       for (const statement of run.body.body) {
         if (statement.type !== 'VariableDeclaration' || statement.kind !== 'let') continue;
         const variable = variables.get(statement.declarations[0].id);
-        if (variable)
-          optimizeAccumulator(output, variable, parents, walks, positional, prefix + 'Sum');
+        if (
+          variable &&
+          optimizeAccumulator(output, variable, parents, walks, positional, prefix + 'Sum')
+        )
+          totals.set(variable, prefix + 'Sum');
       }
     }
   }
@@ -778,7 +786,7 @@ export async function optimizeSystems(
       },
     });
   }
-  writeKernels(output, kernels, prefix);
+  writeKernels(output, kernels, prefix, totals, parents);
   if (helpers.size) {
     const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
     output.prepend(`import { ${names.join(', ')} } from "koota";\n`);

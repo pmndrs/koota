@@ -51,7 +51,7 @@ function visible(variable: Variable, at: Reference) {
   return false;
 }
 
-function destructuresScalars(node: Node, info: Definition) {
+export function destructuresScalars(node: Node, info: Definition) {
   return (
     node.type === 'ObjectPattern' &&
     node.properties.length > 0 &&

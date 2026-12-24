@@ -24,7 +24,7 @@ it('shares keys but runs each query on the current world, with stable callbacks'
   `
   );
   expect(code.match(/\.createQuery\b/g)).toHaveLength(1);
-  expect(code).toMatch(/\.each\(__koota\d+\)/);
+  expect(code).toMatch(/eachColumns\(view, __koota\d+, /);
   const a = core.createWorld(),
     b = core.createWorld();
   const first = a.spawn(app.P, app.Velocity);
@@ -695,6 +695,51 @@ it('runs a walk of whole columns as a loop over them', async () => {
   }
   core.$compiler.eachColumns = eachColumns;
   expect(results[0][1]).toBe(14);
+  expect(results[1]).toEqual(results[0]);
+});
+
+it('runs a kernel with the entity, off a kept view and with a running total', async () => {
+  const source = `
+    import {system,trait,Self,R} from 'koota'
+    export const P=trait({x:0,xy:[1,2]}), V=trait({x:1,y:2}), Far=trait()
+    export const step=system(world=>{
+      let sum=0
+      let rows=0
+      world.query(P,Self,R(V)).each((p,entity,v)=>{
+        const {y}=entity.get(V)
+        p.x+=entity.get(V).x+y+entity.get(P).xy[1]+v.x
+        if(p.x>40&&!entity.has(Far)) entity.add(Far)
+        sum+=p.x
+      })
+      const moving=world.query(P,R(V))
+      moving.each((p,v)=>{ sum+=v.x; rows++ })
+      const same=moving.select(P).each(p=>{ p.xy.$0+=rows })
+      try { moving.each(p=>{ sum-=1; if(p.x>60) throw new Error('far') }) } catch {}
+      return [sum,rows,same!==moving]
+    })
+  `;
+  const { eachColumns } = core.$compiler;
+  let tables = 0;
+  core.$compiler.eachColumns = (view, callback, kernel) =>
+    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel!(...columns)));
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    if (enabled) {
+      expect(code.match(/\.eachColumns\(/g)).toHaveLength(4);
+      // The totals stay in locals and are written back however the loop ends.
+      expect(code).toMatch(/finally \{\s*sum\.\w+ = \w+;\s*\}/);
+    }
+    const world = core.createWorld();
+    const entities = [];
+    for (let i = 0; i < 6; i++) entities.push(world.spawn(app.P, app.V({ x: i, y: i })));
+    const steps = [];
+    for (let n = 0; n < 6; n++) steps.push(app.step(world));
+    expect(tables > 0).toBe(enabled);
+    results.push([steps, entities.map((entity) => [entity.get(app.P), entity.has(app.Far)])]);
+    world.destroy();
+  }
+  core.$compiler.eachColumns = eachColumns;
   expect(results[1]).toEqual(results[0]);
 });
 

@@ -427,13 +427,16 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       (part) =>
         typeof part === 'function' ||
         part.type === 'read' ||
+        part.type === 'self' ||
         part.type === 'global' ||
         part.type === 'globalRead' ||
         part.type === 'globalAbsent'
     );
-  // The kernel takes what the callback takes, with a table's columns where a record would be.
+  // The kernel takes what the callback takes, with a table's columns where a record would be
+  // and the entities of the table where the entity would be.
   let column = 0;
   const kernelArgs = projection.map((part, j) => {
+    if (typeof part !== 'function' && part.type === 'self') return 'ctx.archetypes.byId[pg].entities';
     if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
     const k = column++;
     return `kp${k}[pg] ?? getArchetypeColumns(held[${k}], pg)`;

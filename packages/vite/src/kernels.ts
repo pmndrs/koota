@@ -3,11 +3,15 @@ import type { Node } from 'estree';
 import type MagicString from 'magic-string';
 import type { ESTree } from 'vite';
 import type { Definition } from './definitions.ts';
+import { destructuresScalars, readPosition } from './projection.ts';
 
 /** A walk's callback that can also be written as a loop over columns. */
 export type Kernel = {
   callback: ESTree.ArrowFunctionExpression;
-  /** What the kernel takes in each place: a table's columns under a name, or what the callback takes. */
+  /**
+   * What the kernel takes in each place: a table's columns or its entities under a name, or what
+   * the callback takes.
+   */
   takes: (string | ESTree.Node)[];
   /** The columns read or written, by name, each with the place of its record and its field. */
   columns: Map<string, { place: number; field: string }>;
@@ -19,11 +23,13 @@ export type Kernel = {
   lengths: Map<string, { term: ESTree.Node; field: string; last: number }>;
   /**
    * What a callback takes out in its parameters, read at the top of each row as the callback
-   * reads it at each call: a value of a record, or the fields of a trait of the world.
+   * reads it at each call: a value of a record, the entity, or the fields of a trait of the world.
    */
   taken: (string | { pattern: ESTree.Node; from: string })[];
   /** What stands in the body where a column takes its place. */
   edits: { node: ESTree.Node; text: string }[];
+  /** The running totals the body adds to, each of which the kernel keeps in a local of its own. */
+  totals: Map<Variable, string>;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /** The source that asks a trait for the length of a field, which the trait knows once made. */
@@ -34,6 +40,8 @@ type Scope = {
   parents: WeakMap<Node, Node>;
   variables: WeakMap<object, Variable>;
   prefix: string;
+  /** The reads by entity that the plugin wrote as reads of the callback's own record. */
+  projected: WeakSet<Node>;
 };
 
 /**
@@ -47,6 +55,9 @@ type Scope = {
  * taken out into names of their own. A record the callback hands on, keeps under another name or
  * reads inside a nested function has no column to stand in for it, and the walk is then left as
  * written. A trait of the world is handed to the kernel as it is to the callback.
+ *
+ * Self is the entity at the row, which the kernel takes from the entities of the table. A value
+ * the callback reads by entity.get from a trait of the walk is the same value in its column.
  */
 export function readKernel(
   callback: ESTree.Node,
@@ -57,19 +68,25 @@ export function readKernel(
   scope: Scope
 ): Kernel | undefined {
   if (callback.type !== 'ArrowFunctionExpression' || callback.async) return;
-  const { parents, variables, prefix } = scope;
-  const places: ({ info: Definition; term: ESTree.Node } | undefined)[] = [];
+  const { parents, variables, prefix, projected } = scope;
+  const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
+  /** The place of each trait of the walk, which a read by entity looks its trait up in. */
+  const held = new Map<Definition, number>();
   for (const term of terms) {
     const info = known(term);
     if (!info) {
       const count = world(term);
       if (count === undefined) return;
       for (let i = 0; i < count; i++) places.push(undefined);
-    } else if (info.kind !== 'trait') return;
-    else if (info.tag === false && info.keys) places.push({ info, term });
-    else if (!info.tag) return;
+    } else if (info.kind === 'Self') places.push('self');
+    else if (info.kind !== 'trait') return;
+    else if (info.tag === false && info.keys) {
+      if (held.has(info)) return;
+      held.set(info, places.length);
+      places.push({ info, term });
+    } else if (!info.tag) return;
   }
-  if (!places.some(Boolean) || callback.params.length > places.length) return;
+  if (!held.size || callback.params.length > places.length) return;
 
   const kernel: Kernel = {
     callback,
@@ -78,25 +95,11 @@ export function readKernel(
     lengths: new Map(),
     taken: [],
     edits: [],
+    totals: new Map(),
   };
   const row = `${prefix}row`;
-  for (let place = 0; place < places.length; place++) {
-    const param = callback.params[place];
-    const held = places[place];
-    if (!held) {
-      // Nothing can follow a parameter that gathers the rest, so it never meets a kernel.
-      if (param?.type === 'RestElement') return;
-      if (param?.type === 'Identifier') kernel.takes.push(param);
-      else if (param && param.type !== 'ObjectPattern' && param.type !== 'ArrayPattern') return;
-      else {
-        kernel.takes.push(`${prefix}p${place}`);
-        if (param) kernel.taken.push({ pattern: param, from: `${prefix}p${place}` });
-      }
-      continue;
-    }
-    kernel.takes.push(`${prefix}p${place}`);
-    if (!param) continue;
-    const { info, term } = held;
+  /** The ways to read the record in a place as its columns. */
+  const record = (place: number, { info, term }: { info: Definition; term: ESTree.Node }) => {
     const column = (field: string) => {
       const name = `${prefix}c${place}_${field}`;
       kernel.columns.set(name, { place, field });
@@ -156,6 +159,103 @@ export function readKernel(
       }
       return true;
     };
+    /** What entity.get hands back, read for a value, for values by name or for an element. */
+    const got = (call: Node): boolean => {
+      const user = parents.get(call) as ESTree.Node | undefined;
+      if (user?.type === 'VariableDeclarator') {
+        if (!destructuresScalars(user.id as Node, info) || user.id.type !== 'ObjectPattern')
+          return false;
+        const reads: string[] = [];
+        for (const property of user.id.properties) {
+          if (property.type !== 'Property' || property.key.type !== 'Identifier') return false;
+          if (property.value.type !== 'Identifier') return false;
+          reads.push(`${property.value.name} = ${value(property.key.name)}`);
+        }
+        kernel.edits.push({ node: user, text: reads.join(', ') });
+        return true;
+      }
+      if (
+        user?.type !== 'MemberExpression' ||
+        (user.object as unknown) !== call ||
+        user.computed ||
+        user.optional ||
+        user.property.type !== 'Identifier'
+      )
+        return false;
+      const name = user.property.name;
+      const size = info.tuples?.get(name);
+      if (size === undefined) {
+        const text = readPosition(user as unknown as Node, parents) && value(name);
+        if (text) kernel.edits.push({ node: user, text });
+        return !!text;
+      }
+      const index = parents.get(user as unknown as Node) as ESTree.Node | undefined;
+      if (
+        index?.type !== 'MemberExpression' ||
+        (index.object as unknown) !== user ||
+        !index.computed ||
+        index.optional ||
+        index.property.type !== 'Literal' ||
+        typeof index.property.value !== 'number' ||
+        !Number.isInteger(index.property.value) ||
+        index.property.value < 0 ||
+        index.property.value >= size ||
+        !readPosition(index as unknown as Node, parents)
+      )
+        return false;
+      kernel.edits.push({ node: index, text: item(name, index.property.value)! });
+      return true;
+    };
+    return { value, tupled, tuple, named, got };
+  };
+
+  for (let place = 0; place < places.length; place++) {
+    const param = callback.params[place];
+    const at = places[place];
+    if (!at) {
+      // Nothing can follow a parameter that gathers the rest, so it never meets a kernel.
+      if (param?.type === 'RestElement') return;
+      if (param?.type === 'Identifier') kernel.takes.push(param);
+      else if (param && param.type !== 'ObjectPattern' && param.type !== 'ArrayPattern') return;
+      else {
+        kernel.takes.push(`${prefix}p${place}`);
+        if (param) kernel.taken.push({ pattern: param, from: `${prefix}p${place}` });
+      }
+      continue;
+    }
+    kernel.takes.push(`${prefix}p${place}`);
+    if (!param) continue;
+    if (at === 'self') {
+      if (param.type !== 'Identifier') return;
+      // The entity is read at a row only where the body still names it.
+      const uses = variables.get(param)?.references ?? [];
+      let read = 0;
+      for (const ref of uses) {
+        const callee = parents.get(ref.identifier as Node) as ESTree.Node | undefined;
+        if (
+          callee?.type !== 'MemberExpression' ||
+          (callee.object as unknown) !== ref.identifier ||
+          callee.computed ||
+          callee.property.type !== 'Identifier' ||
+          callee.property.name !== 'get'
+        )
+          continue;
+        const call = parents.get(callee as unknown as Node) as ESTree.Node | undefined;
+        // The plugin reads such a value off the callback's cursor, which a kernel has none of.
+        // Any other read by entity is a call the kernel makes as the callback does.
+        if (call?.type !== 'CallExpression' || !projected.has(call as unknown as Node)) continue;
+        const info = known(call.arguments[0]);
+        const index = info && held.get(info);
+        if (index === undefined) return;
+        const source = places[index] as { info: Definition; term: ESTree.Node };
+        if (!record(index, source).got(call as unknown as Node)) return;
+        read++;
+      }
+      if (read < uses.length) kernel.taken.push(`${param.name} = ${prefix}p${place}[${row}]`);
+      continue;
+    }
+    const { info } = at;
+    const { value, tupled, tuple, named } = record(place, at);
 
     if (param.type === 'ObjectPattern') {
       for (const property of param.properties) {
@@ -312,11 +412,32 @@ function position(name: string, size: number) {
  * Writes each kernel after its callback. This runs once every other change to the module is in,
  * and reads the body from a copy that has them, so the kernel names what the callback names.
  */
-export function writeKernels(output: MagicString, kernels: Kernel[], prefix: string) {
+export function writeKernels(
+  output: MagicString,
+  kernels: Kernel[],
+  prefix: string,
+  /** The running totals of the module, each with the field that holds it. */
+  totals: Map<Variable, string>,
+  parents: WeakMap<Node, Node>
+) {
   if (!kernels.length) return;
   const copy = output.clone();
-  for (const { edits } of kernels)
-    for (const { node, text } of edits) copy.overwrite(node.start, node.end, text);
+  for (const kernel of kernels) {
+    for (const { node, text } of kernel.edits) copy.overwrite(node.start, node.end, text);
+    // A total the body adds to stays in a local while the kernel runs. Nothing else can read it
+    // meanwhile, since only walks written in its own function reach it and a kernel holds none.
+    const { body } = kernel.callback;
+    for (const [variable] of totals) {
+      const uses = variable.references
+        .map((ref) => ref.identifier as Node)
+        .filter(({ range }) => range![0] >= body.start && range![1] <= body.end);
+      // A name written short in an object has had its key put back, which is left as it is.
+      if (!uses.length || uses.some((use) => parents.get(use)?.type === 'Property')) continue;
+      const local = `${prefix}t${kernel.totals.size}`;
+      kernel.totals.set(variable, local);
+      for (const { range } of uses) copy.overwrite(range![0], range![1], local);
+    }
+  }
   for (const kernel of kernels) {
     const { body } = kernel.callback;
     const takes = kernel.takes.map((take) =>
@@ -340,10 +461,20 @@ export function writeKernels(output: MagicString, kernels: Kernel[], prefix: str
         ? take
         : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
     );
+    const loop = `${prefix}rows: for (let ${row} = ${prefix}from; ${row} < ${prefix}to; ${row}++) ${
+      taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step
+    }`;
+    // A total is written back however the loop ends, as a callback leaves it when it throws.
+    const kept = [...kernel.totals].map(
+      ([variable, local]) => [local, `${variable.name}.${totals.get(variable)}`] as const
+    );
     const value = `(${[...takes, `${prefix}from`, `${prefix}to`].join(', ')}) => {
   ${hoists.length ? `const ${hoists.join(', ')};` : ''}
-  ${prefix}rows: for (let ${row} = ${prefix}from; ${row} < ${prefix}to; ${row}++) ${
-    taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step
+  ${
+    kept.length
+      ? `let ${kept.map(([local, field]) => `${local} = ${field}`).join(', ')};
+  try { ${loop} } finally { ${kept.map(([local, field]) => `${field} = ${local};`).join(' ')} }`
+      : loop
   }
 }`;
     const made = kernel.lift ? kernel.lift(value) : value;

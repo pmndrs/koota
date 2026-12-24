@@ -5,7 +5,7 @@ import type MagicString from 'magic-string';
 /**
  * Keep a numeric reduction in a field that V8 can store unboxed. Each invocation owns
  * its object, including when another walk reenters the same system. A positional value was taken
- * out of its literal, so a shorthand there no longer needs its key.
+ * out of its literal, so a shorthand there no longer needs its key. Says whether it did.
  */
 export function optimizeAccumulator(
   output: MagicString,
@@ -49,7 +49,7 @@ export function optimizeAccumulator(
       reduced = true;
     } else if (parent.type === 'CallExpression' && parent.callee === id) return;
   }
-  if (!reduced) return;
+  if (!reduced) return false;
   // A dedicated key avoids sharing a field representation with unrelated object literals.
   const start = def.parent.range![0];
   output.overwrite(start, start + 3, 'const');
@@ -67,4 +67,5 @@ export function optimizeAccumulator(
     const name = output.original.slice(from, to);
     output.overwrite(from, to, (short ? name + ': ' : '') + name + '.' + field);
   }
+  return true;
 }
