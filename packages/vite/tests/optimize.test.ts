@@ -630,7 +630,7 @@ it('gives each walk written out with its query a query of its own', async () => 
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
     // Two walks of the same terms would share one compiled walk, which then sees two callbacks.
-    if (enabled) expect(code.match(/createQuery\)?\.own\(/g)).toHaveLength(2);
+    if (enabled) expect(code.match(/\]\.own\(/g)).toHaveLength(2);
     const world = core.createWorld();
     const entity = world.spawn(app.P, app.V);
     expect(app.step(world)).toBe(entity);

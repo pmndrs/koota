@@ -414,7 +414,7 @@ export async function optimizeSystems(
           parent.property.name === 'each' &&
           parents.get(parent)?.type === 'CallExpression';
         const key = walked
-          ? lift(`${helper('createQuery')}.own(${parameters})`, call.start)
+          ? lift(`${helper('createQuery')}[${helper('$internal')}].own(${parameters})`, call.start)
           : lift(`${helper('createQuery')}(${parameters})`);
         output.overwrite(call.start, call.end, `${text(callee)}(${key})`);
         return;
