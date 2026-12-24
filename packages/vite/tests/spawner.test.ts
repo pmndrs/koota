@@ -32,7 +32,6 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
       world.query(Position).each((position)=>{ id += position.x })
       return world.spawn(Slot({ id }), Mesh)
     })
-    export const lift=system((world)=>{ world.query(Position).each((position)=>{ position.y += 1 }) })
     export const burst=system((world)=>{
       world.query(Position).each((position)=>{ if (position.x === 7) world.spawn(Position({ x: position.x + 1 }), IsAlive) })
     })
@@ -64,8 +63,18 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
       ];
       app.burst(world);
       seen.push(spawned.map(read), world.query(app.Position, app.IsAlive).length);
-      // The spawns run again once the trait has moved to a store of its own, and after a reset.
-      if (round === 0) app.lift(world);
+      // The spawns run again once Position has moved to a store of its own, which removing it
+      // often brings about, and after a reset.
+      if (round === 0) {
+        const held = [...world.query(app.Position)];
+        for (let pass = 0; pass < 100; pass++) {
+          for (const entity of held) {
+            const value = entity.get(app.Position);
+            entity.remove(app.Position);
+            entity.add(app.Position(value));
+          }
+        }
+      }
       if (round === 1) world.reset();
     }
     results.push([seen, app.log]);

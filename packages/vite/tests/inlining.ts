@@ -55,7 +55,8 @@ async function check(reduce: boolean) {
       root,
       configFile: false,
       logLevel: 'error',
-      plugins: [koota({ optimize })],
+      // A walk that runs as a loop over columns calls no callback, so that is left off here.
+      plugins: [koota({ optimize: optimize && { columns: false } })],
       resolve: { alias: { koota: resolve(import.meta.dirname, '../../core/src/index.ts') } },
       build: {
         minify: false,
