@@ -54,6 +54,18 @@ export function readsCopies(trait: Trait, tuples: string[], values: string[]): b
   return true;
 }
 
+/**
+ * Answers the Vite plugin's output, which reads a field straight from its column: the length of a
+ * tuple, zero for a value the column holds as it is, and -1 for anything else. It is no public API.
+ */
+export function columnLength(trait: Trait, key: string): number {
+  const schema = trait.schema as Schema;
+  if (typeof schema === 'function') return -1;
+  const field = fieldDefault((schema as Record<string, unknown>)[key]);
+  if (Array.isArray(field)) return field.length;
+  return isTupleElement(field) ? 0 : -1;
+}
+
 export function isTupleElement(value: unknown) {
   return (
     typeof value === 'number' ||

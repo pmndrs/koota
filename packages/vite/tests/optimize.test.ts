@@ -642,51 +642,59 @@ it('gives each walk written out with its query a query of its own', async () => 
 
 it('runs a walk of whole columns as a loop over them', async () => {
   const source = `
-    import {system,trait,f32} from 'koota'
-    export const P=trait({x:0,y:0,xy:f32([0,0])}), V=trait({x:1,y:2}), Tag=trait()
-    export const step=system((world,delta)=>{
-      let moved=0
-      world.query(P,V).each((p,v)=>{
+    import {system,trait,f32,Global,R} from 'koota'
+    const two=()=>[0,0]
+    export const P=trait({x:0,y:0,xy:f32(two())}), V=trait({x:1,y:2}), Tag=trait()
+    export const Time=trait({delta:2}), Total=trait({moved:0})
+    export const step=system(world=>{
+      world.query(P,R(V,Global(Time)),Global(Total)).each((p,v,{delta},total)=>{
         if(v.x>4) return
         p.x+=v.x*delta
         p.y=p.x+v.y
         p.xy.$1+=p.xy.at(0)+1
         p.xy.$0=v.x
-        moved++
+        total.moved++
       })
+      world.query(P,Tag,V).each(({y},{x})=>{if(y>x) world.set(Total,{moved:world.get(Total).moved+1})})
       world.query(P,Tag,V).each(p=>{p.y-=1})
-      return moved
+      world.query(P,R(V)).each(({xy:own},v)=>{
+        const kept=own
+        const {$0:first,$1:second}=kept
+        own.$0=second+v.x
+        kept.$1=first
+      })
+      return world.get(Total).moved
     })
   `;
   // Counts the tables handed to kernels.
   const { eachColumns } = core.$compiler;
   let tables = 0;
   core.$compiler.eachColumns = (view, callback, kernel) =>
-    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel(...columns)));
+    eachColumns(view, callback, (...columns: unknown[]) => (tables++, kernel!(...columns)));
   const results = [];
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
-    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(2);
+    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(4);
     const world = core.createWorld();
+    world.add(app.Time, app.Total);
     const entities = [];
     for (let i = 0; i < 6; i++) {
       const velocity = app.V({ x: i, y: i });
       entities.push(i % 2 ? world.spawn(app.P, velocity) : world.spawn(app.P, app.Tag, velocity));
     }
-    const counts = [app.step(world, 2), app.step(world, 2)];
-    // The first walk of a view goes by its callback. The next walks two tables and then one.
-    expect(tables).toBe(enabled ? 3 : 0);
+    const counts = [app.step(world), app.step(world)];
+    // The first walk of a view goes by its callback. The next walks two tables, one twice and two.
+    expect(tables).toBe(enabled ? 6 : 0);
     // A walk someone observes runs the callback, which reports each write.
     let changes = 0;
     world.onChange(app.P, () => changes++);
-    counts.push(app.step(world, 2));
-    expect(tables).toBe(enabled ? 3 : 0);
+    counts.push(app.step(world));
+    expect(tables).toBe(enabled ? 6 : 0);
     results.push([counts, changes, entities.map((entity) => entity.get(app.P))]);
     world.destroy();
   }
   core.$compiler.eachColumns = eachColumns;
-  expect(results[0][0]).toEqual([5, 5, 5]);
-  expect(results[0][1]).toBe(8);
+  expect(results[0][1]).toBe(14);
   expect(results[1]).toEqual(results[0]);
 });
 

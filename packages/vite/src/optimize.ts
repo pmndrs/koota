@@ -465,9 +465,20 @@ export async function optimizeSystems(
       // A walk written out with its query can also run as a loop over columns.
       const kernel =
         operation === 'each' && direct && owned
-          ? readKernel(callback, projection(source.arguments), known, parents, variables, prefix)
+          ? readKernel(
+              callback,
+              projection(source.arguments),
+              known,
+              (term) =>
+                term.type === 'CallExpression' && imports.name(term.callee) === 'Global'
+                  ? handed(term)
+                  : undefined,
+              { parents, variables, prefix }
+            )
           : undefined;
       if (kernel) {
+        kernel.length = (term, field) =>
+          lift(`${helper('$compiler')}.columnLength(${text(term)}, ${JSON.stringify(field)})`);
         output.appendLeft(call.start, `${helper('$compiler')}.eachColumns(`);
         output.overwrite(source.end, callback.start, ', ');
         kernels.push(kernel);

@@ -178,10 +178,11 @@ function eachLists(
 /**
  * Walks a view with a kernel when its selection is whole columns nobody observes, and with the
  * callback otherwise. The two do the same work. The kernel is the callback written as a loop over
- * the rows of one run, against the columns tables() hands out.
+ * the rows of one run, against the columns tables() hands out. The plugin hands over none when a
+ * field turned out to hold something else than the code takes it for.
  */
-export function eachColumns(view: View, callback: Callback, kernel: Callback) {
-  if (view instanceof RowView) {
+export function eachColumns(view: View, callback: Callback, kernel: Callback | undefined) {
+  if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
     const layout = ensureSelectionLayout(query, binding);

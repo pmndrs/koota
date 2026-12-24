@@ -2,7 +2,7 @@ import { createOwnQuery } from './query/query';
 import { eachColumns } from './query/view';
 import { createTargetQuery } from './relation/target-query';
 import { createEntityReader } from './storage/entity-reader';
-import { readsCopies } from './storage/schema';
+import { columnLength, readsCopies } from './storage/schema';
 import { createSpawner } from './trait/spawner';
 
 /**
@@ -10,6 +10,7 @@ import { createSpawner } from './trait/spawner';
  * code written by hand has no use for it.
  */
 export const $compiler = {
+  columnLength,
   createEntityReader,
   createOwnQuery,
   createSpawner,

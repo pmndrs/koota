@@ -424,18 +424,32 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     traits.length > 0 &&
     table.length === traits.length &&
     projection.every(
-      (part) => typeof part === 'function' || part.type === 'read' || part.type === 'self'
+      (part) =>
+        typeof part === 'function' ||
+        part.type === 'read' ||
+        part.type === 'global' ||
+        part.type === 'globalRead' ||
+        part.type === 'globalAbsent'
     );
+  // The kernel takes what the callback takes, with a table's columns where a record would be.
+  let column = 0;
+  const kernelArgs = projection.map((part, j) => {
+    if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
+    const k = column++;
+    return `kp${k}[pg] ?? getArchetypeColumns(held[${k}], pg)`;
+  });
   const columns = `function bind_columns(buffers, stores) {
     var walked = buffers.binding.written, held = buffers.binding.instances;
-    ${traits.map((_, j) => `var p${j} = stores[${j}][$pages];`).join(' ')}
+    ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
     return function columns(ctx, kernel, runs) {
-      var first = 0, tables = ctx.archetypes.byId;
+      ${begin('plain', '')}
+      var first = 0;
       for (var r = 0; r < runs.length; r += 3) {
         var pg = runs[r], start = runs[r + 1], end = runs[r + 2];
-        kernel(${traits.map((_, j) => `p${j}[pg] ?? getArchetypeColumns(held[${j}], pg)`).join(', ')}, start, start + end - first, tables[pg].entities);
+        kernel(${kernelArgs.filter(Boolean).join(', ')}, start, start + end - first);
         first = end;
       }
+      ${finish}
       ${written}
     }
   }`;
