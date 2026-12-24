@@ -29,13 +29,34 @@ function method(node: ESTree.Expression) {
     return node.property.name;
 }
 
+/** The optimizations of the plugin, each of which can be turned off by its name. */
+export type Optimizations = {
+  /** Make a query written out with fixed terms once, and give each walk a walk of its own. */
+  queries: boolean;
+  /** Mark a trait a walk only reads as R. */
+  reads: boolean;
+  /** Make a walk's callback once, and keep a sum it adds to in a field. */
+  callbacks: boolean;
+  /** Read a record of an entity through the walk's cursor or a reader made for the trait. */
+  entities: boolean;
+  /** Spawn a fixed list of traits through a function made for them. */
+  spawns: boolean;
+  /** Query the sources of a relation's target through a function made for the terms. */
+  targets: boolean;
+  /** Compile at and set with an index shown to be inside the tuple to the element itself. */
+  elements: boolean;
+  /** Run a walk of whole columns as a loop over them. */
+  columns: boolean;
+};
+
 export async function optimizeSystems(
   context: Rolldown.PluginContext,
   id: string,
   program: ESTree.Program,
   output: MagicString,
   prefix: string,
-  imports: ReturnType<typeof kootaImports>
+  imports: ReturnType<typeof kootaImports>,
+  on: Optimizations
 ) {
   // Vite parses JS after the TS transform. The scope analyzer uses the same nodes with ranges.
   const ast = program as unknown as Program;
@@ -118,7 +139,7 @@ export async function optimizeSystems(
    * rests on what a field holds, the trait says so once it is made, which is when this runs.
    */
   function input(term: ESTree.Argument) {
-    const needs = inputs.get(term);
+    const needs = on.reads ? inputs.get(term) : undefined;
     if (!needs) return text(term);
     const trait = text(term);
     const read = `${helper('Read')}(${trait})`;
@@ -395,7 +416,7 @@ export async function optimizeSystems(
       const { callee, arguments: args } = call;
       if (call.optional || callee.type !== 'MemberExpression' || !args.length) return;
       if (query(call)) {
-        if (!args.every(constant)) return;
+        if (!on.queries || !args.every(constant)) return;
         if (method(callee) === 'query') keptReads(call, parent);
         const terms = args.map(input).join(', ');
         const indexed = convertedForEach.get(call);
@@ -431,9 +452,10 @@ export async function optimizeSystems(
       const source = view(callee.object);
       if (!source) return;
       if (operation === 'select') {
+        if (!on.queries) return;
         if (args.every(constant)) keptReads(call, parent);
         for (const term of args) {
-          if (inputs.has(term)) output.overwrite(term.start, term.end, lift(input(term)));
+          if (on.reads && inputs.has(term)) output.overwrite(term.start, term.end, lift(input(term)));
           else if (term.type === 'CallExpression' && constant(term))
             output.overwrite(term.start, term.end, lift(text(term)));
         }
@@ -464,7 +486,7 @@ export async function optimizeSystems(
       if (operation === 'each' || operation === 'forEach') walks.add(scope.block);
       // A walk written out with its query can also run as a loop over columns.
       const kernel =
-        operation === 'each' && direct && owned
+        on.columns && operation === 'each' && direct && owned
           ? readKernel(
               callback,
               projection(source.arguments),
@@ -487,10 +509,12 @@ export async function optimizeSystems(
       if (operation === 'each' && (direct || owned))
         projectReads(output, callback, projection(source.arguments), analysis, {
           inputs: owned ? inputs : undefined,
-          shared: !direct,
-          elements: true,
+          shared: !direct || !on.entities,
+          elements: on.elements,
         });
       if (
+        on.queries &&
+        on.entities &&
         direct &&
         owned &&
         operation === 'forEach' &&
@@ -512,6 +536,7 @@ export async function optimizeSystems(
         )
       )
         return;
+      if (!on.callbacks) return;
       if (kernel) kernel.lift = (value) => lift(value, call.start);
       const name = prefix + sequence++;
       if (hoisted) {
@@ -541,7 +566,7 @@ export async function optimizeSystems(
         if (node.type === 'CallExpression') visit(node as unknown as ESTree.CallExpression, parent);
       },
     });
-    if (run.body.type === 'BlockStatement') {
+    if (on.callbacks && run.body.type === 'BlockStatement') {
       for (const statement of run.body.body) {
         if (statement.type !== 'VariableDeclaration' || statement.kind !== 'let') continue;
         const variable = variables.get(statement.declarations[0].id);
@@ -672,7 +697,7 @@ export async function optimizeSystems(
     // Spawns come first, since the edits below attach to the text around the values.
     walk(run.body as unknown as Node, {
       enter(node) {
-        if (node.type === 'CallExpression')
+        if (on.spawns && node.type === 'CallExpression')
           spawn(node as unknown as ESTree.CallExpression, world, start);
       },
     });
@@ -748,8 +773,8 @@ export async function optimizeSystems(
     walk(ast, {
       enter(node) {
         if (node.type !== 'CallExpression') return;
-        read(node as unknown as ESTree.CallExpression);
-        queryByTarget(node as unknown as ESTree.CallExpression);
+        if (on.entities) read(node as unknown as ESTree.CallExpression);
+        if (on.targets) queryByTarget(node as unknown as ESTree.CallExpression);
       },
     });
   }

@@ -7,6 +7,7 @@ import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
 import { kootaImports } from './imports.ts';
+import type { Optimizations } from './optimize.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -31,8 +32,25 @@ declare global {
   }
 }
 
-/** Enable Koota HMR in development and optimize systems in client builds unless optimize is false. */
-export function koota({ optimize = true }: { optimize?: boolean } = {}): Plugin {
+/**
+ * Enable Koota HMR in development and optimize systems in client builds unless optimize is false.
+ * An object turns single optimizations off by name and leaves the rest on.
+ */
+export function koota({
+  optimize: chosen = true,
+}: { optimize?: boolean | Partial<Optimizations> } = {}): Plugin {
+  const on: Optimizations = {
+    queries: true,
+    reads: true,
+    callbacks: true,
+    entities: true,
+    spawns: true,
+    targets: true,
+    elements: true,
+    columns: true,
+    ...(typeof chosen === 'object' ? chosen : undefined),
+  };
+  const optimize = chosen !== false && Object.values(on).some(Boolean);
   const activeModules = new Map<string, 'startup' | 'live'>();
   return {
     name: 'koota',
@@ -95,7 +113,7 @@ export function koota({ optimize = true }: { optimize?: boolean } = {}): Plugin 
       while (code.includes(scope)) scope += '_';
       if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
         const { optimizeSystems } = await import('./optimize.ts');
-        await optimizeSystems(this, id, program, output, scope, imports);
+        await optimizeSystems(this, id, program, output, scope, imports, on);
       }
       if (hmr) {
         // TypeScript and framework transforms may have moved the call before this plugin runs.

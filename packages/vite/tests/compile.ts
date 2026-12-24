@@ -11,7 +11,15 @@ import { koota } from '../src/index';
  */
 export const compileWith =
   (core: object) =>
-  async (source: string, traits?: string | Record<string, string>, optimize = true) => {
+  async (
+    source: string,
+    traits?: string | Record<string, string>,
+    optimize: Parameters<typeof koota>[0] extends infer O | undefined
+      ? O extends { optimize?: infer V }
+        ? V
+        : never
+      : never = true
+  ) => {
     const root = mkdtempSync(join(tmpdir(), 'koota-opt-'));
     try {
       writeFileSync(join(root, 'systems.ts'), source);

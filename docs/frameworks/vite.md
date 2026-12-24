@@ -212,6 +212,23 @@ Vite still evaluates other top-level code on an update. Manage timers, DOM event
 
 The plugin optimizes systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata. Pass `koota({ optimize: false })` to keep the code as written. The plugin then only enables HMR and does nothing in a build.
 
+Pass an object to turn single optimizations off. Each is on unless it is set to `false`.
+
+```ts
+koota({ optimize: { columns: false } })
+```
+
+| Name        | What it does                                                                       |
+| ----------- | ---------------------------------------------------------------------------------- |
+| `queries`   | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
+| `reads`     | Infers `R` for a trait a walk only reads                                           |
+| `callbacks` | Makes a walk's callback once and keeps a running total in a field                  |
+| `entities`  | Reads a record of an entity through the walk's cursor or a reader for the trait    |
+| `spawns`    | Spawns a fixed list of traits without creating configs                             |
+| `targets`   | Looks up a relation query by its target                                            |
+| `elements`  | Compiles `at` and `set` with an index inside the tuple to the element itself       |
+| `columns`   | Runs a walk of whole columns as a loop over them                                   |
+
 The plugin defines the constant `__KOOTA_OPTIMIZED__` as `true` or `false` for client code, so code can tell at runtime whether it was optimized. The constant is undefined in a build without the plugin, which includes a build with `optimize: false`, so test it with `typeof` first.
 
 ```ts
@@ -255,6 +272,8 @@ Inference covers a walk written out with its query or its selection, such as `wo
 A cursor passed to a helper, assigned to an alias or written through stays writable. So does a record that is an object of your own, such as a `Vector3` or an element, since the plugin cannot see what a method does to it. Write `R` yourself in those cases, and for views you read with `tables` or `get`. An inferred `R` acts like one you write, so a walk of sparse records may visit them a page at a time.
 
 When a query includes `Self`, the plugin can replace reads from that entity with reads from the corresponding cursor in `each`. For example, `const { x, y } = entity.get(Position)!` can read from the position cursor, and `entity.get(Velocity)!.xy[0]` can become `velocity.xy.$0`. The values are read at the same point in the callback. Saved records, whole tuples and dynamic indices keep their original behavior.
+
+A walk written as `world.query(...).each(...)` can also run as a loop over the columns that [`tables()`](../query/introduction.md#whole-tables) hands out. The plugin writes the callback a second time in that form, and each walk runs it when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so storage stays free to change and writes are still reported. This covers a callback that reaches its records only for their fields, as in `position.x` or `position.xy.$0`, with traits of the world passed through `Global`. A callback that takes `Self` or a relation's targets, hands a record on or holds a nested function is left as written.
 
 In an `each` callback, `position.xy.at(0)` and `position.xy.set(0, x)` with an index written out compile to `position.xy.$0`, so development skips the index check as production does. Writes still report changes. The same holds for an index under a `const` in the file and for a `for` loop that counts inside the tuple. Any other index stays as written.
 

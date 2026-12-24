@@ -733,3 +733,48 @@ it('keeps a kernel on the stored columns while its body spawns, removes and dest
   expect(results[0][1]).toBeGreaterThan(5000);
   expect(results[1]).toEqual(results[0]);
 });
+
+it('turns single optimizations off by name', async () => {
+  const source = `
+    import {system,trait,relation} from 'koota'
+    export const P=trait({x:0,xy:[0,0]}), V=trait({x:1}), Likes=relation()
+    export const step=system((world,other)=>{
+      let sum=0
+      world.query(P,V).each((p,v)=>{ p.x+=v.x; p.xy.set(0,p.xy.at(1)+1); sum+=p.x })
+      world.query(P,V).forEach(entity=>{ sum+=entity.get(V).x })
+      world.query(V).each(v=>{ v.x+=0 })
+      sum+=other.get(P).x+world.query(Likes(other)).length
+      world.spawn(P({x:1}),V)
+      return sum
+    })
+  `;
+  // What each optimization leaves in the code, which is gone once it is off.
+  const marks = {
+    queries: /createOwnQuery/,
+    reads: /Read\)?\(V\)/,
+    callbacks: /const \w+ = \(?v\)? =>/,
+    entities: /createEntityReader/,
+    spawns: /createSpawner/,
+    targets: /createTargetQuery/,
+    elements: /\.\$0 = /,
+    columns: /eachColumns/,
+  };
+  const run = async (optimize: boolean | Partial<Record<keyof typeof marks, boolean>>) => {
+    const { app, code } = await compile(source, undefined, optimize);
+    const world = core.createWorld();
+    const other = world.spawn(app.P({ x: 5 }), app.V);
+    world.spawn(app.P, app.V, app.Likes(other));
+    const sums = [app.step(world, other), app.step(world, other), app.step(world, other)];
+    world.destroy();
+    return { code, sums };
+  };
+  const plain = await run(false);
+  const full = await run({});
+  expect(full.sums).toEqual(plain.sums);
+  for (const name of Object.keys(marks) as (keyof typeof marks)[]) {
+    expect(full.code, name).toMatch(marks[name]);
+    const without = await run({ [name]: false });
+    expect(without.code, name).not.toMatch(marks[name]);
+    expect(without.sums, name).toEqual(plain.sums);
+  }
+});
