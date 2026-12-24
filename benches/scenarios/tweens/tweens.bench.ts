@@ -16,9 +16,8 @@
  * the shape that favours storing data by entity id: the data is short lived, few entities hold
  * it at a time and the entities that do carry eleven other values.
  *
- * The first group is the scenario. Koota keeps the tweens in tables, because removals count for
- * less as the rounds of the systems pass and these never add up. Every start and every finish moves
- * a row of eleven values and the draw goes through sixteen archetypes.
+ * The first group is the scenario. Each round removes one tween of a kind for every 64 elements,
+ * which is often enough for Koota to store the tweens by entity id within the warmup.
  *
  * The other groups are controls for that choice and pin the tweens. By entity id, the elements
  * share one archetype, a start or a finish moves nothing and a walk over a tween and the trait it
@@ -200,8 +199,9 @@ for (const [title, pinned] of [
         warmTraits();
         const state = createTweens(pinned);
         const { world } = state;
-        // Enough frames for every element to have run each kind of tween at least once.
-        for (let i = 0; i < 96; i++) frame(world, state);
+        // Enough frames for every element to have run each kind of tween and for Koota to have
+        // chosen their storage.
+        for (let i = 0; i < 256; i++) frame(world, state);
 
         yield { bench: () => run(world, state), snapshot: () => check(state) };
         world.destroy();

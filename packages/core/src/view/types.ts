@@ -213,6 +213,8 @@ export type ViewBinding = {
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
   untracked: number;
+  /** The round of the world's schedule in which a walk of this binding last took a step, else -1. */
+  round: number;
   /** The scope walks several lists in turn, taking runs of rows from its buffers. */
   chained: boolean;
   /** The scope's row filter, which its walk of rows is compiled with. */

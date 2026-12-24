@@ -330,8 +330,15 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   // entity, with the loop above.
   const marks = chained && binding.filter !== null ? compileMarkedRows(binding.filter) : null;
   // The plain walk of rows marks its traits as possibly written when it is done, so whoever
-  // started it has only the scope to close.
-  const written = 'for (var w = 0; w < walked.length; w++) walked[w].version++;';
+  // started it has only the scope to close. A walk that may write also takes its step of the
+  // world's schedule here, as endEach does for every other walk.
+  const round = `if (ctx.deferDepth === 1) {
+        var stepped = buffers.binding;
+        if (stepped.round === ctx.round) ctx.round++;
+        stepped.round = ctx.round;
+      }`;
+  const written = `for (var w = 0; w < walked.length; w++) walked[w].version++;
+      ${binding.written.length > 0 ? round : ''}`;
   // A walk of rows whose entities lie scattered over pages of ids changes page at nearly every
   // row, and a trait stored by entity id then has its columns stored into its cursor each time.
   // The pooled walk keeps a cursor for each page instead and only takes the page's cursor. With
@@ -782,7 +789,14 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
     releaseWalkReader(buffers);
     buffers.guard = null;
   }
-  bumpVersions(buffers.binding!.written);
+  const binding = buffers.binding!;
+  bumpVersions(binding.written);
+  // A walk that may write is a step of the world's schedule, and a round ends when a step comes
+  // round again. A walk inside another walk, a hook or a defer scope is part of that one's step.
+  if (binding.written.length !== 0 && ctx.deferDepth === 1) {
+    if (binding.round === ctx.round) ctx.round++;
+    binding.round = ctx.round;
+  }
   pool.walkDepth--;
   endDefer(ctx);
 }
