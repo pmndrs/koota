@@ -87,6 +87,7 @@ export function readKernel(
       // Nothing can follow a parameter that gathers the rest, so it never meets a kernel.
       if (param?.type === 'RestElement') return;
       if (param?.type === 'Identifier') kernel.takes.push(param);
+      else if (param && param.type !== 'ObjectPattern' && param.type !== 'ArrayPattern') return;
       else {
         kernel.takes.push(`${prefix}p${place}`);
         if (param) kernel.taken.push({ pattern: param, from: `${prefix}p${place}` });
