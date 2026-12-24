@@ -1,4 +1,9 @@
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent,
+  ReactNode,
+} from 'react';
 import { createContext, useEffect, useState } from 'react';
 import { cx } from './cx';
 import styles from './panel.module.css';
@@ -29,6 +34,12 @@ function useZoomShortcuts() {
   }, []);
 
   return zoom;
+}
+
+/** Keeps what is typed in the panel from the app, which may steer by the same keys. */
+function keepTyping(e: ReactKeyboardEvent) {
+  if (!(e.target instanceof HTMLInputElement)) return;
+  if (e.key !== 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey) e.stopPropagation();
 }
 
 interface PanelProps {
@@ -85,6 +96,7 @@ export function Panel({ header, children, defaultPosition, isOpen }: PanelProps)
           } as CSSProperties
         }
         data-koota-devtools-root
+        onKeyDown={keepTyping}
       >
         <div ref={setElement} className={styles.panel}>
           <div className={styles.header} onPointerDown={startDrag}>

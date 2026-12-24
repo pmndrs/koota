@@ -21,6 +21,8 @@ Koota keeps no list of its worlds, so `world` takes one world or an array to pic
 
 Traits, relations and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait to its source. Without the plugin they are listed by id.
 
+An entity is named by its identifier, so one with `Name('kris')` shows as kris. A number is an id and not a name. With several identifiers the one defined first names it, and with none it shows as `Entity 5`.
+
 ## Layout
 
 The UI is split into layers that only depend downward.
@@ -51,7 +53,7 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 
 - An entity is in one archetype. An archetype is a set of table traits with the entities that hold them. A query is a set of terms that finds its entities in some of the archetypes.
 - The world page is the world as storage. A bar shows how the rows in use are split between archetypes and how many are free. Below it is the memory layout. An archetype that has held an entity has a table with a row for each entity and a column for each field. A sparse trait has columns of its own in which the row is the entity id.
-- The entity list spawns an empty entity and opens its page, where it takes traits and can be destroyed.
+- The entity list finds entities by name or id. It also spawns an empty entity and opens its page, where it takes traits and can be destroyed.
 - An archetype has no name, so it goes by its leading tag and the number of its other traits, as in `IsEnemy +5`.
 - A sparse trait is not part of the archetype and is marked as sparse. A trait page says "moved to sparse" when the world took it out of the tables on its own.
 - A query is listed once the app has run it, by the terms it was written with.
@@ -62,18 +64,32 @@ Hovering a tab names it. A tab shortens a large count, as in 9.2k. A more button
 
 `state/nav.ts` is a finite state machine. The events and where each leads are listed in a table next to `transition()`, and `tests/nav.test.ts` tries every event from every screen. Screens never decide where to go. A row sends an event with `useSend` and the machine answers.
 
+## Hotkeys
+
+| Keys                             | Action                                            |
+| -------------------------------- | ------------------------------------------------- |
+| `Alt+I`                          | Inspect. The next entity picked in the app opens. |
+| `Escape`                         | Stop inspecting.                                  |
+| `Alt+M`                          | Minimize the panel or bring it back.              |
+| `Cmd` or `Ctrl` with `+` `-` `0` | Scale the panel.                                  |
+
+The search field of the entity list names the key for inspecting and says when it is on. Hovering the current tab names the key to minimize. The panel listens on the window, so the keys work while the app has focus. Alt is Option on a Mac.
+
 ## Highlighting
 
-`state/highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
+`state/highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsInspecting`, `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
 
-It works the other way as well, so an app can point the panel at what is under the mouse.
+It works the other way as well, so an entity can be picked in the app like an element in the browser's devtools. The panel owns the hotkey and tags the world while it inspects. Only the app knows what is under the mouse, so it adds the tags to the entity.
 
 ```ts
-entity.add(IsDevtoolsHovered) // Lights up its row and brings it into view
-entity.remove(IsDevtoolsHovered)
-
-entity.add(IsDevtoolsSelected) // Opens its page
+if (world.has(IsDevtoolsInspecting)) {
+  entity.add(IsDevtoolsHovered) // On pointer move. Lights up its row and brings it into view
+  entity.remove(IsDevtoolsHovered) // On pointer out
+  entity.add(IsDevtoolsSelected) // On pointer down. Opens its page and ends inspecting
+}
 ```
+
+The two entity tags work without inspecting too, for an app that selects entities in its own way.
 
 Only one entity is hovered and one selected at a time. While the panel is mounted, a hook takes the tag from the entity that had it as soon as it is added to another. Removing `IsDevtoolsSelected` goes back to the entity list.
 

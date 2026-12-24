@@ -8,3 +8,7 @@
 .input::placeholder {
   color: var(--text-muted);
 }
+
+.active::placeholder {
+  color: var(--accent);
+}

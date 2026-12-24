@@ -17,6 +17,12 @@ export const IsDevtoolsHovered = trait().setStorage('sparse');
 export const IsDevtoolsSelected = trait().setStorage('sparse');
 
 /**
+ * Tag trait added to the world while inspecting is on in the devtools UI.
+ * Apps can query this to tag the entity under the mouse as hovered, and as selected on a click.
+ */
+export const IsDevtoolsInspecting = trait().setStorage('sparse');
+
+/**
  * Tag trait added to the world when any entity is being hovered in the devtools UI.
  */
 export const IsDevtoolsHovering = trait().setStorage('sparse');
@@ -36,6 +42,7 @@ export const IsDevtoolsHighlighting = trait().setStorage('sparse');
 export const devtoolsTraits: ReadonlySet<Trait> = new Set<Trait>([
   IsDevtoolsHovered,
   IsDevtoolsSelected,
+  IsDevtoolsInspecting,
   IsDevtoolsHovering,
   IsDevtoolsSelecting,
   IsDevtoolsHighlighting,

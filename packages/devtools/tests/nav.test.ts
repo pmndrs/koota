@@ -1,6 +1,12 @@
 import { $internal, createWorld, trait } from '@koota/core';
 import { describe, expect, it } from 'vitest';
-import { getTab, INITIAL_NAV, transition, type NavState } from '../src/devtools/state/nav';
+import {
+  getTab,
+  INITIAL_NAV,
+  isInspecting,
+  transition,
+  type NavState,
+} from '../src/devtools/state/nav';
 
 const world = createWorld();
 const otherWorld = createWorld();
@@ -53,6 +59,17 @@ describe('navigation machine', () => {
       expect(transition(state, { type: 'show-tab', tab: 'traits' })).toEqual(traitList);
       expect(transition(state, { type: 'show-tab', tab: 'queries' })).toEqual(queryList);
       expect(transition(state, { type: 'show-tab', tab: 'graph' })).toEqual(graph);
+    }
+  });
+
+  it('inspects from every screen until something is picked or it is turned off', () => {
+    for (const state of everyScreen) {
+      const inspecting = transition(state, { type: 'toggle-inspect' });
+      expect(isInspecting(inspecting)).toBe(true);
+      expect(getTab(inspecting)).toBe('entities');
+      expect(transition(inspecting, { type: 'toggle-inspect' })).toEqual(entityList);
+      expect(transition(inspecting, { type: 'open-entity', entity: entityA })).toEqual(entityDetail);
+      expect(isInspecting(transition(inspecting, { type: 'show-tab', tab: 'traits' }))).toBe(false);
     }
   });
 

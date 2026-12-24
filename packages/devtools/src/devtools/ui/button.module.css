@@ -36,7 +36,7 @@
 
 [data-tooltips='true'] .tooltip:hover::after,
 .tooltip:focus-visible::after {
-  content: attr(aria-label);
+  content: attr(aria-label) ' ' attr(data-hotkey);
   position: absolute;
   top: 100%;
   left: 50%;
